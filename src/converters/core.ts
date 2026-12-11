@@ -93,7 +93,7 @@ export function convertSoap(source:string,selector?:string):Obj {
       if(type==='groovy'||type==='transfer')throw new Error(`Unsupported SoapUI test step: ${type}`);
       throw new Error(`Unsupported SoapUI test step: ${type}`);
     }
-    if(!caseRequests.length)continue;const scenario=`${String(suite['@_name']??'suite')}-${caseName}`;scenarios[scenario]={requests:caseRequests,...(Object.keys(variables).length?{variables}:{})};execution.push({concurrency:1,scenario});
+    if(!caseRequests.length)continue;const scenario=`${String(suite['@_name']??'suite')}-${caseName}`;scenarios[scenario]={requests:caseRequests,...(Object.keys(variables).length?{variables}:{})};const load=list(testcase.loadTest)[0];if(load){const concurrency=Number(text(load.threadCount)),hold=Number(text(load.testLimit));if(!Number.isSafeInteger(concurrency)||concurrency<1||!Number.isSafeInteger(hold)||hold<0)throw new Error('Invalid SoapUI load test');execution.push({concurrency,'hold-for':hold,scenario});}else execution.push({concurrency:1,scenario});
   }
   return {execution,scenarios};
 }
