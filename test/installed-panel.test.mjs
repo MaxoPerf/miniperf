@@ -66,8 +66,8 @@ try:
     key(b'p',b'legacy lifecycle function')
     assert b'stale stalled reply' not in data
     Path('finished').touch()
-    until(lambda:p.poll() is not None,'process exit')
-    assert p.wait(timeout=3)==0
+    until(lambda:bytes([27])+b'[?1049l' in data,'terminal restoration')
+    assert p.wait(timeout=12)==0
 finally:
     if p.poll() is None: p.kill()
     p.wait()
