@@ -74,3 +74,7 @@ test('real pytest observations survive LDJSON and public schema validation', { s
   const read=async p=>(await readFile(p,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);const rows=await read(output.writer.kpiPath),errors=await read(output.writer.errorPath);assert.ok(rows.length);assert.ok(errors.length);for(const row of rows)assert.deepEqual(validate('scenario-kpi','1.0.0',row),[]);for(const row of errors)assert.deepEqual(validate('scenario-error','1.0.0',row),[]);assert.equal(output.aggregate.snapshot().knownFailures,1);assert.equal(output.aggregate.snapshot({outcome:'passed'}).count,1);assert.equal(output.aggregate.snapshot({outcome:'passed'}).knownFailures,0);assert.equal(output.aggregate.snapshot().knownFailures,1);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test('native pytest runtime exception remains a known unclassified failure', {skip:!process.env.MINIPERF_TEST_PYTEST && 'Set MINIPERF_TEST_PYTEST'}, async()=>{
+ const {events,error}=await run("def test_runtime(): raise RuntimeError('broken runtime')\n");assert.ok(error);const event=events.find(e=>e.kind==='replay-unclassified');assert.equal(event?.failureObserved,true);assert.equal(event?.outcome,'unclassified');assert.equal(events.filter(e=>e.kind==='observation' && e.outcome==='failed_assertion').length,0);
+});
