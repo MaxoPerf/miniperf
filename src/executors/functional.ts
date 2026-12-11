@@ -10,13 +10,13 @@ type Execution = { scenario: Record<string, unknown>; scenarioName?: string; sce
 function asExecution(config: unknown, executor: string): Execution {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Functional execution requires a configuration');
   const value = config as Execution;
-  if (!value.scenario || typeof value.scenario !== 'object' || (!(typeof value.scenario.script === 'string' && value.scenario.script) && !(executor === 'apiritif' && Array.isArray(value.scenario.requests) && value.scenario.requests.length))) throw new Error('Functional execution requires scenario.script or supported Apiritif requests');
+  if (!value.scenario || typeof value.scenario !== 'object' || (!(typeof value.scenario.script === 'string' && value.scenario.script) && !(['apiritif', 'selenium'].includes(executor) && Array.isArray(value.scenario.requests) && value.scenario.requests.length))) throw new Error('Functional execution requires scenario.script or supported generated requests');
   return value;
 }
 function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'robot' | 'junit' | 'testng' | 'nunit' | 'xunit' | 'selenium' | 'apiritif' | 'wdio'): LifecycleModule {
   return { create(config): LifecycleInstance | Promise<LifecycleInstance> {
     const execution = asExecution(config, executor);
-    const generated = executor === 'apiritif' && !execution.scenario.script;
+    const generated = (executor === 'apiritif' || executor === 'selenium') && !execution.scenario.script;
     const isolated = executor === 'pytest' && execution.moduleSettings?.caseIsolation === true;
     if (generated && isolated) throw new Error('Generated requests cannot use isolated case dispatch');
     if (isolated && (!execution.runId || !execution.sessionId || !execution.runnerId || !execution.scenarioId)) throw new Error('Isolated case dispatch requires run, session, runner and scenario scope');
@@ -44,6 +44,17 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
         if (generated) {
           const unsupported = Object.keys(execution.scenario).filter(key => key !== 'requests');
           if (unsupported.length) throw new Error(`Unsupported generated scenario option: ${unsupported.join(', ')}`);
+          if (executor === 'selenium') {
+            const urls = (execution.scenario.requests as unknown[]).map((value,index) => {
+              if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) throw new Error(`Unsupported Selenium navigation at ${index}`);
+              return value;
+            });
+            for (const key of ['chromeBinary','driverPath']) if (settings[key] !== undefined && typeof settings[key] !== 'string') throw new Error(`Invalid ${key}`);
+            for (const key of ['headless','noSandbox']) if (settings[key] !== undefined && typeof settings[key] !== 'boolean') throw new Error(`Invalid ${key}`);
+            script = join(dir, 'test_generated.py');
+            const payload = JSON.stringify(JSON.stringify({urls,chromeBinary:settings.chromeBinary ?? null,driverPath:settings.driverPath ?? null,headless:settings.headless === true,noSandbox:settings.noSandbox === true}));
+            await writeFile(script, `import json\nfrom selenium import webdriver\nfrom selenium.webdriver.chrome.service import Service\ndef test_browser():\n    config = json.loads(${payload})\n    options = webdriver.ChromeOptions()\n    if config['chromeBinary']: options.binary_location = config['chromeBinary']\n    if config['headless']: options.add_argument('--headless=new')\n    if config['noSandbox']: options.add_argument('--no-sandbox')\n    driver = webdriver.Chrome(options=options, service=Service(config['driverPath']) if config['driverPath'] else Service())\n    try:\n        for url in config['urls']: driver.get(url)\n    finally:\n        driver.quit()\n`);
+          } else {
           const requests = (execution.scenario.requests as unknown[]).map((value, index) => {
             const item = typeof value === 'string' ? {url:value} : value;
             if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`Invalid request ${index}`);
@@ -55,6 +66,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
           script = join(dir, 'test_generated.py');
           const encoded = JSON.stringify(JSON.stringify(requests));
           await writeFile(script, `import apiritif, json\ndef test_requests():\n    requests = json.loads(${encoded})\n    for request in requests:\n        apiritif.http.request(request['method'], request['url'], headers=request['headers'], data=request['body']).assert_ok()\n`);
+          }
         }
       },
       startup(context) {

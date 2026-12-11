@@ -26,3 +26,9 @@ test('generated HTTP scenarios reject unimplemented semantics', async()=>{
  const instance=await functionalExecutors.apiritif.create({scenario:{requests:['https://example.test/'],'think-time':'5s'}},ctx);
  try{await assert.rejects(instance.prepare(ctx),/unsupported/i);}finally{await instance.postProcess(ctx);}
 });
+
+test('generated Selenium rejects unsupported request actions', async()=>{
+ const {functionalExecutors}=await import('../dist/executors/functional.js'); const ctx={signal:new AbortController().signal,emit:async()=>{},reportFailure:()=>{}};
+ const instance=await functionalExecutors.selenium.create({scenario:{requests:[{url:'https://example.test/',actions:['click']}]}},ctx);
+ try{await assert.rejects(instance.prepare(ctx),/Unsupported Selenium/);}finally{await instance.postProcess(ctx);}
+});
