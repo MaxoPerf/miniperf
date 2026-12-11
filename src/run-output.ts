@@ -34,7 +34,7 @@ export async function createRunOutput(directory: string, settings: Record<string
   const aggregate = new ResultAggregator();
   const writer = await LdjsonWriter.create({directory, sources, allowUntimed:!managed, flushIntervalMs:replay ? 0 : undefined, onClosedSecond:criteria?.reports().length ? second => criteria.closeSecond(second) : undefined});
   const evidencePath = join(directory, `maxoperf-error-bodies.${randomUUID()}.json`);
-  const evidence = createEvidenceStore({path:evidencePath, runnerId, enabled:captureEnabled(settings)});
+  const evidence = createEvidenceStore({path:evidencePath, runnerId, enabled:captureEnabled(settings), publishIntervalMs:10000});
   let done: Promise<void> | undefined;
   const replayKpis=new Map<string,HistoricalKpiRow | UntimedMarker>(), replayErrors=new Map<string,HistoricalErrorRow & Record<string,unknown>>();let replayBytes=0;
   const replayUntimed = new Map<string,UntimedKpiRow>();
@@ -98,7 +98,7 @@ export async function createRunOutput(directory: string, settings: Record<string
             replayUntimed.clear();
             replayBytes = 0;
           }
-        } finally { try { await writer.finalize(); } finally { evidence.flush(); } }
+        } finally { try { await writer.finalize(); } finally { await evidence.finish(); } }
       })();
       return done;
     },

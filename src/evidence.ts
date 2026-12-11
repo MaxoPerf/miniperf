@@ -1,13 +1,16 @@
-import { randomUUID } from 'node:crypto';
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { EvidencePublication } from './evidence-publication.js';
 import { inferVersion, validate, type BodyAvailability, type BodySide, type ErrorBodyItem } from './schemas/index.js';
 
 export type EvidenceSide = { headers?: Record<string, unknown>; body?: string | Uint8Array | null; original_bytes?: number; body_availability?: BodyAvailability; body_content_type?: string | null };
 export type EvidenceSample = Omit<ErrorBodyItem, 'schema_version' | 'role' | 'role_index' | 'request' | 'response'> & {
   request: EvidenceSide & {method: string; url: string | null}; response: EvidenceSide & {status: number | null};
 };
-export type EvidenceStoreOptions = { path: string; runnerId: string; enabled: boolean; maxKeys?: number; maxBytes?: number };
+export type EvidenceStoreOptions = {
+  path:string; runnerId:string; enabled:boolean; maxKeys?:number; maxBytes?:number;
+  /** Positive intervals enable coalesced live snapshots. SDK callers may also checkpoint manually. */
+  publishIntervalMs?:number;
+};
 type Snapshot = Omit<ErrorBodyItem, 'role' | 'role_index'>;
 type Slot = {first: Snapshot; last: Snapshot; recent: Snapshot[]};
 const BODY_CAP = 65536, HEADER_CAP = 16384, URL_CAP = 8192, MESSAGE_CAP = 2048;
@@ -81,7 +84,7 @@ function validateItem(item: unknown): asserts item is ErrorBodyItem {
 function size(slot: Slot): number { return [...new Set([slot.first,slot.last,...slot.recent])].reduce((n,item) => n + Buffer.byteLength(JSON.stringify(item)), 0); }
 export function createEvidenceStore(options: EvidenceStoreOptions) {
   const slots = new Map<string,Slot>(); let bytes = 0;
-  const stats = { accepted: 0, droppedKeys: 0, droppedBytes: 0 };
+  const stats = { accepted: 0, droppedKeys: 0, droppedBytes: 0, publications:0, publishFailures:0 };
   const maxKeys = Math.min(500, Math.max(0, options.maxKeys ?? 500));
   const maxBytes = Math.min(64 * 1024 * 1024, Math.max(0, options.maxBytes ?? 64 * 1024 * 1024));
   function items(): ErrorBodyItem[] {
@@ -90,10 +93,12 @@ export function createEvidenceStore(options: EvidenceStoreOptions) {
       ...slot.recent.map((sample,index) => ({...sample,role:'last_n' as const,role_index:index})),
     ]);
   }
+  const publisher=options.enabled ? new EvidencePublication(options.path,options.publishIntervalMs??0,items,stats) : undefined;
   return {
     stats,
     record(input: EvidenceSample): 'disabled' | 'accepted' | 'dropped_key_cap' | 'dropped_byte_cap' {
-      if (!options.enabled) return 'disabled';
+      if (!publisher) return 'disabled';
+      publisher.assertOpen();
       for (const [name,value] of [['scenario_id',input.scenario_id],['label_id',input.label_id]] as const) if (redact(value)!==value) throw new Error(`Sensitive data in evidence identity ${name}`);
       const sample: Snapshot = { schema_version:1, scenario_id:input.scenario_id, scenario_ref:redact(input.scenario_ref), executor:redact(input.executor), label_id:input.label_id, sample_label:input.sample_label === null ? null : redact(input.sample_label), timestamp:input.timestamp, duration_ms:input.duration_ms, response_code:redact(input.response_code), response_message:input.response_message === null ? null : limit(redact(input.response_message), MESSAGE_CAP), error_key:limit(redact(input.error_key), MESSAGE_CAP), capture_source:redact(input.capture_source),
         request:{...side(input.request),method:redact(input.request.method),url:input.request.url === null ? null : limit(redact(input.request.url), URL_CAP)}, response:{...side(input.response),status:input.response.status} };
@@ -104,15 +109,15 @@ export function createEvidenceStore(options: EvidenceStoreOptions) {
       const next = existing ? {first:existing.first,last:sample,recent:[...existing.recent,sample].slice(-5)} : {first:sample,last:sample,recent:[sample]};
       const delta = size(next) - (existing ? size(existing) : 0);
       if (bytes + delta > maxBytes) { stats.droppedBytes++; return 'dropped_byte_cap'; }
-      bytes += delta; slots.set(key,next); stats.accepted++; return 'accepted';
+      bytes += delta; slots.set(key,next); stats.accepted++; publisher.changed(); return 'accepted';
     },
-    items,
-    flush(): void {
-      if (!options.enabled) return;
-      const tmp = join(dirname(options.path), `.${basename(options.path)}.${randomUUID()}.tmp`);
-      try { writeFileSync(tmp, JSON.stringify(items()), {flag:'wx',mode:0o600}); renameSync(tmp,options.path); }
-      finally { try { unlinkSync(tmp); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } }
+    items(): ErrorBodyItem[] {
+      // Readers own their projections. The publisher retains the sanitized source rows.
+      return items().map(item=>({...item,request:{...item.request,headers:{...item.request.headers}},
+        response:{...item.response,headers:{...item.response.headers}}}));
     },
+    flush(): void {publisher?.flush();},
+    finish(): Promise<void> {return publisher?.finish() ?? Promise.resolve();},
   };
 }
 export function readEvidence(path: string): ErrorBodyItem[] {
