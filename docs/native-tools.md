@@ -60,6 +60,8 @@ The pinned k6 checksums come from the [0.54.0 release checksum file](https://git
 
 `resolveNativeTool(name, options)` returns `{ path, version, source, env }`. Pass the returned `env` when launching the tool; it carries the selected Java home. `source` is `configured`, `path`, or `managed`. Programmatic callers may supply a trusted, digest-pinned alternate manifest. The same resolver should be used by both execution and install checking so that discovery and version requirements agree.
 
+The install checker and native runs reuse pinned plugin JARs already present in the selected Apache JMeter distribution. Plugin classes are discovered in `lib/ext`. Dependencies may also reside in `lib`. miniperf verifies the SHA-256 of every matching installed filename, including its canonical release name. A mismatched digest stops preparation. Missing JARs follow the configured cache and download policy.
+
 Generated JMeter gRPC scenarios use the pinned native sampler and the same tool cache. [gRPC schema paths and plugin installation](jmeter-grpc.md)
 
 ## Python load runners

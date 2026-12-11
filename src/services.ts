@@ -93,7 +93,8 @@ export function createBuiltinService(name:string, spec:Record<string,unknown>, o
         if (id === 'jmeter' && cfg.plugins !== undefined) {
           const dir=await mkdtemp(join(tmpdir(),'miniperf-jmeter-check-'));
           try {
-            await prepareJmeterProtocolPlugins(dir,'',{...cfg,'downloads-disabled':offline || cfg['downloads-disabled']===true},process.env,context.signal);
+            await prepareJmeterProtocolPlugins(dir,'',{...cfg,'downloads-disabled':offline || cfg['downloads-disabled']===true},resolved.env,context.signal,[],
+              {launcher:resolved.prefixArgs.at(-1) ?? resolved.path});
           } finally { await rm(dir,{recursive:true,force:true}); }
         }
         options.output(`${id}: ${resolved.version} (${resolved.source})`);

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {copyFile, cp, mkdtemp, readFile, readdir, realpath, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
-import {basename,join,resolve} from 'node:path';
+import {basename,dirname,join,resolve} from 'node:path';
 import test from 'node:test';
 import {promisify} from 'node:util';
 import {defaults} from '../dist/defaults.js';
@@ -142,4 +142,62 @@ test('native JMeter generated random CSV and baseline functions share one verifi
   assert.deepEqual(fetched.sort(),[...files.keys()].sort());
   const subdir=(await readdir(artifacts)).find(n=>n.startsWith('jmeter-'));
   assert.deepEqual((await readdir(join(artifacts,subdir,'protocol-plugins'))).sort(),[...files.keys()].sort());
+});
+
+
+test('native JMeter checks and runs plugins from its selected home in a fresh offline cache', {
+  timeout:135000,skip:!process.env.MINIPERF_JMETER_PATH || !pluginDir,
+},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'jmeter-installed-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const launcher=await realpath(process.env.MINIPERF_JMETER_PATH);
+  const home=join(dir,'apache-jmeter');
+  await cp(dirname(dirname(launcher)),home,{recursive:true});
+  // Populate a conventional Apache installation with every pinned baseline artifact.
+  const baseline=new Map();
+  for(const plugin of jmeterBaselinePlugins) {
+    baseline.set(plugin.jar,'ext');
+    for(const dependency of plugin.dependencies) baseline.set(dependency,'');
+  }
+  for(const [jar,folder] of baseline) {
+    const canonical=basename(new URL(jar.url).pathname);
+    const dest=join(home,'lib',folder,canonical);
+    await copyFile(join(pluginDir,canonical),dest).catch(error=>{
+      if(error.code!=='ENOENT')throw error;
+      return copyFile(join(pluginDir,jar.file),dest);
+    });
+  }
+  const traffic=[];
+  const server=createServer((req,res)=>{traffic.push(req.url);res.writeHead(204).end();});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>new Promise(done=>server.close(done)));
+  const port=server.address().port;
+  const xml=await readFile(new URL('./fixtures/jmeter-baseline.jmx',import.meta.url),'utf8');
+  await writeFile(join(dir,'plan.jmx'),xml.replace('PORT_MARKER',String(port)));
+  const settings={path:join(home,'bin',basename(launcher)),'cache-dir':join(dir,'empty-cache'),'downloads-disabled':true,
+    mirror:'http://127.0.0.1:'+port+'/unexpected-download/'};
+  const run=async(name,install)=>{
+    const artifacts=join(dir,name);
+    const config={settings:{'artifacts-dir':artifacts,captureErrorBodies:true},modules:{jmeter:settings,'install-checker':{include:['jmeter']}},
+      execution:[{executor:'jmeter',scenario:{script:'plan.jmx'}}]};
+    await writeFile(join(dir,'run.json'),JSON.stringify(config));
+    return exec(process.execPath,[cli,...(install?['-install-tools']:[]),'run.json'],{
+      cwd:dir,env:{...process.env,JMETER_HOME:home,TAURUS_DISABLE_DOWNLOADS:'1'},timeout:45000,
+    }).catch(err=>{err.message+='\n'+err.stdout+err.stderr;throw err;});
+  };
+  assert.match((await run('check',true)).stdout,/jmeter: 5\.6\.3/);
+  await run('out',false);
+  const n=(await readdir(join(dir,'out'))).find(x=>x.startsWith('jmeter-'));
+  const output=join(dir,'out',n);
+  const samples=new JmeterXmlReader().write(await readFile(join(output,'samples.jtl'),'utf8'),true);
+  assert.deepEqual(samples.map(s=>[s.label,s.code,s.success]),[['Plugin response','209',true],['Independent target','204',true]]);
+  assert.ok(!(await readdir(output)).includes('protocol-plugins'));
+  assert.deepEqual(traffic,['/FROM-PLUGIN']);
+  const missing=join(home,'lib/ext/jmeter-plugins-dummy-0.4.jar');
+  await rm(missing);
+  await assert.rejects(run('missing',true),e=>e.code===1 && /missing or corrupt in offline cache/.test(e.stdout+e.stderr));
+  await writeFile(missing,'wrong bytes');
+  await assert.rejects(run('corrupt',true),e=>e.code===1 && /unexpected digest/.test(e.stdout+e.stderr));
+  await assert.rejects(run('corrupt-run',false),e=>e.code===1 && /unexpected digest/.test(e.stdout+e.stderr));
+  assert.deepEqual(traffic,['/FROM-PLUGIN']);
 });

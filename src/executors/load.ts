@@ -265,7 +265,6 @@ class NativeLoad implements LifecycleInstance {
       if (this.id === 'jmeter') {
         if (this.maxControlVUs > 1000) throw new Error('JMeter control maximum is 1000 virtual users');
         const plugins=join(this.dir,'control-plugins');
-        this.jmeterPluginDir=plugins;
         this.jmeterControl={plugins,sourceDir:control['plugins-dir'] as string|undefined,target:join(this.dir,'control-target.json'),ack:join(this.dir,'control-ack.json'),max:this.maxControlVUs,initial};
         await writeFile(this.jmeterControl.target,JSON.stringify({target:initial,revision:0}),{mode:0o600});
       }
@@ -343,7 +342,7 @@ class NativeLoad implements LifecycleInstance {
     }
   }
   private async prepareJmeterPlugins(generatedTree:string, settings:Obj, required:readonly JmeterPluginFile[]=[], plan=generatedTree) {
-    const destination = this.jmeterPluginDir ?? join(this.dir,'protocol-plugins');
+    const destination = this.jmeterControl?.plugins ?? join(this.dir,'protocol-plugins');
     const needed=this.jmeterControl ? [jmeterConcurrencyPlugin,jmeterCommonPlugin,...required] : required;
     if (await prepareJmeterProtocolPlugins(destination,generatedTree,settings,{...process.env,...this.executionEnv},this.owner.signal,needed,
       {plan,controlDir:this.jmeterControl?.sourceDir})) {

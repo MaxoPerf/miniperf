@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 import { cachedPackageFile } from '../../tools.js';
-import { downloadsDisabled } from '../../native-tools.js';
+import { downloadsDisabled, pathExecutable } from '../../native-tools.js';
 
 export interface JmeterPluginFile {file:string; sha256:string; url:string}
 
@@ -22,13 +22,54 @@ export const jmeterThroughputPlugin: JmeterPluginFile = {
   url:'https://repo.maven.apache.org/maven2/kg/apc/jmeter-plugins-tst/2.6/jmeter-plugins-tst-2.6.jar',
 };
 
+/** Only a selected Apache launcher with its distribution entry jar identifies an installed library tree. */
+export async function selectedJmeterHome(settings:Record<string,unknown>, env:NodeJS.ProcessEnv, selected?:string):Promise<string|undefined> {
+  const launcher = selected ?? settings.path ?? env.MINIPERF_JMETER_PATH ?? await pathExecutable('jmeter',env.PATH ?? env.Path ?? '');
+  if (typeof launcher !== 'string' || !isAbsolute(launcher)) return;
+  try {
+    const path = await realpath(launcher);
+    const name = basename(path).toLowerCase();
+    if (!['jmeter','jmeter.bat','jmeter.exe','apachejmeter.jar'].includes(name)) return;
+    const bin = dirname(path);
+    if (basename(bin).toLowerCase() !== 'bin') return;
+    const home = name === 'jmeter' && env.JMETER_HOME ? env.JMETER_HOME : dirname(bin);
+    if (!isAbsolute(home) || !(await stat(join(home,'bin','ApacheJMeter.jar'))).isFile()) return;
+    return home;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
+async function verifiedBytes(path:string, sha256:string, signal:AbortSignal) {
+  const bytes = await readFile(path,{signal});
+  if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw new Error(`JMeter plugin ${basename(path)} has an unexpected digest`);
+  return bytes;
+}
+
+async function installedJar(home:string, jar:JmeterPluginFile, extension:boolean, signal:AbortSignal):Promise<boolean> {
+  // Published names can differ from our cache filenames. Verify every matching copy on the JVM classpath.
+  const names = new Set([jar.file,basename(new URL(jar.url).pathname)]);
+  let found = false;
+  for (const dir of ['lib/ext','lib']) {
+    for (const name of names) {
+      try { await verifiedBytes(join(home,dir,name),jar.sha256,signal); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
+      // JMeter discovers sampler/function classes in lib/ext. Ordinary dependencies also load from lib.
+      if (dir === 'lib/ext' || !extension) found = true;
+    }
+  }
+  return found;
+}
+
 export async function prepareControlPlugins(destination:string, configuredDir:string | undefined,
   settings:Record<string,unknown>, env:NodeJS.ProcessEnv, signal:AbortSignal) {
   await stageJmeterPlugins([jmeterConcurrencyPlugin,jmeterCommonPlugin],destination,configuredDir,settings,env,signal);
 }
 
 export async function stageJmeterPlugins(files: readonly JmeterPluginFile[],
-  destination:string, configuredDir:string | undefined, settings:Record<string,unknown>, env:NodeJS.ProcessEnv, signal:AbortSignal) {
+  destination:string, configuredDir:string | undefined, settings:Record<string,unknown>, env:NodeJS.ProcessEnv, signal:AbortSignal,
+  home?:string, extensions?: ReadonlySet<string>) {
+  if (!files.length) return false;
   function stringOption(key:string):string | undefined {
     if (settings[key] === undefined) return;
     if (typeof settings[key] !== 'string' || !settings[key]) throw new Error(`Invalid JMeter ${key}`);
@@ -39,21 +80,23 @@ export async function stageJmeterPlugins(files: readonly JmeterPluginFile[],
   const cache = stringOption('cache-dir') ?? join(env.XDG_CACHE_HOME || join(homedir(),'.cache'),'miniperf','tools');
   const mirror = stringOption('mirror');
   const proxy = stringOption('proxy');
-  await mkdir(destination, {mode:0o700,recursive:true});
-  for (const {file, url, sha256} of files) {
+  let staged = false;
+  for (const jar of files) {
+    const {file,url,sha256} = jar;
     signal.throwIfAborted();
-    let source:string;
-    if (configuredDir) {
-      source = join(configuredDir,file);
-    } else {
+    let bytes = configuredDir ? await verifiedBytes(join(configuredDir,file),sha256,signal) : undefined;
+    if (home && await installedJar(home,jar,extensions?.has(sha256) ?? false,signal)) continue;
+    if (!bytes) {
       const filename = new URL(url).pathname.split('/').at(-1)!;
       const urls = [url];
       if (mirror) urls.unshift(new URL(filename, mirror.endsWith('/') ? mirror : mirror+'/').href);
-      source = await cachedPackageFile(join(cache,'jmeter-plugins',sha256,file),
+      const source = await cachedPackageFile(join(cache,'jmeter-plugins',sha256,file),
         {urls,sha256,signal,proxy,offline:offline === true || downloadsDisabled(env)});
+      bytes = await verifiedBytes(source,sha256,signal);
     }
-    const bytes = await readFile(source,{signal});
-    if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw new Error(`JMeter plugin ${file} has an unexpected digest`);
+    if (!staged) await mkdir(destination,{mode:0o700,recursive:true});
     await writeFile(join(destination,file),bytes,{mode:0o600,flag:'wx',signal});
+    staged = true;
   }
+  return staged;
 }

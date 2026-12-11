@@ -1,5 +1,5 @@
 import {baselineCommon, defaultJmeterPluginIds, jmeterBaselinePlugins} from './jmeter-baseline.js';
-import { stageJmeterPlugins, jmeterCommonPlugin, jmeterConcurrencyPlugin, type JmeterPluginFile } from './jmeter-plugins.js';
+import { selectedJmeterHome, stageJmeterPlugins, jmeterCommonPlugin, jmeterConcurrencyPlugin, type JmeterPluginFile } from './jmeter-plugins.js';
 
 export interface JmeterProtocolPlugin extends JmeterPluginFile {
   id:string; version:string; sampler:string | readonly string[]; dependencies?:readonly JmeterPluginFile[];
@@ -33,7 +33,8 @@ const protocolPlugins: JmeterProtocolPlugin[] = [
     sampler:'vn.zalopay.benchmark.GRPCSampler'},
 ];
 
-interface PluginSelection {plan?:string; controlDir?:string}
+const extensionDigests = new Set([...jmeterBaselinePlugins.map(p=>p.jar.sha256),...protocolPlugins.map(p=>p.sha256)]);
+interface PluginSelection {plan?:string; controlDir?:string; launcher?:string}
 
 /** The install checker verifies every configured ID. Installed engines load the baseline needed by a plan. */
 export async function prepareJmeterProtocolPlugins(destination:string, generatedTree:string, settings:Record<string,unknown>,
@@ -80,7 +81,8 @@ export async function prepareJmeterProtocolPlugins(destination:string, generated
     if (selection.controlDir && [jmeterCommonPlugin.file,jmeterConcurrencyPlugin.file].includes(file.file)) local.push(file);
     else cached.push(file);
   }
-  if (local.length) await stageJmeterPlugins(local,destination,selection.controlDir,settings,env,signal);
-  if (cached.length) await stageJmeterPlugins(cached,destination,undefined,settings,env,signal);
-  return true;
+  const home = await selectedJmeterHome(settings,env,selection.launcher);
+  const localStaged = await stageJmeterPlugins(local,destination,selection.controlDir,settings,env,signal,home,extensionDigests);
+  const cachedStaged = await stageJmeterPlugins(cached,destination,undefined,settings,env,signal,home,extensionDigests);
+  return localStaged || cachedStaged;
 }
