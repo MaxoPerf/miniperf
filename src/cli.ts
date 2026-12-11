@@ -8,7 +8,7 @@ import { bindScenarioManifest } from './scenario-manifest.js';
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { CliArgumentError, defaultConfigFiles, ensurePersonalConfig, expandShorthands, helpText, parseArguments } from './arguments.js';
+import { CliArgumentError, defaultConfigLayers, ensurePersonalConfig, expandShorthands, helpText, parseArguments } from './arguments.js';
 import { createEarlyLogger, createRunArtifacts, saveProviderReports, type RunArtifacts } from './artifacts.js';
 import {cloudPreflight} from './services/hosted.js';
 import { compileConfig } from './config.js';
@@ -72,12 +72,12 @@ async function main(argv: string[]): Promise<number> {
     logger.write('info', `miniperf ${pkg.version}`);
     logger.write('debug', 'Loading configuration');
     const personal = ensurePersonalConfig({noSystemConfigs:options.noSystemConfigs, homeDir:homedir()});
-    const system = defaultConfigFiles({noSystemConfigs:options.noSystemConfigs}).filter(path => path !== personal);
+    const {before,after} = defaultConfigLayers({noSystemConfigs:options.noSystemConfigs});
     const input = expandShorthands(options.configFiles);
     const locationsRequested=options.aliases.includes('locations');
     const standaloneDefaults=locationsRequested ? {'cli-aliases':{locations:defaults['cli-aliases'].locations}} : {};
     const compiled = await compileConfig([...(personal ? [personal] : []), ...input.files], {
-      defaults:options.noSystemConfigs ? standaloneDefaults : defaults, baseFiles:system,
+      defaults:options.noSystemConfigs ? standaloneDefaults : defaults, baseFilesBeforeDefaults:before, baseFiles:after,
       generated:input.generated.map(item => item.config), aliases:options.aliases, overrides:options.overrides,
     });
     const settings = mapping(compiled.config.settings, 'settings');

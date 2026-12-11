@@ -1,6 +1,7 @@
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import {bundledDefaultsFilename, installedPackageDefaults} from './package-defaults.js';
 
 export class CliArgumentError extends Error {
   readonly exitCode = 2;
@@ -93,14 +94,16 @@ export function parseArguments(argv: readonly string[]): Arguments {
 }
 
 export interface DefaultConfigOptions {
+  projectDir?: string;
   homeDir?: string;
   systemDir?: string;
   noSystemConfigs?: boolean;
 }
 
-/** Existing system files, sorted by name, followed by the personal config if present. */
-export function defaultConfigFiles(options: DefaultConfigOptions = {}): string[] {
-  if (options.noSystemConfigs) return [];
+/** System and installed package documents in basename order, followed by the personal configuration. */
+export function defaultConfigLayers(options: DefaultConfigOptions = {}) {
+  const before:string[] = [], after:string[] = [];
+  if (options.noSystemConfigs) return {before,after,personal:null};
   const systemDir = options.systemDir ?? (process.platform === 'darwin' ? '/usr/local/etc/bzt.d' : join(process.platform === 'win32' ? process.execPath.slice(0, 2) + '/' : '/', 'etc', 'bzt.d'));
   const homeDir = options.homeDir ?? homedir();
   let names: string[];
@@ -110,10 +113,24 @@ export function defaultConfigFiles(options: DefaultConfigOptions = {}): string[]
     names = [];
   }
   const files = names.map(name => join(systemDir, name)).filter(path => statSync(path).isFile());
+  // Stable sort preserves system, bundled, then installed-package order for equal basenames.
+  const entries = [...files, null, ...installedPackageDefaults(options.projectDir ?? process.cwd())];
+  const key = (file:string|null) => file===null ? bundledDefaultsFilename : basename(file);
+  entries.sort((a,b) => key(a)<key(b) ? -1 : key(a)>key(b) ? 1 : 0);
+  let group = before;
+  for (const file of entries) {
+    if (file===null) group=after;
+    else group.push(file);
+  }
   const personal = join(homeDir, '.bzt-rc');
-  try { if (statSync(personal).isFile()) files.push(personal); }
+  try { if (statSync(personal).isFile()) return {before,after,personal}; }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  return files;
+  return {before,after,personal:null};
+}
+
+export function defaultConfigFiles(options: DefaultConfigOptions = {}): string[] {
+  const {before,after,personal} = defaultConfigLayers(options);
+  return [...before,...after,...(personal ? [personal] : [])];
 }
 
 /** Initialize the personal configuration only when absent, preserving concurrent edits. */

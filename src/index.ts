@@ -1,3 +1,4 @@
+export {packageDefaultsIndex} from './package-defaults.js';
 export { compileConfig, loadConfig } from './config.js';
 export { compilePlan, type ExecutionPlan, type RunPlan } from './plan.js';
 export { runSession, type SessionOptions } from './session.js';

@@ -35,6 +35,7 @@ export interface ConfigOptions {
   aliases?: string[];
   defaults?: Mapping;
   baseFiles?: string[];
+  baseFilesBeforeDefaults?: string[];
   generated?: Mapping[];
   env?: NodeJS.ProcessEnv;
 }
@@ -273,6 +274,7 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
       throw new Error(`Error reading configuration ${description}: ${error instanceof Error ? error.message : 'unknown error'}`, {cause:error});
     }
   };
+  for (const file of options.baseFilesBeforeDefaults ?? []) await load(file, 'base-file');
   if (options.defaults) {
     validateValue(options.defaults); merge(config, options.defaults);
     sources.push({kind: 'defaults', id: 'defaults'});

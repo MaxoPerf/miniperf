@@ -63,3 +63,18 @@ The CLI writes `miniperf.log` in the run's artifact directory. Use `-l PATH` to 
 Use `miniperf assistant` for local authoring and results, or launch `miniperf mcp` over stdio from an external coding assistant. The [assistant guide](docs/assistants.md), [terminal guide](docs/terminal.md), [native tool guide](docs/native-tools.md) and [schema catalog](docs/schemas.md) cover the implemented interfaces.
 
 To move a local workload to hosted runners, review its files, load profile and locations before starting the run. [Run on MaxoPerf](docs/maxoperf.md)
+
+### Defaults from an installed package
+
+A package can contribute configuration files by shipping a JSON index at its package root. The host exports the machine filename for package authors. For example, a packaging step can write an index for a bundled YAML file.
+
+```js
+import {writeFileSync} from 'node:fs';
+import {packageDefaultsIndex} from '@maxoperf/miniperf';
+
+writeFileSync(packageDefaultsIndex, JSON.stringify(['defaults/30-team.yml']));
+```
+
+Include the index and its named documents in the published tarball. The CLI reads these files as base configuration without importing the package entrypoint. It searches visible npm installation directories from the current project and the runner, including scoped packages and workspace links. The nearest installation of each package name wins. Members must be regular files within the package. A malformed index is ignored, while a named missing file fails configuration loading.
+
+Base documents merge in filename order. For the same filename, system files precede bundled defaults, followed by installed packages. The personal configuration, authored inputs and command-line overrides apply afterward. Use `--no-system-configs` to skip this discovery.
