@@ -28,6 +28,8 @@ A generated or authored plan loads baseline components referenced by their JMX c
 
 The nine IDs use the common plugin library 0.7. When a plan combines a baseline component with a generated control or Random CSV Data Set, the JVM loads a single common library. The JMeter 5.6.3 qualification exercised a Dummy Sampler response, a JSONPath extraction and the uppercase function in one plan. A separate HTTP server received the extracted value. [Dummy Sampler](https://jmeter-plugins.org/wiki/DummySampler/)
 
+The `jpgc-json` 2.7 JSON-to-XML sampler also requires XOM. The baseline omits XOM. Direct JMeter 5.6.3 execution of that sampler recorded zero samples and logged `NoClassDefFoundError: nu/xom/ParentNode`, despite process exit 0. Check the native log and sample count when using this optional converter.
+
 ## Functional runners
 
 On Linux x64 and arm64, a YAML execution that selects `mocha`, `newman`, `pytest` or `robot` can acquire its runner on first use. Supply the test script in the scenario. The JavaScript runners need Node.js and npm on `PATH`. The Python runners need Python 3.8 or newer at `python3`.
