@@ -8,6 +8,8 @@ import {isObject,mapping,type RunPlan} from '../plan.js';
 import {flattenJmx} from './cloud-jmx.js';
 import {resolveCloudTarget} from './cloud-discovery.js';
 
+const providerWorkloadFilename = 'taurus.yml';
+
 type Row=Record<string,unknown>;
 export type CloudWorkload={config:Row;plan:RunPlan;projectDir:string};
 type Api={read:(path:string)=>Promise<Row>;write:(path:string,method:string,body?:unknown)=>Promise<Row>};
@@ -84,7 +86,7 @@ async function collect(work:CloudWorkload) {
       throw Error('Cloud resource file not found: '+path);
     }
     const name=basename(local);
-    if(name==='taurus.yml' || /[\x00-\x1f\x7f"\\]/.test(name) || filenames.has(name) && filenames.get(name)!==real) throw Error('Reserved or conflicting cloud resource basename');
+    if(name===providerWorkloadFilename || /[\x00-\x1f\x7f"\\]/.test(name) || filenames.has(name) && filenames.get(name)!==real) throw Error('Reserved or conflicting cloud resource basename');
     filenames.set(name,real);
     if(parts.has(name)) return {real,name};
     const file=await open(real,constants.O_RDONLY|constants.O_NONBLOCK|constants.O_NOFOLLOW);
@@ -223,18 +225,18 @@ export async function uploadCloudWorkload(work:CloudWorkload,provider:Row,api:Ap
   const files=[...parts];
   for(let offset=0;offset<Math.max(1,files.length);offset+=50) {
     const form=new FormData();
-    if(!offset) form.append('script',new Blob([document],{type:'application/yaml'}),'taurus.yml');
+    if(!offset) form.append('script',new Blob([document],{type:'application/yaml'}),providerWorkloadFilename);
     for(const [i,[name,bytes]] of files.slice(offset,offset+50).entries()) form.append('files['+i+']',bytes,name);
     acknowledge(await api.write(path+'/files','POST',form));
   }
   for(const body of [{configuration:{executionType:provider['cloud-mode'] ?? null}},{shouldSendReportEmail:provider['send-report-email'] ?? false},
     {overrideExecutions:[]},{configuration:{scriptType:providerWorkloadType}}]) acknowledge(await api.write(path,'PATCH',body));
-  const validation=(await api.write(path+'/validate','POST',{files:[{fileName:'taurus.yml'}],performDataMerge:false})).result;
+  const validation=(await api.write(path+'/validate','POST',{files:[{fileName:providerWorkloadFilename}],performDataMerge:false})).result;
   if(!isObject(validation) || validation.success!==true) throw Error('Cloud workload validation was rejected');
   for(let poll=0;poll<100;poll++) {
     const checks=(await api.read(path+'/validations')).result;
     if(!Array.isArray(checks)) throw Error('Invalid cloud validation response');
-    if(checks.some(x=>isObject(x)&&x.fileName==='taurus.yml'&&x.status===100)) return id;
+    if(checks.some(x=>isObject(x)&&x.fileName===providerWorkloadFilename&&x.status===100)) return id;
     if(poll<99) await delay(1000,undefined,{signal});
   }
   throw Error('Cloud workload validation did not complete');

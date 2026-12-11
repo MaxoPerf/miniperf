@@ -117,6 +117,23 @@ test('failed second multipart chunk cannot start a partially uploaded workload',
   assert.deepEqual(f.uploads[1].map(x=>x.field),['files[0]','files[1]']);
   assert.ok(!f.calls.some(c=>c.method==='PATCH' || c.path.endsWith('/start')));
 });
+test('a project file with the provider workload basename is rejected before contacting the peer',async t=>{
+  const f=await fixture(t);
+  await f.run();
+  const reserved=f.uploads[0].find(part=>part.field==='script').name;
+  assert.equal(f.calls.find(call=>call.path.endsWith('/validate')).body.files[0].fileName,reserved);
+  const previousCalls=f.calls.length;
+  await writeFile(join(f.root,'assets',reserved),'caller-owned resource');
+  f.config.execution[0].files.push('assets/'+reserved);
+  await assert.rejects(f.run(),error=>{
+    assert.equal(error.code,1);
+    assert.match(error.stdout+error.stderr,/Reserved or conflicting cloud resource basename/);
+    for(const text of [error.stdout,error.stderr]) assert.ok(!text.toLowerCase().includes(providerWorkloadType));
+    return true;
+  });
+  assert.equal(f.calls.length,previousCalls);
+  assert.equal(await readFile(join(f.root,'assets',reserved),'utf8'),'caller-owned resource');
+});
 test('unsafe collisions, unavailable locations and rejected validation stop before the next mutation',async t=>{
   const f=await fixture(t);await mkdir(join(f.root,'other'));await writeFile(join(f.root,'other','data.csv'),'different');
   f.config.execution[0].files.push('other/data.csv');
