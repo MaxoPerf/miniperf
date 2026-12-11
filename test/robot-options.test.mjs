@@ -52,7 +52,8 @@ process.exit(result.status ?? 1);
 class Listener:
     ROBOT_LISTENER_API_VERSION = 3
     def end_test(self, data, result):
-        Path(__file__).with_name('listenercalls').write_text(result.name)
+        with Path(__file__).with_name('listenercalls').open('a') as out:
+            out.write(result.name + '\\n')
 `);
     const options={
       custom:'--name=Ignored --name=Chosen-Name --outputdir=published --output=wrong.xml --output=native-output.xml --log=native-log.html --report=summary.html --loglevel=WARN --logtitle=OperatorLog --reporttitle=OperatorReport trailing',
