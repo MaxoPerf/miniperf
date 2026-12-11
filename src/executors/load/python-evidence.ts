@@ -1,5 +1,5 @@
 // Generated into the native worker directory only when capture is enabled.
-export const pythonEvidence = String.raw`import base64
+export const pythonEvidenceFields = String.raw`import base64
 import weakref
 
 # The writer masks a bounded text prefix before applying its 64 KiB output cap.
@@ -23,6 +23,9 @@ def _headers(values):
         result[name] = value
     return result
 
+`;
+
+export const pythonEvidence = pythonEvidenceFields + String.raw`
 def _exchange(record, request, method, url, request_body, response, status):
     return dict(kind="exchange", label=record["label"], timestampMs=record["timestampMs"],
                 elapsedMs=record["elapsedMs"], code=record["code"], message=record["message"],

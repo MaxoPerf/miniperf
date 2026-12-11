@@ -11,6 +11,7 @@ import { preparePytestSelection, pytestSelectionEnv, selectionPluginArgs, type P
 import { caseFilePattern, isolationReporter, type PlaywrightCase } from './functional/playwright-discovery.js';
 import { selectedMochaArgs, selectedMochaResult, type MochaCase } from './functional/mocha-discovery.js';
 import { metricsReporter, playwrightMetricsEnv } from './functional/playwright-metrics.js';
+import { apiritifPlugin, collectApiritifCapture, prepareApiritifCapture } from './functional/apiritif-evidence.js';
 import { apiritifCases, prepareApiritif } from './functional/apiritif-iterations.js';
 import { seleniumScenario } from './functional/selenium-actions.js';
 import { seleniumScript } from './functional/selenium-runtime.js';
@@ -68,6 +69,9 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     let dotnet: Awaited<ReturnType<typeof prepareDotnetLoad>> | undefined;
     let robotVariables: string | undefined;
     let robotIterations: Awaited<ReturnType<typeof prepareRobotIterations>> | undefined;
+    const apiritifCapture = executor === 'apiritif' && execution.captureErrorBodies === true && process.platform !== 'win32';
+    let captureDone: Promise<void> | undefined;
+    let captureError: Error | undefined;
     let apiritifRun: Awaited<ReturnType<typeof prepareApiritif>> | undefined;
     let seleniumTransactions: {path: string; labels: string[]} | undefined;
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
@@ -79,6 +83,8 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
         if (executor === 'newman') await prepareNewmanReporter(dir,execution.captureErrorBodies !== false);
         if (pytestCase) await preparePytestSelection(dir);
+        if (executor === 'apiritif' && execution.captureErrorBodies === true && !apiritifCapture)
+          await context.emit({kind:'diagnostic',timestamp:Date.now(),executor,scenarioId,message:'Apiritif transport evidence requires a POSIX worker pipe'});
         if (scheduledDotnet) {
           if (settings.testFilter !== undefined) throw new Error('testFilter requires the single-run .NET test adapter');
           dotnet=await prepareDotnetLoad(dir,script,command,load,{scenarioId,scenarioRef:execution.scenarioName,executor},context.signal,execution.artifactsDir);
@@ -132,13 +138,20 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
             script = apiritifRun.script;
           }
         }
+        if (apiritifCapture) await prepareApiritifCapture(dir, apiritifRun?.sensitive === true);
       },
       startup(context) {
         if (context.signal.aborted) throw context.signal.reason;
-        const args = dotnet ? dotnet.args : python ? [pytestCase?.selector ?? script, ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter=json,' + metricsReporter + ',' + isolationReporter] : [script,'--reporter=json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json')];
+        const args = dotnet ? dotnet.args : python ? [pytestCase?.selector ?? script, ...(apiritifCapture ? ['-p',apiritifPlugin] : []), ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter=json,' + metricsReporter + ',' + isolationReporter] : [script,'--reporter=json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json')];
         const nativeEnv = recordingEnvironment(context,process.env);
         const invocation = functionalCommand(executor, command, args);
-        child = spawn(invocation.file, invocation.args, { cwd, env: { ...nativeEnv, ...robotIterations?.env, ...(executor === 'newman' && {NODE_PATH:[dir,nativeEnv.NODE_PATH].filter(Boolean).join(delimiter)}), ...(pytestCase && pytestSelectionEnv(dir,executor as PytestFramework,pytestCase.id)), ...(executor === 'playwright' && playwrightMetricsEnv(nativeEnv.NODE_OPTIONS)), ...(selectedCase && {MINIPERF_PLAYWRIGHT_CASE_ID:selectedCase.id, MINIPERF_PLAYWRIGHT_DISCOVERY:''}), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: [dotnet ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+        child = spawn(invocation.file, invocation.args, { cwd, env: { ...nativeEnv, ...robotIterations?.env, ...(apiritifCapture && {PYTHONPATH:[dir,nativeEnv.PYTHONPATH].filter(Boolean).join(delimiter)}), ...(executor === 'newman' && {NODE_PATH:[dir,nativeEnv.NODE_PATH].filter(Boolean).join(delimiter)}), ...(pytestCase && pytestSelectionEnv(dir,executor as PytestFramework,pytestCase.id)), ...(executor === 'playwright' && playwrightMetricsEnv(nativeEnv.NODE_OPTIONS)), ...(selectedCase && {MINIPERF_PLAYWRIGHT_CASE_ID:selectedCase.id, MINIPERF_PLAYWRIGHT_DISCOVERY:''}), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: apiritifCapture ? ['ignore','pipe','pipe','pipe'] : [dotnet ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+        if (apiritifCapture) {
+          const stream = child.stdio[3];
+          if (!stream || !('read' in stream)) throw new Error('Missing Apiritif capture pipe');
+          captureDone = collectApiritifCapture(stream,context,{executor,scenarioId,scenarioRef:execution.scenarioName})
+            .catch(error=>{ captureError=error; });
+        }
         if (dotnet) { dotnet.bind(child); context.registerControl?.(dotnet.control); }
         else child.stdout?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
         child.stderr?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
@@ -152,6 +165,8 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
         if (robotIterations) await robotIterations.drain(context);
         if (!finished) return false;
         const result = await close;
+        await captureDone;
+        if (captureError) throw captureError;
         if (launchError) throw new Error(`Unable to launch ${executor}: ${launchError.message}`);
         if (!processed) {
           processed = true;
@@ -302,7 +317,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
         }
       },
       async postProcess(context) {
-        try { await dotnet?.drain(context); await robotIterations?.drain(context); }
+        try { await captureDone; await dotnet?.drain(context); await robotIterations?.drain(context); }
         finally {
           try { await robotIterations?.releaseEmptyFiles(); }
           finally { if (dir) await rm(dir, { recursive: true, force: true }); }

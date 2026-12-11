@@ -16,3 +16,11 @@ A whole expression keeps its native type in JSON. An expression embedded in text
 `settings.env` substitutions follow the normal configuration rules. Reserved `${MAXOPERF_RUNTIME__NAME}` placeholders read the generated worker’s environment at execution time. A missing value fails the iteration. For sensitive values, inherit the variable from the invoking process and keep the placeholder in the configuration.
 
 The generated subset accepts absolute HTTP(S) URLs, scenario and request headers, string bodies, JSON objects or arrays with `Content-Type: application/json`, GET query mappings and form mappings. The native worker reports one timed case for each executed iteration. Nested function expressions, response extractors, scriptless ramps and duration-based scheduling are outside this subset.
+
+## Failed HTTP exchanges
+
+On POSIX, the Apiritif adapter can record HTTP 400 and higher responses and transport failures from the worker’s Python requests session. This works for generated requests and authored pytest scripts. It records the original Apiritif address across redirects. Direct requests calls use the prepared URL. A transport failure has no HTTP status. The native case or iteration report supplies the verdict, including an assertion failure on HTTP 200. A request can produce transport evidence inside a passing test case.
+
+The hook reads only cached response bytes. An unread stream remains available to the caller. A private pipe delivers observations to the ordinary evidence store, which applies redaction and byte and sampling limits. With `settings.captureErrorBodies: false`, the worker starts without the capture plugin or pipe. The Windows worker currently reports transport evidence unavailable.
+
+For a generated journey using private runtime variables, an exchange retains its owning case, method, status and observation time. The address, headers, payloads and native failure text are withheld because a runtime value can appear in any of them.
