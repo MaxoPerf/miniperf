@@ -18,5 +18,5 @@ test('native XML and Playwright JSON share case and observation semantics', () =
 test('functional adapters reject unsupported load rather than ignoring it', async () => {
   const {functionalExecutors} = await import('../dist/executors/functional.js');
   const ctx={signal:new AbortController().signal,emit:async()=>{},reportFailure:()=>{}};
-  for(const settings of [{iterations:2},{concurrency:2},{'hold-for':'30s'},{throughput:5}]) { assert.throws(()=>functionalExecutors.pytest.create({scenario:{script:'test.py'},settings},ctx),/unsupported/i); assert.throws(()=>functionalExecutors.pytest.create({scenario:{script:'test.py'},...settings},ctx),/unsupported/i); }
+  for(const settings of [{iterations:2},{iterations:0},{concurrency:2},{'hold-for':'30s'},{throughput:5}]) { assert.throws(()=>functionalExecutors.pytest.create({scenario:{script:'test.py'},settings},ctx),/unsupported/i); assert.throws(()=>functionalExecutors.pytest.create({scenario:{script:'test.py'},...settings},ctx),/unsupported/i); }
 });

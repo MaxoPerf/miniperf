@@ -6,7 +6,7 @@ import { readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type Fun
 import { observedFailures } from './functional/trace.js';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 
-type Execution = { scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; moduleSettings?: Record<string, unknown>; settings?: Record<string, unknown>; captureErrorBodies?: boolean };
+type Execution = { scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; moduleSettings?: Record<string, unknown>; settings?: Record<string, unknown>; captureErrorBodies?: boolean; runId?: string; sessionId?: string; runnerId?: string };
 function asExecution(config: unknown): Execution {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Functional execution requires a configuration');
   const value = config as Execution;
@@ -14,12 +14,14 @@ function asExecution(config: unknown): Execution {
   return value;
 }
 function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'robot' | 'junit' | 'testng' | 'nunit' | 'xunit' | 'selenium' | 'apiritif' | 'wdio'): LifecycleModule {
-  return { create(config): LifecycleInstance {
+  return { create(config): LifecycleInstance | Promise<LifecycleInstance> {
     const execution = asExecution(config);
+    const isolated = executor === 'pytest' && execution.moduleSettings?.caseIsolation === true;
+    if (isolated && (!execution.runId || !execution.sessionId || !execution.runnerId || !execution.scenarioId)) throw new Error('Isolated case dispatch requires run, session, runner and scenario scope');
     const load = execution.settings ?? (execution as unknown as Record<string, unknown>);
     for (const key of ['iterations', 'concurrency', 'throughput', 'ramp-up', 'hold-for', 'steps']) {
       const value = load[key];
-      if (value !== undefined && value !== null && value !== 0 && !((key === 'iterations' || key === 'concurrency') && value === 1)) throw new Error(`${executor} unsupported execution setting ${key}`);
+      if (value !== undefined && value !== null && !((key === 'iterations' || key === 'concurrency') ? (key === 'concurrency' && isolated ? Number.isSafeInteger(value) && (value as number) > 0 : value === 1) : value === 0)) throw new Error(`${executor} unsupported execution setting ${key}`);
     }
     if ((executor === 'selenium' || executor === 'apiritif') && !(execution.scenario.script as string).endsWith('.py')) throw new Error(`${executor} currently supports Python pytest scripts only`);
     const settings = execution.moduleSettings ?? {};
@@ -30,6 +32,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     const cwd = resolve(execution.projectDir ?? process.cwd());
     const script = resolve(cwd, execution.scenario.script as string);
     const scenarioId = execution.scenarioId ?? execution.scenarioName ?? 'local';
+    if (isolated) return import('./functional/cohort.js').then(({isolatedPytestModule}) => isolatedPytestModule({script,projectDir:cwd,command,isolated:true,runId:execution.runId!,sessionId:execution.sessionId!,runnerId:execution.runnerId!,scenarioId,scenarioRef:execution.scenarioName,initialConcurrency:typeof load.concurrency === 'number' ? load.concurrency : 1}));
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
     let failure = '', processed = false, done = false;
     let launchError: Error | undefined;
