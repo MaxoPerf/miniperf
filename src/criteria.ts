@@ -7,9 +7,9 @@ export interface Criterion {
 }
 export interface CriterionConfig { subject: string; condition: Criterion['condition']; threshold: string | number; label?: string; logic?: Criterion['logic']; timeframe?: string | number; stop?: boolean; fail?: boolean; message?: string; class?: string }
 export interface CriteriaState { triggered: Criterion[]; shouldStop: boolean; failed: boolean; unavailable: Criterion[] }
-interface Entry { criterion: Criterion; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
+interface Entry { criterion: Criterion; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
 
-const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0)?|\d{1,2}(?:\.\d)?)|rc[\w?*.-]+)$/.test(subject);
+const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0)?|\d{1,2}(?:\.\d)?))$/.test(subject);
 function duration(text: string): number {
   const units: Record<string, number> = { ms: 0.001, s: 1, m: 60, h: 3600, d: 86400 };
   const parser = /(\d+(?:\.\d+)?)(ms|s|m|h|d)?/gy;
@@ -28,40 +28,41 @@ function byteCount(text: string): number {
   const units: Record<string, number> = { b: 1, k: 1024, kb: 1024, kib: 1024, m: 1024 ** 2, mb: 1024 ** 2, mib: 1024 ** 2 };
   return Number(match[1]) * (match[2] ? units[match[2].toLowerCase()]! : 1);
 }
+function normalizeCriterion(config: CriterionConfig): Criterion {
+  if (!config || config.class !== undefined) throw new TypeError('custom criterion classes are unsupported');
+  const { subject, condition, label = '', logic = 'for', stop = true, fail = true, message } = config;
+  if (typeof subject !== 'string' || !(validSubject(subject) || (subject.startsWith('rc') && subject.length > 2))) throw new TypeError('unsupported criterion subject');
+  if (typeof label !== 'string' || !['=', '==', '<', '>', '<=', '>='].includes(condition)) throw new TypeError('invalid criterion label or condition');
+  if (typeof stop !== 'boolean' || typeof fail !== 'boolean') throw new TypeError('invalid criterion action');
+  if (!['for', 'within', 'over'].includes(logic)) throw new TypeError('invalid criterion logic');
+  const text = String(config.threshold);
+  const percentage = text.endsWith('%');
+  if (percentage && !/^(succ|fail|rc)/.test(subject)) throw new TypeError('percentage not supported for subject');
+  const raw = percentage ? text.slice(0, -1) : text;
+  const threshold = subject === 'bytes' ? byteCount(raw) : duration(raw);
+  const timeframeSeconds = config.timeframe === undefined ? 0 : duration(String(config.timeframe));
+  if (!Number.isFinite(threshold) || !Number.isInteger(timeframeSeconds) || timeframeSeconds < 0) throw new TypeError('invalid criterion threshold or timeframe');
+  return { subject, condition, threshold, percentage, label, logic, timeframeSeconds, stop, fail, message };
+}
 export function parseCriterion(input: string | CriterionConfig): Criterion {
-  if (typeof input !== 'string') {
-    if (!input || input.class !== undefined) throw new TypeError('custom criterion classes are unsupported');
-    if (input.stop !== undefined && typeof input.stop !== 'boolean' || input.fail !== undefined && typeof input.fail !== 'boolean') throw new TypeError('invalid criterion action');
-    const timeframe = input.timeframe === undefined ? '' : ` ${input.logic ?? 'for'} ${input.timeframe}`;
-    const label = input.label ? ` of ${input.label}` : '';
-    const parsed = parseCriterion(`${input.subject}${label}${input.condition}${input.threshold}${timeframe}, ${input.stop === false ? 'continue' : 'stop'} as ${input.fail === false ? 'non-failed' : 'failed'}`);
-    if (input.logic && !input.timeframe) parsed.logic = input.logic;
-    if (!['for', 'within', 'over'].includes(parsed.logic)) throw new TypeError('invalid criterion logic');
-    parsed.message = input.message; return parsed;
-  }
+  if (typeof input !== 'string') return normalizeCriterion(input);
   let text = input.trim(), message: string | undefined;
   const colon = text.indexOf(':');
   if (colon !== -1) { message = text.slice(0, colon).trim(); text = text.slice(colon + 1).trim(); }
   const parts = text.split(',');
   if (parts.length > 2) throw new TypeError('invalid criterion action');
-  const match = /^([\w?*.-]+)(?:\s+of\s+(.+?))?\s*(<=|>=|==|=|<|>)\s*(\S+?)(?:\s+(for|within|over)\s+(\S+))?$/.exec(parts[0]!.trim());
+  // The reference short form greedily consumes label text up to the last operator character.
+  // Mapping fields bypass that grammar and preserve both the label and the whole operator.
+  const match = /^([\w?*.-]+)(?:\s*of\s*([\S ]+))?\s*(<=|>=|==|=|<|>)\s*(\S+?)(?:\s+(for|within|over)\s+(\S+))?$/.exec(parts[0]!.trim());
   if (!match) throw new TypeError('invalid criterion');
-  const subject = match[1]!;
-  if (!validSubject(subject)) throw new TypeError('unsupported criterion subject');
-  const percentage = match[4]!.endsWith('%');
-  if (percentage && !/^(succ|fail|rc)/.test(subject)) throw new TypeError('percentage not supported for subject');
-  const raw = percentage ? match[4]!.slice(0, -1) : match[4]!;
-  const threshold = subject === 'bytes' ? byteCount(raw) : duration(raw);
-  const timeframeSeconds = match[6] ? duration(match[6]) : 0;
-  if (!Number.isFinite(threshold) || !Number.isInteger(timeframeSeconds) || timeframeSeconds < 0) throw new TypeError('invalid criterion threshold or timeframe');
   let stop = true, fail = true;
   if (parts[1] !== undefined) {
     const action = /^(stop|continue)(?:\s+as\s+(failed|non-failed))?$/.exec(parts[1].trim());
     if (!action) throw new TypeError('invalid criterion action');
     stop = action[1] === 'stop'; fail = action[2] !== 'non-failed';
   }
-  return { subject, condition: match[3] as Criterion['condition'], threshold, percentage,
-    label: match[2]?.trim() ?? '', logic: (match[5] as Criterion['logic']) ?? 'for', timeframeSeconds, stop, fail, message };
+  return normalizeCriterion({ subject: match[1]!, label: match[2], condition: match[3] as Criterion['condition'],
+    threshold: match[4]!, logic: match[5] as Criterion['logic'], timeframe: match[6], stop, fail, message });
 }
 function percentile(hist: Record<string, number> | null, level: number): number | null {
   if (!hist) return null;
@@ -71,8 +72,53 @@ function percentile(hist: Record<string, number> | null, level: number): number 
   for (const [ms,n] of bins) { seen += n; if (seen >= target) return ms / 1000; }
   return null;
 }
-function valueFor(c: Criterion, s: ResultSummary): number | null {
+// Match a response code as a whole string. Only *, ?, and bracket classes are special in fnmatch.
+function responseCodeMatcher(glob: string): (code: string) => boolean {
+  const pattern = Array.from(glob);
+  const tokens: ('*' | ((ch: string) => boolean))[] = [];
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i]!;
+    if (ch === '*') { tokens.push('*'); continue; }
+    if (ch === '?') { tokens.push(() => true); continue; }
+    if (ch === '[') {
+      const negate = pattern[i + 1] === '!';
+      const start = i + (negate ? 2 : 1);
+      const end = pattern.indexOf(']', start + (pattern[start] === ']' ? 1 : 0));
+      if (end !== -1) {
+        const ranges: [number, number][] = [];
+        for (let k = start; k < end; k++) {
+          const low = pattern[k]!.codePointAt(0)!;
+          if (k + 2 < end && pattern[k + 1] === '-') k += 2;
+          ranges.push([low, pattern[k]!.codePointAt(0)!]);
+        }
+        tokens.push(value => {
+          const n = value.codePointAt(0)!;
+          return ranges.some(([low, high]) => n >= low && n <= high) !== negate;
+        });
+        i = end;
+        continue;
+      }
+    }
+    tokens.push(value => value === ch);
+  }
+
+  return code => {
+    const chars = Array.from(code);
+    let at = 0, pos = 0, lastStar = -1, starEnd = 0;
+    while (pos < chars.length) {
+      const token = tokens[at];
+      if (token === '*') { lastStar = at++; starEnd = pos; }
+      else if (token && token(chars[pos]!)) { at++; pos++; }
+      else if (lastStar !== -1) { at = lastStar + 1; pos = ++starEnd; }
+      else return false;
+    }
+    while (tokens[at] === '*') at++;
+    return at === tokens.length;
+  };
+}
+function valueFor(entry: Entry, s: ResultSummary): number | null {
   if (s.selectionUnavailable || s.count === 0) return null;
+  const c = entry.criterion;
   const subject = c.subject;
   if (subject === 'avg-rt') return s.avgRtSeconds;
   if (subject === 'avg-lt') return s.avgLatencySeconds;
@@ -87,9 +133,7 @@ function valueFor(c: Criterion, s: ResultSummary): number | null {
   else if (subject.startsWith('fail')) count = s.knownFailures;
   else if (subject.startsWith('rc')) {
     if (!s.responseCodes) return null;
-    const pattern = subject.slice(2).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-    const regex = new RegExp('^' + pattern + '$');
-    count = Object.entries(s.responseCodes).reduce((n,[code,num]) => n + (regex.test(code) ? num : 0), 0);
+    count = Object.entries(s.responseCodes).reduce((n,[code,num]) => n + (entry.matchesCode!(code) ? num : 0), 0);
   } else return percentile(s.rtHist, Number(subject.slice(1)));
   return c.percentage ? 100 * count / s.count : count;
 }
@@ -104,7 +148,11 @@ export class CriteriaEvaluator {
   private lastSecond = -1;
   private finished = false;
   constructor(criteria: readonly (string | CriterionConfig)[]) {
-    this.entries = criteria.map(value => ({ criterion: parseCriterion(value), triggered: false, unavailable: false, points: [] }));
+    this.entries = criteria.map(value => {
+      const criterion = parseCriterion(value);
+      const matchesCode = criterion.subject.startsWith('rc') ? responseCodeMatcher(criterion.subject.slice(2)) : undefined;
+      return { criterion, matchesCode, triggered: false, unavailable: false, points: [] };
+    });
   }
   observeSecond(timestampMs: number, data: ResultAggregator): CriteriaState {
     if (this.finished) throw new Error('criteria already finished');
@@ -114,8 +162,13 @@ export class CriteriaEvaluator {
       const c = entry.criterion;
       if (!c.timeframeSeconds) continue;
       const summary = data.snapshot({ label: c.label || undefined, fromMs: timestampMs, toMs: timestampMs + 1000 });
-      const value = valueFor(c, summary);
-      if (value === null) { entry.unavailable = true; entry.start = undefined; continue; }
+      const value = valueFor(entry, summary);
+      if (value === null) {
+        entry.unavailable = true;
+        // An absent label supplies no new point. An unmeasured value for an observed population breaks its streak.
+        if (summary.count > 0 || summary.selectionUnavailable) entry.start = undefined;
+        continue;
+      }
       entry.unavailable = false;
       let observed = value;
       if (c.logic !== 'for') {
@@ -139,7 +192,7 @@ export class CriteriaEvaluator {
     for (const entry of this.entries) {
       const c = entry.criterion;
       if (c.timeframeSeconds) continue;
-      const value = valueFor(c, data.snapshot({ label: c.label || undefined }));
+      const value = valueFor(entry, data.snapshot({ label: c.label || undefined }));
       entry.unavailable = value === null;
       if (value !== null && matches(value,c.condition,c.threshold)) entry.triggered = true;
     }

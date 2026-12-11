@@ -56,3 +56,65 @@ test('reports passing, triggered and unavailable criteria separately',()=>{
   ['failure-rate',true,true,false], ['avg-rt>1',false,true,false], ['avg-lt>0.001',false,true,true],
  ]);
 });
+
+test('sustained observations span an absent label and reset on an unavailable measurement', () => {
+  const data = new ResultAggregator();
+  const evaluator = new CriteriaEvaluator(['avg-ct of checkout>0 for 3s']);
+  for (const [second, label, connectMs] of [[1,'checkout',10], [2,'checkout',undefined], [3,'checkout',10], [4,'elsewhere',5], [5,'checkout',10]]) {
+    data.add({...sample('passed'), timestampMs: second * 1000, label, connectMs});
+    const state = evaluator.observeSecond(second * 1000, data);
+    assert.equal(state.unavailable.length, second === 2 || second === 4 ? 1 : 0);
+    assert.equal(state.shouldStop, second === 5);
+  }
+});
+
+test('a measured zero and an absent connect time give different cumulative verdicts', () => {
+  for (const connectMs of [0, undefined]) {
+    const data = new ResultAggregator();
+    data.add({...sample('passed'), connectMs});
+    const result = new CriteriaEvaluator(['avg-ct=0']).finish(data);
+    assert.equal(result.failed, connectMs === 0);
+    assert.equal(result.unavailable.length, connectMs === undefined ? 1 : 0);
+  }
+});
+
+test('preserves literal labels and response code classes in mappings', () => {
+  assert.equal(parseCriterion('hits of checkout>=2').label, 'checkout>');
+  assert.equal(parseCriterion('hits of checkout >2').label, 'checkout ');
+  assert.equal(parseCriterion('hits>=2').condition, '>=');
+  const data = new ResultAggregator();
+  for (const code of ['503','504','200','socket.timeout',']','-']) {
+    data.add({...sample('passed'), label:'cart:mobile', responseCode:code});
+  }
+  for (const [glob, threshold] of [['50[3-4]',2],['[!45]??',1],['socket.*',1],['socket?timeout',1],['[]-]',2],['[9-2]',0],['*[.]timeout',1]]) {
+    const evaluator = new CriteriaEvaluator([{subject:`rc${glob}`,label:'cart:mobile',condition:'==',threshold}]);
+    assert.equal(evaluator.finish(data).triggered.length, 1, glob);
+  }
+});
+
+test('normal YAML CLI keeps a labeled inclusive mapping intact', async t => {
+  const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
+  const {spawnSync} = await import('node:child_process');
+  const {tmpdir} = await import('node:os');
+  const {join, resolve} = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(),'criterion-yaml-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  await writeFile(join(dir,'input.jtl'),'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,25,cart:mobile,503,unavailable,false\n');
+  const base = `execution:
+  - executor: external-results-loader
+    data-file: input.jtl
+reporting:
+  - module: passfail
+    criteria:
+`;
+  const yaml = base + `      - subject: "rc50[34]"
+        label: cart:mobile
+        condition: ">="
+        threshold: 1
+        message: Failed mobile checkout
+`;
+  await writeFile(join(dir,'config.yml'),yaml);
+  const run = spawnSync(process.execPath,[resolve('dist/cli.js'),'-n','config.yml'],{cwd:dir,env:{...process.env,HOME:dir},encoding:'utf8',timeout:15000});
+  assert.equal(run.status,3,run.stdout+run.stderr);
+  assert.match(run.stdout+run.stderr,/Failed mobile checkout/);
+});
