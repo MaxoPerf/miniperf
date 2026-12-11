@@ -47,6 +47,7 @@ export interface ResultBucket extends ResultSummary {
   timestampMs: number; scenarioId: string; scenarioRef?: string; executor: string;
   label: string; sampleKind: SampleKind; stepLabel?: string; outcome: SampleOutcome | 'all';
 }
+interface ScenarioLabels { scenarioRef?: string; executor: string; labels: Set<string> }
 interface Bucket {
   timestampMs: number; scenarioId: string; scenarioRef?: string; executor: string; label: string;
   sampleKind: SampleKind; stepLabel?: string; outcome: SampleOutcome | 'unclassified';
@@ -143,6 +144,28 @@ export class ResultAggregator {
   private readonly failures: string[] = [];
   private historical: HistoricalKpiRow[] = [];
   private historicalErrors: HistoricalErrorRow[] = [];
+  /** Metadata for interactive selection, without computing a percentile per historical second. */
+  transactionIndex(outcome: 'all' | SampleOutcome = 'all'): {latestMs: number | undefined; scenarios: Map<string,ScenarioLabels>} {
+    const scenarios = new Map<string,ScenarioLabels>();
+    let latestMs: number | undefined;
+    function visit(id: string, ref: string | undefined, executor: string, label: string,
+      population: string, second: number): void {
+      latestMs = Math.max(latestMs ?? second,second);
+      let scenario = scenarios.get(id);
+      if (!scenario) {
+        scenario = {scenarioRef:ref,executor,labels:new Set()};
+        scenarios.set(id,scenario);
+      }
+      if (outcome === 'all' || population === outcome) scenario.labels.add(label);
+    }
+    for (const b of this.data.values()) {
+      if (b.sampleKind === 'transaction') visit(b.scenarioId,b.scenarioRef,b.executor,b.label,b.outcome,b.timestampMs);
+    }
+    for (const row of this.historical) {
+      if ((row.sample_kind ?? 'transaction') === 'transaction') visit(row.scenario_id,row.scenario_ref,row.executor,row.label,row.outcome ?? 'all',row.timestamp*1000);
+    }
+    return {latestMs,scenarios};
+  }
   addHistoricalRows(rows: readonly HistoricalKpiRow[], errors: readonly HistoricalErrorRow[] = []): void {
     const next=[...this.historical,...structuredClone(rows)]; summarizeKpiRows(next);
     this.historical=next; this.historicalErrors.push(...structuredClone(errors));

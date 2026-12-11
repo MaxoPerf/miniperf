@@ -51,6 +51,22 @@ test('non-tty emits no control sequences or raw mode',()=>{
  const ui=attachTerminal({aggregator:aggregate(),input,output});ui.refresh();ui.finish('completed');ui.dispose();assert.equal(output.text,'');
 });
 
+test('saved outcome rows retain their exchange and use the latest transaction second',()=>{
+ const a=new ResultAggregator();
+ const row={timestamp:0,source_kind:'kpi',scenario_id:'cart',executor:'k6',label:'checkout',
+   count:1,rt_hist:{'20':1},sum_rt_ms:20,sumsq_rt_ms:400,min_rt_ms:20,max_rt_ms:20};
+ a.addHistoricalRows([{...row,outcome:'all'},{...row,outcome:'failed_error_code'},
+   {...row,timestamp:100,sample_kind:'request',outcome:'all'}],
+   [{timestamp:0,scenario_id:'cart',executor:'k6',label:'checkout',responseCode:'503',responseMessage:'timeout',errorType:'error',sample_count:1}]);
+ const body={scenario_id:'cart',executor:'k6',sample_label:'checkout',response_code:'503',response_message:'timeout',
+   role:'first',request:{method:'GET',url:'/checkout',body_text:null},response:{status:503,body_text:'try later'}};
+ const frame=renderTerminal({aggregator:a,status:'saved',selectedId:'cart',filter:'failed_error_code',
+   detail:true,evidence:[body],evidenceEnabled:true},120,24);
+ assert.match(frame,/Latest second p95 20 ms/);
+ assert.match(frame,/Matching error group/);
+ assert.match(frame,/try later/);
+});
+
 test('captured exchanges require opt in and are labelled related',()=>{
  const evidence=[{scenario_id:'cart',executor:'jmeter',sample_label:'checkout',response_code:'503',response_message:'redacted',role:'first',request:{method:'GET',url:'https://fixture.invalid',body_text:null,body_bytes:0,body_availability:'known_empty'},response:{status:503,body_text:'try later',body_bytes:9,body_availability:'captured',body_encoding:'utf-8'}}];
  const state={aggregator:aggregate(),status:'running',filter:'all',selectedId:'cart',detail:true,evidence};

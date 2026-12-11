@@ -29,23 +29,19 @@ function fit(value: unknown, limit: number): string {
 }
 const pad = (s: string,n: number) => fit(s,n) + ' '.repeat(Math.max(0,n-width(fit(s,n))));
 const ms = (value: number | null) => value === null ? 'unavailable' : `${value} ms`;
-function ids(aggregate: ResultAggregator): string[] { return [...new Set(aggregate.buckets().filter(b => b.sampleKind === 'transaction').map(b => b.scenarioId))].sort(); }
+function ids(aggregate: ResultAggregator): string[] { return [...aggregate.transactionIndex().scenarios.keys()].sort(); }
 
 /** Render the current population from the canonical aggregator; no metrics are synthesized. */
 export function renderTerminal(state: TerminalState, columns = 80, rows = 24): string {
   columns = Math.max(20,Math.floor(columns)); rows = Math.max(5,Math.floor(rows));
-  const aggregate=state.aggregator, buckets=aggregate.buckets();
-  const scenarios = new Map<string, (typeof buckets)[number]>();
-  for (const bucket of buckets) {
-    if (bucket.sampleKind === 'transaction' && !scenarios.has(bucket.scenarioId)) scenarios.set(bucket.scenarioId, bucket);
-  }
+  const aggregate=state.aggregator;
+  const {scenarios,latestMs:latest} = aggregate.transactionIndex(state.filter);
   const scenarioIds = [...scenarios.keys()].sort();
   const selected=scenarioIds.includes(state.selectedId ?? '') ? state.selectedId! : scenarioIds[0];
-  const latest=buckets.reduce((n,b)=>Math.max(n,b.timestampMs),0);
   const now=state.now ?? Date.now();
-  const stale=state.status==='running' && latest>0 && now-latest>5000;
+  const stale=state.status==='running' && latest!==undefined && now-latest>5000;
   const summary=aggregate.snapshot({outcome:state.filter});
-  const current=latest ? aggregate.snapshot({outcome:state.filter,fromMs:latest,toMs:latest+1000}) : undefined;
+  const current=latest!==undefined ? aggregate.snapshot({outcome:state.filter,fromMs:latest,toMs:latest+1000}) : undefined;
   const detail=selected ? aggregate.snapshot({scenarioId:selected,outcome:state.filter}) : undefined;
   const first=selected ? scenarios.get(selected) : undefined;
   const lines=[`miniperf  |  ${state.status.toUpperCase()}${stale?' · STALE':''}`,`Transactions: ${names[state.filter]}  |  ${summary.selectionUnavailable?'unavailable':summary.count+' samples'}`,`Total p95 ${ms(summary.p95Ms)}  |  p99 ${ms(summary.p99Ms)}  |  Latest second p95 ${ms(current?.p95Ms ?? null)}`,''];
@@ -61,7 +57,7 @@ export function renderTerminal(state: TerminalState, columns = 80, rows = 24): s
       if(!state.evidenceEnabled) details.push(state.evidenceNotice ?? 'Exchange capture is off.');
       else if(state.evidenceError) details.push(`Exchange unavailable: ${state.evidenceError}`);
       else {
-        const labels=new Set(buckets.filter(b=>b.scenarioId===selected && b.executor===first.executor && b.sampleKind==='transaction' && (state.filter==='all'||b.outcome===state.filter)).map(b=>b.label));
+        const labels=first.labels;
         const evidence=detail.errors.length ? (state.evidence?.filter(item=>item.scenario_id===selected && item.executor===first.executor && item.sample_label!==null && labels.has(item.sample_label)) ?? []) : [];
         if(!evidence.length) details.push('No captured exchange for this selection.');
         else for(const item of [evidence[(state.evidenceIndex ?? 0) % evidence.length]]) {
