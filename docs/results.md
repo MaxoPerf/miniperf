@@ -1,0 +1,25 @@
+# Reading a local run
+
+The artifact directory contains line-delimited JSON files for metrics and errors and a separate JSON file for captured exchanges. A completed line is one record. A metric line describes an observed population for one second, scenario, executor, label, sample kind and outcome. The scenario ID identifies the execution. The scenario reference links it to the project. Two executors can use the same request label.
+
+## From native records to the wire
+
+The k6 reader uses native HTTP duration points. The JMeter reader reads timings, response codes, assertion failures and success flags from JTL. Each adapter associates the native result with a scenario and emits an observation with its elapsed time and verdict. Generated k6 requests and supported JMeter results can also supply a failed exchange. Original-body availability depends on the native format and capture configuration.
+
+For example, consider 19 successful transactions at 10 ms and one HTTP 503 at 800 ms in a single second. The first 19 could come from k6 and the last from JMeter. The writer emits separate rows per executor and scenario. The following is the blended JMeter label row for this illustrative population.
+
+```json
+{"schema_version":1,"timestamp":1700000000,"scenario_id":"cart","scenario_ref":"checkout","executor":"jmeter","source_kind":"kpi","label":"GET checkout","sample_kind":"transaction","step_label":"","outcome":"all","count":1,"sum_rt_ms":800,"sumsq_rt_ms":640000,"min_rt_ms":800,"max_rt_ms":800,"rt_hist":{"800":1},"throughput":1,"succ":0,"fail":1,"avg_rt":0.8,"stdev_rt":0,"elapsed":800}
+```
+
+The same population also has an outcome-specific row with `outcome: "failed_error_code"`. The writer produces a `COMBINED` label for consumers that need scenario totals. Adding blended rows to outcome rows, or `COMBINED` to its request labels, would count the same work twice. Transaction, request and step populations are independently selectable.
+
+## Percentiles and verdicts
+
+The run aggregator keeps counts, sums, squared sums, bounds and millisecond histogram counts. To combine several seconds, executors or runners, merge the frequencies for corresponding latency buckets. Select the first bucket whose cumulative count reaches the desired fraction of the population. For the example above, the merged frequencies are 19 at 10 ms and one at 800 ms. Rank 19 gives p95 of 10 ms. Rank 20 gives p99 of 800 ms. Averaging the two executors’ p95 values would give 405 ms.
+
+Selecting **Passed** in the terminal gives 19 transactions and p99 of 10 ms. The unfiltered run still contains the HTTP 503. With the criterion `fail>0, continue as failed`, the runner completes the work and exits with code 3. Historical results which lack segmented histograms cannot establish a passed-only percentile.
+
+## Failure evidence
+
+The error stream groups failures by second and identity and records how many samples they represent. The separate evidence snapshot can contain the status, headers and bounded body text of a representative exchange. An error count of 100 does not imply 100 retained bodies. A missing body can mean the format never recorded it, capture was disabled, or the payload was unsuitable for text display. Use the error counts for rates and use the captured exchange to investigate a particular failure.

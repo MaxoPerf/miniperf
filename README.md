@@ -12,21 +12,31 @@ npm test
 node dist/cli.js --help
 ```
 
-A lint-only run validates the configuration without starting a workload. Save this as `example.yml`.
+Run an existing local HTTP service with the following `example.yml`. Set the URL to a service you control. The k6 adapter resolves its native executable from the configured tool path or the tool cache.
 
 ```yaml
 execution:
-  - executor: example:local
+  - executor: k6
     scenario: checkout
+    concurrency: 1
+    iterations: 3
 scenarios:
   checkout:
     requests:
-      - http://127.0.0.1:8080/health
+      - label: health
+        url: http://127.0.0.1:8080/health
+reporting:
+  - module: passfail
+    criteria:
+      - fail>0, continue as failed
 ```
 
 ```sh
 node dist/cli.js -lint example.yml
+node dist/cli.js example.yml
 ```
+
+On an interactive terminal, press `f` to change the displayed outcome population and `e` to inspect available failure evidence. In CI, a triggered failure criterion returns exit code 3. See the [result format and worked example](docs/results.md).
 
 To run an external executor, install its npm package in the project containing your configuration and list it in `settings.plugins`. Select the executor using its manifest ID and contribution name, for example `example:local`. An unregistered executor produces an error before execution. The [SDK guide](packages/sdk/README.md) describes how to build a plugin.
 
