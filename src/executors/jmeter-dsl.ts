@@ -1,3 +1,4 @@
+import { grpcDefaults, grpcSampler } from './load/jmeter-grpc.js';
 import { element, bool, prop, escapeJmx } from './load/jmeter-elements.js';
 export { escapeJmx } from './load/jmeter-elements.js';
 import { durationMs, mapping } from '../plan.js';
@@ -80,7 +81,24 @@ function setVariables(value: unknown): string {
   return element('TestAction','TestActionGui','Set variables',action + args,processor);
 }
 
+const jmeterProtocolHandlers: Record<string,string> = {
+  http:'bzt.jmx.http.HTTPProtocolHandler',
+  grpc:'bzt.jmx.grpc.GRPCProtocolHandler',
+};
+
+export function jmeterHandlerNames(value:unknown):string[] {
+  const handlers=mapping(value,'JMeter protocol-handlers');
+  for (const [name,handler] of Object.entries(handlers)) {
+    if (!Object.hasOwn(jmeterProtocolHandlers,name) || jmeterProtocolHandlers[name] !== handler) {
+      throw new Error(`JMeter requires protocol-handlers.${name} to name the supported native handler`);
+    }
+  }
+  return Object.keys(handlers);
+}
+
 export interface JmeterTreeOptions {
+  artifactsDir?: string;
+  protocolHandlers?: readonly string[];
   projectDir?: string;
   fileSearchPaths?: readonly string[];
   csvSource?: (source: unknown) => string;
@@ -92,11 +110,11 @@ export function jmeterRequestTree(scenario: Obj, catalog: Obj = {}, options: Jme
   return initial + scenarioTree(scenario, catalog, name ? [name] : [], scenario.headers, undefined, options);
 }
 
-export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inputs: JmeterCsvInputs) {
+export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inputs: JmeterCsvInputs & {protocolArtifactsDir?: string; protocolHandlers?: readonly string[]}) {
   const sources: unknown[] = [];
   // Only visited scenarios contribute inputs. Authored fields are XML escaped,
   // so they cannot introduce one of these temporary processing instructions.
-  const xml = jmeterRequestTree(scenario,catalog,{...inputs,csvSource:source=>`<?miniperf-csv ${sources.push(source)-1}?>`});
+  const xml = jmeterRequestTree(scenario,catalog,{...inputs,artifactsDir:inputs.protocolArtifactsDir ?? inputs.artifactsDir,csvSource:source=>`<?miniperf-csv ${sources.push(source)-1}?>`});
   const dataSets: string[] = [];
   for (const raw of sources) {
     const csv = await prepareJmeterCsv(raw,inputs);
@@ -114,7 +132,8 @@ export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inpu
 }
 
 function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown, options: JmeterTreeOptions): string {
-  only(scenario,['requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
+  const grpc=scenario.protocol === 'grpc';
+  only(scenario,[...(grpc ? grpcDefaults : []),...(grpc || scenario.protocol==='http' ? ['protocol'] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
   // The selected scenario initializes variables and global headers for this thread group.
   // Includes have their own sampler defaults and share the thread's current variables.
@@ -124,7 +143,17 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
   const followRedirects = flag(scenario['follow-redirects'],true,'follow-redirects');
 
   function sampler(input: Obj, index: number): string {
+    const protocol=String(scenario.protocol ?? 'http');
+    if (options.protocolHandlers && !options.protocolHandlers.includes(protocol)) throw new Error(`An inline JMeter alias requires protocol-handlers.${protocol}`);
+
     const {['extract-regexp']:regex, ['extract-jsonpath']:json, ['follow-redirects']:redirects, ['think-time']:think, ...leaf} = input;
+    const delay = Math.floor(durationMs(think ?? scenario['think-time']));
+    const children = (delay ? element('ConstantTimer','ConstantTimerGui','Think-Time',prop('ConstantTimer.delay',delay)) : '')
+      + extractors(regex,'regexp') + extractors(json,'jsonpath');
+    if (grpc) {
+      if (redirects !== undefined) throw new Error('follow-redirects is unsupported for gRPC');
+      return grpcSampler(leaf,scenario,options,children);
+    }
     const raw = text(leaf.url,'Request URL');
     // URL resolves relative paths and escapes braces. Keep JMeter expressions intact until sampler execution.
     let marker = 'miniperfvariable';
@@ -142,11 +171,8 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
       + bool('HTTPSampler.follow_redirects',flag(redirects,followRedirects,'follow-redirects')) + bool('HTTPSampler.use_keepalive',true);
     const headers = Object.entries(request.headers).map(([name,value]) =>
       `<elementProp name="" elementType="Header">${prop('Header.name',name)}${prop('Header.value',value)}</elementProp>`).join('');
-    const delay = Math.floor(durationMs(think ?? scenario['think-time']));
-    const children = (headers ? element('HeaderManager','HeaderPanel','Headers',`<collectionProp name="HeaderManager.headers">${headers}</collectionProp>`) : '')
-      + (delay ? element('ConstantTimer','ConstantTimerGui','Think-Time',prop('ConstantTimer.delay',delay)) : '')
-      + extractors(regex,'regexp') + extractors(json,'jsonpath');
-    return element('HTTPSamplerProxy','HttpTestSampleGui',request.label,props,children);
+    const headerManager = headers ? element('HeaderManager','HeaderPanel','Headers',`<collectionProp name="HeaderManager.headers">${headers}</collectionProp>`) : '';
+    return element('HTTPSamplerProxy','HttpTestSampleGui',request.label,props,headerManager + children);
   }
 
   function compile(list: unknown, name: string): string {

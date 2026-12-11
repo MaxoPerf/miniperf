@@ -19,7 +19,7 @@ import { resolveLoadPython } from '../prerequisites/load-python.js';
 import { resolveNativeTool } from '../native-tools.js';
 import { pythonEvidence } from './load/python-evidence.js';
 import { parseRequests as requests, type HttpRequest as Request } from './load/http-requests.js';
-import { escapeJmx, prepareJmeterRequestTree } from './jmeter-dsl.js';
+import { escapeJmx, jmeterHandlerNames, prepareJmeterRequestTree } from './jmeter-dsl.js';
 import { k6NativeShortcuts } from './load/k6-shortcuts.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
@@ -183,14 +183,14 @@ class NativeLoad implements LifecycleInstance {
       if (settings.cmdline) this.k6Args = settings.cmdline.split(' ');
     }
     if (this.id === 'jmeter') allowedSettings.push('plugins');
-    if (this.id === 'jmeter' && settings.class === 'bzt.modules.jmeter.JMeterExecutor') {
-      allowedSettings.push('class');
-      const handlers = settings['protocol-handlers'];
-      const alias = this.config.executor !== 'jmeter';
-      if (handlers !== undefined || (alias && scenario.script === undefined)) {
-        const protocols = mapping(handlers, 'JMeter protocol-handlers');
-        if (protocols.http !== 'bzt.jmx.http.HTTPProtocolHandler' || Object.keys(protocols).length !== 1)
-          throw new Error('An inline HTTP JMeter alias requires protocol-handlers.http: bzt.jmx.http.HTTPProtocolHandler as its only handler');
+    let protocolHandlers: string[] | undefined;
+    if (this.id === 'jmeter') {
+      if (settings.class === 'bzt.modules.jmeter.JMeterExecutor') allowedSettings.push('class');
+      const alias = settings.class === 'bzt.modules.jmeter.JMeterExecutor' && this.config.executor !== 'jmeter';
+      if (settings['protocol-handlers'] !== undefined || (alias && scenario.script === undefined)) {
+        const registered = jmeterHandlerNames(settings['protocol-handlers']);
+        // The built-in executor inherits the default handlers. Class aliases declare their own.
+        if (alias) protocolHandlers = registered;
         allowedSettings.push('protocol-handlers');
       }
     }
@@ -263,7 +263,7 @@ class NativeLoad implements LifecycleInstance {
       if (!Array.isArray(searchPaths) || searchPaths.some(dir => typeof dir !== 'string')) throw new Error('Invalid JMeter file search paths');
       const samplers = await prepareJmeterRequestTree(scenario,mapping(this.config.scenarioCatalog,'scenarios'),{
         projectDir:typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), fileSearchPaths:searchPaths,
-        artifactsDir:this.dir, signal:this.owner.signal, functionalMode:this.config.functionalMode === true,
+        artifactsDir:this.dir, protocolArtifactsDir:root, protocolHandlers, signal:this.owner.signal, functionalMode:this.config.functionalMode === true,
       });
       await this.prepareJmeterPlugins(samplers, settings);
       const hold = this.config['hold-for'];
