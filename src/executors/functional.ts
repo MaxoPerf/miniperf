@@ -57,6 +57,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
     let failure = '', processed = false, done = false;
     let launchError: Error | undefined;
+    let completedNewmanFailures = false;
     return {
       async prepare(context) {
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
@@ -196,6 +197,11 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
                     if (evidence) await context.emit({kind:'failed-exchange',timestamp:evidence.timestamp,evidence});
                   }
                 }
+                // Newman uses exit 1 for both reported case failures and a failed run.
+                const run = report.run;
+                completedNewmanFailures = run?.error === null && Number.isFinite(run.timings?.completed) &&
+                  Array.isArray(run.failures) && run.failures.length > 0 &&
+                  cases.some(sample => sample.status === 'failed' || sample.status === 'broken');
               }
             } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
           }
@@ -220,7 +226,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
           }
           for (const trace of traces) for (const evidence of await observedFailures(trace.path, trace.label, scenarioId, execution.scenarioName ?? scenarioId)) await context.emit({ kind: 'failed-exchange', timestamp: evidence.timestamp as number, evidence });
         }
-        if (result.code !== 0) throw new Error(`${executor} exited ${result.code ?? result.signal}: ${failure.trim() || 'native test run failed'}`);
+        if (result.code !== 0 && !(result.code === 1 && completedNewmanFailures)) throw new Error(`${executor} exited ${result.code ?? result.signal}: ${failure.trim() || 'native test run failed'}`);
         return true;
       },
       async shutdown() {

@@ -48,7 +48,7 @@ test('native Newman distinguishes assertion failures and runtime errors on a rea
     ]};
     await writeFile(join(dir, 'collection.json'), JSON.stringify(collection));
     const {events, error} = await execute('newman', dir, 'collection.json', process.env.MINIPERF_TEST_NEWMAN);
-    assert.ok(error);
+    assert.equal(error, undefined);
     assert.equal(count, 2);
     assert.deepEqual(events.filter(e => e.kind === 'functional-case').map(e => e.status), ['failed', 'failed']);
     const assertion = events.find(e => e.kind === 'observation' && e.label === 'status');
