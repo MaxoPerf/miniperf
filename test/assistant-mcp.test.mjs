@@ -62,6 +62,8 @@ test('reports selected result cohort using real aggregation', async t => {
   await writer.finalize();
   const all = body(await client.callTool({name:'results_explain',arguments:{path:'maxoperf-kpis.ldjson',filter:{outcome:'all'}}}));
   const passed = body(await client.callTool({name:'results_explain',arguments:{path:'maxoperf-kpis.ldjson',filter:{outcome:'passed'}}}));
+  assert.deepEqual(all.summary.outcomes,{passed:19,failed_error_code:1,failed_assertion:0});
+  assert.deepEqual(all.summary.knownOutcomes,all.summary.outcomes);
   assert.deepEqual(all.explanation.all,{count:20,p95Ms:10});
   assert.deepEqual(passed.explanation.passed,{count:19,p95Ms:10});
   assert.deepEqual(all.explanation.failures,{assertion:0,errorCode:1,unclassified:0});

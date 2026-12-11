@@ -5,7 +5,8 @@ import { constants } from 'node:fs';
 import { lstat, open, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { compileConfig } from '../config.js';
-import { compilePlan } from '../plan.js';
+import { captureEnabled } from '../run-output.js';
+import { compilePlan, isObject } from '../plan.js';
 import { lintConfig } from '../lint.js';
 import { ResultAggregator, type ResultFilter, type ResultSummary } from '../results.js';
 import { summarizeKpiRows, type HistoricalKpiRow, type HistoricalSummary } from '../kpi-rows.js';
@@ -110,6 +111,7 @@ export class AssistantService {
       }});
       const {problems} = lintConfig(config);
       if (problems.length) return {validation: {valid:false, diagnostics:redact(problems) as unknown[]}};
+      if (isObject(config.settings)) captureEnabled(config.settings);
       const plan = compilePlan(config);
       if (!plan.executions.length) return {validation:{valid:false, diagnostics:[{message:'At least one execution is required'}]}};
       const baseDigest = digest(JSON.stringify([file.path, digest(file.text), digest(proposed), [...inputs]]));
@@ -196,7 +198,10 @@ export class AssistantService {
       query = scope=>summarizeKpiRows(rows as HistoricalKpiRow[],scope);
     }
     const summary=query(filter);
-    const result = {evidence:{path,filter}, summary:redact(summary), explanation:explainResultScope(query,filter,summary)};
+    // Both outcome maps contain only fixed verdict names and aggregate counts.
+    const safeSummary = {...redact(summary) as Record<string, unknown>, outcomes:summary.outcomes,
+      ...('knownOutcomes' in summary && {knownOutcomes:summary.knownOutcomes})};
+    const result = {evidence:{path,filter}, summary:safeSummary, explanation:explainResultScope(query,filter,summary)};
     if (!includeProviderSummary) return result;
     // Keep file paths, sample labels, free text and unknown legacy outcomes out of the model input.
     const counts = 'unclassified' in summary && (summary.unclassified > 0 || summary.selectionUnavailable) ? null : summary.outcomes;

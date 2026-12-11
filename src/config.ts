@@ -7,6 +7,8 @@ import { parse, parseAllDocuments, type SchemaOptions, type DocumentOptions } fr
 // Implicit CLI and document scalars follow the reference YAML 1.1 resolver.
 const yamlOptions: SchemaOptions & DocumentOptions = {
   version: '1.1',
+  // The reference loader uses its scalar schema even under a document version directive.
+  schema: 'yaml-1.1',
   customTags: tags => tags.map(tag => {
     if (typeof tag === 'string' || !('test' in tag) || !tag.test) return tag;
     if (tag.tag === 'tag:yaml.org,2002:bool') {
