@@ -16,3 +16,30 @@ test('assistant command previews provider payload without sending and can previe
   const result = await runAssistantCommand(['author','--file','test.yml','--content',proposal],dir,{stdout:write,stderr:write});
   assert.equal(result,0); assert.match(output,/concurrency: 2/); assert.match(output,/baseDigest/);
 });
+
+test('provider context requires an explicit KPI summary and preserves unavailable legacy populations', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'assistant-private-results-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const row = {source_kind:'kpi',timestamp:1,scenario_id:'private-scenario',executor:'k6',label:'private-label',outcome:'all',count:2};
+  const source = 'private-file.ldjson';
+  await writeFile(join(dir,source),JSON.stringify(row)+'\n');
+  async function command(extra) {
+    let output='';
+    const code = await runAssistantCommand(['diagnose','--results',source,'--endpoint','http://127.0.0.1:1/v1','--model','local','--prompt','Diagnose','--context','Authorization: Bearer private-token',...extra],dir,{stdout:text=>{output+=text;},stderr:text=>{output+=text;}});
+    return {code, output};
+  }
+  const ordinary = await command([]);
+  const last = value => JSON.parse(value.output.trim().split('\n').at(-1)).preview;
+  assert.equal(ordinary.code,0);
+  assert.equal(last(ordinary).request.messages[0].content,'Diagnose\n\nApproved context:\nAuthorization: [REDACTED]');
+  const opted = await command(['--include-result-summary']);
+  const before = last(opted);
+  assert.equal(opted.code,0);
+  const approvedContext = before.request.messages[0].content;
+  assert.doesNotMatch(approvedContext, /private-/);
+  assert.deepEqual(JSON.parse(approvedContext.split('\n').at(-1)),{samples:2,failures:null,p95Ms:null,p99Ms:null});
+  await writeFile(join(dir,source),JSON.stringify({...row,count:3})+'\n');
+  const stale = await command(['--include-result-summary','--send','--approve-digest',before.digest]);
+  assert.equal(stale.code,1);
+  assert.match(stale.output,/differs from approved preview/);
+});

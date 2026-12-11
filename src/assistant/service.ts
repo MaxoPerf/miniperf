@@ -6,8 +6,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:p
 import { compileConfig } from '../config.js';
 import { compilePlan } from '../plan.js';
 import { lintConfig } from '../lint.js';
-import { ResultAggregator, type ResultFilter } from '../results.js';
-import { summarizeKpiRows, type HistoricalKpiRow } from '../kpi-rows.js';
+import { ResultAggregator, type ResultFilter, type ResultSummary } from '../results.js';
+import { summarizeKpiRows, type HistoricalKpiRow, type HistoricalSummary } from '../kpi-rows.js';
 import { inferVersion, validate, type ErrorBodyItem } from '../schemas/index.js';
 import { bodyAvailability } from '../evidence.js';
 import { redactProviderText } from './provider.js';
@@ -175,7 +175,7 @@ export class AssistantService {
     const meta = metadata(item);
     return {item:{...meta,request:{...meta.request,...snippet(item.request)},response:{...meta.response,...snippet(item.response)}}};
   }
-  async results(path:string, filter:ResultFilter = {}) {
+  async results(path:string, filter:ResultFilter = {}, includeProviderSummary = false) {
     const file = await this.read(path);
     if (file.text && !file.text.endsWith('\n')) throw new Error('Incomplete final LDJSON record');
     const lines = file.text.split('\n').filter(line => line.trim());
@@ -183,14 +183,25 @@ export class AssistantService {
     let rows: (HistoricalKpiRow|UntimedMarker)[];
     try { rows = lines.map(line => JSON.parse(line) as HistoricalKpiRow|UntimedMarker); }
     catch { throw new Error('Invalid result record'); }
+    let summary: ResultSummary | HistoricalSummary;
     if (rows.some(isUntimedMarker)) {
       const filePath = sidecarPath(file.path);
       const sidecar = parseUntimedSidecar((await this.read(relative(this.root,filePath))).text);
       const aggregate = new ResultAggregator();
       aggregate.addHistoricalRows(reconcileUntimed(rows,sidecar));
       aggregate.addUntimedRows(sidecar);
-      return {evidence:{path,filter},summary:redact(aggregate.snapshot(filter))};
+      summary = aggregate.snapshot(filter);
+    } else {
+      summary = summarizeKpiRows(rows as HistoricalKpiRow[],filter);
     }
-    return {evidence:{path,filter},summary:redact(summarizeKpiRows(rows as HistoricalKpiRow[],filter))};
+    const result = {evidence:{path,filter}, summary:redact(summary)};
+    if (!includeProviderSummary) return result;
+    // Keep file paths, sample labels, free text and unknown legacy outcomes out of the model input.
+    const counts = 'unclassified' in summary && (summary.unclassified > 0 || summary.selectionUnavailable) ? null : summary.outcomes;
+    const failures = counts === null ? null : [
+      {category:'assertion', count:counts.failed_assertion},
+      {category:'error_code', count:counts.failed_error_code}
+    ].filter(group => group.count > 0);
+    return {...result, providerSummary:{samples:summary.count, failures, p95Ms:summary.p95Ms, p99Ms:summary.p99Ms}};
   }
 }

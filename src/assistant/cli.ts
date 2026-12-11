@@ -9,11 +9,11 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
   try {
     const [operation,...args] = argv;
     if (!operation || operation === '--help') {
-      out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
+      out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH [--include-result-summary]] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
       return 0;
     }
     if (!['author','diagnose','explain'].includes(operation)) throw new Error('Unknown assistant operation');
-    const flags = new Set(['--send','--apply','--confirm']);
+    const flags = new Set(['--send','--apply','--confirm','--include-result-summary']);
     const allowed = new Set(['--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--context','--mode','--approve-digest','--api-key-env',...flags]);
     const values:Record<string,string> = {};
     for (let i=0;i<args.length;i++) {
@@ -23,8 +23,15 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       else { const value=args[++i]; if (value === undefined || value.startsWith('--')) throw new Error(`Missing value for ${key}`); values[key]=value; }
     }
     const service = await AssistantService.create(workspace,{allowWrites:values['--apply']==='true'});
+    const includeSummary = values['--include-result-summary'] === 'true';
+    if (includeSummary && (!values['--results'] || !values['--endpoint'] || operation === 'author')) {
+      throw new Error('--include-result-summary requires diagnose or explain, --results and an explicit provider');
+    }
+    let summaryContext: string | undefined;
     if (values['--results']) {
-      const result = await service.results(values['--results']);
+      const report = await service.results(values['--results'], {}, includeSummary);
+      if ('providerSummary' in report) summaryContext = JSON.stringify(report.providerSummary);
+      const result = {evidence:report.evidence, summary:report.summary};
       out(`${JSON.stringify({operation,results:result})}\n`);
     }
     if (values['--file'] && values['--content'] === undefined && operation === 'author') {
@@ -46,7 +53,7 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       if (!values['--endpoint'] || !values['--model'] || !values['--prompt']) throw new Error('Provider requires --endpoint, --model and --prompt');
       const mode=values['--mode'] ?? 'local';
       if (mode !== 'local' && mode !== 'byo' && mode !== 'hosted') throw new Error('Unknown provider mode');
-      const options:ProviderOptions={mode,endpoint:values['--endpoint'],model:values['--model'],prompt:values['--prompt'],context:values['--context']};
+      const options:ProviderOptions={mode,endpoint:values['--endpoint'],model:values['--model'],prompt:values['--prompt'],context:[values['--context'],summaryContext].filter(Boolean).join('\n') || undefined};
       const preview=previewProviderRequest(options);
       out(`${JSON.stringify({operation,provider:mode,preview})}\n`);
       if (values['--send']) {
