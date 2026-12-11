@@ -2,10 +2,14 @@
 export const SDK_VERSION = '0.1.0';
 export type Awaitable<T> = T | Promise<T>;
 export interface SampleEvent { kind: string; timestamp: number; [field: string]: unknown }
+/** Cohort controller supplied by the host runtime. */
+export interface CohortControlRegistration { snapshot(): unknown; command(...args: never[]): Promise<unknown> }
 export interface LifecycleContext {
   signal: AbortSignal;
   /** Register an adapter's explicitly supported live control handler. */
   registerControl?: (registration: NativeControlRegistration) => void;
+  /** Register a host cohort and the control kinds the adapter actually implements. */
+  registerCohort?: (controller: CohortControlRegistration, capabilities?: readonly string[]) => void;
   /** Location of the configuration passed to this contribution. */
   provenance?: { source: string; path?: string };
   /** Implementations must await this call to respect the host's queue budget. */

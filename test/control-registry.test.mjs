@@ -59,3 +59,38 @@ test('a non-cooperative snapshot cannot accumulate overlapping requests',async()
  registry.registerNative('worker',{runnerId:'r',scenarioId:'s'},{capabilities:[],snapshot:()=>{calls++;return new Promise(()=>{})},apply:async()=>({status:'rejected',observed:{}})});
  await registry.refreshSnapshots(10);await registry.refreshSnapshots(10);await registry.refreshSnapshots(10);assert.equal(calls,1);assert.match(registry.targets()[0].observationError,/still running/);
 });
+
+test('cohort capabilities are explicitly filtered and cannot be invoked when hidden', async()=>{
+ const {CohortController}=await import('../dist/control.js');
+ const cohort=new CohortController({runId:'run',sessionId:'session',runnerId:'r',scenarioId:'s',createWork:i=>i,throughputUnit:'iterations/s',execute:async(_,ctx)=>new Promise(resolve=>ctx.signal.addEventListener('abort',resolve,{once:true}))});
+ const registry=new ActiveControlRegistry({runId:'run',sessionId:'session'});cohort.start(1);registry.registerCohort('actor',cohort,['concurrency','pause','resume','stop']);
+ assert.deepEqual(registry.targets()[0].capabilities.map(c=>c.kind),['concurrency','pause','resume','stop']);
+ const rejected=await registry.command('actor',{runId:'run',sessionId:'session',revision:1,previousRevision:0,correlationId:'props',kind:'properties',value:{x:1}});assert.equal(rejected.status,'rejected');assert.equal(cohort.snapshot().revision,0);
+ const receipt=await registry.command('actor',{runId:'run',sessionId:'session',revision:1,previousRevision:0,correlationId:'stop',kind:'stop',mode:'force',deadlineMs:1000});assert.equal(receipt.status,'applied');await cohort.finished;
+});
+
+test('cohort revisions persist before effects and stale retries do not mutate a restarted actor',async t=>{
+ const {CohortController}=await import('../dist/control.js');const dir=await mkdtemp(join(tmpdir(),'cohort-revision-'));t.after(()=>rm(dir,{recursive:true,force:true}));const store=new FileRevisionStore(dir);
+ const make=()=>new CohortController({runId:'run',sessionId:'session',runnerId:'r',scenarioId:'s',createWork:i=>i,throughputUnit:'iterations/s',execute:async()=>{}});
+ const first=make(),registry=new ActiveControlRegistry({runId:'run',sessionId:'session',store});registry.registerCohort('actor',first,['pause','stop']);await registry.refreshRevisions();first.start(0);
+ const pause={runId:'run',sessionId:'session',revision:1,previousRevision:0,correlationId:'pause',kind:'pause'};assert.equal((await registry.command('actor',pause)).status,'applied');assert.equal((await store.read('actor')).revision,1);
+ const second=make(),restarted=new ActiveControlRegistry({runId:'run',sessionId:'session',store});restarted.registerCohort('actor',second,['pause','stop']);await restarted.refreshRevisions();second.start(0);assert.equal(second.snapshot().revision,1);
+ assert.equal((await restarted.command('actor',pause)).status,'rejected');assert.equal(second.snapshot().paused,false);
+ const stop={runId:'run',sessionId:'session',revision:2,previousRevision:1,correlationId:'stop',kind:'stop'};assert.equal((await restarted.command('actor',stop)).status,'applied');await second.finished;
+ const stopFirst={...stop,correlationId:'first-stop'};assert.equal((await registry.command('actor',stopFirst)).status,'rejected');assert.equal(first.snapshot().stopped,false);
+});
+
+test('cohort store failure leaves revision and admission unchanged before a fresh retry',async t=>{
+ const {CohortController}=await import('../dist/control.js');const {writeFile,unlink}=await import('node:fs/promises');const dir=await mkdtemp(join(tmpdir(),'cohort-persist-'));t.after(()=>rm(dir,{recursive:true,force:true}));const store=new FileRevisionStore(dir);
+ const cohort=new CohortController({runId:'run',sessionId:'session',runnerId:'r',scenarioId:'s',createWork:i=>i,throughputUnit:'iterations/s',execute:async()=>{}});const registry=new ActiveControlRegistry({runId:'run',sessionId:'session',store});registry.registerCohort('actor',cohort,['pause','stop']);await registry.refreshRevisions();cohort.start(0);
+ const lock=join(dir,`${Buffer.from('actor').toString('base64url')}.json.lock`);await writeFile(lock,'held');const cmd={runId:'run',sessionId:'session',revision:1,previousRevision:0,correlationId:'failed',kind:'pause'};
+ assert.equal((await registry.command('actor',cmd)).status,'rejected');assert.equal(cohort.snapshot().revision,0);assert.equal(cohort.snapshot().paused,false);await unlink(lock);
+ assert.equal((await registry.command('actor',{...cmd,correlationId:'retry'})).status,'applied');assert.equal((await store.read('actor')).revision,1);
+ assert.equal((await registry.command('actor',{...cmd,revision:2,previousRevision:1,correlationId:'stop',kind:'stop'})).status,'applied');await cohort.finished;
+});
+
+test('registry refuses to combine cohort persistence with a second revision store',async t=>{
+ const {CohortController}=await import('../dist/control.js');const dir=await mkdtemp(join(tmpdir(),'cohort-persist-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const cohort=new CohortController({runId:'run',sessionId:'session',runnerId:'r',scenarioId:'s',cases:[],throughputUnit:'cases/s',execute:async()=>{},persistRevision:async()=>{}});
+ const registry=new ActiveControlRegistry({runId:'run',sessionId:'session',store:new FileRevisionStore(dir)});registry.registerCohort('actor',cohort,['stop']);await assert.rejects(registry.refreshRevisions(),/revision store/);
+});

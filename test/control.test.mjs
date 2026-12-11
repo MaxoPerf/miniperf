@@ -100,3 +100,16 @@ test('exposes operation failures and does not retry their assigned cases', async
   assert.equal(controller.snapshot().failed,1);
   assert.match(controller.failures[0].error.message,/operation failed/);
 });
+
+test('retirement waits for native cleanup and retries failure without acknowledging early', async()=>{
+ let tries=0;let release;const cleanup=new Promise(resolve=>{release=resolve});const persisted=[];
+ const controller=new CohortController({runId:'run',sessionId:'session',runnerId:'r1',scenarioId:'s1',createWork:i=>i,throughputUnit:'iterations/s',persistRevision:async revision=>persisted.push(revision),execute:async(_,ctx)=>{await new Promise(resolve=>ctx.signal.addEventListener('abort',resolve,{once:true}));},retire:async ctx=>{assert.equal(ctx.signal.aborted,true);tries++;if(tries===1)throw Error('cleanup transient');await cleanup;}});
+ controller.start(1);const stop=await controller.command(command(1,'stop',{mode:'force',deadlineMs:30}));assert.equal(stop.status,'timeout');assert.equal(controller.snapshot().workers.length,1);assert.equal(controller.snapshot().retirementFailures,1);assert.deepEqual(persisted,[1]);assert.equal((await controller.command(command(1,'stop',{mode:'force',deadlineMs:30}))).status,'timeout');
+ await until(()=>tries>=2);release();await controller.finished;assert.equal(controller.snapshot().workers.length,0);assert.equal(tries,2);
+});
+
+test('finite cohort is not complete until native retirement finishes',async()=>{
+ let release;const cleanup=new Promise(resolve=>{release=resolve});let entered=false;
+ const controller=new CohortController({runId:'run',sessionId:'session',runnerId:'r1',scenarioId:'s1',cases:['one'],throughputUnit:'cases/s',execute:async()=>{},retire:async()=>{entered=true;await cleanup;}});
+ controller.start(1);await until(()=>entered);assert.equal(controller.snapshot().complete,false);let done=false;controller.finished.then(()=>{done=true});await new Promise(r=>setTimeout(r,20));assert.equal(done,false);release();await controller.finished;assert.equal(controller.snapshot().complete,true);
+});

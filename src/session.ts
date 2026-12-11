@@ -1,3 +1,4 @@
+import type { CohortController } from './control.js';
 import type { LifecycleContext, Reporter, SampleEvent } from '@maxoperf/miniperf-sdk';
 import type { ActiveControlRegistry } from './controls/registry.js';
 import { performance } from 'node:perf_hooks';
@@ -204,14 +205,15 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
       const scenarioId = localScenarioId(named,execution.settings,index);
       const actorId = `${execution.executor}:${index+1}`;
       const pluginContext: LifecycleContext = {...context, provenance:{source:options.projectDir, path:`execution[${index}]`},
-        registerControl:options.controls ? registration=>options.controls!.registerNative(actorId,{runnerId:options.runnerId ?? 'local',scenarioId},registration) : undefined};
+        registerControl:options.controls ? registration=>options.controls!.registerNative(actorId,{runnerId:options.runnerId ?? 'local',scenarioId},registration) : undefined,
+        registerCohort:options.controls ? (controller,capabilities)=>{ const cohort=controller as CohortController<unknown>; const snapshot=cohort.snapshot(); if(snapshot.runnerId!==(options.runnerId ?? 'local') || snapshot.scenarioId!==scenarioId)throw new Error('Cohort scope mismatch'); options.controls!.registerCohort(actorId,cohort,capabilities); } : undefined};
       const adapterConfig = {...execution.settings, scenario:execution.scenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
         moduleSettings:mapping(moduleSettings[typeof execution.settings.executor==='string' ? execution.settings.executor : execution.executor], execution.executor),
         runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId,
         projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
         captureErrorBodies:options.captureErrorBodies ?? false};
       const module = await adapter.create(adapterConfig, pluginContext);
-      const scopedContext = (ctx:LifecycleContext):LifecycleContext=>({...ctx,provenance:pluginContext.provenance,registerControl:pluginContext.registerControl});
+      const scopedContext = (ctx:LifecycleContext):LifecycleContext=>({...ctx,provenance:pluginContext.provenance,registerControl:pluginContext.registerControl,registerCohort:pluginContext.registerCohort});
       entries.push({module:{
         prepare:async ctx=>{try {await module.prepare?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
         startup:async ctx=>{try {await module.startup?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
