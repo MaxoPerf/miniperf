@@ -31,7 +31,7 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
     if (values['--results']) {
       const report = await service.results(values['--results'], {}, includeSummary);
       if ('providerSummary' in report) summaryContext = JSON.stringify(report.providerSummary);
-      const result = {evidence:report.evidence, summary:report.summary};
+      const result = {evidence:report.evidence, summary:report.summary, explanation:report.explanation};
       out(`${JSON.stringify({operation,results:result})}\n`);
     }
     if (values['--file'] && values['--content'] === undefined && operation === 'author') {

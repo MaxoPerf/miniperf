@@ -17,9 +17,12 @@ On color terminals, the status heading and selected row have visual emphasis. `N
 | `f` | Cycle all outcomes, passed, failed by error code and failed by assertion. |
 | `w` | Cycle whole run, latest observed second and last 30 seconds. From a pinned second, return to the whole run. |
 | `,` / `.` | Pin the previous or next observed second in the selected tier, skipping gaps. At the end, `.` resumes following the latest second. |
+| `a` | Explain the selected scenario, tier, outcome and window. Press again or Escape to close. |
 | `?` | Open keyboard help. Type to filter bindings. Escape returns to the current selection. |
 
 The latest second follows the selected tier across all outcomes. For example, switching to failed requests can show zero failures in the latest request second even when an earlier request failed. The 30-second window ends at that same observed second and includes the preceding 29 seconds. A pinned UTC second stays fixed across refreshes and tier changes. All-run and latest-second percentiles remain visible beside the selected-window results.
+
+Press `a` in the results view to compare the same scenario and time window across all samples and passing samples. Each p95 comes from its own merged histogram. The explanation also shows the selected cohort’s known failures and any unavailable verdicts. For eligible whole-run transaction scopes with exchange capture enabled, it counts retained error-group and related-sample roles. Several roles can refer to one exchange. In saved runs, `--show-evidence` enables these role counts. The action runs locally and shows no request or response content. Use `[` and `]` to scroll the detail pane.
 
 Press `e` to open a captured exchange for a whole-run transaction error when capture is enabled. Captures carry scenario, executor and label identity. A narrower time window, a child tier or a scenario shared by multiple executors leaves exchange details unavailable. Press `p` to cycle extension panels. Press `q` to stop an active run, then `y` to confirm or `n` or Escape to cancel. Ctrl-C requests a stop immediately.
 

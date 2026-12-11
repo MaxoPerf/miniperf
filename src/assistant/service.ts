@@ -1,3 +1,4 @@
+import {explainResultScope} from './result-explanation.js';
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, sidecarPath, type UntimedMarker } from '../untimed.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -183,18 +184,19 @@ export class AssistantService {
     let rows: (HistoricalKpiRow|UntimedMarker)[];
     try { rows = lines.map(line => JSON.parse(line) as HistoricalKpiRow|UntimedMarker); }
     catch { throw new Error('Invalid result record'); }
-    let summary: ResultSummary | HistoricalSummary;
+    let query:(filter:ResultFilter)=>ResultSummary|HistoricalSummary;
     if (rows.some(isUntimedMarker)) {
       const filePath = sidecarPath(file.path);
       const sidecar = parseUntimedSidecar((await this.read(relative(this.root,filePath))).text);
       const aggregate = new ResultAggregator();
       aggregate.addHistoricalRows(reconcileUntimed(rows,sidecar));
       aggregate.addUntimedRows(sidecar);
-      summary = aggregate.snapshot(filter);
+      query = scope=>aggregate.snapshot(scope);
     } else {
-      summary = summarizeKpiRows(rows as HistoricalKpiRow[],filter);
+      query = scope=>summarizeKpiRows(rows as HistoricalKpiRow[],scope);
     }
-    const result = {evidence:{path,filter}, summary:redact(summary)};
+    const summary=query(filter);
+    const result = {evidence:{path,filter}, summary:redact(summary), explanation:explainResultScope(query,filter,summary)};
     if (!includeProviderSummary) return result;
     // Keep file paths, sample labels, free text and unknown legacy outcomes out of the model input.
     const counts = 'unclassified' in summary && (summary.unclassified > 0 || summary.selectionUnavailable) ? null : summary.outcomes;

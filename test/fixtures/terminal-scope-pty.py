@@ -20,21 +20,27 @@ def resize(fd, width, height):
 
 
 resize(slave, *spec['size'])
+def stop_driver(signum, frame):
+    raise SystemExit(128+signum)
+signal.signal(signal.SIGTERM, stop_driver)
 proc = subprocess.Popen(sys.argv[1:], stdin=slave, stdout=slave, stderr=slave, close_fds=True)
 os.close(slave)
 screen = '\x1b[H\x1b[2J'
 frames = []
+suite_deadline = time.monotonic() + 25
 
 
 def expect(needles):
     data = b''
-    deadline = time.monotonic() + 8
+    deadline = min(suite_deadline, time.monotonic() + 8)
     while time.monotonic() < deadline:
         if select.select([master], [], [], 0.1)[0]:
             try:
                 data += os.read(master, 65536)
             except OSError:
                 break
+            if len(data) > 512 * 1024:
+                raise AssertionError('terminal frame exceeded byte budget')
             frame = data.decode(errors='replace').split(screen)[-1].replace('\r', '')
             if all(word in frame for word in needles):
                 return frame
@@ -49,8 +55,8 @@ try:
         if 'key' in action:
             os.write(master, action['key'].encode())
         frames.append(expect(action['expect']))
-    os.write(master, b'q')
-    if proc.wait(timeout=4) != 0:
+    os.write(master, spec.get('exitKeys','q').encode())
+    if proc.wait(timeout=4) != spec.get('exitCode',0):
         raise AssertionError('inspect returned a nonzero exit')
     print(json.dumps(frames))
 finally:
