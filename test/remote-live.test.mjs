@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { remoteExecutors } from '../dist/executors/remote.js';
 
 // Opt in only when the named Python has pytest installed; the bridge binds loopback.
 test('local bridge launches a real pytest process and consumes its report', {skip:!process.env.MINIPERF_REAL_BRIDGE_PYTHON,timeout:30000}, async()=>{
- const root=await mkdtemp(join(tmpdir(),'remote-live-')),bin=join(root,'bin');await mkdir(bin);await symlink(process.env.MINIPERF_REAL_BRIDGE_PYTHON,join(bin,'python'));
+ const root=await mkdtemp(join(tmpdir(),'remote-live-')),bin=join(root,'bin');await mkdir(bin);await writeFile(join(bin,'python'),'#!/bin/sh\nexec "$MINIPERF_REAL_BRIDGE_PYTHON" "$@"\n',{mode:0o755});
  const project=join(root,'project');await mkdir(project);await writeFile(join(project,'test_live.py'),'def test_actual():\n    assert 2 + 2 == 4\n');
  let child; const calls=[];
  const server=createServer(async(req,res)=>{try{
