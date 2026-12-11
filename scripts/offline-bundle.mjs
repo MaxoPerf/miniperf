@@ -44,7 +44,21 @@ async function create(destination,toolCache) {
     function pack(path) {const output=JSON.parse(runNpm(['pack','--json','--ignore-scripts','--pack-destination',join(dir,'packages')],path));return join(dir,'packages',output[0].filename);}
     const sdk=pack(join(root,'packages/sdk')),cli=pack(root);
     await writeFile(join(temp,'package.json'),JSON.stringify({name:'offline-cache-preparation',version:'1.0.0',private:true}));
-    runNpm(['install','--ignore-scripts','--no-audit','--no-fund','--cache',join(dir,'npm-cache'),sdk,cli],temp,{...process.env,npm_config_registry:'https://registry.npmjs.org/'});
+    const options=['--ignore-scripts','--no-audit','--no-fund','--cache',join(dir,'npm-cache')];
+    const env={...process.env,npm_config_registry:'https://registry.npmjs.org/'};
+    // Resolve the actual tarballs as a consumer, then populate npm's cache without unpacking
+    // and deleting thousands of node_modules files on the connected preparation machine.
+    runNpm(['install','--package-lock-only',...options,sdk,cli],temp,env);
+    const lock=JSON.parse(await readFile(join(temp,'package-lock.json'),'utf8'));
+    const bundled=new Set(['node_modules/@maxoperf/miniperf','node_modules/@maxoperf/miniperf-sdk']);
+    const dependencies=Object.entries(lock.packages).filter(([path])=>path && !bundled.has(path));
+    if(dependencies.every(([,entry])=>entry.resolved?.startsWith('https://registry.npmjs.org/') && entry.integrity)) {
+      const specs=new Set(dependencies.map(([path,entry])=>(entry.name ?? path.split('node_modules/').at(-1))+'@'+entry.version));
+      if(specs.size) runNpm(['cache','add','--prefer-offline',...options,...specs],temp,env);
+    } else {
+      // Preserve npm's normal resolver for any future non-registry dependency.
+      runNpm(['ci',...options],temp,env);
+    }
     // Only npm's content-addressed cache is needed; logs may contain private local data.
     for(const entry of await readdir(join(dir,'npm-cache'))) if(entry!=='_cacache') await rm(join(dir,'npm-cache',entry),{recursive:true,force:true});
     if(toolCache) {await files(toolCache);await cp(toolCache,join(dir,'tools'),{recursive:true,errorOnExist:true});}

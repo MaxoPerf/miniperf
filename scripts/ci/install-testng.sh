@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root="${GITHUB_WORKSPACE:?}/.native-tools/testng"
-mkdir -p "$root"
+mkdir -p "$root/archives"
 cd "$root"
 
 case "$(uname -m)" in
@@ -22,25 +22,41 @@ case "$(uname -m)" in
 esac
 
 fetch() {
-  local url="$1" file="$2" sha="$3"
-  curl --fail --location --silent --show-error --retry 3 "$url" -o "$file"
-  printf '%s  %s\n' "$sha" "$file" | sha256sum --check
+  local url=$1 file=$2 sha=$3 mirror=${4:-} remote
+  local archive="$root/archives/$file"
+  if [[ ! -f $archive ]]; then
+    for remote in "$url" "$mirror"; do
+      [[ -n $remote ]] || continue
+      echo "Fetching $remote" >&2
+      if curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
+          --retry 2 --connect-timeout 15 --max-time 180 "$remote" --output "$archive.part"; then
+        printf '%s  %s\n' "$sha" "$archive.part" | sha256sum --check
+        mv "$archive.part" "$archive"
+        break
+      fi
+    done
+  fi
+  printf '%s  %s\n' "$sha" "$archive" | sha256sum --check
 }
 
-maven=https://repo.maven.apache.org/maven2
-fetch "$maven/org/testng/testng/7.10.2/testng-7.10.2.jar" testng.jar 225fd56447f2e5e439db3b483a79cd9f294fad9f357f8352b12ee6a3411ebb15
-fetch "$maven/com/beust/jcommander/1.82/jcommander-1.82.jar" jcommander.jar deeac157c8de6822878d85d0c7bc8467a19cc8484d37788f7804f039dde280b1
-fetch "$maven/org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar" slf4j.jar a12578dde1ba00bd9b816d388a0b879928d00bab3c83c240f7013bf4196c579a
+maven() {
+  fetch "https://repo.maven.apache.org/maven2/$1" "$2" "$3" \
+    "https://maven-central.storage-download.googleapis.com/maven2/$1"
+}
+
+maven org/testng/testng/7.10.2/testng-7.10.2.jar testng.jar 225fd56447f2e5e439db3b483a79cd9f294fad9f357f8352b12ee6a3411ebb15
+maven com/beust/jcommander/1.82/jcommander-1.82.jar jcommander.jar deeac157c8de6822878d85d0c7bc8467a19cc8484d37788f7804f039dde280b1
+maven org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar slf4j.jar a12578dde1ba00bd9b816d388a0b879928d00bab3c83c240f7013bf4196c579a
 fetch https://github.com/SeleniumHQ/selenium/releases/download/selenium-4.34.0/selenium-server-4.34.0.jar selenium.jar c4ca7b2453abec28ac705cfc61321ba7ed62e886fbfd54c997b133d73c69c508
 fetch "https://archive.mozilla.org/pub/firefox/releases/162.0/$firefox_arch/en-US/firefox-162.0.tar.xz" firefox.tar.xz "$firefox_sha"
 fetch "https://github.com/mozilla/geckodriver/releases/download/v0.37.1/geckodriver-v0.37.1-$gecko_arch.tar.gz" geckodriver.tar.gz "$gecko_sha"
-tar -xJf firefox.tar.xz
-tar -xzf geckodriver.tar.gz
+tar -xJf archives/firefox.tar.xz
+tar -xzf archives/geckodriver.tar.gz
 test -x "${JAVA_HOME:?}/bin/javac"
 {
   printf 'MINIPERF_TEST_JAVA=%s/bin/java\n' "$JAVA_HOME"
-  printf 'MINIPERF_TEST_TESTNG_CP=%s/testng.jar:%s/jcommander.jar:%s/slf4j.jar\n' "$root" "$root" "$root"
-  printf 'MINIPERF_TEST_SELENIUM_JAVA_CP=%s/selenium.jar\n' "$root"
+  printf 'MINIPERF_TEST_TESTNG_CP=%s/archives/testng.jar:%s/archives/jcommander.jar:%s/archives/slf4j.jar\n' "$root" "$root" "$root"
+  printf 'MINIPERF_TEST_SELENIUM_JAVA_CP=%s/archives/selenium.jar\n' "$root"
   printf 'MINIPERF_TEST_FIREFOX=%s/firefox/firefox\n' "$root"
   printf 'MINIPERF_TEST_GECKODRIVER=%s/geckodriver\n' "$root"
 } >> "${GITHUB_ENV:?}"
