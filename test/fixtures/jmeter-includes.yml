@@ -1,0 +1,43 @@
+execution:
+- executor: jmeter
+  scenario: shop
+  iterations: 1
+scenarios:
+  shop:
+    default-address: http://127.0.0.1
+    variables:
+      actor: shop
+      more: "true"
+    headers:
+      X-Actor: ${actor}
+    requests:
+    - url: /inventory
+      label: inventory
+      extract-jsonpath:
+        products:
+          jsonpath: $.items[*]
+          match-no: -1
+    - foreach: product in products
+      do:
+      - include-scenario: buy
+    - while: ${more}
+      do:
+      - url: /poll
+        label: poll
+        extract-jsonpath:
+          more: $.more
+    - include-scenario: state
+    - include-scenario: state
+  buy:
+    variables:
+      actor: nested-default
+    requests:
+    - set-variables:
+        selected: ${product}
+    - url: /buy/${selected}
+      label: buy
+    - include-scenario: state
+  state:
+    requests:
+    - url: /state/${selected}/${actor}
+      label: state

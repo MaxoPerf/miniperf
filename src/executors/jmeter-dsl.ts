@@ -64,10 +64,40 @@ function extractors(raw: unknown, kind: 'regexp' | 'jsonpath'): string {
   }).join('');
 }
 
-export function jmeterRequestTree(scenario: Obj): string {
-  only(scenario,['requests','default-address','headers','force-parent-sample','think-time','follow-redirects'],'generated scenario');
+function variableArguments(value: unknown): string {
+  const values = mapping(value,'JMeter variables');
+  const args = Object.keys(values).sort().map(key => {
+    const item = values[key];
+    if (!['string','number','boolean'].includes(typeof item)) throw new Error(`Invalid JMeter variable ${key}: expected a scalar`);
+    const value = typeof item === 'boolean' ? (item ? 'True' : 'False') : String(item);
+    return `<elementProp name="${escapeJmx(key)}" elementType="Argument">${prop('Argument.name',key)}${prop('Argument.value',value)}${prop('Argument.metadata','=')}</elementProp>`;
+  }).join('');
+  return `<collectionProp name="Arguments.arguments">${args}</collectionProp>`;
+}
+
+function setVariables(value: unknown): string {
+  // Read every right-hand side before updating this virtual user's variables. A zero-duration
+  // flow action contributes no result sample and preserves the previous HTTP verdict.
+  const args = `<elementProp name="miniperf.variables" elementType="Arguments">${variableArguments(value)}</elementProp>`;
+  const action = '<intProp name="ActionProcessor.action">1</intProp><intProp name="ActionProcessor.target">0</intProp>' + prop('ActionProcessor.duration','0');
+  const update = "sampler.getProperty('miniperf.variables').getObjectValue().getArgumentsAsMap().each { key, value -> vars.put(key, value) }";
+  const processor = element('JSR223PreProcessor','TestBeanGUI','Set variables',prop('scriptLanguage','groovy') + prop('script',update));
+  return element('TestAction','TestActionGui','Set variables',action + args,processor);
+}
+
+export function jmeterRequestTree(scenario: Obj, catalog: Obj = {}): string {
+  const name = Object.keys(catalog).find(key => catalog[key] === scenario);
+  const initial = scenario.variables === undefined ? '' : element('Arguments','ArgumentsPanel','Variables',variableArguments(scenario.variables));
+  return initial + scenarioTree(scenario, catalog, name ? [name] : [], scenario.headers, undefined);
+}
+
+function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown): string {
+  only(scenario,['requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects'],'generated scenario');
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
-  const parseRequest = parseHttpRequest(scenario);
+  // The selected scenario initializes variables and global headers for this thread group.
+  // Includes have their own sampler defaults and share the thread's current variables.
+  const address = scenario['default-address'] ?? inheritedAddress;
+  const parseRequest = parseHttpRequest({'default-address':address, headers:rootHeaders});
   const parentSamples = flag(scenario['force-parent-sample'],false,'force-parent-sample');
   const followRedirects = flag(scenario['follow-redirects'],true,'follow-redirects');
 
@@ -76,7 +106,7 @@ export function jmeterRequestTree(scenario: Obj): string {
     const raw = text(leaf.url,'Request URL');
     // URL resolves relative paths and escapes braces. Keep JMeter expressions intact until sampler execution.
     let marker = 'miniperfvariable';
-    while ((raw + String(scenario['default-address'] ?? '')).toLowerCase().includes(marker)) marker += 'x';
+    while ((raw + String(address ?? '')).toLowerCase().includes(marker)) marker += 'x';
     const variables: string[] = [];
     const masked = raw.replace(/\$\{[^{}]+\}/g, value => `${marker}${variables.push(value)-1}z`);
     const request = parseRequest({...leaf, url:masked, label:leaf.label === undefined ? raw : leaf.label}, index);
@@ -113,6 +143,33 @@ export function jmeterRequestTree(scenario: Obj): string {
         const branch = (expression:string, children:string) => element('IfController','IfControllerPanel','If Controller',prop('IfController.condition',expression),children);
         const otherwise = request.else === undefined ? '' : compile(request.else,'if.else');
         return branch(condition,compile(request.then,'if.then')) + (otherwise ? branch(`!(${condition})`,otherwise) : '');
+      }
+      if ('include-scenario' in request) {
+        only(request,['include-scenario'],'include-scenario');
+        const target = text(request['include-scenario'],'include-scenario');
+        if (ancestry.includes(target)) throw new Error('Recursive JMeter include-scenario: ' + [...ancestry,target].join(' -> '));
+        if (!Object.hasOwn(catalog,target)) throw new Error(`Unknown JMeter include-scenario: ${target}`);
+        const child = mapping(catalog[target],`scenarios.${target}`);
+        return element('GenericController','LogicControllerGui',target,'',scenarioTree(child,catalog,[...ancestry,target],rootHeaders,address));
+      }
+      if ('set-variables' in request) {
+        only(request,['set-variables'],'set-variables');
+        if (request['set-variables'] == null) throw new Error('set-variables requires a variable mapping');
+        return setVariables(request['set-variables']);
+      }
+      if ('while' in request) {
+        only(request,['while','do'],'while');
+        if (typeof request.while !== 'string' && typeof request.while !== 'boolean') throw new Error('while requires a JMeter condition');
+        return element('WhileController','WhileControllerGui','While Controller',
+          prop('WhileController.condition',typeof request.while === 'boolean' ? (request.while ? 'True' : 'False') : request.while),compile(request.do,'while.do'));
+      }
+      if ('foreach' in request) {
+        only(request,['foreach','do'],'foreach');
+        const match = /^(.+) in (.+)$/.exec(text(request.foreach,'foreach'));
+        if (!match) throw new Error('foreach requires "<element> in <collection>"');
+        return element('ForeachController','ForeachControlPanel','ForEach Controller',
+          prop('ForeachController.inputVal',match[2]!) + prop('ForeachController.returnVal',match[1]!) + bool('ForeachController.useSeparator',true),
+          compile(request.do,'foreach.do'));
       }
       if ('loop' in request) {
         only(request,['loop','do'],'loop');
