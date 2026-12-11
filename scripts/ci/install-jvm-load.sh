@@ -44,6 +44,10 @@ scala_repo="$RUNNER_TEMP/scala-repository"
 cp -R "$GITHUB_WORKSPACE/test/fixtures/gatling-scala-seed" "$scala_project"
 cp -R "$repo" "$scala_repo"
 unzip -qo "$project/.mvn/wrapper/dists/apache-maven-3.9.9-bin/33b4b2b4/apache-maven-3.9.9-bin.zip" -d "$RUNNER_TEMP/scala-maven"
-"$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" --batch-mode --strict-checksums --no-transfer-progress \
-  "-Dmaven.repo.local=$scala_repo" --file "$scala_project/pom.xml" test-compile
+mvn="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn"
+seed=(--batch-mode --strict-checksums --no-transfer-progress "-Dmaven.repo.local=$scala_repo" --file "$scala_project/pom.xml")
+if ! "$mvn" "${seed[@]}" test-compile; then
+  # The mirror uses the same repository ID so the adapter can resolve the verified artifacts offline.
+  "$mvn" "${seed[@]}" --settings "$GITHUB_WORKSPACE/scripts/ci/maven-central-mirror.xml" --update-snapshots test-compile
+fi
 printf 'MINIPERF_GATLING_SCALA_MAVEN_REPOSITORY=%s\n' "$scala_repo" >> "$GITHUB_ENV"
