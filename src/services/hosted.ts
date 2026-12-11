@@ -1,4 +1,6 @@
 import {basename,extname} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {durationMs} from '../plan.js';
 import {randomUUID} from 'node:crypto';
 import type {LifecycleInstance, Reporter} from '@maxoperf/miniperf-sdk';
 import type {ResultAggregator, ResultSummary} from '../results.js';
@@ -9,7 +11,7 @@ export interface CloudFinalReport {
   reportUrl:string;
   csv:(filename:string)=>Promise<unknown>;
 }
-export interface ExternalOptions {explicitHosted:boolean; results:ResultAggregator; onRemoteResults?:(result:{aggregate:unknown;errors:unknown}, source:CloudFinalReport)=>void|Promise<void>; fetch?:typeof fetch; output?:(message:string)=>void}
+export interface ExternalOptions {explicitHosted:boolean; results:ResultAggregator; onRemoteResults?:(result:{aggregate:unknown;errors:unknown}, source:CloudFinalReport)=>void|Promise<void>; fetch?:typeof fetch; waitForRetry?:(milliseconds:number, signal?:AbortSignal)=>Promise<void>; output?:(message:string)=>void}
 type Dict=Record<string,unknown>;
 const object=(value:unknown):value is Dict=>!!value && typeof value==='object' && !Array.isArray(value);
 const identifier=(value:unknown):string=>{const s=String(value ?? '');if(!/^[A-Za-z0-9_-]+$/.test(s)) throw new Error('Invalid remote identifier');return s;};
@@ -21,22 +23,51 @@ export function providerEndpoint(value:unknown, fallback:string):string {
 export function providerAuth(token:string):Record<string,string> {
   return token.includes(':') ? {Authorization:`Basic ${Buffer.from(token).toString('base64')}`} : {'X-Api-Key':token};
 }
+type ReadPolicy = 'test lookup'|'master status'|'result report'|'single read';
+const attempts:Record<ReadPolicy,number>={'test lookup':10,'master status':5,'result report':2,'single read':1};
+class ProviderRequestError extends Error {}
+
 class ExternalClient {
   readonly address:string; readonly dataAddress:string; private readonly fetcher:typeof fetch; private readonly auth:Record<string,string>;
-  constructor(settings:Dict, options:ExternalOptions) {
+  private readonly timeoutMs:number;
+  constructor(settings:Dict, private readonly options:ExternalOptions) {
     if(!options.explicitHosted) throw new Error('Remote provider requires explicit selection');
     this.address=providerEndpoint(settings.address,'https://a.blazemeter.com');this.dataAddress=providerEndpoint(settings['data-address'],'https://data.blazemeter.com');this.fetcher=options.fetch ?? fetch;
     if(settings.token!==undefined && typeof settings.token!=='string') throw new TypeError('Provider token must be a string');
     const token=settings.token as string|undefined;
     this.auth=token ? providerAuth(token) : {};
+    this.timeoutMs=Math.ceil(durationMs(settings.timeout ?? 30));
+    if (this.timeoutMs<1 || this.timeoutMs>2147483647) throw Error('Provider timeout must be between 1 ms and 2147483647 ms');
   }
-  async request(path:string, method='GET', body?:unknown, data=false):Promise<Dict> {
+  async read(path:string,policy:ReadPolicy,signal?:AbortSignal):Promise<Dict> {
+    const limit=attempts[policy];
+    for (let attempt=1;;attempt++) {
+      signal?.throwIfAborted();
+      const timeout=AbortSignal.timeout(this.timeoutMs);
+      try {
+        return await this.request(path,'GET',undefined,false,signal ? AbortSignal.any([signal,timeout]) : timeout);
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!(error instanceof ProviderRequestError) || attempt>=limit) throw error;
+        const ms=policy==='result report' ? this.timeoutMs : Math.min(60000,1000*1.5**(attempt-1))*(0.75+0.5*Math.random());
+        this.options.output?.(`Retrying provider ${policy} (attempt ${attempt+1}/${limit})`);
+        if (this.options.waitForRetry) await this.options.waitForRetry(ms,signal);
+        else await delay(ms,undefined,{signal});
+      }
+    }
+  }
+  async request(path:string, method:string, body?:unknown, data=false, signal?:AbortSignal):Promise<Dict> {
     let response:Response;
-    try {response=await this.fetcher(`${data?this.dataAddress:this.address}${path}`,{method,headers:{...this.auth,'X-Client-Id':'miniperf',...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'error'});}
-    catch {throw new Error('Provider request failed');}
-    if(!response.ok) throw new Error(`Provider request failed (${response.status})`);
-    let parsed:unknown;try {const text=await response.text();parsed=text ? JSON.parse(text):{};} catch {throw new Error('Provider response is invalid');}
-    if(!object(parsed) || parsed.error) throw new Error('Provider returned an error');return parsed;
+    try {response=await this.fetcher(`${data?this.dataAddress:this.address}${path}`,{method,signal,headers:{...this.auth,'X-Client-Id':'miniperf',...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'error'});}
+    catch {throw new ProviderRequestError('Provider request failed');}
+    if(!response.ok) {
+      await response.body?.cancel().catch(()=>{});
+      throw new ProviderRequestError(`Provider request failed (${response.status})`);
+    }
+    let parsed:unknown;try {const text=await response.text();parsed=text ? JSON.parse(text):{};} catch {throw new ProviderRequestError('Provider response is invalid');}
+    if(!object(parsed)) throw new Error('Provider returned an error');
+    if(parsed.error) throw new ProviderRequestError('Provider returned an error');
+    return parsed;
   }
 }
 const result=(response:Dict):Dict=>{if(!object(response.result)) throw new Error('Provider response is incomplete');return response.result;};
@@ -50,26 +81,26 @@ export function createCloudProvisioner(spec:Dict,settings:Dict,options:ExternalO
   if(!options.onRemoteResults && settings.detach!==true) throw new Error('Remote result consumer is required');
   let master:string|undefined, ended=false, detached=false;
   return {
-    async prepare(){await client.request(`/api/v4/tests/${testId}`);},
+    async prepare(context){await client.read(`/api/v4/tests/${testId}`,'test lookup',context?.signal);},
     async startup(){const res=result(await client.request(`/api/v4/tests/${testId}/start`,'POST'));master=identifier(res.id);options.output?.(`Remote run started: ${master}`);},
-    async check(){
+    async check(context){
       if(!master) throw new Error('Remote run was not started');
       if(settings.detach===true) {detached=true;return true;}
-      const status=result(await client.request(`/api/v4/masters/${master}/status`));
+      const status=result(await client.read(`/api/v4/masters/${master}/status`,'master status',context?.signal));
       if(typeof status.progress!=='number') throw new Error('Remote status is unavailable');
       if(status.progress<140) return false;
       ended=true;
-      const full=result(await client.request(`/api/v4/masters/${master}/full`));
+      const full=result(await client.read(`/api/v4/masters/${master}/full`,'single read',context?.signal));
       if(Array.isArray(full.sessions) && full.sessions.some(s=>object(s)&&Array.isArray(s.errors)&&s.errors.length)) throw new Error('Remote run reported a session failure');
-      if(full.hasThresholds) {const thresholds=result(await client.request(`/api/v4/masters/${master}/reports/thresholds?external=false&source=default`));if(Array.isArray(thresholds.data)&&thresholds.data.some(t=>object(t)&&t.success===false)) throw new Error('Remote run failed a threshold');}
-      const aggregate=(await client.request(`/api/v4/masters/${master}/reports/aggregatereport/data`)).result;
-      const errors=(await client.request(`/api/v4/masters/${master}/reports/errorsreport/data?noDataError=false`)).result;
+      if(full.hasThresholds) {const thresholds=result(await client.read(`/api/v4/masters/${master}/reports/thresholds?external=false&source=default`,'single read',context?.signal));if(Array.isArray(thresholds.data)&&thresholds.data.some(t=>object(t)&&t.success===false)) throw new Error('Remote run failed a threshold');}
+      const aggregate=(await client.read(`/api/v4/masters/${master}/reports/aggregatereport/data`,'result report',context?.signal)).result;
+      const errors=(await client.read(`/api/v4/masters/${master}/reports/errorsreport/data?noDataError=false`,'result report',context?.signal)).result;
       if(aggregate===undefined || errors===undefined) throw new Error('Remote result report is unavailable');
       const id=master;
       await options.onRemoteResults!({aggregate,errors},{aggregate,errors,reportUrl:client.address+'/app/#/masters/'+id,
         csv:async filename=>{
           const query=new URLSearchParams({masterId:id,fileName:basename(filename,extname(filename))});
-          return (await client.request('/api/v4/data/dump?'+query)).result;
+          return (await client.read('/api/v4/data/dump?'+query,'single read',context?.signal)).result;
         }});
       return true;
     },
