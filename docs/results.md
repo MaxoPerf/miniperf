@@ -20,9 +20,9 @@ A streaming reader such as k6 publishes completed seconds while the run is activ
 
 A native suite such as Mocha reports after the suite completes. Its cases retain their original event seconds, even when k6 has already published rows for those seconds. Time-window criteria wait until the readers have finished reporting the seconds being evaluated. Consumers should group records by their timestamp and dimensions because parallel executors can append rows in a different order.
 
-## Connection-time criteria during JTL replay
+## Connection-time criteria during replay
 
-When a complete CSV JTL omits the optional `Connect` column, `avg-ct` criteria include each replayed sample in the denominator. One omitted value and one measured 40 ms give a 20 ms criterion average. The SDK event carries the original fields, and inspection shows the average connection time as unavailable for that population. An empty cell in a present `Connect` column or an unmeasured connection time from another input leaves the combined criterion unavailable.
+A complete CSV JTL with the optional `Connect` column omitted contributes its samples to the `avg-ct` denominator. Gatling v3 text request records also contribute when their layout supports it, including v3.3 with a user ID and v3.4 onward without one. The v3.10 text layout is unqualified. One omitted value and one measured 40 ms give a 20 ms criterion average. The SDK event carries the original fields, and inspection shows the average connection time as unavailable for that population. An empty cell in a present `Connect` column or an unmeasured connection time from an unqualified input leaves the combined criterion unavailable.
 
 ## Histogram precision
 

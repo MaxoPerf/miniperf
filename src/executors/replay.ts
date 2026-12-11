@@ -39,10 +39,10 @@ function xmlSample(text:string): {attrs:Record<string,string>; failure:string|nu
   return {attrs:attrs(tag[1]),failure};
 }
 // Identify original reader events without adding provenance or a synthetic timing to the SDK event.
-const jtlWithoutConnect = new WeakSet<SampleEvent>();
-export function omittedJtlConnect(event: SampleEvent): boolean { return jtlWithoutConnect.has(event); }
+const replayedWithoutConnect = new WeakSet<SampleEvent>();
+export function countsUnmeasuredReplayConnect(event: SampleEvent): boolean { return replayedWithoutConnect.has(event); }
 
-export function createReplayReader(config: Obj, externalJtlCriteria = false) {
+export function createReplayReader(config: Obj, externalReplayCriteria = false) {
   const scenario=mapping(config.scenario,'scenario');
   const file=config['data-file']??scenario['data-file']; const pattern=config['data-file-pattern']??scenario['data-file-pattern'];
   if (typeof file !== 'string' && typeof pattern !== 'string') throw new Error('Replay requires data-file or data-file-pattern');
@@ -61,7 +61,7 @@ export function createReplayReader(config: Obj, externalJtlCriteria = false) {
     if(!format) format=identify(line);
     if(format==='csv') {
       const fields=splitCsv(line); if(!header){header=fields.map(v=>v.trim().toLowerCase()); for(const required of ['timestamp','elapsed','label'])if(!header.includes(required))throw new Error(`Missing JTL column ${required}`);
-        countOmittedConnect = externalJtlCriteria && !header.includes('connect') &&
+        countOmittedConnect = externalReplayCriteria && !header.includes('connect') &&
           ['timeStamp','elapsed','label','allThreads','Latency','responseCode','responseMessage','success'].every(key => fields.includes(key));
         return;}
       if(fields.length!==header.length)throw new Error('Invalid JTL column count');const r=Object.fromEntries(header.map((h,i)=>[h,fields[i]]));
@@ -70,12 +70,42 @@ export function createReplayReader(config: Obj, externalJtlCriteria = false) {
       const assertion=failed && !!r.failuremessage; const message=r.failuremessage||r.responsemessage||'unknown error';
       const sample = event(timestamp,r.label,elapsed,failed?(assertion?'failed_assertion':'unknown'):(marker==='true'?'passed':'unknown'), {...(failed?{failureObserved:true}:{}), ...(code?{responseCode:code}:{}), ...(failed?{error:{code,message}}:{}), ...(r.bytes?{bytes:numeric(r.bytes,'bytes')}:{}), ...(r.latency?{latencyMs:numeric(r.latency,'latency')}:{}), ...(r.connect?{connectMs:numeric(r.connect,'connect')}:{})});
       if (countOmittedConnect && [r.timestamp,r.elapsed,r.latency,r.allthreads,r.bytes ?? '0'].every(value => /^\d+$/.test(value))) {
-        jtlWithoutConnect.add(sample);
+        replayedWithoutConnect.add(sample);
       }
       await send(ctx,sample); return;
     }
     if(format==='ab') {if(!header){header=[];return;} const f=line.split('\t'); if(f.length<6)throw new Error('Invalid AB row');await send(ctx,event(numeric(f[1],'seconds')*1000,'N/A',numeric(f[4],'duration'),'unknown',{connectMs:numeric(f[2],'connect'),latencyMs:numeric(f[5],'latency')}));return;}
-    if(format==='gatling') {const f=line.split('\t'); if(f[0]==='RUN') {const v=f.at(-1)??''; const m=/^(\d+)\.(\d+)/.exec(v); if(!m)throw new Error('Unknown Gatling log version');gatlingLegacy=Number(m[1])<3||(Number(m[1])===3&&Number(m[2])<4);return;} if(f[0]!=='REQUEST')return; const x=gatlingLegacy?[f[0],...f.slice(2)]:f; if(x.length<6)throw new Error('Invalid Gatling request'); if(x[1])return;const start=numeric(x[3],'start'), end=numeric(x[4],'end');if(end<start)throw new Error('Invalid Gatling request duration'); const failed=x[5]!=='OK'; const message=x[6]??'request failed';const code=/\b(?:found|actually)\s+(\d{3})\b/i.exec(message)?.[1];await send(ctx,event(end,x[2],end-start,failed?'unknown':'passed',failed?{failureObserved:true,error:{code:code??'N/A',message},...(code?{responseCode:code}:{})}:{}));return;}
+    if (format === 'gatling') {
+      const fields = line.split('\t');
+      if (fields[0] === 'RUN') {
+        const version = fields.at(-1) ?? '';
+        const match = /^(\d+)\.(\d+)/.exec(version);
+        if (!match) throw new Error('Unknown Gatling log version');
+        const major = Number(match[1]), minor = Number(match[2]);
+        gatlingLegacy = major < 3 || (major === 3 && minor < 4);
+        // The text reader recognizes these v3 layouts and includes their requests in avg-ct.
+        // Version 3.10 has no layout in the reference reader.
+        countOmittedConnect = externalReplayCriteria && /^3\.\d+(?:\.\d+)?$/.test(version) && minor >= 1 && minor !== 10;
+        return;
+      }
+      if (fields[0] !== 'REQUEST') return;
+      const request = gatlingLegacy ? fields.slice(2) : fields.slice(1);
+      if (request.length < 5) throw new Error('Invalid Gatling request');
+      const [group, label, from, to, status, message = 'request failed'] = request;
+      if (group) return;
+      const start = numeric(from,'start'), end = numeric(to,'end');
+      if (end < start) throw new Error('Invalid Gatling request duration');
+      const failed = status !== 'OK';
+      const code = /\b(?:found|actually)\s+(\d{3})\b/i.exec(message)?.[1];
+      const sample = event(end,label,end-start,failed ? 'unknown' : 'passed',failed ? {
+        failureObserved:true, error:{code:code ?? 'N/A',message}, ...(code ? {responseCode:code} : {}),
+      } : {});
+      if (countOmittedConnect && /^\d+$/.test(from) && /^\d+$/.test(to) && (status === 'OK' || status === 'KO')) {
+        replayedWithoutConnect.add(sample);
+      }
+      await send(ctx,sample);
+      return;
+    }
     if(format==='ldjson') {let value:unknown;try{value=JSON.parse(line);}catch{throw new Error('Invalid replay LDJSON');} const row=mapping(value,'replay row'); if(isUntimedMarker(row)) needsSidecar = true; if(row.source_kind!=='kpi' && row.source_kind!=='error')throw new Error('Unsupported replay LDJSON record'); const id=row.source_kind==='kpi'?'scenario-kpi':'scenario-error';const errors=validate(id,inferVersion(id,row),row);if(errors.length)throw new Error(`Invalid replay record: ${errors.join('; ')}`); const ts=typeof row.timestamp==='number'?row.timestamp*1000:Date.parse(String(row.timestamp));if(!Number.isFinite(ts))throw new Error('Invalid replay timestamp'); await send(ctx,{kind:row.source_kind==='kpi'?'replay-aggregate':'replay-error',timestamp:ts,evidenceAvailability:'unavailable',row});}
   }
   async function drain(ctx:LifecycleContext,final:boolean) {
@@ -100,7 +130,7 @@ export function createReplayReader(config: Obj, externalJtlCriteria = false) {
       if(!path){if(final)throw new Error('Replay input pattern matched no nonempty file');return;}
       let st;try{st=await stat(path);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT'&&!final)return;throw e;}
       if(!st.isFile())throw new Error('Replay input must be a file');
-      const id=`${st.dev}:${st.ino}`;if(identity && (identity!==id||st.size<offset)){offset=0;pending='';format=undefined;header=undefined;decoder=new StringDecoder('utf8');}identity=id;
+      const id=`${st.dev}:${st.ino}`;if(identity && (identity!==id||st.size<offset)){offset=0;pending='';format=undefined;header=undefined;countOmittedConnect=false;gatlingLegacy=false;decoder=new StringDecoder('utf8');}identity=id;
       if(st.size>offset){lastChange=Date.now(); const handle=await open(path,'r');try {const buffer=Buffer.alloc(65536);while(offset<st.size){if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,st.size-offset),offset);if(!bytesRead)break;offset+=bytesRead;pending+=decoder.write(buffer.subarray(0,bytesRead));if(Buffer.byteLength(pending)>MAX_PENDING)throw new Error('Replay buffer limit exceeded');await drain(ctx,false);}}finally{await handle.close();}}
       if (final) {
         pending+=decoder.end();

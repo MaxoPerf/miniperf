@@ -12,12 +12,14 @@ const fields = '1700000000000,cart,200,40,20,10,1,true,OK';
 const jtl = connect => header + (connect === undefined ? '' : ',Connect') + '\n' +
   fields + (connect === undefined ? '' : ',' + connect) + '\n';
 
-test('legacy CSV JTL contributes to the criterion denominator while sample and inspection retain missing Connect', async t => {
+test('replay criteria count qualified JTL and Gatling samples while inspection retains missing connect time', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'jtl-connect-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const inputs = [
     ['missing', jtl(undefined)], ['zero', jtl(0)], ['measured', jtl(40)], ['blank', jtl('')],
     ['partial', 'timeStamp,elapsed,label,responseCode,success\n1700000000000,40,cart,200,true\n'],
+    ['gatling-failed', 'RUN\tfixture\t3.3.1\nREQUEST\t1\t\tcart\t1700000000000\t1700000000040\tKO\tunexpected status\n'],
+    ['gatling-unrecognized', 'RUN\tfixture\t3.10.2\nREQUEST\t\tcart\t1700000000000\t1700000000040\tOK\n'],
     ['gatling', 'RUN\tfixture\t3.9.5\nREQUEST\t\tcart\t1700000000000\t1700000000040\tOK\n'],
   ];
   const samples = new Map();
@@ -30,6 +32,9 @@ test('legacy CSV JTL contributes to the criterion denominator while sample and i
   assert.equal(samples.size, inputs.length);
   assert.equal('connectMs' in samples.get('missing'),false);
   assert.equal(samples.get('zero').connectMs,0);
+  assert.equal('connectMs' in samples.get('gatling'),false);
+  assert.equal('connectMs' in samples.get('gatling-failed'),false);
+  assert.equal(samples.get('gatling-failed').failureObserved,true);
   samples.set('native', {...samples.get('missing'), executor:'jmeter', scenarioId:'live-jmeter'});
   samples.set('untimed', {...samples.get('missing'), elapsedMs:null, executor:'pytest', scenarioId:'suite'});
 
@@ -52,7 +57,11 @@ test('legacy CSV JTL contributes to the criterion denominator while sample and i
   await check(['zero'],'avg-ct=0',{code:3,unavailable:false,inspectedConnect:0});
   await check(['measured'],'avg-ct=40ms',{code:3,unavailable:false,inspectedConnect:.04});
   await check(['missing','measured'],'avg-ct=20ms',{code:3,unavailable:false,inspectedConnect:null});
-  for (const id of ['blank','partial','gatling','native','untimed']) {
+  await check(['gatling'],'avg-ct=0',{code:3,unavailable:false,inspectedConnect:null});
+  await check(['missing','gatling'],'avg-ct=0',{code:3,unavailable:false,inspectedConnect:null});
+  await check(['measured','gatling'],'avg-ct=20ms',{code:3,unavailable:false,inspectedConnect:null});
+  await check(['gatling-failed','measured'],'avg-ct=20ms',{code:3,unavailable:false,inspectedConnect:null});
+  for (const id of ['blank','partial','gatling-unrecognized','native','untimed']) {
     await check(['missing',id],'avg-ct=0',{code:0,unavailable:true,inspectedConnect:null});
   }
 });
