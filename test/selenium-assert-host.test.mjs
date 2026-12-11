@@ -39,7 +39,13 @@ test('generated Selenium assertion actions require explicit host settings and a 
   await assert.rejects(prepare(action), /Invalid Selenium assertion host/);
 });
 
-test('validates the generated ChromeDriver path before browser launch', async () => {
+test('validates the generated ChromeDriver path before browser launch', async t => {
+  const priorPin = process.env.SE_CHROMEDRIVER;
+  t.after(() => {
+    if (priorPin === undefined) delete process.env.SE_CHROMEDRIVER;
+    else process.env.SE_CHROMEDRIVER = priorPin;
+  });
+  process.env.SE_CHROMEDRIVER = '/bin/driver';
   async function prepareDriver(moduleSettings) {
     const instance = await functionalExecutors.selenium.create({scenario:{requests:['http://localhost/']}, moduleSettings}, context);
     try { await instance.prepare(context); } finally { await instance.postProcess(context); }
@@ -47,6 +53,7 @@ test('validates the generated ChromeDriver path before browser launch', async ()
   await prepareDriver({chromedriver:{path:'/bin/driver'}});
   await prepareDriver({driverPath:'/bin/driver', chromedriver:{path:'/bin/driver'}});
   await assert.rejects(prepareDriver({driverPath:'/bin/first', chromedriver:{path:'/bin/second'}}), /Conflicting Selenium ChromeDriver paths/);
+  await assert.rejects(prepareDriver({chromedriver:{path:'/bin/different-from-image'}}), /Conflicting Selenium ChromeDriver paths/);
   for (const chromedriver of [null, '/bin/driver', {path:''}, {path:'/bin/driver', version:'other'}]) {
     await assert.rejects(prepareDriver({chromedriver}), /Unsupported Selenium chromedriver settings/);
   }

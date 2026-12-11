@@ -80,7 +80,10 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
                   !('path' in driver) || typeof driver.path !== 'string' || !driver.path.trim()) {
                 throw new Error('Unsupported Selenium chromedriver settings: expected a path');
               }
-              if (driverPath !== undefined && driverPath !== driver.path) throw new Error('Conflicting Selenium ChromeDriver paths');
+              const imageDriverPath = process.env.SE_CHROMEDRIVER;
+              if ((driverPath !== undefined && driverPath !== driver.path) || (imageDriverPath && imageDriverPath !== driver.path)) {
+                throw new Error('Conflicting Selenium ChromeDriver paths');
+              }
               driverPath = driver.path;
             }
             for (const key of ['headless','noSandbox']) if (settings[key] !== undefined && typeof settings[key] !== 'boolean') throw new Error(`Invalid ${key}`);
