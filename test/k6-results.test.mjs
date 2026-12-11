@@ -117,3 +117,19 @@ test('periodic native vus overrides the scenario floor for a two-VU process',
     }
   }
 });
+
+test('a successful native k6 process with no request samples fails the CLI run',
+  {skip:!process.env.MINIPERF_K6_PATH && 'requires native k6'}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'k6-empty-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  await writeFile(join(dir, 'empty.js'), 'export default function() {}');
+  await writeFile(join(dir, 'plan.json'), JSON.stringify({
+    settings:{'artifacts-dir':'out'},
+    execution:[{executor:'k6', scenario:'quiet', iterations:1}],
+    scenarios:{quiet:{script:'empty.js'}},
+    modules:{k6:{path:process.env.MINIPERF_K6_PATH}},
+  }));
+  await assert.rejects(promisify(execFile)(process.execPath, [resolve('dist/cli.js'), '-n', 'plan.json'], {cwd:dir}),
+    error => error.code === 1 && /k6 completed without request observations/.test(error.stdout + error.stderr));
+  assert.equal((await readFile(join(dir, 'out', 'maxoperf-kpis.ldjson'), 'utf8')).trim(), '');
+});

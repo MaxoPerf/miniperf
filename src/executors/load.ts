@@ -479,6 +479,7 @@ class NativeLoad implements LifecycleInstance {
     if (this.childError) throw new Error(`Failed to start ${this.id}: ${this.childError.message}`);
     if(this.code===0 && this.rampBinding) await this.rampBinding.verify();
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
+    if (this.id === 'k6' && this.observationCount === 0) throw new Error('k6 completed without request observations');
     if (this.id === 'jmeter' && this.observationCount === 0) {
       const log=await readFile(join(this.dir,'jmeter.log'),'utf8');
       if (/\b(?:FATAL|ERROR)\b[^\n]*Uncaught exception in thread|\bFATAL\b/.test(log)) throw new Error(`JMeter reported a fatal thread error and emitted no samples; see ${this.dir}`);
