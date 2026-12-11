@@ -1,6 +1,6 @@
 # miniperf
 
-miniperf is a local TypeScript test runner. This development branch includes the YAML configuration compiler, CLI, plugin SDK, lifecycle scheduler, native tool cache and offline schema catalog.
+miniperf runs performance and functional tests from YAML on your machine. Use the terminal to follow each scenario, compare passed and failed transaction timings, and inspect captured HTTP failures. The CLI writes the same versioned result format across executors.
 
 [Choose an executor and check its result format](docs/executors.md)
 
@@ -10,7 +10,7 @@ Use Node.js 22.12 or later and npm.
 
 ```sh
 npm ci
-npm test
+npm run build
 node dist/cli.js --help
 ```
 
