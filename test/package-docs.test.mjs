@@ -31,20 +31,23 @@ test('both package archives include their license and locally linked developer g
 test('public documentation and CLI help use the standalone product name',()=>{
   const retiredNameDigest = 'c34ce311989d8bf0a65b9272905811c857e8c975313327c3deca09d3f95409e1';
   const tokens = new Map();
-  function contains(text,digest) {
+  function contains(text,digest,length) {
     for(const word of text.toLowerCase().match(/[a-z]+/g) ?? []) {
-      if(!tokens.has(word)) tokens.set(word,createHash('sha256').update(word).digest('hex'));
-      if(tokens.get(word)===digest) return true;
+      for(let index=0; index+length<=word.length; index++) {
+        const part=word.slice(index,index+length);
+        if(!tokens.has(part)) tokens.set(part,createHash('sha256').update(part).digest('hex'));
+        if(tokens.get(part)===digest) return true;
+      }
     }
     return false;
   }
-  assert.ok(contains('An EXAMPLE-name',createHash('sha256').update('example').digest('hex')));
+  assert.ok(contains('An oldEXAMPLEName',createHash('sha256').update('example').digest('hex'),7));
   const tracked=execFileSync('git',['ls-files','-z'],{cwd:root,encoding:'utf8'}).split('\0').filter(Boolean);
   for(const path of tracked.filter(file=>/\.mdx?$/i.test(file) || file.startsWith('examples/'))) {
-    assert.equal(contains(path+'\n'+readFileSync(join(root,path),'utf8'),retiredNameDigest),false,path+' contains a retired product name');
+    assert.equal(contains(path+'\n'+readFileSync(join(root,path),'utf8'),retiredNameDigest,6),false,path+' contains a retired product name');
   }
   for(const flag of ['--help','--version']) {
     const output=execFileSync(process.execPath,[join(root,'dist/cli.js'),flag],{encoding:'utf8'});
-    assert.equal(contains(output,retiredNameDigest),false,flag+' contains a retired product name');
+    assert.equal(contains(output,retiredNameDigest,6),false,flag+' contains a retired product name');
   }
 });
