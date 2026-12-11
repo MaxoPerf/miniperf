@@ -318,7 +318,10 @@ class NativeLoad implements LifecycleInstance {
       for (const line of (raw ?? '').split(/\r?\n/)) { const at=line.indexOf(':'); if (at>0) result[line.slice(0,at).trim()]=line.slice(at+1).trim(); }
       return result;
     };
-    await this.evidence(context,{timestamp:sample.timestampMs,duration:sample.elapsedMs,label:sample.label,code:sample.code,message,method:sample.method ?? '',url:sample.url ?? null,requestHeaders:headers(sample.requestHeaders),responseHeaders:headers(sample.responseHeaders),requestBody:sample.requestBody === undefined || !sample.method || ['GET','HEAD'].includes(sample.method.toUpperCase()) ? null : sample.requestBody,responseBody:sample.responseBody?.startsWith('Non-TEXT response data, cannot record:') ? null : sample.responseBody ?? null,source:'jmeter-xml-jtl',status:Number.isInteger(status)&&status>=100&&status<=599?status:null});
+    const responseHeaders=headers(sample.responseHeaders);
+    const responseType=Object.entries(responseHeaders).find(([key])=>key.toLowerCase()==='content-type')?.[1] ?? '';
+    const opaqueBody=/^(?:application\/octet-stream|image\/|audio\/|video\/)/i.test(responseType);
+    await this.evidence(context,{timestamp:sample.timestampMs,duration:sample.elapsedMs,label:sample.label,code:sample.code,message,method:sample.method ?? '',url:sample.url ?? null,requestHeaders:headers(sample.requestHeaders),responseHeaders,requestBody:sample.requestBody === undefined || !sample.method || ['GET','HEAD'].includes(sample.method.toUpperCase()) ? null : sample.requestBody,responseBody:(opaqueBody || sample.responseBody?.startsWith('Non-TEXT response data, cannot record:') || sample.responseBody?.includes('\uFFFD')) ? null : sample.responseBody ?? null,source:'jmeter-xml-jtl',status:Number.isInteger(status)&&status>=100&&status<=599?status:null});
   }
   private async k6Evidence(context:LifecycleContext):Promise<void> {
     const text=await readFile(join(this.dir,'stderr.log'),'utf8');

@@ -10,7 +10,7 @@ import { runSchedule } from '../dist/scheduler.js';
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'load-adapter-'));
   const requests = [];
-  const server = createServer((req, res) => { requests.push(req.url); res.writeHead(req.url.startsWith('/fail') ? 503 : 200, {'Content-Type':'text/plain'}); res.end(req.url.startsWith('/fail') ? 'failed' : 'ok'); });
+  const server = createServer((req, res) => { requests.push(req.url); const failed=req.url.startsWith('/fail') || req.url.startsWith('/binary') || req.url.startsWith('/empty'); res.writeHead(failed ? 503 : 200, {'Content-Type':req.url.startsWith('/binary') ? 'application/octet-stream' : 'text/plain'}); res.end(req.url.startsWith('/binary') ? Buffer.from([0,1,2,255]) : req.url.startsWith('/empty') ? '' : failed ? 'failed' : 'ok'); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await rm(dir, {recursive:true, force:true}); });
   return {dir, requests, url: `http://127.0.0.1:${server.address().port}`};
@@ -218,4 +218,37 @@ test('captured native failure passes the evidence writer and redacts secrets', {
   const written=await readFile(path,'utf8');
   const leaked=[]; const walk=(x,p='')=>{ if (typeof x==='string' && /private-(token|password|secret)/.test(x)) leaked.push(p); else if(x && typeof x==='object') for(const [k,v] of Object.entries(x)) walk(v,`${p}/${k}`); }; walk(JSON.parse(written)); assert.deepEqual(leaked, []);
   assert.match(written,/REDACTED/);
+});
+
+test('concurrent generated k6 scenarios keep captured bodies bound to their own identity', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const f=await fixture(t);
+  const [a,b]=await Promise.all(['one','two'].map(name=>execute('k6',{...common(f),scenarioId:`scenario-${name}`,scenarioName:name,scenario:{requests:[{url:`${f.url}/fail`,method:'POST',body:`body-${name}`,label:'same-label'}]},iterations:1,captureErrorBodies:true})));
+  for (const [result,name] of [[a,'one'],[b,'two']]) {
+    assert.ifError(result.error);
+    const e=result.events.find(e=>e.kind==='failed-exchange')?.evidence;
+    assert.equal(e.scenario_id,`scenario-${name}`); assert.equal(e.scenario_ref,name); assert.equal(e.request.body,`body-${name}`);
+  }
+});
+
+test('native k6 capture limitations produce a diagnostic without invented bodies', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const f=await fixture(t), script=join(f.dir,'native.js');
+  await writeFile(script,`import http from 'k6/http'; export default function(){http.get(${JSON.stringify(f.url+'/fail')});}`);
+  const result=await execute('k6',{...common(f),scenario:{script},captureErrorBodies:true});
+  assert.ifError(result.error);
+  assert.equal(result.events.filter(e=>e.kind==='observation').length,1);
+  assert.equal(result.events.filter(e=>e.kind==='failed-exchange').length,0);
+  assert.match(result.events.find(e=>e.kind==='diagnostic')?.message ?? '',/unavailable/);
+});
+
+test('JMeter binary response is unavailable without corrupting sample counts', {skip: !process.env.MINIPERF_JMETER_PATH && 'set MINIPERF_JMETER_PATH to real JMeter'}, async t => {
+  const f=await fixture(t); const result=await execute('jmeter',{...common(f),scenario:{requests:[`${f.url}/binary`, `${f.url}/empty`]},iterations:1,captureErrorBodies:true});
+  assert.ifError(result.error);
+  const all=result.events.filter(e=>e.kind==='failed-exchange').map(e=>e.evidence);
+  const evidence=all.find(e=>e.request.url.endsWith('/binary'));
+  assert.equal(evidence?.response.status,503);
+  assert.equal(evidence.response.body,null);
+  assert.equal(evidence.response.body_availability,'unavailable');
+  const empty=all.find(e=>e.request.url.endsWith('/empty'));
+  assert.equal(empty?.response.body,'');
+  assert.equal(empty.response.body_availability,'known_empty');
 });
