@@ -107,7 +107,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
                 throw new Error('Invalid Selenium assertion host');
               }
             }
-            const journey = seleniumScenario(execution.scenario, hostAction);
+            const journey = seleniumScenario(execution.scenario, hostAction, settings['generate-flow-markers']);
             for (const key of ['chromeBinary','driverPath']) if (settings[key] !== undefined && typeof settings[key] !== 'string') throw new Error(`Invalid ${key}`);
             let driverPath = settings.driverPath;
             if (settings.chromedriver !== undefined) {
@@ -125,7 +125,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
             for (const key of ['headless','noSandbox']) if (settings[key] !== undefined && typeof settings[key] !== 'boolean') throw new Error(`Invalid ${key}`);
             script = join(dir, 'test_generated.py');
             seleniumTransactions = {path: join(dir, 'transactions.ldjson'), labels: journey.transactions.map(item => item.label)};
-            const payload = JSON.stringify(JSON.stringify({...journey, transactionPath:seleniumTransactions.path, chromeBinary:settings.chromeBinary ?? null, driverPath:driverPath ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
+            const payload = JSON.stringify(JSON.stringify({...journey, scenarioName:execution.scenarioName ?? scenarioId, transactionPath:seleniumTransactions.path, chromeBinary:settings.chromeBinary ?? null, driverPath:driverPath ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
             await writeFile(script, seleniumScript(payload));
           } else {
             apiritifRun = await prepareApiritif(dir, execution.scenario, Number(load.concurrency ?? 1), Number(load.iterations ?? 1));

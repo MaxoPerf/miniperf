@@ -170,9 +170,60 @@ def run_actions(driver, actions, variables, timeout, host_assert):
                     variables[action['variable']] = actual
                 elif actual.strip() != value.strip():
                     raise AssertionError('Selenium element assertion failed')
+class FlowMarkers:
+    def __init__(self, driver, scenario):
+        self.driver = driver
+        self.suite = scenario
+        self.handlers = []
+        self.iteration = None
+        try:
+            import apiritif
+        except ModuleNotFoundError as error:
+            if error.name != 'apiritif':
+                raise
+            return
+        state = apiritif.get_from_thread_store(['scenario_name', 'test_suite', 'data_sources', 'action_handlers'])
+        if state:
+            name, suite, data, handlers = state
+            self.suite = name or suite or scenario
+            self.handlers = handlers or []
+            if data:
+                self.iteration = apiritif.get_iteration()
+
+    def start_fields(self, label):
+        fields = {'testCaseName': label, 'testSuiteName': self.suite}
+        if self.iteration is not None:
+            fields['testDataIterationId'] = self.iteration
+        return fields
+
+    def send(self, stage, fields):
+        for handler in self.handlers:
+            handler.handle(self.driver.session_id, 'test_case_' + stage, fields)
+        for attempt in range(3):
+            try:
+                self.driver.execute_script('/* FLOW_MARKER test-case-' + stage + ' */', fields)
+                break
+            except Exception:
+                if attempt < 2:
+                    time.sleep(1)
+                else:
+                    import logging
+                    logging.getLogger(__name__).warning('Selenium flow marker delivery failed')
+
+    def skipped(self, labels):
+        for label in labels:
+            for handler in self.handlers:
+                try:
+                    handler.handle(self.driver.session_id, 'test_case_start', self.start_fields(label))
+                    handler.handle(self.driver.session_id, 'test_case_stop', {'status':'skipped', 'message':''})
+                except Exception:
+                    import logging
+                    logging.getLogger(__name__).warning('Selenium skipped-step handler failed')
+
 def run_journey(driver, config, host_assert, capture):
     variables = dict(config['variables'])
     first_error = None
+    markers = FlowMarkers(driver, config['scenarioName']) if config.get('markers') else None
     with open(config['transactionPath'], 'w', encoding='utf-8') as report:
         for index, transaction in enumerate(config['transactions']):
             label = resolve_variables(transaction['label'], variables)
@@ -180,6 +231,8 @@ def run_journey(driver, config, host_assert, capture):
             clock = time.perf_counter_ns()
             error = None
             try:
+                if markers:
+                    markers.send('start', markers.start_fields(label))
                 run_actions(driver, transaction['actions'], variables, config['timeout'], host_assert)
             except Exception as failure:
                 error = failure
@@ -192,9 +245,14 @@ def run_journey(driver, config, host_assert, capture):
                       'assertion': isinstance(error, AssertionError)}
             report.write(json.dumps(result) + '\n')
             report.flush()
+            if markers:
+                status = 'passed' if error is None else 'failed' if isinstance(error, AssertionError) else 'broken'
+                markers.send('stop', {'status': status, 'message': '' if error is None else str(error)})
             if capture:
                 capture.drain(driver)
             if error is not None and (config['stopAfterFailure'] or host_assert is not None):
+                if markers and config['stopAfterFailure']:
+                    markers.skipped(item['label'] for item in config['transactions'][index + 1:])
                 break
     if first_error is not None:
         raise first_error

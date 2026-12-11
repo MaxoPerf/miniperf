@@ -111,8 +111,8 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
   return fromFields({type, param: pair[1] ?? argument});
 }
 
-export function seleniumScenario(scenario: Record<string, unknown>, hostAction?: string) {
-  const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'skip-on-failure'].includes(key));
+export function seleniumScenario(scenario: Record<string, unknown>, hostAction?: string, moduleMarkers?: unknown) {
+  const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'skip-on-failure', 'generate-flow-markers'].includes(key));
   if (unknown.length) throw new Error(`Unsupported generated scenario option: ${unknown.join(', ')}`);
   if (scenario.browser !== undefined && String(scenario.browser).toLowerCase() !== 'chrome') {
     throw new Error('Generated Selenium journeys require Chrome');
@@ -140,5 +140,7 @@ export function seleniumScenario(scenario: Record<string, unknown>, hostAction?:
     if (!request.url && !request.actions) throw new Error('Empty Selenium request');
     return {label: String(request.label ?? request.url ?? 'None'), actions};
   });
-  return {variables, timeout, stopAfterFailure, transactions};
+  const markers = scenario['generate-flow-markers'] ?? moduleMarkers ?? false;
+  if (typeof markers !== 'boolean') throw new Error('Selenium generate-flow-markers must be a boolean');
+  return {variables, timeout, stopAfterFailure, transactions, markers};
 }

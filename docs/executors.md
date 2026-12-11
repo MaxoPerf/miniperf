@@ -91,3 +91,10 @@ scenarios:
 For an offline installation check, set `modules.jmeter.plugins: [bzm-rte=3.3.1]` and select `jmeter` in the install-checker service. It verifies all five cached files.
 
 Set the transport explicitly. `NONE` selects plaintext for this local fixture. Include `fields: []` when sending an attention key alone. With these properties omitted, the native sampler can log an error and emit no sample for the operation. Native loopback checks cover connect, attention-key input, a successful and a timed-out text wait, and disconnect. Coordinate, label and tab fields, cursor and field extractors, and cursor, sync and silent waits have JMX generation coverage. TN3270 and TN5250 session behavior remains unverified.
+
+
+### Selenium flow markers
+
+For a generated Chrome journey, set `generate-flow-markers: true` in the scenario or in `modules.selenium`. A scenario setting overrides the module setting. Each executed transaction sends a start and stop WebDriver marker. Native Apiritif action handlers registered in that worker thread receive the same session and lifecycle, including the test-data iteration when one is present.
+
+When `skip-on-failure: true` stops a journey, each remaining transaction sends a start and a skipped stop to the registered action handlers. The browser receives no command for those transactions. They contribute zero hits, errors and latency observations. An error in one handler while reporting a skipped case leaves the remaining handlers active.
