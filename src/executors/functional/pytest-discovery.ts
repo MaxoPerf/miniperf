@@ -1,3 +1,4 @@
+import { pythonChildEnvironment } from '../../prerequisites/python-environment.js';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -75,9 +76,9 @@ def pytest_collection_finish(session):
 export function preparePytestSelection(dir: string) {
   return writeFile(join(dir, plugin+'.py'), python, {mode:0o600});
 }
-export function pytestSelectionEnv(dir: string, framework: PytestFramework, expected = '') {
+export function pytestSelectionEnv(dir: string, framework: PytestFramework, expected = '', env:NodeJS.ProcessEnv=process.env) {
   return {
-    PYTHONPATH:[dir, process.env.PYTHONPATH].filter(Boolean).join(delimiter),
+    PYTHONPATH:[dir, env.PYTHONPATH].filter(Boolean).join(delimiter),
     MINIPERF_CASE_MANIFEST:join(dir,'collection.json'),
     MINIPERF_SELECTED_NODE:expected,
     MINIPERF_INDEPENDENT_FIXTURES:framework === 'pytest' ? '' : '1',
@@ -90,8 +91,10 @@ export async function discoverPytest(command: string, cwd: string, script: strin
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-collect-'));
   try {
     await preparePytestSelection(dir);
+    const env=await pythonChildEnvironment(command,cwd,process.env,signal);
+    signal.throwIfAborted();
     const child = spawn(command,[resolve(cwd,script),'--collect-only','-q',...selectionPluginArgs],{
-      cwd,env:{...process.env,...pytestSelectionEnv(dir,framework)},stdio:['ignore','pipe','pipe'],detached:process.platform !== 'win32',
+      cwd,env:{...env,...pytestSelectionEnv(dir,framework,'',env)},stdio:['ignore','pipe','pipe'],detached:process.platform !== 'win32',
     });
     let diagnostics = '', timer: ReturnType<typeof setTimeout> | undefined;
     for (const stream of [child.stdout,child.stderr]) stream.on('data',chunk => {diagnostics=(diagnostics+chunk).slice(-8192);});

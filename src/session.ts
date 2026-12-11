@@ -15,6 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { type CloudFinalReport, cloudPreflight, createCloudProvisioner, createExternalReporter } from './services/hosted.js';
 import type { MonitoringSample } from './services/monitoring.js';
 import { provisionerFromSettings } from './services/provider-console.js';
+import { withPythonPackageScope } from './prerequisites/python-environment.js';
 import { exposeExistingPythonPackages } from './services/pip-install.js';
 import { createBuiltinReporter, createBuiltinService, ToolCheckComplete } from './services.js';
 import { classicExecutors } from './executors/classic.js';
@@ -114,7 +115,11 @@ export interface SessionOptions {
   onPanels?: (panels: TerminalPanel[])=>void;
   onSample?: (sample: SampleEvent) => void | Promise<void>;
 }
-export async function runSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {
+export function runSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {
+  return withPythonPackageScope(options.artifactsDir ?? options.projectDir, () => executeSession(plan,config,options));
+}
+
+async function executeSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {
   if(await cloudPreflight(config,false,text=>(options.warning ?? options.log)?.(text),options.signal)) return {samples:0,plugins:[],monitoring:[]};
   plan=resolveBuiltinPlan(plan,config);
   if (options.controls && (!options.runId || !options.sessionId || !options.runnerId)) throw new Error('Controls require runId, sessionId and runnerId');

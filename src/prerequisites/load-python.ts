@@ -1,3 +1,4 @@
+import { pythonChildEnvironment } from './python-environment.js';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -22,7 +23,8 @@ function option(settings: Settings, key: string): string | undefined {
 
 async function probe(name: Engine, path: string, env: NodeJS.ProcessEnv, cwd: string, signal?: AbortSignal) {
   try {
-    const {stdout} = await exec(path, ['--version'], {env, cwd, signal, timeout:10_000});
+    const childEnv = await pythonChildEnvironment(path,cwd,env,signal);
+    const {stdout} = await exec(path, ['--version'], {env:childEnv, cwd, signal, timeout:10_000});
     const version = (name === 'locust' ? /^locust\s+(\S+)/m : /^(\d+\.\S+)$/m).exec(stdout.trim())?.[1];
     if (version) return version;
   } catch (cause) {

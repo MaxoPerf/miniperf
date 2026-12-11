@@ -1,3 +1,4 @@
+import { pythonChildEnvironment } from '../prerequisites/python-environment.js';
 import {defaultJmeterProperties} from '../builtin-modules.js';
 import {parseCsvRows} from '../csv.js';
 import { recordingEnvironment } from '../services/proxy-recorder.js';
@@ -344,7 +345,17 @@ class NativeLoad implements LifecycleInstance {
     if (this.id === 'jmeter' && !this.native && !this.xmlReader) args.push('-Jjmeter.save.saveservice.subresults=false');
     const out = openSync(join(this.dir,'stdout.log'),'w',0o600), err = openSync(join(this.dir,'stderr.log'),'w',0o600);
     try {
-      this.child = spawn(this.binary,[...prefixArgs,...args],{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', env:recordingEnvironment(context,this.nativeEnv ?? process.env), ...((this.id === 'molotov' || this.id === 'locust') && {env:{...recordingEnvironment(context,{...process.env,...this.executionEnv}), MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0', MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,this.executionEnv.PYTHONPATH ?? process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
+      const projectDir=typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd();
+      const cwd=this.native ? projectDir : this.dir;
+      let env=recordingEnvironment(context,this.nativeEnv);
+      if (this.id === 'molotov' || this.id === 'locust') {
+        const base=await pythonChildEnvironment(this.binary,cwd,{...process.env,...this.executionEnv},context.signal);
+        env={...recordingEnvironment(context,base), MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0',
+          MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script,
+          PYTHONPATH:[this.dir,base.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')};
+      }
+      context.signal.throwIfAborted();
+      this.child = spawn(this.binary,[...prefixArgs,...args],{cwd,env,stdio:['ignore',out,err],detached:process.platform !== 'win32'});
       this.child.once('error', error => { this.childError = error; });
       this.child.once('close', (code, signal) => { this.code=code; this.signalName=signal; this.done=true; });
     } finally { closeSync(out); closeSync(err); }

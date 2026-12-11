@@ -1,7 +1,8 @@
+import { pythonVersionPattern, registerPythonTarget } from '../prerequisites/python-environment.js';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import type { LifecycleInstance } from '@maxoperf/miniperf-sdk';
 import type { ShellOptions } from './shell.js';
 
@@ -112,8 +113,6 @@ def satisfied(text, pin):
 print(json.dumps([satisfied(text, pin) for text, pin in requested]))
 `;
 
-const pythonVersionPattern = /^\d+\.\d+\.\d+[a-zA-Z0-9.+-]*$/;
-
 async function pythonVersion(cwd: string, signal: AbortSignal): Promise<string> {
   const info = await runPython(['-c', 'import sys; print(sys.version.split()[0])'], cwd, signal, true);
   const version = info.output.trim();
@@ -128,21 +127,26 @@ export async function exposeExistingPythonPackages(cwd: string, artifactsDir: st
   for (const root of roots) {
     try {
       for (const entry of await readdir(root, { withFileTypes: true })) {
-        if ((entry.isDirectory() || entry.isSymbolicLink()) && pythonVersionPattern.test(entry.name)) candidates.add(entry.name);
+        if ((entry.isDirectory() || entry.isSymbolicLink()) && pythonVersionPattern.test(entry.name)) candidates.add(join(root,entry.name));
       }
     } catch (error) {
       if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
     }
   }
   if (!candidates.size) return () => {};
-  let version: string;
+  let version: string | undefined;
   try { version = await pythonVersion(cwd, signal); }
   catch (error) {
-    if (error instanceof Error && (error.cause as NodeJS.ErrnoException)?.code === 'ENOENT') return () => {};
-    throw error;
+    if (!(error instanceof Error) || (error.cause as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
   }
-  if (!candidates.has(version)) return () => {};
-  const release = roots.map(root => exposePath(join(root, version)));
+  const release = [...candidates].map(registerPythonTarget);
+  if (version && [...candidates].some(path => basename(path) === version)) {
+    for (const root of roots) {
+      const path=join(root,version);
+      if (!candidates.has(path)) release.push(registerPythonTarget(path));
+      release.push(exposePath(path));
+    }
+  }
   return () => { for (const restore of release) restore(); };
 }
 
@@ -159,7 +163,7 @@ export function createPipInstallService(spec: Record<string, unknown>, options: 
       const version = await pythonVersion(options.projectDir, signal);
       const temporaryDir = join(options.artifactsDir, 'python-packages', version);
       const persistentDir = join(homedir(), '.bzt', 'python-packages', version);
-      release.push(exposePath(temporaryDir), exposePath(persistentDir));
+      release.push(registerPythonTarget(temporaryDir), registerPythonTarget(persistentDir), exposePath(temporaryDir), exposePath(persistentDir));
       if ((await invoke(['-m', 'pip', '--version'])).code !== 0) throw new Error('pip module not found for the selected Python interpreter');
       const target = temporary ? temporaryDir : persistentDir;
       if (packages.size) await mkdir(target, { recursive: true });

@@ -1,3 +1,4 @@
+import { pythonChildEnvironment } from './python-environment.js';
 import { execFile } from 'node:child_process';
 import { chmod, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -42,7 +43,8 @@ async function probe(name: FunctionalToolName, command: string, cwd: string, sig
   let banner: string;
   try {
     const invocation = functionalCommand(name, command, ['--version']);
-    banner = (await exec(invocation.file, invocation.args, {cwd, signal, timeout:10_000})).stdout;
+    const env = name === 'pytest' || name === 'robot' ? await pythonChildEnvironment(command,cwd,process.env,signal) : process.env;
+    banner = (await exec(invocation.file, invocation.args, {cwd, env, signal, timeout:10_000})).stdout;
   } catch (error) {
     // Robot reserves 251 for successful help and version requests.
     const failure = error as {code?:number; stdout?:string};
