@@ -59,8 +59,9 @@ test('unchanged generated journey waits for the server and submits values from t
     {cwd: dir, env: {...process.env, HOME: dir}, timeout: 55_000});
   async function checkKpi(name, passed) {
     const rows = (await readFile(join(dir, name, 'maxoperf-kpis.ldjson'), 'utf8')).trim().split('\n').map(JSON.parse);
-    const total = rows.find(row => row.executor === 'selenium' && row.label === 'COMBINED' && row.outcome === 'all');
-    assert.deepEqual([total?.count, total?.succ, total?.fail], passed ? [1, 1, 0] : [1, 0, 1]);
+    const outcomes = rows.filter(row => row.outcome === 'all' && row.label !== 'COMBINED')
+      .map(row => [row.label, row.count, row.succ, row.fail]).sort();
+    assert.deepEqual(outcomes, ['Book a trip', 'Confirm'].map(label => [label, 1, passed ? 1 : 0, passed ? 0 : 1]));
   }
   await run('released');
   await checkKpi('released', true);

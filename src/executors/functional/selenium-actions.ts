@@ -103,7 +103,7 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
 }
 
 export function seleniumScenario(scenario: Record<string, unknown>, hostAction?: string) {
-  const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests'].includes(key));
+  const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'skip-on-failure'].includes(key));
   if (unknown.length) throw new Error(`Unsupported generated scenario option: ${unknown.join(', ')}`);
   if (scenario.browser !== undefined && String(scenario.browser).toLowerCase() !== 'chrome') {
     throw new Error('Generated Selenium journeys require Chrome');
@@ -114,13 +114,12 @@ export function seleniumScenario(scenario: Record<string, unknown>, hostAction?:
     throw new Error('Generated Selenium variables require names and literal strings');
   }
   const timeout = durationMs(scenario.timeout ?? 30) / 1000;
-  return {variables, timeout, actions: seleniumActions(scenario.requests as unknown[], hostAction)};
-}
-
-function seleniumActions(requests: unknown[], hostAction?: string): BrowserAction[] {
-  const actions: BrowserAction[] = [];
-  for (const [index, request] of requests.entries()) {
-    if (typeof request === 'string') { actions.push(navigation(request)); continue; }
+  const stop = scenario['skip-on-failure'];
+  if (stop !== undefined && typeof stop !== 'boolean' && typeof stop !== 'string') throw new Error('Invalid Selenium skip-on-failure option');
+  const stopAfterFailure = stop === true || (typeof stop === 'string' && stop.trim().toLowerCase() === 'true');
+  const transactions = (scenario.requests as unknown[]).map((request, index) => {
+    if (typeof request === 'string') return {label: request, actions: [navigation(request)]};
+    const actions: BrowserAction[] = [];
     if (!isObject(request)) throw new Error(`Unsupported Selenium navigation at ${index}`);
     if (Object.keys(request).some(key => !['url','actions','label'].includes(key))) throw new Error(`Unsupported Selenium request option at ${index}`);
     if (request.label !== undefined && typeof request.label !== 'string') throw new Error('Invalid Selenium request label');
@@ -130,6 +129,7 @@ function seleniumActions(requests: unknown[], hostAction?: string): BrowserActio
       for (const action of request.actions) actions.push(parseAction(action, hostAction));
     }
     if (!request.url && !request.actions) throw new Error('Empty Selenium request');
-  }
-  return actions;
+    return {label: String(request.label ?? request.url ?? 'None'), actions};
+  });
+  return {variables, timeout, stopAfterFailure, transactions};
 }

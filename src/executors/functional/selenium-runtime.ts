@@ -1,5 +1,5 @@
 // Fixed Selenium operations. All scenario strings enter this module as JSON data.
-export const seleniumRuntime = String.raw`
+const seleniumRuntime = String.raw`
 import re
 import time
 from selenium.webdriver.support import expected_conditions as conditions
@@ -43,9 +43,8 @@ def find_element(driver, locators, timeout):
     finally:
         driver.implicitly_wait(0)
 
-def run_journey(driver, config, host_assert):
-    variables = dict(config['variables'])
-    for action in config['actions']:
+def run_actions(driver, actions, variables, timeout, host_assert):
+    for action in actions:
         kind = action['kind']
         if kind == 'hostAssertion':
             host_assert(driver, action['value'])
@@ -68,7 +67,7 @@ def run_journey(driver, config, host_assert):
             if kind == 'waitFor':
                 wait_for(driver, action['condition'], locators, action['timeout'])
                 continue
-            element = find_element(driver, locators, config['timeout'])
+            element = find_element(driver, locators, timeout)
             if kind == 'click':
                 element.click()
             elif kind == 'type':
@@ -83,4 +82,109 @@ def run_journey(driver, config, host_assert):
                     variables[action['variable']] = actual
                 elif actual.strip() != value.strip():
                     raise AssertionError('Selenium element assertion failed')
+def run_journey(driver, config, host_assert, capture):
+    variables = dict(config['variables'])
+    first_error = None
+    with open(config['transactionPath'], 'w', encoding='utf-8') as report:
+        for index, transaction in enumerate(config['transactions']):
+            label = resolve_variables(transaction['label'], variables)
+            started = time.time_ns() / 1e6
+            clock = time.perf_counter_ns()
+            error = None
+            try:
+                run_actions(driver, transaction['actions'], variables, config['timeout'], host_assert)
+            except Exception as failure:
+                error = failure
+                if first_error is None:
+                    first_error = failure
+            elapsed = (time.perf_counter_ns() - clock) / 1e6
+            ended = time.time_ns() / 1e6
+            result = {'index': index, 'label': label, 'start': started, 'end': ended, 'elapsed': elapsed,
+                      'error': type(error).__name__ if error is not None else None,
+                      'assertion': isinstance(error, AssertionError)}
+            report.write(json.dumps(result) + '\n')
+            report.flush()
+            if capture:
+                capture.drain(driver)
+            if error is not None and (config['stopAfterFailure'] or host_assert is not None):
+                break
+    if first_error is not None:
+        raise first_error
+
+class FailedResponses:
+    def __init__(self):
+        self.requests = {}
+        self.failed = {}
+        self.captures = []
+
+    def drain(self, driver, final=False):
+        for entry in driver.get_log('performance'):
+            event = json.loads(entry['message'])['message']
+            method, params = event['method'], event.get('params', {})
+            key = params.get('requestId')
+            if method == 'Network.requestWillBeSent':
+                self.requests[key] = params
+            elif method == 'Network.responseReceived' and params['response']['status'] >= 400:
+                self.failed[key] = params
+            elif method in ('Network.loadingFinished', 'Network.loadingFailed'):
+                self.collect(driver, key)
+        if final:
+            for key in list(self.failed):
+                self.collect(driver, key)
+
+    def collect(self, driver, key):
+        request = self.requests.pop(key, None)
+        response = self.failed.pop(key, None)
+        if not request or not response:
+            return
+        try:
+            body = driver.execute_cdp_cmd('Network.getResponseBody', {'requestId': key})
+            data = base64.b64decode(body['body']) if body.get('base64Encoded') else body['body'].encode('utf-8')
+            if len(data) > 2097152:
+                raise ValueError('Selenium response evidence exceeds processing budget')
+            body64, body_error = base64.b64encode(data).decode('ascii'), None
+        except Exception:
+            body64, body_error = None, 'response body unavailable or exceeds evidence budget'
+        self.captures.append({'request': request, 'response': response, 'body64': body64, 'bodyError': body_error})
+
 `;
+
+
+export function seleniumScript(payload: string): string {
+  return `import base64, importlib, json
+from selenium import webdriver
+from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.common.by import By
+${seleniumRuntime}
+CONFIG = json.loads(${payload})
+
+def test_browser():
+    config = CONFIG
+    host_assert = importlib.import_module(config['hostModule']).create_assert_only_host() if config['hostModule'] else None
+    options = webdriver.ChromeOptions()
+    if config['chromeBinary']:
+        options.binary_location = config['chromeBinary']
+    if config['headless']:
+        options.add_argument('--headless=new')
+        options.add_argument('--disable-dev-shm-usage')
+        options.add_argument('--disable-gpu')
+    if config['noSandbox']:
+        options.add_argument('--no-sandbox')
+    capture = FailedResponses() if config['capture'] else None
+    if capture:
+        options.set_capability('goog:loggingPrefs', {'performance':'ALL'})
+    driver = webdriver.Chrome(options=options, service=Service(config['driverPath']) if config['driverPath'] else Service())
+    try:
+        if capture:
+            driver.execute_cdp_cmd('Network.enable', {})
+        run_journey(driver, config, host_assert, capture)
+    finally:
+        try:
+            if capture:
+                capture.drain(driver, final=True)
+                with open(config['evidencePath'], 'w', encoding='utf-8') as stream:
+                    json.dump(capture.captures, stream)
+        finally:
+            driver.quit()
+`;
+}

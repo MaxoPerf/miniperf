@@ -1,0 +1,18 @@
+execution:
+  - executor: selenium
+    scenario: checkout
+    iterations: 1
+
+scenarios:
+  checkout:
+    browser: Chrome
+    requests:
+      - label: Open
+        url: ${JOURNEY_ORIGIN}/start
+        actions: [assertTitle(Start)]
+      - label: Validate
+        url: ${JOURNEY_ORIGIN}/validation
+        actions: [assertTitle(Valid)]
+      - label: Finish
+        url: ${JOURNEY_ORIGIN}/finish
+        actions: [assertTitle(Finished)]
