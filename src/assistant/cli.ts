@@ -1,4 +1,5 @@
 import { hostedUsage, runHostedCommand } from './hosted-cli.js';
+import {previewInference,sendInference} from './inference-plugin.js';
 import {displayNames} from '../display-names.js';
 import { AssistantService } from './service.js';
 import { previewProviderRequest, sendProviderRequest, type ProviderOptions } from './provider.js';
@@ -12,13 +13,13 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
     const [operation,...args] = argv;
     if (operation === 'hosted') return await runHostedCommand(args,out,io.env ?? process.env,io.signal);
     if (!operation || operation === '--help') {
-      out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH [--include-result-summary]] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
+      out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH [--include-result-summary]] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--plugin PACKAGE --provider namespace:id] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
       out(hostedUsage);
       return 0;
     }
     if (!['author','diagnose','explain'].includes(operation)) throw new Error('Unknown assistant operation');
     const flags = new Set(['--send','--apply','--confirm','--include-result-summary']);
-    const allowed = new Set(['--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--context','--mode','--approve-digest','--api-key-env',...flags]);
+    const allowed = new Set(['--plugin','--provider','--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--context','--mode','--approve-digest','--api-key-env',...flags]);
     const values:Record<string,string> = {};
     for (let i=0;i<args.length;i++) {
       const key=args[i]!;
@@ -53,11 +54,29 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
         out(`${JSON.stringify({operation,applied})}\n`);
       } else out(`${JSON.stringify({operation,preview})}\n`);
     } else if (values['--apply'] || values['--confirm'] || values['--base-digest']) throw new Error('Apply requires a file and proposed content');
-    if (values['--endpoint'] || values['--model'] || values['--prompt'] || values['--send']) {
+    if (values['--endpoint'] || values['--model'] || values['--prompt'] || values['--send'] || values['--plugin'] || values['--provider']) {
       if (!values['--endpoint'] || !values['--model'] || !values['--prompt']) throw new Error('Provider requires --endpoint, --model and --prompt');
       const mode=values['--mode'] ?? 'local';
       if (mode !== 'local' && mode !== 'byo' && mode !== 'hosted') throw new Error('Unknown provider mode');
       const options:ProviderOptions={mode,endpoint:values['--endpoint'],model:values['--model'],prompt:values['--prompt'],context:[values['--context'],summaryContext].filter(Boolean).join('\n') || undefined};
+      if (values['--plugin'] || values['--provider']) {
+        if (!values['--plugin'] || !values['--provider']) throw new Error('Inference extensions require --plugin PACKAGE and --provider namespace:id');
+        if (mode === 'hosted') throw new Error('See miniperf assistant hosted --help for hosted operations');
+        const name=values['--api-key-env'];
+        if (name && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error('Invalid API key environment name');
+        const key=name ? (io.env ?? process.env)[name] : undefined;
+        if (name && !key) throw new Error('API key environment variable is not set');
+        const preview=await previewInference(workspace,values['--plugin'],values['--provider'],
+          {mode,endpoint:options.endpoint,model:options.model,prompt:options.prompt,context:options.context ?? '',operation:operation as 'author'|'diagnose'|'explain'},key,name);
+        out(JSON.stringify({operation,provider:values['--provider'],preview})+'\n');
+        if (values['--send']) {
+          if (!values['--approve-digest']) throw new Error('Sending requires the reviewed --approve-digest');
+          const proposals=await sendInference(workspace,preview,{approved:true,previewDigest:values['--approve-digest'],apiKey:key,signal:io.signal,onText:out});
+          out('\n');
+          if (proposals.length) out(JSON.stringify({operation,toolProposals:proposals})+'\n');
+        }
+        return 0;
+      }
       const preview=previewProviderRequest(options);
       out(`${JSON.stringify({operation,provider:mode,preview})}\n`);
       if (values['--send']) {

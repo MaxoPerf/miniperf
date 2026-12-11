@@ -133,3 +133,5 @@ All five tools take `schemaVersion: "1.0.0"`. Their input and output contracts a
 This profile runs one generated k6 finite cohort at a time. It accepts literal GETs to paths at the configured origin, with a plan maximum of eight workers, 100 requests in total and 60 seconds of wall time. It permits up to sixteen concurrency change submissions per run. A subsequent increase waits until workers from any previous decrease have drained. A stop remains available after the change budget is exhausted. Query strings, executable scripts, includes, services, custom environment, plugins and redirects are outside this launch profile.
 
 The stdio session owns the child and its private control socket. Closing the connection stops the child and removes its temporary state. A newly connected client may review the workspace again. A new review and approval are required to start a new run. Prior session IDs, review tokens and control revisions cannot be reused after reconnect.
+
+Installed inference providers can serve explicitly approved authoring and diagnosis requests. [SDK contract and CLI selection](inference-providers.md)

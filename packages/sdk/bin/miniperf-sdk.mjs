@@ -90,7 +90,8 @@ async function check(file, options) {
   const tools = Object.entries(plugin.contributions.mcpTools ?? {});
   const installers = Object.entries(plugin.contributions.installers ?? {});
   const commands = Object.entries(plugin.contributions.tools ?? {});
-  if (!executors.length && !tools.length && !installers.length && !commands.length) throw new Error('Conformance check requires an executor, installer, command or MCP read tool');
+  const inference = Object.entries(plugin.contributions.inferenceProviders ?? {});
+  if (!executors.length && !tools.length && !installers.length && !commands.length && !inference.length) throw new Error('Conformance check requires an executor, installer, command, inference provider or MCP read tool');
   for (const [entries, hook] of [[installers, 'install'], [commands, 'run']]) {
     for (const [id, contribution] of entries) {
       if (!/^[a-z0-9][a-z0-9._-]*$/.test(id) || typeof contribution?.[hook] !== 'function') throw new Error(`Invalid ${id} contribution for ${hook}()`);
@@ -105,6 +106,13 @@ async function check(file, options) {
       describeMcpReadTool(tool);
       console.log(`MCP read tool: ${manifest.id}:${id}`);
     }
+  }
+  for (const [id, provider] of inference) {
+    if (!manifest.capabilities.includes('assistant:inference')) throw new Error('Inference providers require assistant:inference');
+    const {validateInferenceProvider} = await import('../dist/index.js');
+    if (!/^[a-z0-9][a-z0-9._-]*$/.test(id)) throw new Error('Invalid inference contribution ID');
+    validateInferenceProvider(provider);
+    console.log(`Inference provider: ${manifest.id}:${id} (${provider.version})`);
   }
   const reporters = Object.values(plugin.contributions.reporters ?? {});
   let pending = 0, queue = Promise.resolve(), failure;

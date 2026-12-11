@@ -12,8 +12,8 @@ export function redactProviderText(text:string): string {
     .replace(/\bhttps?:\/\/[^\s"']+/gi,'[URL]')
     .replace(/\b(?:Bearer|Basic)\s+\S+/gi,'[REDACTED]');
 }
-function prepare(options:ProviderOptions) {
-  if (options.mode === 'hosted') throw new Error('Hosted provider is unavailable until an authenticated contract is configured');
+export function providerEndpoint(options:Pick<ProviderOptions,'endpoint'|'mode'>) {
+  if (options.mode === 'hosted') throw new Error('Hosted provider is unavailable for generic chat. See miniperf assistant hosted --help');
   if (options.mode !== 'local' && options.mode !== 'byo') throw new Error('Unknown provider mode');
   const url = new URL(options.endpoint);
   if (url.username || url.password || url.search || url.hash) throw new Error('Provider endpoint cannot contain credentials, query, or fragment');
@@ -21,6 +21,10 @@ function prepare(options:ProviderOptions) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Invalid provider endpoint');
     if (!['localhost','127.0.0.1','[::1]'].includes(url.hostname)) throw new Error('Local endpoint must be loopback');
   } else if (url.protocol !== 'https:') throw new Error('BYO endpoint must use HTTPS');
+  return url;
+}
+function prepare(options:ProviderOptions) {
+  const url=providerEndpoint(options);
   if (!options.model || options.model.length > 200 || !options.prompt || Buffer.byteLength(options.prompt) + Buffer.byteLength(options.context ?? '') > MAX_INPUT) throw new Error('Invalid provider input');
   const endpoint = `${url.href.replace(/\/$/,'')}/chat/completions`;
   const messages = [{role:'user',content:redactProviderText(options.prompt) + (options.context ? `\n\nApproved context:\n${redactProviderText(options.context)}` : '')}];

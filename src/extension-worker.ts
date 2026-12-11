@@ -1,12 +1,16 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-export async function callExtensionWorker(module:URL, request:unknown, signal:AbortSignal):Promise<unknown> {
-  signal.throwIfAborted();
+export function createExtensionWorker(module:URL,request:unknown) {
   const worker = new Worker(module, {
     workerData:request,stdout:true,stderr:true,env:{},execArgv:[],resourceLimits:{maxOldGenerationSizeMb:64},
   });
   worker.stdout.resume();
   worker.stderr.resume();
+  return worker;
+}
+export async function callExtensionWorker(module:URL, request:unknown, signal:AbortSignal):Promise<unknown> {
+  signal.throwIfAborted();
+  const worker=createExtensionWorker(module,request);
   let abort!:()=>void;
   try {
     const raw = await new Promise<string>((resolve,reject) => {

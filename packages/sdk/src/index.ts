@@ -1,3 +1,5 @@
+import type {InferenceProvider} from './inference.js';
+export * from './inference.js';
 import type { McpReadTool } from './mcp.js';
 export { mcpReadToolSchema, describeMcpReadTool, type McpReadTool } from './mcp.js';
 /** Public extension contract. Hooks may be synchronous or asynchronous. */
@@ -102,6 +104,7 @@ export interface PluginContributions {
   providers?: Record<string, Provider>;
   panels?: Record<string, Panel>;
   tools?: Record<string, Tool>;
+  inferenceProviders?: Record<string,InferenceProvider>;
   mcpTools?: Record<string, McpReadTool>;
 }
 export interface Plugin { manifest: PluginManifest; contributions: PluginContributions }

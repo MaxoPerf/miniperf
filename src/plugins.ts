@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { SDK_VERSION, type PluginContributions } from '@maxoperf/miniperf-sdk';
+import { SDK_VERSION, validateInferenceProvider, type PluginContributions } from '@maxoperf/miniperf-sdk';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { satisfies, valid, validRange } from 'semver';
 export const runtimePluginCapabilities = ['lifecycle','samples','reporter:lifecycle'] as const;
-const kinds = ['executors', 'readers', 'generators', 'converters', 'provisioners', 'services', 'aggregators', 'listeners', 'reporters', 'installers', 'providers', 'panels', 'tools', 'mcpTools'] as const;
+const kinds = ['executors', 'readers', 'generators', 'converters', 'provisioners', 'services', 'aggregators', 'listeners', 'reporters', 'installers', 'providers', 'panels', 'tools', 'mcpTools', 'inferenceProviders'] as const;
 type Kind = typeof kinds[number];
 export type PluginRegistry = { [K in Kind]: Map<string, NonNullable<PluginContributions[K]>[string]> };
 export interface ResolvedPlugin { package: string; id: string; version: string; sdkVersion: string }
@@ -18,7 +18,8 @@ function entryPoint(exports: unknown): string | undefined {
   if ('.' in exports) return entryPoint(exports['.']);
   return entryPoint(exports.import ?? exports.default);
 }
-async function locate(projectDir: string, name: string): Promise<{ entry: string; version: string }> {
+export async function resolvePluginPackage(projectDir: string, name: string): Promise<{ entry: string; version: string }> {
+  if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name)) throw new Error(`Invalid plugin package name: ${name}`);
   let dir = resolve(projectDir);
   while (true) {
     const base = join(dir, 'node_modules', name);
@@ -44,8 +45,7 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
   const resolved: ResolvedPlugin[] = [];
   const ids = new Set<string>();
   for (const name of options.packages) {
-    if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name)) throw new Error(`Invalid plugin package name: ${name}`);
-    const located = await locate(options.projectDir, name);
+    const located = await resolvePluginPackage(options.projectDir, name);
     const loaded: unknown = (await import(pathToFileURL(located.entry).href)).default;
     if (!object(loaded) || !object(loaded.manifest) || !object(loaded.contributions)) throw new Error(`Invalid plugin ${name}: expected manifest and contributions`);
     const m = loaded.manifest;
@@ -71,6 +71,10 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
         }
         if (kind === 'installers' && typeof contribution.install !== 'function') throw new Error(`Installer ${m.id}:${id} requires install()`);
         if (kind === 'tools' && typeof contribution.run !== 'function') throw new Error(`Command tool ${m.id}:${id} requires run()`);
+        if (kind === 'inferenceProviders') {
+          if (!(m.capabilities as string[]).includes('assistant:inference')) throw new Error('Inference providers require the assistant:inference capability');
+          validateInferenceProvider(contribution);
+        }
         if (kind === 'mcpTools' && (!(m.capabilities as string[]).includes('mcp:read') || typeof contribution.evaluate !== 'function')) {
           throw new Error(`MCP tool ${m.id}:${id} requires mcp:read and evaluate()`);
         }
