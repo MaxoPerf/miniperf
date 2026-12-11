@@ -120,3 +120,10 @@ test('real compiler output conforms to the plan schema', async () => {
   const plan = compilePlan({ execution: [{ executor: 'example', scenario: 'smoke' }], scenarios: { smoke: { requests: ['https://example.test/'] } } });
   assert.deepEqual(validate('compiled-plan', '1.0.0', plan), []);
 });
+
+test('native control capability direction is optional and constrained', () => {
+  assert.deepEqual(validate('native-control-registration','1.0.0',{capabilities:[{kind:'target-vus'}]}), []);
+  assert.deepEqual(validate('native-control-registration','1.1.0',{capabilities:[{kind:'target-vus',direction:'increase-only'}]}), []);
+  assert.equal(minimumVersion('native-control-registration',{capabilities:[{kind:'target-vus',direction:'increase-only'}]}),'1.1.0');
+  assert.ok(validate('native-control-registration','1.1.0',{capabilities:[{kind:'target-vus',direction:'unknown'}]}).length);
+});

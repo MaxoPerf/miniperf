@@ -13,5 +13,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | scenario-error | 1.0.0 | miniperf | `sha256:53f1a57393e8b7bd7676d6ee2be536f1342d5860fc49dda96157908ef2883021` | Initial numeric v1 scenario result |
 | config | 1.0.0 | miniperf | `sha256:5febc86cac459057e6eeb18ffec88de507d2ef01b4566401e60bee0e22d21b2e` | Initial legacy configuration grammar |
 | compiled-plan | 1.0.0 | miniperf | `sha256:95e59b4282f92841c112439c41b206e456c91be1ec7dda3f7e4f5d66c1ea530d` | Initial compiled plan |
+| native-control-registration | 1.0.0 | miniperf-sdk | `sha256:99b7470eff7c766902645318a20334ad11d9423919299f9d8fd4849c295a85b3` | Initial capability declaration |
+| native-control-registration | 1.1.0 | miniperf-sdk | `sha256:521b49622832f2862495bbfbe1c6b49d7bf592e2bfac703fad1ad0c100394943` | Add optional direction restriction |
 
 Numeric wire discriminators remain numeric; semantic byte limits and per-outcome requirements are checked by the runtime validator. Historical fixture sets under `schemas/fixtures` are synthetic baseline examples, not evidence of released peers.

@@ -1,0 +1,25 @@
+[
+  {
+    "id": "native-control-registration",
+    "version": "1.0.0",
+    "value": {
+      "capabilities": [
+        {
+          "kind": "target-vus"
+        }
+      ]
+    }
+  },
+  {
+    "id": "native-control-registration",
+    "version": "1.1.0",
+    "value": {
+      "capabilities": [
+        {
+          "kind": "target-vus",
+          "direction": "increase-only"
+        }
+      ]
+    }
+  }
+]

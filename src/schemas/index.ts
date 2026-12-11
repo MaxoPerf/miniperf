@@ -83,6 +83,10 @@ const planSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $i
   services: { type: 'array', items: moduleEntry }, reporting: { type: 'array', items: moduleEntry },
 }, required: ['version', 'provisioning', 'executions', 'services', 'reporting'], additionalProperties: true };
 entries.push({ id: 'compiled-plan', version: '1.0.0', owner: 'miniperf', producers: ['configuration compiler'], consumers: ['runtime'], schema: planSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(planSchema)).digest('hex')}`, changes: 'Initial compiled plan' });
+for (const version of ['1.0.0', '1.1.0'] as const) {
+  const registrationSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:native-control-registration:${version}`, title: 'Native control capability declaration', type: 'object', properties: { capabilities: { type: 'array', items: { type: 'object', properties: {kind: str, unit: str, ...(version === '1.1.0' ? {direction: { enum: ['increase-only'], 'x-since': '1.1.0' }} : {})}, required: ['kind'], additionalProperties: true } } }, required: ['capabilities'], additionalProperties: true };
+  entries.push({ id: 'native-control-registration', version, owner: 'miniperf-sdk', producers: ['native adapters'], consumers: ['control registry'], schema: registrationSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(registrationSchema)).digest('hex')}`, changes: version === '1.0.0' ? 'Initial capability declaration' : 'Add optional direction restriction' });
+}
 export const catalog = freeze(entries);
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const validators = new Map(catalog.map(entry => [`${entry.id}@${entry.version}`, ajv.compile(entry.schema)]));
@@ -110,12 +114,14 @@ export function validate(id: string, version: string, value: unknown): string[] 
   return errors;
 }
 export function inferVersion(id: string, value: unknown): Version {
+  if (id === 'native-control-registration') return minimumVersion(id, value);
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
   return minimumVersion(id, value);
 }
 export function minimumVersion(id: string, value: unknown): Version {
+  if (id === 'native-control-registration') { const registration = value as {capabilities?: {direction?: unknown}[]} | null; return Array.isArray(registration?.capabilities) && registration.capabilities.some(item => item && item.direction !== undefined) ? '1.1.0' : '1.0.0'; }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   const item = value as Partial<ErrorBodyItem> | null;
