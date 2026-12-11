@@ -97,7 +97,13 @@ test('native k6 cohort handles binary, empty, lost connections and redirects ind
     if(!enabled){
       assert.equal(run.events.filter(x=>x.kind==='failed-exchange').length,0);
       const worker=(await readdir(f.dir,{recursive:true})).find(x=>x.endsWith('worker.js'));
-      assert.doesNotMatch(await readFile(join(f.dir,worker),'utf8'),/MP_CAPTURE:|responseType/);
+      const source=await readFile(join(f.dir,worker),'utf8');
+      assert.doesNotMatch(source,/MP_CAPTURE:/);
+      const workload=source.split('\n').filter(line=>line.includes('http.request('));
+      assert.equal(workload.length,requests.length);
+      for (const request of workload) assert.doesNotMatch(request,/responseType/);
+      const bridge=source.split('\n').find(line=>line.startsWith('const call=(path)=>'));
+      assert.match(bridge,/MINIPERF_COHORT_ORIGIN.*responseType:'text'/);
       continue;
     }
     const rows=Object.fromEntries(readEvidence(run.path).filter(x=>x.role==='first').map(x=>[x.sample_label,x]));
