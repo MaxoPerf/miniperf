@@ -2,7 +2,7 @@
 export interface ResultSource {
   executor: string;
   scenarioId: string;
-  policy: 'stream' | 'event-time' | 'ordered' | 'final' | 'unrestricted';
+  policy: 'stream' | 'event-time' | 'reader' | 'ordered' | 'final' | 'unrestricted';
 }
 
 export function resultPartition(executor: string, scenarioId: string): string {
@@ -14,6 +14,7 @@ interface ReaderGroup {
   policy: ResultSource['policy'];
   latest: number;
   lastArrival: number;
+  closedBefore:number;
 }
 
 /** Cutoffs are exclusive whole event-time seconds. Wall time alone cannot close a reader. */
@@ -21,15 +22,16 @@ export class ResultWatermarks {
   private readonly groups = new Map<string, ReaderGroup>();
   private unrestricted = 0;
   private readonly finished = new Set<number>();
+  private readonly confirmedReaders = new Set<number>();
 
   constructor(private readonly sources: readonly ResultSource[]) {
     for (const source of sources) {
-      if (source.policy === 'unrestricted') this.unrestricted++;
+      if (source.policy === 'unrestricted' || source.policy === 'reader') this.unrestricted++;
       const key = resultPartition(source.executor, source.scenarioId);
       const group = this.groups.get(key);
       // Two actors with the same wire identity cannot seal each other's outstanding observations.
       if (group) { group.remaining++; group.policy = 'final'; }
-      else this.groups.set(key, {remaining:1, policy:source.policy, latest:-Infinity, lastArrival:0});
+      else this.groups.set(key, {remaining:1, policy:source.policy, latest:-Infinity, lastArrival:0, closedBefore:-Infinity});
     }
   }
 
@@ -41,13 +43,26 @@ export class ResultWatermarks {
     }
   }
 
+  advance(index:number,before:number):boolean {
+    const source=this.sources[index];
+    if(!source || source.policy!=='reader' || !Number.isSafeInteger(before) || before%1000!==0) throw Error('Invalid result reader watermark');
+    const group=this.groups.get(resultPartition(source.executor,source.scenarioId))!;
+    if(!this.confirmedReaders.has(index) && !this.finished.has(index)) {
+      this.confirmedReaders.add(index);
+      this.unrestricted--;
+    }
+    if(group.policy!=='reader') return false;
+    group.closedBefore=Math.max(group.closedBefore,before);
+    return true;
+  }
+
   complete(index: number): void {
     if (this.finished.has(index)) return;
     const source = this.sources[index];
     if (!source) throw new RangeError('Unknown result source');
     this.finished.add(index);
     this.groups.get(resultPartition(source.executor, source.scenarioId))!.remaining--;
-    if (source.policy === 'unrestricted') this.unrestricted--;
+    if (source.policy === 'unrestricted' || source.policy==='reader' && !this.confirmedReaders.has(index)) this.unrestricted--;
   }
 
   cutoff(key: string, now: number, lateness: number): number {
@@ -55,6 +70,7 @@ export class ResultWatermarks {
     const group = this.groups.get(key);
     if (!group) return -Infinity;
     if (!group.remaining) return Infinity;
+    if (group.policy === 'reader') return group.closedBefore;
     if (group.latest === -Infinity || group.policy === 'final' || group.policy === 'unrestricted') return -Infinity;
     if (group.policy === 'ordered') return Math.floor(group.latest / 1000) * 1000;
     // The managed reader releases its last observed bucket after five monotonic idle seconds.

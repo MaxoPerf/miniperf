@@ -1,3 +1,4 @@
+import {JtlConsolidation,jtlReportSecond} from './jtl-consolidation.js';
 import { replayGauge } from '../replay-concurrency.js';
 import { redactEvidenceText } from '../evidence.js';
 import { K6Results } from './load/k6-results.js';
@@ -36,7 +37,7 @@ export function countsUnmeasuredReplayConnect(event: SampleEvent): boolean { ret
 
 type ExchangeConsumer = (ctx:LifecycleContext, sample:JmeterSample, exchange:CapturedExchange)=>Promise<void>;
 type AssertionConsumer = (event:ReplayEvent,threadName?:string)=>void;
-export function createReplayReader(config: Obj, externalReplayCriteria = false, onExchange?:ExchangeConsumer, onAssertion?:AssertionConsumer) {
+export function createReplayReader(config: Obj, externalReplayCriteria = false, onExchange?:ExchangeConsumer, onAssertion?:AssertionConsumer, consolidation?:()=>JtlConsolidation) {
   const scenario=mapping(config.scenario,'scenario');
   const file=config['data-file']??scenario['data-file']; const pattern=config['data-file-pattern']??scenario['data-file-pattern'];
   if (typeof file !== 'string' && typeof pattern !== 'string') throw new Error('Replay requires data-file or data-file-pattern');
@@ -83,6 +84,10 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       const measured=jmeterObservationMetrics({allThreads:r.allthreads},undefined,partition);
       const gauge=r.hostname!==undefined && !host ? {} : measured;
       const sample = event(timestamp,r.label || '[empty]',elapsed,failed?(assertion?'failed_assertion':'unknown'):(marker==='true'?'passed':'unknown'), {...(externalReplayCriteria && {[replayGauge]:{source:jtlSource,value:measured.concurrency ?? null}}),...gauge,...(failed?{failureObserved:true}:{}), ...(code?{responseCode:code}:{}), ...(failed?{error:{code,message}}:{}), ...(r.bytes?{bytes:numeric(r.bytes,'bytes')}:{}), ...(r.latency?{latencyMs:numeric(r.latency,'latency')}:{}), ...(r.connect?{connectMs:numeric(r.connect,'connect')}:{})});
+      if(consolidation) {
+        const second=consolidation().observe(timestamp,elapsed);
+        Object.assign(sample,{consolidationSecond:second,[jtlReportSecond]:second});
+      }
       if (countOmittedConnect && [r.timestamp,r.elapsed,r.latency,r.allthreads,r.bytes ?? '0'].every(value => /^\d+$/.test(value))) {
         replayedWithoutConnect.add(sample);
       }
@@ -242,7 +247,9 @@ export const replayExecutors: Record<string,LifecycleModule> = {
       count[source]++;
       if (source==='side') count.group=groups.get(sideError(event).key);
     };
-    const reader=createReplayReader(settings,true,record('main'),errorFile ? assertions('main') : undefined);
+    let timing:JtlConsolidation|undefined;
+    const track=settings.tail===true && !errorFile ? ()=>timing??=new JtlConsolidation(mapping(settings.consolidationSettings,'consolidation settings')) : undefined;
+    const reader=createReplayReader(settings,true,record('main'),errorFile ? assertions('main') : undefined,track);
     const side=typeof errorFile==='string'?createReplayReader({...settings,'data-file':errorFile,'data-file-pattern':undefined,scenario:{}},false,record('side'),assertions('side')):undefined;
     const groups=new Map<string,Record<string,unknown>>();let groupBytes=0;
     const tail=settings.tail===true, timeout=durationMs(settings['results-timeout']??'1s'), start=Date.now(), wait=durationMs(settings['wait-for-file']??'1s');let finished=false;
@@ -263,6 +270,10 @@ export const replayExecutors: Record<string,LifecycleModule> = {
         if ((reader.format && reader.format!=='xml') || (side.format && side.format!=='xml')) await paired.flush(ctx,scope);
       }
       await reader.poll(ctx,final);
+      if(reader.format==='csv' && timing) {
+        const cutoff=timing.endBatch(final);
+        if(cutoff!==undefined && typeof settings.onJtlWatermark==='function') await settings.onJtlWatermark(cutoff);
+      }
       if (side) await side.poll(sideContext(ctx),final);
       if (final) await paired.flush(ctx,scope);
     }

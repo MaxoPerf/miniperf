@@ -76,6 +76,7 @@ function startDelay(startAt: string | undefined, now: Date): number {
 }
 
 function resultPolicy(executor: string, settings:Record<string,unknown>): ResultSource['policy'] {
+  if (executor==='external-results-loader' && settings.tail===true) return 'reader';
   if (Object.hasOwn(loadExecutors, executor)) return 'stream';
   if (Object.hasOwn(remoteExecutors,executor)) return 'event-time';
   if (executor === 'robot' || usesDotnetLoad(executor,settings)) return 'ordered';
@@ -115,6 +116,7 @@ export interface SessionOptions {
   explicitUserConfig?: boolean;
   criteriaResults?: ()=>{name:string;triggered:boolean;fail:boolean;unavailable:boolean;message?:string}[];
   onSourceComplete?: (index: number) => void;
+  onSourceWatermark?: (index:number,before:number)=>Promise<void>;
   beforeReportFlush?: ()=>Promise<void>;
   onPanels?: (panels: TerminalPanel[])=>void;
   onSample?: (sample: SampleEvent) => void | Promise<void>;
@@ -331,6 +333,9 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
         const adapterConfig = {...fileInputs(execution.settings), scenario:nativeScenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog} : {}),
           ...(adapter === loadExecutors.jmeter ? {functionalMode} : {}),
+          ...(adapter===replayExecutors['external-results-loader'] && execution.settings.tail===true ? {
+            consolidationSettings:moduleSettings[aggregator],
+            onJtlWatermark:(before:number)=>options.onSourceWatermark?.(index,before)} : {}),
           ...(Object.hasOwn(remoteExecutors,execution.executor) && execution.settings['bridge-url']===undefined && settings['bridge-url']!==undefined ? {'bridge-url':settings['bridge-url']} : {}),
           ...(execution.executor==='pytest' && {functionalMode}),
           ...(adapter===functionalExecutors.selenium && {publishUrl:settings.master_publish_url,functionalMode,fileSearchPaths:options.fileSearchPaths ?? []}),

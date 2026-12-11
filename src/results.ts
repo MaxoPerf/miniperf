@@ -1,3 +1,4 @@
+import {reportSecond} from './executors/jtl-consolidation.js';
 import { ReplayConcurrency, replayGauge, type ReplayGauge } from './replay-concurrency.js';
 import {gaugeReadings, newerGauge, type GaugeReading, type GaugeState} from './kpi-gauges.js';
 import {combineNativeMetrics} from './kpi-native-metrics.js';
@@ -281,7 +282,7 @@ export class ResultAggregator {
     if (o.responseCode !== undefined && typeof o.responseCode !== 'string') throw new TypeError('invalid responseCode');
     if (o.concurrency !== undefined && (typeof o.partitionId !== 'string' || !o.partitionId)) throw new TypeError('concurrency requires partitionId');
     if (o.error && (typeof o.error.code !== 'string' || typeof o.error.message !== 'string' || o.outcome === 'passed')) throw new TypeError('invalid error');
-    const identity = { timestampMs: Math.floor(o.timestampMs / 1000) * 1000, scenarioId: o.scenarioId,
+    const identity = { timestampMs: reportSecond(o) * 1000, scenarioId: o.scenarioId,
       scenarioRef: o.scenarioRef, executor: o.executor, label: o.label, sampleKind: o.sampleKind,
       stepLabel: o.stepLabel, outcome: o.outcome };
     const replay = o[replayGauge];

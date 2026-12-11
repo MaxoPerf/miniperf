@@ -1,3 +1,4 @@
+import {reportSecond} from './executors/jtl-consolidation.js';
 import {wireNativeMetrics} from './kpi-native-metrics.js';
 import {combineOutput, type OutputRows} from './mixed-output.js';
 import { materializeOutcomeRows } from './outcome-segments.js';
@@ -76,6 +77,7 @@ export class LdjsonWriter {
   private criteriaBefore = -Infinity;
   private buffered = 0;
   private watermark = -Infinity;
+  private lateness=2000;
   private closing = false;
   private failure: unknown;
   private chain: Promise<void> = Promise.resolve();
@@ -95,6 +97,7 @@ export class LdjsonWriter {
       writer.runnerId = options.runnerId;
       writer.onClosedSecond = options.onClosedSecond;
       if (options.sources) writer.sources = new ResultWatermarks(options.sources);
+      writer.lateness=lateness;
       writer.managedKpis = options.kpiFormat === 'managed-v1';
       writer.allowUntimed = options.allowUntimed !== false && !writer.managedKpis;
       if (interval) {
@@ -126,6 +129,14 @@ export class LdjsonWriter {
   }
   completeSource(index: number): void { this.sources?.complete(index); }
 
+  advanceSource(index:number, before:number):Promise<void> {
+    return this.enqueue(async()=>{
+      if(!this.sources || !this.sources.advance(index,before)) return;
+      const now=performance.now();
+      await this.flushBuckets(this.sources.globalCutoff(now,this.lateness),key=>this.sources!.cutoff(key,now,this.lateness));
+    });
+  }
+
   private observeSecond(time: number): void {
     if (!this.onClosedSecond || this.criteriaSeconds.has(time)) return;
     if (this.criteriaSeconds.size >= this.max) throw new Error('Pending criteria seconds exceed LDJSON buffer capacity');
@@ -137,16 +148,16 @@ export class LdjsonWriter {
       if (!observation.label) throw new Error('A nonempty sample label is required');
       if (observation.elapsedMs == null && !this.allowUntimed) throw new Error('Managed v1 output does not support untimed observations');
       const partition = resultPartition(observation.executor, observation.scenarioId);
-      const eventSecond = Math.floor(observation.timestampMs / 1000);
+      const eventSecond = reportSecond(observation);
       if (eventSecond * 1000 < this.watermark && !this.replayScopes.has(JSON.stringify([partition,eventSecond])))
         throw new Error('Sample arrived before flushed watermark');
       const closed = Math.max(this.sealed.get(partition) ?? -Infinity, this.criteriaBefore);
-      if (this.sources && observation.timestampMs < closed) {
+      if (this.sources && eventSecond*1000 < closed) {
         // A live native reader may deliver older worker events after its own idle flush.
         observation = {...observation, timestampMs:closed + observation.timestampMs % 1000};
       }
       if (!observation.scenarioRef) throw new Error('scenarioRef is required for result output');
-      const second = Math.floor(observation.timestampMs / 1000);
+      const second = reportSecond(observation);
       if (this.buffered >= this.max) throw new Error('LDJSON buffer capacity exceeded; flush before adding more samples');
       const key = JSON.stringify([partition, second]);
       let bucket = this.pending.get(key);
@@ -238,7 +249,7 @@ export class LdjsonWriter {
       const sumsq=transaction ? bins.reduce((sum,[v,n])=>sum+v*v*n,0) : row.sumsqRtMs;
       const meanMs=row.avgRtSeconds*1000;
       const stdev=transaction ? Math.sqrt(bins.reduce((sum,[v,n])=>sum+(transactionHistogramMedian(v)-meanMs)**2*n,0)/row.count)/1000 : row.stddevRtMs/1000;
-      const base = {...wireNativeMetrics(row), elapsed:meanMs, schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef, executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind, step_label:row.stepLabel ?? '', outcome:row.outcome, count:row.count, sum_rt_ms:row.sumRtMs, sumsq_rt_ms:sumsq, min_rt_ms:transaction ? (transactionRecordedValue(row.minRtMs)>1000 && transactionRecordedValue(row.maxRtMs)<=2000 ? 0 : transactionReportedExtreme(row.minRtMs)) : row.minRtMs, max_rt_ms:transaction ? transactionReportedExtreme(row.maxRtMs) : row.maxRtMs, rt_hist:row.rtHist};
+      const base = {...wireNativeMetrics(row,row.executor==='external-results-loader' ? second : undefined), elapsed:meanMs, schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef, executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind, step_label:row.stepLabel ?? '', outcome:row.outcome, count:row.count, sum_rt_ms:row.sumRtMs, sumsq_rt_ms:sumsq, min_rt_ms:transaction ? (transactionRecordedValue(row.minRtMs)>1000 && transactionRecordedValue(row.maxRtMs)<=2000 ? 0 : transactionReportedExtreme(row.minRtMs)) : row.minRtMs, max_rt_ms:transaction ? transactionReportedExtreme(row.maxRtMs) : row.maxRtMs, rt_hist:row.rtHist};
       return row.outcome === 'all' ? {...base, throughput:row.count, ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed, fail:row.knownFailures}), avg_rt:row.avgRtSeconds, stdev_rt:stdev} : base;
     })];
     const errorLines = [...bucket.errors.values()].map(item => ({schema_version:1, source_kind:'error', aggregation:'1s', ...item, success:false, throughput:item.sample_count, fail:item.sample_count, elapsed:0, avg_rt:0}));
