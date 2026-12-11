@@ -1,3 +1,4 @@
+import { ResultWatermarks, resultPartition, type ResultSource } from './result-watermarks.js';
 import { isUntimedMarker, sidecarPath, type UntimedKpiRow } from './untimed.js';
 import { transactionHistogramMedian, transactionRecordedValue, transactionReportedExtreme } from './hdr.js';
 import { open, type FileHandle } from 'node:fs/promises';
@@ -5,7 +6,15 @@ import { join } from 'node:path';
 import { ResultAggregator, type MeasuredObservation } from './results.js';
 
 export interface ErrorDetail { responseCode?: string; responseMessage?: string }
-export interface LdjsonOptions { allowUntimed?: boolean; onClosedSecond?: (timestampMs: number) => void; directory: string; maxBufferedSamples?: number; flushIntervalMs?: number; allowedLatenessMs?: number }
+export interface LdjsonOptions {
+  directory: string;
+  sources?: readonly ResultSource[];
+  allowUntimed?: boolean;
+  onClosedSecond?: (timestampMs: number) => void;
+  maxBufferedSamples?: number;
+  flushIntervalMs?: number;
+  allowedLatenessMs?: number;
+}
 type ErrorBucket = { timestamp: number; scenario_id: string; scenario_ref: string; executor: string; label: string; responseCode: string; responseMessage: string; errorType: 'assertion' | 'error'; sample_count: number };
 interface Bucket { aggregate: ResultAggregator; errors: Map<string, ErrorBucket>; samples: number }
 
@@ -34,7 +43,11 @@ export class LdjsonWriter {
   private allowUntimed = true;
   private untimed?: FileHandle;
   private onClosedSecond?: (timestampMs: number) => void;
-  private readonly pending = new Map<number, Bucket>();
+  private readonly pending = new Map<string, Bucket & {partition:string; second:number}>();
+  private sources?: ResultWatermarks;
+  private readonly sealed = new Map<string, number>();
+  private readonly criteriaSeconds = new Set<number>();
+  private criteriaBefore = -Infinity;
   private buffered = 0;
   private watermark = -Infinity;
   private closing = false;
@@ -54,12 +67,21 @@ export class LdjsonWriter {
     try {
       const writer = new LdjsonWriter(kpi, await reserve(options.directory, 'maxoperf-errors'), max);
       writer.onClosedSecond = options.onClosedSecond;
+      if (options.sources) writer.sources = new ResultWatermarks(options.sources);
       writer.allowUntimed = options.allowUntimed !== false;
       if (interval) {
         writer.timer = setInterval(() => {
-          if (!writer.closing && writer.pending.size) {
-            const before = Math.floor((Date.now() - lateness) / 1000) * 1000;
-            if (before >= writer.watermark) void writer.flushBefore(before).catch(() => {});
+          if (!writer.closing && (writer.pending.size || writer.criteriaSeconds.size)) {
+            if (writer.sources) {
+              const sources = writer.sources;
+              void writer.enqueue(() => {
+                const now = performance.now();
+                return writer.flushBuckets(sources.globalCutoff(now, lateness), key => sources.cutoff(key, now, lateness));
+              }).catch(() => {});
+            } else {
+              const before = Math.floor((Date.now() - lateness) / 1000) * 1000;
+              if (before >= writer.watermark) void writer.flushBefore(before).catch(() => {});
+            }
           }
         }, interval);
         writer.timer.unref();
@@ -68,22 +90,39 @@ export class LdjsonWriter {
     }
     catch (error) { await kpi.handle.close(); throw error; }
   }
-  private enqueue(op: () => void | Promise<void>): Promise<void> {
+  private enqueue<T>(op: () => T | Promise<T>): Promise<T> {
     if (this.closing) return Promise.reject(new Error('Writer is closed'));
-    const task = this.chain.then(async () => { if (this.failure) throw this.failure; await op(); });
-    this.chain = task.catch(error => { this.failure ??= error; });
+    const task = this.chain.then(async () => { if (this.failure) throw this.failure; return op(); });
+    this.chain = task.then(() => {}, error => { this.failure ??= error; });
     return task;
   }
-  add(observation: MeasuredObservation, detail?: ErrorDetail): Promise<void> {
+  completeSource(index: number): void { this.sources?.complete(index); }
+
+  private observeSecond(time: number): void {
+    if (!this.onClosedSecond || this.criteriaSeconds.has(time)) return;
+    if (this.criteriaSeconds.size >= this.max) throw new Error('Pending criteria seconds exceed LDJSON buffer capacity');
+    this.criteriaSeconds.add(time);
+  }
+
+  add(observation: MeasuredObservation, detail?: ErrorDetail): Promise<number> {
     return this.enqueue(() => {
-      if (!observation.scenarioRef) throw new Error('scenarioRef is required for result output');
       if (!observation.label || observation.label === 'COMBINED') throw new Error('A nonempty non-reserved sample label is required');
       if (observation.elapsedMs == null && !this.allowUntimed) throw new Error('Managed v1 output does not support untimed observations');
+      if (Math.floor(observation.timestampMs / 1000) * 1000 < this.watermark) throw new Error('Sample arrived before flushed watermark');
+      const partition = this.sources ? resultPartition(observation.executor, observation.scenarioId) : '';
+      const closed = Math.max(this.sealed.get(partition) ?? -Infinity, this.criteriaBefore);
+      if (this.sources && observation.timestampMs < closed) {
+        // A live native reader may deliver older worker events after its own idle flush.
+        observation = {...observation, timestampMs:closed + observation.timestampMs % 1000};
+      }
+      if (!observation.scenarioRef) throw new Error('scenarioRef is required for result output');
       const second = Math.floor(observation.timestampMs / 1000);
-      if (second * 1000 < this.watermark) throw new Error('Sample arrived before flushed watermark');
       if (this.buffered >= this.max) throw new Error('LDJSON buffer capacity exceeded; flush before adding more samples');
-      let bucket = this.pending.get(second);
-      if (!bucket) { bucket = {aggregate: new ResultAggregator(), errors:new Map(), samples:0}; this.pending.set(second, bucket); }
+      const key = JSON.stringify([partition, second]);
+      let bucket = this.pending.get(key);
+      if (!bucket) { bucket = {partition, second, aggregate:new ResultAggregator(), errors:new Map(), samples:0}; this.pending.set(key, bucket); }
+      this.sources?.observe(partition, observation.timestampMs, performance.now());
+      this.observeSecond(second * 1000);
       for (const label of [observation.label,'COMBINED']) {
         if (observation.outcome==='unclassified') bucket.aggregate.addHistorical({...observation,label});
         else bucket.aggregate.add({...observation,label});
@@ -95,6 +134,7 @@ export class LdjsonWriter {
         const existing = bucket.errors.get(key); if (existing) existing.sample_count++; else bucket.errors.set(key,e);
       }
       bucket.samples++; this.buffered++;
+      return observation.timestampMs;
     });
   }
   flushBefore(timestampMs: number): Promise<void> {
@@ -103,9 +143,10 @@ export class LdjsonWriter {
       await this.flushBuckets(timestampMs); this.watermark = timestampMs;
     });
   }
-  private async flushBuckets(before: number): Promise<void> {
-    for (const [second, bucket] of [...this.pending].sort((a,b) => a[0]-b[0])) {
-      if (second * 1000 >= before) continue;
+  private async flushBuckets(before: number, partitionCutoff?: (key: string) => number): Promise<void> {
+    for (const [key, bucket] of [...this.pending].sort((a,b) => a[1].second-b[1].second)) {
+      const {second, partition} = bucket;
+      if (second * 1000 >= (partitionCutoff ? partitionCutoff(partition) : before)) continue;
       const blended=bucket.aggregate.buckets({outcome:'all'});
       const dimension=(r:typeof blended[number])=>JSON.stringify([r.scenarioId,r.scenarioRef,r.executor,r.label,r.sampleKind,r.stepLabel ?? '']);
       const missingTiming = blended.filter(row => !row.timingAvailable);
@@ -138,8 +179,14 @@ export class LdjsonWriter {
       const errorLines = [...bucket.errors.values()].map(item => ({schema_version:1, source_kind:'error', aggregation:'1s', ...item, success:false, throughput:item.sample_count, fail:item.sample_count, elapsed:0, avg_rt:0}));
       if (kpiLines.length) await this.kpi.writeFile(kpiLines.map(row => JSON.stringify(row)).join('\n') + '\n');
       if (errorLines.length) await this.error.writeFile(errorLines.map(row => JSON.stringify(row)).join('\n') + '\n');
-      this.pending.delete(second); this.buffered -= bucket.samples;
-      this.onClosedSecond?.(second * 1000);
+      this.pending.delete(key); this.buffered -= bucket.samples;
+      if (this.sources) this.sealed.set(partition, (second + 1) * 1000);
+    }
+    for (const time of [...this.criteriaSeconds].sort((a,b) => a-b)) {
+      if (time >= before) break;
+      this.criteriaSeconds.delete(time);
+      this.criteriaBefore = time + 1000;
+      this.onClosedSecond?.(time);
     }
   }
   private async writeSidecar(rows: readonly UntimedKpiRow[]): Promise<void> {
@@ -151,6 +198,7 @@ export class LdjsonWriter {
   addReplayRows(kpis:readonly Record<string,unknown>[], errors:readonly Record<string,unknown>[], untimed:readonly UntimedKpiRow[] = []): Promise<void> {
     return this.enqueue(async () => {
       if (kpis.some(isUntimedMarker) && !untimed.length) throw new Error('Untimed sidecar required for timing-unavailable KPI counts');
+      for (const row of kpis) this.observeSecond(Number(row.timestamp) * 1000);
       await this.writeSidecar(untimed);
       if(kpis.length)await this.kpi.writeFile(kpis.map(row=>JSON.stringify(row)).join('\n')+'\n');
       if(errors.length)await this.error.writeFile(errors.map(row=>JSON.stringify({...row,responseCode:redactResultText(String(row.responseCode??'')),responseMessage:redactResultText(String(row.responseMessage??''))})).join('\n')+'\n');

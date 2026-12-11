@@ -1,3 +1,4 @@
+import type { ResultSource } from './result-watermarks.js';
 import { isUntimedMarker, populationKey, reconcileUntimed, type UntimedKpiRow, type UntimedMarker } from './untimed.js';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -29,9 +30,9 @@ export function captureEnabled(settings: Record<string, unknown>): boolean {
   return configured === undefined || String(configured) === '1';
 }
 
-export async function createRunOutput(directory: string, settings: Record<string, unknown>, criteria?: RunCriteria, runnerId:string=randomUUID(), replay=false, managed=false) {
+export async function createRunOutput(directory: string, settings: Record<string, unknown>, criteria?: RunCriteria, runnerId:string=randomUUID(), replay=false, managed=false, sources?: readonly ResultSource[]) {
   const aggregate = new ResultAggregator();
-  const writer = await LdjsonWriter.create({directory, allowUntimed:!managed, flushIntervalMs:replay ? 0 : undefined, onClosedSecond:second => criteria?.closeSecond(second)});
+  const writer = await LdjsonWriter.create({directory, sources, allowUntimed:!managed, flushIntervalMs:replay ? 0 : undefined, onClosedSecond:criteria?.reports().length ? second => criteria.closeSecond(second) : undefined});
   const evidencePath = join(directory, `maxoperf-error-bodies.${randomUUID()}.json`);
   const evidence = createEvidenceStore({path:evidencePath, runnerId, enabled:captureEnabled(settings)});
   let done: Promise<void> | undefined;
@@ -58,13 +59,13 @@ export async function createRunOutput(directory: string, settings: Record<string
         // ResultAggregator verifies the observation at the SDK boundary.
         const observation = event as unknown as SampleObservation;
         const normalized = shareableObservation(observation);
-        await writer.add(normalized);
+        normalized.timestampMs = await writer.add(normalized);
         aggregate.add(normalized);
         criteria?.add(normalized);
       } else if (event.kind === 'replay-unclassified') {
         const sample=event as unknown as HistoricalObservation;
         const observed=shareableObservation({...sample,outcome:'unclassified' as const});
-        await writer.add(observed); aggregate.addHistorical(observed); criteria?.add(observed);
+        observed.timestampMs = await writer.add(observed); aggregate.addHistorical(observed); criteria?.add(observed);
       } else if (event.kind === 'replay-untimed') {
         if (managed) throw new Error('Managed v1 output does not support untimed observations');
         const problems = validate('scenario-kpi-untimed',inferVersion('scenario-kpi-untimed',event.row),event.row);
@@ -92,7 +93,6 @@ export async function createRunOutput(directory: string, settings: Record<string
             aggregate.addUntimedRows(sideRows);
             criteria?.addHistoricalRows(timed,errors,sideRows);
             await writer.addReplayRows(rows as unknown as Record<string,unknown>[],errors,sideRows);
-            for (const sec of [...new Set(rows.map(row => row.timestamp))].sort((a,b) => a-b)) criteria?.closeSecond(sec*1000);
             replayKpis.clear();
             replayErrors.clear();
             replayUntimed.clear();

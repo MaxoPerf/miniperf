@@ -11,6 +11,7 @@ import { createBuiltinReporter, createBuiltinService, ToolCheckComplete } from '
 import { classicExecutors } from './executors/classic.js';
 import { remoteExecutors } from './executors/remote.js';
 import { replayExecutors } from './executors/replay.js';
+import type { ResultSource } from './result-watermarks.js';
 import { localScenarioId } from './run-criteria.js';
 import { ResultAggregator, type SampleObservation } from './results.js';
 import { loadExecutors } from './executors/load.js';
@@ -99,6 +100,20 @@ function startDelay(startAt: string | undefined, now: Date): number {
   return Math.max(0, date.getTime() - now.getTime());
 }
 
+function resultPolicy(executor: string): ResultSource['policy'] {
+  if (Object.hasOwn(loadExecutors, executor)) return 'stream';
+  if ([functionalExecutors, classicExecutors, remoteExecutors].some(catalog => Object.hasOwn(catalog, executor))) return 'final';
+  return 'unrestricted';
+}
+
+export function resultSources(plan: RunPlan): ResultSource[] {
+  return plan.executions.map((entry, index) => ({
+    executor:entry.executor,
+    scenarioId:localScenarioId(entry.settings.scenario, entry.settings, index),
+    policy:resultPolicy(entry.executor),
+  }));
+}
+
 export interface SessionOptions {
   projectDir: string;
   entrypoint?: string;
@@ -115,6 +130,7 @@ export interface SessionOptions {
   log?: (line:string)=>void;
   explicitUserConfig?: boolean;
   criteriaResults?: ()=>{name:string;triggered:boolean;fail:boolean;unavailable:boolean;message?:string}[];
+  onSourceComplete?: (index: number) => void;
   beforeReportFlush?: ()=>Promise<void>;
   onPanels?: (panels: {id:string; title:string; render:()=>Promise<string>}[])=>void;
   onSample?: (sample: SampleEvent) => void | Promise<void>;
@@ -228,7 +244,20 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
       entries.push({module:{
         prepare:async ctx=>{try {await module.prepare?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
         startup:async ctx=>{try {await module.startup?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
-        check:async ctx=>{try {const done=await module.check(scopedContext(ctx));if(done) options.controls?.unregister(actorId);return done;} catch(error) {options.controls?.unregister(actorId);throw error;}},
+        check:async ctx => {
+          try {
+            const done = await module.check(scopedContext(ctx));
+            if (done) {
+              options.controls?.unregister(actorId);
+              // Built-ins drain their final native report before a successful check returns.
+              if (resultPolicy(execution.executor) !== 'unrestricted') options.onSourceComplete?.(index);
+            }
+            return done;
+          } catch (error) {
+            options.controls?.unregister(actorId);
+            throw error;
+          }
+        },
         shutdown:async ctx=>{try {await module.shutdown?.(scopedContext(ctx));} finally {options.controls?.unregister(actorId);}},
         postProcess:ctx=>module.postProcess?.(scopedContext(ctx)),
       }, delayMs: execution.delayMs + startDelay(execution.startAt, now)});

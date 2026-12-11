@@ -14,6 +14,12 @@ For example, consider 19 successful transactions at 10 ms and one HTTP 503 at 80
 
 The same population also has an outcome-specific row with `outcome: "failed_error_code"`. The writer produces a `COMBINED` label for consumers that need scenario totals. Adding blended rows to outcome rows, or `COMBINED` to its request labels, would count the same work twice. Transaction, request and step populations are independently selectable.
 
+## When results appear
+
+A streaming reader such as k6 publishes completed seconds while the run is active. It keeps two seconds of event time open for out-of-order results. After five seconds without new samples, it can publish its last observed second. If that reader later receives a sample for a second it already published, it counts the sample in the next open second.
+
+A native suite such as Mocha reports after the suite completes. Its cases retain their original event seconds, even when k6 has already published rows for those seconds. Time-window criteria wait until the readers have finished reporting the seconds being evaluated. Consumers should group records by their timestamp and dimensions because parallel executors can append rows in a different order.
+
 ## Histogram precision
 
 Transaction response times use a three-significant-digit histogram. Each histogram key is the upper equivalent value of its bucket, in milliseconds. Step and request sidecars instead round positive durations to the nearest integer millisecond, with ties rounded to even. The two tiers can therefore have different keys for the same measured duration.

@@ -12,6 +12,7 @@ const lanes = [
   {file:'test/native-tools.test.mjs',min:3},
   {file:'test/load.test.mjs',pattern:'^(k6 |jmeter |JMeter |aborting a running k6|generated k6|native execution receives configured|captured native failure|concurrent generated k6|native k6 capture|CLI process delivers generated k6|interrupting a generated k6)',min:19},
   {file:'test/load-k6-control.test.mjs',min:2},
+  {file:'test/mixed-final-native.test.mjs',min:1},
   {file:'test/functional-pytest.test.mjs',min:3},
   {file:'test/functional-playwright.test.mjs',min:3},
   {file:'test/functional-native.test.mjs',pattern:'^native (Mocha|Newman|Robot|NUnit|xUnit)',min:5},

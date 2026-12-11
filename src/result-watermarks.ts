@@ -1,0 +1,69 @@
+/** A native result reader owns one wire partition. Plugins and replay can emit other identities. */
+export interface ResultSource {
+  executor: string;
+  scenarioId: string;
+  policy: 'stream' | 'final' | 'unrestricted';
+}
+
+export function resultPartition(executor: string, scenarioId: string): string {
+  return JSON.stringify([executor, scenarioId]);
+}
+
+interface ReaderGroup {
+  remaining: number;
+  streams: boolean;
+  latest: number;
+  lastArrival: number;
+}
+
+/** Cutoffs are exclusive whole event-time seconds. Wall time alone cannot close a reader. */
+export class ResultWatermarks {
+  private readonly groups = new Map<string, ReaderGroup>();
+  private unrestricted = 0;
+  private readonly finished = new Set<number>();
+
+  constructor(private readonly sources: readonly ResultSource[]) {
+    for (const source of sources) {
+      if (source.policy === 'unrestricted') this.unrestricted++;
+      const key = resultPartition(source.executor, source.scenarioId);
+      const group = this.groups.get(key);
+      // Two actors with the same wire identity cannot seal each other's outstanding observations.
+      if (group) { group.remaining++; group.streams = false; }
+      else this.groups.set(key, {remaining:1, streams:source.policy === 'stream', latest:-Infinity, lastArrival:0});
+    }
+  }
+
+  observe(key: string, time: number, arrival: number): void {
+    const group = this.groups.get(key);
+    if (group) {
+      group.latest = Math.max(group.latest, time);
+      group.lastArrival = arrival;
+    }
+  }
+
+  complete(index: number): void {
+    if (this.finished.has(index)) return;
+    const source = this.sources[index];
+    if (!source) throw new RangeError('Unknown result source');
+    this.finished.add(index);
+    this.groups.get(resultPartition(source.executor, source.scenarioId))!.remaining--;
+    if (source.policy === 'unrestricted') this.unrestricted--;
+  }
+
+  cutoff(key: string, now: number, lateness: number): number {
+    if (this.unrestricted) return -Infinity;
+    const group = this.groups.get(key);
+    if (!group) return -Infinity;
+    if (!group.remaining) return Infinity;
+    if (!group.streams || group.latest === -Infinity) return -Infinity;
+    // The managed reader releases its last observed bucket after five monotonic idle seconds.
+    if (now - group.lastArrival >= 5000) return (Math.floor(group.latest / 1000) + 1) * 1000;
+    return Math.floor((group.latest - lateness) / 1000) * 1000;
+  }
+
+  globalCutoff(now: number, lateness: number): number {
+    let before = Infinity;
+    for (const key of this.groups.keys()) before = Math.min(before, this.cutoff(key, now, lateness));
+    return before;
+  }
+}

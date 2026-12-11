@@ -15,7 +15,7 @@ import { compilePlan, mapping } from './plan.js';
 import { createRunOutput, captureEnabled } from './run-output.js';
 import { attachTerminal, type TerminalPanel } from './terminal/index.js';
 import { RunCriteria, CriteriaExit } from './run-criteria.js';
-import { runSession, resolveBuiltinPlan } from './session.js';
+import { runSession, resolveBuiltinPlan, resultSources } from './session.js';
 
 function takeControlOptions(): ControlIpcOptions | undefined {
   const {MINIPERF_CONTROL_SOCKET:path, MINIPERF_CONTROL_TOKEN:token, MINIPERF_CONTROL_RUN_ID:expected,
@@ -87,7 +87,9 @@ async function main(argv: string[]): Promise<number> {
     const controls = new ActiveControlRegistry({runId, sessionId, store:new FileRevisionStore(resolve(artifacts.directory,`control-${runId}`))});
     if (ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
     const criteria = new RunCriteria(plan, verdict => controller.abort(verdict));
-    output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, plan.executions.every(entry=>entry.executor==='external-results-loader'), Boolean(process.env.MAXOPERF_RUN_ID));
+    const replay = plan.executions.every(entry => entry.executor === 'external-results-loader');
+    const sources = plan.provisioning === 'local' ? resultSources(plan) : undefined;
+    output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, replay, Boolean(process.env.MAXOPERF_RUN_ID), sources);
     if (plan.provisioning === 'cloud' && criteria.reports().length) {
       throw new Error('Local criteria require per-second observations. Configure criteria on the saved hosted test.');
     }
@@ -100,7 +102,8 @@ async function main(argv: string[]): Promise<number> {
     let providerReports: string[] | undefined;
     const result = await runSession(plan, config, {
       onRemoteResults: reports => { providerReports = saveProviderReports(artifacts!.directory,reports); },
-      controls, runId, sessionId, runnerId, criteriaResults:()=>criteria.reports(), beforeReportFlush:async()=>{await output!.finish(); criteria.finish();}, artifactsDir:artifacts.directory, aggregate:output.aggregate, captureErrorBodies:captureEnabled(settings), onSample:async event => { await output!.accept(event); terminal?.refresh(); },
+      controls, runId, sessionId, runnerId, onSourceComplete:index => output!.writer.completeSource(index),
+      criteriaResults:()=>criteria.reports(), beforeReportFlush:async()=>{await output!.finish(); criteria.finish();}, artifactsDir:artifacts.directory, aggregate:output.aggregate, captureErrorBodies:captureEnabled(settings), onSample:async event => { await output!.accept(event); terminal?.refresh(); },
       explicitUserConfig:input.files.length > 0 && input.files.every(path=>!/^https?:\/\//i.test(path)), log:line=>artifacts!.write('info',line), onPanels:registered=>panels.push(...registered),
       entrypoint:projectFile ? resolve(projectFile) : undefined, projectDir: projectFile ? dirname(resolve(projectFile)) : process.cwd(), signal:controller.signal,
     });
