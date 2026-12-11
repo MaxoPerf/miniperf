@@ -1,0 +1,7 @@
+execution:
+  - executor: external-results-loader
+    data-file: checkout.jtl
+reporting:
+  - module: passfail
+    criteria:
+      - fail>0, continue as failed

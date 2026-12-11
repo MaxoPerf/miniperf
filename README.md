@@ -14,6 +14,20 @@ npm test
 node dist/cli.js --help
 ```
 
+### Replay a recorded run offline
+
+The bundled checkout example contains 20 real JMeter samples from a loopback service. Every response was HTTP 200. The last response said `pending`, so its content assertion failed after 186 ms. From the repository root, replay the file into a fresh output directory and inspect the same run twice.
+
+```sh
+node dist/cli.js -n -o settings.artifacts-dir=./checkout-results examples/checkout/run.yml
+node dist/cli.js inspect ./checkout-results --plain --filter=passed
+node dist/cli.js inspect ./checkout-results --plain --filter=failed_assertion
+```
+
+The first command returns exit code 3 because the YAML requires zero failures. The two inspections show 19 passed transactions with p95 of 44 ms and one failed assertion with p95 of 186 ms. Open `node dist/cli.js inspect ./checkout-results` in a terminal to compare the same populations interactively. [Source JTL](examples/checkout/checkout.jtl) · [Failure criterion](examples/checkout/run.yml)
+
+### Run a live HTTP test
+
 Run an existing local HTTP service with the following `example.yml`. Set the URL to a service you control. The k6 adapter resolves its native executable from the configured tool path or the tool cache.
 
 ```yaml
