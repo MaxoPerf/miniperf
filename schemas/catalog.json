@@ -1083,6 +1083,545 @@
     "changes": "Add an optional selected sample tier. The wire discriminator remains 1.0.0."
   },
   {
+    "id": "inspect-summary",
+    "version": "1.3.0",
+    "owner": "miniperf",
+    "producers": [
+      "inspect CLI"
+    ],
+    "consumers": [
+      "local inspection"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:inspect-summary:1.3.0",
+      "title": "Saved run inspection",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "filter": {
+          "enum": [
+            "all",
+            "passed",
+            "failed_error_code",
+            "failed_assertion"
+          ]
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "selectionUnavailable": {
+              "type": "boolean"
+            },
+            "timingAvailable": {
+              "type": "boolean"
+            },
+            "p95Ms": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "p99Ms": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "count",
+            "timingAvailable",
+            "p95Ms",
+            "p99Ms"
+          ],
+          "additionalProperties": true
+        },
+        "evidence_retained": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "evidence_match": {
+                "type": "string",
+                "enum": [
+                  "error_group",
+                  "related_sample"
+                ],
+                "description": "error_group matches the captured error to the selected error group. related_sample associates the capture with the only observed failure class for its label.",
+                "x-since": "1.1.0"
+              }
+            }
+          }
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "transaction",
+            "step",
+            "request"
+          ],
+          "description": "Explicitly selected sample tier. An omitted tier selects transactions.",
+          "x-since": "1.2.0"
+        },
+        "run_verdict": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "completed"
+                },
+                "exit_code": {
+                  "const": 0
+                },
+                "reason": {
+                  "const": "completed"
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "completed"
+                },
+                "exit_code": {
+                  "const": 0
+                },
+                "reason": {
+                  "const": "criterion_stop"
+                },
+                "criterion": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "execution": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "rule"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason",
+                "criterion"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "failed"
+                },
+                "exit_code": {
+                  "const": 3
+                },
+                "reason": {
+                  "const": "criterion_failed"
+                },
+                "criterion": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "execution": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "rule"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason",
+                "criterion"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "failed"
+                },
+                "exit_code": {
+                  "const": 1
+                },
+                "reason": {
+                  "const": "run_error"
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "interrupted"
+                },
+                "exit_code": {
+                  "const": 1
+                },
+                "reason": {
+                  "const": "interrupt"
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "interrupted"
+                },
+                "exit_code": {
+                  "const": null
+                },
+                "reason": {
+                  "const": "termination"
+                },
+                "signal": {
+                  "const": "SIGTERM"
+                }
+              },
+              "required": [
+                "status",
+                "exit_code",
+                "reason",
+                "signal"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "const": "unavailable"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Final outcome of the producing CLI invocation, independent of the selected sample population.",
+          "x-since": "1.3.0"
+        }
+      },
+      "required": [
+        "schema_version",
+        "filter",
+        "summary",
+        "evidence_retained"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:2d11ba1dc44947d142dc1da09b4fcff9d0562bbc174c0fef6b885ad7b8f8f980",
+    "changes": "Add an optional original CLI verdict. The wire discriminator remains 1.0.0."
+  },
+  {
+    "id": "saved-run-record",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "runner CLI"
+    ],
+    "consumers": [
+      "local inspection"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:saved-run-record:1.0.0",
+      "title": "Local run identity and finalized process verdict",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schema_version": {
+              "const": "1.0.0"
+            },
+            "artifact_id": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+            },
+            "kind": {
+              "const": "identity"
+            }
+          },
+          "required": [
+            "schema_version",
+            "artifact_id",
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schema_version": {
+              "const": "1.0.0"
+            },
+            "artifact_id": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+            },
+            "kind": {
+              "const": "final"
+            },
+            "streams": {
+              "type": "object",
+              "properties": {
+                "kpi": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "error": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "untimed": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "required": [
+                "kpi",
+                "error"
+              ],
+              "additionalProperties": false
+            },
+            "verdict": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "completed"
+                    },
+                    "exit_code": {
+                      "const": 0
+                    },
+                    "reason": {
+                      "const": "completed"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "exit_code",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "completed"
+                    },
+                    "exit_code": {
+                      "const": 0
+                    },
+                    "reason": {
+                      "const": "criterion_stop"
+                    },
+                    "criterion": {
+                      "type": "object",
+                      "properties": {
+                        "rule": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "execution": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "rule"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "exit_code",
+                    "reason",
+                    "criterion"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "failed"
+                    },
+                    "exit_code": {
+                      "const": 3
+                    },
+                    "reason": {
+                      "const": "criterion_failed"
+                    },
+                    "criterion": {
+                      "type": "object",
+                      "properties": {
+                        "rule": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "execution": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "rule"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "exit_code",
+                    "reason",
+                    "criterion"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "failed"
+                    },
+                    "exit_code": {
+                      "const": 1
+                    },
+                    "reason": {
+                      "const": "run_error"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "exit_code",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "interrupted"
+                    },
+                    "exit_code": {
+                      "const": 1
+                    },
+                    "reason": {
+                      "const": "interrupt"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "exit_code",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "interrupted"
+                    },
+                    "exit_code": {
+                      "const": null
+                    },
+                    "reason": {
+                      "const": "termination"
+                    },
+                    "signal": {
+                      "const": "SIGTERM"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "exit_code",
+                    "reason",
+                    "signal"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "schema_version",
+            "artifact_id",
+            "kind",
+            "streams",
+            "verdict"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "digest": "sha256:c07faa91ed045692128c5b4b0c7d11c7871fed91cbba7bed7ea47499b7a3885c",
+    "changes": "Bind the finalized CLI verdict to a local invocation and its retained result streams."
+  },
+  {
     "id": "scenario-kpi",
     "version": "1.0.0",
     "owner": "miniperf",

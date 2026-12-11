@@ -1,3 +1,4 @@
+import {loadInspection} from '../dist/inspect.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -85,6 +86,8 @@ for (const [signal, pty] of [['SIGINT', false], ['SIGTERM', true]]) {
     process.kill(pid, signal);
     const result = await run.done;
     await verifyMarkers(f.artifacts);
+    assert.deepEqual((await loadInspection(f.artifacts)).runVerdict,signal === 'SIGTERM'
+      ? {status:'interrupted',exit_code:null,reason:'termination',signal} : {status:'interrupted',exit_code:1,reason:'interrupt'});
     assert.throws(() => process.kill(child.pid, 0), {code:'ESRCH'});
     assert.equal(result.code, signal === 'SIGTERM' ? 143 : 1, result.output);
     if (signal === 'SIGTERM') assert.doesNotMatch(result.output,/Interrupted|Done performing with code:/);
@@ -97,10 +100,24 @@ test('first runtime failure wins over cleanup failure and still flushes once', {
   const run = await launch(t, f);
   const result = await run.done;
   assert.equal(result.code, 1, result.output);
+  assert.deepEqual((await loadInspection(f.artifacts)).runVerdict,{status:'failed',exit_code:1,reason:'run_error'});
   assert.match(result.output, /first check failure/);
   assert.doesNotMatch(result.output, /cleanup failure/);
   await verifyMarkers(f.artifacts);
   const child = JSON.parse(await readFile(join(f.artifacts, 'child-ready'), 'utf8'));
   assert.equal(child.artifact, f.artifacts);
   assert.throws(() => process.kill(child.pid, 0), {code:'ESRCH'});
+});
+
+test('a process killed before finalization leaves the original verdict unavailable', {timeout:15000}, async t => {
+  const f = await fixture(t,'clean');
+  const run = await launch(t,f);
+  const pid = Number(await waitForFile(join(f.artifacts,'active'),run.isDone));
+  assert.deepEqual((await loadInspection(f.artifacts)).runVerdict,{status:'unavailable'});
+  process.kill(pid,'SIGKILL');
+  // The fixture's child owns inherited pipe handles. Release it before waiting for close.
+  const child = JSON.parse(await readFile(join(f.artifacts,'child-ready'),'utf8'));
+  process.kill(child.pid,'SIGKILL');
+  assert.equal((await run.done).signal,'SIGKILL');
+  assert.deepEqual((await loadInspection(f.artifacts)).runVerdict,{status:'unavailable'});
 });

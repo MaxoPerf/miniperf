@@ -1,3 +1,5 @@
+import type {InspectionVerdict} from '../schemas/run-verdict.js';
+import {verdictLines} from '../saved-verdict.js';
 import {displayNames} from '../display-names.js';
 import {explainResultScope} from '../assistant/result-explanation.js';
 import type { PanelSelection } from '@maxoperf/miniperf-sdk';
@@ -15,10 +17,10 @@ export type TerminalFilter = 'all' | SampleOutcome;
 export type TerminalWindow = 'run' | 'latest' | 'last30s' | number;
 export type TerminalStatus = 'starting' | 'running' | 'stopping' | 'completed' | 'failed' | 'saved';
 export interface TerminalPanel { id: string; title: string; render(selection: PanelSelection, signal: AbortSignal): string | Promise<string>; dispose?(): void | Promise<void> }
-export interface TerminalState { aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; tier?: SampleKind; window?: TerminalWindow; selectedId?: string; evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceNotice?: string; evidenceError?: string; detail?: boolean; explain?:boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number }
+export interface TerminalState { runVerdict?:InspectionVerdict; aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; tier?: SampleKind; window?: TerminalWindow; selectedId?: string; evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceNotice?: string; evidenceError?: string; detail?: boolean; explain?:boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number }
 export interface TerminalControlTarget { registrationId?: string; canRefreshObservation?: boolean; actorId: string; runId: string; sessionId: string; runnerId: string; scenarioId: string; revision: number | undefined; observed?: unknown; observationError?: string; capabilities: readonly {kind: string; unit?: string; direction?: 'increase-only'}[] }
 export interface TerminalControls { refreshRevisions?():Promise<void>; refreshSnapshots?(timeoutMs?:number):Promise<void>; targets(): readonly TerminalControlTarget[]; command(actorId: string, command: ControlCommand): Promise<RegistryReceipt>; subscribe?(listener: (event: ControlEvent) => void): () => void }
-export interface TerminalOptions { initialFilter?: TerminalFilter; initialTier?: SampleKind; onExit?: (reason:'quit'|'interrupt') => void; evidenceNotice?: string; controls?: TerminalControls; aggregator: ResultAggregator; input?: NodeJS.ReadStream; output?: NodeJS.WriteStream; onStop?: () => void; evidence?: () => readonly ErrorBodyItem[]; evidenceEnabled?: boolean; panels?: readonly TerminalPanel[] }
+export interface TerminalOptions { runVerdict?:InspectionVerdict; initialFilter?: TerminalFilter; initialTier?: SampleKind; onExit?: (reason:'quit'|'interrupt') => void; evidenceNotice?: string; controls?: TerminalControls; aggregator: ResultAggregator; input?: NodeJS.ReadStream; output?: NodeJS.WriteStream; onStop?: () => void; evidence?: () => readonly ErrorBodyItem[]; evidenceEnabled?: boolean; panels?: readonly TerminalPanel[] }
 function observedText(value: unknown): string {
   if (!value || typeof value !== 'object') return value === undefined ? 'unavailable' : safe(value);
   const object=value as Record<string,unknown>; const fields=['target','vus','active','busy','draining','paused','stopped','complete','completed','failed'];
@@ -92,6 +94,7 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
   const cohort = state.filter === 'all' ? 'All '+tierNames[tier].toLowerCase() : names[state.filter];
   const lines = [
     `miniperf  |  ${state.status.toUpperCase()}${stale ? ' · STALE' : ''}  |  ${scope.label}`,
+    ...(state.status === 'saved' && state.runVerdict ? verdictLines(state.runVerdict) : []),
     `${tierNames[tier]}: ${cohort}  |  ${sampleCount}  |  All scenarios`,
     percentiles('All-run', whole),
     percentiles('Latest second', current),
@@ -235,7 +238,7 @@ export function attachTerminal(options: TerminalOptions) {
       if ((detail || explain) && scenario && !scenario.multipleExecutors && exchangeScope(window,filter) && options.evidenceEnabled) {
         try { evidence = options.evidence?.(); } catch(error) { evidenceError=error instanceof Error ? error.message : String(error); }
       }
-      base = renderScope({aggregator:options.aggregator,status,filter,tier,window,selectedId,evidence,evidenceError,
+      base = renderScope({aggregator:options.aggregator,runVerdict:options.runVerdict,status,filter,tier,window,selectedId,evidence,evidenceError,
         evidenceEnabled:options.evidenceEnabled,evidenceNotice:options.evidenceNotice,detail,explain,detailScroll,evidenceIndex,panelText},
         index,output.columns || 80,output.rows || 24);
     }

@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import type {StreamHashes} from './schemas/run-verdict.js';
 import {reportSecond} from './executors/jtl-consolidation.js';
 import {wireNativeMetrics} from './kpi-native-metrics.js';
 import {combineOutput, type OutputRows} from './mixed-output.js';
@@ -58,6 +60,16 @@ export function redactResultCodes(row:Record<string,unknown>):Record<string,unkn
 
 /** An append-only, bounded writer. Await every operation to propagate backpressure. */
 export class LdjsonWriter {
+  private readonly hashes = {kpi:createHash('sha256'),error:createHash('sha256'),untimed:createHash('sha256')};
+  streamHashes(): StreamHashes {
+    return {kpi:this.hashes.kpi.copy().digest('hex'), error:this.hashes.error.copy().digest('hex'),
+      ...(this.untimed && {untimed:this.hashes.untimed.copy().digest('hex')})};
+  }
+  private async writeStream(key:keyof StreamHashes, file:FileHandle, rows:readonly unknown[]) {
+    const bytes = Buffer.from(rows.map(row=>JSON.stringify(row)).join('\n')+'\n');
+    await file.writeFile(bytes);
+    this.hashes[key].update(bytes);
+  }
   readonly kpiPath: string;
   readonly errorPath: string;
   private readonly kpi: FileHandle;
@@ -258,14 +270,14 @@ export class LdjsonWriter {
   private async writeRows({kpis,errors,untimed}:OutputRows):Promise<void> {
     const output=materializeOutcomeRows(kpis,this.managedKpis);
     await this.writeSidecar(untimed);
-    if (output.length) await this.kpi.writeFile(output.map(row=>JSON.stringify(redactResultCodes(row))).join('\n')+'\n');
-    if (errors.length) await this.error.writeFile(errors.map(row=>JSON.stringify(row)).join('\n')+'\n');
+    if (output.length) await this.writeStream('kpi',this.kpi,output.map(redactResultCodes));
+    if (errors.length) await this.writeStream('error',this.error,errors);
   }
   private async writeSidecar(rows: readonly UntimedKpiRow[]): Promise<void> {
     if (!rows.length) return;
     if (!this.allowUntimed) throw new Error('Managed v1 output does not support untimed observations');
     this.untimed ??= await open(sidecarPath(this.kpiPath), 'wx', 0o600);
-    await this.untimed.writeFile(rows.map(row => JSON.stringify(row)).join('\n')+'\n');
+    await this.writeStream('untimed',this.untimed,rows);
   }
   addReplayRows(kpis:readonly Record<string,unknown>[], errors:readonly Record<string,unknown>[], untimed:readonly UntimedKpiRow[] = []): Promise<void> {
     return this.enqueue(async () => {

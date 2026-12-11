@@ -174,11 +174,11 @@ test('inspection evidence attribution is an additive reader revision with a stab
     '--filter=failed_assertion','--show-evidence'],{encoding:'utf8'}));
   assert.deepEqual(real.evidence.map(item => item.evidence_match),['related_sample','related_sample','related_sample']);
   for (const [payload,minimum] of [[legacy,'1.0.0'],[{...legacy,evidence:[{role:'first'}]},'1.0.0'],
-    [classified,'1.1.0'],[real,'1.1.0']]) {
+    [classified,'1.1.0'],[real,'1.3.0']]) {
     assert.equal(payload.schema_version,'1.0.0');
     assert.equal(inferVersion('inspect-summary',payload),minimum);
     assert.equal(minimumVersion('inspect-summary',payload),minimum);
-    for (const reader of ['1.0.0','1.1.0']) assert.deepEqual(validate('inspect-summary',reader,payload),[]);
+    for (const reader of ['1.0.0','1.1.0','1.2.0','1.3.0']) assert.deepEqual(validate('inspect-summary',reader,payload),[]);
   }
   assert.equal(inferVersion('inspect-summary',{}),'1.0.0');
   for (const invalid of ['unconfirmed',null,1]) {

@@ -1,3 +1,4 @@
+import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
 import type {InferenceRequest, InferenceEvent} from '@maxoperf/miniperf-sdk';
 import {inferenceSchemas, inferenceRequestErrors, inferenceEventErrors} from './inference.js';
 import {remainingResponseCodes, validateResponseCodes, type ResponseCodes} from '../kpi-response-codes.js';
@@ -122,6 +123,18 @@ entries.push({
   digest: `sha256:${createHash('sha256').update(JSON.stringify(inspectTierSchema)).digest('hex')}`,
   changes: 'Add an optional selected sample tier. The wire discriminator remains 1.0.0.',
 });
+const inspectVerdictSchema = {
+  ...inspectTierSchema, $id:'urn:miniperf:inspect-summary:1.3.0',
+  properties:{...inspectTierSchema.properties,run_verdict:{...inspectionVerdictSchema,
+    description:'Final outcome of the producing CLI invocation, independent of the selected sample population.', 'x-since':'1.3.0'}},
+};
+for (const [id,version,schema,changes] of [
+  ['inspect-summary','1.3.0',inspectVerdictSchema,'Add an optional original CLI verdict. The wire discriminator remains 1.0.0.'],
+  ['saved-run-record','1.0.0',runRecordSchema,'Bind the finalized CLI verdict to a local invocation and its retained result streams.'],
+] as const) {
+  entries.push({id,version,owner:'miniperf',producers:[id === 'inspect-summary' ? 'inspect CLI' : 'runner CLI'],
+    consumers:['local inspection'],schema,digest:`sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`,changes});
+}
 const scenarioBase = { schema_version: { const: 1 }, scenario_id: str, scenario_ref: str, executor: str, timestamp: { type: ['number', 'string'] }, label: str };
 for (const kind of ['kpi', 'error'] as const) {
   const properties: Schema = kind === 'kpi' ? {
@@ -324,6 +337,7 @@ export function minimumVersion(id: string, value: unknown): Version {
       'schema_version' in value && value.schema_version === 1 && 'runner_id' in value) return id === 'scenario-kpi' ? '1.2.0' : '1.1.0';
   if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1 && 'outcome_segments' in value) return '1.1.0';
   if (id === 'inspect-summary') {
+    if (value && typeof value === 'object' && Object.hasOwn(value,'run_verdict')) return '1.3.0';
     if (value && typeof value === 'object' && Object.hasOwn(value, 'tier')) return '1.2.0';
     const summary = value as { evidence?: unknown } | null;
     const classified = Array.isArray(summary?.evidence) && summary.evidence.some(

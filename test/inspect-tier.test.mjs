@@ -58,7 +58,8 @@ test('saved mixed tiers select exactly one histogram and keep retained exchanges
     for (const reader of ['1.0.0','1.1.0','1.2.0']) {
       assert.deepEqual(validate('inspect-summary',reader,result),[]);
     }
-    assert.equal(inferVersion('inspect-summary',result),'1.2.0');
+    assert.equal(inferVersion('inspect-summary',result),'1.3.0');
+    assert.deepEqual(result.run_verdict,{status:'unavailable'});
     assert.ok(validate('inspect-summary','1.2.0',{...result,tier:'all'}).length);
 
     const passing = JSON.parse(inspect(dir,'--exclude-failed-transactions','--tier',tier));

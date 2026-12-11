@@ -1,3 +1,6 @@
+import {createHash} from 'node:crypto';
+import {readSavedVerdict,verdictLines} from './saved-verdict.js';
+import type {InspectionVerdict,StreamHashes} from './schemas/run-verdict.js';
 import {rampDuration} from './consolidator-filter.js';
 import { evidenceStream,isScopedEvidence } from './evidence-streams.js';
 import { parseScenarioManifest, type ScenarioManifestEntry } from './scenario-manifest.js';
@@ -17,7 +20,7 @@ const streamLimit = 64*MIB;
 // A retained sample can occupy first, last and last_n. The extra MiB covers role fields and JSON punctuation.
 const snapshotLimit = 3*64*MIB + MIB;
 type Budget = {remaining:number};
-async function readBounded(path:string, budget:Budget):Promise<string> {
+async function readBounded(path:string, budget:Budget, observe?:(bytes:Buffer)=>void):Promise<string> {
   const fd = await open(path,constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await fd.stat();
@@ -32,6 +35,7 @@ async function readBounded(path:string, budget:Budget):Promise<string> {
     }
     const after = await fd.stat();
     if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new Error('Retained artifact changed while reading');
+    observe?.(bytes);
     return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
   } finally { await fd.close(); }
 }
@@ -76,7 +80,7 @@ function records(text:string,kind:'kpi'|'error'):Record<string,unknown>[] {
   });
 }
 /** Read a single retained artifact set without creating or changing files. */
-export async function loadInspection(directory:string):Promise<{aggregate:ResultAggregator;evidence:ErrorBodyItem[]; evidenceRetained:boolean}> {
+export async function loadInspection(directory:string):Promise<{aggregate:ResultAggregator;evidence:ErrorBodyItem[]; evidenceRetained:boolean;runVerdict:InspectionVerdict}> {
   const root=resolve(directory), info=await lstat(root);if(!info.isDirectory())throw new Error('Artifact path must be a directory');
   const names = await readdir(root);
   if (names.some(name=>/^maxoperf-scenarios\..+\.json$/.test(name))) throw new Error('Ambiguous retained scenario manifest');
@@ -101,8 +105,14 @@ export async function loadInspection(directory:string):Promise<{aggregate:Result
   const timed:HistoricalKpiRow[] = [], errors:HistoricalErrorRow[] = [];
   const allUntimed:ReturnType<typeof parseUntimedSidecar> = [];
   const kpiKeys = new Set<string>(), errorKeys = new Set<string>();
+  const streams:Partial<StreamHashes> = {};
+  const singleLocal = sets.length === 1 && !sets[0]!.scenario;
+  function readStream(role:keyof StreamHashes,name:string,budget:Budget) {
+    return readBounded(join(root,name),budget,singleLocal
+      ? bytes=>{ streams[role]=createHash('sha256').update(bytes).digest('hex'); } : undefined);
+  }
   for (const set of sets) {
-    const kpis = records(await readBounded(join(root,set.kpi),kpiBudget),'kpi');
+    const kpis = records(await readStream('kpi',set.kpi,kpiBudget),'kpi');
     for (const row of kpis) {
       verifyIdentity(row,set.scenario);
       const key = JSON.stringify([row.runner_id,row.timestamp,row.scenario_id,row.scenario_ref,row.executor,row.label,
@@ -111,11 +121,11 @@ export async function loadInspection(directory:string):Promise<{aggregate:Result
       kpiKeys.add(key);
     }
     if (kpis.some(isUntimedMarker) && !set.sidecar) throw new Error('Untimed sidecar required for timing-unavailable KPI counts');
-    const untimed = set.sidecar ? parseUntimedSidecar(await readBounded(join(root,set.sidecar),sideBudget)) : [];
+    const untimed = set.sidecar ? parseUntimedSidecar(await readStream('untimed',set.sidecar,sideBudget)) : [];
     for (const row of untimed) verifyIdentity(row,set.scenario);
     for (const row of reconcileUntimed(kpis as unknown as (HistoricalKpiRow|UntimedMarker)[],untimed)) timed.push(row);
     for (const row of untimed) allUntimed.push(row);
-    if (set.error) for (const row of records(await readBounded(join(root,set.error),errorBudget),'error')) {
+    if (set.error) for (const row of records(await readStream('error',set.error,errorBudget),'error')) {
       verifyIdentity(row,set.scenario);
       const key = JSON.stringify([row.runner_id,row.timestamp,row.scenario_id,row.scenario_ref,row.executor,row.label,
         row.sample_kind ?? 'transaction',row.step_label ?? '',row.responseCode,row.responseMessage,row.errorType]);
@@ -157,7 +167,10 @@ export async function loadInspection(directory:string):Promise<{aggregate:Result
       evidence.push(item);
     }
   }
-  return {aggregate,evidence,evidenceRetained:evidenceFiles.length>0};
+  const runVerdict = singleLocal
+    ? await readSavedVerdict(sets[0]!.kpi,streams,names,name=>readBounded(join(root,name),{remaining:4096}))
+    : {status:'unavailable'} as const;
+  return {aggregate,evidence,evidenceRetained:evidenceFiles.length>0,runVerdict};
 }
 export async function runInspect(args:string[]):Promise<number> {
   const path=args[0];if(!path||path.startsWith('-'))throw new Error('Usage: miniperf inspect <artifact-dir> [--plain] [--tier=transaction|step|request] [--exclude-failed-transactions] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]');
@@ -182,7 +195,7 @@ export async function runInspect(args:string[]):Promise<number> {
   const tier = explicitTier ?? 'transaction';
   const selectedEvidence = () => selectScopedEvidence(saved.aggregate, saved.evidence, tier, filter);
   if(plain){
-    process.stdout.write([plainSummary(saved.aggregate,filter,tier),...plainScenarios(saved.aggregate,filter,tier)].join('\n')+'\n');
+    process.stdout.write([...verdictLines(saved.runVerdict),plainSummary(saved.aggregate,filter,tier),...plainScenarios(saved.aggregate,filter,tier)].join('\n')+'\n');
     if(showEvidence) for(const item of selectedEvidence()) process.stdout.write(JSON.stringify(item)+'\n');
     return 0;
   }
@@ -190,6 +203,7 @@ export async function runInspect(args:string[]):Promise<number> {
     const result = {
       schema_version: '1.0.0',
       filter,
+      run_verdict:saved.runVerdict,
       ...(explicitTier && {tier}),
       summary: saved.aggregate.snapshot({outcome:filter, sampleKind:tier}),
       evidence_retained: saved.evidenceRetained,
@@ -199,7 +213,7 @@ export async function runInspect(args:string[]):Promise<number> {
     return 0;
   }
   let exitCode=0;let exit!:()=>void;const finished=new Promise<void>(resolveExit=>{exit=resolveExit;});
-  const terminal=attachTerminal({aggregator:saved.aggregate,initialFilter:filter,initialTier:tier,evidence:()=>saved.evidence,evidenceEnabled:showEvidence&&saved.evidenceRetained,evidenceNotice:!showEvidence?'Exchange details hidden; reopen with --show-evidence.':!saved.evidenceRetained?'No captured exchange artifact retained.':undefined,onExit:reason=>{if(reason==='interrupt')exitCode=130;exit();}});
+  const terminal=attachTerminal({aggregator:saved.aggregate,runVerdict:saved.runVerdict,initialFilter:filter,initialTier:tier,evidence:()=>saved.evidence,evidenceEnabled:showEvidence&&saved.evidenceRetained,evidenceNotice:!showEvidence?'Exchange details hidden; reopen with --show-evidence.':!saved.evidenceRetained?'No captured exchange artifact retained.':undefined,onExit:reason=>{if(reason==='interrupt')exitCode=130;exit();}});
   const interrupt=()=>{exitCode=130;exit();},terminate=()=>{exitCode=143;exit();};process.once('SIGINT',interrupt);process.once('SIGTERM',terminate);
   try{terminal.finish('saved');await finished;return exitCode;}finally{process.off('SIGINT',interrupt);process.off('SIGTERM',terminate);terminal.dispose();}
 }

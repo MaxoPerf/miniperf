@@ -212,12 +212,13 @@ export class CriteriaEvaluator {
     }
     return this.state();
   }
-  firstVerdict(select: (criterion: Criterion) => boolean): { failed: boolean; message: string } | undefined {
-    const entry = this.entries.find(({triggered, criterion}) => triggered && select(criterion));
-    if (!entry) return;
+  firstVerdict(select: (criterion: Criterion) => boolean): { failed: boolean; message: string; rule:number } | undefined {
+    const index = this.entries.findIndex(({triggered, criterion}) => triggered && select(criterion));
+    if (index < 0) return;
+    const entry = this.entries[index]!;
     const c = entry.criterion;
     const detail = c.message ?? `${c.subject}${c.condition}${entry.thresholdText} ${c.logic} ${entry.countingSeconds} sec`;
-    return {failed:c.fail, message:`${c.fail ? 'Failed' : 'Notice'}: ${detail}`};
+    return {failed:c.fail, rule:index+1, message:`${c.fail ? 'Failed' : 'Notice'}: ${detail}`};
   }
   reports(): { name: string; triggered: boolean; fail: boolean; unavailable: boolean; message?: string }[] {
     return this.entries.map(({criterion: c, triggered, unavailable}) => ({ name: c.message || `${c.subject}${c.condition}${c.threshold}${c.percentage ? '%' : ''}`, triggered, fail: c.fail, unavailable, message: c.message }));

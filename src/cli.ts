@@ -18,6 +18,8 @@ import { compilePlan, mapping } from './plan.js';
 import { createRunOutput, captureEnabled } from './run-output.js';
 import { attachTerminal, terminalFilters, type TerminalPanel, type TerminalFilter } from './terminal/index.js';
 import { attachPlainTerminal } from './terminal/plain.js';
+import {beginSavedVerdict} from './saved-verdict.js';
+import type {RunVerdict} from './schemas/run-verdict.js';
 import { RunCriteria, CriteriaExit } from './run-criteria.js';
 import { KeyboardInterrupt, runSession, resolveBuiltinPlan, resultSources } from './session.js';
 
@@ -79,6 +81,8 @@ async function main(argv: string[]): Promise<number> {
   }
   let artifacts: RunArtifacts | undefined;
   let exitCode = 1;
+  let verdict:RunVerdict = {status:'failed',exit_code:1,reason:'run_error'};
+  let publishVerdict:Awaited<ReturnType<typeof beginSavedVerdict>> | undefined;
   let ipc: Awaited<ReturnType<typeof serveControlIpc>> | undefined;
   let terminal: ReturnType<typeof attachTerminal> | undefined;
   let output: Awaited<ReturnType<typeof createRunOutput>> | undefined;
@@ -133,6 +137,7 @@ async function main(argv: string[]): Promise<number> {
     const replay = plan.executions.every(entry => entry.executor === 'external-results-loader');
     const sources = plan.provisioning === 'local' ? resultSources(plan) : undefined;
     output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, replay, Boolean(process.env.MAXOPERF_RUN_ID), sources);
+    publishVerdict = await beginSavedVerdict(output.writer.kpiPath,output.writer.errorPath);
     if (plan.provisioning === 'cloud' && criteria.reports().length) {
       throw new Error('Local criteria require per-second observations. Configure criteria on the saved hosted test.');
     }
@@ -164,11 +169,19 @@ async function main(argv: string[]): Promise<number> {
     } else {
       artifacts.write('info', `Completed · ${result.samples} samples`);
     }
+    const stopped = controller.signal.reason;
+    verdict = stopped instanceof CriteriaExit && stopped.exitCode === 0
+      ? {status:'completed',exit_code:0,reason:'criterion_stop',criterion:stopped.position}
+      : {status:'completed',exit_code:0,reason:'completed'};
     exitCode = 0;
     return exitCode;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     exitCode = error instanceof CriteriaExit ? error.exitCode : 1;
+    if (error instanceof CriteriaExit) {
+      verdict = error.exitCode === 3 ? {status:'failed',exit_code:3,reason:'criterion_failed',criterion:error.position}
+        : {status:'completed',exit_code:0,reason:'criterion_stop',criterion:error.position};
+    } else if (error instanceof KeyboardInterrupt) verdict = {status:'interrupted',exit_code:1,reason:'interrupt'};
     if (!termination.signal.aborted) {
       terminal?.finish(exitCode ? 'failed' : 'completed');
       logger.write(exitCode ? 'error' : 'info',message);
@@ -183,6 +196,14 @@ async function main(argv: string[]): Promise<number> {
           logger.write(exitCode ? 'warning' : 'info',`Done performing with code: ${exitCode}`);
         }
       } finally { terminal?.dispose(); logger.close(); await ipc?.close(); }
+      if (output && publishVerdict) {
+        const streams = output.writer.streamHashes();
+        // A termination signal can also arrive during metadata publication.
+        try {
+          if (!termination.signal.aborted) await publishVerdict(verdict,streams);
+          if (termination.signal.aborted) await publishVerdict({status:'interrupted',exit_code:null,reason:'termination',signal:'SIGTERM'},streams);
+        } catch { process.stderr.write('Could not retain the original run verdict.\n'); }
+      }
     } finally {
       // Keep both handlers installed while resources and partial results drain.
       process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt);
