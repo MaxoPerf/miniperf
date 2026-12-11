@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, copyFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-test('installed runner discovers an independent plugin, schedules work and flushes its reporter', {timeout: 60000}, async t => {
+test('installed runner discovers an independent plugin, schedules work and flushes its reporter', {timeout: 180000}, async t => {
   const temp = await mkdtemp(join(tmpdir(), 'miniperf-install-'));
   t.after(() => rm(temp, {recursive:true, force:true}));
   const project = join(temp, 'project'), fixture = join(temp, 'fixture'), home = join(temp, 'home');
@@ -44,7 +44,14 @@ test('installed runner discovers an independent plugin, schedules work and flush
     };
   `);
   const packed = [pack(join(root, 'packages/sdk')), pack(root), pack(fixture)];
-  execFileSync(npm, ['install','--ignore-scripts','--no-audit','--no-fund','--offline',...packed], {cwd:project,stdio:'pipe'});
+  // A fresh npm ci can cache tarballs without the registry metadata needed to resolve
+  // a new consumer's dependency ranges. Resolve once, then install offline from its lock.
+  const prepare = join(temp, 'prepare');
+  await mkdir(prepare);
+  await copyFile(join(project,'package.json'),join(prepare,'package.json'));
+  execFileSync(npm,['install','--ignore-scripts','--no-audit','--no-fund','--prefer-offline',...packed],{cwd:prepare,stdio:'pipe'});
+  for (const name of ['package.json','package-lock.json']) await copyFile(join(prepare,name),join(project,name));
+  execFileSync(npm,['ci','--ignore-scripts','--no-audit','--no-fund','--offline'],{cwd:project,stdio:'pipe'});
   const config = {settings:{plugins:['sample-instrument'],'artifacts-dir':join(project,'artifacts')},
     execution:[{executor:'instrument:case',scenario:'first'}, {executor:'instrument:case',scenario:'later',delay:'20ms'}],
     scenarios:{first:{label:'first'},later:{label:'later'}}, reporting:['instrument:trace']};
