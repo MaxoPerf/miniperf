@@ -27,9 +27,15 @@ test('normal configuration loads built-in routing, environment and JMeter proper
   assert.equal(defaults.modules.jmeter.properties['jmeter.save.saveservice.connect_time'],'true');
   assert.equal(defaults.modules.jmeter.properties['summariser.name'],'from-file');
   assert.deepEqual(Object.keys(defaults.modules.jmeter['protocol-handlers']).sort(),['grpc','http','mqtt']);
+  assert.deepEqual(defaults.reporting,['final-stats','console']);
   const overridden=await run('-o','settings.env.OBJC_DISABLE_INITIALIZE_FORK_SAFETY=custom');
   assert.equal(overridden.settings.env.OBJC_DISABLE_INITIALIZE_FORK_SAFETY,'custom');
   const bare=await run('-n');
   assert.deepEqual(Object.keys(bare.modules),['jmeter']);
   assert.equal(bare.settings.env?.OBJC_DISABLE_INITIALIZE_FORK_SAFETY,undefined);
+  await writeFile(join(root,'saved.csv'),'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,1,local,200,OK,true\n');
+  await writeFile(join(root,'test.json'),JSON.stringify({settings:conf.settings,execution:[{executor:'external-results-loader',
+    scenario:'sample','data-file':'saved.csv'}],scenarios:{sample:{}}}));
+  const executed=await run();
+  assert.deepEqual(executed.reporting,[{module:'final-stats'},{module:'console'}]);
 });

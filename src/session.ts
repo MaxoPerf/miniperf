@@ -133,6 +133,12 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   for (const [id, adapter] of Object.entries({...loadExecutors, ...functionalExecutors, ...classicExecutors, ...replayExecutors, ...remoteExecutors})) registry.executors.set(id, adapter);
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
+  // Lint snapshots preserve the authored shorthand. A running session records the
+  // reporter declarations it initialized in the effective configuration.
+  if (Array.isArray(config.reporting) && config.reporting.some(item => typeof item === 'string')) {
+    config.reporting = config.reporting.map(item => typeof item === 'string' ? {module:item} : item);
+    options.onConfigChange?.();
+  }
   const reporters: Reporter[] = [];
   let samples = 0, pending = 0;
   const monitoring:MonitoringSample[]=[];
