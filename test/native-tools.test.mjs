@@ -93,13 +93,14 @@ test('real pinned distributions run loopback workloads and work from offline cac
  const delayedJava = join(dir,'delayed-java');
  const ready = join(dir,'cold-probe-started');
  await writeFile(delayedJava, `#!/bin/sh
-if [ "$1" != "-version" ] && [ ! -f "$PROBE_READY" ]; then
+if [ "$1" != "-version" ]; then
   touch "$PROBE_READY" || exit 1
   sleep 11
 fi
 exec "$PROBE_JAVA" "$@"
 `, {mode:0o700});
- const slowOptions = {...jarOptions,javaPath:delayedJava,env:{PROBE_READY:ready,PROBE_JAVA:opts.javaPath}};
+ const slowOptions = {...jarOptions,javaPath:delayedJava,mirror:undefined,
+   manifest:{...jarOptions.manifest,url:origin+'/apache-jmeter-5.6.3.tgz'},env:{PROBE_READY:ready,PROBE_JAVA:opts.javaPath}};
  const launcher = await resolveNativeTool('jmeter',slowOptions);
  assert.equal(launcher.path, delayedJava);
  assert.equal(launcher.version,'5.6.3');
