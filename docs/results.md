@@ -14,6 +14,14 @@ For example, consider 19 successful transactions at 10 ms and one HTTP 503 at 80
 
 The same population also has an outcome-specific row with `outcome: "failed_error_code"`. The writer produces a `COMBINED` label for consumers that need scenario totals. Adding blended rows to outcome rows, or `COMBINED` to its request labels, would count the same work twice. Transaction, request and step populations are independently selectable.
 
+## Histogram precision
+
+Transaction response times use a three-significant-digit histogram. Each histogram key is the upper equivalent value of its bucket, in milliseconds. Step and request sidecars instead round positive durations to the nearest integer millisecond, with ties rounded to even. The two tiers can therefore have different keys for the same measured duration.
+
+For transaction durations of 10.5, 2048, and 4096 ms, the histogram is `{ "10": 1, "2049": 1, "4099": 1 }`. The raw sum is 6154.5 ms. The transaction wire record's squared sum is 21000302 ms², calculated from the histogram keys. Its average is 2.0515 seconds and its standard deviation is approximately 1.668921 seconds. The corresponding positive step durations use keys 10, 2048, and 4096. Raw local aggregate moments retain the measured durations.
+
+Percentiles from the serialized histogram use the stored upper-equivalent keys. A native producer's own percentile display can use a lower-equivalent value for the same bucket. Historical records retain the histogram they supplied.
+
 ## Percentiles and verdicts
 
 The run aggregator keeps counts, sums, squared sums, bounds and millisecond histogram counts. To combine several seconds, executors or runners, merge the frequencies for corresponding latency buckets. Select the first bucket whose cumulative count reaches the desired fraction of the population. For the example above, the merged frequencies are 19 at 10 ms and one at 800 ms. Rank 19 gives p95 of 10 ms. Rank 20 gives p99 of 800 ms. Averaging the two executors’ p95 values would give 405 ms.
