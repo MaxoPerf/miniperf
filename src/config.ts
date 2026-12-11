@@ -157,6 +157,7 @@ function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv, artif
   for (const [key, value] of Object.entries(env)) {
     if (value === null) continue;
     let expanded = String(value);
+    if (typeof value === 'boolean') expanded = value ? 'True' : 'False';
     for (let i = 0; i < 2; i++) expanded = expanded.replace(/\$(?:\{([^}]+)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (match, a: string, b: string) => processEnv[a ?? b] ?? match);
     env[key] = expanded;
   }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { loadConfig } from '../dist/config.js';
+import { compileConfig, loadConfig } from '../dist/config.js';
 
 async function fixtures(t, files) {
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-config-'));
@@ -221,4 +221,19 @@ test('rejects invalid mapping indexes and intermediate keys inside lists assigne
 test('only searches the working directory and original input directories for local nested includes', async t => {
   const cwd = await fixtures(t, { 'input/main.yml': 'included-configs: [layers/first.yml]\n', 'input/layers/first.yml': 'included-configs: [choice.yml]\n', 'input/layers/choice.yml': 'value: wrong\n' });
   await assert.rejects(loadConfig(['input/main.yml'], { cwd }), /choice\.yml/);
+});
+
+test('environment expansion uses two passes and preserves boolean scalar spelling in child variables', async () => {
+  const values = {
+    SNAPSHOT:'${FIRST}/${UNKNOWN}/${DROP}/$FIRST', FIRST:'${SECOND}', SECOND:'${THIRD}', THIRD:'leaf',
+    DROP:null, ENABLED:true, DISABLED:false, LITERAL:'false', COUNT:0,
+  };
+  const compiled = await compileConfig([], {generated:[{settings:{env:values}, downstream:['${FIRST}','${ENABLED}','${DISABLED}','${DROP}']}]});
+  const env = {DROP:'inherited'};
+  const config = compiled.applyEnvironment(env);
+  assert.deepEqual(config.downstream,['leaf','True','False','']);
+  assert.deepEqual(env,{
+    SNAPSHOT:'${THIRD}/${UNKNOWN}/inherited/$FIRST', FIRST:'leaf', SECOND:'leaf', THIRD:'leaf',
+    ENABLED:'True', DISABLED:'False', LITERAL:'false', COUNT:'0',
+  });
 });
