@@ -38,7 +38,8 @@ export interface LifecycleInstance {
   postProcess?(context: LifecycleContext): Awaitable<void>;
 }
 export interface LifecycleModule { create(config: unknown, context: LifecycleContext): Awaitable<LifecycleInstance> }
-export interface Reporter { onSample?(sample: SampleEvent, context: LifecycleContext): Awaitable<void>; flush?(context: LifecycleContext): Awaitable<void> }
+/** Reporters may also participate in engine lifecycle phases. */
+export interface Reporter extends Partial<LifecycleInstance> { onSample?(sample: SampleEvent, context: LifecycleContext): Awaitable<void>; flush?(context: LifecycleContext): Awaitable<void> }
 /** An additional result consumer can receive samples and own a lifecycle. */
 export interface SampleConsumerInstance extends LifecycleInstance {
   onSample?(sample: SampleEvent, context: LifecycleContext): Awaitable<void>;

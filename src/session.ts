@@ -1,3 +1,4 @@
+import {runProviderLifecycle, type Participant} from './provider-lifecycle.js';
 import {jtlDelivery,type JtlEvent} from './executors/jtl-label-order.js';
 import {consolidatedLabels,orderedJtlLabels,rampDuration} from './consolidator-filter.js';
 import {nativeModulePrefix} from './display-names.js';
@@ -29,7 +30,7 @@ import { CriteriaExit, localScenarioId } from './run-criteria.js';
 import { ResultAggregator, type SampleObservation } from './results.js';
 import { loadExecutors } from './executors/load.js';
 import { functionalExecutors } from './executors/functional.js';
-import { loadPlugins } from './plugins.js';
+import { loadPlugins, runtimePluginCapabilities } from './plugins.js';
 import { durationMs, mapping, type RunPlan } from './plan.js';
 import { runSchedule, type ScheduleEntry } from './scheduler.js';
 
@@ -133,7 +134,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   const settings = mapping(config.settings, 'settings');
   const names = settings.plugins ?? [];
   if (!Array.isArray(names) || names.some(name => typeof name !== 'string')) throw new Error('settings.plugins must list installed package names');
-  const {registry, resolved} = await loadPlugins({projectDir: options.projectDir, packages:names, capabilities:['lifecycle','samples']});
+  const {registry, resolved} = await loadPlugins({projectDir: options.projectDir, packages:names, capabilities:runtimePluginCapabilities});
   const percentiles = consolidatorPercentiles(config,true);
   const moduleSettings = {...mapping(config.modules, 'modules')};
   // Canonical built-ins already consumed their class during plan resolution. Native
@@ -240,16 +241,19 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       return output;
     }};
   }));
-  const prepareInOrder = plan.services.some(service => service.module === 'unpacker' && (service['run-at'] != null || plan.provisioning === 'local'));
-  const started:LifecycleInstance[] = [];
-  const builtinServices = new Set<LifecycleInstance>();
-  async function postProcess(services: Iterable<LifecycleInstance>) {
+  const externalProvider = !['local','cloud','maxoperf'].includes(plan.provisioning);
+  const prepareInOrder = !externalProvider && plan.services.some(service => service.module === 'unpacker' && (service['run-at'] != null || plan.provisioning === 'local'));
+  const started:Participant[] = [];
+  const deferredFinalizers:Participant[] = [];
+  const builtinServices = new Set<Participant>();
+  async function postProcess(services: Iterable<Participant>) {
     for (const service of services) try { await service.postProcess?.(context); } catch (error) { remember(error); }
   }
   const monitor = new AbortController();
   const serviceComplete = new Error('Service completed');
   let checking: Promise<void> | undefined;
   let releasePythonPath: (() => void) | undefined;
+  const reporterRoles:Reporter[] = [];
   const registerReporters = () => {
     for (const spec of plan.reporting) {
       const id=spec.module; const {__sourceModule:source,...params}=spec;
@@ -262,7 +266,9 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
         if(reporter.checkMetrics) metricsChecks.push({check:reporter.checkMetrics});
         continue;
       }
-      reporters.push(createBuiltinReporter(id,params,builtin(String(source ?? spec.module))) ?? requireContribution(registry.reporters, id, 'reporter'));
+      const reporter = createBuiltinReporter(id,params,builtin(String(source ?? spec.module))) ?? requireContribution(registry.reporters, id, 'reporter');
+      reporters.push(reporter);
+      if (reporter.prepare || reporter.startup || reporter.check || reporter.shutdown || reporter.postProcess) reporterRoles.push(reporter);
     }
   };
   try {
@@ -270,7 +276,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       releasePythonPath = await exposeExistingPythonPackages(options.projectDir, options.artifactsDir ?? options.projectDir, signal);
     }
     if (!prepareInOrder) registerReporters();
-    const services:LifecycleInstance[] = [];
+    const services:Participant[] = [];
     for (const spec of plan.services) {
       const id=spec.module; const {__sourceModule:source,...params}=spec;
       if (id === 'passfail') continue;
@@ -287,10 +293,10 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
     const consumers = await createSampleConsumers(settings,moduleSettings,registry,context,options.projectDir);
     const listenerContext: LifecycleContext = {...context, emit:async () => { throw new Error('Sample listeners cannot emit recursively'); }};
     for (const consumer of consumers) {
-      services.push(consumer);
       reporters.push({onSample:event=>consumer.onSample!(event,listenerContext)});
     }
     const entries: ScheduleEntry[] = [];
+    let extension: LifecycleInstance | undefined;
     const provisioning=plan.provisioning;
     if (provisioning !== 'local') {
       if (provisioning === 'maxoperf') {
@@ -307,7 +313,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
         entries.push({module});
       } else {
         const provider = requireContribution(registry.provisioners, provisioning, 'provisioner');
-        entries.push({module: await provider.create({plan, config}, context)});
+        extension = await provider.create({plan, config}, context);
       }
     } else {
       if (!plan.executions.length && !services.length) throw new Error('No executions configured');
@@ -376,20 +382,28 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
         }, delayMs: execution.delayMs + startDelay(execution.startAt, now)});
       }
     }
-    services.push(...metricsChecks);
-    for (const service of services.slice(started.length)) { started.push(service); await service.prepare?.(context); }
-    startedSecond = Math.floor(Date.now()/1000);
-    for (const service of services) await service.startup?.(context);
     const interval = durationMs(settings['check-interval'] ?? '100ms');
-    if (services.length) {
-      checking = (async () => {
-        while (!signal.aborted && !monitor.signal.aborted) {
-          await sleep(interval, undefined, {signal: monitor.signal});
-          for (const service of services) if (await service.check(context)) { controller.abort(serviceComplete); return; }
-        }
-      })().catch(error => { if (!monitor.signal.aborted) controller.abort(error); });
+    if (extension) {
+      await runProviderLifecycle({provider:extension,services:[...services,...metricsChecks],consumers,reporters:reporterRoles},
+        context,interval,() => { startedSecond = Math.floor(Date.now()/1000); },async module => {
+          if (builtinServices.has(module)) deferredFinalizers.push(module);
+          else await module.postProcess?.(context);
+        });
+    } else {
+      services.push(...consumers,...metricsChecks,...reporterRoles);
+      for (const service of services.slice(started.length)) { started.push(service); await service.prepare?.(context); }
+      startedSecond = Math.floor(Date.now()/1000);
+      for (const service of services) await service.startup?.(context);
+      if (services.length) {
+        checking = (async () => {
+          while (!signal.aborted && !monitor.signal.aborted) {
+            await sleep(interval, undefined, {signal: monitor.signal});
+            for (const service of services) if (await service.check?.(context)) { controller.abort(serviceComplete); return; }
+          }
+        })().catch(error => { if (!monitor.signal.aborted) controller.abort(error); });
+      }
+      await runSchedule([{modules:entries}], {signal, context, maxConcurrency:plan.capacity, checkIntervalMs:interval});
     }
-    await runSchedule([{modules:entries}], {signal, context, maxConcurrency:plan.capacity, checkIntervalMs:interval});
   } catch (error) {
     if (error !== serviceComplete && !(error instanceof ToolCheckComplete) && !(error instanceof CriteriaExit && error.exitCode === 0)) remember(error);
     controller.abort(error);
@@ -405,7 +419,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
     try { await options.beforeReportFlush?.(); } catch (error) { remember(error); }
     for (const reporter of reporters) try { await reporter.flush?.(context); } catch (error) { remember(error); }
     // Built-in service finalizers (including shell commands) observe the first verdict from these phases.
-    await postProcess(started.filter(service => builtinServices.has(service)));
+    await postProcess([...started.filter(service => builtinServices.has(service)),...deferredFinalizers]);
     releasePythonPath?.();
   }
   if (failed) throw failure;

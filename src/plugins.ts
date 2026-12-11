@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { SDK_VERSION, type PluginContributions } from '@maxoperf/miniperf-sdk';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { satisfies, valid, validRange } from 'semver';
+export const runtimePluginCapabilities = ['lifecycle','samples','reporter:lifecycle'] as const;
 const kinds = ['executors', 'readers', 'generators', 'converters', 'provisioners', 'services', 'aggregators', 'listeners', 'reporters', 'installers', 'providers', 'panels', 'tools', 'mcpTools'] as const;
 type Kind = typeof kinds[number];
 export type PluginRegistry = { [K in Kind]: Map<string, NonNullable<PluginContributions[K]>[string]> };
@@ -62,6 +63,12 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
       for (const [id, contribution] of Object.entries(entries)) {
         if (!/^[a-z0-9][a-z0-9._-]*$/.test(id) || !object(contribution)) throw new Error(`Invalid ${kind} contribution ${id} in plugin ${name}`);
         if (['executors', 'readers', 'generators', 'converters', 'provisioners', 'services', 'aggregators', 'listeners', 'providers'].includes(kind) && typeof contribution.create !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires create()`);
+        if (kind === 'reporters') {
+          for (const phase of ['prepare','startup','check','shutdown','postProcess','onSample','flush']) {
+            if (contribution[phase] !== undefined && typeof contribution[phase] !== 'function')
+              throw new Error(`Reporter ${m.id}:${id} requires a function for ${phase}`);
+          }
+        }
         if (kind === 'installers' && typeof contribution.install !== 'function') throw new Error(`Installer ${m.id}:${id} requires install()`);
         if (kind === 'tools' && typeof contribution.run !== 'function') throw new Error(`Command tool ${m.id}:${id} requires run()`);
         if (kind === 'mcpTools' && (!(m.capabilities as string[]).includes('mcp:read') || typeof contribution.evaluate !== 'function')) {

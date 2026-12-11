@@ -1,0 +1,1 @@
+{"name":"lifecycle-fixture","version":"1.0.0","type":"module","main":"index.mjs","peerDependencies":{"@maxoperf/miniperf-sdk":"0.1.0"}}

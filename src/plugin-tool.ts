@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import { CliArgumentError } from './arguments.js';
 import { downloadsDisabled } from './native-tools.js';
-import { loadPlugins } from './plugins.js';
+import { loadPlugins, runtimePluginCapabilities } from './plugins.js';
 
 const usage = 'Usage: miniperf tool [--offline] --plugin PACKAGE namespace:command [--] [args...]';
 
@@ -21,7 +21,7 @@ export async function runPluginTool(argv: string[], projectDir: string): Promise
   }
   const id = argv[i++];
   if (!packages.length || !id || !/^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$/.test(id)) throw new CliArgumentError(usage);
-  const {registry} = await loadPlugins({projectDir, packages, capabilities:['lifecycle', 'samples']});
+  const {registry} = await loadPlugins({projectDir, packages, capabilities:runtimePluginCapabilities});
   const tool = registry.tools.get(id);
   if (!tool) throw new CliArgumentError(`No command tool registered for "${id}" in ${packages.join(', ')}`);
   const args = argv.slice(argv[i] === '--' ? i + 1 : i);
