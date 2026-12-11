@@ -1,0 +1,28 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createServer } from 'node:http';
+import { functionalExecutors } from '../dist/executors/functional.js';
+async function execute(id, dir, file, command) {
+  const events = [], context = {signal:new AbortController().signal, emit:async e=>events.push(e), reportFailure:()=>{}};
+  const instance = await functionalExecutors[id].create({scenario:{script:file},scenarioName:'suite',projectDir:dir,moduleSettings:{command}},context);
+  let error; try { await instance.prepare(context); await instance.startup(context); while (!await instance.check(context)) await new Promise(r=>setTimeout(r,20)); } catch (e) { error=e; } finally { await instance.shutdown(context); await instance.postProcess(context); }
+  return {events,error};
+}
+test('native Mocha emits passed, failed and pending cases', {skip:!process.env.MINIPERF_TEST_MOCHA && 'Set MINIPERF_TEST_MOCHA to run the native Mocha suite'}, async () => {
+  const dir=await mkdtemp(join(tmpdir(),'functional-mocha-'));
+  try { await writeFile(join(dir,'cases.cjs'), "const assert = require('node:assert'); describe('suite',()=>{it('passes',()=>assert.ok(true));it('fails',()=>assert.ok(false));it.skip('skipped',()=>{});});");
+    const {events,error}=await execute('mocha',dir,'cases.cjs',process.env.MINIPERF_TEST_MOCHA);
+    assert.ok(error); assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed','skipped']); assert.equal(events.filter(e=>e.kind==='observation').length,2);
+  } finally {await rm(dir,{recursive:true,force:true});}
+});
+test('native Newman executes collection against HTTP target and reports assertion failure', {skip:!process.env.MINIPERF_TEST_NEWMAN && 'Set MINIPERF_TEST_NEWMAN to run the native Newman suite'}, async () => {
+  let count=0; const server=createServer((req,res)=>{count++;res.writeHead(200,{'content-type':'application/json'});res.end('{"ok":true}');}); await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const dir=await mkdtemp(join(tmpdir(),'functional-newman-'));
+  try { const collection={info:{name:'example',schema:'https://schema.getpostman.com/json/collection/v2.1.0/collection.json'},item:[{name:'request',request:{method:'GET',url:`http://127.0.0.1:${server.address().port}/`},event:[{listen:'test',script:{type:'text/javascript',exec:["pm.test('status', function(){pm.response.to.have.status(201)});"]}}]}]}; await writeFile(join(dir,'collection.json'),JSON.stringify(collection));
+    const {events,error}=await execute('newman',dir,'collection.json',process.env.MINIPERF_TEST_NEWMAN);
+    assert.ok(error); assert.equal(count,1); assert.equal(events.filter(e=>e.kind==='observation').length,1); assert.equal(events.find(e=>e.kind==='functional-case').status,'failed'); assert.equal(events.find(e=>e.kind==='observation').responseCode,'200');
+  } finally {await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
+});
