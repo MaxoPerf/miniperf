@@ -1,3 +1,4 @@
+import {beginGracefulShutdown} from './graceful-marker.js';
 import type { LifecycleContext, LifecycleInstance } from '@maxoperf/miniperf-sdk';
 
 export interface ScheduleEntry {
@@ -121,6 +122,7 @@ export async function runSchedule(groups: ScheduleGroup[], options: SchedulerOpt
   } catch (error) {
     fail(error);
   } finally {
+    try {beginGracefulShutdown();} catch (error) {fail(error);}
     // Stop children before awaiting checks: shutdown can release a blocked check.
     await Promise.all(prepared.map(async module => {
       try { await module.shutdown?.(context); } catch (error) { fail(error); }

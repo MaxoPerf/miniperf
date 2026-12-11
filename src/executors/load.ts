@@ -1,3 +1,4 @@
+import {nativeChildEnvironment} from '../graceful-marker.js';
 import {prepareLocustControl} from './load/locust-control.js';
 import {stopChild} from '../stop-child.js';
 import { pythonChildEnvironment } from '../prerequisites/python-environment.js';
@@ -393,7 +394,7 @@ class NativeLoad implements LifecycleInstance {
           PYTHONPATH:[this.dir,base.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')};
       }
       context.signal.throwIfAborted();
-      this.child = spawn(this.binary,[...prefixArgs,...args],{cwd,env,stdio:['ignore',out,err],detached:process.platform !== 'win32'});
+      this.child = spawn(this.binary,[...prefixArgs,...args],{cwd,env:nativeChildEnvironment(env),stdio:['ignore',out,err],detached:process.platform !== 'win32'});
       this.child.once('error', error => { this.childError = error; });
       this.child.once('close', (code, signal) => { this.code=code; this.signalName=signal; this.done=true; });
     } finally { closeSync(out); closeSync(err); }

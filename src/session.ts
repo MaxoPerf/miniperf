@@ -1,3 +1,4 @@
+import {beginGracefulShutdown,endGracefulShutdown,withGracefulMarkers} from './graceful-marker.js';
 import {runProviderLifecycle, type Participant} from './provider-lifecycle.js';
 import {jtlDelivery,type JtlEvent} from './executors/jtl-label-order.js';
 import {consolidatedLabels,orderedJtlLabels,rampDuration} from './consolidator-filter.js';
@@ -124,7 +125,7 @@ export interface SessionOptions {
   onSample?: (sample: SampleEvent) => void | Promise<void>;
 }
 export function runSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {
-  return withPythonPackageScope(options.artifactsDir ?? options.projectDir, () => executeSession(plan,config,options));
+  return withPythonPackageScope(options.artifactsDir ?? options.projectDir, () => withGracefulMarkers(options.artifactsDir,()=>executeSession(plan,config,options)));
 }
 
 async function executeSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {
@@ -411,7 +412,9 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   finally {
     endedSecond = Math.floor(Date.now()/1000);
     monitor.abort();
+    try {beginGracefulShutdown();} catch (error) {remember(error);}
     for (const service of started) try { await service.shutdown?.(context); } catch (error) { remember(error); }
+    try {endGracefulShutdown();} catch (error) {remember(error);}
     await checking;
     // Extensions can emit final observations. Drain them before sealing the output and evaluating criteria.
     await postProcess(started.filter(service => !builtinServices.has(service)));
