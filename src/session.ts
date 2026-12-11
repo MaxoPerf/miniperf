@@ -1,4 +1,5 @@
-import {consolidatedLabels,rampDuration} from './consolidator-filter.js';
+import {jtlDelivery,type JtlEvent} from './executors/jtl-label-order.js';
+import {consolidatedLabels,orderedJtlLabels,rampDuration} from './consolidator-filter.js';
 import {nativeModulePrefix} from './display-names.js';
 import {consolidatorPercentiles} from './consolidator-percentiles.js';
 import {builtinClasses} from './builtin-modules.js';
@@ -169,12 +170,14 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       if (pending >= 256) return Promise.reject(new Error('Sample backlog exceeded; await emit() before producing more samples'));
       pending++;
       const work = delivery.then(async () => {
-        const projected=projectSample(event);
+        const phase=(event as JtlEvent)[jtlDelivery];
+        const projected=phase==='raw' ? undefined : projectSample(event);
         if (event.sampleKind==='transaction' && (event.kind==='observation' || event.kind==='replay-unclassified')) hasTransaction=true;
         if (projected) {
           if (options.onSample) await options.onSample(projected);
           else if (projected.kind==='observation') sharedResults.add(projected as unknown as SampleObservation);
         }
+        if (phase==='result') return;
         if (event.kind === 'diagnostic') options.log?.(String(event.message ?? 'Native diagnostic'));
         if (event.kind !== 'failed-exchange' && event.kind !== 'diagnostic') {
           for (const reporter of reporters) await reporter.onSample?.(event, context);
@@ -333,6 +336,9 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
         const adapterConfig = {...fileInputs(execution.settings), scenario:nativeScenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog} : {}),
           ...(adapter === loadExecutors.jmeter ? {functionalMode} : {}),
+          ...(adapter===replayExecutors['external-results-loader'] && plan.provisioning==='local' ? {
+            jtlLabelFilter:orderedJtlLabels(config),
+          } : {}),
           ...(adapter===replayExecutors['external-results-loader'] && execution.settings.tail===true ? {
             consolidationSettings:moduleSettings[aggregator],
             onJtlWatermark:(before:number)=>options.onSourceWatermark?.(index,before)} : {}),

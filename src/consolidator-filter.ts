@@ -1,3 +1,5 @@
+import {omittedReplayConnect} from './executors/jtl-label-order.js';
+import {replayGauge, type ReplayGauge} from './replay-concurrency.js';
 import type {SampleEvent} from '@maxoperf/miniperf-sdk';
 import {builtinClasses} from './builtin-modules.js';
 import {durationMs, isObject, mapping} from './plan.js';
@@ -83,26 +85,45 @@ export function rampDuration(config:Record<string,unknown>):number {
   return executions.reduce((max,e)=>isObject(e)?Math.max(max,durationMs(e['ramp-up'])):max,0);
 }
 
-export function consolidatedLabels(config:Record<string,unknown>): (event:SampleEvent)=>SampleEvent|undefined {
+function labelSettings(config:Record<string,unknown>) {
   const spec=activeModule(config);
-  if (!spec) return event=>event;
+  if (!spec) return;
   const configuredPrefixes=spec['ignore-labels'] === undefined ? ['ignore'] : spec['ignore-labels'];
   const prefixes=typeof configuredPrefixes==='string' ? Array.from(configuredPrefixes) : configuredPrefixes;
   if (!Array.isArray(prefixes) || prefixes.some(value=>typeof value!=='string')) throw new TypeError('ignore-labels requires a list of string prefixes');
   const configured=spec['generalize-labels'] === undefined ? 500 : spec['generalize-labels'];
   const limit=configured===null || typeof configured==='boolean' ? Number(configured) : configured;
   if (typeof limit!=='number' || !Number.isFinite(limit)) throw new TypeError('generalize-labels requires a numeric limit');
+  return {limit,includes:(label:string)=>!prefixes.some(prefix=>label.startsWith(prefix))};
+}
+
+export function orderedJtlLabels(config:Record<string,unknown>) {
+  const settings=labelSettings(config);
+  return settings && settings.limit>0 ? settings.includes : undefined;
+}
+
+export function consolidatedLabels(config:Record<string,unknown>): (event:SampleEvent)=>SampleEvent|undefined {
+  const settings=labelSettings(config);
+  if(!settings) return event=>event;
+  const {includes,limit}=settings;
   const readers=new Map<string,ReaderLabels>();
   return event=>{
     if ((event.kind!=='observation' && event.kind!=='replay-unclassified') || event.sampleKind!=='transaction' || typeof event.label!=='string') return event;
     const raw=event.label;
-    if (prefixes.some(prefix=>raw.startsWith(prefix))) return;
+    if (!includes(raw)) return;
     const label=raw || '[empty]';
-    if (limit<=0) return label===event.label ? event : {...event,label};
-    const key=JSON.stringify([event.executor,event.scenarioId]);
+    if (limit<=0) return rename(event,label);
+    const key=JSON.stringify([event.executor,event.scenarioId,(event as SampleEvent & {[replayGauge]?:ReplayGauge})[replayGauge]?.source]);
     let reader=readers.get(key);
     if(!reader) {reader=new ReaderLabels();readers.set(key,reader);}
     const folded=reader.fold(label,limit);
-    return folded===event.label ? event : {...event,label:folded};
+    return rename(event,folded);
   };
+}
+
+function rename(event:SampleEvent,label:string):SampleEvent {
+  if(label===event.label) return event;
+  const renamed={...event,label};
+  if(omittedReplayConnect.has(event)) omittedReplayConnect.add(renamed);
+  return renamed;
 }

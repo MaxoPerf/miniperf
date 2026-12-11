@@ -1,3 +1,4 @@
+import {JtlLabelOrder,jtlDelivery,omittedReplayConnect} from './jtl-label-order.js';
 import {JtlConsolidation,jtlReportSecond} from './jtl-consolidation.js';
 import { replayGauge } from '../replay-concurrency.js';
 import { redactEvidenceText } from '../evidence.js';
@@ -32,12 +33,11 @@ function splitCsv(s:string):string[] {
 }
 function csvEnd(s:string):number {let quoted=false;for(let i=0;i<s.length;i++){if(s[i]==='"'){if(quoted && s[i+1]==='"')i++;else quoted=!quoted;}else if(s[i]==='\n'&&!quoted)return i;}return -1;}
 // Identify original reader events without adding provenance or a synthetic timing to the SDK event.
-const replayedWithoutConnect = new WeakSet<SampleEvent>();
-export function countsUnmeasuredReplayConnect(event: SampleEvent): boolean { return replayedWithoutConnect.has(event); }
+export function countsUnmeasuredReplayConnect(event: SampleEvent): boolean { return omittedReplayConnect.has(event); }
 
 type ExchangeConsumer = (ctx:LifecycleContext, sample:JmeterSample, exchange:CapturedExchange)=>Promise<void>;
 type AssertionConsumer = (event:ReplayEvent,threadName?:string)=>void;
-export function createReplayReader(config: Obj, externalReplayCriteria = false, onExchange?:ExchangeConsumer, onAssertion?:AssertionConsumer, consolidation?:()=>JtlConsolidation) {
+export function createReplayReader(config: Obj, externalReplayCriteria = false, onExchange?:ExchangeConsumer, onAssertion?:AssertionConsumer, consolidation?:()=>JtlConsolidation, ordered?:{queue:JtlLabelOrder; includes:(label:string)=>boolean; tail:boolean}) {
   const scenario=mapping(config.scenario,'scenario');
   const file=config['data-file']??scenario['data-file']; const pattern=config['data-file-pattern']??scenario['data-file-pattern'];
   if (typeof file !== 'string' && typeof pattern !== 'string') throw new Error('Replay requires data-file or data-file-pattern');
@@ -84,12 +84,15 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       const measured=jmeterObservationMetrics({allThreads:r.allthreads},undefined,partition);
       const gauge=r.hostname!==undefined && !host ? {} : measured;
       const sample = event(timestamp,r.label || '[empty]',elapsed,failed?(assertion?'failed_assertion':'unknown'):(marker==='true'?'passed':'unknown'), {...(externalReplayCriteria && {[replayGauge]:{source:jtlSource,value:measured.concurrency ?? null}}),...gauge,...(failed?{failureObserved:true}:{}), ...(code?{responseCode:code}:{}), ...(failed?{error:{code,message}}:{}), ...(r.bytes?{bytes:numeric(r.bytes,'bytes')}:{}), ...(r.latency?{latencyMs:numeric(r.latency,'latency')}:{}), ...(r.connect?{connectMs:numeric(r.connect,'connect')}:{})});
-      if(consolidation) {
-        const second=consolidation().observe(timestamp,elapsed);
-        Object.assign(sample,{consolidationSecond:second,[jtlReportSecond]:second});
-      }
+      const included=!ordered || ordered.includes(r.label);
+      const second=included ? consolidation?.().observe(timestamp,elapsed) : undefined;
+      if(second!==undefined && (!ordered || ordered.tail)) Object.assign(sample,{consolidationSecond:second,[jtlReportSecond]:second});
       if (countOmittedConnect && [r.timestamp,r.elapsed,r.latency,r.allthreads,r.bytes ?? '0'].every(value => /^\d+$/.test(value))) {
-        replayedWithoutConnect.add(sample);
+        omittedReplayConnect.add(sample);
+      }
+      if(ordered) {
+        Object.assign(sample,{[jtlDelivery]:'raw'});
+        if(second!==undefined) await ordered.queue.add(second,sample);
       }
       await send(ctx,sample,r.threadname); return;
     }
@@ -120,7 +123,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
         failureObserved:true, error:{code:code ?? 'N/A',message}, ...(code ? {responseCode:code} : {}),
       } : {});
       if (countOmittedConnect && /^\d+$/.test(from) && /^\d+$/.test(to) && (status === 'OK' || status === 'KO')) {
-        replayedWithoutConnect.add(sample);
+        omittedReplayConnect.add(sample);
       }
       await send(ctx,sample);
       return;
@@ -248,8 +251,10 @@ export const replayExecutors: Record<string,LifecycleModule> = {
       if (source==='side') count.group=groups.get(sideError(event).key);
     };
     let timing:JtlConsolidation|undefined;
-    const track=settings.tail===true && !errorFile ? ()=>timing??=new JtlConsolidation(mapping(settings.consolidationSettings,'consolidation settings')) : undefined;
-    const reader=createReplayReader(settings,true,record('main'),errorFile ? assertions('main') : undefined,track);
+    const ordered=typeof settings.jtlLabelFilter==='function' && !errorFile
+      ? {queue:new JtlLabelOrder(),includes:settings.jtlLabelFilter as (label:string)=>boolean,tail:settings.tail===true} : undefined;
+    const track=(ordered || settings.tail===true) && !errorFile ? ()=>timing??=new JtlConsolidation(mapping(settings.consolidationSettings,'consolidation settings')) : undefined;
+    const reader=createReplayReader(settings,true,record('main'),errorFile ? assertions('main') : undefined,track,ordered);
     const side=typeof errorFile==='string'?createReplayReader({...settings,'data-file':errorFile,'data-file-pattern':undefined,scenario:{}},false,record('side'),assertions('side')):undefined;
     const groups=new Map<string,Record<string,unknown>>();let groupBytes=0;
     const tail=settings.tail===true, timeout=durationMs(settings['results-timeout']??'1s'), start=Date.now(), wait=durationMs(settings['wait-for-file']??'1s');let finished=false;
@@ -272,6 +277,10 @@ export const replayExecutors: Record<string,LifecycleModule> = {
       await reader.poll(ctx,final);
       if(reader.format==='csv' && timing) {
         const cutoff=timing.endBatch(final);
+        if(ordered) await ordered.queue.release(timing.releasedBefore,async event=>{
+          if(ctx.signal.aborted) throw ctx.signal.reason;
+          await ctx.emit(event);
+        });
         if(cutoff!==undefined && typeof settings.onJtlWatermark==='function') await settings.onJtlWatermark(cutoff);
       }
       if (side) await side.poll(sideContext(ctx),final);
@@ -289,6 +298,6 @@ export const replayExecutors: Record<string,LifecycleModule> = {
       }
       groups.clear();finished=true;
     }
-    return { pause(){reader.pause();side?.pause();}, resume(){reader.resume();side?.resume();}, setPace(ms:number){reader.setPace(ms);side?.setPace(ms);}, async check(ctx) {if(reader.paused)return false;await poll(ctx);if(!tail){await finish(ctx);return true;}if(!reader.seen&&Date.now()-start>wait)throw new Error('Replay has no observed data before wait-for-file timeout');if(reader.seen&&Date.now()-Math.max(reader.lastChange,side?.lastChange??0)>=timeout){await finish(ctx);return true;}return false;}, async postProcess(ctx){if(!finished&&!ctx.signal.aborted)await finish(ctx);} };
+    return { pause(){reader.pause();side?.pause();}, resume(){reader.resume();side?.resume();}, setPace(ms:number){reader.setPace(ms);side?.setPace(ms);}, async check(ctx) {if(reader.paused)return false;await poll(ctx);if(!tail){await finish(ctx);return true;}if(!reader.seen&&Date.now()-start>wait)throw new Error('Replay has no observed data before wait-for-file timeout');if(reader.seen&&Date.now()-Math.max(reader.lastChange,side?.lastChange??0)>=timeout){await finish(ctx);return true;}return false;}, async postProcess(ctx){try{if(!finished&&!ctx.signal.aborted)await finish(ctx);}finally{await ordered?.queue.close();}} };
   }},
 };

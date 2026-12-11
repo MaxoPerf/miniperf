@@ -43,6 +43,7 @@ export class JtlConsolidation {
     this.pending.set(second,histogram);
     return second;
   }
+  get releasedBefore():number {return this.floor;}
   endBatch(final:boolean):number|undefined {
     let delay=2;
     if(this.percentile!==undefined && Object.keys(this.cumulative).length) {
