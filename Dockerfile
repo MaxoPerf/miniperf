@@ -4,6 +4,7 @@ COPY package.json package-lock.json tsconfig.json ./
 COPY packages/sdk/package.json packages/sdk/package.json
 RUN npm ci --ignore-scripts
 COPY src src
+COPY schemas/catalog.d.ts schemas/catalog.d.ts
 COPY packages/sdk packages/sdk
 RUN npm run build && npm prune --omit=dev --ignore-scripts
 
