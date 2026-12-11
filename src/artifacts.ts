@@ -15,7 +15,7 @@ function formatDirectory(pattern: string, date: Date, env: NodeJS.ProcessEnv): s
   const formats: Record<string, string> = {Y: String(date.getFullYear()), m: pad(date.getMonth() + 1), d: pad(date.getDate()), H: pad(date.getHours()), M: pad(date.getMinutes()), S: pad(date.getSeconds()), f: pad(date.getMilliseconds() * 1000, 6), '%': '%'};
   return pattern.replace(/%([YmdHMSf%])/g, (_, key: string) => formats[key]!).replace(/\$\{([^}]+)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (match, a: string | undefined, b: string | undefined) => env[a ?? b!] ?? match);
 }
-const sensitive = /(?:password|passwd|secret|token|authorization|cookie|api[-_]?key|credential)$/i;
+const sensitive = /(?:password|passwd|secret|token|authorization|cookie|api[-_]?key|credential)$|^signature$/i;
 function scrubText(input: string): string {
   return input.replace(/https?:\/\/[^\s"'<>]+/gi, match => {
     try {
@@ -27,7 +27,7 @@ function scrubText(input: string): string {
       return url.toString();
     } catch { return '[redacted URL]'; }
   }).replace(/\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key)\s*[:=]\s*[^\r\n]*/gi, '$1: ********')
-    .replace(/\b([\w-]*(?:password|passwd|secret|token|api[-_]?key|credential))\s*[:=]\s*([^\s,;]+)/gi, '$1: ********');
+    .replace(/\b([\w-]*(?:password|passwd|secret|token|api[-_]?key|credential|signature))\s*[:=]\s*([^\s,;]+)/gi, '$1: ********');
 }
 /** Apply the artifact redaction rules to one text field, including a named CSV column. */
 export function shareableText(value:string, key=''):string {

@@ -140,6 +140,8 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     options.onConfigChange?.();
   }
   const reporters: Reporter[] = [];
+  const monitoringListeners: Array<(sample:MonitoringSample)=>void>=[];
+  const metricsChecks: LifecycleInstance[]=[];
   let samples = 0, pending = 0;
   const monitoring:MonitoringSample[]=[];
   let loop=performance.eventLoopUtilization();
@@ -187,7 +189,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     durationSeconds:()=>Math.max(0,endedSecond-startedSecond), recorder, keyboardInterrupt:()=>failure instanceof KeyboardInterrupt,
     projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir, provisioning:plan.provisioning,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,
-    onMonitoring:async (sample:MonitoringSample)=>{monitoring.push(sample);if(monitoring.length>1024) monitoring.shift(); await options.onMonitoring?.(sample);},
+    onMonitoring:async (sample:MonitoringSample)=>{monitoring.push(sample);if(monitoring.length>1024) monitoring.shift(); for(const listener of monitoringListeners) listener(sample); await options.onMonitoring?.(sample);},
     engineLoop:()=>{const delta=performance.eventLoopUtilization(loop);loop=performance.eventLoopUtilization();return delta.utilization;},
     fileSearchPaths:options.fileSearchPaths,
     onUnpacked(names:Map<string,string>, roots:string[]) {
@@ -219,7 +221,13 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     for (const spec of plan.reporting) {
       const id=spec.module; const {__sourceModule:source,...params}=spec;
       if (['passfail','console','maxoperf_aggregate_ldjson'].includes(id)) continue;
-      if (id==='blazemeter') {reporters.push(createExternalReporter(params,mapping(moduleSettings[String(source ?? spec.module)],spec.module),{explicitHosted:true,results:sharedResults,output:options.log}));continue;}
+      if (id==='blazemeter') {
+        const reporter=createExternalReporter(params,mapping(moduleSettings[String(source ?? spec.module)],spec.module),{explicitHosted:true,results:sharedResults,output:options.log});
+        reporters.push(reporter);
+        if(reporter.recordMonitoring) monitoringListeners.push(reporter.recordMonitoring);
+        if(reporter.checkMetrics) metricsChecks.push({check:reporter.checkMetrics});
+        continue;
+      }
       reporters.push(createBuiltinReporter(id,params,builtin(String(source ?? spec.module))) ?? requireContribution(registry.reporters, id, 'reporter'));
     }
   };
@@ -309,6 +317,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
         }, delayMs: execution.delayMs + startDelay(execution.startAt, now)});
       }
     }
+    services.push(...metricsChecks);
     for (const service of services.slice(started.length)) { started.push(service); await service.prepare?.(context); }
     startedSecond = Math.floor(Date.now()/1000);
     for (const service of services) await service.startup?.(context);

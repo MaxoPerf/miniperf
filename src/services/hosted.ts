@@ -1,8 +1,9 @@
 import {basename,extname} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
+import {createEngineMetricsReporter,type MonitoringReporter} from './engine-metrics.js';
 import {durationMs} from '../plan.js';
 import {randomUUID} from 'node:crypto';
-import type {LifecycleInstance, Reporter} from '@maxoperf/miniperf-sdk';
+import type {LifecycleInstance} from '@maxoperf/miniperf-sdk';
 import type {ResultAggregator, ResultSummary} from '../results.js';
 
 export interface CloudFinalReport {
@@ -117,7 +118,11 @@ function summary(s:ResultSummary,first:number,last:number) {
   return {first,last,duration:last-first,failed:s.outcomes.failed_assertion+s.outcomes.failed_error_code,hits:s.count,avg:Math.trunc(s.avgRtSeconds!*1000),min:percentile(s.rtHist,0),max:percentile(s.rtHist,1),std:Math.trunc(s.stddevRtMs!),tp90:percentile(s.rtHist,.9),tp95:percentile(s.rtHist,.95),tp99:percentile(s.rtHist,.99),latencyAvg:Math.trunc(s.avgLatencySeconds*1000),latencyMax:0,latencyMin:0,latencySTD:0,bytes:s.bytes,bytesMax:0,bytesMin:0,bytesAvg:Math.trunc(s.bytes/s.count),bytesSTD:0,otherErrorsSpillcount:0};
 }
 /** Final-result upload; unsupported live and artifact features are rejected rather than ignored. */
-export function createExternalReporter(spec:Dict,settings:Dict,options:ExternalOptions):Reporter {
+export function createExternalReporter(spec:Dict,settings:Dict,options:ExternalOptions):MonitoringReporter {
+  if(settings['happysocks-address']!==undefined || spec['send-data']===false || settings['send-concurrency-metric']) {
+    if(!options.explicitHosted || typeof settings['happysocks-address']!=='string' || !settings['happysocks-address']) throw Error('Select the provider and configure happysocks-address for engine metrics');
+    return createEngineMetricsReporter(spec,settings,options.results,providerEndpoint(settings['happysocks-address'],''));
+  }
   const client=new ExternalClient(settings,options);
   if(spec['upload-artifacts'] || settings['send-monitoring'] || spec['session-id'] || spec['public-report']) throw new Error('Requested external reporting mode is unsupported');
   const testId=spec['test-id']===undefined ? undefined : identifier(spec['test-id']);

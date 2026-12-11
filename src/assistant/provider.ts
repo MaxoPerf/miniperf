@@ -8,7 +8,7 @@ export interface ProviderOptions {
 export interface ProviderApproval { approved: boolean; previewDigest: string; apiKey?: string; signal?: AbortSignal; timeoutMs?: number; onText?: (text:string)=>void }
 const MAX_INPUT = 65_536;
 export function redactProviderText(text:string): string {
-  return text.replace(/(^|\n)([^\n:]*?(?:password|passwd|secret|token|authorization|cookie|api[_-]?key)[^\n:]*:)\s*[^\n]*/gi,'$1$2 [REDACTED]')
+  return text.replace(/(^|\n)([^\n:]*?(?:password|passwd|secret|token|authorization|cookie|api[_-]?key|signature)[^\n:]*:)\s*[^\n]*/gi,'$1$2 [REDACTED]')
     .replace(/\bhttps?:\/\/[^\s"']+/gi,'[URL]')
     .replace(/\b(?:Bearer|Basic)\s+\S+/gi,'[REDACTED]');
 }

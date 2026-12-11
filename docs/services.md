@@ -111,3 +111,32 @@ The service begins from the last observed group thread count for the first regis
 With `provisioning: cloud`, the BlazeMeter client can attempt an existing-test lookup up to ten times and a master-status read up to five times. Backoff begins at one second, grows by a factor of 1.5, and includes up to 25% jitter. These reads retry transport failures, HTTP errors including 403 and 429, malformed JSON, and provider error envelopes. A permanent authorization error can therefore take several attempts to surface. Cancelling the run interrupts the pending read or wait.
 
 The aggregate and error reports each allow one additional attempt after `modules.cloud.timeout` (30 seconds by default). This setting also bounds each read attempt. Full master details, thresholds and CSV downloads each use one attempt. Run starts, cancellations and external data submissions are sent once per operation.
+
+## Engine health for an existing BlazeMeter session
+
+Select the BlazeMeter reporter and supply an existing session ID, its signature and the Happysocks address. Use `send-data: false` for telemetry-only reporting. The signature authenticates the websocket. The session owner remains responsible for KPI submission and termination.
+
+```yaml
+settings:
+  env:
+    BZA_SESSION_ID: "$BZA_SESSION_ID"
+    BZA_SESSION_TOKEN: "$BZA_SESSION_TOKEN"
+modules:
+  blazemeter:
+    happysocks-address: https://metrics.example.test/hs
+    engine-metrics-send-interval: 5s
+    send-concurrency-metric: true
+services:
+  - module: monitoring
+    local:
+      - metrics: [mem, disk-space, bytes-recv]
+reporting:
+  - module: blazemeter
+    session-id: "${BZA_SESSION_ID}"
+    signature: "${BZA_SESSION_TOKEN}"
+    send-data: false
+```
+
+Monitoring values share a health record when their source and millisecond timestamp match. Supported names include `cpu`, `mem`, `disk-space`, `engine-loop`, `conn-all`, `bytes-recv` and names beginning with `net` (case insensitive). More recent samples can overwrite the same metric within a record. The pending health buffer retains the latest 500 raw readings by default. Set `monitoring-buffer-limit` to change this limit and the maximum number of concurrency points per batch.
+
+The reporter sends health during execution and drains the last readings at completion. With `send-concurrency-metric: true`, the finalized combined transaction result supplies one concurrency point per measured second, including measured zero. Seconds with unavailable concurrency are omitted. Each batch requires the peer’s acknowledgement. The transport uses Socket.IO over websocket at `<address path>/api-ws` and namespace `/v1/engine`. Setting `happysocks-use-clickhouse: true` selects `/v1/engine-ch`. A local Socket.IO server verified the transport. Production peer qualification remains open.

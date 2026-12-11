@@ -15,7 +15,7 @@ import { redactProviderText } from './provider.js';
 
 const MAX_BYTES = 1_048_576;
 const digest = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
-const secretKey = /pass(?:word|wd)?|secret|token|authorization|cookie|api.?key|credential/i;
+const secretKey = /pass(?:word|wd)?|secret|token|authorization|cookie|api.?key|credential|^signature$/i;
 function redact(value: unknown, key = ''): unknown {
   if (secretKey.test(key)) return '[REDACTED]';
   if (typeof value === 'string') return value.replace(/\bhttps?:\/\/[^\s"']+/gi, '[URL]').replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[REDACTED]');
@@ -25,7 +25,7 @@ function redact(value: unknown, key = ''): unknown {
 }
 function displayDiff(before: string, after: string): string {
   // Deliberately redact the diff itself; the preview never transmits source secrets.
-  const clean = (text: string) => text.split('\n').map(line => /^\s*[^:#]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api.?key|credential)[^:]*:/i.test(line) ? '[REDACTED LINE]' : String(redact(line))).join('\n');
+  const clean = (text: string) => text.split('\n').map(line => /^\s*[^:#]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api.?key|credential|signature)[^:]*:/i.test(line) ? '[REDACTED LINE]' : String(redact(line))).join('\n');
   return `--- current\n+++ proposed\n${clean(before).split('\n').map(s=>`- ${s}`).join('\n')}\n${clean(after).split('\n').map(s=>`+ ${s}`).join('\n')}`;
 }
 
