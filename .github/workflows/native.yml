@@ -72,6 +72,11 @@ jobs:
           printf 'MINIPERF_NATIVE_JAVA=%s\n' "$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
       - name: Install verified Vegeta for mixed native workloads
         run: bash scripts/ci/install-vegeta.sh
+      - name: Reuse checked native JMeter plugin downloads
+        uses: actions/cache@v4
+        with:
+          path: .native-tools/cache/jmeter-plugins
+          key: jmeter-plugins-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/executors/load/jmeter-plugins.ts', 'src/executors/load/jmeter-protocol-plugins.ts') }}
       - name: Acquire verified native JMeter control plugins
         shell: bash
         run: |
