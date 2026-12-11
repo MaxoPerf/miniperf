@@ -10,7 +10,7 @@ import { runSchedule } from '../dist/scheduler.js';
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'load-adapter-'));
   const requests = [];
-  const server = createServer((req, res) => { requests.push(req.url); res.writeHead(req.url === '/fail' ? 503 : 200); res.end(req.url === '/fail' ? 'failed' : 'ok'); });
+  const server = createServer((req, res) => { requests.push(req.url); res.writeHead(req.url.startsWith('/fail') ? 503 : 200, {'Content-Type':'text/plain'}); res.end(req.url.startsWith('/fail') ? 'failed' : 'ok'); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await rm(dir, {recursive:true, force:true}); });
   return {dir, requests, url: `http://127.0.0.1:${server.address().port}`};
@@ -146,3 +146,76 @@ test('locust native script emits request events and preserves native error exit'
   assert.ok(rows.every(e=>e.sampleKind==='request' && e.elapsedMs>=0));
 });
 
+
+test('molotov honors two processes for native workers', {skip: !process.env.MINIPERF_MOLOTOV_PATH && 'set MINIPERF_MOLOTOV_PATH to real Molotov'}, async t => {
+  const f=await fixture(t); const script=join(f.dir,'parallel.py');
+  await writeFile(script, `from molotov import scenario\n@scenario()\nasync def journey(session):\n    async with session.get(${JSON.stringify(f.url+'/ok')}) as r:\n        assert r.status == 200\n`);
+  const result=await execute('molotov',{...common(f),scenario:{script},iterations:1,concurrency:2,processes:2});
+  assert.ifError(result.error);
+  const rows=result.events.filter(e=>e.kind==='observation' && e.sampleKind==='transaction');
+  assert.equal(f.requests.length,4);
+  assert.equal(rows.length,4);
+  assert.equal(new Set(rows.map(e=>e.workerId)).size,2);
+});
+
+test('unknown execution options fail explicitly instead of being ignored', async t => {
+  const f=await fixture(t);
+  const result=await execute('k6',{...common(f),scenario:{requests:[f.url]},'unknown-option':true});
+  assert.match(result.error?.message ?? '',/unsupported/i);
+  assert.equal(f.requests.length,0);
+});
+
+test('generated k6 captures actual failed HTTP exchange only when enabled', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const f=await fixture(t); const scenario={requests:[`${f.url}/ok`,{url:`${f.url}/fail`,method:'POST',body:'request payload',headers:{'Content-Type':'text/plain'}}]};
+  const enabled=await execute('k6',{...common(f),scenario,iterations:1,captureErrorBodies:true});
+  assert.ifError(enabled.error);
+  const evidence=enabled.events.filter(e=>e.kind==='failed-exchange').map(e=>e.evidence);
+  assert.equal(evidence.length,1);
+  assert.equal(evidence[0].scenario_id,'fixture-id'); assert.equal(evidence[0].response.status,503);
+  assert.equal(evidence[0].response.body,'failed'); assert.equal(evidence[0].request.body,'request payload');
+  assert.equal(enabled.events.filter(e=>e.kind==='observation').length,2);
+  const disabled=await execute('k6',{...common(f),scenario,iterations:1,captureErrorBodies:false});
+  assert.ifError(disabled.error);
+  assert.equal(disabled.events.filter(e=>e.kind==='failed-exchange').length,0);
+  assert.equal(disabled.events.filter(e=>e.kind==='observation').length,2);
+});
+
+test('jmeter captures observed assertion and status failures including response bodies', {skip: !process.env.MINIPERF_JMETER_PATH && 'set MINIPERF_JMETER_PATH to real JMeter'}, async t => {
+  const f=await fixture(t); const generated=await execute('jmeter',{...common(f),scenario:{requests:[`${f.url}/ok`,`${f.url}/fail`]},iterations:1});
+  assert.ifError(generated.error);
+  const files=await import('node:fs/promises').then(fs=>fs.readdir(f.dir,{recursive:true}));
+  const jmx=await readFile(join(f.dir,files.find(name=>String(name).endsWith('generated.jmx'))),'utf8');
+  const assertion=`<ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="body assertion" enabled="true"><collectionProp name="Asserion.test_strings"><stringProp name="1">missing-text</stringProp></collectionProp><stringProp name="Assertion.test_field">Assertion.response_data</stringProp><boolProp name="Assertion.assume_success">false</boolProp><intProp name="Assertion.test_type">2</intProp></ResponseAssertion><hashTree/>`;
+  const path=join(f.dir,'bodies.jmx'); await writeFile(path,jmx.replace('</HTTPSamplerProxy><hashTree>',`</HTTPSamplerProxy><hashTree>${assertion}`));
+  const result=await execute('jmeter',{...common(f),scenario:{script:path},captureErrorBodies:true});
+  assert.ifError(result.error);
+  const samples=result.events.filter(e=>e.kind==='failed-exchange').map(e=>e.evidence);
+  assert.equal(samples.length,2);
+  assert.deepEqual(samples.map(e=>e.response.status).sort(),[200,503]);
+  assert.equal(samples.find(e=>e.response.status===200).response.body,'ok');
+  assert.equal(samples.find(e=>e.response.status===503).response.body,'failed');
+  assert.notEqual(samples[0].error_key,samples[1].error_key);
+  assert.equal(result.events.filter(e=>e.kind==='observation').length,2);
+});
+
+test('native execution receives configured environment and preserves managed scenario metadata', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const f=await fixture(t); const script=join(f.dir,'env.js');
+  await writeFile(script, `import http from 'k6/http'; export default function(){ http.get(__ENV.TARGET); }`);
+  const result=await execute('k6',{...common(f),'scenario-ref':'managed-checkout',artifactStem:'cart',env:{TARGET:f.url+'/ok'},scenario:{script}});
+  assert.ifError(result.error);
+  assert.deepEqual(f.requests,['/ok']);
+  const row=result.events.find(e=>e.kind==='observation');
+  assert.equal(row.scenarioId,'fixture-id'); assert.equal(row.scenarioRef,'managed-checkout');
+});
+
+test('captured native failure passes the evidence writer and redacts secrets', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const {createEvidenceStore}=await import('../dist/evidence.js');
+  const f=await fixture(t); const result=await execute('k6',{...common(f),scenario:{requests:[{url:`${f.url}/fail?token=private-token`,method:'POST',body:'{"password":"private-password"}',headers:{Authorization:'Bearer private-secret','Content-Type':'application/json'}}]},iterations:1,captureErrorBodies:true});
+  assert.ifError(result.error);
+  const event=result.events.find(e=>e.kind==='failed-exchange'); assert.ok(event);
+  const path=join(f.dir,'evidence.json'), store=createEvidenceStore({path,runnerId:'fixture-runner',enabled:true});
+  assert.equal(store.record(event.evidence),'accepted'); store.flush();
+  const written=await readFile(path,'utf8');
+  const leaked=[]; const walk=(x,p='')=>{ if (typeof x==='string' && /private-(token|password|secret)/.test(x)) leaked.push(p); else if(x && typeof x==='object') for(const [k,v] of Object.entries(x)) walk(v,`${p}/${k}`); }; walk(JSON.parse(written)); assert.deepEqual(leaked, []);
+  assert.match(written,/REDACTED/);
+});

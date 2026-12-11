@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 import { durationMs, mapping } from '../plan.js';
+import { JmeterXmlReader, type JmeterSample } from './load/jmeter-xml.js';
+import { stableLabelCatalogId, errorSignature } from '../error-identity.js';
+import { resolveNativeTool } from '../native-tools.js';
 
 type Obj = Record<string, unknown>;
 type Request = { url: string; method: string; body?: string; headers: Record<string,string>; label: string };
@@ -35,9 +38,9 @@ function requests(scenario: Obj): Request[] {
     return {url: request.url, method:method.toUpperCase(), headers:headers as Record<string,string>, label: (request.label as string | undefined) ?? request.url, ...(typeof request.body === 'string' && {body:request.body})};
   });
 }
-function k6Script(reqs: Request[], concurrency: number, iterations: number, hold: unknown): string {
+function k6Script(reqs: Request[], concurrency: number, iterations: number, hold: unknown, capture: boolean): string {
   const options = hold === undefined ? {vus:concurrency,iterations} : {vus:concurrency,duration:`${durationMs(hold)}ms`};
-  return `import http from 'k6/http';\nexport const options = ${JSON.stringify(options)};\nexport default function(){\n${reqs.map(r => `http.request(${JSON.stringify(r.method)},${JSON.stringify(r.url)},${JSON.stringify(r.body ?? null)},{headers:${JSON.stringify(r.headers)},tags:{name:${JSON.stringify(r.label)}}});`).join('\n')}\n}\n`;
+  return `import http from 'k6/http';\nexport const options = ${JSON.stringify(options)};\nexport default function(){\n${reqs.map(r => `{ const result = http.request(${JSON.stringify(r.method)},${JSON.stringify(r.url)},${JSON.stringify(r.body ?? null)},{headers:${JSON.stringify(r.headers)},tags:{name:${JSON.stringify(r.label)}}}); ${capture ? `if (result.status === 0 || result.status >= 400) console.log('MP_CAPTURE:' + JSON.stringify({timestamp: Date.now(), duration:result.timings.duration,label:${JSON.stringify(r.label)},method:result.request.method,url:result.request.url,requestHeaders:result.request.headers,requestBody:result.request.body,responseHeaders:result.headers,responseBody:result.body,status:result.status,message:result.error || ('Response code: ' + result.status)}));` : ''} }`).join('\n')}\n}\n`;
 }
 function jmeterScript(reqs: Request[], concurrency: number, iterations: number, hold: unknown): string {
   const samplers = reqs.map(r => {
@@ -85,7 +88,7 @@ async def record(event, **info):
         start = _starts.pop(key, None)
         if start is not None:
             exc = info.get('exception')
-            _write(dict(kind='transaction', label=key[1], timestampMs=int(start[0]*1000), elapsedMs=(time.monotonic()-start[1])*1000, outcome='passed' if exc is None else ('failed_assertion' if isinstance(exc, AssertionError) else 'failed_error_code'), code=type(exc).__name__ if exc else '', message=str(exc) if exc else ''))
+            _write(dict(workerId=str(os.getpid()), kind='transaction', label=key[1], timestampMs=int(start[0]*1000), elapsedMs=(time.monotonic()-start[1])*1000, outcome='passed' if exc is None else ('failed_assertion' if isinstance(exc, AssertionError) else 'failed_error_code'), code=type(exc).__name__ if exc else '', message=str(exc) if exc else ''))
     elif event == 'sending_request':
         _requests[id(info['request'])] = (time.time(), time.monotonic())
     elif event == 'response_received':
@@ -93,7 +96,7 @@ async def record(event, **info):
         start = _requests.pop(id(request), None)
         if start is not None:
             response = info['response']
-            _write(dict(kind='request', label=str(request.url), timestampMs=int(start[0]*1000), elapsedMs=(time.monotonic()-start[1])*1000, outcome='failed_error_code' if response.status >= 400 else 'passed', code=str(response.status), message=str(response.reason or '')))
+            _write(dict(workerId=str(os.getpid()), kind='request', label=str(request.url), timestampMs=int(start[0]*1000), elapsedMs=(time.monotonic()-start[1])*1000, outcome='failed_error_code' if response.status >= 400 else 'passed', code=str(response.status), message=str(response.reason or '')))
 `;
 const LOCUST_HOOK = `import json, os, runpy, sys, time
 from locust import events
@@ -125,16 +128,36 @@ class NativeLoad implements LifecycleInstance {
   private pending = '';
   private decoder = new StringDecoder('utf8');
   private csvHeader?: string[];
+  private xmlReader?: JmeterXmlReader;
   private dir = '';
   private samplePath = '';
   private script = '';
   private native = false;
   private binary = '';
+  private nativeEnv: NodeJS.ProcessEnv = process.env;
+  private executionEnv: NodeJS.ProcessEnv = {};
+  private scenarioRef?: string;
   constructor(private readonly id: 'k6'|'jmeter'|'molotov'|'locust', private readonly config: Obj, private readonly owner: LifecycleContext) {}
   async prepare(): Promise<void> {
+    const accepted = ['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','scenario-ref','scenarioRef','artifactStem','env','delay','start-at','concurrency','iterations','hold-for','ramp-up','throughput'];
+    if (this.id === 'molotov') accepted.push('processes','fail-on-error');
+    const unknown=Object.keys(this.config).filter(key => !accepted.includes(key));
+    if (unknown.length) throw new Error(`Unsupported execution options: ${unknown.join(', ')}`);
+
+    const env=mapping(this.config.env,'execution env');
+    for (const [key,value] of Object.entries(env)) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || !['string','number','boolean'].includes(typeof value)) throw new Error('Invalid execution environment entry');
+      this.executionEnv[key]=String(value);
+    }
+    const ref=this.config['scenario-ref'] ?? this.config.scenarioRef ?? this.config.scenarioName;
+    if (ref !== undefined && typeof ref !== 'string') throw new Error('scenario-ref must be a string');
+    this.scenarioRef=ref as string|undefined;
+    if (this.config.artifactStem !== undefined && typeof this.config.artifactStem !== 'string') throw new Error('artifactStem must be a string');
     const scenario = mapping(this.config.scenario,'scenario');
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('scenarioId is required');
     const settings = mapping(this.config.moduleSettings, 'moduleSettings');
+    const unsupportedSettings=Object.keys(settings).filter(key => !['path','java-path','cache-dir','mirror','proxy','downloads-disabled'].includes(key));
+    if (unsupportedSettings.length) throw new Error(`Unsupported ${this.id} module options: ${unsupportedSettings.join(', ')}`);
     const selected = settings.path ?? process.env[`MINIPERF_${this.id.toUpperCase()}_PATH`] ?? this.id;
     if (typeof selected !== 'string' || !selected) throw new Error(`Invalid ${this.id} executable path`);
     this.binary = selected;
@@ -142,6 +165,8 @@ class NativeLoad implements LifecycleInstance {
     await mkdir(root, {recursive:true}); this.dir = await mkdtemp(join(root, `${this.id}-`));
     this.samplePath = join(this.dir, this.id === 'jmeter' ? 'samples.jtl' : 'samples.jsonl');
     const script = scenario.script;
+    if (this.id === 'jmeter' && this.config.captureErrorBodies === true) this.xmlReader = new JmeterXmlReader();
+    if (this.config.captureErrorBodies === true && (this.id === 'molotov' || this.id === 'locust' || (this.id === 'k6' && script !== undefined))) await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:this.id,message:'Failed-exchange body capture is unavailable for this native script; observations remain enabled'});
     if (script !== undefined) {
       if (typeof script !== 'string' || !script) throw new Error('Native script must be a nonempty path');
       const extra = Object.keys(scenario).filter(key => key !== 'script');
@@ -152,6 +177,7 @@ class NativeLoad implements LifecycleInstance {
       await readFile(this.script);
       if (this.id === 'molotov') {
         if (this.config.throughput !== undefined) throw new Error('Molotov throughput control is unsupported');
+        if (this.config['fail-on-error'] !== undefined && typeof this.config['fail-on-error'] !== 'boolean') throw new Error('fail-on-error must be boolean');
         if (this.config.iterations === undefined && this.config['hold-for'] === undefined) throw new Error('Molotov requires iterations or hold-for');
         await writeFile(join(this.dir,'miniperf_molotov_hook.py'), MOLOTOV_HOOK);
       }
@@ -166,14 +192,21 @@ class NativeLoad implements LifecycleInstance {
     if (this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported');
     const list = requests(scenario), concurrency = integer(this.config.concurrency,1,'concurrency'), iterations = integer(this.config.iterations,1,'iterations');
     this.script = join(this.dir, this.id === 'k6' ? 'generated.js' : 'generated.jmx');
-    await writeFile(this.script, this.id === 'k6' ? k6Script(list,concurrency,iterations,this.config['hold-for']) : jmeterScript(list,concurrency,iterations,this.config['hold-for']));
+    await writeFile(this.script, this.id === 'k6' ? k6Script(list,concurrency,iterations,this.config['hold-for'],this.config.captureErrorBodies === true) : jmeterScript(list,concurrency,iterations,this.config['hold-for']));
   }
   async startup(context: LifecycleContext): Promise<void> {
     if (context.signal.aborted) throw context.signal.reason ?? new Error('Run aborted');
-    const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet','--out',`json=${this.samplePath}`,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),'-Jjmeter.save.saveservice.output_format=csv','-Jjmeter.save.saveservice.assertion_results_failure_message=true'];
-    const out = openSync(join(this.dir,'stdout.log'),'w'), err = openSync(join(this.dir,'stderr.log'),'w');
+    if (this.id === 'k6' || this.id === 'jmeter') {
+      const settings = mapping(this.config.moduleSettings, 'moduleSettings');
+      const stringOption = (key:string) => { const value=settings[key]; if (value !== undefined && typeof value !== 'string') throw new Error(`${key} must be a string`); return value as string|undefined; };
+      if (settings['downloads-disabled'] !== undefined && typeof settings['downloads-disabled'] !== 'boolean') throw new Error('downloads-disabled must be boolean');
+      const tool=await resolveNativeTool(this.id,{configuredPath:stringOption('path'),javaPath:stringOption('java-path'),cacheDir:stringOption('cache-dir'),mirror:stringOption('mirror'),proxy:stringOption('proxy'),downloadsDisabled:settings['downloads-disabled'] as boolean|undefined,signal:context.signal});
+      this.binary=tool.path; this.nativeEnv=tool.env;
+    }
+    const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet','--out',`json=${this.samplePath}`,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
+    const out = openSync(join(this.dir,'stdout.log'),'w',0o600), err = openSync(join(this.dir,'stderr.log'),'w',0o600);
     try {
-      this.child = spawn(this.binary,args,{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', ...((this.id === 'molotov' || this.id === 'locust') && {env:{...process.env, MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
+      this.child = spawn(this.binary,args,{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', env:{...this.nativeEnv,...this.executionEnv}, ...((this.id === 'molotov' || this.id === 'locust') && {env:{...process.env,...this.executionEnv, MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,this.executionEnv.PYTHONPATH ?? process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
       this.child.once('error', error => { this.childError = error; });
       this.child.once('close', (code, signal) => { this.code=code; this.signalName=signal; this.done=true; });
     } finally { closeSync(out); closeSync(err); }
@@ -181,6 +214,7 @@ class NativeLoad implements LifecycleInstance {
   async check(context: LifecycleContext): Promise<boolean> {
     if (!this.drained) { await this.drain(context, this.done); if (this.done) this.drained=true; }
     if (!this.done) return false;
+    if (this.id === 'k6' && !this.native && this.config.captureErrorBodies === true) await this.k6Evidence(context);
     if (this.childError) throw new Error(`Failed to start ${this.id}: ${this.childError.message}`);
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
     return true;
@@ -216,6 +250,11 @@ class NativeLoad implements LifecycleInstance {
     } finally { await file.close(); }
   }
   private async consume(context: LifecycleContext, final: boolean): Promise<void> {
+    if (this.xmlReader) {
+      const input=this.pending; this.pending='';
+      for (const sample of this.xmlReader.write(input,final && this.code === 0)) await this.jmeterObservation(context,sample);
+      return;
+    }
     let boundary = -1;
     if (this.id === 'jmeter') {
       let quoted=false;
@@ -232,13 +271,13 @@ class NativeLoad implements LifecycleInstance {
     this.pending=this.pending.slice(length);
     if (this.pending.length > 8*1024*1024) throw new Error(`${this.id} result record exceeds 8 MiB`);
     if (!input) return;
-    const records: {timestampMs:number; elapsedMs:number; label:string; outcome:'passed'|'failed_error_code'|'failed_assertion'; kind?:'request'|'transaction'; code?:string; message?:string}[] = [];
+    const records: {timestampMs:number; elapsedMs:number; label:string; outcome:'passed'|'failed_error_code'|'failed_assertion'; kind?:'request'|'transaction'; workerId?:string; code?:string; message?:string}[] = [];
     if (this.id === 'k6' || this.id === 'molotov' || this.id === 'locust') {
       for (const line of input.split('\n').filter(line => line.trim())) {
         let event: any; try { event=JSON.parse(line); } catch { throw new Error(`Invalid ${this.id} JSON result`); }
         if (this.id === 'molotov' || this.id === 'locust') {
           if (!['request','transaction'].includes(event.kind) || !['passed','failed_assertion','failed_error_code'].includes(event.outcome) || !Number.isFinite(event.timestampMs) || !Number.isFinite(event.elapsedMs)) throw new Error(`Invalid ${this.id} event`);
-          records.push({timestampMs:event.timestampMs,elapsedMs:event.elapsedMs,label:String(event.label),kind:event.kind,outcome:event.outcome,code:event.code,message:event.message});
+          records.push({timestampMs:event.timestampMs,elapsedMs:event.elapsedMs,label:String(event.label),kind:event.kind,workerId:event.workerId,outcome:event.outcome,code:event.code,message:event.message});
           continue;
         }
         if (event.type !== 'Point' || event.metric !== 'http_req_duration') continue;
@@ -260,7 +299,39 @@ class NativeLoad implements LifecycleInstance {
         records.push({timestampMs,elapsedMs,label:row.label ?? '',outcome:!failed?'passed':row.failureMessage && !(Number.isFinite(status) && status >= 400) ? 'failed_assertion':'failed_error_code',...(failed && {code:row.responseCode,message:row.failureMessage || row.responseMessage})});
       }
     }
-    for (const record of records) await context.emit({kind:'observation',timestamp:record.timestampMs, timestampMs:record.timestampMs,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName === 'string' && {scenarioRef:this.config.scenarioName}),executor:this.id,label:record.label,sampleKind:record.kind ?? 'transaction',outcome:record.outcome,elapsedMs:record.elapsedMs,...(record.outcome !== 'passed' && {error:{code:record.code,message:record.message}})});
+    for (const record of records) await context.emit({kind:'observation',timestamp:record.timestampMs, timestampMs:record.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:record.label,sampleKind:record.kind ?? 'transaction',...(record.workerId && {workerId:record.workerId}),outcome:record.outcome,elapsedMs:record.elapsedMs,...(record.outcome !== 'passed' && {error:{code:record.code,message:record.message}})});
+  }
+
+  private async evidence(context:LifecycleContext, data:{ timestamp:number; duration:number; label:string; code:string; message:string; method:string; url:string|null; requestHeaders:Record<string,string>; responseHeaders:Record<string,string>; requestBody:string|null; responseBody:string|null; source:string; status:number|null }):Promise<void> {
+    const label=data.label.trim() === 'ALL' ? 'COMBINED' : data.label.trim();
+    const contentType=(headers:Record<string,string>) => Object.entries(headers).find(([key])=>key.toLowerCase()==='content-type')?.[1] ?? null;
+    await context.emit({kind:'failed-exchange',timestamp:data.timestamp,evidence:{scenario_id:this.config.scenarioId,scenario_ref:this.scenarioRef ?? String(this.config.scenarioId),executor:this.id,label_id:stableLabelCatalogId(label || 'ERROR'),sample_label:label,timestamp:data.timestamp,duration_ms:data.duration,response_code:data.code,response_message:data.message,error_key:errorSignature(data.code,data.message),capture_source:data.source,request:{method:data.method,url:data.url,headers:data.requestHeaders,body:data.requestBody,body_content_type:contentType(data.requestHeaders),body_availability:data.requestBody===null?'unavailable':data.requestBody.length?'captured':'known_empty'},response:{status:data.status,headers:data.responseHeaders,body:data.responseBody,body_content_type:contentType(data.responseHeaders),body_availability:data.responseBody===null?'unavailable':data.responseBody.length?'captured':'known_empty'}}});
+  }
+  private async jmeterObservation(context:LifecycleContext, sample:JmeterSample):Promise<void> {
+    const status=Number(sample.code), failed=!sample.success;
+    const message=sample.assertion || sample.message;
+    const outcome=!failed?'passed':sample.assertion && !(Number.isFinite(status) && status >= 400)?'failed_assertion':'failed_error_code';
+    await context.emit({kind:'observation',timestamp:sample.timestampMs,timestampMs:sample.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:sample.label,sampleKind:'transaction',outcome,elapsedMs:sample.elapsedMs,...(failed && {error:{code:sample.code,message}})});
+    if (!failed) return;
+    const headers=(raw:string|undefined):Record<string,string> => {
+      const result:Record<string,string>={};
+      for (const line of (raw ?? '').split(/\r?\n/)) { const at=line.indexOf(':'); if (at>0) result[line.slice(0,at).trim()]=line.slice(at+1).trim(); }
+      return result;
+    };
+    await this.evidence(context,{timestamp:sample.timestampMs,duration:sample.elapsedMs,label:sample.label,code:sample.code,message,method:sample.method ?? '',url:sample.url ?? null,requestHeaders:headers(sample.requestHeaders),responseHeaders:headers(sample.responseHeaders),requestBody:sample.requestBody === undefined || !sample.method || ['GET','HEAD'].includes(sample.method.toUpperCase()) ? null : sample.requestBody,responseBody:sample.responseBody?.startsWith('Non-TEXT response data, cannot record:') ? null : sample.responseBody ?? null,source:'jmeter-xml-jtl',status:Number.isInteger(status)&&status>=100&&status<=599?status:null});
+  }
+  private async k6Evidence(context:LifecycleContext):Promise<void> {
+    const text=await readFile(join(this.dir,'stderr.log'),'utf8');
+    for (const line of text.split('\n')) {
+      if (!line.includes('MP_CAPTURE:')) continue;
+      const matched=/\bmsg=("(?:\\.|[^"\\])*")/.exec(line);
+      if (!matched) throw new Error('Invalid k6 evidence marker');
+      const decoded=JSON.parse(matched[1]);
+      if (typeof decoded !== 'string' || !decoded.startsWith('MP_CAPTURE:')) continue;
+      const event=JSON.parse(decoded.slice('MP_CAPTURE:'.length));
+      const headers=(value:unknown):Record<string,string> => value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k,v])=>[k,Array.isArray(v)?v.join(', '):String(v)])) : {};
+      await this.evidence(context,{timestamp:event.timestamp,duration:event.duration,label:event.label,code:String(event.status),message:String(event.message),method:event.method,url:event.url ?? null,requestHeaders:headers(event.requestHeaders),responseHeaders:headers(event.responseHeaders),requestBody:typeof event.requestBody === 'string'?event.requestBody:null,responseBody:typeof event.responseBody === 'string'?event.responseBody:null,source:'k6-generated-http',status:event.status>=100?event.status:null});
+    }
   }
 
 }
