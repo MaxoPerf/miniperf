@@ -283,8 +283,12 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
         const pluginContext: LifecycleContext = {...context, provenance:{source:options.projectDir, path:`execution[${index}]`},
           registerControl:options.controls ? registration=>options.controls!.registerNative(actorId,{runnerId:options.runnerId ?? 'local',scenarioId},registration) : undefined,
           registerCohort:options.controls ? (controller,capabilities)=>{ const cohort=controller as CohortController<unknown>; const snapshot=cohort.snapshot(); if(snapshot.runnerId!==(options.runnerId ?? 'local') || snapshot.scenarioId!==scenarioId)throw new Error('Cohort scope mismatch'); options.controls!.registerCohort(actorId,cohort,capabilities); } : undefined};
-        const fileInputs = (input:Record<string,unknown>) => execution.executor.includes(':') ? input :
-          unpackedInputs(input,assetRoots,options.projectDir,options.artifactsDir ?? options.projectDir);
+        const fileInputs = (input:Record<string,unknown>) => {
+          if (execution.executor.includes(':')) return input;
+          // RunCriteria consumes execution and scenario criteria before native option validation.
+          const {criteria, ...optionsForExecutor} = input;
+          return unpackedInputs(optionsForExecutor,assetRoots,options.projectDir,options.artifactsDir ?? options.projectDir);
+        };
         const adapterConfig = {...fileInputs(execution.settings), scenario:fileInputs(execution.scenario), scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog:config.scenarios} : {}),
           ...(adapter === loadExecutors.jmeter ? {functionalMode} : {}),

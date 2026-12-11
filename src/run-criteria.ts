@@ -40,19 +40,24 @@ export class RunCriteria {
     });
   }
   add(sample: MeasuredObservation, countWithoutConnect = false) {
-    if (sample.sampleKind !== 'transaction') return;
-    if (sample.executor === 'playwright' && sample.responseCode === undefined && 'verdictCode' in sample &&
+    if (sample.sampleKind === 'transaction' && sample.executor === 'playwright' && sample.responseCode === undefined && 'verdictCode' in sample &&
         (sample.verdictCode === '200' || sample.verdictCode === '500')) {
       // The reference reader uses a verdict bucket only for KPI rules when there was no HTTP status.
       sample = {...sample, responseCode:sample.verdictCode};
     }
     if (countWithoutConnect) this.countedWithoutConnect.add(sample);
-    for (const scope of this.scopes) if (!scope.id || scope.id === sample.scenarioId) { if (sample.outcome==='unclassified') scope.data.addHistorical(sample); else scope.data.add(sample); }
+    for (const scope of this.scopes) {
+      if ((scope.id && scope.id !== sample.scenarioId) || !scope.evaluator.usesTier(sample.sampleKind)) continue;
+      if (sample.outcome === 'unclassified') scope.data.addHistorical(sample);
+      else scope.data.add(sample);
+    }
   }
   addHistoricalRows(rows: readonly HistoricalKpiRow[], errors: readonly HistoricalErrorRow[], sidecar: readonly UntimedKpiRow[] = []) {
     for (const scope of this.scopes) {
-      scope.data.addHistoricalRows(scope.id ? rows.filter(row=>row.scenario_id===scope.id) : rows,scope.id ? errors.filter(row=>row.scenario_id===scope.id) : errors);
-      scope.data.addUntimedRows(scope.id ? sidecar.filter(row=>row.scenario_id===scope.id) : sidecar);
+      const selected = (row: Pick<HistoricalKpiRow,'sample_kind'|'scenario_id'>) =>
+        (!scope.id || row.scenario_id === scope.id) && scope.evaluator.usesTier(row.sample_kind ?? 'transaction');
+      scope.data.addHistoricalRows(rows.filter(selected), errors.filter(selected));
+      scope.data.addUntimedRows(sidecar.filter(selected));
     }
   }
   private verdict(state: CriteriaState): CriteriaExit {

@@ -68,3 +68,21 @@ The error stream groups failures by second and identity and records how many sam
 ## Run the aggregation example
 
 From a built checkout, run `node examples/result-aggregator.mjs`. The example creates two independent workers' observations, merges their distributions with `ResultAggregator.merge`, requests four views with `snapshot`, and evaluates a failure criterion against the complete run. Its 19 fast passes and one slow 503 yield a 10 ms p95 and 1000 ms p99. The assertion-only selection is empty and its two percentiles are null. [Runnable example](../examples/result-aggregator.mjs)
+
+## Failure criteria by sample tier
+
+String criteria and mappings without a `tier` evaluate transactions. Use a mapping to evaluate requests or steps. For example, a request-only Vegeta workload can fail the run when a checkout request fails.
+
+```yaml
+reporting:
+  - module: passfail
+    criteria:
+      - subject: fail
+        condition: ">"
+        threshold: 0
+        tier: request
+        label: checkout
+        message: Checkout request failed
+```
+
+The supported tiers are `transaction`, `step` and `request`. Each rule counts its selected tier once across the matching KPI labels. A `label` selects the recorded KPI label. Execution and scenario criteria also select the scenario ID. The same selection applies to cumulative rules and closed-second windows during a run or replay. Display filters do not change these populations. A missing tier or missing measurement is unavailable. A measured population with zero matching failures has a failure count of zero.

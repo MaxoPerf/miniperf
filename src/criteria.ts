@@ -1,12 +1,12 @@
 import {defaultPercentiles, histogramPercentiles} from './consolidator-percentiles.js';
-import { ResultAggregator, type ResultSummary } from './results.js';
+import { ResultAggregator, sampleKinds, type SampleKind, type ResultSummary } from './results.js';
 
 export interface Criterion {
   subject: string; condition: '=' | '==' | '>' | '>=' | '<' | '<=';
-  threshold: number; percentage: boolean; label: string; logic: 'for' | 'within' | 'over';
+  threshold: number; percentage: boolean; tier: SampleKind; label: string; logic: 'for' | 'within' | 'over';
   timeframeSeconds: number; stop: boolean; fail: boolean; message?: string;
 }
-export interface CriterionConfig { subject: string; condition: Criterion['condition']; threshold: string | number; label?: string; logic?: Criterion['logic']; timeframe?: string | number; stop?: boolean; fail?: boolean; message?: string; class?: string }
+export interface CriterionConfig { subject: string; condition: Criterion['condition']; threshold: string | number; tier?: SampleKind; label?: string; logic?: Criterion['logic']; timeframe?: string | number; stop?: boolean; fail?: boolean; message?: string; class?: string }
 export interface CriteriaState { triggered: Criterion[]; shouldStop: boolean; failed: boolean; unavailable: Criterion[] }
 interface Entry { criterion: Criterion; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
 
@@ -31,8 +31,9 @@ function byteCount(text: string): number {
 }
 function normalizeCriterion(config: CriterionConfig): Criterion {
   if (!config || config.class !== undefined) throw new TypeError('custom criterion classes are unsupported');
-  const { subject, condition, label = '', logic = 'for', stop = true, fail = true, message } = config;
+  const { subject, condition, tier = 'transaction', label = '', logic = 'for', stop = true, fail = true, message } = config;
   if (typeof subject !== 'string' || !(validSubject(subject) || (subject.startsWith('rc') && subject.length > 2))) throw new TypeError('unsupported criterion subject');
+  if (!sampleKinds.includes(tier)) throw new TypeError('Invalid criterion tier. Choose transaction, step or request.');
   if (typeof label !== 'string' || !['=', '==', '<', '>', '<=', '>='].includes(condition)) throw new TypeError('invalid criterion label or condition');
   if (typeof stop !== 'boolean' || typeof fail !== 'boolean') throw new TypeError('invalid criterion action');
   if (!['for', 'within', 'over'].includes(logic)) throw new TypeError('invalid criterion logic');
@@ -43,7 +44,7 @@ function normalizeCriterion(config: CriterionConfig): Criterion {
   const threshold = subject === 'bytes' ? byteCount(raw) : duration(raw);
   const timeframeSeconds = config.timeframe === undefined ? 0 : duration(String(config.timeframe));
   if (!Number.isFinite(threshold) || !Number.isInteger(timeframeSeconds) || timeframeSeconds < 0) throw new TypeError('invalid criterion threshold or timeframe');
-  return { subject, condition, threshold, percentage, label, logic, timeframeSeconds, stop, fail, message };
+  return { subject, condition, threshold, percentage, tier, label, logic, timeframeSeconds, stop, fail, message };
 }
 export function parseCriterion(input: string | CriterionConfig): Criterion {
   if (typeof input !== 'string') return normalizeCriterion(input);
@@ -131,7 +132,7 @@ function valueFor(entry: Entry, s: ResultSummary, tracked:readonly number[]): nu
     if (!s.rtHist) return null;
     const level=Number(subject.slice(1));
     // The native criterion compares an untracked level with zero.
-    return tracked.includes(level) ? histogramPercentiles(s.rtHist,[level])[level] : 0;
+    return tracked.includes(level) ? histogramPercentiles(s.rtHist,[level],c.tier==='transaction')[level] : 0;
   }
   return c.percentage ? 100 * count / s.count : count;
 }
@@ -143,6 +144,7 @@ function matches(value: number, condition: Criterion['condition'], threshold: nu
 /** Receives closed seconds only; cumulative criteria are evaluated once at finish. */
 export class CriteriaEvaluator {
   private readonly entries: Entry[];
+  private readonly tiers: ReadonlySet<SampleKind>;
   private lastSecond = -1;
   private finished = false;
   constructor(criteria: readonly (string | CriterionConfig)[], private readonly trackedPercentiles:readonly number[]=defaultPercentiles) {
@@ -151,7 +153,9 @@ export class CriteriaEvaluator {
       const matchesCode = criterion.subject.startsWith('rc') ? responseCodeMatcher(criterion.subject.slice(2)) : undefined;
       return { criterion, matchesCode, triggered: false, unavailable: false, points: [] };
     });
+    this.tiers = new Set(this.entries.map(entry => entry.criterion.tier));
   }
+  usesTier(tier: SampleKind): boolean { return this.tiers.has(tier); }
   observeSecond(timestampMs: number, data: ResultAggregator): CriteriaState {
     if (this.finished) throw new Error('criteria already finished');
     if (!Number.isSafeInteger(timestampMs) || timestampMs < 0 || timestampMs % 1000 || timestampMs <= this.lastSecond) throw new RangeError('closed seconds must be increasing');
@@ -159,7 +163,7 @@ export class CriteriaEvaluator {
     for (const entry of this.entries) {
       const c = entry.criterion;
       if (!c.timeframeSeconds) continue;
-      const summary = data.snapshot({ label: c.label || undefined, fromMs: timestampMs, toMs: timestampMs + 1000 });
+      const summary = data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs: timestampMs, toMs: timestampMs + 1000 });
       const value = valueFor(entry, summary,this.trackedPercentiles);
       if (value === null) {
         entry.unavailable = true;
@@ -189,8 +193,11 @@ export class CriteriaEvaluator {
     this.finished = true;
     for (const entry of this.entries) {
       const c = entry.criterion;
-      if (c.timeframeSeconds) continue;
-      const value = valueFor(entry, data.snapshot({ label: c.label || undefined }),this.trackedPercentiles);
+      if (c.timeframeSeconds) {
+        if (this.lastSecond < 0) entry.unavailable = true;
+        continue;
+      }
+      const value = valueFor(entry, data.snapshot({ sampleKind:c.tier, label: c.label || undefined }),this.trackedPercentiles);
       entry.unavailable = value === null;
       if (value !== null && matches(value,c.condition,c.threshold)) entry.triggered = true;
     }
