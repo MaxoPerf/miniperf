@@ -39,3 +39,12 @@ test('parses time and bytes and refuses unsupported or absent measurements',()=>
  assert.equal(c.finish(a).triggered.length,0);
  assert.equal(c.state().unavailable.length,1);
 });
+
+test('supports compound durations, byte units, and object configuration',()=>{
+ assert.equal(parseCriterion('avg-rt>1m30s').threshold,90);
+ assert.equal(parseCriterion('bytes>2MiB').threshold,2097152);
+ const c=new CriteriaEvaluator([{subject:'fail', condition:'>', threshold:'4%', logic:'for', timeframe:'2s', label:'checkout', stop:false, fail:true}]);
+ assert.equal(c.observeSecond(1000,population(['failed_error_code'])).triggered.length,0);
+ const state=c.observeSecond(2000,population(['failed_error_code'],2000));
+ assert.equal(state.failed,true); assert.equal(state.shouldStop,false);
+});

@@ -5,23 +5,40 @@ export interface Criterion {
   threshold: number; percentage: boolean; label: string; logic: 'for' | 'within' | 'over';
   timeframeSeconds: number; stop: boolean; fail: boolean; message?: string;
 }
+export interface CriterionConfig { subject: string; condition: Criterion['condition']; threshold: string | number; label?: string; logic?: Criterion['logic']; timeframe?: string | number; stop?: boolean; fail?: boolean; message?: string; class?: string }
 export interface CriteriaState { triggered: Criterion[]; shouldStop: boolean; failed: boolean; unavailable: Criterion[] }
 interface Entry { criterion: Criterion; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
 
 const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0)?|\d{1,2}(?:\.\d)?)|rc[\w?*.-]+)$/.test(subject);
 function duration(text: string): number {
-  const match = /^(\d+(?:\.\d+)?)(ms|s|m|h|d)?$/.exec(text);
-  if (!match) throw new TypeError('invalid duration or threshold');
   const units: Record<string, number> = { ms: 0.001, s: 1, m: 60, h: 3600, d: 86400 };
-  return Number(match[1]) * (match[2] ? units[match[2]]! : 1);
+  const parser = /(\d+(?:\.\d+)?)(ms|s|m|h|d)?/gy;
+  let result = 0, index = 0;
+  while (index < text.length) {
+    parser.lastIndex = index; const match = parser.exec(text);
+    if (!match) throw new TypeError('invalid duration or threshold');
+    result += Number(match[1]) * (match[2] ? units[match[2]]! : 1); index = parser.lastIndex;
+  }
+  if (!index) throw new TypeError('invalid duration or threshold');
+  return result;
 }
 function byteCount(text: string): number {
-  const match = /^(\d+(?:\.\d+)?)([kmgt]?b)?$/i.exec(text);
+  const match = /^(\d+(?:\.\d+)?)(k|kb|kib|m|mb|mib|b)?$/i.exec(text);
   if (!match) throw new TypeError('invalid byte threshold');
-  const units: Record<string, number> = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3, tb: 1024 ** 4 };
+  const units: Record<string, number> = { b: 1, k: 1024, kb: 1024, kib: 1024, m: 1024 ** 2, mb: 1024 ** 2, mib: 1024 ** 2 };
   return Number(match[1]) * (match[2] ? units[match[2].toLowerCase()]! : 1);
 }
-export function parseCriterion(input: string): Criterion {
+export function parseCriterion(input: string | CriterionConfig): Criterion {
+  if (typeof input !== 'string') {
+    if (!input || input.class !== undefined) throw new TypeError('custom criterion classes are unsupported');
+    if (input.stop !== undefined && typeof input.stop !== 'boolean' || input.fail !== undefined && typeof input.fail !== 'boolean') throw new TypeError('invalid criterion action');
+    const timeframe = input.timeframe === undefined ? '' : ` ${input.logic ?? 'for'} ${input.timeframe}`;
+    const label = input.label ? ` of ${input.label}` : '';
+    const parsed = parseCriterion(`${input.subject}${label}${input.condition}${input.threshold}${timeframe}, ${input.stop === false ? 'continue' : 'stop'} as ${input.fail === false ? 'non-failed' : 'failed'}`);
+    if (input.logic && !input.timeframe) parsed.logic = input.logic;
+    if (!['for', 'within', 'over'].includes(parsed.logic)) throw new TypeError('invalid criterion logic');
+    parsed.message = input.message; return parsed;
+  }
   let text = input.trim(), message: string | undefined;
   const colon = text.indexOf(':');
   if (colon !== -1) { message = text.slice(0, colon).trim(); text = text.slice(colon + 1).trim(); }
@@ -85,7 +102,7 @@ export class CriteriaEvaluator {
   private readonly entries: Entry[];
   private lastSecond = -1;
   private finished = false;
-  constructor(criteria: readonly string[]) {
+  constructor(criteria: readonly (string | CriterionConfig)[]) {
     this.entries = criteria.map(value => ({ criterion: parseCriterion(value), triggered: false, unavailable: false, points: [] }));
   }
   observeSecond(timestampMs: number, data: ResultAggregator): CriteriaState {
