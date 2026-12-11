@@ -59,10 +59,12 @@ export function renderTerminal(state: TerminalState, columns = 80, rows = 24): s
       if(!state.evidenceEnabled) details.push('Exchange capture is off.');
       else if(state.evidenceError) details.push(`Exchange unavailable: ${state.evidenceError}`);
       else {
-        const evidence=state.evidence?.filter(item=>item.scenario_id===selected) ?? [];
-        if(!evidence.length) details.push('No captured exchange for this scenario.');
+        const labels=new Set(buckets.filter(b=>b.scenarioId===selected && b.executor===first.executor && b.sampleKind==='transaction' && (state.filter==='all'||b.outcome===state.filter)).map(b=>b.label));
+        const evidence=detail.errors.length ? (state.evidence?.filter(item=>item.scenario_id===selected && item.executor===first.executor && item.sample_label!==null && labels.has(item.sample_label)) ?? []) : [];
+        if(!evidence.length) details.push('No captured exchange for this selection.');
         else for(const item of [evidence[(state.evidenceIndex ?? 0) % evidence.length]]) {
-          details.push(`Related sample · ${item.role}: ${item.request.method} ${item.request.url ?? 'URL unavailable'}`,`Response status: ${item.response.status ?? 'unavailable'}`);
+          const exact=detail.errors.some(error=>error.code===item.response_code && error.message===item.response_message);
+          details.push(`${exact?'Matching error group':'Related sample'} · ${item.role}: ${item.request.method} ${item.request.url ?? 'URL unavailable'}`,`Response status: ${item.response.status ?? 'unavailable'}`);
           for (const [label, side] of [['Request',item.request],['Response',item.response]] as const) {
             const available=bodyAvailability(side);details.push(`${label} body: ${available}${side.body_truncated?' · truncated':''}${side.body_encoding==='base64'?' · base64':''}`);
             if(side.body_text) { for(const line of side.body_text.split('\n')) { const chunk=Math.max(10,columns>=120?Math.floor(columns*.4):columns-2); let part=''; for(const char of safe(line)) { if(width(part+char)>chunk && part){details.push(part);part='';} part+=char; } details.push(part); } }

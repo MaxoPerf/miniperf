@@ -32,7 +32,7 @@ test('non-tty emits no control sequences or raw mode',()=>{
 });
 
 test('captured exchanges require opt in and are labelled related',()=>{
- const evidence=[{scenario_id:'cart',role:'first',request:{method:'GET',url:'https://fixture.invalid',body_text:null,body_bytes:0,body_availability:'known_empty'},response:{status:503,body_text:'try later',body_bytes:9,body_availability:'captured',body_encoding:'utf-8'}}];
+ const evidence=[{scenario_id:'cart',executor:'jmeter',sample_label:'checkout',response_code:'503',response_message:'redacted',role:'first',request:{method:'GET',url:'https://fixture.invalid',body_text:null,body_bytes:0,body_availability:'known_empty'},response:{status:503,body_text:'try later',body_bytes:9,body_availability:'captured',body_encoding:'utf-8'}}];
  const state={aggregator:aggregate(),status:'running',filter:'all',selectedId:'cart',detail:true,evidence};
  assert.match(renderTerminal(state,80,24),/capture is off/i);
  const shown=renderTerminal({...state,evidenceEnabled:true},80,24);
@@ -67,4 +67,13 @@ test('coalesced input and split escape sequences preserve key actions',async()=>
  const input=new Input(),output=new Output(),a=aggregate();a.add(sample(5,'passed','another'));let stopped=0;
  const ui=attachTerminal({aggregator:a,input,output,onStop:()=>stopped++});ui.refresh();input.emit('data',Buffer.from('ff'));assert.match(output.text,/Failed — by error code/);
  input.emit('data',Buffer.from('\x1b['));input.emit('data',Buffer.from('B'));input.emit('data',Buffer.from('qyn'));assert.equal(stopped,1);ui.dispose();
+});
+
+
+test('evidence requires selected scenario, executor and label and identifies exact redacted error groups',()=>{
+ const evidence=[{scenario_id:'cart',executor:'jmeter',sample_label:'checkout',response_code:'503',response_message:'unavailable',role:'first',request:{method:'GET',url:null,body_text:null,body_bytes:0,body_availability:'known_empty'},response:{status:503,body_text:'safe',body_bytes:4,body_availability:'captured',body_encoding:'utf-8'}}];
+ const state={aggregator:aggregate(),status:'running',filter:'all',selectedId:'cart',detail:true,evidence,evidenceEnabled:true};
+ assert.match(renderTerminal(state,80,24),/Matching error group/);
+ assert.doesNotMatch(renderTerminal({...state,filter:'passed'},80,24),/safe/);
+ assert.doesNotMatch(renderTerminal({...state,evidence:[{...evidence[0],sample_label:'other'}]},80,24),/safe/);
 });
