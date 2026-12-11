@@ -120,7 +120,9 @@ function startDelay(startAt: string | undefined, now: Date): number {
 
 function resultPolicy(executor: string): ResultSource['policy'] {
   if (Object.hasOwn(loadExecutors, executor)) return 'stream';
-  if ([functionalExecutors, classicExecutors, remoteExecutors].some(catalog => Object.hasOwn(catalog, executor))) return 'final';
+  if (Object.hasOwn(remoteExecutors,executor)) return 'event-time';
+  if (executor === 'robot') return 'ordered';
+  if ([functionalExecutors, classicExecutors].some(catalog => Object.hasOwn(catalog, executor))) return 'final';
   return 'unrestricted';
 }
 
@@ -300,6 +302,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
           unpackedInputs(input,assetRoots,options.projectDir,options.artifactsDir ?? options.projectDir);
         const adapterConfig = {...fileInputs(execution.settings), scenario:fileInputs(execution.scenario), scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog:config.scenarios} : {}),
+          ...(Object.hasOwn(remoteExecutors,execution.executor) && execution.settings['bridge-url']===undefined && settings['bridge-url']!==undefined ? {'bridge-url':settings['bridge-url']} : {}),
           moduleSettings:mapping(moduleSettings[typeof execution.settings.executor==='string' ? execution.settings.executor : execution.executor], execution.executor),
           // Classic process adapters validate the authored options and do not consume live-control scope.
           ...(adapter === classicExecutors[execution.executor] ? {} : {runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId}),
