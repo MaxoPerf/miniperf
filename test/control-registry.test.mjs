@@ -37,3 +37,25 @@ test('native timeout aborts the handler and yields an honest receipt',async()=>{
  const receipt=await registry.command('worker',{runId:'run',sessionId:'session',revision:1,previousRevision:0,correlationId:'timeout',kind:'pause',deadlineMs:10});
  assert.equal(receipt.status,'timeout'); assert.equal(aborted,true); assert.equal(registry.history().length,1);
 });
+
+test('native snapshot enables the first control from observed state',async()=>{
+ const registry=new ActiveControlRegistry({runId:'run',sessionId:'session'});let observed={vus:2};
+ registry.registerNative('worker',{runnerId:'r',scenarioId:'s'},{capabilities:[{kind:'concurrency',direction:'increase-only'}],snapshot:async()=>observed,apply:async command=>({status:'applied',observed:{vus:command.target}})});
+ await registry.refreshRevisions();await registry.refreshSnapshots();assert.equal(registry.targets()[0].observed.vus,2);
+ const receipt=await registry.command('worker',{runId:'run',sessionId:'session',revision:1,previousRevision:0,correlationId:'c',kind:'concurrency',target:3});assert.equal(receipt.observed.vus,3);
+});
+
+test('bounded native snapshots never restore removed actors or overwrite newer receipts',async()=>{
+ const registry=new ActiveControlRegistry({runId:'run',sessionId:'session'});let complete;
+ registry.registerNative('worker',{runnerId:'r',scenarioId:'s'},{capabilities:[{kind:'concurrency'}],snapshot:()=>new Promise(r=>{complete=r}),apply:async()=>({status:'applied',observed:{vus:3}})});
+ await registry.refreshRevisions();const pending=registry.refreshSnapshots(30);await new Promise(r=>setImmediate(r));
+ const receipt=await registry.command('worker',{runId:'run',sessionId:'session',revision:1,previousRevision:0,correlationId:'c',kind:'concurrency',target:3});assert.equal(receipt.status,'applied');complete({vus:1});await pending;assert.equal(registry.targets()[0].observed.vus,3);
+ const blocked=registry.refreshSnapshots(30);await blocked;assert.equal(registry.targets()[0].observed,undefined);assert.match(registry.targets()[0].observationError,/timed out/i);
+ const last=registry.refreshSnapshots(30);await new Promise(r=>setImmediate(r));registry.unregister('worker');complete({vus:5});await last;assert.equal(registry.targets().length,0);
+});
+
+test('a non-cooperative snapshot cannot accumulate overlapping requests',async()=>{
+ const registry=new ActiveControlRegistry({runId:'run',sessionId:'session'});let calls=0;
+ registry.registerNative('worker',{runnerId:'r',scenarioId:'s'},{capabilities:[],snapshot:()=>{calls++;return new Promise(()=>{})},apply:async()=>({status:'rejected',observed:{}})});
+ await registry.refreshSnapshots(10);await registry.refreshSnapshots(10);await registry.refreshSnapshots(10);assert.equal(calls,1);assert.match(registry.targets()[0].observationError,/still running/);
+});

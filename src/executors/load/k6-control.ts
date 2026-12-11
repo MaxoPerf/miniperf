@@ -25,6 +25,12 @@ export async function createK6Control(options: {origin:string; maxVUs:number; ex
   const startup=await request({method:'GET'},startupSignal);
   if (startup.running !== true || typeof startup.vus !== 'number' || typeof startup['vus-max'] !== 'number' || !Number.isSafeInteger(startup['vus-max']) || startup['vus-max'] < 1) throw new Error('Native k6 current and maximum VUs are unavailable');
   return {
+    async snapshot(signal) {
+      const status=await request({method:'GET'},signal);
+      if(status.running!==true)throw new Error('Native k6 process is no longer running');
+      if(!Number.isSafeInteger(status.vus) || Number(status.vus)<0 || !Number.isSafeInteger(status['vus-max']) || Number(status['vus-max'])<1 || typeof status.paused!=='boolean')throw new Error('Invalid k6 live status');
+      return status;
+    },
     capabilities:options.waitForIdle ? [{kind:'concurrency'},{kind:'pause'},{kind:'resume'}] : [{kind:'concurrency',direction:'increase-only'}],
     async apply(command,signal) {
       const current=await request({method:'GET'},signal);

@@ -44,7 +44,7 @@ export async function serveControlIpc(registry:ActiveControlRegistry, options:Co
         if(token.length!==expected.length || !timingSafeEqual(token,expected)){send({id,error:'Unauthorized'});return;}
         if(!id){send({error:'Request ID is required'});return;}
         if(request.op==='targets') {
-          try { await registry.refreshRevisions(); const targets=registry.targets().filter(target=>target.runId===options.runId && target.runnerId===options.runnerId); send({id,targets}); }
+          try { await registry.refreshRevisions(); await registry.refreshSnapshots(Math.min(timeout,1000)); const targets=registry.targets().filter(target=>target.runId===options.runId && target.runnerId===options.runnerId); send({id,targets}); }
           catch {send({id,error:'Control targets unavailable'});} return;
         }
         if(request.op!=='command' || typeof request.actorId!=='string' || !request.command || typeof request.command!=='object' || Array.isArray(request.command)){send({id,error:'Invalid operation'});return;}

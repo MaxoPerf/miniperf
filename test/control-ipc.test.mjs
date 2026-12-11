@@ -40,3 +40,10 @@ test('disconnect cancels queued requests before they can change native state',as
  await new Promise(r=>setTimeout(r,20)); socket.destroy(); await new Promise(r=>setTimeout(r,20)); release();
  assert.equal((await first).receipt.status,'applied');await new Promise(r=>setTimeout(r,30));assert.equal(calls,1);
 });
+
+test('authenticated IPC target read refreshes the actual native snapshot',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'control-ipc-'));t.after(()=>rm(dir,{recursive:true,force:true}));const path=join(dir,'control.sock');let vus=2;
+ const registry=new ActiveControlRegistry({runId:'run',sessionId:'session'});registry.registerNative('worker',{runnerId:'r',scenarioId:'s'},{capabilities:[{kind:'concurrency',direction:'increase-only'}],snapshot:async()=>({vus}),apply:async()=>({status:'rejected',observed:{vus}})});
+ const server=await serveControlIpc(registry,{path,token:'secret-for-local-control',runId:'run',runnerId:'r'});t.after(()=>server.close());
+ let response=await call(path,JSON.stringify({id:'1',token:'secret-for-local-control',op:'targets'})+'\n');assert.equal(response.targets[0].observed.vus,2);vus=4;response=await call(path,JSON.stringify({id:'2',token:'secret-for-local-control',op:'targets'})+'\n');assert.equal(response.targets[0].observed.vus,4);
+});

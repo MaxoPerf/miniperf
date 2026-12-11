@@ -82,5 +82,13 @@ test('increase-only capability is visible and rejects a decrease before dispatch
  class Input extends EventEmitter {isTTY=true;setRawMode(){} resume(){} pause(){}}
  class Output extends EventEmitter {isTTY=true;columns=100;rows=30;text='';write(v){this.text+=v;return true}}
  const input=new Input(),output=new Output(),sent=[];const target={actorId:'one',runId:'r',sessionId:'s',runnerId:'one',scenarioId:'cart',revision:0,observed:{vus:4},capabilities:[{kind:'concurrency',direction:'increase-only'}]};
- const ui=attachTerminal({aggregator:aggregate(),input,output,controls:{targets:()=>[target],command:async(...a)=>sent.push(a)}});ui.refresh();input.emit('data',Buffer.from('c2\ry'));assert.match(output.text,/increase only/);assert.match(output.text,/supports increases only/);assert.equal(sent.length,0);ui.dispose();
+ const ui=attachTerminal({aggregator:aggregate(),input,output,controls:{targets:()=>[target],command:async(...a)=>sent.push(a)}});ui.refresh();input.emit('data',Buffer.from('c2\ry'));await new Promise(r=>setImmediate(r));assert.match(output.text,/increase only/);assert.match(output.text,/supports increases only/);assert.equal(sent.length,0);ui.dispose();
+});
+
+test('terminal refreshes native observations before first preview and again before dispatch',async()=>{
+ class Input extends EventEmitter {isTTY=true;setRawMode(){} resume(){} pause(){}}
+ class Output extends EventEmitter {isTTY=true;columns=100;rows=30;text='';write(v){this.text+=v;return true}}
+ const input=new Input(),output=new Output(),sent=[];let calls=0;const target={actorId:'one',runId:'r',sessionId:'s',runnerId:'one',scenarioId:'cart',revision:0,capabilities:[{kind:'concurrency',direction:'increase-only'}]};
+ const controls={targets:()=>[target],refreshSnapshots:async()=>{calls++;target.observed={vus:calls===1?2:5}},command:async(...a)=>sent.push(a)};
+ const ui=attachTerminal({aggregator:aggregate(),input,output,controls});ui.refresh();input.emit('data',Buffer.from('c'));await new Promise(r=>setImmediate(r));assert.equal(target.observed.vus,2);input.emit('data',Buffer.from('3\ry'));await new Promise(r=>setImmediate(r));assert.equal(calls,2);assert.equal(sent.length,0);assert.match(output.text,/supports increases only/);ui.dispose();
 });

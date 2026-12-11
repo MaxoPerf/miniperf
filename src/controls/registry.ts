@@ -38,7 +38,7 @@ export interface NativeReceipt {
 }
 export type RegistryReceipt = ControlReceipt | NativeReceipt;
 export interface ControlEvent { actorId: string; receipt: RegistryReceipt }
-interface NativeActor { kind: 'native'; scope: {runnerId:string; scenarioId:string}; registration: NativeControlRegistration; revision?: number; queue: Promise<void>; cache: Map<string,{fingerprint:string; promise:Promise<RegistryReceipt>}> }
+interface NativeActor { kind: 'native'; scope: {runnerId:string; scenarioId:string}; registration: NativeControlRegistration; revision?: number; observed?: Record<string,unknown>; observedAt?:number; observationError?:string; epoch:number; snapshotSequence:number; snapshotPending?:Promise<unknown>; queue: Promise<void>; cache: Map<string,{fingerprint:string; promise:Promise<RegistryReceipt>}> }
 interface CohortActor { kind: 'cohort'; controller: CohortController<unknown>; cache: Map<string,{fingerprint:string; promise:Promise<RegistryReceipt>}> }
 type Actor = NativeActor | CohortActor;
 export class ActiveControlRegistry {
@@ -50,7 +50,7 @@ export class ActiveControlRegistry {
   }
   registerNative(actorId:string, scope:{runnerId:string; scenarioId:string}, registration:NativeControlRegistration): void {
     if (!actorId || !scope.runnerId || !scope.scenarioId || this.actors.has(actorId) || !Array.isArray(registration.capabilities) || typeof registration.apply !== 'function') throw new Error('Invalid or duplicate control actor');
-    this.actors.set(actorId,{kind:'native',scope,registration,queue:Promise.resolve(),cache:new Map()});
+    this.actors.set(actorId,{kind:'native',scope,registration,epoch:0,snapshotSequence:0,queue:Promise.resolve(),cache:new Map()});
   }
   registerCohort<T>(actorId:string, controller:CohortController<T>): void {
     if (!actorId || this.actors.has(actorId)) throw new Error('Invalid or duplicate control actor');
@@ -58,15 +58,15 @@ export class ActiveControlRegistry {
     if (snapshot.runId !== this.options.runId || snapshot.sessionId !== this.options.sessionId) throw new Error('Cohort run or session mismatch');
     this.actors.set(actorId,{kind:'cohort',controller:controller as CohortController<unknown>,cache:new Map()});
   }
-  targets(): {actorId:string; runId:string; sessionId:string; runnerId:string; scenarioId:string; revision:number | undefined; capabilities:readonly {kind:string; unit?:string; direction?:'increase-only'}[]; observed?:Record<string,unknown>}[] {
+  targets(): {actorId:string; runId:string; sessionId:string; runnerId:string; scenarioId:string; revision:number | undefined; capabilities:readonly {kind:string; unit?:string; direction?:'increase-only'}[]; observed?:Record<string,unknown>; observationError?:string}[] {
     return [...this.actors.entries()].map(([actorId,actor]) => {
       if (actor.kind === 'cohort') {
         const snapshot=actor.controller.snapshot();
         const capabilities = snapshot.complete ? [] : ['concurrency','pause','resume','stop','properties','config-file'].map(kind=>({kind})).concat([{kind:'throughput',unit:snapshot.throughputUnit}] as {kind:string; unit?:string}[]);
         return {actorId,runId:snapshot.runId,sessionId:snapshot.sessionId,runnerId:snapshot.runnerId,scenarioId:snapshot.scenarioId,revision:snapshot.revision,capabilities,observed:{...snapshot}};
       }
-      const latest=[...this.events].reverse().find(event=>event.actorId===actorId);
-      return {actorId,runId:this.options.runId,sessionId:this.options.sessionId,...actor.scope,revision:actor.revision,capabilities:actor.registration.capabilities.map(capability=>({...capability})),observed:latest?.receipt.observed as Record<string,unknown> | undefined};
+      const stale=actor.observedAt !== undefined && performance.now()-actor.observedAt>5000;
+      return {actorId,runId:this.options.runId,sessionId:this.options.sessionId,...actor.scope,revision:actor.revision,capabilities:actor.registration.capabilities.map(capability=>({...capability})),observed:stale?undefined:actor.observed,observationError:stale?'Native observation is stale':actor.observationError};
     });
   }
   async refreshRevisions(): Promise<void> {
@@ -75,6 +75,24 @@ export class ActiveControlRegistry {
       if (value && (value.runId !== this.options.runId || value.sessionId !== this.options.sessionId)) throw new Error('Persisted session does not match');
       if (actor.revision === undefined) actor.revision=value?.revision ?? 0;
     }
+  }
+  /** Refresh actual native observations. Old, timed-out, or removed actor results cannot become current. */
+  async refreshSnapshots(timeoutMs=1000):Promise<void> {
+    if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>10000)throw new Error('Invalid snapshot timeout');
+    await Promise.all([...this.actors.entries()].map(async ([id,actor])=>{
+      if(actor.kind!=='native'||!actor.registration.snapshot)return;
+      if(actor.snapshotPending){actor.observed=undefined;actor.observedAt=undefined;actor.observationError='Previous native snapshot is still running';return;}
+      const epoch=actor.epoch, sequence=++actor.snapshotSequence, abort=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
+      try {
+        const task=Promise.resolve().then(()=>actor.registration.snapshot!(abort.signal));actor.snapshotPending=task;
+        void task.then(()=>{if(actor.snapshotPending===task)actor.snapshotPending=undefined;},()=>{if(actor.snapshotPending===task)actor.snapshotPending=undefined;});
+        const value=await Promise.race([task,new Promise<never>((_,reject)=>{timer=setTimeout(()=>{abort.abort();reject(new Error('Native snapshot timed out'));},timeoutMs);})]);
+        if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid native snapshot');
+        if(this.actors.get(id)===actor && actor.epoch===epoch && actor.snapshotSequence===sequence){actor.observed={...value};actor.observedAt=performance.now();actor.observationError=undefined;}
+      } catch(error) {
+        if(this.actors.get(id)===actor && actor.epoch===epoch && actor.snapshotSequence===sequence){actor.observed=undefined;actor.observedAt=undefined;actor.observationError=error instanceof Error?error.message:String(error);}
+      } finally {if(timer)clearTimeout(timer);abort.abort();}
+    }));
   }
   unregister(actorId:string): void { this.actors.delete(actorId); }
   subscribe(listener:(event:ControlEvent)=>void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
@@ -89,7 +107,8 @@ export class ActiveControlRegistry {
     if (command.runId !== this.options.runId || command.sessionId !== this.options.sessionId) return Promise.resolve(this.reject(command,'Run or session does not match'));
     const fingerprint=JSON.stringify(command); const prior=actor.cache.get(command.correlationId);
     if (prior) return prior.fingerprint === fingerprint ? prior.promise : Promise.resolve(this.reject(command,'Correlation ID already used'));
-    const promise=(actor.kind === 'cohort' ? actor.controller.command(command,signal) : this.nativeCommand(actorId,actor,command,signal)).then(receipt => { this.record(actorId,receipt); return receipt; });
+    if(actor.kind==='native')actor.epoch++;
+    const promise=(actor.kind === 'cohort' ? actor.controller.command(command,signal) : this.nativeCommand(actorId,actor,command,signal)).then(receipt => { if(actor.kind==='native' && this.actors.get(actorId)===actor){actor.observed={...receipt.observed};actor.observedAt=performance.now();actor.observationError=undefined;} this.record(actorId,receipt); return receipt; });
     if (command.correlationId) { actor.cache.set(command.correlationId,{fingerprint,promise}); if (actor.cache.size>1024) actor.cache.delete(actor.cache.keys().next().value!); }
     return promise;
   }

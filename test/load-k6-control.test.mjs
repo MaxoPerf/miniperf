@@ -22,6 +22,7 @@ test('native externally-controlled k6 changes VUs and pauses at safe boundaries'
  assert.deepEqual(limited.capabilities,[{kind:'concurrency',direction:'increase-only'}]); assert.equal((await limited.apply(cmd(1,'concurrency',{target:1}),new AbortController().signal)).status,'rejected'); assert.equal(closed,0);
  const controller=await createK6Control({origin:`http://127.0.0.1:${port}`,maxVUs:4,externallyControlled:true,waitForIdle:async signal=>{while(active.some(x=>x.isActive())){signal.throwIfAborted();await new Promise(r=>setTimeout(r,10));}}});
  const registry=new ActiveControlRegistry({runId:'run',sessionId:'session'}); registry.registerNative('k6',{runnerId:'r',scenarioId:'s'},controller); registry.registerNative('limited',{runnerId:'r',scenarioId:'s'},limited);
+ await registry.refreshRevisions();await registry.refreshSnapshots();assert.equal(registry.targets().find(target=>target.actorId==='limited').observed.vus,2);
  assert.equal((await registry.command('limited',cmd(1,'concurrency',{target:4}))).status,'applied'); await until(()=>active.length===4);
  assert.equal((await registry.command('k6',cmd(1,'concurrency',{target:4}))).status,'applied'); await until(()=>active.length===4);
  const shrink=registry.command('k6',cmd(2,'concurrency',{target:1,deadlineMs:1500})); await new Promise(r=>setTimeout(r,150)); assert.equal(closed,0);
@@ -40,4 +41,10 @@ test('requires a loopback origin, compatible scenario, and an independent drain 
  assert.deepEqual(control.capabilities,[{kind:'concurrency',direction:'increase-only'}]);
  const result=await control.apply(cmd(1,'concurrency',{target:1}),new AbortController().signal);
  assert.equal(result.status,'rejected');assert.match(result.reason,/observer/);assert.equal(patches,0);
+});
+
+test('native snapshot reads current VUs and rejects a stopped or malformed endpoint',async t=>{
+ let running=true, vus=2;const server=createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({data:{attributes:{running,vus,'vus-max':4,paused:false}}}));});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+ const control=await createK6Control({origin:`http://127.0.0.1:${server.address().port}`,maxVUs:4,externallyControlled:true});assert.equal((await control.snapshot(new AbortController().signal)).vus,2);
+ vus=3;assert.equal((await control.snapshot(new AbortController().signal)).vus,3);running=false;await assert.rejects(control.snapshot(new AbortController().signal),/no longer running/);
 });
