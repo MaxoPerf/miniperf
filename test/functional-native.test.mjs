@@ -34,3 +34,14 @@ test('native Robot suite preserves passing, failed and skipped cases', {skip:!pr
     assert.ok(error); assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed','skipped']); assert.equal(events.filter(e=>e.kind==='observation').length,2);
   } finally {await rm(dir,{recursive:true,force:true});}
 });
+
+test('native JUnit console executes compiled suite and preserves results', {skip:(!process.env.MINIPERF_TEST_JAVA || !process.env.MINIPERF_TEST_JUNIT_JAR || !process.env.MINIPERF_TEST_ECJ_JAR) && 'Set MINIPERF_TEST_JAVA, MINIPERF_TEST_JUNIT_JAR and MINIPERF_TEST_ECJ_JAR'}, async () => {
+  const {spawnSync} = await import('node:child_process'); const dir=await mkdtemp(join(tmpdir(),'functional-junit-'));
+  try { const file=join(dir,'ExampleTest.java'); await writeFile(file, `import org.junit.jupiter.api.*; public class ExampleTest { @Test void passes() {} @Test void fails() { Assertions.fail("oops"); } @Test @Disabled void skipped() {} }`);
+    const compile=spawnSync(process.env.MINIPERF_TEST_JAVA,['-jar',process.env.MINIPERF_TEST_ECJ_JAR,'-cp',process.env.MINIPERF_TEST_JUNIT_JAR,'-d',dir,file],{encoding:'utf8'}); assert.equal(compile.status,0,compile.stderr);
+    const events=[], context={signal:new AbortController().signal,emit:async e=>events.push(e),reportFailure:()=>{}};
+    const instance=await functionalExecutors.junit.create({scenario:{script:dir},scenarioName:'java',projectDir:dir,moduleSettings:{command:process.env.MINIPERF_TEST_JAVA,consoleJar:process.env.MINIPERF_TEST_JUNIT_JAR}},context);
+    let error; try {await instance.prepare(context);await instance.startup(context);while(!await instance.check(context))await new Promise(r=>setTimeout(r,20));}catch(e){error=e;}finally{await instance.shutdown(context);await instance.postProcess(context);}
+    assert.ok(error);assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed','skipped']);
+  } finally {await rm(dir,{recursive:true,force:true});}
+});
