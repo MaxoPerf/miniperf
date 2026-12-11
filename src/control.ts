@@ -3,17 +3,17 @@ export type ControlKind = 'concurrency' | 'pause' | 'resume' | 'stop' | 'through
 export interface ControlCommand {
   runId: string; sessionId: string; revision: number; previousRevision: number; correlationId: string;
   kind: ControlKind; target?: number; selector?: { runnerId?: string; scenarioId?: string };
-  deadlineMs?: number; mode?: 'graceful' | 'force';
+  deadlineMs?: number; mode?: 'graceful' | 'force'; unit?: string; value?: Record<string, unknown>;
 }
 export interface ControlReceipt {
   runId: string; sessionId: string; revision: number; correlationId: string;
-  status: 'applied' | 'rejected' | 'timeout' | 'partial'; mechanism: 'cohort' | 'unsupported';
+  status: 'applied' | 'rejected' | 'timeout' | 'partial'; mechanism: 'cohort' | 'native' | 'unsupported';
   reason?: string; observed: CohortSnapshot;
 }
-export interface WorkerContext { workerId: string; state: Record<string, unknown>; signal: AbortSignal }
+export interface WorkerContext { workerId: string; state: Record<string, unknown>; signal: AbortSignal; properties: Readonly<Record<string, unknown>>; config: Readonly<Record<string, unknown>> }
 export interface CohortOptions<T> {
   runId: string; sessionId: string; runnerId: string; scenarioId: string;
-  cases: readonly T[]; execute(item: T, context: WorkerContext): Promise<void>;
+  cases?: readonly T[]; createWork?: (index: number) => T; execute(item: T, context: WorkerContext): Promise<void>;
   throughputUnit: string; maxWorkers?: number; initialRevision?: number;
   /** Persist before admission changes; callers must make this durable for managed sessions. */
   persistRevision?: (revision: number) => Promise<void>;
@@ -22,7 +22,7 @@ export interface CohortSnapshot {
   runId: string; sessionId: string; runnerId: string; scenarioId: string; revision: number;
   target: number; paused: boolean; stopped: boolean; complete: boolean;
   busy: number; draining: number; assigned: number; completed: number; failed: number;
-  throughputUnit: string; workers: { id: string; busy: boolean; draining: boolean }[];
+  throughputUnit: string; rate?: number; properties: Readonly<Record<string, unknown>>; config: Readonly<Record<string, unknown>>; workers: { id: string; busy: boolean; draining: boolean }[];
 }
 interface Worker { id: string; busy: boolean; draining: boolean; state: Record<string, unknown>; abort: AbortController }
 /** Divide a fleet-wide target using upward rounding and a minimum share. */
@@ -47,20 +47,21 @@ export class CohortController<T> {
   private commands = new Map<string, { fingerprint: string; promise: Promise<ControlReceipt> }>();
   private revision: number; private target = 0; private paused = false; private stopped = false;
   private started = false; private complete = false; private nextWorker = 0; private assigned = 0;
-  private completed = 0; private failed = 0; private transition: Promise<void> = Promise.resolve();
+  private completed = 0; private failed = 0; private rate?: number; private nextAdmission = 0; private admissionRevision = 0; private properties: Record<string, unknown> = {}; private config: Record<string, unknown> = {}; private transition: Promise<void> = Promise.resolve();
   private finish!: () => void; private readonly cases: readonly T[];
   readonly finished: Promise<void>;
   constructor(private readonly options: CohortOptions<T>) {
     if (!options.runId || !options.sessionId || !options.runnerId || !options.scenarioId || !options.throughputUnit) throw new Error('Run, session, scope and throughput unit are required');
     if (!Number.isSafeInteger(options.initialRevision ?? 0) || (options.initialRevision ?? 0) < 0 || !Number.isSafeInteger(options.maxWorkers ?? 1000) || (options.maxWorkers ?? 1000) < 1) throw new Error('Invalid revision or worker limit');
-    this.revision = options.initialRevision ?? 0; this.cases = [...options.cases];
+    if ((options.cases === undefined) === (options.createWork === undefined)) throw new Error('Provide exactly one of cases or createWork');
+    this.revision = options.initialRevision ?? 0; this.cases = [...(options.cases ?? [])];
     this.finished = new Promise(resolve => { this.finish = resolve; });
   }
   start(target: number): void {
     if (this.started) throw new Error('Cohort already started');
     if (!Number.isSafeInteger(target) || target < 0 || target > (this.options.maxWorkers ?? 1000)) throw new Error('Invalid worker target');
     this.started = true; this.target = target;
-    if (!this.cases.length) { this.complete = true; this.finish(); return; }
+    if (!this.options.createWork && !this.cases.length) { this.complete = true; this.finish(); return; }
     this.reconcile();
   }
   snapshot(): CohortSnapshot {
@@ -68,11 +69,11 @@ export class CohortController<T> {
     return {runId:this.options.runId, sessionId:this.options.sessionId, runnerId:this.options.runnerId, scenarioId:this.options.scenarioId,
       revision:this.revision,target:this.target,paused:this.paused,stopped:this.stopped,complete:this.complete,
       busy:workers.filter(w=>w.busy).length,draining:workers.filter(w=>w.draining).length,
-      assigned:this.assigned,completed:this.completed,failed:this.failed,throughputUnit:this.options.throughputUnit,workers};
+      assigned:this.assigned,completed:this.completed,failed:this.failed,throughputUnit:this.options.throughputUnit,rate:this.rate,properties:structuredClone(this.properties),config:structuredClone(this.config),workers};
   }
   command(command: ControlCommand): Promise<ControlReceipt> {
     if (command.runId !== this.options.runId || command.sessionId !== this.options.sessionId) return Promise.resolve(this.receipt(command, 'rejected', 'Run or session does not match'));
-    const fingerprint = JSON.stringify([command.runId,command.sessionId,command.revision,command.previousRevision,command.correlationId,command.kind,command.target,command.selector?.runnerId,command.selector?.scenarioId,command.deadlineMs,command.mode]);
+    const fingerprint = JSON.stringify([command.runId,command.sessionId,command.revision,command.previousRevision,command.correlationId,command.kind,command.target,command.selector?.runnerId,command.selector?.scenarioId,command.deadlineMs,command.mode,command.unit,command.value]);
     const existing = this.commands.get(command.correlationId);
     if (existing) return existing.fingerprint === fingerprint ? existing.promise : Promise.resolve(this.receipt(command, 'rejected', 'Correlation ID already used for a different command'));
     const promise = this.apply(command);
@@ -83,7 +84,7 @@ export class CohortController<T> {
     return promise;
   }
   private receipt(command: ControlCommand, status: ControlReceipt['status'], reason?: string): ControlReceipt {
-    return {runId:this.options.runId,sessionId:this.options.sessionId,revision:command.revision,correlationId:command.correlationId,status,mechanism:['concurrency','pause','resume','stop'].includes(command.kind)?'cohort':'unsupported',reason,observed:this.snapshot()};
+    return {runId:this.options.runId,sessionId:this.options.sessionId,revision:command.revision,correlationId:command.correlationId,status,mechanism:['concurrency','pause','resume','stop','throughput','properties','config-file'].includes(command.kind)?'cohort':'unsupported',reason,observed:this.snapshot()};
   }
   private async apply(command: ControlCommand): Promise<ControlReceipt> {
     let release!: () => void;
@@ -95,14 +96,20 @@ export class CohortController<T> {
       if (command.runId !== this.options.runId || command.sessionId !== this.options.sessionId) return this.receipt(command,'rejected','Run or session does not match');
       if (command.selector?.runnerId && command.selector.runnerId !== this.options.runnerId || command.selector?.scenarioId && command.selector.scenarioId !== this.options.scenarioId) return this.receipt(command,'rejected','Scope does not match this workforce');
       if (!command.correlationId || !Number.isSafeInteger(command.revision) || command.revision !== this.revision + 1 || command.previousRevision !== this.revision) return this.receipt(command,'rejected','Revision or correlation ID is invalid or stale');
-      if (!['concurrency','pause','resume','stop'].includes(command.kind)) return this.receipt(command,'rejected',`Unsupported control ${command.kind}`);
+      if (!['concurrency','pause','resume','stop','throughput','properties','config-file'].includes(command.kind)) return this.receipt(command,'rejected',`Unsupported control ${command.kind}`);
       if (command.kind === 'concurrency' && (!Number.isSafeInteger(command.target) || command.target! < 0 || command.target! > (this.options.maxWorkers ?? 1000))) return this.receipt(command,'rejected','Invalid worker target');
+      if (command.kind === 'throughput' && (!Number.isFinite(command.target) || command.target! <= 0 || command.unit !== this.options.throughputUnit)) return this.receipt(command,'rejected','Invalid rate or throughput unit');
+      if (['properties','config-file'].includes(command.kind) && (!command.value || typeof command.value !== 'object' || Array.isArray(command.value))) return this.receipt(command,'rejected','Control value must be an object');
+      try { if (command.value) structuredClone(command.value); } catch { return this.receipt(command,'rejected','Control value is not cloneable'); }
       if (command.deadlineMs !== undefined && (!Number.isFinite(command.deadlineMs) || command.deadlineMs < 0 || command.deadlineMs > 2147483647)) return this.receipt(command,'rejected','Invalid deadline');
       if (command.mode !== undefined && (command.kind !== 'stop' || !['force', 'graceful'].includes(command.mode))) return this.receipt(command,'rejected','Invalid stop mode');
       if (this.stopped) return this.receipt(command,'rejected','Session is stopping');
       try { await this.options.persistRevision?.(command.revision); } catch { return this.receipt(command,'rejected','Could not persist revision'); }
       this.revision = command.revision;
       if (command.kind === 'concurrency') this.target = command.target!;
+      if (command.kind === 'throughput') { this.rate = command.target!; this.nextAdmission = performance.now(); }
+      if (command.kind === 'properties') this.properties = structuredClone(command.value!);
+      if (command.kind === 'config-file') this.config = structuredClone(command.value!);
       if (command.kind === 'pause') this.paused = true;
       if (command.kind === 'resume') this.paused = false;
       if (command.kind === 'stop') { this.stopped = true; this.target = 0; if (command.mode === 'force') for (const worker of this.workers.values()) worker.abort.abort(); }
@@ -113,6 +120,7 @@ export class CohortController<T> {
       const snap = this.snapshot();
       if (command.kind === 'concurrency') return snap.draining === 0 && snap.workers.length === command.target;
       if (command.kind === 'pause') return snap.busy === 0;
+      if (['throughput','properties','config-file'].includes(command.kind)) return this.admissionRevision >= command.revision;
       if (command.kind === 'stop') return snap.workers.length === 0;
       return true;
     };
@@ -142,19 +150,23 @@ export class CohortController<T> {
   }
   private async run(worker: Worker): Promise<void> {
     while (!worker.draining && !this.stopped && !this.complete) {
-      if (this.paused || this.assigned >= this.cases.length) {
+      if (this.paused || (!this.options.createWork && this.assigned >= this.cases.length)) {
         await new Promise<void>(resolve => { const listener = () => { this.listeners.delete(listener); resolve(); }; this.listeners.add(listener); });
         continue;
       }
-      const caseIndex = this.assigned++; const item = this.cases[caseIndex]; worker.busy = true; this.changed();
-      try { await this.options.execute(item,{workerId:worker.id,state:worker.state,signal:worker.abort.signal}); }
-      catch (error) { this.failed++; this.failureRecords.push({caseIndex,workerId:worker.id,error}); }
+      const delay = this.rate ? Math.max(0, this.nextAdmission - performance.now()) : 0;
+      if (delay > 0) { const rate = this.rate; await this.waitFor(() => this.paused || worker.draining || this.stopped || this.rate !== rate, delay); continue; }
+      if (this.rate) this.nextAdmission = performance.now() + 1000 / this.rate;
+      const caseIndex = this.assigned++; worker.busy = true; this.admissionRevision = this.revision; this.changed();
+      try { const item = this.options.createWork ? this.options.createWork(caseIndex) : this.cases[caseIndex]; await this.options.execute(item,{workerId:worker.id,state:worker.state,signal:worker.abort.signal,properties:structuredClone(this.properties),config:structuredClone(this.config)}); }
+      catch (error) { this.failed++; this.failureRecords.push({caseIndex,workerId:worker.id,error}); if (this.failureRecords.length > 1024) this.failureRecords.shift(); }
       finally { worker.busy = false; this.completed++; this.changed(); this.checkFinished(); }
+      if (this.options.createWork && !this.rate) await new Promise<void>(resolve => setImmediate(resolve));
     }
     this.workers.delete(worker.id); this.changed(); this.checkFinished();
   }
   private checkFinished(): void {
-    if (!this.complete && ((this.assigned === this.cases.length && this.completed === this.assigned) || (this.stopped && this.workers.size === 0))) {
+    if (!this.complete && ((!this.options.createWork && this.assigned === this.cases.length && this.completed === this.assigned) || (this.stopped && this.workers.size === 0))) {
       this.complete = true; this.changed();
     }
     if (this.complete && this.workers.size === 0) this.finish();

@@ -4,11 +4,22 @@ export type Awaitable<T> = T | Promise<T>;
 export interface SampleEvent { kind: string; timestamp: number; [field: string]: unknown }
 export interface LifecycleContext {
   signal: AbortSignal;
+  /** Register an adapter's explicitly supported live control handler. */
+  registerControl?: (registration: NativeControlRegistration) => void;
   /** Location of the configuration passed to this contribution. */
   provenance?: { source: string; path?: string };
   /** Implementations must await this call to respect the host's queue budget. */
   emit(event: SampleEvent): Promise<void>;
   reportFailure(error: unknown): void;
+}
+export interface NativeControlCommand {
+  runId: string; sessionId: string; revision: number; previousRevision: number; correlationId: string;
+  kind: string; target?: number; unit?: string; value?: Record<string, unknown>;
+}
+export interface NativeControlRegistration {
+  capabilities: readonly { kind: string; unit?: string }[];
+  /** Resolve applied only after the native effect has been observed. Honor cancellation. */
+  apply(command: NativeControlCommand, signal: AbortSignal): Awaitable<{status: 'applied' | 'partial' | 'rejected'; observed: Record<string, unknown>; reason?: string}>;
 }
 export interface LifecycleInstance {
   prepare?(context: LifecycleContext): Awaitable<void>;

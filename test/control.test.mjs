@@ -64,7 +64,7 @@ test('reports unsupported or wrong-scope controls and handles a force stop', asy
   const controller=new CohortController({runId:'run',sessionId:'session',runnerId:'r1',scenarioId:'s1',cases:[0,1],throughputUnit:'iterations/s',execute:async(item,ctx)=>{await fetch(`${target.url}/?worker=${ctx.workerId}&item=${item}&state=1`,{signal:ctx.signal});}});
   controller.start(1); await until(()=>target.calls.length===1);
   const wrong=await controller.command(command(1,'concurrency',{target:2,selector:{runnerId:'other'},correlationId:'wrong'})); assert.equal(wrong.status,'rejected');
-  const unsupported=await controller.command(command(1,'throughput',{correlationId:'native'})); assert.equal(unsupported.status,'rejected'); assert.equal(unsupported.mechanism,'unsupported');
+  const unsupported=await controller.command(command(1,'native-control',{correlationId:'native'})); assert.equal(unsupported.status,'rejected'); assert.equal(unsupported.mechanism,'unsupported');
   const force=await controller.command(command(1,'stop',{mode:'force'}));
   assert.equal(force.status,'applied'); await controller.finished;
   assert.equal(controller.snapshot().failed,1); assert.equal(target.calls.length,1);

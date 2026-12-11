@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { ActiveControlRegistry, FileRevisionStore } from '../dist/controls/registry.js';
+
+test('native controls operate a loopback target, route by actor, persist and notify',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'control-store-')); t.after(()=>rm(dir,{recursive:true,force:true}));
+ let rate=1; const server=createServer((req,res)=>{const u=new URL(req.url,'http://fixture'); rate=Number(u.searchParams.get('rate')); res.end(JSON.stringify({rate}));}); server.listen(0,'127.0.0.1'); await once(server,'listening'); t.after(()=>server.close());
+ const store=new FileRevisionStore(dir); const registry=new ActiveControlRegistry({runId:'run',sessionId:'session',store}); const events=[]; registry.subscribe(event=>events.push(event));
+ registry.registerNative('worker',{runnerId:'r',scenarioId:'s'},{capabilities:[{kind:'throughput',unit:'requests/s'}],apply:async(command,signal)=>{const result=await fetch(`http://127.0.0.1:${server.address().port}/?rate=${command.target}`,{signal});return {status:'applied',observed:await result.json()};}});
+ assert.equal(registry.targets()[0].revision,undefined); await registry.refreshRevisions(); assert.equal(registry.targets()[0].revision,0); assert.deepEqual(registry.targets()[0].capabilities,[{kind:'throughput',unit:'requests/s'}]);
+ const cmd={runId:'run',sessionId:'session',revision:1,previousRevision:0,correlationId:'c1',kind:'throughput',target:7,unit:'requests/s'};
+ const [one,two]=await Promise.all([registry.command('worker',cmd),registry.command('worker',cmd)]); assert.deepEqual(one,two); assert.equal(one.status,'applied'); assert.equal(rate,7); assert.equal(one.observed.rate,7); assert.equal(events.length,1); assert.equal(registry.targets()[0].observed.rate,7);
+ assert.equal((await registry.command('worker',{...cmd,correlationId:'bad',revision:2,previousRevision:1,unit:'iterations/s'})).status,'rejected');
+ const resumed=new ActiveControlRegistry({runId:'run',sessionId:'session',store}); resumed.registerNative('worker',{runnerId:'r',scenarioId:'s'},{capabilities:[{kind:'throughput',unit:'requests/s'}],apply:async()=>({status:'applied',observed:{rate}})});
+ assert.equal((await resumed.command('worker',{...cmd,correlationId:'stale'})).status,'rejected');
+ assert.equal((await resumed.command('worker',{...cmd,revision:2,previousRevision:1,correlationId:'c2'})).status,'applied');
+ assert.equal(registry.history('worker').length,2);
+});
+
+test('revision file compare-and-set fences concurrent writers and old sessions',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'control-store-')); t.after(()=>rm(dir,{recursive:true,force:true}));
+ const a=new FileRevisionStore(dir), b=new FileRevisionStore(dir);
+ const result=await Promise.allSettled([a.advance('actor','run','session',0,1),b.advance('actor','run','session',0,1)]);
+ assert.equal(result.filter(x=>x.status==='fulfilled').length,1);
+ await assert.rejects(a.advance('actor','run','other',1,2));
+ assert.equal((await a.read('actor')).revision,1);
+});
+
+test('native timeout aborts the handler and yields an honest receipt',async()=>{
+ let aborted=false; const registry=new ActiveControlRegistry({runId:'run',sessionId:'session'});
+ registry.registerNative('worker',{runnerId:'r',scenarioId:'s'},{capabilities:[{kind:'pause'}],apply:(_,signal)=>new Promise((_,reject)=>signal.addEventListener('abort',()=>{aborted=true;reject(Error('aborted'));},{once:true}))});
+ const receipt=await registry.command('worker',{runId:'run',sessionId:'session',revision:1,previousRevision:0,correlationId:'timeout',kind:'pause',deadlineMs:10});
+ assert.equal(receipt.status,'timeout'); assert.equal(aborted,true); assert.equal(registry.history().length,1);
+});

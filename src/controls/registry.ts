@@ -1,0 +1,127 @@
+import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { NativeControlRegistration } from '@maxoperf/miniperf-sdk';
+import type { CohortController, ControlCommand, ControlReceipt } from '../control.js';
+
+interface Revision { runId: string; sessionId: string; revision: number }
+/** An exclusive file lock plus atomic replacement; a leftover lock fails closed. */
+export class FileRevisionStore {
+  constructor(private readonly directory: string) {}
+  private path(actor: string): string { return join(this.directory, `${Buffer.from(actor).toString('base64url')}.json`); }
+  async read(actor: string): Promise<Revision | undefined> {
+    try {
+      const value: unknown = JSON.parse(await readFile(this.path(actor), 'utf8'));
+      if (!value || typeof value !== 'object' || typeof (value as Revision).runId !== 'string' || typeof (value as Revision).sessionId !== 'string' || !Number.isSafeInteger((value as Revision).revision) || (value as Revision).revision < 0) throw new Error('Invalid persisted revision');
+      return value as Revision;
+    } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }
+  }
+  async advance(actor: string, runId: string, sessionId: string, previous: number, revision: number): Promise<void> {
+    if (!actor || !runId || !sessionId || !Number.isSafeInteger(previous) || previous < 0 || revision !== previous + 1) throw new Error('Invalid revision transition');
+    await mkdir(this.directory,{recursive:true});
+    const path = this.path(actor); const lock = `${path}.lock`; const temporary = `${path}.${randomUUID()}.tmp`;
+    const handle = await open(lock,'wx',0o600);
+    try {
+      const current = await this.read(actor);
+      if (current ? current.runId !== runId || current.sessionId !== sessionId || current.revision !== previous : previous !== 0) throw new Error('Persisted session or revision mismatch');
+      const file = await open(temporary,'wx',0o600);
+      try { await file.writeFile(JSON.stringify({runId,sessionId,revision})); await file.sync(); } finally { await file.close(); }
+      await rename(temporary,path);
+      const directory = await open(this.directory,'r'); try { await directory.sync(); } finally { await directory.close(); }
+    } finally { await unlink(temporary).catch(() => {}); await handle.close(); await unlink(lock); }
+  }
+}
+export interface NativeReceipt {
+  runId: string; sessionId: string; revision: number; correlationId: string;
+  status: 'applied' | 'rejected' | 'partial' | 'timeout'; mechanism: 'native' | 'unsupported';
+  reason?: string; observed: Record<string, unknown>;
+}
+export type RegistryReceipt = ControlReceipt | NativeReceipt;
+export interface ControlEvent { actorId: string; receipt: RegistryReceipt }
+interface NativeActor { kind: 'native'; scope: {runnerId:string; scenarioId:string}; registration: NativeControlRegistration; revision?: number; queue: Promise<void>; cache: Map<string,{fingerprint:string; promise:Promise<RegistryReceipt>}> }
+interface CohortActor { kind: 'cohort'; controller: CohortController<unknown>; cache: Map<string,{fingerprint:string; promise:Promise<RegistryReceipt>}> }
+type Actor = NativeActor | CohortActor;
+export class ActiveControlRegistry {
+  private actors = new Map<string, Actor>();
+  private events: ControlEvent[] = [];
+  private listeners = new Set<(event: ControlEvent) => void>();
+  constructor(private readonly options: {runId:string; sessionId:string; store?:FileRevisionStore}) {
+    if (!options.runId || !options.sessionId) throw new Error('Run and session are required');
+  }
+  registerNative(actorId:string, scope:{runnerId:string; scenarioId:string}, registration:NativeControlRegistration): void {
+    if (!actorId || !scope.runnerId || !scope.scenarioId || this.actors.has(actorId) || !Array.isArray(registration.capabilities) || typeof registration.apply !== 'function') throw new Error('Invalid or duplicate control actor');
+    this.actors.set(actorId,{kind:'native',scope,registration,queue:Promise.resolve(),cache:new Map()});
+  }
+  registerCohort<T>(actorId:string, controller:CohortController<T>): void {
+    if (!actorId || this.actors.has(actorId)) throw new Error('Invalid or duplicate control actor');
+    const snapshot = controller.snapshot();
+    if (snapshot.runId !== this.options.runId || snapshot.sessionId !== this.options.sessionId) throw new Error('Cohort run or session mismatch');
+    this.actors.set(actorId,{kind:'cohort',controller:controller as CohortController<unknown>,cache:new Map()});
+  }
+  targets(): {actorId:string; runId:string; sessionId:string; runnerId:string; scenarioId:string; revision:number | undefined; capabilities:readonly {kind:string; unit?:string}[]; observed?:Record<string,unknown>}[] {
+    return [...this.actors.entries()].map(([actorId,actor]) => {
+      if (actor.kind === 'cohort') {
+        const snapshot=actor.controller.snapshot();
+        const capabilities = snapshot.complete ? [] : ['concurrency','pause','resume','stop','properties','config-file'].map(kind=>({kind})).concat([{kind:'throughput',unit:snapshot.throughputUnit}] as {kind:string; unit?:string}[]);
+        return {actorId,runId:snapshot.runId,sessionId:snapshot.sessionId,runnerId:snapshot.runnerId,scenarioId:snapshot.scenarioId,revision:snapshot.revision,capabilities,observed:{...snapshot}};
+      }
+      const latest=[...this.events].reverse().find(event=>event.actorId===actorId);
+      return {actorId,runId:this.options.runId,sessionId:this.options.sessionId,...actor.scope,revision:actor.revision,capabilities:actor.registration.capabilities.map(capability=>({...capability})),observed:latest?.receipt.observed as Record<string,unknown> | undefined};
+    });
+  }
+  async refreshRevisions(): Promise<void> {
+    for (const [actorId,actor] of this.actors) if (actor.kind === 'native' && actor.revision === undefined) {
+      const value=await this.options.store?.read(actorId);
+      if (value && (value.runId !== this.options.runId || value.sessionId !== this.options.sessionId)) throw new Error('Persisted session does not match');
+      if (actor.revision === undefined) actor.revision=value?.revision ?? 0;
+    }
+  }
+  unregister(actorId:string): void { this.actors.delete(actorId); }
+  subscribe(listener:(event:ControlEvent)=>void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
+  history(actorId?:string): readonly ControlEvent[] { return this.events.filter(event => !actorId || event.actorId === actorId); }
+  private record(actorId:string,receipt:RegistryReceipt): void {
+    const event={actorId,receipt}; this.events.push(event); if (this.events.length > 1024) this.events.shift();
+    for (const listener of this.listeners) { try { listener(event); } catch { /* presentation cannot break controls */ } }
+  }
+  command(actorId:string, command:ControlCommand): Promise<RegistryReceipt> {
+    const actor=this.actors.get(actorId);
+    if (!actor) return Promise.resolve(this.reject(command,'Control actor is not active'));
+    if (command.runId !== this.options.runId || command.sessionId !== this.options.sessionId) return Promise.resolve(this.reject(command,'Run or session does not match'));
+    const fingerprint=JSON.stringify(command); const prior=actor.cache.get(command.correlationId);
+    if (prior) return prior.fingerprint === fingerprint ? prior.promise : Promise.resolve(this.reject(command,'Correlation ID already used'));
+    const promise=(actor.kind === 'cohort' ? actor.controller.command(command) : this.nativeCommand(actorId,actor,command)).then(receipt => { this.record(actorId,receipt); return receipt; });
+    if (command.correlationId) { actor.cache.set(command.correlationId,{fingerprint,promise}); if (actor.cache.size>1024) actor.cache.delete(actor.cache.keys().next().value!); }
+    return promise;
+  }
+  private reject(command:ControlCommand,reason:string,mechanism:'native'|'unsupported'='native'):NativeReceipt {
+    return {runId:this.options.runId,sessionId:this.options.sessionId,revision:command.revision,correlationId:command.correlationId,status:'rejected',mechanism,reason,observed:{}};
+  }
+  private async nativeCommand(actorId:string, actor:NativeActor, command:ControlCommand):Promise<RegistryReceipt> {
+    let release!:()=>void; const previous=actor.queue; actor.queue=new Promise(resolve=>{release=resolve;}); await previous;
+    try {
+      if (!command.correlationId || !Number.isSafeInteger(command.revision) || !Number.isSafeInteger(command.previousRevision)) return this.reject(command,'Invalid revision or correlation ID');
+      if (command.selector?.runnerId && command.selector.runnerId!==actor.scope.runnerId || command.selector?.scenarioId && command.selector.scenarioId!==actor.scope.scenarioId) return this.reject(command,'Scope does not match');
+      if (!actor.registration.capabilities.some(cap => cap.kind===command.kind && (cap.unit === undefined || cap.unit===command.unit))) return this.reject(command,'Unsupported native capability or unit','unsupported');
+      if (command.deadlineMs !== undefined && (!Number.isFinite(command.deadlineMs) || command.deadlineMs<0 || command.deadlineMs>2147483647)) return this.reject(command,'Invalid deadline');
+      if (actor.revision === undefined) {
+        const persisted=await this.options.store?.read(actorId);
+        if (persisted && (persisted.runId!==this.options.runId || persisted.sessionId!==this.options.sessionId)) return this.reject(command,'Persisted session does not match');
+        actor.revision=persisted?.revision ?? 0;
+      }
+      if (command.previousRevision!==actor.revision || command.revision!==actor.revision+1) return this.reject(command,'Stale revision');
+      try { await this.options.store?.advance(actorId,this.options.runId,this.options.sessionId,actor.revision,command.revision); }
+      catch { return this.reject(command,'Could not persist revision'); }
+      actor.revision=command.revision;
+      const abort=new AbortController(); let timer:ReturnType<typeof setTimeout> | undefined;
+      let receipt:NativeReceipt;
+      try {
+        const result=await Promise.race([Promise.resolve().then(()=>actor.registration.apply(command,abort.signal)),new Promise<never>((_,reject)=>{timer=setTimeout(()=>{abort.abort(); reject(new Error('deadline exceeded'));},command.deadlineMs ?? 30000);})]);
+        if (!result || !['applied','partial','rejected'].includes(result.status) || !result.observed || typeof result.observed !== 'object') throw new Error('Invalid native receipt');
+        receipt={runId:command.runId,sessionId:command.sessionId,revision:command.revision,correlationId:command.correlationId,status:result.status,mechanism:'native',reason:result.reason,observed:result.observed};
+      } catch (error) {
+        receipt={runId:command.runId,sessionId:command.sessionId,revision:command.revision,correlationId:command.correlationId,status:abort.signal.aborted?'timeout':'partial',mechanism:'native',reason:error instanceof Error?error.message:String(error),observed:{}};
+      } finally { if (timer) clearTimeout(timer); }
+      return receipt;
+    } finally { release(); }
+  }
+}
