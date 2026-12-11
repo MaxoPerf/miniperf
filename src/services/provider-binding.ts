@@ -8,10 +8,10 @@ type Role='entrypoint'|'test_asset';
 export interface BindingInput {projectDir:string; entrypoint:string; assets:string[]; testId:string; expectedProjectId:string; expectedWorkspaceId:string}
 export interface BindingFile {path:string; filename:string; role:Role; sha256:string; size:number; action:'unchanged'|'upload'|'replace'}
 export interface BindingPreview {hosted:HostedPreview; files:BindingFile[]; untouchedRemote:string[]; digest:string}
-type RemoteFile={fileId:string; filename:string; fileRole:string; uploadState:string; sha256Hex:string|null};
+type RemoteFile={fileId:string; filename:string; fileRole:string; uploadState:string; sha256Hex:string|null; contentType?:string};
 const hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex');
 const types:Record<string,string>={'.yml':'application/x-yaml','.yaml':'application/x-yaml','.json':'application/json','.js':'application/javascript','.mjs':'application/javascript','.ts':'application/typescript','.jmx':'application/xml','.xml':'application/xml','.csv':'text/csv','.txt':'text/plain'};
-async function readInputs(input:BindingInput):Promise<{files:Omit<BindingFile,'action'>[]; bytes:Map<string,Buffer>}> {
+async function readInputs(input:Pick<BindingInput,'projectDir'|'entrypoint'|'assets'>):Promise<{files:Omit<BindingFile,'action'>[]; bytes:Map<string,Buffer>}> {
   const root=await realpath(input.projectDir), seen=new Set<string>(), bytes=new Map<string,Buffer>();
   const files:Omit<BindingFile,'action'>[]=[];
   for(const [path,role] of [[input.entrypoint,'entrypoint'],...input.assets.map(path=>[path,'test_asset'])] as [string,Role][]) {
@@ -77,10 +77,23 @@ export async function applyBinding(client:HostedClient,input:BindingInput,review
   if (!confirmation.approved || confirmation.digest!==review.digest) throw new Error('Explicit confirmation of the file binding is required');
   const current=await inspect(client,input);
   if(current.preview.digest!==review.digest) throw new Error('Local files or saved test changed after review');
+  // Check all replacement preconditions before any write. The in-place API preserves id and role.
+  for(const file of current.preview.files.filter(file=>file.action==='replace')) {
+    const old=current.remote.find(row=>row.filename===file.filename)!;
+    const bytes=current.bytes.get(file.path)!;
+    const editable=/\.(jmx|ya?ml|json|js|ts|mjs|cjs|py|java|kt|csv|tsv|txt|md|xml|properties|conf|cfg|ini|toml|sh|env|html?|sql|k6|groovy|har)$/i.test(file.filename) || /^text\/|json|xml|yaml|javascript/i.test(old.contentType ?? '');
+    let decoded:string; try {decoded=new TextDecoder('utf-8',{fatal:true}).decode(bytes);} catch {throw new Error(`Cannot safely replace binary file: ${file.filename}`);}
+    if(old.fileRole!==file.role || old.uploadState!=='ready' || !editable || bytes.length===0 || bytes.length>512*1024 || !Buffer.from(decoded,'utf8').equals(bytes)) throw new Error(`Cannot safely replace file: ${file.filename}`);
+  }
   for(const file of current.preview.files) {
     if(file.action==='unchanged') continue;
     const old=current.remote.find(row=>row.filename===file.filename);
-    if(old) await client.request(`/v1/tests/${input.testId}/files/${encodeURIComponent(old.fileId)}`,{method:'DELETE'});
+    if(old) {
+      const content=current.bytes.get(file.path)!.toString('utf8');
+      const result=await client.request(`/v1/tests/${input.testId}/files/${encodeURIComponent(old.fileId)}/content`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({content})});
+      if(!result || typeof result!=='object' || (result as Record<string,unknown>).fileId!==old.fileId || (result as Record<string,unknown>).sha256Hex!==file.sha256) throw new Error(`Atomic replacement could not be verified: ${file.filename}`);
+      continue;
+    }
     const contentType=types[extname(file.filename).toLowerCase()] ?? 'application/octet-stream';
     const init=await client.request(`/v1/tests/${input.testId}/files/initiate-upload`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename:file.filename,contentType,expectedSizeBytes:file.size,fileRole:file.role})});
     if(!init || typeof init!=='object' || typeof (init as Record<string,unknown>).fileId!=='string' || typeof (init as Record<string,unknown>).uploadUrl!=='string') throw new Error('Invalid upload initialization response');
@@ -118,5 +131,71 @@ export function createBindingProvisioner(name:string,input:BindingInput,options:
       return false;
     },
     async shutdown() {if(runId && !terminal) await options.client.cancel(runId);},
+  };
+}
+
+export interface FreshBindingInput {
+  projectDir:string; entrypoint:string; assets:string[]; projectId:string; workspaceId:string;
+  name:string; engineKind:string; loadProfile:Record<string,unknown>; locationPlan?:Record<string,unknown>; privateDatacenterId?:string;
+}
+export interface FreshPreview {
+  accountId:string; projectId:string; workspaceId:string; name:string; workload:{engineKind:string; loadProfile:Record<string,unknown>; locationPlan?:Record<string,unknown>; privateDatacenterId?:string};
+  files:Omit<BindingFile,'action'>[]; cost:'unavailable'; entitlement:'not-verified'; digest:string;
+}
+/** Test creation has no idempotency for uploaded tests: never retry an ambiguous create. */
+export class FreshBinding {
+  private creating?:Promise<string>;
+  constructor(private readonly client:HostedClient,private readonly input:FreshBindingInput) {}
+  private async inspect():Promise<FreshPreview> {
+    const i=this.input;
+    if (!/^prj-[a-f0-9]{10}$/.test(i.projectId) || !/^ws-[a-f0-9]{10}$/.test(i.workspaceId) || !i.name || !i.engineKind || !i.loadProfile || (!i.locationPlan && !i.privateDatacenterId)) throw new Error('Fresh test requires explicit name, project, workspace, engine, load profile and location');
+    const project=await this.client.request(`/v1/projects/${i.projectId}`);
+    if (!project || typeof project!=='object' || (project as Record<string,unknown>).workspaceId!==i.workspaceId) throw new Error('Project does not belong to the reviewed workspace');
+    const files=(await readInputs(i)).files;
+    const workload={engineKind:i.engineKind,loadProfile:i.loadProfile,...(i.locationPlan ? {locationPlan:i.locationPlan} : {}),...(i.privateDatacenterId ? {privateDatacenterId:i.privateDatacenterId} : {})};
+    const visible={accountId:this.client.accountId,projectId:i.projectId,workspaceId:i.workspaceId,name:i.name,workload,files,cost:'unavailable' as const,entitlement:'not-verified' as const};
+    return {...visible,digest:hash(JSON.stringify({visible,project}))};
+  }
+  preview():Promise<FreshPreview> {return this.inspect();}
+  create(review:FreshPreview, confirmation:{approved:boolean; digest:string}):Promise<string> {
+    if(this.creating) return this.creating;
+    this.creating=(async()=>{
+      if(!confirmation.approved || confirmation.digest!==review.digest) throw new Error('Explicit confirmation of test creation is required');
+      const current=await this.inspect();
+      if(current.digest!==review.digest) throw new Error('Local files, scope or workload changed after review');
+      let result:unknown;
+      try {result=await this.client.request('/v1/tests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:current.projectId,name:current.name,type:'single',authoringMode:'upload',...current.workload})});}
+      catch(error) {throw new Error('Test creation failed or its result is unknown; inspect the project before retrying', {cause:error});}
+      if(!result || typeof result!=='object' || typeof (result as Record<string,unknown>).testId!=='string' || !/^tst-[a-f0-9]{10}$/.test((result as {testId:string}).testId)) throw new Error('Test creation result is unknown; inspect the project before retrying');
+      return (result as {testId:string}).testId;
+    })();
+    return this.creating;
+  }
+}
+
+export interface FreshProvisionerOptions extends BindingProvisionerOptions {
+  confirmCreate:(preview:FreshPreview)=>Promise<{approved:boolean; digest:string}>;
+  onTestCreated:(testId:string)=>void;
+}
+export function createFreshBindingProvisioner(name:string,input:FreshBindingInput,options:FreshProvisionerOptions) {
+  if(name!=='maxoperf') return undefined;
+  const fresh=new FreshBinding(options.client,input);
+  let preview:FreshPreview|undefined, created:string|undefined, nested:ReturnType<typeof createBindingProvisioner>;
+  return {
+    async prepare() {preview=await fresh.preview();},
+    async startup() {
+      if(!preview) throw new Error('Fresh test preview is unavailable');
+      created=await fresh.create(preview,await options.confirmCreate(preview));
+      options.onTestCreated(created);
+      const binding:BindingInput={projectDir:input.projectDir,entrypoint:input.entrypoint,assets:input.assets,testId:created,expectedProjectId:input.projectId,expectedWorkspaceId:input.workspaceId};
+      const bindingPreview=await previewBinding(options.client,binding);
+      const expected=JSON.stringify(preview.files), actual=JSON.stringify(bindingPreview.files.map(({action,...file})=>file));
+      if(expected!==actual) throw new Error(`Local files changed after test creation; review saved test ${created} before resuming`);
+      nested=createBindingProvisioner(name,binding,options);
+      if(!nested) throw new Error('Hosted provisioner unavailable');
+      await nested.prepare(); await nested.startup();
+    },
+    async check() {if(!nested) throw new Error('Hosted run has not started');return nested.check();},
+    async shutdown() {await nested?.shutdown();},
   };
 }

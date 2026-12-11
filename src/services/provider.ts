@@ -11,6 +11,7 @@ function id(value:string,prefix:string) {if(!new RegExp(`^${prefix}-[a-f0-9]{10}
 export class HostedClient {
   private readonly origin:string; private readonly fetcher:typeof fetch; private readonly headers:Record<string,string>;
   private cancellations=new Map<string,Promise<void>>();
+  get accountId():string {return this.headers['X-Account-Id']!;}
   constructor(options:HostedOptions) {
     const origin=new URL(options.apiOrigin);
     if (origin.username || origin.password || origin.search || origin.hash || (origin.protocol !== 'https:' && !(origin.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(origin.hostname)))) throw new TypeError('API origin must use HTTPS or loopback HTTP');
