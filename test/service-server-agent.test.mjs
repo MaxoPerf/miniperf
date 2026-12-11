@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { createHash, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
@@ -269,110 +270,179 @@ test('normal CLI delivers optional ServerAgent CSV and returns a failing exit on
 });
 
 const agentDir = process.env.MINIPERF_TEST_SERVERAGENT_DIR,
-  java = process.env.MINIPERF_TEST_JAVA ?? 'java';
-for (const interrupt of [false, true])
-  test(
-    interrupt
-      ? 'native agent process loss fails the live CLI after one real metric'
-      : 'unmodified Java ServerAgent sends actual OS memory metrics through the public CLI',
-    { skip: !agentDir, timeout: 60000 },
-    async (t) => {
-      // The upstream binary has no bind-address option. Only launch it in a loopback-only namespace.
-      assert.ok(
-        Object.values(networkInterfaces())
-          .flat()
-          .every((address) => address.internal),
-        'ServerAgent native fixture requires a loopback-only network namespace',
+  image = process.env.MINIPERF_TEST_SERVERAGENT_IMAGE;
+const java = process.env.MINIPERF_TEST_JAVA ?? 'java';
+async function runIsolatedPeer(testName, interrupt) {
+  assert.ok(agentDir, 'Set MINIPERF_TEST_SERVERAGENT_DIR to the extracted peer directory');
+  assert.match(image, /^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]*$/, 'Expected a local container image name or digest');
+  const name = 'miniperf-server-agent-' + randomUUID();
+  const args = [
+    'run',
+    '--pull=never',
+    '--rm',
+    '--name',
+    name,
+    '--network',
+    'none',
+    '--read-only',
+    '--cap-drop=ALL',
+    '--security-opt=no-new-privileges',
+    '--tmpfs',
+    '/tmp:rw,mode=1777',
+    '--mount',
+    `type=bind,src=${resolve('.')},dst=/candidate,readonly`,
+    '--mount',
+    `type=bind,src=${resolve(agentDir)},dst=/agent,readonly`,
+    '--env',
+    'HOME=/tmp',
+    '--env',
+    'MINIPERF_TEST_SERVERAGENT_DIR=/agent',
+    '--env',
+    'MINIPERF_TEST_SERVERAGENT_IMAGE=',
+    '--env',
+    'MINIPERF_TEST_JAVA=' + (process.env.MINIPERF_TEST_SERVERAGENT_IMAGE_JAVA ?? 'java'),
+    '-w',
+    '/candidate',
+    '--entrypoint',
+    'node',
+    image,
+    '--test',
+    '--test-name-pattern=^' + testName + '$',
+    '--test-reporter=./scripts/ci/require-all-tests.mjs',
+    'test/service-server-agent.test.mjs',
+  ];
+  let stdout;
+  try {
+    ({ stdout } = await execute('docker', args, { timeout: 70_000 }));
+  } catch (e) {
+    if (e.killed) await execute('docker', ['rm', '--force', name], { timeout: 10_000 });
+    throw new Error('Isolated ServerAgent test failed: ' + (e.stdout ?? '') + (e.stderr ?? e.message));
+  }
+  assert.match(stdout, /^# pass 1$/m);
+  assert.match(stdout, /^# skipped 0$/m);
+  const receipts = stdout.split('\n').filter((line) => line.startsWith('# server-agent-receipt '));
+  assert.equal(receipts.length, 1, 'Missing isolated native measurement');
+  const receipt = JSON.parse(receipts[0].slice('# server-agent-receipt '.length));
+  assert.equal(receipt.interrupted, interrupt);
+  return receipt;
+}
+for (const interrupt of [false, true]) {
+  const name = interrupt
+    ? 'native agent process loss fails the live CLI after one real metric'
+    : 'unmodified Java ServerAgent sends actual OS memory metrics through the public CLI';
+  test(name, { skip: !agentDir && !image, timeout: 90_000 }, async (t) => {
+    if (image) {
+      t.diagnostic('server-agent-receipt ' + JSON.stringify(await runIsolatedPeer(name, interrupt)));
+      return;
+    }
+    // The upstream binary has no bind-address option. Only launch it in a loopback-only namespace.
+    assert.ok(
+      Object.values(networkInterfaces())
+        .flat()
+        .every((address) => address.internal),
+      'ServerAgent native fixture requires a loopback-only network namespace',
+    );
+    for (const [file, digest] of [
+      ['CMDRunner.jar', 'a1a8c258f2b43d79c7bd1f0b5637801e9acd4ddcd7abaace2299fd8379232b8a'],
+      ['ServerAgent.jar', 'dbfac424aaecf266a915344bebbcc60b4618eb00880b4542353c0acb1cc84c5d'],
+      ['lib/libsigar-amd64-linux.so', '0007a9d9cf4f6e4ce8ccc5a762a1de563d31522cd492075e567e7e11b76a8207'],
+    ])
+      assert.equal(
+        createHash('sha256')
+          .update(await readFile(join(agentDir, file)))
+          .digest('hex'),
+        digest,
+        file,
       );
-      const dir = await fixture(t);
-      const endpoint = createServer();
-      endpoint.listen(0, '127.0.0.1');
-      await once(endpoint, 'listening');
-      const port = endpoint.address().port;
-      await new Promise((done) => endpoint.close(done));
-      const child = spawn(
-        java,
-        [
-          '-jar',
-          'CMDRunner.jar',
-          '--tool',
-          'PerfMonAgent',
-          '--tcp-port',
-          String(port),
-          '--udp-port',
-          '0',
-          '--no-exec',
-          '--auto-shutdown',
-        ],
-        { cwd: agentDir, stdio: ['ignore', 'pipe', 'pipe'] },
+    const dir = await fixture(t);
+    const endpoint = createServer();
+    endpoint.listen(0, '127.0.0.1');
+    await once(endpoint, 'listening');
+    const port = endpoint.address().port;
+    await new Promise((done) => endpoint.close(done));
+    const child = spawn(
+      java,
+      [
+        '-jar',
+        'CMDRunner.jar',
+        '--tool',
+        'PerfMonAgent',
+        '--tcp-port',
+        String(port),
+        '--udp-port',
+        '0',
+        '--no-exec',
+        '--auto-shutdown',
+      ],
+      { cwd: agentDir, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    const finished = once(child, 'exit');
+    let log = '';
+    for (const stream of [child.stdout, child.stderr])
+      stream.on('data', (b) => {
+        log = (log + b).slice(-20000);
+      });
+    try {
+      await until(() => {
+        assert.equal(child.exitCode, null, log);
+        return log.includes('Binding TCP to ' + port);
+      }, 15000);
+      const path = join(dir, 'out', 'SAlogs_127.0.0.1_' + port + '.csv');
+      const completion = cliRun(dir, port, ['memory:total'], interrupt ? '15s' : '2.5s').then(
+        (result) => ({ ...result, code: 0 }),
+        (error) => error,
       );
-      const finished = once(child, 'exit');
-      let log = '';
-      for (const stream of [child.stdout, child.stderr])
-        stream.on('data', (b) => {
-          log = (log + b).slice(-20000);
-        });
-      try {
-        await until(() => {
-          assert.equal(child.exitCode, null, log);
-          return log.includes('Binding TCP to ' + port);
+      if (interrupt) {
+        await until(async () => {
+          try {
+            return (await readFile(path, 'utf8')).trim().split('\n').length >= 2;
+          } catch (e) {
+            if (e.code === 'ENOENT') return false;
+            throw e;
+          }
         }, 15000);
-        const path = join(dir, 'out', 'SAlogs_127.0.0.1_' + port + '.csv');
-        const completion = cliRun(dir, port, ['memory:total'], interrupt ? '15s' : '2.5s').then(
-          (result) => ({ ...result, code: 0 }),
-          (error) => error,
-        );
-        if (interrupt) {
-          await until(async () => {
-            try {
-              return (await readFile(path, 'utf8')).trim().split('\n').length >= 2;
-            } catch (e) {
-              if (e.code === 'ENOENT') return false;
-              throw e;
-            }
-          }, 15000);
-          child.kill('SIGKILL');
-        }
-        const result = await completion;
-        assert.equal(result.code, interrupt ? 1 : 0, result.stdout + result.stderr);
-        await finished;
-        if (interrupt) {
-          assert.match(result.stdout + result.stderr, /ServerAgent disconnected/);
-          assert.equal(child.signalCode, 'SIGKILL');
-        } else {
-          assert.equal(child.exitCode, 255, log); // The upstream worker returns -1 after an orderly auto-shutdown.
-          assert.match(log, /Auto-shutdown triggered/i);
-        }
-        const csv = (await readFile(join(dir, 'out', 'SAlogs_127.0.0.1_' + port + '.csv'), 'utf8')).trim().split('\n');
-        assert.equal(csv[0], 'ts,memory:total');
-        const rows = csv.slice(1).map((l) => l.split(',').map(Number));
-        const meminfo = await readFile('/proc/meminfo', 'utf8'),
-          bytes = Number(/^MemTotal:\s+(\d+) kB$/m.exec(meminfo)[1]) * 1024;
-        assert.ok(rows.length >= 1);
-        assert.ok(
-          rows.every(([ts, value]) => Number.isInteger(ts) && value === bytes),
-          JSON.stringify({ rows, bytes, log }),
-        );
-        assert.match(log, /received the 'test' command/);
-        assert.match(log, /Starting measures: memory:total/);
-        t.diagnostic(
-          'server-agent-receipt ' +
-            JSON.stringify({
-              peer: '2.2.3',
-              configured_source: 'observed',
-              metric: 'memory:total',
-              rows: rows.length,
-              agent_value: rows[0][1],
-              proc_meminfo_bytes: bytes,
-              cli_exit: result.code,
-              interrupted: interrupt,
-              agent_signal: child.signalCode,
-              agent_exit: child.exitCode,
-            }),
-        );
-      } finally {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-        await finished;
+        child.kill('SIGKILL');
       }
-    },
-  );
+      const result = await completion;
+      assert.equal(result.code, interrupt ? 1 : 0, result.stdout + result.stderr);
+      await finished;
+      if (interrupt) {
+        assert.match(result.stdout + result.stderr, /ServerAgent disconnected/);
+        assert.equal(child.signalCode, 'SIGKILL');
+      } else {
+        assert.equal(child.exitCode, 255, log); // The upstream worker returns -1 after an orderly auto-shutdown.
+        assert.match(log, /Auto-shutdown triggered/i);
+      }
+      const csv = (await readFile(join(dir, 'out', 'SAlogs_127.0.0.1_' + port + '.csv'), 'utf8')).trim().split('\n');
+      assert.equal(csv[0], 'ts,memory:total');
+      const rows = csv.slice(1).map((l) => l.split(',').map(Number));
+      const meminfo = await readFile('/proc/meminfo', 'utf8'),
+        bytes = Number(/^MemTotal:\s+(\d+) kB$/m.exec(meminfo)[1]) * 1024;
+      assert.ok(rows.length >= 1);
+      assert.ok(
+        rows.every(([ts, value]) => Number.isInteger(ts) && value === bytes),
+        JSON.stringify({ rows, bytes, log }),
+      );
+      assert.match(log, /received the 'test' command/);
+      assert.match(log, /Starting measures: memory:total/);
+      t.diagnostic(
+        'server-agent-receipt ' +
+          JSON.stringify({
+            peer: '2.2.3',
+            configured_source: 'observed',
+            metric: 'memory:total',
+            rows: rows.length,
+            agent_value: rows[0][1],
+            proc_meminfo_bytes: bytes,
+            cli_exit: result.code,
+            interrupted: interrupt,
+            agent_signal: child.signalCode,
+            agent_exit: child.exitCode,
+          }),
+      );
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await finished;
+    }
+  });
+}
