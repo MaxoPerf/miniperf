@@ -8,7 +8,7 @@ export interface Criterion {
 }
 export interface CriterionConfig { subject: string; condition: Criterion['condition']; threshold: string | number; tier?: SampleKind; label?: string; logic?: Criterion['logic']; timeframe?: string | number; stop?: boolean; fail?: boolean; message?: string; class?: string }
 export interface CriteriaState { triggered: Criterion[]; shouldStop: boolean; failed: boolean; unavailable: Criterion[] }
-interface Entry { criterion: Criterion; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
+interface Entry { criterion: Criterion; thresholdText: string; countingSeconds: number; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
 
 const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?))$/.test(subject);
 function duration(text: string): number {
@@ -46,8 +46,8 @@ function normalizeCriterion(config: CriterionConfig): Criterion {
   if (!Number.isFinite(threshold) || !Number.isInteger(timeframeSeconds) || timeframeSeconds < 0) throw new TypeError('invalid criterion threshold or timeframe');
   return { subject, condition, threshold, percentage, tier, label, logic, timeframeSeconds, stop, fail, message };
 }
-export function parseCriterion(input: string | CriterionConfig): Criterion {
-  if (typeof input !== 'string') return normalizeCriterion(input);
+function criterionConfig(input: string | CriterionConfig): CriterionConfig {
+  if (typeof input !== 'string') return input;
   let text = input.trim(), message: string | undefined;
   const colon = text.indexOf(':');
   if (colon !== -1) { message = text.slice(0, colon).trim(); text = text.slice(colon + 1).trim(); }
@@ -63,8 +63,11 @@ export function parseCriterion(input: string | CriterionConfig): Criterion {
     if (!action) throw new TypeError('invalid criterion action');
     stop = action[1] === 'stop'; fail = action[2] !== 'non-failed';
   }
-  return normalizeCriterion({ subject: match[1]!, label: match[2], condition: match[3] as Criterion['condition'],
-    threshold: match[4]!, logic: match[5] as Criterion['logic'], timeframe: match[6], stop, fail, message });
+  return { subject: match[1]!, label: match[2], condition: match[3] as Criterion['condition'],
+    threshold: match[4]!, logic: match[5] as Criterion['logic'], timeframe: match[6], stop, fail, message };
+}
+export function parseCriterion(input: string | CriterionConfig): Criterion {
+  return normalizeCriterion(criterionConfig(input));
 }
 // Match a response code as a whole string. Only *, ?, and bracket classes are special in fnmatch.
 function responseCodeMatcher(glob: string): (code: string) => boolean {
@@ -149,9 +152,10 @@ export class CriteriaEvaluator {
   private finished = false;
   constructor(criteria: readonly (string | CriterionConfig)[], private readonly trackedPercentiles:readonly number[]=defaultPercentiles) {
     this.entries = criteria.map(value => {
-      const criterion = parseCriterion(value);
+      const config = criterionConfig(value);
+      const criterion = normalizeCriterion(config);
       const matchesCode = criterion.subject.startsWith('rc') ? responseCodeMatcher(criterion.subject.slice(2)) : undefined;
-      return { criterion, matchesCode, triggered: false, unavailable: false, points: [] };
+      return { criterion, thresholdText: String(config.threshold), countingSeconds: 0, matchesCode, triggered: false, unavailable: false, points: [] };
     });
     this.tiers = new Set(this.entries.map(entry => entry.criterion.tier));
   }
@@ -181,10 +185,12 @@ export class CriteriaEvaluator {
         observed = countMetric ? sum : sum / entry.points.length;
       }
       const state = matches(observed,c.condition,c.threshold);
-      if (c.logic === 'for') {
-        if (!state) entry.start = undefined;
-        else { entry.start ??= timestampMs; if ((timestampMs - entry.start) / 1000 + 1 >= c.timeframeSeconds) entry.triggered = true; }
-      } else if (state && (c.logic === 'within' || (timestampMs - entry.points[0]!.timestamp) / 1000 + 1 >= c.timeframeSeconds)) entry.triggered = true;
+      if (c.logic === 'for' && !state) entry.start = undefined;
+      if (!state) continue;
+      if (c.logic === 'for') entry.start ??= timestampMs;
+      else entry.start = c.logic === 'over' ? entry.points[0]!.timestamp : timestampMs - (c.timeframeSeconds - 1) * 1000;
+      entry.countingSeconds = (timestampMs - entry.start) / 1000 + 1;
+      if (entry.countingSeconds >= c.timeframeSeconds) entry.triggered = true;
     }
     return this.state();
   }
@@ -199,9 +205,19 @@ export class CriteriaEvaluator {
       }
       const value = valueFor(entry, data.snapshot({ sampleKind:c.tier, label: c.label || undefined }),this.trackedPercentiles);
       entry.unavailable = value === null;
-      if (value !== null && matches(value,c.condition,c.threshold)) entry.triggered = true;
+      if (value !== null && matches(value,c.condition,c.threshold)) {
+        entry.triggered = true;
+        entry.countingSeconds = c.logic === 'within' ? 0 : 1;
+      }
     }
     return this.state();
+  }
+  firstVerdict(select: (criterion: Criterion) => boolean): { failed: boolean; message: string } | undefined {
+    const entry = this.entries.find(({triggered, criterion}) => triggered && select(criterion));
+    if (!entry) return;
+    const c = entry.criterion;
+    const detail = c.message ?? `${c.subject}${c.condition}${entry.thresholdText} ${c.logic} ${entry.countingSeconds} sec`;
+    return {failed:c.fail, message:`${c.fail ? 'Failed' : 'Notice'}: ${detail}`};
   }
   reports(): { name: string; triggered: boolean; fail: boolean; unavailable: boolean; message?: string }[] {
     return this.entries.map(({criterion: c, triggered, unavailable}) => ({ name: c.message || `${c.subject}${c.condition}${c.threshold}${c.percentage ? '%' : ''}`, triggered, fail: c.fail, unavailable, message: c.message }));

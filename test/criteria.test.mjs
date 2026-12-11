@@ -118,3 +118,19 @@ reporting:
   assert.equal(run.status,3,run.stdout+run.stderr);
   assert.match(run.stdout+run.stderr,/Failed mobile checkout/);
 });
+
+test('the first live stop and the first deferred failure carry their own actions and descriptions', async () => {
+  const {RunCriteria} = await import('../dist/run-criteria.js');
+  const stops = [];
+  const criteria = new RunCriteria({executions:[],services:[],reporting:[{module:'passfail',criteria:[
+    'notice: hits>0 for 1s, stop as non-failed',
+    'later stop: hits>0 for 1s',
+    'avg-rt>5ms for 1s, continue as failed',
+  ]}]}, verdict => stops.push([verdict.exitCode,verdict.message]));
+  for (const second of [1,2]) {
+    criteria.add({...sample('passed'),timestampMs:second*1000});
+    criteria.closeSecond(second*1000);
+  }
+  assert.deepEqual(stops,[[0,'Notice: notice']]);
+  assert.throws(()=>criteria.finish(),error=>error.exitCode===3 && error.message==='Failed: avg-rt>5ms for 2 sec');
+});

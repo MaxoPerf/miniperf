@@ -23,7 +23,7 @@ import { classicExecutors } from './executors/classic.js';
 import { remoteExecutors } from './executors/remote.js';
 import { replayExecutors } from './executors/replay.js';
 import type { ResultSource } from './result-watermarks.js';
-import { localScenarioId } from './run-criteria.js';
+import { CriteriaExit, localScenarioId } from './run-criteria.js';
 import { ResultAggregator, type SampleObservation } from './results.js';
 import { loadExecutors } from './executors/load.js';
 import { functionalExecutors } from './executors/functional.js';
@@ -207,7 +207,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       options.onConfigChange?.();
     },
     entrypoint:options.entrypoint, installers:registry.installers, toolSettings:moduleSettings, criteriaResults:options.criteriaResults, results:sharedResults, output:options.log ?? (()=>{}),
-    stopReason:()=>({exitCode:failed ? 1 : 0, message:failure instanceof Error ? failure.message : undefined}),
+    stopReason:()=>({exitCode:failure instanceof CriteriaExit ? failure.exitCode : failed ? 1 : 0, message:failure instanceof Error ? failure.message : undefined}),
   });
   options.onPanels?.([...registry.panels].map(([id, panel]): TerminalPanel => {
     if (!panel.renderView) return {id, title:id, render:async () => await panel.render?.(context) ?? ''};
@@ -222,6 +222,10 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   }));
   const prepareInOrder = plan.services.some(service => service.module === 'unpacker' && (service['run-at'] != null || plan.provisioning === 'local'));
   const started:LifecycleInstance[] = [];
+  const builtinServices = new Set<LifecycleInstance>();
+  async function postProcess(services: Iterable<LifecycleInstance>) {
+    for (const service of services) try { await service.postProcess?.(context); } catch (error) { remember(error); }
+  }
   const monitor = new AbortController();
   const serviceComplete = new Error('Service completed');
   let checking: Promise<void> | undefined;
@@ -253,7 +257,9 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       // Builtin helpers also accept direct calls and compare against the resolved provider.
       const {'run-at':runAt,...settings}=params;
       const builtinParams = runAt == null ? settings : {...settings,'run-at':plan.provisioning};
-      const service = createBuiltinService(id,builtinParams,builtin(String(source ?? spec.module))) ?? await requireContribution(registry.services,id,'service').create(params,context);
+      const native = createBuiltinService(id,builtinParams,builtin(String(source ?? spec.module)));
+      if (native) builtinServices.add(native);
+      const service = native ?? await requireContribution(registry.services,id,'service').create(params,context);
       services.push(service);
       if (prepareInOrder) { started.push(service); await service.prepare?.(context); }
     }
@@ -355,17 +361,23 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       })().catch(error => { if (!monitor.signal.aborted) controller.abort(error); });
     }
     await runSchedule([{modules:entries}], {signal, context, maxConcurrency:plan.capacity, checkIntervalMs:interval});
-  } catch (error) { if (error !== serviceComplete && !(error instanceof ToolCheckComplete)) remember(error); controller.abort(error); }
+  } catch (error) {
+    if (error !== serviceComplete && !(error instanceof ToolCheckComplete) && !(error instanceof CriteriaExit && error.exitCode === 0)) remember(error);
+    controller.abort(error);
+  }
   finally {
     endedSecond = Math.floor(Date.now()/1000);
     monitor.abort();
     for (const service of started) try { await service.shutdown?.(context); } catch (error) { remember(error); }
     await checking;
-    for (const service of started) try { await service.postProcess?.(context); } catch (error) { remember(error); }
-    releasePythonPath?.();
+    // Extensions can emit final observations. Drain them before sealing the output and evaluating criteria.
+    await postProcess(started.filter(service => !builtinServices.has(service)));
     try { await delivery; } catch (error) { remember(error); }
     try { await options.beforeReportFlush?.(); } catch (error) { remember(error); }
     for (const reporter of reporters) try { await reporter.flush?.(context); } catch (error) { remember(error); }
+    // Built-in service finalizers (including shell commands) observe the first verdict from these phases.
+    await postProcess(started.filter(service => builtinServices.has(service)));
+    releasePythonPath?.();
   }
   if (failed) throw failure;
   return {samples:sharedResults.snapshot().count || samples, plugins:resolved, monitoring};

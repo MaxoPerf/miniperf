@@ -1,5 +1,5 @@
 import type { UntimedKpiRow } from './untimed.js';
-import { CriteriaEvaluator, type CriterionConfig, type CriteriaState } from './criteria.js';
+import { CriteriaEvaluator, type CriterionConfig } from './criteria.js';
 import { ResultAggregator, type MeasuredObservation, type HistoricalErrorRow } from './results.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { isObject, type RunPlan } from './plan.js';
@@ -29,6 +29,7 @@ class CriterionPopulation extends ResultAggregator {
 }
 
 export class RunCriteria {
+  private stopVerdict?: CriteriaExit;
   private readonly countedWithoutConnect = new WeakSet<MeasuredObservation>();
   private readonly scopes: { id?:string; evaluator:CriteriaEvaluator; data: ResultAggregator }[] = [];
   constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void, percentiles?:readonly number[]) {
@@ -60,21 +61,25 @@ export class RunCriteria {
       scope.data.addUntimedRows(sidecar.filter(selected));
     }
   }
-  private verdict(state: CriteriaState): CriteriaExit {
-    const message = state.triggered.map(rule=>rule.message || `${rule.subject} ${rule.condition} ${rule.threshold}`).join(', ');
-    return new CriteriaExit(state.failed ? 3 : 0, message || 'Criterion triggered');
-  }
   closeSecond(time:number) {
     for (const {evaluator,data} of this.scopes) {
-      const state=evaluator.observeSecond(time,data);
-      if (state.shouldStop) this.onStop(this.verdict(state));
+      evaluator.observeSecond(time,data);
+      if (this.stopVerdict) continue;
+      const verdict = evaluator.firstVerdict(rule => rule.stop);
+      if (verdict) {
+        this.stopVerdict = new CriteriaExit(verdict.failed ? 3 : 0, verdict.message);
+        this.onStop(this.stopVerdict);
+      }
     }
   }
   reports() { return this.scopes.flatMap(scope=>scope.evaluator.reports()); }
   finish() {
+    let failure = this.stopVerdict?.exitCode === 3 ? this.stopVerdict : undefined;
     for (const {evaluator,data} of this.scopes) {
-      const state=evaluator.finish(data);
-      if (state.failed) throw this.verdict(state);
+      evaluator.finish(data);
+      const verdict = evaluator.firstVerdict(rule => rule.fail && (!rule.timeframeSeconds || !rule.stop));
+      if (verdict) failure ??= new CriteriaExit(3, verdict.message);
     }
+    if (failure) throw failure;
   }
 }
