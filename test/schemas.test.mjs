@@ -114,3 +114,9 @@ test('schema gate catches missing fixture and generated asset drift', async () =
     assert.notEqual(run().status, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('real compiler output conforms to the plan schema', async () => {
+  const { compilePlan } = await import('../dist/plan.js');
+  const plan = compilePlan({ execution: [{ executor: 'example', scenario: 'smoke' }], scenarios: { smoke: { requests: ['https://example.test/'] } } });
+  assert.deepEqual(validate('compiled-plan', '1.0.0', plan), []);
+});
