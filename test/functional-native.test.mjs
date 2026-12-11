@@ -65,7 +65,13 @@ test('native Robot suite preserves passing, failed and skipped cases', {skip:!pr
   const dir=await mkdtemp(join(tmpdir(),'functional-robot-'));
   try { await writeFile(join(dir,'cases.robot'), '*** Test Cases ***\nPass case\n    Should Be Equal    a    a\nFail case\n    Should Be Equal    a    b\nSkip case\n    Skip    disabled\n');
     const {events,error}=await execute('robot',dir,'cases.robot',process.env.MINIPERF_TEST_ROBOT);
-    assert.ok(error); assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed','skipped']); assert.equal(events.filter(e=>e.kind==='observation').length,2);
+    assert.ok(error);
+    assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed','skipped']);
+    for (const tier of ['transaction','step']) {
+      const measured=events.filter(e=>e.kind==='observation' && e.sampleKind===tier);
+      assert.deepEqual(measured.map(e=>e.outcome).sort(),['failed_assertion','passed']);
+      assert.ok(measured.every(e=>Number.isFinite(e.elapsedMs) && e.elapsedMs>=0));
+    }
   } finally {await rm(dir,{recursive:true,force:true});}
 });
 
