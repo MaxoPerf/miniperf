@@ -51,6 +51,22 @@ test('non-tty emits no control sequences or raw mode',()=>{
  const ui=attachTerminal({aggregator:aggregate(),input,output});ui.refresh();ui.finish('completed');ui.dispose();assert.equal(output.text,'');
 });
 
+test('interactive styling follows terminal capabilities and NO_COLOR, and never relays terminal commands from labels', t=>{
+ const saved={NO_COLOR:process.env.NO_COLOR,TERM:process.env.TERM};
+ t.after(()=>{for(const [key,value] of Object.entries(saved)){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
+ class Input extends EventEmitter {isTTY=true;setRawMode(){}resume(){}pause(){}}
+ class Output extends EventEmitter {isTTY=true;columns=120;rows=24;text='';getColorDepth(){return 8;}write(v){this.text+=v;return true;}}
+ const a=new ResultAggregator();a.add({...sample(10,'passed'),scenarioRef:'cart\x1b[2Jshape'});
+ function render(){
+   const output=new Output();const ui=attachTerminal({aggregator:a,input:new Input(),output});
+   try {ui.finish('failed');return output.text;} finally {ui.dispose();}
+ }
+ process.env.TERM='xterm-256color';delete process.env.NO_COLOR;
+ assert.match(render(),/\x1b\[1;31mminiperf/);assert.doesNotMatch(render(),/cart\x1b\[2J/);
+ process.env.NO_COLOR='1';assert.doesNotMatch(render(),/\x1b\[[\d;]+m/);
+ delete process.env.NO_COLOR;process.env.TERM='dumb';assert.doesNotMatch(render(),/\x1b\[[\d;]+m/);
+});
+
 test('saved outcome rows retain their exchange and use the latest transaction second',()=>{
  const a=new ResultAggregator();
  const row={timestamp:0,source_kind:'kpi',scenario_id:'cart',executor:'k6',label:'checkout',

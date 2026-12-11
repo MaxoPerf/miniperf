@@ -103,6 +103,7 @@ export function renderTerminal(state: TerminalState, columns = 80, rows = 24): s
 export function attachTerminal(options: TerminalOptions) {
   const input=options.input ?? process.stdin, output=options.output ?? process.stdout;
   const tty=Boolean(input.isTTY && output.isTTY); let disposed=false;
+  const styled = tty && !process.env.NO_COLOR && process.env.TERM !== 'dumb' && (output.getColorDepth?.() ?? 1) >= 4;
   let status: TerminalStatus='starting', filter: TerminalFilter=options.initialFilter ?? 'all', selectedId: string | undefined, detail=false, panelText='';
   let panelIndex=-1, lastFrame='', confirmStop=false, panelGeneration=0;
   let detailScroll=0, evidenceIndex=0;
@@ -117,7 +118,19 @@ export function attachTerminal(options: TerminalOptions) {
     const controlFrame=controlLines.map(line=>fit(line,output.columns || 80)).join('\n');
     const view=controlOpen ? controlFrame : base;
     const frame=confirmStop ? view.split('\n').slice(0,-1).concat('Stop the running test? y confirm · n cancel').join('\n') : view;
-    if(frame!==lastFrame){output.write(`\x1b[H\x1b[2J${frame}`);lastFrame=frame;}
+    if(frame!==lastFrame){
+      const painted = styled ? frame.split('\n').map((line, index) => {
+        if(index === 0) {
+          const color = status === 'failed' ? '31' : status === 'stopping' ? '33' : '36';
+          return `\x1b[1;${color}m${line}\x1b[0m`;
+        }
+        if(line.startsWith('> ')) return `\x1b[1m${line}\x1b[0m`;
+        if(line.startsWith('Scenario ') || line.startsWith('Selected scenario /')) return `\x1b[36m${line}\x1b[0m`;
+        return line;
+      }).join('\n') : frame;
+      output.write(`\x1b[H\x1b[2J${painted}`);
+      lastFrame=frame;
+    }
   };
   let refreshTask:Promise<void>|undefined;
   const refreshControls=():Promise<void> => {
