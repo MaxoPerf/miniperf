@@ -3,12 +3,15 @@ import { join, resolve } from 'node:path';
 import type { LifecycleInstance, Reporter } from '@maxoperf/miniperf-sdk';
 import { ResultAggregator } from './results.js';
 import { resolveNativeTool, type NativeToolName } from './native-tools.js';
+import { createVirtualDisplay } from './services/virtual-display.js';
+import { createAppiumService } from './services/appium.js';
 import { createShellService, type ShellOptions } from './services/shell.js';
 import { createMonitoringService, type MonitoringSample } from './services/monitoring.js';
 import { createInfluxReporter } from './services/influx.js';
 
 export interface BuiltinOptions extends ShellOptions {
   results: ResultAggregator;
+  provisioning?: string;
   onMonitoring?: (sample:MonitoringSample)=>void|Promise<void>;
   engineLoop?:()=>number;
   toolSettings?: Record<string, unknown>;
@@ -19,6 +22,15 @@ export interface BuiltinOptions extends ShellOptions {
 export class ToolCheckComplete extends Error { constructor() {super('Tool checks completed'); this.name='ToolCheckComplete';} }
 const list = (v:unknown):string[] => typeof v === 'string' ? v.split(',').map(s=>s.trim()).filter(Boolean) : Array.isArray(v) && v.every(x=>typeof x==='string') ? v : v === undefined ? [] : (()=>{throw new TypeError('Expected list of tool names');})();
 export function createBuiltinService(name:string, spec:Record<string,unknown>, options:BuiltinOptions):LifecycleInstance|undefined {
+  if (name === 'virtual-display') return createVirtualDisplay(spec,options.moduleSettings ?? {},options.output);
+  if (name === 'appium') return createAppiumService(spec,options.moduleSettings ?? {});
+  if (name === 'screenshoter' || name === 'capturehar') {
+    if (options.provisioning && options.provisioning !== 'local') throw new Error(`Hosted capture is unavailable for ${name}`);
+    return {
+      startup() { options.output(`WARNING: ${name} requires hosted capture; no capture was produced`); },
+      check() { return false; },
+    };
+  }
   if (name === 'shellexec') return createShellService(spec, options);
   if (name === 'monitoring') return createMonitoringService(spec, options);
   if (name === 'install-checker') {

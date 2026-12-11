@@ -49,6 +49,10 @@ const builtinClasses:Record<string,string> = {
   "bzt.modules.shellexec.ShellExecutor": "shellexec",
   "bzt.modules.reporting.JUnitXMLReporter": "junit-xml",
   "bzt.modules.services.InstallChecker": "install-checker",
+  "bzt.modules.services.VirtualDisplay": "virtual-display",
+  "bzt.modules.services.AppiumLoader": "appium",
+  "bzt.modules.blazemeter.ServiceStubScreenshoter": "screenshoter",
+  "bzt.modules.blazemeter.ServiceStubCaptureHAR": "capturehar",
   "bzt.modules.console.ConsoleStatusReporter": "console",
   "bzt.modules.reporting.FinalStatus": "final-stats",
   "bzt.modules.influxdb_reporter.InfluxdbStatusReporter": "influxdb-reporter",
@@ -160,7 +164,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   const remember = (err: unknown) => { if (!failed) { failure=err; failed=true; } };
   const sharedResults = options.aggregate ?? new ResultAggregator();
   const builtin = (id: string) => ({
-    projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
+    projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir, provisioning:plan.provisioning,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,
     onMonitoring:async (sample:MonitoringSample)=>{monitoring.push(sample);if(monitoring.length>1024) monitoring.shift(); await options.onMonitoring?.(sample);},
     engineLoop:()=>{const delta=performance.eventLoopUtilization(loop);loop=performance.eventLoopUtilization();return delta.utilization;},
