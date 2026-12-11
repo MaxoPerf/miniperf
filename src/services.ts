@@ -4,6 +4,7 @@ import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Installer, LifecycleInstance, Reporter } from '@maxoperf/miniperf-sdk';
 import { tmpdir } from 'node:os';
+import { resolveLoadPython } from './prerequisites/load-python.js';
 import { isFunctionalTool, resolveFunctionalTool } from './prerequisites/functional.js';
 import { ResultAggregator } from './results.js';
 import { downloadsDisabled, resolveNativeTool } from './native-tools.js';
@@ -56,9 +57,15 @@ export function createBuiltinService(name:string, spec:Record<string,unknown>, o
     if (settings.offline !== undefined && typeof settings.offline !== 'boolean') throw new TypeError('install-checker offline must be a boolean');
     return {async prepare(context) {
       const offline = settings.offline === true || downloadsDisabled(process.env);
-      const builtins = options.installTools ?? Object.fromEntries((['k6','jmeter','java','mocha','newman','pytest','robot'] as const).map(id => [id, async () => {
+      const builtins = options.installTools ?? Object.fromEntries((['k6','jmeter','java','mocha','newman','pytest','robot','locust','molotov'] as const).map(id => [id, async () => {
         const raw=options.toolSettings?.[id]; const cfg=raw && typeof raw==='object' && !Array.isArray(raw) ? raw as Record<string,unknown> : {};
         if (cfg.path !== undefined && typeof cfg.path !== 'string') throw new TypeError(`${id} path must be a string`);
+        if (id === 'locust' || id === 'molotov') {
+          const tool = await resolveLoadPython(id, {...cfg, ...(offline ? {'downloads-disabled':true} : {})}, process.env, options.projectDir, context.signal);
+          try { options.output(`${id}: ${tool.version} (${tool.source})`); }
+          finally { if (tool.workDir) await rm(tool.workDir, {recursive:true, force:true}); }
+          return;
+        }
         if (isFunctionalTool(id)) {
           const dir = await mkdtemp(join(tmpdir(), 'miniperf-install-check-'));
           try {

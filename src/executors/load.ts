@@ -3,7 +3,7 @@ import { bindRampJmeter } from '../services/jmx-rampup.js';
 import { createHash } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
-import { mkdir, mkdtemp, open, readFile, readdir, readlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
@@ -13,6 +13,7 @@ import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxo
 import { durationMs, mapping } from '../plan.js';
 import { JmeterXmlReader, type JmeterSample } from './load/jmeter-xml.js';
 import { stableLabelCatalogId, errorSignature } from '../error-identity.js';
+import { resolveLoadPython } from '../prerequisites/load-python.js';
 import { resolveNativeTool } from '../native-tools.js';
 import { pythonEvidence } from './load/python-evidence.js';
 import { parseRequests as requests, type HttpRequest as Request } from './load/http-requests.js';
@@ -152,6 +153,7 @@ class NativeLoad implements LifecycleInstance {
   private script = '';
   private native = false;
   private binary = '';
+  private pythonWorkDir?: string;
   private nativeEnv: NodeJS.ProcessEnv = process.env;
   private executionEnv: NodeJS.ProcessEnv = {};
   private scenarioRef?: string;
@@ -179,7 +181,9 @@ class NativeLoad implements LifecycleInstance {
     const scenario = mapping(this.config.scenario,'scenario');
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('scenarioId is required');
     const settings = mapping(this.config.moduleSettings, 'moduleSettings');
-    const unsupportedSettings=Object.keys(settings).filter(key => !['path','java-path','cache-dir','mirror','proxy','downloads-disabled'].includes(key));
+    const allowedSettings = ['path','java-path','cache-dir','mirror','proxy','downloads-disabled'];
+    if (this.id === 'locust' || this.id === 'molotov') allowedSettings.push('version','python-path','auto-install');
+    const unsupportedSettings=Object.keys(settings).filter(key => !allowedSettings.includes(key));
     if (unsupportedSettings.length) throw new Error(`Unsupported ${this.id} module options: ${unsupportedSettings.join(', ')}`);
     const selected = settings.path ?? process.env[`MINIPERF_${this.id.toUpperCase()}_PATH`] ?? this.id;
     if (typeof selected !== 'string' || !selected) throw new Error(`Invalid ${this.id} executable path`);
@@ -260,6 +264,11 @@ class NativeLoad implements LifecycleInstance {
       if (settings['downloads-disabled'] !== undefined && typeof settings['downloads-disabled'] !== 'boolean') throw new Error('downloads-disabled must be boolean');
       const tool=await resolveNativeTool(this.id,{configuredPath:stringOption('path'),javaPath:stringOption('java-path'),cacheDir:stringOption('cache-dir'),mirror:stringOption('mirror'),proxy:stringOption('proxy'),downloadsDisabled:settings['downloads-disabled'] as boolean|undefined,env:{...process.env,...this.executionEnv},signal:context.signal});
       this.binary=tool.path; this.nativeEnv=tool.env; prefixArgs=tool.prefixArgs;
+    } else {
+      const tool = await resolveLoadPython(this.id, mapping(this.config.moduleSettings, 'moduleSettings'), {...process.env,...this.executionEnv},
+        typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), context.signal);
+      this.binary = tool.path;
+      this.pythonWorkDir = tool.workDir;
     }
     if (this.id === 'k6' && this.maxControlVUs !== undefined) {
       const socket=createServer();
@@ -359,7 +368,14 @@ class NativeLoad implements LifecycleInstance {
     try { if (process.platform !== 'win32') process.kill(-this.child.pid,'SIGTERM'); else this.child.kill('SIGTERM'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e; }
     await new Promise<void>(resolve => { if (this.done) return resolve(); const timer=setTimeout(() => { try { if (process.platform !== 'win32') process.kill(-this.child!.pid!,'SIGKILL'); else this.child!.kill('SIGKILL'); } catch {} },3000); this.child!.once('close',()=>{clearTimeout(timer); resolve();}); });
   }
-  async postProcess(context: LifecycleContext): Promise<void> { if (this.done && !this.drained) { this.drained=true; await this.drain(context, true); } if (this.done) await this.finishEvidence(context, true); }
+  async postProcess(context: LifecycleContext): Promise<void> {
+    try {
+      if (this.done && !this.drained) { this.drained=true; await this.drain(context, true); }
+      if (this.done) await this.finishEvidence(context, true);
+    } finally {
+      if (this.pythonWorkDir) await rm(this.pythonWorkDir, {recursive:true, force:true});
+    }
+  }
   private async finishEvidence(context:LifecycleContext, final:boolean):Promise<void> {
     if (!this.evidenceDrained && this.id === 'k6' && !this.native && this.config.captureErrorBodies === true) { await this.k6Evidence(context,final); if (final) this.evidenceDrained=true; }
   }

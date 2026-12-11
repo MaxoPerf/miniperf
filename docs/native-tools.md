@@ -41,3 +41,20 @@ For an existing installation, set `modules.<executor>.path` to an absolute execu
 The pinned k6 checksums come from the [0.54.0 release checksum file](https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-checksums.txt). The JMeter archive's SHA-256 was calculated from the official 5.6.3 distribution after verifying its [published SHA-512](https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz.sha512). These are independent third-party downloads; their included licenses and notices remain in the extracted distributions.
 
 `resolveNativeTool(name, options)` returns `{ path, version, source, env }`. Pass the returned `env` when launching the tool; it carries the selected Java home. `source` is `configured`, `path`, or `managed`. Programmatic callers may supply a trusted, digest-pinned alternate manifest. The same resolver should be used by both execution and install checking so that discovery and version requirements agree.
+
+## Python load runners
+
+Locust uses an existing executable on `PATH` or acquires its pinned 2.43.1 distribution automatically. Molotov requires an installed executable by default. To acquire Molotov 2.6, set `modules.molotov.auto-install: true`. For either runner, `modules.<executor>.path` or `MINIPERF_LOCUST_PATH` / `MINIPERF_MOLOTOV_PATH` selects a particular executable. The runner probes the selected tool before starting the workload. Use `version` to require an exact version. Use `auto-install: false` to require an existing installation.
+
+Managed installations use CPython 3.11 with venv and ensurepip support on Linux x64 and arm64. Locust requires glibc 2.26 or later and Molotov requires glibc 2.17 or later. Set `python-path` to the interpreter if it is outside `PATH`. Each run verifies the original wheels and the Molotov source archive against SHA-256, installs them into a temporary virtual environment, then removes the environment after the workload. Molotov builds using the pinned setuptools and wheel distributions. The original verified files stay in the shared Python tool cache. Cache, mirror, proxy and downloads-disabled settings work as above. Mirrors serve the original files by basename.
+
+```yaml
+modules:
+  molotov:
+    auto-install: true
+    version: '2.6'
+    cache-dir: /srv/test-cache/miniperf/tools
+    downloads-disabled: true
+```
+
+With a warm cache this example runs offline. A missing or corrupt cached file stops the run before the workload starts. An `install-checker` include for either runner uses the same discovery and verification. The native CI profile includes the managed installations on both Linux architectures. The local loopback qualification ran on Linux x64 with CPython 3.11.15.
