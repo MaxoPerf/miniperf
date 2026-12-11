@@ -28,9 +28,9 @@ async function run(t,mode,local=false) {
     }
     child.kill('SIGTERM');
   }
-  const [code]=await done;
+  const [code,signal]=await done;
   const trace=(await readFile(join(dir,'trace'),'utf8')).trim().split('\n');
-  return {code,output,trace,phase:hook=>trace.filter(e=>e.endsWith(' '+hook)).map(e=>e.split(' ')[0])};
+  return {code,signal,output,trace,phase:hook=>trace.filter(e=>e.endsWith(' '+hook)).map(e=>e.split(' ')[0])};
 }
 
 const prepare=['aggregator','service','provider','reporter'], startup=['service','aggregator','reporter','provider'];
@@ -56,7 +56,8 @@ test('custom provider cleanup follows entered phases and releases an in-flight c
   {timeout:30000}, async t=>{
     for (const mode of ['prepare','startup',...(process.platform==='win32'?[]:['signal'])]) {
       const r=await run(t,mode);
-      assert.equal(r.code,mode==='signal'?143:1,r.output);
+      assert.equal(r.code,mode==='signal'?null:1,r.output);
+      assert.equal(r.signal,mode==='signal'?'SIGTERM':null,r.output);
       assert.deepEqual(r.phase('shutdown'),mode==='prepare'?[]:mode==='startup'?cleanup.slice(1):cleanup);
       assert.deepEqual(r.phase('postProcess'),cleanup);
       assert.deepEqual(r.phase('flush'),['reporter']);
