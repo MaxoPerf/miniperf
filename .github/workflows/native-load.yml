@@ -1,0 +1,112 @@
+name: Native load engines
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  classic:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+    timeout-minutes: 20
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      ERL_FLAGS: '+S 2:2 +SDcpu 2 +SDio 1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare Ubuntu package access and checkout tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+      - run: bash scripts/ci/install-classic.sh
+      - run: npm ci && npm run build
+      - name: Report engine versions and run classic loopback workloads
+        run: |
+          dpkg-query -W apache2-utils siege tsung
+          "$MINIPERF_AB_PATH" -V
+          "$MINIPERF_SIEGE_PATH" --version
+          "$MINIPERF_TSUNG_PATH" -v
+          "$MINIPERF_VEGETA_PATH" -version
+          node scripts/ci/qualify-load.mjs classic
+
+  python:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.15'
+      - run: npm ci && npm run build
+      - name: Install verified Python load tools
+        run: |
+          python -m venv "$RUNNER_TEMP/load-venv"
+          bin="$RUNNER_TEMP/load-venv/bin"
+          "$bin/python" -m pip install --require-hashes --only-binary=:all: -r scripts/ci/load-python-build.txt
+          "$bin/python" -m pip install --require-hashes --no-build-isolation --only-binary=:all: --no-binary=molotov -r scripts/ci/load-python.txt
+          "$bin/python" -m pip check
+          "$bin/locust" --version
+          "$bin/molotov" --version
+          printf 'MINIPERF_LOCUST_PATH=%s/locust\nMINIPERF_MOLOTOV_PATH=%s/molotov\n' "$bin" "$bin" >> "$GITHUB_ENV"
+      - run: node scripts/ci/qualify-load.mjs python
+
+  jvm:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8.0.472+8'
+      - name: Record Grinder Java
+        run: |
+          java -version
+          echo "MINIPERF_GRINDER_JAVA=$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21.0.9+10'
+      - run: npm ci && npm run build
+      - name: Verify native JVM tool distributions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          base=https://repo.maven.apache.org/maven2
+          curl --fail --location --retry 3 "$base/io/gatling/highcharts/gatling-charts-highcharts-bundle/3.13.5/gatling-charts-highcharts-bundle-3.13.5.zip" -o gatling.zip
+          curl --fail --location --retry 3 "$base/net/sf/grinder/grinder/3.11/grinder-3.11-binary.zip" -o grinder.zip
+          printf '%s  %s\n' fdd75671381cac8919f94fca835f2fb08607e88ee2d72fee91a4108c1f10cb19 gatling.zip fa71e8e47d6ab7f3401b91f0087c20d6964e08712e303faeb1f12ea6e5d25ccd grinder.zip | sha256sum --check
+          unzip -q gatling.zip
+          unzip -q grinder.zip
+          java -version
+          project="$RUNNER_TEMP/gatling-charts-highcharts-bundle-3.13.5"
+          printf 'MINIPERF_GATLING_PROJECT=%s\nMINIPERF_GATLING_MAVEN_REPOSITORY=%s/.m2/repository\nMINIPERF_GATLING_JAVA_HOME=%s\nMINIPERF_GRINDER_HOME=%s/grinder-3.11\n' "$project" "$project" "$JAVA_HOME" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - run: node scripts/ci/qualify-load.mjs jvm

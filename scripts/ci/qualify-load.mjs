@@ -1,0 +1,32 @@
+import { spawnSync } from 'node:child_process';
+
+const profiles = {
+  classic: [
+    ['classic-ab', '^ab executes loopback', 1],
+    ['classic-siege', '^native siege', 2],
+    ['classic-tsung', '^actual Tsung', 1],
+    ['classic-vegeta', '^actual vegeta', 1],
+  ],
+  python: [
+    ['load', '^(molotov native scenario|molotov honors two processes|locust native script)', 3],
+    ['load-python-evidence', '^native (Locust|Molotov)', 2],
+  ],
+  jvm: [
+    ['classic-gatling', '^native Gatling', 1],
+    ['classic-grinder', '^native Grinder', 1],
+  ],
+};
+
+const profile = process.argv[2];
+if (!Object.hasOwn(profiles, profile)) throw new Error('Choose a qualification profile: classic, python or jvm');
+for (const [suite, pattern, expected] of profiles[profile]) {
+  const args = ['--test', '--test-reporter=tap', '--test-concurrency=1', '--test-name-pattern', pattern, `test/${suite}.test.mjs`];
+  const result = spawnSync(process.execPath, args, {encoding:'utf8', timeout:180_000});
+  process.stdout.write(result.stdout ?? '');
+  process.stderr.write(result.stderr ?? '');
+  const passed = Number(/^# pass (\d+)$/m.exec(result.stdout)?.[1]);
+  const skipped = Number(/^# skipped (\d+)$/m.exec(result.stdout)?.[1]);
+  if (result.error || result.status !== 0 || passed !== expected || skipped !== 0) {
+    throw new Error(`${profile}/${suite} expected ${expected} passing native workloads and zero skips`);
+  }
+}

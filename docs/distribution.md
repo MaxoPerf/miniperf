@@ -53,3 +53,15 @@ Create a new bundle from the new version and verify its manifest checksum indepe
 ## Qualification scope
 
 `.github/workflows/native.yml` provisions pinned tools on Linux x64 and arm64 and runs `scripts/qualify-native.mjs`. It requires all named fixture paths and fails if a selected native test is skipped or missing. The selected cases cover real k6, JMeter, pytest, Playwright, Mocha, Newman, Robot, NUnit and xUnit execution. The Linux x64 profile additionally installs pinned Chrome for Testing, ChromeDriver, Selenium and WebdriverIO and runs both browser cases; those two cases are not claimed for arm64. The workflow also tests a packed offline install and loopback k6 workload. A workflow definition is not evidence that a particular run or platform has passed. Other native engines, operating systems, managed deployment, hosted services and published registry or image promotion require separate qualification.
+
+### Native load engine qualification
+
+The `Native load engines` workflow runs three independent profiles on Linux x64 and Linux arm64. Each workload sends requests to a loopback server and compares the runner's observations to the responses served. Qualification requires the exact number of selected tests with zero skips.
+
+| Profile | Native tool versions | What the tests exercise | Cases per architecture |
+| --- | --- | --- | ---: |
+| Classic | ApacheBench 2.3 revision 1923142 (apache2-utils 2.4.66-2ubuntu2), Siege 4.1.6, Tsung 1.8.0, Vegeta 12.13.0 | ApacheBench non-2xx reporting, Siege CSV success and failure on one URL, Tsung protocol observations, Vegeta success and failure at a fixed rate | 5 |
+| Python | Locust 2.43.1 and Molotov 2.6 on CPython 3.11.15 | Native request events, failed transactions, multiprocess execution, and failed HTTP exchange evidence | 5 |
+| JVM | Gatling 3.13.5 on Temurin 21.0.9+10 and The Grinder 3.11 on Temurin 8u472-b08 | Compiled Gatling simulation and instrumented Grinder script, each with a successful and a failing request | 2 |
+
+The classic jobs verify SHA-256 for the Ubuntu packages and the upstream Vegeta archive before installation. Python jobs install from PyPI using a hash-locked dependency list in a fresh virtual environment. JVM jobs verify the SHA-256 of both Maven Central distributions, then execute the Gatling fixture against the bundled Maven repository in offline mode. The jobs provision the tools in their own test environments. See the [native load workflow](../.github/workflows/native-load.yml).
