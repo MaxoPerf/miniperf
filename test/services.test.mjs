@@ -1,0 +1,112 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createBuiltinService, createBuiltinReporter, ToolCheckComplete } from '../dist/services.js';
+import { ResultAggregator } from '../dist/results.js';
+
+async function setup(t, overrides={}) {
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-services-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const output=[];
+  return {dir, output, options:{projectDir:dir, artifactsDir:dir, explicitUserConfig:true, stopReason:()=>({exitCode:3,message:'criterion failed'}), results:new ResultAggregator(), output:line=>output.push(line), ...overrides}};
+}
+const ctx={signal:new AbortController().signal, emit:async()=>{}, reportFailure:()=>{}};
+const poll=async fn=>{for(let i=0;i<100;i++){try{const result=await fn();if(result)return result;}catch(e){if(e.code!=='ENOENT')throw e;} await new Promise(r=>setTimeout(r,20));} throw Error('timed out');};
+
+test('shell stages preserve env and execute check once, with shutdown state', async t=>{
+  const {dir,options}=await setup(t);
+  const svc=createBuiltinService('shellexec',{
+    prepare:'printf prepare > prepare.txt',
+    startup:{command:'printf "$LOCAL_ENV" > startup.txt',env:{LOCAL_ENV:'works'}},
+    check:'printf x >> check.txt',
+    shutdown:'printf "%s|%s|%s" "$TAURUS_EXIT_CODE" "$TAURUS_STOPPING_REASON" "$TAURUS_ARTIFACTS_DIR" > stop.txt',
+    'post-process':'printf done > post.txt',
+  },options);
+  await svc.prepare(ctx); await svc.startup(ctx); await svc.check(ctx); await svc.check(ctx); await svc.shutdown(ctx); await svc.postProcess(ctx);
+  assert.equal(await readFile(join(dir,'prepare.txt'),'utf8'),'prepare');
+  assert.equal(await readFile(join(dir,'startup.txt'),'utf8'),'works');
+  assert.equal(await readFile(join(dir,'check.txt'),'utf8'),'x');
+  assert.equal(await readFile(join(dir,'stop.txt'),'utf8'),`3|criterion failed|${dir}`);
+  assert.equal(await readFile(join(dir,'post.txt'),'utf8'),'done');
+});
+
+test('background process receives bounded shutdown and preserves output artifacts', {timeout:8000}, async t=>{
+  const {dir,options}=await setup(t);
+  const cmd=`exec ${JSON.stringify(process.execPath)} -e 'process.stdout.write("ready\\n");process.stderr.write("warning\\n");setInterval(()=>{},1000)'`;
+  const svc=createBuiltinService('shellexec',{startup:{command:cmd,background:true}},options);
+  t.after(async()=>{try {await svc.shutdown(ctx); await svc.postProcess(ctx);} catch {}});
+  await svc.prepare(ctx); await svc.startup(ctx);
+  await poll(async()=>(await readFile(join(dir,'shellexec_startup_0.out'),'utf8')).includes('ready')); 
+  await svc.shutdown(ctx); await svc.postProcess(ctx);
+  assert.match(await readFile(join(dir,'shellexec_startup_0.err'),'utf8'),/warning/);
+});
+
+test('shell checks propagate nonzero status, ignore-failure works, untrusted config refuses',async t=>{
+  const {options}=await setup(t);
+  assert.throws(()=>createBuiltinService('shellexec',{prepare:'true'},{...options,explicitUserConfig:false}),/explicitly authored/);
+  const bad=createBuiltinService('shellexec',{prepare:'exit 7'},options);
+  await assert.rejects(bad.prepare(ctx),/exited 7/);
+  const ignored=createBuiltinService('shellexec',{prepare:{command:'exit 7','ignore-failure':true}},options);
+  await ignored.prepare(ctx); await ignored.shutdown(ctx); await ignored.postProcess(ctx);
+  assert.equal(createBuiltinService('unsupported',{},options),undefined);
+});
+
+test('tool checker runs actual registered checks, continues through failures and filters',async t=>{
+  const called=[]; const {options}=await setup(t,{moduleSettings:{include:'a,b'}});
+  options.installTools={a:async()=>{called.push('a'); throw Error('bad');},b:async()=>called.push('b'),c:async()=>called.push('c')};
+  const check=createBuiltinService('install-checker',{},options);
+  await assert.rejects(check.prepare(ctx),/Tool checks failed: a/);
+  assert.deepEqual(called,['a','b']);
+  options.installTools.a=async()=>called.push('a');
+  await assert.rejects(createBuiltinService('install-checker',{},options).prepare(ctx), ToolCheckComplete);
+});
+
+const sample=(label,outcome,elapsedMs,error)=>({timestampMs:1000,scenarioId:'scn-abc1234567',scenarioRef:'cart',executor:'fixture',sampleKind:'transaction',label,outcome,elapsedMs,...(error?{error}:{})});
+test('final stats and JUnit report use actual canonical counts and escaped diagnostics',async t=>{
+  const {dir,options,output}=await setup(t);
+  options.results.add(sample('checkout & cart','passed',10));
+  options.results.add(sample('checkout & cart','failed_assertion',500,{code:'200',message:'expected <ready>'}));
+  options.results.add(sample('checkout & cart','failed_error_code',1000,{code:'503',message:'unavailable'}));
+  await createBuiltinReporter('final_stats',{},options).flush(ctx);
+  assert.match(output.join('\n'),/Samples count: 3, 66\.67% failures/);
+  const report=createBuiltinReporter('junit-xml',{},options); await report.flush(ctx);
+  const xml=await readFile(join(dir,'xunit.xml'),'utf8');
+  assert.match(xml,/name="checkout &amp; cart"/);
+  assert.match(xml,/<failure message="expected &lt;ready&gt;"/);
+  assert.match(xml,/<error message="unavailable"/);
+  assert.throws(()=>createBuiltinReporter('junit-xml',{'data-source':'pass-fail'},options),/Unsupported/);
+  assert.equal(createBuiltinReporter('unknown',{},options),undefined);
+});
+
+
+test('tool checker invokes digest-verified installer and launches installed tool', async t=>{
+  const {createHash}=await import('node:crypto');
+  const {createServer}=await import('node:http');
+  const {execFileSync}=await import('node:child_process');
+  const {installTool}=await import('../dist/tools.js');
+  const binary=Buffer.from('#!/bin/sh\nif [ "$1" = "--version" ]; then echo fixture-1; else echo workload-ok; fi\n');
+  const server=createServer((_req,res)=>res.end(binary));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const {dir,options}=await setup(t,{moduleSettings:{include:['fixture']}});
+  let installed;
+  options.installTools={fixture:async()=>{installed=await installTool({name:'fixture',version:'1',sha256:createHash('sha256').update(binary).digest('hex'),urls:[`http://127.0.0.1:${server.address().port}/binary`],cacheDir:join(dir,'cache'),versionArgs:['--version'],expectedVersion:'fixture-1'});}};
+  await assert.rejects(createBuiltinService('install-checker',{},options).prepare(ctx), ToolCheckComplete);
+  assert.equal(execFileSync(installed.path,[],{encoding:'utf8'}).trim(),'workload-ok');
+});
+
+
+test('interrupting a foreground hook terminates its child and propagates abort', {timeout:8000}, async t=>{
+  const {dir,options}=await setup(t);
+  const controller=new AbortController(), local={...ctx,signal:controller.signal};
+  const command=`exec ${JSON.stringify(process.execPath)} -e 'require("fs").writeFileSync("ready",String(process.pid));setInterval(()=>{},1000)'`;
+  const svc=createBuiltinService('shellexec',{prepare:command},options);
+  t.after(async()=>{try{await svc.shutdown(local); await svc.postProcess(local);}catch{}});
+  const running=svc.prepare(local);
+  const pid=Number(await poll(async()=>await readFile(join(dir,'ready'),'utf8')));
+  controller.abort(new Error('interrupted'));
+  await assert.rejects(running,/interrupted/);
+  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
+});
