@@ -103,3 +103,24 @@ test('normal YAML CLI polls multiple Graphite sources while a replay workload ru
     assert.match(csv,new RegExp('^ts,'+name+'\\r?\\n[\\d.]+,7\\r?\\n$'));
   }
 });
+
+test('render timeout closes a stalled body, then the next eligible poll recovers and caches the result', {timeout:6000},async t=>{
+  const closed=Promise.withResolvers(),samples=[],warnings=[];
+  let calls=0;
+  const {dir,address}=await fixture(t,(_req,res)=>{
+    if (++calls===1) {
+      res.on('close',()=>closed.resolve());
+      res.write('[');
+    } else res.end(JSON.stringify([point('cpu',[3,1,null])]));
+  });
+  const svc=createBuiltinService('monitoring',{graphite:[{address,metrics:['cpu'],timeout:'1s',interval:'1s'}]},
+    {artifactsDir:dir,onMonitoring:s=>samples.push(s),warning:w=>warnings.push(w)});
+  await svc.prepare(context);
+  try {
+    await svc.check(context);await closed.promise;
+    assert.equal(warnings.length,1);assert.deepEqual(samples,[]);
+    await svc.check(context);await svc.check(context);
+    assert.equal(calls,2);assert.deepEqual(samples.map(s=>s.value),[1,1]);
+    assert.equal(samples[0].ts,samples[1].ts);
+  } finally { await svc.shutdown(context); }
+});
