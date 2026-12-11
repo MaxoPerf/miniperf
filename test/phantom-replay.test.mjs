@@ -12,8 +12,7 @@ import { replayExecutors } from '../dist/executors/replay.js';
 
 const run = promisify(execFile),
   cli = resolve('dist/cli.js');
-const root = process.env.MINIPERF_TEST_PHANTOM_ROOT,
-  template = process.env.MINIPERF_TEST_PHANTOM_TEMPLATE;
+const root = process.env.MINIPERF_TEST_PHANTOM_ROOT;
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-phantom-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -103,7 +102,7 @@ test('failed traces require an unambiguous exact native match before publishing 
 
 test(
   'genuine Linux Phantom HTTP workload feeds CLI phout replay, failure inspection and criteria',
-  { skip: !(root && template), timeout: 180_000 },
+  { skip: !root, timeout: 180_000 },
   async (t) => {
     const dir = await fixture(t),
       hits = [];
@@ -138,38 +137,14 @@ test(
       rows.push(Buffer.from(`${raw.length} 0 ${label}\n`), raw, Buffer.from('\n'));
     }
     await writeFile(join(dir, 'schedule'), Buffer.concat(rows));
-    const source = await readFile(template);
-    assert.equal(
-      createHash('sha256').update(source).digest('hex'),
-      'ce6fc7191509f4c8c20c8201ce775795a89fa462d5bdc7930173857b8f1c6f85',
-    );
-    const substitutions = {
-      modules_path: join(root, 'usr/lib/phantom'),
-      additional_modules: '',
-      threads: 1,
-      log: 'engine.log',
-      kpi_file: 'phout',
-      full_log: 'full.log',
-      full_log_level: 'proto_warning',
-      source: 'source_t source_log = source_log_t { filename = "schedule" }',
-      ssl: '',
-      address: '127.0.0.1',
-      port,
-      timeout: 3000,
-      instances: 1,
-      stat_log: 'stat.log',
-    };
-    const conf = source.toString().replace(/\$(\w+)/g, (_, key) => {
+    const source = await readFile(new URL('./fixtures/phantom-loopback.conf', import.meta.url), 'utf8');
+    const substitutions = { modules_path: join(root, 'usr/lib/phantom'), port };
+    const conf = source.replace(/\$(\w+)/g, (_, key) => {
       assert.ok(Object.hasOwn(substitutions, key));
       return substitutions[key];
     });
     await writeFile(join(dir, 'phantom.conf'), conf);
-    const phantom = join(root, 'usr/bin/phantom'),
-      nativeEnv = {
-        ...process.env,
-        OPENSSL_CONF: '/dev/null',
-        LD_LIBRARY_PATH: join(root, 'usr/lib/x86_64-linux-gnu'),
-      };
+    const phantom = join(root, 'usr/bin/phantom');
     assert.equal(
       createHash('sha256')
         .update(await readFile(phantom))
@@ -177,7 +152,7 @@ test(
       'e03b51b0d07ff4e4aac85c0555a14dda868bf71b0c305953d0c36fad14c52bbd',
     );
     for (const step of ['check', 'run'])
-      await run(phantom, [step, 'phantom.conf'], { cwd: dir, env: nativeEnv, timeout: 30_000 });
+      await run(phantom, [step, 'phantom.conf'], { cwd: dir, timeout: 30_000 });
     assert.deepEqual(hits, [
       ['GET', '/ok', ''],
       ['POST', '/fail', requestBody],

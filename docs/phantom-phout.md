@@ -26,6 +26,6 @@ miniperf inspect ./results --filter=passed
 miniperf inspect ./results --filter=failed_error_code --show-evidence
 ```
 
-Snapshot limits are 16 MiB per file and 100,000 samples. The recorded native witness used Linux x86-64 Phantom `0.14.0~pre65load5nmu`, its matching shared modules and OpenSSL 1.1. The repository test runs this binary when `MINIPERF_TEST_PHANTOM_ROOT` and `MINIPERF_TEST_PHANTOM_TEMPLATE` point to the extracted packages and historic configuration template. The managed MaxoPerf smoke INI has a separate input contract. Neither pinned Taurus distribution dispatches that smoke or reads a raw phout.
+Snapshot limits are 16 MiB per file and 100,000 samples. The native test uses the Linux amd64 Phantom package `0.14.0~pre65load5nmu`. Set `MINIPERF_TEST_PHANTOM_ROOT` to its extracted root to run the repository's [loopback HTTP workload](../test/fixtures/phantom-loopback.conf).
 
-The Linux amd64 `phantom-replay` CI job verifies the SHA-256 digests of the native archives and template, extracts them in a temporary directory, runs the loopback test and checks that every test ran. Its artifact contains the input provenance, candidate commit, and TAP with the measured native results. After a local build, run the same gate with `bash scripts/ci/qualify-phantom.sh /path/to/archive-cache /path/to/new-receipt`.
+The Linux amd64 `phantom-replay` CI job verifies the native archive's SHA-256 digest and checks that every test ran. Its artifact contains the input provenance, candidate commit, and TAP with the measured native results. After a local build, run the same gate with `bash scripts/ci/qualify-phantom.sh /path/to/archive-cache /path/to/new-receipt`.

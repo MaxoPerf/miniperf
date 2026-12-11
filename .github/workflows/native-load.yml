@@ -133,7 +133,7 @@ jobs:
           node-version: 22.14.0
           cache: npm
       - run: npm ci && npm run build
-      - name: Cache pinned Phantom distribution and historical template
+      - name: Cache pinned native Phantom package
         uses: actions/cache@v4
         with:
           path: ~/.cache/miniperf-phantom
