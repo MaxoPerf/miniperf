@@ -75,3 +75,10 @@ The `Native load engines` workflow runs three independent profiles on Linux x64 
 | JVM | Gatling 3.13.5 on Temurin 21.0.9+10 and The Grinder 3.11 on Temurin 8u472-b08 | Generated HTTP Gatling scenarios, Java and Scala source, standalone JARs, class or resource selection, failing compilation and an instrumented Grinder script, plus both native runners through the CLI | 11 |
 
 The classic jobs verify SHA-256 for the Ubuntu packages and the upstream Vegeta archive before installation. Python jobs install from PyPI using a hash-locked dependency list in a fresh virtual environment. JVM jobs verify the SHA-256 of both Maven Central distributions, then execute the Gatling fixture against the bundled Maven repository in offline mode. The jobs provision the tools in their own test environments. See the [native load workflow](https://github.com/MaxoPerf/miniperf/actions/workflows/native-load.yml).
+
+
+### Run the complete local qualification suite
+
+From a source checkout, run `npm ci`, configure the native engines, then run `npm run test:qualification`. It builds the CLI and SDK and runs every test file in both packages. The TAP output includes each workload and the final totals. A skipped case, a pending case, a failure or a cancelled run produces an unsuccessful exit. The ordinary `npm test` command remains available for development with a subset of the native tools installed.
+
+The [Linux native workflow](../.github/workflows/native.yml) and [load engine workflow](../.github/workflows/native-load.yml) contain the pinned setup commands for their profiles. Some desktop, hosted and remote environments require separate qualification. The TAP totals describe the tests and fixtures exercised locally.
