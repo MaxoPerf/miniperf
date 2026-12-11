@@ -94,6 +94,13 @@ jobs:
           printf 'MINIPERF_TEST_CHROME=%s\n' "$PWD/chrome-linux64/chrome" >> "$GITHUB_ENV"
           printf 'MINIPERF_TEST_CHROMEDRIVER=%s\n' "$PWD/chromedriver-linux64/chromedriver" >> "$GITHUB_ENV"
       - name: Run selected native suites without skips
-        run: node scripts/qualify-native.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/native-tmp"
+          printf '%s\n' '{"sdk":{"version":"8.0.406","rollForward":"disable"}}' > "$GITHUB_WORKSPACE/global.json"
+          printf '%s\n' '{"sdk":{"version":"8.0.406","rollForward":"disable"}}' > "$RUNNER_TEMP/native-tmp/global.json"
+          export TMPDIR="$RUNNER_TEMP/native-tmp"
+          node scripts/qualify-native.mjs
       - name: Verify offline bundle and packed CLI workload
         run: node --test test/offline-bundle.test.mjs
