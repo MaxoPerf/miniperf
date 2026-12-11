@@ -1,6 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
-export type FunctionalCase = { label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; responseCode?: string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: {label:string; elapsedMs:number; failed:boolean}[] };
+import { networkAttachment, normalizeNavigation, type NavigationMetrics } from './playwright-metrics.js';
+export type FunctionalCase = NavigationMetrics & { verdictCode?: '200'|'500'; label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: {label:string; elapsedMs:number; failed:boolean}[] };
 export type FunctionalIdentity = { scenarioId: string; scenarioRef?: string; executor: string };
 const array = (x: any): any[] => x === undefined ? [] : Array.isArray(x) ? x : [x];
 export function readJUnitCases(text: string): FunctionalCase[] {
@@ -35,7 +36,15 @@ export function readPlaywrightCases(text: string): {cases: FunctionalCase[]; tra
       const steps: {label:string; elapsedMs:number; failed:boolean}[] = [];
       const visitSteps = (children:any[], prefix:string) => { for (const step of children) { const label=prefix ? `${prefix} > ${step.title}` : step.title; if (typeof step.title !== 'string') throw new Error('Invalid Playwright step title'); if (typeof step.duration === 'number' && Number.isFinite(step.duration) && step.duration >= 0) steps.push({label,elapsedMs:step.duration,failed:!!step.error}); if (Array.isArray(step.steps)) visitSteps(step.steps,label); } };
       if (Array.isArray(last?.steps)) visitSteps(last.steps,'');
-      cases.push({label:spec.title,status,timestampMs:Number.isFinite(parsed)?parsed:Date.now(),elapsedMs:typeof last?.duration === 'number' ? last.duration : null,message:last?.error?.message,...(status === 'failed' ? {failureKind: /(?:expect\(|AssertionError|assertion)/i.test(last?.error?.message ?? '') ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}),steps});
+      const receipt = last?.attachments?.find((item: any) => item.name === networkAttachment && typeof item.body === 'string');
+      let metrics: NavigationMetrics & {verdictCode?: '200'|'500'} = {};
+      if (receipt) {
+        const data = JSON.parse(Buffer.from(receipt.body, 'base64').toString('utf8'));
+        metrics = normalizeNavigation({status:typeof data.responseCode === 'string' ? Number(data.responseCode) : null,
+          connectTime:data.connectMs, latency:data.latencyMs, byteCount:data.bytes});
+        if (!metrics.responseCode && (data.verdictCode === '200' || data.verdictCode === '500')) metrics.verdictCode = data.verdictCode;
+      }
+      cases.push({...metrics,label:spec.title,status,timestampMs:Number.isFinite(parsed)?parsed:Date.now(),elapsedMs:typeof last?.duration === 'number' ? last.duration : null,message:last?.error?.message,...(status === 'failed' ? {failureKind: /(?:expect\(|AssertionError|assertion)/i.test(last?.error?.message ?? '') ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}),steps});
     }
     for (const child of node.suites ?? []) visit(child);
   };
@@ -51,7 +60,17 @@ export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity
     if (item.status !== 'skipped') {
       const unknown = item.status === 'broken' || item.status === 'unknown' || (item.status === 'failed' && (item.failureKind === undefined || item.failureKind === 'unknown'));
       const outcome = item.status === 'passed' ? 'passed' : item.failureKind === 'error-code' ? 'failed_error_code' : 'failed_assertion';
-      events.push({kind:unknown ? 'replay-unclassified' : 'observation',...common,sampleKind:'transaction',...(item.responseCode === undefined ? {} : {responseCode:item.responseCode}),...(!unknown && item.status === 'failed' && item.message ? {error:{code:item.responseCode ?? '',message:item.message}} : {}),outcome:unknown ? 'unclassified' : outcome,...(unknown && item.status !== 'unknown' ? {failureObserved:true} : {}),elapsedMs:item.elapsedMs});
+      events.push({
+        kind:unknown ? 'replay-unclassified' : 'observation', ...common, sampleKind:'transaction',
+        ...(item.verdictCode && {verdictCode:item.verdictCode}),
+        ...(item.bytes !== undefined && {bytes:item.bytes}),
+        ...(item.connectMs !== undefined && {connectMs:item.connectMs}),
+        ...(item.latencyMs !== undefined && {latencyMs:item.latencyMs}),
+        ...(item.responseCode !== undefined && {responseCode:item.responseCode}),
+        ...(!unknown && item.status === 'failed' && item.message && {error:{code:item.responseCode ?? '',message:item.message}}),
+        outcome:unknown ? 'unclassified' : outcome,
+        ...(unknown && item.status !== 'unknown' && {failureObserved:true}), elapsedMs:item.elapsedMs,
+      });
     }
     for (const step of item.steps ?? []) events.push({kind:'observation',...common,sampleKind:'step',stepLabel:step.label,outcome:step.failed ? 'failed_error_code' : 'passed',elapsedMs:step.elapsedMs});
     return events;

@@ -15,7 +15,7 @@ Set `execution[].executor` to the name in the first column. Use `scenario` to na
 | `vegeta` | Rate-limited HTTP workload | Native results encoded as JSON supply nanosecond latencies and HTTP status or network error. |
 | `grinder` | Jython script with an instrumented Test | Native data log records durations and counts errors. An error count alone leaves its cause unknown. |
 | `selenium` | Native pytest script or generated Chrome journey | Native case reports for scripts and measured request transactions for generated journeys. The generated Chrome capture can associate a failed HTTP exchange with its transaction. |
-| `playwright` | Playwright Test project running Chromium | The JSON report carries final attempt status and measured steps. A case, a step and an HTTP exchange describe different populations. |
+| `playwright` | Playwright Test project running Chromium | The JSON report carries final attempt status and measured steps. With Playwright Test 1.59.1, a single browser context can supply the first main-navigation HTTP status, connect time, latency and total response bytes. A browserless case supplies only its verdict code (200 or 500) to response-code criteria. Unavailable measurements stay absent. A case, a step and an HTTP exchange describe different populations. |
 | `apiritif` | Python test or generated HTTP case | Native case result and duration from the JUnit XML report. |
 | `pytest` | Python test file with pass, assertion failure, skip and setup failure | JUnit XML describes each case. Missing duration remains unavailable. |
 | `junit`, `testng` | JVM test classes | Native XML reports. The reader distinguishes recognizable assertion evidence from generic runtime errors. |

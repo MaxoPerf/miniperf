@@ -41,6 +41,11 @@ export class RunCriteria {
   }
   add(sample: MeasuredObservation, countWithoutConnect = false) {
     if (sample.sampleKind !== 'transaction') return;
+    if (sample.executor === 'playwright' && sample.responseCode === undefined && 'verdictCode' in sample &&
+        (sample.verdictCode === '200' || sample.verdictCode === '500')) {
+      // The reference reader uses a verdict bucket only for KPI rules when there was no HTTP status.
+      sample = {...sample, responseCode:sample.verdictCode};
+    }
     if (countWithoutConnect) this.countedWithoutConnect.add(sample);
     for (const scope of this.scopes) if (!scope.id || scope.id === sample.scenarioId) { if (sample.outcome==='unclassified') scope.data.addHistorical(sample); else scope.data.add(sample); }
   }
