@@ -18,7 +18,7 @@ const profiles = {
   ],
   jvm: [
     ['classic-gatling', '^native Gatling', 1],
-    ['gatling-correlation', '^generated Gatling ', 4],
+    ['gatling-correlation', '^generated Gatling ', 5],
     ['gatling-feeders-cli', '^generated Gatling ', 3],
     ['gatling-generated-cli', '^(generated Gatling CLI|default Gatling load)', 3],
     ...['JAR selects','source directory','rejects ambiguous','compiles Scala'].map(mode =>
