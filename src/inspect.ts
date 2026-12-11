@@ -1,3 +1,4 @@
+import {rampDuration} from './consolidator-filter.js';
 import { evidenceStream,isScopedEvidence } from './evidence-streams.js';
 import { parseScenarioManifest, type ScenarioManifestEntry } from './scenario-manifest.js';
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, type UntimedMarker } from './untimed.js';
@@ -124,6 +125,10 @@ export async function loadInspection(directory:string):Promise<{aggregate:Result
     }
   }
   const aggregate = new ResultAggregator();
+  if (names.includes('effective.json')) {
+    const config:unknown=JSON.parse(await readBounded(join(root,'effective.json'),{remaining:streamLimit}));
+    if (config && typeof config==='object' && !Array.isArray(config)) aggregate.rampDurationMs=rampDuration(config as Record<string,unknown>);
+  }
   aggregate.addHistoricalRows(timed,errors);
   aggregate.addUntimedRows(allUntimed);
   const evidence:ErrorBodyItem[] = [];

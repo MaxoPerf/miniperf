@@ -162,6 +162,15 @@ function summarize(buckets: readonly Bucket[], failures: readonly string[]): Res
 export class ResultAggregator {
   private readonly replayConcurrency = new ReplayConcurrency();
   private gaugeSequence = 0;
+  rampDurationMs = 0;
+  private firstTransactionMs = Infinity;
+  get cumulativeStartMs(): number | undefined {
+    return this.rampDurationMs && Number.isFinite(this.firstTransactionMs)
+      ? this.firstTransactionMs + Math.ceil(this.rampDurationMs/1000)*1000 : undefined;
+  }
+  private noteSecond(kind:SampleKind, timestampMs:number):void {
+    if (kind==='transaction') this.firstTransactionMs=Math.min(this.firstTransactionMs,timestampMs);
+  }
   constructor(private readonly runnerId?: string, private readonly nextGaugeSequence = () => ++this.gaugeSequence) {}
   private readonly data = new Map<string, Bucket>();
   private readonly failures: string[] = [];
@@ -209,6 +218,7 @@ export class ResultAggregator {
   }
   addHistoricalRows(rows: readonly HistoricalKpiRow[], errors: readonly HistoricalErrorRow[] = []): void {
     const next=[...this.historical,...expandOutcomeRows(structuredClone(rows))]; summarizeKpiRows(next);
+    for (const row of rows) this.noteSecond(row.sample_kind ?? 'transaction',row.timestamp*1000);
     this.historical=next; this.historicalErrors.push(...structuredClone(errors));
   }
 
@@ -231,6 +241,7 @@ export class ResultAggregator {
     for (const row of rows) {
       const identity = {timestampMs:row.timestamp*1000, scenarioId:row.scenario_id, scenarioRef:row.scenario_ref,
         executor:row.executor, label:row.label, sampleKind:row.sample_kind, stepLabel:row.step_label || undefined, outcome:row.outcome};
+      this.noteSecond(identity.sampleKind,identity.timestampMs);
       const key = keyOf(identity);
       if (this.data.has(key)) throw new Error('Duplicate untimed result population');
       const bucket = blank(identity);
@@ -277,6 +288,7 @@ export class ResultAggregator {
     if (replay && o.sampleKind === 'transaction') {
       this.replayConcurrency.add(identity.timestampMs, JSON.stringify([this.runnerId, replay.source]), o.label, replay.value);
     }
+    this.noteSecond(identity.sampleKind,identity.timestampMs);
     const key = keyOf(identity);
     let bucket = this.data.get(key);
     if (!bucket) { bucket = blank(identity); this.data.set(key, bucket); }
@@ -313,6 +325,7 @@ export class ResultAggregator {
 
   merge(other: ResultAggregator): void {
     if (other === this) throw new TypeError('cannot merge an aggregator into itself');
+    this.firstTransactionMs=Math.min(this.firstTransactionMs,other.firstTransactionMs);
     this.addHistoricalRows(other.historical,other.historicalErrors);
     for (const [key, source] of other.data) {
       let dest = this.data.get(key);
@@ -329,6 +342,9 @@ export class ResultAggregator {
   }
 
   snapshot(filter: ResultFilter = {}): ResultSummary {
+    if ((filter.sampleKind ?? 'transaction')==='transaction' && filter.fromMs===undefined && filter.toMs===undefined) {
+      filter={...filter,fromMs:this.cumulativeStartMs};
+    }
     for (const bound of [filter.fromMs, filter.toMs]) {
       if (bound !== undefined && (!Number.isSafeInteger(bound) || bound < 0 || bound % 1000 !== 0)) throw new RangeError('window bounds must be nonnegative whole second timestamps');
     }

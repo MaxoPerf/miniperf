@@ -1,3 +1,4 @@
+import {consolidatedLabels,rampDuration} from './consolidator-filter.js';
 import {nativeModulePrefix} from './display-names.js';
 import {consolidatorPercentiles} from './consolidator-percentiles.js';
 import {builtinClasses} from './builtin-modules.js';
@@ -153,10 +154,11 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   const reporters: Reporter[] = [];
   const monitoringListeners: Array<(sample:MonitoringSample)=>void>=[];
   const metricsChecks: LifecycleInstance[]=[];
-  let samples = 0, pending = 0;
+  let samples = 0, pending = 0, hasTransaction = false;
   const monitoring:MonitoringSample[]=[];
   let loop=performance.eventLoopUtilization();
   let delivery = Promise.resolve();
+  const projectSample=plan.provisioning==='local' ? consolidatedLabels(config) : (event:SampleEvent)=>event;
   const context: LifecycleContext = {
     signal,
     reportFailure(error) { controller.abort(error); },
@@ -165,8 +167,12 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       if (pending >= 256) return Promise.reject(new Error('Sample backlog exceeded; await emit() before producing more samples'));
       pending++;
       const work = delivery.then(async () => {
-        if (options.onSample) await options.onSample(event);
-        else if (event.kind==='observation') sharedResults.add(event as unknown as SampleObservation);
+        const projected=projectSample(event);
+        if (event.sampleKind==='transaction' && (event.kind==='observation' || event.kind==='replay-unclassified')) hasTransaction=true;
+        if (projected) {
+          if (options.onSample) await options.onSample(projected);
+          else if (projected.kind==='observation') sharedResults.add(projected as unknown as SampleObservation);
+        }
         if (event.kind === 'diagnostic') options.log?.(String(event.message ?? 'Native diagnostic'));
         if (event.kind !== 'failed-exchange' && event.kind !== 'diagnostic') {
           for (const reporter of reporters) await reporter.onSample?.(event, context);
@@ -186,6 +192,13 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   let failed = false;
   const remember = (err: unknown) => { if (!failed) { failure=err; failed=true; } };
   const sharedResults = options.aggregate ?? new ResultAggregator();
+  if (plan.provisioning==='local') {
+    const ramp=rampDuration(config);
+    if (ramp && plan.executions.some(e=>!['jmeter','external-results-loader'].includes(e.executor))) {
+      throw new Error('ramp-up-exclude requires native interval timestamps from JMeter or external-results-loader');
+    }
+    sharedResults.rampDurationMs=ramp;
+  }
   const assetRoots = new Set<string>();
   const scenario=plan.executions.length===1 ? plan.executions[0] : undefined;
   const recorder:RecorderScope={unsupported:plan.executions.map(e=>e.executor).filter(id=>!Object.hasOwn(functionalExecutors,id) && !Object.hasOwn(loadExecutors,id)),
@@ -385,5 +398,6 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
     releasePythonPath?.();
   }
   if (failed) throw failure;
-  return {samples:sharedResults.snapshot().count || samples, plugins:resolved, monitoring};
+  const transactions=sharedResults.snapshot().count;
+  return {samples:hasTransaction ? transactions : transactions || samples, plugins:resolved, monitoring};
 }

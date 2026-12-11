@@ -194,7 +194,7 @@ export class CriteriaEvaluator {
     }
     return this.state();
   }
-  finish(data: ResultAggregator): CriteriaState {
+  finish(data: ResultAggregator, cumulativeStartMs?:number): CriteriaState {
     if (this.finished) throw new Error('criteria already finished');
     this.finished = true;
     for (const entry of this.entries) {
@@ -203,7 +203,7 @@ export class CriteriaEvaluator {
         if (this.lastSecond < 0) entry.unavailable = true;
         continue;
       }
-      const value = valueFor(entry, data.snapshot({ sampleKind:c.tier, label: c.label || undefined }),this.trackedPercentiles,data);
+      const value = valueFor(entry, data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs:c.tier==='transaction' ? cumulativeStartMs : undefined }),this.trackedPercentiles,data);
       entry.unavailable = value === null;
       if (value !== null && matches(value,c.condition,c.threshold)) {
         entry.triggered = true;

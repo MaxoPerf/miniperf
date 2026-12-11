@@ -73,10 +73,10 @@ export class RunCriteria {
     }
   }
   reports() { return this.scopes.flatMap(scope=>scope.evaluator.reports()); }
-  finish() {
+  finish(cumulativeStartMs?:number) {
     let failure = this.stopVerdict?.exitCode === 3 ? this.stopVerdict : undefined;
     for (const {evaluator,data} of this.scopes) {
-      evaluator.finish(data);
+      evaluator.finish(data,cumulativeStartMs);
       const verdict = evaluator.firstVerdict(rule => rule.fail && (!rule.timeframeSeconds || !rule.stop));
       if (verdict) failure ??= new CriteriaExit(3, verdict.message);
     }
