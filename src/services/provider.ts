@@ -18,11 +18,18 @@ export class HostedClient {
     this.origin=origin.href.replace(/\/$/,''); this.fetcher=options.fetch ?? fetch;
     this.headers={Authorization:`Bearer ${options.apiKey}`,'X-Account-Id':options.accountId};
   }
-  private async request(path:string, init:RequestInit={}):Promise<unknown> {
+  async request(path:string, init:RequestInit={}):Promise<unknown> {
     const response=await this.fetcher(`${this.origin}${path}`,{...init,headers:{...this.headers,...init.headers},redirect:'error'});
     if (!response.ok) throw new HostedError(response.status,`Platform request failed (${response.status})`);
     const text=await response.text(); if (!text) return {};
     try {return JSON.parse(text);} catch {throw new Error('Platform returned invalid JSON');}
+  }
+  async putPresigned(url:string, bytes:Uint8Array, contentType:string):Promise<void> {
+    const target=new URL(url);
+    if (target.username || target.password || (target.protocol!=='https:' && !(target.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(target.hostname)))) throw new Error('Invalid upload destination');
+    let response:Response;
+    try {response=await this.fetcher(target.href,{method:'PUT',headers:{'Content-Type':contentType},body:bytes as BodyInit,redirect:'error'});} catch {throw new Error('File upload failed');}
+    if (!response.ok) throw new Error(`File upload failed (${response.status})`);
   }
   async preview(testId:string):Promise<HostedPreview> {
     id(testId,'tst'); const data=await this.request(`/v1/tests/${testId}`);
