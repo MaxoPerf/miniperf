@@ -185,7 +185,7 @@ test('native JMeter checks and runs plugins from its selected home in a fresh of
       execution:[{executor:'jmeter',scenario:{script:'plan.jmx'}}]};
     await writeFile(join(dir,'run.json'),JSON.stringify(config));
     return exec(process.execPath,[cli,...(install?['-install-tools']:[]),'run.json'],{
-      cwd:dir,env:{...process.env,JMETER_HOME:home,TAURUS_DISABLE_DOWNLOADS:'1'},timeout:45000,
+      cwd:dir,env:{...process.env,JMETER_HOME:home},timeout:45000,
     }).catch(err=>{err.message+='\n'+err.stdout+err.stderr;throw err;});
   };
   assert.match((await run('check',true)).stdout,/jmeter: 5\.6\.3/);
