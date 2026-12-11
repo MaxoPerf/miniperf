@@ -63,15 +63,18 @@ test('native NUnit project reports pass and failure through dotnet', {skip:(!pro
     await writeFile(join(dir,'Tests.cs'),`using NUnit.Framework; public class Tests { [Test] public void Pass() { Assert.That(1, Is.EqualTo(1)); } [Test] public void Fail() { Assert.That(1, Is.EqualTo(2)); } }`);
     const {events,error}=await execute('nunit',dir,'cases.csproj',process.env.MINIPERF_TEST_DOTNET);
     assert.ok(error);assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed']);
+    const dll=join(dir,'bin/Debug/net8.0/cases.dll'); const assembly=await execute('nunit',dir,dll,process.env.MINIPERF_TEST_DOTNET);assert.ok(assembly.error);assert.deepEqual(assembly.events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed']);
+    const selected=[],ctx={signal:new AbortController().signal,emit:async e=>selected.push(e),reportFailure:()=>{}};const instance=await functionalExecutors.nunit.create({scenario:{script:dll},projectDir:dir,moduleSettings:{command:process.env.MINIPERF_TEST_DOTNET,testFilter:'FullyQualifiedName~Pass'}},ctx);try{await instance.prepare(ctx);await instance.startup(ctx);while(!await instance.check(ctx))await new Promise(r=>setTimeout(r,20));}finally{await instance.shutdown(ctx);await instance.postProcess(ctx);}assert.equal(selected.filter(e=>e.kind==='functional-case').length,1);assert.equal(selected.find(e=>e.kind==='functional-case').status,'passed');
   } finally {await rm(dir,{recursive:true,force:true});}
 });
 
 test('native xUnit project reports pass and failure through dotnet', {skip:(!process.env.MINIPERF_TEST_DOTNET || !process.env.MINIPERF_TEST_NUGET_PACKAGES) && 'Set MINIPERF_TEST_DOTNET and MINIPERF_TEST_NUGET_PACKAGES'}, async () => {
   const dir=await mkdtemp(join(tmpdir(),'functional-xunit-'));
   try { await writeFile(join(dir,'cases.csproj'), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0"/><PackageReference Include="xunit" Version="2.9.3"/><PackageReference Include="xunit.runner.visualstudio" Version="3.0.2"/></ItemGroup></Project>`);
-    await writeFile(join(dir,'Tests.cs'),`using Xunit; public class Tests { [Fact] public void Pass() { Assert.Equal(1,1); } [Fact] public void Fail() { Assert.Equal(1,2); } }`);
+    await writeFile(join(dir,'Tests.cs'),`using Xunit; public class Tests { [Fact] public void Pass() { Assert.Equal(1,1); } [Fact] public void Fail() { Assert.Equal(1,2); } [Fact(Skip="disabled")] public void Skip() {} }`);
     const {events,error}=await execute('xunit',dir,'cases.csproj',process.env.MINIPERF_TEST_DOTNET);
-    assert.ok(error);assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed']);
+    assert.ok(error);assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed','skipped']);
+    const selected=[],ctx={signal:new AbortController().signal,emit:async e=>selected.push(e),reportFailure:()=>{}};const instance=await functionalExecutors.xunit.create({scenario:{script:join(dir,'bin/Debug/net8.0/cases.dll')},projectDir:dir,moduleSettings:{command:process.env.MINIPERF_TEST_DOTNET,testFilter:'FullyQualifiedName~Pass'}},ctx);try{await instance.prepare(ctx);await instance.startup(ctx);while(!await instance.check(ctx))await new Promise(r=>setTimeout(r,20));}finally{await instance.shutdown(ctx);await instance.postProcess(ctx);}assert.equal(selected.filter(e=>e.kind==='functional-case').length,1);assert.equal(selected.find(e=>e.kind==='functional-case').status,'passed');
   } finally {await rm(dir,{recursive:true,force:true});}
 });
 
@@ -117,4 +120,10 @@ test('generated Selenium scenario navigates a real Chrome browser', {skip:(!proc
  let count=0;const server=createServer((req,res)=>{count++;res.writeHead(200,{'content-type':'text/html'});res.end('<title>Generated</title>')});await new Promise(r=>server.listen(0,'127.0.0.1',r));const dir=await mkdtemp(join(tmpdir(),'generated-selenium-'));
  try{const events=[],ctx={signal:new AbortController().signal,emit:async e=>events.push(e),reportFailure:()=>{}};const instance=await functionalExecutors.selenium.create({scenario:{requests:[`http://127.0.0.1:${server.address().port}/`]},projectDir:dir,moduleSettings:{command:process.env.MINIPERF_TEST_SELENIUM_PYTEST,chromeBinary:process.env.MINIPERF_TEST_CHROME,driverPath:process.env.MINIPERF_TEST_CHROMEDRIVER,headless:true,noSandbox:true}},ctx);try{await instance.prepare(ctx);await instance.startup(ctx);while(!await instance.check(ctx))await new Promise(r=>setTimeout(r,20));}finally{await instance.shutdown(ctx);await instance.postProcess(ctx);}assert.ok(count>=1);assert.equal(events.filter(x=>x.kind==='observation').length,1);
  }finally{await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
+});
+
+test('native Robot directory honors variable file and tag selection', {skip:!process.env.MINIPERF_TEST_ROBOT && 'Set MINIPERF_TEST_ROBOT'}, async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'functional-robot-options-'));try{await writeFile(join(dir,'variables.py'),"VALUE='chosen'\n");await writeFile(join(dir,'cases.robot'),'*** Test Cases ***\nSelected\n    [Tags]    wanted\n    Should Be Equal    ${VALUE}    chosen\nExcluded\n    [Tags]    other\n    Fail    excluded case ran\n');
+ const events=[],ctx={signal:new AbortController().signal,emit:async e=>events.push(e),reportFailure:()=>{}};const instance=await functionalExecutors.robot.create({scenario:{script:dir,variables:'variables.py',tags:'wanted'},projectDir:dir,moduleSettings:{command:process.env.MINIPERF_TEST_ROBOT}},ctx);try{await instance.prepare(ctx);await instance.startup(ctx);while(!await instance.check(ctx))await new Promise(r=>setTimeout(r,20));}finally{await instance.shutdown(ctx);await instance.postProcess(ctx);}assert.equal(events.filter(x=>x.kind==='functional-case').length,1);assert.equal(events.find(x=>x.kind==='functional-case').status,'passed');
+ }finally{await rm(dir,{recursive:true,force:true});}
 });
