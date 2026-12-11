@@ -299,7 +299,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
         const fileInputs = (input:Record<string,unknown>) => execution.executor.includes(':') ? input :
           unpackedInputs(input,assetRoots,options.projectDir,options.artifactsDir ?? options.projectDir);
         const adapterConfig = {...fileInputs(execution.settings), scenario:fileInputs(execution.scenario), scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
-          ...(adapter === loadExecutors.jmeter ? {scenarioCatalog:config.scenarios} : {}),
+          ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog:config.scenarios} : {}),
           moduleSettings:mapping(moduleSettings[typeof execution.settings.executor==='string' ? execution.settings.executor : execution.executor], execution.executor),
           // Classic process adapters validate the authored options and do not consume live-control scope.
           ...(adapter === classicExecutors[execution.executor] ? {} : {runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId}),

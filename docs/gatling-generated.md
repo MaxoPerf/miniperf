@@ -52,6 +52,7 @@ Each generated run compiles under its own temporary directory, removed after fin
 | `headers`, `body` | Scenario and request headers merge case-insensitively. A request can send text, a JSON value under an application/json content type, or a mapping of simple form fields. |
 | `assert` | Each entry checks a response body substring or regular expression, or an exact `http-code`. `contains` accepts a single expectation or a list. `not: true` negates each check. |
 | `follow-redirects`, `think-time` | Request settings override scenario defaults. A fixed think time follows the request. Gatling's native throttling rules apply when throughput is enabled. |
+| `retrieve-resources` | On the execution scenario, `true` enables Gatling’s HTML resource inference. Gatling records each inferred HTTP request. |
 | `timeout`, `store-cache` | Scenario-wide per-request timeout and native HTTP cache control. |
 | `concurrency`, `iterations` | One virtual user and one iteration by default. Each user repeats the full chain. With a time cap and no positive iteration count, users repeat until the cap. |
 | `ramp-up`, `hold-for`, `throughput` | Gatling injects users over the ramp or starts them together. The maximum runtime is ramp plus hold. A positive integer throughput caps requests per second and requires a time cap. |
@@ -91,7 +92,44 @@ This example requests blue, green and blue again. Gatling takes one record from 
 
 A string entry such as `- stock.csv` uses comma separation. A mapping accepts `path`, `delimiter` and `loop`. A project-relative or absolute path must identify a local regular file. A delimiter is a single character, with `tab` and `\t` accepted for tab-separated files. Referenced columns use simple names such as `item_id`. Other headers can remain in the file unused. The header record can occupy up to 64 KiB. The loader snapshots each file in the private Maven project and checks its header. A short row can omit an unused trailing column. A request using an absent column stops the run before that request is sent. Earlier completed requests retain their measurements. Quoted cells can contain delimiters, doubled quotes and newlines.
 
-Use `${name}` or Gatling’s `#{name}` for a simple feeder column or a preceding `set-variables` string assignment. Values can appear in URL paths and queries, labels, header values, raw string bodies, form values and body checks. Configuration-level `settings.env` expansion happens before scenario generation; use `#{name}` for a session key that also occurs there. URL origins, methods, header names, structured JSON bodies and HTTP-code checks remain static. Extractors, feeder transforms, expression functions, included scenarios, nested controllers, header assertions and resource inference fall outside this generated grammar. Native simulation inputs have separate build and selection rules.
+Use `${name}` or Gatling’s `#{name}` for a simple feeder column, preceding `set-variables` string assignment, or saved response value. Values can appear in URL paths and queries, labels, header values, raw string bodies, form values and body checks. Configuration-level `settings.env` expansion happens before scenario generation; use `#{name}` for a session key that also occurs there. URL origins, methods, header names, structured JSON bodies and HTTP-code checks remain static.
+
+## Correlate requests across scenarios
+
+A successful response extractor saves a string in the current virtual user's session. Later requests in an included scenario or back in the calling scenario can use that value.
+
+```yaml
+execution:
+  - executor: gatling
+    scenario: catalog
+    iterations: 1
+scenarios:
+  catalog:
+    default-address: http://127.0.0.1:8080
+    requests:
+      - url: /order
+        extract-jsonpath:
+          order_id:
+            jsonpath: order.id
+            default: unassigned
+      - include-scenario: receipt
+  receipt:
+    requests:
+      - url: /orders/${order_id}/receipt
+```
+
+| Request field | Selector | Saved string |
+| --- | --- | --- |
+| `extract-jsonpath` | `jsonpath: order.id` | Gatling evaluates a JMESPath expression and extracts a string. A JSONPath root such as `$.order.id` is invalid here. |
+| `extract-regexp` | `regexp: 'pin=(.+?)!'` | The first capture of the first match. The reference accepts `match-no` and `template` without changing that selection. |
+| `extract-xpath` | `xpath: /stock/sku/text()` | First matching XML value. |
+| `extract-css-jquery` | `expression: '.item'` | Text of the first matching HTML element. |
+
+Each extractor accepts a nonempty string `default` for a missing match. With an empty or omitted default, a missing match fails the native check. A later request that needs the absent value fails expression resolution. Subsequent independent requests still run. The generated Java adapter also accepts a selector string directly and passes regex syntax to Gatling. The pinned Scala generator escapes parts of authored regex syntax when it writes source. Use a simple capture such as the one above when sharing a scenario between runners.
+
+`include-scenario` expands each named request list in order, and nested includes share the virtual user's current session. A child can specify its own `default-address`. With no address, the first included scenario inherits the execution scenario's address. Deeper includes fall back to that first included scenario's effective address. Protocol headers, feed data, caching and resource inference come from the execution scenario. A request can override headers. The owning scenario supplies its default think time and redirect behavior. Unknown and recursive includes stop preparation.
+
+The pinned Scala generator omits a request's entire assertion list when it contains a `headers` subject. Miniperf reports that subject as unsupported before execution. Arbitrary loop, conditional and transaction blocks, included `set-variables` blocks, feeder transforms, expression functions and `retrieve-resources-regex` are outside the qualified generated grammar. An authored native simulation can use the native Gatling DSL.
 
 ## Results
 

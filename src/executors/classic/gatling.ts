@@ -21,7 +21,7 @@ class Gatling implements LifecycleInstance {
     const scenario = mapping(this.config.scenario, 'scenario');
     const generated = scenario.script === undefined;
     this.generated = generated;
-    const accepted = ['executor','scenario','scenarioId','scenario-id','scenario-ref','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at'];
+    const accepted = ['executor','scenario','scenarioId','scenario-id','scenario-ref','scenarioName','scenarioCatalog','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at'];
     if (generated) accepted.push('concurrency','iterations','ramp-up','hold-for','throughput');
     const unknown = Object.keys(this.config).filter(key => !accepted.includes(key));
     if (unknown.length) throw new Error(`Unsupported native Gatling load options: ${unknown.join(', ')}`);

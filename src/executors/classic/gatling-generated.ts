@@ -49,12 +49,12 @@ function literal(value: string) {
   return encoded(value);
 }
 
-function expression(value: string, keys: Set<string>, used: Set<string>) {
+function expression(value: string, keys?: Set<string>, used?: Set<string>) {
   // Gatling 3.13 uses #{column}; convert the reference generator's legacy spelling.
   const text = value.replace(/[$#]\{([^}]*)\}|[$#]\{/g,(match, key: string | undefined) => {
     if (!key || !sessionKey.test(key)) throw new Error(`Unsupported Gatling expression: ${match}`);
-    if (!keys.has(key)) throw new Error(`Unknown Gatling session variable: ${key}`);
-    used.add(key);
+    if (keys && !keys.has(key)) throw new Error(`Unknown Gatling session variable: ${key}`);
+    used?.add(key);
     return '#{' + key + '}';
   });
   return encoded(text);
@@ -84,6 +84,7 @@ function checks(specs: unknown, keys: Set<string>, used: Set<string>) {
     const rule: Obj = isObject(spec) ? spec : {contains:spec};
     onlyKeys(rule, ['contains','subject','not','regexp'], 'assertion option');
     const subject = rule.subject ?? 'body';
+    if (subject === 'headers') throw new Error('Unsupported Gatling header assertion');
     const negated = flag(rule.not ?? false, 'assert.not');
     const regexp = flag(rule.regexp ?? false, 'assert.regexp');
     const values = Array.isArray(rule.contains) ? rule.contains : [rule.contains];
@@ -103,21 +104,79 @@ function checks(specs: unknown, keys: Set<string>, used: Set<string>) {
   return result.length ? `.check(${result.join(', ')})` : '';
 }
 
-function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[]) {
-  const keys = new Set(feeders.flatMap(feeder=>feeder.columns));
-  onlyKeys(scenario, ['requests','default-address','headers','think-time','follow-redirects','store-cache','timeout','data-sources'], 'scenario option');
-  if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Gatling requires a nonempty requests list');
-  let base = scenario['default-address'];
-  if (typeof base === 'string') requireStatic(base);
-  if (typeof base === 'string' && !/^[a-z][\w+.-]*:\/\//i.test(base)) base = 'http://' + base;
-  const parse = parseHttpRequest({'default-address':base, headers:scenario.headers});
-  // Validate shared options even when all individual requests override them.
-  const redirects = flag(scenario['follow-redirects'] ?? true, 'follow-redirects');
-  const pause = duration(scenario['think-time'], 'think-time');
+const extractors = [
+  ['extract-regexp', 'regexp', 'regex'],
+  ['extract-jsonpath', 'jsonpath', 'jmesPath'],
+  ['extract-xpath', 'xpath', 'xpath'],
+  ['extract-css-jquery', 'expression', 'css'],
+] as const;
+
+function responseExtractors(fields: Obj, keys: Set<string>) {
+  let checks = '';
+  for (const [option, selectorField, method] of extractors) {
+    if (!(option in fields)) continue;
+    const entries = mapping(fields[option], option);
+    delete fields[option];
+    for (const [name, spec] of Object.entries(entries)) {
+      if (!sessionKey.test(name)) throw new Error(`Invalid Gatling extractor variable: ${name}`);
+      const config = isObject(spec) ? spec : {[selectorField]:spec};
+      onlyKeys(config, [selectorField,'default', ...(method === 'regex' ? ['match-no','template'] : [])], option);
+      const selector = config[selectorField];
+      if (typeof selector !== 'string' || !selector) throw new Error(`Invalid Gatling ${option} selector`);
+      // The pinned generator emits jmesPath(), despite its YAML field name.
+      if (method === 'jmesPath' && /^\s*\$(?:\.|\[)/.test(selector))
+        throw new Error('Unsupported Gatling extract-jsonpath expression: expected a JMESPath selector');
+      let check = `${method}(${literal(selector)})${method === 'jmesPath' ? '.ofString()' : ''}`;
+      const fallback = config.default;
+      if (fallback !== undefined && fallback !== null && typeof fallback !== 'string')
+        throw new Error(`Gatling ${option} default must be a string`);
+      if (fallback) check += `.withDefault(${literal(fallback)})`;
+      checks += `.check(${check}.saveAs(${literal(name)}).name("${generatedAssertion} (${option})"))`;
+      keys.add(name);
+    }
+  }
+  return checks;
+}
+
+const scenarioOptions = ['requests','default-address','headers','think-time','follow-redirects','store-cache','timeout','data-sources','retrieve-resources'];
+
+function* includedRequests(scenario: Obj, catalog: Obj, parentAddress: unknown, stack: string[]):
+    Generator<{request:Obj, base:unknown, owner:Obj}> {
+  onlyKeys(scenario, scenarioOptions, 'scenario option');
+  const requests = scenario.requests ?? [];
+  if (!Array.isArray(requests) || (!stack.length && !requests.length)) throw new Error('Gatling requires a nonempty requests list');
+  const address = scenario['default-address'];
+  const base = address === '' || address == null ? parentAddress : address;
+  for (const item of requests) {
+    const request = typeof item === 'string' ? {url:item} : mapping(item, 'Gatling request');
+    if ('include-scenario' in request) {
+      onlyKeys(request,['include-scenario'],'include-scenario block');
+      const name = request['include-scenario'];
+      if (typeof name !== 'string' || !Object.hasOwn(catalog, name)) throw new Error(`Unknown Gatling include-scenario: ${String(name)}`);
+      if (stack.includes(name)) throw new Error(`Recursive Gatling include-scenario: ${[...stack,name].join(' -> ')}`);
+      // In the reference, deeper includes with no address fall back to the first
+      // included scenario's effective address, even beyond the second level.
+      yield* includedRequests(mapping(catalog[name], name), catalog, stack.length < 2 ? base : parentAddress, [...stack,name]);
+    } else {
+      if (stack.length && 'set-variables' in request) throw new Error('Unsupported Gatling set-variables inside include-scenario');
+      yield {request, base, owner:scenario};
+    }
+  }
+}
+
+function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], catalog: Obj) {
+  const feederKeys = new Set(feeders.flatMap(feeder=>feeder.columns));
+  const keys = new Set(feederKeys);
   const timeout = duration(scenario.timeout, 'timeout');
   if (scenario.timeout !== undefined && timeout === 0) throw new Error('Gatling timeout must be positive');
-  return scenario.requests.map((item, index) => {
-    const request = typeof item === 'string' ? {url:item} : mapping(item,`Gatling request ${index}`);
+  return Array.from(includedRequests(scenario,catalog,undefined,[]), ({request, base, owner}, index) => {
+    if (typeof base === 'string') {
+      requireStatic(base);
+      if (!/^[a-z][\w+.-]*:\/\//i.test(base)) base = 'http://' + base;
+    }
+    const parse = parseHttpRequest({'default-address':base, headers:scenario.headers});
+    const redirects = flag(owner['follow-redirects'] ?? true, 'follow-redirects');
+    const pause = duration(owner['think-time'], 'think-time');
     if ('set-variables' in request) {
       onlyKeys(request,['set-variables'],'set-variables block');
       let session = 'session';
@@ -125,6 +184,7 @@ function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[]) {
         if (!sessionKey.test(key) || typeof value !== 'string') throw new Error('Gatling set-variables requires simple keys and string values');
         session += `.set(${literal(key)}, ${literal(value)})`;
         keys.add(key);
+        feederKeys.delete(key);
       }
       return `exec(session -> ${session})`;
     }
@@ -144,6 +204,8 @@ function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[]) {
       fields.label ??= dynamicUrl;
       fields.url = dynamicUrl.replace(/[$#]\{[^}]*\}/g,'parameter');
     }
+    const captures = new Set<string>();
+    const extract = responseExtractors(fields,captures);
     const normalized = parse(fields, index);
     if (!normalized.label) throw new Error('Gatling request label must be nonempty');
     let action = `http(${expression(normalized.label,keys,used)}).httpRequest(${literal(normalized.method)}, ${expression(dynamicUrl ?? normalized.url,keys,used)})`;
@@ -161,11 +223,17 @@ function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[]) {
         for (const [key,value] of Object.entries(body)) action += `.formParam(${literal(key)}, ${expression(String(value),keys,used)})`;
       } else throw new Error('Gatling body requires text, simple form fields or JSON content-type');
     }
-    action += checks(assertions ?? [],keys,used);
+    for (const name of captures) keys.add(name);
+    const assertionKeys = new Set<string>();
+    action += extract + checks(assertions ?? [],keys,assertionKeys);
+    for (const name of assertionKeys) if (!captures.has(name)) used.add(name);
     if (!flag(followRedirects ?? redirects, 'follow-redirects')) action += '.disableFollowRedirect()';
     if (timeout) action += `.requestTimeout(Duration.ofMillis(${timeout}L))`;
     const think = thinkTime === undefined ? pause : duration(thinkTime, 'think-time');
-    const required = [...used].map(key => `crashLoadGeneratorIf(${literal('Gatling row missing session variable ' + key)}, session -> session.getString(${literal(key)}) == null)`);
+    // A missing feeder field is an invalid row. A missing capture is a native
+    // Gatling expression failure on the dependent action; later actions still run.
+    const required = [...used].filter(key => feederKeys.has(key)).map(key => `crashLoadGeneratorIf(${literal('Gatling row missing session variable ' + key)}, session -> session.getString(${literal(key)}) == null)`);
+    for (const name of captures) feederKeys.delete(name);
     return [...required,`exec(${action})`].join('.') + (think ? `.pause(Duration.ofMillis(${think}L))` : '');
   }).join('\n      .');
 }
@@ -176,7 +244,16 @@ export function generateGatlingSimulation(scenario: Obj, execution: Obj, feeders
   // A short row must not inherit a previous iteration's value for an absent column.
   const columns = [...new Set(feeders.flatMap(feeder => feeder.columns))];
   const reset = columns.length ? [`exec(session -> session${columns.map(key => `.remove(${literal(key)})`).join('')})`] : [];
-  const chain = [...reset,...feeds,requestChain(scenario,feeders)].join('\n      .');
+  const chain = [...reset,...feeds,requestChain(scenario,feeders,mapping(execution.scenarioCatalog,'scenario catalog'))].join('\n      .');
+  const resources = flag(scenario['retrieve-resources'] ?? false, 'retrieve-resources');
+  // Inferred requests inherit protocol headers. An explicit HTTP action may
+  // override these with its own headers, without changing sibling resources.
+  let protocolHeaders = '';
+  if (resources) for (const [name,value] of Object.entries(mapping(scenario.headers,'scenario headers'))) {
+    if (typeof value !== 'string') throw new Error('Request header values must be strings');
+    validateHeaderName(name); validateHeaderValue(name,value);
+    protocolHeaders += `.header(${literal(name)}, ${expression(value)})`;
+  }
   const cache = flag(scenario['store-cache'] ?? true, 'store-cache');
   const users = integer(execution.concurrency ?? 1, 'concurrency', 1);
   const ramp = duration(execution['ramp-up'], 'ramp-up');
@@ -206,7 +283,7 @@ public class MiniperfSimulation extends Simulation {
   {
     ChainBuilder journey = ${chain};
     ScenarioBuilder users = scenario("Miniperf").${loop}.on(journey);
-    setUp(users.injectOpen(${inject})).protocols(http${cache ? '' : '.disableCaching()'})${throttle}${total ? `.maxDuration(Duration.ofMillis(${total}L))` : ''};
+    setUp(users.injectOpen(${inject})).protocols(http${protocolHeaders}${resources ? '.inferHtmlResources()' : ''}${cache ? '' : '.disableCaching()'})${throttle}${total ? `.maxDuration(Duration.ofMillis(${total}L))` : ''};
   }
 }\n`;
 }
