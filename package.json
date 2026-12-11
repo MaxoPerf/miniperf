@@ -1,0 +1,57 @@
+{
+  "name": "@maxoperf/miniperf",
+  "version": "0.1.0",
+  "description": "Compose and run performance tests locally.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaxoPerf/miniperf.git"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "bin": {
+    "miniperf": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./schemas": {
+      "types": "./dist/schemas/index.d.ts",
+      "import": "./dist/schemas/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace @maxoperf/miniperf-sdk && tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "check:schemas": "node scripts/check-schemas.mjs"
+  },
+  "dependencies": {
+    "@maxoperf/miniperf-sdk": "0.1.0",
+    "ajv": "^8.17.1",
+    "semver": "^7.8.6",
+    "tar": "^8.1.7",
+    "undici": "^7.16.0",
+    "yaml": "^2.8.1",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/semver": "^7.8.0",
+    "@types/yauzl": "^3.4.0",
+    "typescript": "~5.9.3"
+  }
+}

@@ -1,0 +1,33 @@
+# miniperf
+
+miniperf is a local TypeScript test runner. This development branch includes the YAML configuration compiler, CLI, plugin SDK, lifecycle scheduler, native tool cache and offline schema catalog.
+
+## Run from source
+
+Use Node.js 22.12 or later and npm.
+
+```sh
+npm ci
+npm test
+node dist/cli.js --help
+```
+
+A lint-only run validates the configuration without starting a workload. Save this as `example.yml`.
+
+```yaml
+execution:
+  - executor: example:local
+    scenario: checkout
+scenarios:
+  checkout:
+    requests:
+      - http://127.0.0.1:8080/health
+```
+
+```sh
+node dist/cli.js -lint example.yml
+```
+
+To run an external executor, install its npm package in the project containing your configuration and list it in `settings.plugins`. Select the executor using its manifest ID and contribution name, for example `example:local`. An unregistered executor produces an error before execution. The [SDK guide](packages/sdk/README.md) describes how to build a plugin.
+
+`npm test` packs both packages, installs them in a clean consumer project, starts two executions from YAML and verifies the samples and final reporter flush. Built-in native engine adapters and managed execution are in development.
