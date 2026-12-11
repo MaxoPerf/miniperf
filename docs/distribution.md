@@ -26,6 +26,16 @@ Omit `--tool-cache` on install if the bundle has no tools or no tool cache is ne
 
 Bundle creation and installation currently support Linux x64 and arm64 only. The bundle records its creator's OS and architecture and rejects a different pair. The runtime resolver also has managed archive entries for k6 0.54.0 and JMeter 5.6.3 on macOS x64, macOS arm64 and Windows x64. These desktop targets await native workload qualification. An installed executable can be configured where no managed archive exists. JMeter needs a compatible Java installation. The selected native CI profile uses Java 17 and a separate Java 25 fixture to verify incompatible-runtime diagnostics; other Java versions and other platforms are not certified by that lane.
 
+## Replay the bundled checkout in a container
+
+From a source checkout, build the local image and replay its bundled native recording. This example runs as the image’s default non-root user and requires only local storage. The replay exits 3 because one of the twenty transactions failed the configured assertion. The second command reads the resulting artifacts in the same Docker volume and displays that one transaction at 186 ms.
+
+```sh
+docker build -t miniperf-local .
+docker run --rm --network none -v miniperf-checkout:/work miniperf-local -n -o settings.artifacts-dir=/work/results /opt/miniperf/examples/checkout/run.yml
+docker run --rm --network none -v miniperf-checkout:/work miniperf-local inspect /work/results --plain --filter=failed_assertion
+```
+
 ## Run a local workload
 
 With a verified k6 executable installed, start a local target in another terminal:

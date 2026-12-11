@@ -7,6 +7,8 @@
 !src/**
 !schemas/
 !schemas/**
+!examples/
+!examples/**
 !packages/
 !packages/sdk/
 !packages/sdk/**
