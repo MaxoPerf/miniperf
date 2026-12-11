@@ -1,3 +1,4 @@
+import {publisherBridge} from './selenium-publisher-bridge.js';
 // Fixed Selenium operations. All scenario strings enter this module as JSON data.
 const seleniumRuntime = String.raw`
 import re
@@ -110,6 +111,9 @@ POINTER_COMMANDS = {'doubleclick': 'double_click', 'contextclick': 'context_clic
 def run_actions(driver, actions, variables, timeout, host_assert):
     for action in actions:
         kind = action['kind']
+        if kind == 'testData':
+            driver._miniperf_publisher.perform(action)
+            continue
         if kind == 'hostAssertion':
             host_assert(driver, action['value'])
             continue
@@ -297,15 +301,17 @@ class FailedResponses:
 
 
 export function seleniumScript(payload: string): string {
-  return `import base64, importlib, json
+  return `import base64, importlib, json, os
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 ${seleniumRuntime}
+${publisherBridge}
 CONFIG = json.loads(${payload})
 
 def test_browser():
     config = CONFIG
+    publisher = TestDataBridge(config['publisherCommand'], os.environ.pop('MINIPERF_SELENIUM_PUBLISH_ENDPOINT', '')) if config.get('publisherCommand') else None
     host_assert = importlib.import_module(config['hostModule']).create_assert_only_host() if config['hostModule'] else None
     options = webdriver.ChromeOptions()
     if config['chromeBinary']:
@@ -321,6 +327,8 @@ def test_browser():
         options.set_capability('goog:loggingPrefs', {'performance':'ALL'})
     driver = webdriver.Chrome(options=options, service=Service(config['driverPath']) if config['driverPath'] else Service())
     try:
+        if publisher:
+            driver._miniperf_publisher = publisher
         if capture:
             driver.execute_cdp_cmd('Network.enable', {})
         run_journey(driver, config, host_assert, capture)
@@ -331,6 +339,10 @@ def test_browser():
                 with open(config['evidencePath'], 'w', encoding='utf-8') as stream:
                     json.dump(capture.captures, stream)
         finally:
-            driver.quit()
+            try:
+                if publisher:
+                    publisher.close()
+            finally:
+                driver.quit()
 `;
 }

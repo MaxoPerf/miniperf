@@ -98,3 +98,17 @@ Set the transport explicitly. `NONE` selects plaintext for this local fixture. I
 For a generated Chrome journey, set `generate-flow-markers: true` in the scenario or in `modules.selenium`. A scenario setting overrides the module setting. Each executed transaction sends a start and stop WebDriver marker. Native Apiritif action handlers registered in that worker thread receive the same session and lifecycle, including the test-data iteration when one is present.
 
 When `skip-on-failure: true` stops a journey, each remaining transaction sends a start and a skipped stop to the registered action handlers. The browser receives no command for those transactions. They contribute zero hits, errors and latency observations. An error in one handler while reporting a skipped case leaves the remaining handlers active.
+
+### Selenium test data publication
+
+Generated Selenium journeys can publish and un-publish test data at the HTTP(S) endpoint in `settings.master_publish_url`. Use the structured action with a literal helper call.
+
+```yaml
+actions:
+  - type: rawCode
+    param: "do_testdata_orchestration('publish', 'accounts', 'checkout', True)"
+  - type: rawCode
+    param: "do_testdata_orchestration('un-publish', 'accounts', 'checkout')"
+```
+
+Each publish creates a session UUID. Un-publish uses the most recent session for the same entity and target in that journey. The target defaults to the empty string and is then omitted from the POST. The optional fourth argument requests the browser thread’s current data row, including zero. If the thread has no row, the request carries `rowIndex: null`. A missing endpoint, an unpaired un-publish, a transport error or an HTTP error fails the transaction. Supply any signed endpoint through the run configuration. Only literal strings and booleans are accepted in this helper call.

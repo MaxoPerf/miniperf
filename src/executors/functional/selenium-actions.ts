@@ -1,3 +1,4 @@
+import {parsePublishAction, type PublishAction} from './selenium-publisher.js';
 import { durationMs, isObject } from '../../plan.js';
 
 type Locator = {by: string; selector: string};
@@ -7,6 +8,7 @@ function isElementCommand(value:string): value is ElementCommand {
   return elementCommands.some(command => command === value);
 }
 type BrowserAction =
+  | PublishAction
   | {kind: 'go' | 'assertTitle' | 'hostAssertion'; value: string}
   | {kind: 'storeTitle'; variable: string}
   | {kind: 'storeString'; variable: string; value: string}
@@ -58,6 +60,10 @@ function fromFields(action: Record<string, unknown>, hostAction?: string): Brows
     return {kind: 'hostAssertion', value: param};
   }
   const kind = type.toLowerCase();
+  if (kind === 'rawcode') {
+    if (Object.keys(action).some(k => k!=='type' && k!=='param' && !(k==='value' && value==null))) return unsupported();
+    return parsePublishAction(param);
+  }
   const locatorAction = isElementCommand(kind) || ['type','keys','asserttext','assertvalue','select','storetext','storevalue','waitfor'].includes(kind);
   if (Object.keys(action).some(key => {
     if (key === 'type') return false;
