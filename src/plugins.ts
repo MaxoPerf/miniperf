@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { SDK_VERSION, type PluginContributions } from '@maxoperf/miniperf-sdk';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { satisfies, valid, validRange } from 'semver';
-const kinds = ['executors', 'readers', 'generators', 'converters', 'provisioners', 'services', 'aggregators', 'listeners', 'reporters', 'installers', 'providers', 'panels', 'tools'] as const;
+const kinds = ['executors', 'readers', 'generators', 'converters', 'provisioners', 'services', 'aggregators', 'listeners', 'reporters', 'installers', 'providers', 'panels', 'tools', 'mcpTools'] as const;
 type Kind = typeof kinds[number];
 export type PluginRegistry = { [K in Kind]: Map<string, NonNullable<PluginContributions[K]>[string]> };
 export interface ResolvedPlugin { package: string; id: string; version: string; sdkVersion: string }
@@ -62,6 +62,9 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
       for (const [id, contribution] of Object.entries(entries)) {
         if (!/^[a-z0-9][a-z0-9._-]*$/.test(id) || !object(contribution)) throw new Error(`Invalid ${kind} contribution ${id} in plugin ${name}`);
         if (['executors', 'readers', 'generators', 'converters', 'provisioners', 'services', 'aggregators', 'listeners', 'providers'].includes(kind) && typeof contribution.create !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires create()`);
+        if (kind === 'mcpTools' && (!(m.capabilities as string[]).includes('mcp:read') || typeof contribution.evaluate !== 'function')) {
+          throw new Error(`MCP tool ${m.id}:${id} requires mcp:read and evaluate()`);
+        }
         const key = `${m.id}:${id}`;
         const map = registry[kind as Kind] as Map<string, unknown>;
         if (map.has(key)) throw new Error(`Duplicate contribution ${key} in ${kind}`);

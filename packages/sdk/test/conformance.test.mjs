@@ -59,4 +59,8 @@ test('packaged conformance checks config, capability, lifecycle, observer and lo
     const result=spawnSync('node',[cli,'check',entry,'--valid',good],{cwd:project,encoding:'utf8',env:{...process.env, FAIL_PHASE:phase}});
     assert.notEqual(result.status,0); assert.match(result.stderr,new RegExp(phase+' failed'));
   }
+  await writeFile(entry, `export default {manifest:{id:'read-tools',packageVersion:'1.0.0',sdkVersion:'^0.1.0',configSchema:{type:'object'},hooks:[],sampleKinds:[],controls:[],capabilities:['mcp:read']},contributions:{mcpTools:{inspect:{schemaVersion:'1.0.0',source:'diagnostics',description:'Read the validation status',inputSchema:{type:'object',properties:{},additionalProperties:false},evaluate(options,{data}){return {valid:data.valid}}}}}};`);
+  const checked=execFileSync('node',[cli,'check',entry,'--capabilities','mcp:read'],{cwd:project,encoding:'utf8'});
+  assert.match(checked,/MCP read tool: read-tools:inspect/);
+
 });

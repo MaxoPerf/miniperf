@@ -19,5 +19,6 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | live-control-config | 1.0.0 | miniperf | `sha256:2cdb95e49b9ef17002baf6711b41d6ba05448c73fbdaba75c6bc32a13a267776` | Initial explicit control configuration |
 | cohort-control-config | 1.0.0 | miniperf | `sha256:d3868763294017d98d5ced8a94316bd3d04e10cd539a7f04ecb1623abd0ee9b4` | Initial explicit control configuration |
 | scenario-kpi-untimed | 1.0.0 | miniperf | `sha256:d2519d3fa2973178fc6a65d4174ff8f60d028d694043cbe8b9d8c692411a1009` | Initial separate sidecar for outcomes with unavailable duration |
+| mcp-read-tool | 1.0.0 | miniperf-sdk | `sha256:0e2eaf439b2123b335389dfe115abd7e992c1d4e8d4d5f89d6ad7f9689806238` | Initial read-only tool metadata and scalar option schemas |
 
 Numeric wire discriminators remain numeric; semantic byte limits and per-outcome requirements are checked by the runtime validator. Historical fixture sets under `schemas/fixtures` are synthetic baseline examples, not evidence of released peers.

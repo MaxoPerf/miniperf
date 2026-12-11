@@ -1,12 +1,34 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { CliArgumentError } from './arguments.js';
+import { registerPluginTools } from './mcp-plugins.js';
 import { AssistantService } from './assistant/service.js';
 
 const filter = z.object({scenarioId:z.string().optional(),scenarioRef:z.string().optional(),executor:z.string().optional(),label:z.string().optional(),sampleKind:z.enum(['transaction','step','request']).optional(),stepLabel:z.string().optional(),outcome:z.enum(['all','passed','failed_error_code','failed_assertion']).optional(),fromMs:z.number().int().optional(),toMs:z.number().int().optional()}).strict();
 const text = (value:unknown) => ({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 const wrap = async (fn:()=>Promise<unknown>) => { try { return text(await fn()); } catch (error) { return {isError:true,...text({error:error instanceof Error ? error.message : 'Operation failed'})}; } };
-export async function createMcpServer(options: {workspace:string;allowWrites?:boolean;allowEvidenceDetails?:boolean}): Promise<McpServer> {
+interface McpOptions {workspace:string; allowWrites?:boolean; allowEvidenceDetails?:boolean; plugins?:readonly string[]}
+export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details]';
+export function parseMcpOptions(args: readonly string[]): McpOptions {
+  let workspace: string | undefined;
+  const plugins: string[] = [];
+  let allowWrites = false, allowEvidenceDetails = false;
+  for (let i=0; i<args.length; i++) {
+    const flag = args[i];
+    if (flag === '--allow-writes') allowWrites = true;
+    else if (flag === '--allow-evidence-details') allowEvidenceDetails = true;
+    else if (flag === '--workspace' || flag === '--plugin') {
+      const value = args[++i];
+      if (!value || value.startsWith('-')) throw new CliArgumentError(mcpUsage);
+      if (flag === '--plugin') plugins.push(value);
+      else if (workspace === undefined) workspace = value;
+      else throw new CliArgumentError('Only one MCP workspace may be specified');
+    } else throw new CliArgumentError(mcpUsage);
+  }
+  return {workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails};
+}
+export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   const service = await AssistantService.create(options.workspace,{allowWrites:options.allowWrites,allowEvidenceDetails:options.allowEvidenceDetails});
   const server = new McpServer({name:'miniperf',version:'1.0.0'});
   server.registerTool('project_validate',{description:'Validate a workspace configuration without running it.',inputSchema:{path:z.string().min(1)}}, async ({path})=>wrap(()=>service.validate(path)));
@@ -22,9 +44,10 @@ export async function createMcpServer(options: {workspace:string;allowWrites?:bo
   server.registerTool('evidence_detail',{description:'Read selected failed-exchange metadata; body snippets require explicit session access.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1),index:z.number().int().nonnegative(),includeBody:z.boolean().optional()}},async ({path,scenarioId,index,includeBody})=>wrap(()=>service.evidence(path,scenarioId,index,includeBody)));
   server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,writesEnabled:options.allowWrites === true,trafficControl:false,hosted:false,evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
   server.registerPrompt('explain_results',{description:'Explain a selected result cohort using a local results summary.',argsSchema:{question:z.string()}},({question})=>({messages:[{role:'user',content:{type:'text',text:`Explain the results with precise units and state missing evidence. User question: ${question}`}}]}));
+  await registerPluginTools(server,service,options.workspace,options.plugins ?? [],filter);
   return server;
 }
-export async function runMcpServer(options: {workspace:string;allowWrites?:boolean;allowEvidenceDetails?:boolean}): Promise<void> {
+export async function runMcpServer(options: McpOptions): Promise<void> {
   const server = await createMcpServer(options);
   await server.connect(new StdioServerTransport());
 }

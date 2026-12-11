@@ -37,10 +37,9 @@ async function main(argv: string[]): Promise<number> {
     return runAssistantCommand(argv.slice(1),process.cwd());
   }
   if (argv[0] === 'mcp') {
-    const flags = argv.slice(1);
-    if (flags.some(flag => !['--allow-writes','--allow-evidence-details'].includes(flag))) throw new CliArgumentError('Usage: miniperf mcp [--allow-writes] [--allow-evidence-details]');
-    const {runMcpServer} = await import('./mcp.js');
-    await runMcpServer({workspace:process.cwd(), allowWrites:flags.includes('--allow-writes'), allowEvidenceDetails:flags.includes('--allow-evidence-details')});
+    const {parseMcpOptions,runMcpServer,mcpUsage} = await import('./mcp.js');
+    if (argv.length === 2 && ['--help','-h'].includes(argv[1])) { process.stdout.write(mcpUsage+'\n'); return 0; }
+    await runMcpServer(parseMcpOptions(argv.slice(1)));
     return 0;
   }
   const options = parseArguments(argv);

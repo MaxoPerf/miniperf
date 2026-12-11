@@ -1,3 +1,5 @@
+import type { McpReadTool } from './mcp.js';
+export { mcpReadToolSchema, describeMcpReadTool, type McpReadTool } from './mcp.js';
 /** Public extension contract. Hooks may be synchronous or asynchronous. */
 export const SDK_VERSION = '0.1.0';
 export type Awaitable<T> = T | Promise<T>;
@@ -74,5 +76,6 @@ export interface PluginContributions {
   providers?: Record<string, Provider>;
   panels?: Record<string, Panel>;
   tools?: Record<string, Tool>;
+  mcpTools?: Record<string, McpReadTool>;
 }
 export interface Plugin { manifest: PluginManifest; contributions: PluginContributions }

@@ -55,7 +55,17 @@ async function check(file, options) {
     console.log(`SDK upgrade: ${old} -> ${sdk.version}; plugin ${installed.name}@${installed.version}`);
   } else console.log(`Locked: SDK ${sdk.version}; plugin ${installed.name}@${installed.version}`);
   const executors = Object.values(plugin.contributions.executors ?? {});
-  if (!executors.length) throw new Error('Conformance check requires an executor');
+  const tools = Object.entries(plugin.contributions.mcpTools ?? {});
+  if (!executors.length && !tools.length) throw new Error('Conformance check requires an executor or MCP read tool');
+  if (tools.length) {
+    if (!manifest.capabilities.includes('mcp:read')) throw new Error('MCP tools require the mcp:read capability');
+    const {describeMcpReadTool} = await import('../dist/index.js');
+    for (const [id,tool] of tools) {
+      if (!/^[a-z0-9][a-z0-9._-]*$/.test(id)) throw new Error('Invalid MCP contribution ID');
+      describeMcpReadTool(tool);
+      console.log(`MCP read tool: ${manifest.id}:${id}`);
+    }
+  }
   const reporters = Object.values(plugin.contributions.reporters ?? {});
   let pending = 0, queue = Promise.resolve(), failure;
   const controller = new AbortController();

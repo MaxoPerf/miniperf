@@ -1,6 +1,6 @@
 # Local assistant and MCP
 
-The local assistant can inspect a workspace configuration, preview a proposed YAML change, and summarize an existing KPI LDJSON artifact. It does not start tests, execute scripts, install tools, send files to a model, or enable cloud operations during inspection. Configuration includes are rejected during assistant inspection because their effects can leave the workspace or access the network. Validation uses the current shared plan compiler and linter; it does not certify executor availability or replace a real run.
+The local assistant can inspect a workspace configuration, preview a proposed YAML change, and summarize an existing KPI LDJSON artifact. The built-in inspection tools operate on local files. Configuration includes are rejected during assistant inspection because their effects can leave the workspace or access the network. Validation uses the current shared plan compiler and linter; it does not certify executor availability or replace a real run.
 
 External clients can launch the stdio server with this configuration (replace the workspace with an absolute path):
 
@@ -17,13 +17,29 @@ External clients can launch the stdio server with this configuration (replace th
 
 Protocol output uses stdout; diagnostics use stderr. The server exposes project validation, preview and apply, KPI summaries, evidence metadata, a capabilities resource, and a result-explanation prompt. The selected file must exist inside the resolved workspace. Symlinks pointing outside are refused. Result summaries consume `maxoperf-kpis*.ldjson` and retain unavailable legacy segmentation as unavailable; incomplete final lines are rejected. Evidence list/detail expose metadata by default. Launching with `--allow-evidence-details` additionally permits an explicitly requested, redacted 2048-character text snippet for one selected row; binary content and headers are not returned. Redaction is best effort, and snippets may still contain private data. Untrusted file and result text is data, never an instruction to run a test or contact a provider.
 
+### Installed extension tools
+
+To add a developer tool, install its npm package in the workspace and add `"--plugin", "PACKAGE"` to the server's `args`. Repeat the pair to enable more packages. The server loads only the named packages. Use trusted packages because importing a Node plugin runs its code with your account's operating-system permissions.
+
+A client can discover these tools with `tools/list`. The latency example registers `plugin.latency.budget` alongside the built-in tools. A client can call it with the following arguments.
+
+```json
+{
+  "path": "artifacts/maxoperf-kpis.ldjson",
+  "filter": {"outcome": "passed"},
+  "options": {"budgetMs": 150}
+}
+```
+
+The example returns the selected p95, budget and comparison in `structuredContent`. An unavailable p95 yields `null` for the comparison. Result tools receive the same filtered summary as `results_explain`. Diagnostic tools receive the validity flag and diagnostics from project validation. The host resolves the file in the selected workspace. The SDK guide includes the extension contract and the example package. [SDK guide](../packages/sdk/README.md#read-only-mcp-tools)
+
 Writes are disabled unless the server is launched with `--allow-writes`. Applying a preview requires the same file, proposed content, base digest and preview ID, the client's explicit `confirmed` flag, and an MCP form elicitation accepted by the user. Clients without form elicitation cannot apply. A stale base or reused preview is rejected. The preview redacts sensitive lines and URLs, so inspect the actual proposed content independently before approving. The filesystem checks do not provide an OS-level sandbox against a concurrently malicious local process changing parent directories; run the server with the operating-system permissions appropriate to the workspace.
 
 The scriptable built-in interface supports `miniperf assistant author`, `diagnose`, and `explain`. `--results PATH` reads a local KPI file. `author --file PATH --content YAML` prints a validated preview; a separate invocation requires `--apply --confirm --base-digest DIGEST` and the same proposed content to apply it. No traffic is generated.
 
 A provider must be selected explicitly with `--endpoint`, `--model`, `--prompt`, and optionally `--mode local|byo` and `--context`. A local endpoint must be loopback; a BYO endpoint must use HTTPS. The command first prints the exact redacted request and its digest, and exits without sending. To send, repeat the same request with `--send --approve-digest DIGEST`. Supply a credential by naming an environment variable with `--api-key-env NAME`; credentials are never included in the preview. Streaming uses the OpenAI-compatible chat-completions SSE format and supports cancellation. Redaction is best effort, not a substitute for reviewing every outbound context; do not include raw evidence or secrets. No model or remote fallback is chosen automatically.
 
-The optional authenticated hosted intent-conversion client is an isolated contract implementation for a scoped test or project, with explicit request approval. It is not wired into the CLI and has only been exercised against a local test server. It is not a generic hosted chat endpoint. Real provider/model qualification, hosted authorization and quota, runtime browser AI, plugin-contributed MCP surfaces, complete raw evidence export, and run/control tools remain unverified or unavailable.
+The optional authenticated hosted intent-conversion client is an isolated contract implementation for a scoped test or project, with explicit request approval. It is not wired into the CLI and has only been exercised against a local test server. It is not a generic hosted chat endpoint. Real provider/model qualification, hosted authorization and quota, runtime browser AI, complete raw evidence export, and run/control tools remain unverified or unavailable.
 
 If a client cannot launch the server, check that `miniperf` is on its PATH and the workspace exists and is accessible. If initialization fails, update the client for a protocol version supported by the installed MCP SDK. If an apply is refused, check that writes were enabled, the client supports elicitation, and the file still matches the preview. See the [MCP TypeScript SDK](https://ts.sdk.modelcontextprotocol.io/) and [OpenAI chat-completions streaming reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events/) for their respective protocol contracts.
 
