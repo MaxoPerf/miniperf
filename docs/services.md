@@ -28,6 +28,25 @@ The default executable is `appium` on `PATH`. The service binds to `127.0.0.1`, 
 
 The local qualification covers Appium **1.22.0** server startup, status and shutdown on Linux. A device session also requires a working driver and device or emulator. Automatic tool installation, saved Appium log files, Android device sessions and Appium 2.x/3.x fall outside this qualification.
 
+## Android emulator
+
+List `android-emulator` in `services` and supply the name of an installed AVD. A custom alias can use the class `bzt.modules.services.AndroidEmulatorLoader`.
+
+```yaml
+services:
+  - module: android-emulator
+    run-at: local
+modules:
+  android-emulator:
+    path: /opt/android-sdk/emulator/emulator
+    avd: test_pixel
+    timeout: 90
+```
+
+With a configured path, the SDK root is two directories above the emulator executable. With the path omitted, miniperf uses `$ANDROID_HOME/tools/emulator`. Preparation runs `-list-avds`. The service starts the selected AVD with `-avd` and uses `-report-console` on loopback to learn its ADB serial. It checks `adb shell getprop sys.boot_completed` until the command prints `1`. The default timeout is 30 seconds. Miniperf prefers the SDK’s `platform-tools/adb` and otherwise uses `adb` on `PATH`. Workloads inherit the selected SDK and `ANDROID_SERIAL`. Shutdown restores the environment, stops the launched emulator process, and retains nonempty `emulator-<avd>.out` and `.err` logs. A mismatched `run-at` skips the service. [Android emulator options](https://developer.android.com/studio/run/emulator-commandline) · [ADB device selection](https://developer.android.com/tools/adb)
+
+The POSIX subprocess tests use fixture executables for discovery, readiness and teardown. A real AVD boot remains unverified.
+
 ## Other service names
 
 | Service | Local behavior |
@@ -39,7 +58,6 @@ The local qualification covers Appium **1.22.0** server startup, status and shut
 | `screenshoter`, `capturehar` | Emit a warning in local runs. Hosted artifact retrieval is unavailable. |
 | `unpacker` | Extracts ZIP resources during preparation. See [ZIP resources](services-unpacker.md). |
 | `jmx-rampup` | Polls a local authenticated ramp controller when `modules.jmx-rampup.enabled` is true. |
-| `android-emulator` | No built-in implementation. |
 | `proxy2jmx` | Recorder sessions are unavailable. Import a script produced by an external recorder. |
 
 ## Run the native checks

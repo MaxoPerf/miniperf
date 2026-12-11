@@ -9,6 +9,7 @@ import { downloadsDisabled, resolveNativeTool } from './native-tools.js';
 import { createUnpackerService } from './services/unpacker.js';
 import { createPipInstallService } from './services/pip-install.js';
 import { createVirtualDisplay } from './services/virtual-display.js';
+import { createAndroidEmulator } from './services/android-emulator.js';
 import { createAppiumService } from './services/appium.js';
 import { createShellService, type ShellOptions } from './services/shell.js';
 import { createMonitoringService, type MonitoringSample } from './services/monitoring.js';
@@ -35,6 +36,7 @@ export function createBuiltinService(name:string, spec:Record<string,unknown>, o
   if (name === 'unpacker') return createUnpackerService(spec, options);
   if (name === 'pip-install') return createPipInstallService(spec, options);
   if (name === 'virtual-display') return createVirtualDisplay(spec,options.moduleSettings ?? {},options.output);
+  if (name === 'android-emulator') return createAndroidEmulator(spec,options.moduleSettings ?? {},options);
   if (name === 'appium') return createAppiumService(spec,options.moduleSettings ?? {});
   if (name === 'screenshoter' || name === 'capturehar') {
     if (options.provisioning && options.provisioning !== 'local') throw new Error(`Hosted capture is unavailable for ${name}`);

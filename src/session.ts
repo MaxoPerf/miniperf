@@ -56,6 +56,7 @@ const builtinClasses:Record<string,string> = {
   "bzt.modules.services.PipInstaller": "pip-install",
   "bzt.modules.services.InstallChecker": "install-checker",
   "bzt.modules.services.VirtualDisplay": "virtual-display",
+  "bzt.modules.services.AndroidEmulatorLoader": "android-emulator",
   "bzt.modules.services.AppiumLoader": "appium",
   "bzt.modules.services.JmeterRampup": "jmx-rampup",
   "bzt.modules.blazemeter.ServiceStubScreenshoter": "screenshoter",
