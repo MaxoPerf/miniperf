@@ -117,7 +117,7 @@ export async function loadInspection(directory:string):Promise<{aggregate:Result
     if (set.error) for (const row of records(await readBounded(join(root,set.error),errorBudget),'error')) {
       verifyIdentity(row,set.scenario);
       const key = JSON.stringify([row.runner_id,row.timestamp,row.scenario_id,row.scenario_ref,row.executor,row.label,
-        row.sample_kind,row.step_label,row.responseCode,row.responseMessage,row.errorType]);
+        row.sample_kind ?? 'transaction',row.step_label ?? '',row.responseCode,row.responseMessage,row.errorType]);
       if (errorKeys.has(key)) throw new Error('Duplicate retained error population');
       errorKeys.add(key);
       errors.push(row as unknown as HistoricalErrorRow);

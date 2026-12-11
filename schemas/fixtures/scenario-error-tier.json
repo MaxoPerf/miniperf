@@ -1,0 +1,22 @@
+[
+  {
+    "id": "scenario-error",
+    "version": "1.2.0",
+    "value": {
+      "schema_version": 1,
+      "timestamp": 100,
+      "scenario_id": "cart",
+      "scenario_ref": "cart",
+      "executor": "vegeta",
+      "source_kind": "error",
+      "aggregation": "1s",
+      "label": "Probe",
+      "sample_kind": "request",
+      "step_label": "",
+      "responseCode": "503",
+      "responseMessage": "HTTP 503",
+      "errorType": "error",
+      "sample_count": 1
+    }
+  }
+]

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -102,8 +102,9 @@ test('native saved Vegeta requests can be inspected with the passing-only overri
   const server = createServer((_req,res) => {
     const code = statuses.length ? 503 : 200;
     statuses.push(code);
-    res.writeHead(code);
-    res.end('fixture');
+    const body = JSON.stringify({message:code===503 ? 'native-503-response' : 'success-only',token:'native-test-secret'});
+    res.writeHead(code,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)});
+    res.end(body);
   });
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
@@ -111,7 +112,7 @@ test('native saved Vegeta requests can be inspected with the passing-only overri
   const file = join(dir,'run.json');
   const scenario = {requests:[`http://127.0.0.1:${server.address().port}/probe`]};
   await writeFile(file,JSON.stringify({
-    settings:{'artifacts-dir':out},
+    settings:{'artifacts-dir':out,captureErrorBodies:true},
     execution:[{executor:'vegeta',throughput:2,'hold-for':'1s',scenario}],
   }));
   await promisify(execFile)(process.execPath,[cli,'-n',file],{cwd:dir,timeout:18000});
@@ -124,4 +125,44 @@ test('native saved Vegeta requests can be inspected with the passing-only overri
   assert.equal(passed.count,1);
   assert.equal(passed.knownFailures,0);
   assert.ok(Number.isFinite(passed.p95Ms));
+  const names = await readdir(out);
+  const legacyFile = names.find(name=>name.startsWith('maxoperf-error-bodies.') && name.endsWith('.json'));
+  assert.ok(legacyFile);
+  assert.deepEqual(JSON.parse(await readFile(join(out,legacyFile),'utf8')),[]);
+  const sidecar = legacyFile.replace('maxoperf-error-bodies.','miniperf-scoped-error-bodies.v1.');
+  const raw = await readFile(join(out,sidecar),'utf8');
+  assert.doesNotMatch(raw,/native-test-secret|success-only/);
+  const measured = JSON.parse(raw);
+  assert.deepEqual(measured.map(item=>item.role),['first','last','last_n']);
+  for (const item of measured) {
+    assert.equal(item.sample_kind,'request');
+    assert.equal(item.capture_source,'vegeta-json');
+    assert.equal(item.response.status,503);
+    assert.deepEqual(JSON.parse(item.response.body_text),{message:'native-503-response',token:'[REDACTED]'});
+  }
+  for (const filter of ['--tier=transaction','--tier=step','--exclude-failed-transactions']) {
+    assert.deepEqual(JSON.parse(inspect(out,filter,'--show-evidence')).evidence,[]);
+  }
+  const args = ['--tier=request','--filter=failed_error_code','--show-evidence'];
+  assert.deepEqual(JSON.parse(inspect(out,'--tier=request','--filter=passed','--show-evidence')).evidence,[]);
+  const frequencies = (await readFile(join(out,'maxoperf-errors.ldjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
+  for (const row of frequencies) {
+    assert.equal(row.sample_kind,'request');
+    assert.equal(row.responseCode,'503');
+    assert.equal(row.sample_count,1);
+    assert.equal(inferVersion('scenario-error',row),'1.2.0');
+    for (const version of ['1.0.0','1.1.0','1.2.0']) assert.deepEqual(validate('scenario-error',version,row),[]);
+  }
+  assert.equal(frequencies.length,2);
+  const expected = measured.map(item=>({...item,evidence_match:'error_group'}));
+  assert.deepEqual(JSON.parse(inspect(out,...args)).evidence,expected);
+  assert.deepEqual(inspect(out,...args,'--plain').split('\n').filter(line=>line.startsWith('{')).map(line=>JSON.parse(line)),expected);
+  const pty = spawnSync('python3',[resolve('test/fixtures/terminal-scope-pty.py'),process.execPath,cli,'inspect',out,...args],{
+    encoding:'utf8',timeout:30000,input:JSON.stringify({size:[160,48],actions:[
+      {expect:['SAVED','Requests:']},{key:'e',expect:['Matching error group','native-503-response']},
+      {key:'t',expect:['Transactions:','No captured exchange']},
+    ]}),
+  });
+  assert.equal(pty.status,0,pty.stderr);
+  assert.doesNotMatch(pty.stdout,/native-test-secret|success-only/);
 });

@@ -6,7 +6,7 @@ import { isUntimedMarker, sidecarPath, type UntimedKpiRow } from './untimed.js';
 import { transactionHistogramMedian, transactionRecordedValue, transactionReportedExtreme } from './hdr.js';
 import { open, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ResultAggregator, type MeasuredObservation } from './results.js';
+import { ResultAggregator, type MeasuredObservation, type SampleKind } from './results.js';
 
 export interface ErrorDetail { responseCode?: string; responseMessage?: string }
 export interface LdjsonOptions {
@@ -20,7 +20,7 @@ export interface LdjsonOptions {
   flushIntervalMs?: number;
   allowedLatenessMs?: number;
 }
-type ErrorBucket = { timestamp: number; scenario_id: string; scenario_ref: string; executor: string; label: string; responseCode: string; responseMessage: string; errorType: 'assertion' | 'error'; sample_count: number };
+type ErrorBucket = { sample_kind?:SampleKind; step_label?:string; timestamp: number; scenario_id: string; scenario_ref: string; executor: string; label: string; responseCode: string; responseMessage: string; errorType: 'assertion' | 'error'; sample_count: number };
 interface Bucket { combinedSources:Map<string,boolean>; aggregate: ResultAggregator; errors: Map<string, ErrorBucket>; samples: number }
 
 async function reserve(directory: string, prefix: string): Promise<{path: string; handle: FileHandle}> {
@@ -149,8 +149,10 @@ export class LdjsonWriter {
       }
       const errorDetail = detail ?? (observation.error && {responseCode: observation.error.code, responseMessage: observation.error.message});
       if (errorDetail && observation.outcome !== 'passed' && observation.outcome !== 'unclassified') for (const label of labels) {
-        const e: ErrorBucket = {timestamp:second, scenario_id:observation.scenarioId, scenario_ref:observation.scenarioRef, executor:observation.executor, label, responseCode:redactResultText(errorDetail.responseCode ?? ''), responseMessage:redactResultText(errorDetail.responseMessage ?? ''), errorType:observation.outcome === 'failed_assertion' ? 'assertion' : 'error', sample_count:1};
-        const key = JSON.stringify([e.scenario_id,e.scenario_ref,e.executor,e.label,e.responseCode,e.responseMessage,e.errorType]);
+        const e: ErrorBucket = {timestamp:second, scenario_id:observation.scenarioId, scenario_ref:observation.scenarioRef, executor:observation.executor, label,
+          ...((observation.sampleKind !== 'transaction' || observation.stepLabel) && {sample_kind:observation.sampleKind,step_label:observation.stepLabel ?? ''}),
+          responseCode:redactResultText(errorDetail.responseCode ?? ''), responseMessage:redactResultText(errorDetail.responseMessage ?? ''), errorType:observation.outcome === 'failed_assertion' ? 'assertion' : 'error', sample_count:1};
+        const key = JSON.stringify([e.scenario_id,e.scenario_ref,e.executor,e.label,e.sample_kind ?? 'transaction',e.step_label ?? '',e.responseCode,e.responseMessage,e.errorType]);
         const existing = bucket.errors.get(key); if (existing) existing.sample_count++; else bucket.errors.set(key,e);
       }
       bucket.samples++; this.buffered++;

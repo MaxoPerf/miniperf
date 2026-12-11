@@ -18,6 +18,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | scenario-kpi | 1.1.0 | miniperf | `sha256:d90b35d1d0364176f6770cc0ca0d6b7b589fcb91031e2fc3338c419d73f067ca` | Add optional measured outcome_segments on the saved blended row. Managed transport keeps its v1 outcome rows. |
 | scenario-kpi | 1.2.0 | miniperf | `sha256:8ae69109fc819f6c51dd1594731a5d5bd08d187bf24bf5f6561dbb9b0b8117f1` | Document optional runner_id on local mixed-source results. Numeric wire discriminator remains 1. |
 | scenario-error | 1.1.0 | miniperf | `sha256:7e7ca24606aef31e635db8bdd45b197e8a295608502a8fe1b297989b65d7ec3a` | Document optional runner_id on local mixed-source results. Numeric wire discriminator remains 1. |
+| scenario-error | 1.2.0 | miniperf | `sha256:6d5da1190e37b97f20791a543f659ee747236854eb00a505b59c42d7c95a09b9` | Document the native tier and step dimension on measured error frequencies. |
 | scenario-kpi | 1.3.0 | miniperf | `sha256:664e97b31706daa2d4450eec3c71d2136216211c0ed0d6e42afdbfceb5fc1fc0` | Document optional measured avg_ct and avg_lt in seconds and total received bytes on complete populations. |
 | scenario-kpi | 1.4.0 | miniperf | `sha256:f3c9552d4998a359a703095d72abef5daee689a83477c882e287fba566fbda9a` | Add optional measured millisecond and thread facets and concurrency partitions for lossless rollups. |
 | config | 1.0.0 | miniperf | `sha256:5febc86cac459057e6eeb18ffec88de507d2ef01b4566401e60bee0e22d21b2e` | Initial legacy configuration grammar |

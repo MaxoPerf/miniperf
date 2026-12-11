@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LdjsonWriter } from '../dist/ldjson.js';
@@ -129,4 +129,31 @@ test('transaction wire reflects initial histogram growth minimum observed in ref
   const {writer}=await setup(t); await writer.add(sample(1500));await writer.add(sample(1900));await writer.finalize();
   const row=(await readRows(writer.kpiPath)).find(r=>r.label==='checkout' && r.outcome==='all');
   assert.equal(row.min_rt_ms,0);assert.equal(row.max_rt_ms,1900);
+});
+
+test('identical failures keep their original tier and step through saved and managed writer modes', async t => {
+  for (const kpiFormat of ['saved','managed-v1']) {
+    const {writer} = await setup(t,{kpiFormat});
+    const scopes = [{}, {sampleKind:'request'}, {sampleKind:'request',stepLabel:'pay'}, {sampleKind:'step',stepLabel:'pay'}];
+    for (const scope of [...scopes,scopes[1]]) {
+      await writer.add(sample(7,'failed_error_code',scope),{responseCode:'503',responseMessage:'HTTP 503'});
+    }
+    await writer.finalize();
+    const named = (await readRows(writer.errorPath)).filter(row=>row.label==='checkout');
+    assert.deepEqual(named.map(row=>[row.sample_kind,row.step_label,row.sample_count]),[
+      [undefined,undefined,1], ['request','',2], ['request','pay',1], ['step','pay',1],
+    ]);
+    const {createRunOutput} = await import('../dist/run-output.js');
+    const replayDir = await mkdtemp(join(tmpdir(),'miniperf-error-replay-tier-'));
+    t.after(()=>rm(replayDir,{recursive:true,force:true}));
+    const replay = await createRunOutput(replayDir,{captureErrorBodies:false});
+    for (const row of [...named,...named]) await replay.accept({kind:'replay-error',timestamp:row.timestamp*1000,row});
+    await replay.finish();
+    assert.deepEqual(await readRows(replay.writer.errorPath),named);
+    assert.deepEqual(replay.aggregate.snapshot({sampleKind:'request',stepLabel:''}).errors,[{code:'503',message:'HTTP 503',count:2}]);
+    const {loadInspection} = await import('../dist/inspect.js');
+    assert.equal((await loadInspection(replayDir)).aggregate.snapshot({sampleKind:'step',stepLabel:'pay'}).errors[0].count,1);
+    await appendFile(replay.writer.errorPath,JSON.stringify({...named[0],sample_kind:'transaction',step_label:''})+'\n');
+    await assert.rejects(loadInspection(replayDir),/Duplicate retained error population/);
+  }
 });

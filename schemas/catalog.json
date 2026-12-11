@@ -1706,6 +1706,89 @@
     "changes": "Document optional runner_id on local mixed-source results. Numeric wire discriminator remains 1."
   },
   {
+    "id": "scenario-error",
+    "version": "1.2.0",
+    "owner": "miniperf",
+    "producers": [
+      "runner"
+    ],
+    "consumers": [
+      "result readers"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:scenario-error:1.2.0",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "scenario_id": {
+          "type": "string"
+        },
+        "scenario_ref": {
+          "type": "string"
+        },
+        "executor": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "source_kind": {
+          "const": "error"
+        },
+        "aggregation": {
+          "const": "1s"
+        },
+        "sample_count": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "runner_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-since": "1.1.0",
+          "description": "Recorded source runner identity. Absent or null denotes unpartitioned history."
+        },
+        "sample_kind": {
+          "enum": [
+            "transaction",
+            "step",
+            "request"
+          ],
+          "x-since": "1.2.0",
+          "description": "Measured sample tier. Historical errors without a tier use the transaction view."
+        },
+        "step_label": {
+          "type": "string",
+          "x-since": "1.2.0",
+          "description": "Native step dimension. Empty or absent denotes no step."
+        }
+      },
+      "required": [
+        "schema_version",
+        "scenario_id",
+        "scenario_ref",
+        "timestamp",
+        "source_kind",
+        "aggregation",
+        "sample_count"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:6d5da1190e37b97f20791a543f659ee747236854eb00a505b59c42d7c95a09b9",
+    "changes": "Document the native tier and step dimension on measured error frequencies."
+  },
+  {
     "id": "scenario-kpi",
     "version": "1.3.0",
     "owner": "miniperf",

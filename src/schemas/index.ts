@@ -152,6 +152,15 @@ for (const [id,version,previous] of [['scenario-kpi','1.2.0','1.1.0'],['scenario
   entries.push({...prior,version,schema,digest:`sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`,
     changes:'Document optional runner_id on local mixed-source results. Numeric wire discriminator remains 1.'});
 }
+const previousError = entries.find(entry => entry.id === 'scenario-error' && entry.version === '1.1.0')!;
+const scopedError = {...previousError.schema,$id:'urn:miniperf:scenario-error:1.2.0',
+  properties:{...previousError.schema.properties as Schema,
+    sample_kind:{enum:['transaction','step','request'],'x-since':'1.2.0',description:'Measured sample tier. Historical errors without a tier use the transaction view.'},
+    step_label:{type:'string','x-since':'1.2.0',description:'Native step dimension. Empty or absent denotes no step.'},
+  }};
+entries.push({...previousError,version:'1.2.0',schema:scopedError,
+  digest:`sha256:${createHash('sha256').update(JSON.stringify(scopedError)).digest('hex')}`,
+  changes:'Document the native tier and step dimension on measured error frequencies.'});
 const partitionedKpi = entries.find(entry => entry.id === 'scenario-kpi' && entry.version === '1.2.0')!;
 const nativeFields = Object.fromEntries(Object.entries({avg_ct:'seconds',avg_lt:'seconds',bytes:'bytes'}).map(([field,unit]) =>
   [field,{type:['number','null'],minimum:0,'x-since':'1.3.0','x-unit':unit}]));
@@ -271,6 +280,7 @@ export function minimumVersion(id: string, value: unknown): Version {
     const hasMetrics = (row:unknown) => !!row && typeof row === 'object' && ['avg_ct','avg_lt','bytes'].some(key => key in row);
     if (hasMetrics(value) || ('outcome_segments' in value && Array.isArray(value.outcome_segments) && value.outcome_segments.some(hasMetrics))) return '1.3.0';
   }
+  if (id === 'scenario-error' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1 && ('sample_kind' in value || 'step_label' in value)) return '1.2.0';
   if ((id === 'scenario-kpi' || id === 'scenario-error') && value && typeof value === 'object' &&
       'schema_version' in value && value.schema_version === 1 && 'runner_id' in value) return id === 'scenario-kpi' ? '1.2.0' : '1.1.0';
   if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1 && 'outcome_segments' in value) return '1.1.0';
