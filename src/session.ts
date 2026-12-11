@@ -1,5 +1,6 @@
+import { replaceArchiveReferences, unpackedInputs } from './services/unpacker.js';
 import type { CohortController } from './control.js';
-import type { LifecycleContext, Reporter, SampleEvent } from '@maxoperf/miniperf-sdk';
+import type { LifecycleContext, LifecycleInstance, Reporter, SampleEvent } from '@maxoperf/miniperf-sdk';
 import type { ActiveControlRegistry } from './controls/registry.js';
 import { performance } from 'node:perf_hooks';
 import { createSampleConsumers } from './sample-plugins.js';
@@ -119,6 +120,8 @@ export function resultSources(plan: RunPlan): ResultSource[] {
 export interface SessionOptions {
   projectDir: string;
   entrypoint?: string;
+  fileSearchPaths?: readonly string[];
+  onConfigChange?: () => void;
   controls?: ActiveControlRegistry;
   runnerId?: string;
   runId?: string;
@@ -182,98 +185,113 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   let failed = false;
   const remember = (err: unknown) => { if (!failed) { failure=err; failed=true; } };
   const sharedResults = options.aggregate ?? new ResultAggregator();
+  const assetRoots = new Set<string>();
   const builtin = (id: string) => ({
     projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir, provisioning:plan.provisioning,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,
     onMonitoring:async (sample:MonitoringSample)=>{monitoring.push(sample);if(monitoring.length>1024) monitoring.shift(); await options.onMonitoring?.(sample);},
     engineLoop:()=>{const delta=performance.eventLoopUtilization(loop);loop=performance.eventLoopUtilization();return delta.utilization;},
+    fileSearchPaths:options.fileSearchPaths,
+    onUnpacked(names:Map<string,string>, roots:string[]) {
+      replaceArchiveReferences([config,plan],names);
+      for (const root of roots) assetRoots.add(root);
+      options.onConfigChange?.();
+    },
     entrypoint:options.entrypoint, installers:registry.installers, toolSettings:moduleSettings, criteriaResults:options.criteriaResults, results:sharedResults, output:options.log ?? (()=>{}),
     stopReason:()=>({exitCode:failed ? 1 : 0, message:failure instanceof Error ? failure.message : undefined}),
   });
   options.onPanels?.([...registry.panels].map(([id,panel])=>({id,title:id,render:async()=>await panel.render?.(context) ?? ''})));
-  for (const spec of plan.reporting) {
-    const id=spec.module; const {__sourceModule:source,...params}=spec;
-    if (['passfail','console','maxoperf_aggregate_ldjson'].includes(id)) continue;
-    if (id==='blazemeter') {reporters.push(createExternalReporter(params,mapping(moduleSettings[String(source ?? spec.module)],spec.module),{explicitHosted:true,results:sharedResults,output:options.log}));continue;}
-    reporters.push(createBuiltinReporter(id,params,builtin(String(source ?? spec.module))) ?? requireContribution(registry.reporters, id, 'reporter'));
-  }
-  const services = [];
-  for (const spec of plan.services) {
-    const id=spec.module; const {__sourceModule:source,...params}=spec;
-    if (id === 'passfail') continue;
-    if (id === 'proxy2jmx') throw new Error('Proxy recording is unavailable; configure a supported external recorder and import its generated script');
-    services.push(createBuiltinService(id,params,builtin(String(source ?? spec.module))) ?? await requireContribution(registry.services,id,'service').create(params,context));
-  }
-  const consumers = await createSampleConsumers(settings,moduleSettings,registry,context,options.projectDir);
-  const listenerContext: LifecycleContext = {...context, emit:async () => { throw new Error('Sample listeners cannot emit recursively'); }};
-  for (const consumer of consumers) {
-    services.push(consumer);
-    reporters.push({onSample:event=>consumer.onSample!(event,listenerContext)});
-  }
-  const entries: ScheduleEntry[] = [];
-  const provisioning=plan.provisioning;
-  if (provisioning !== 'local') {
-    if (provisioning === 'maxoperf') {
-      if (!options.entrypoint) throw new Error('MaxoPerf provisioning requires a local project entrypoint');
-      const module=await provisionerFromSettings({projectDir:options.projectDir,entrypoint:options.entrypoint,moduleSettings:mapping(moduleSettings.maxoperf,'modules.maxoperf')});
-      if (!module) throw new Error('MaxoPerf provisioner is unavailable');
-      entries.push({module});
-    } else if (provisioning==='cloud') {
-      const module=createCloudProvisioner({hasLocalExecutions:plan.executions.length>0},mapping(moduleSettings[String((plan as RunPlan & {__sourceProvisioning?:string}).__sourceProvisioning ?? plan.provisioning)],'modules.cloud'),{explicitHosted:true,results:sharedResults,onRemoteResults:options.onRemoteResults,output:options.log});
-      entries.push({module});
-    } else {
-      const provider = requireContribution(registry.provisioners, provisioning, 'provisioner');
-      entries.push({module: await provider.create({plan, config}, context)});
-    }
-  } else {
-    if (!plan.executions.length && !services.length) throw new Error('No executions configured');
-    const now = new Date();
-    for (const [index, execution] of plan.executions.entries()) {
-      const adapter = requireContribution(registry.executors, execution.executor, 'executor');
-      const named = typeof execution.settings.scenario === 'string' ? execution.settings.scenario : undefined;
-      const scenarioId = localScenarioId(named,execution.settings,index);
-      const actorId = `${execution.executor}:${index+1}`;
-      const pluginContext: LifecycleContext = {...context, provenance:{source:options.projectDir, path:`execution[${index}]`},
-        registerControl:options.controls ? registration=>options.controls!.registerNative(actorId,{runnerId:options.runnerId ?? 'local',scenarioId},registration) : undefined,
-        registerCohort:options.controls ? (controller,capabilities)=>{ const cohort=controller as CohortController<unknown>; const snapshot=cohort.snapshot(); if(snapshot.runnerId!==(options.runnerId ?? 'local') || snapshot.scenarioId!==scenarioId)throw new Error('Cohort scope mismatch'); options.controls!.registerCohort(actorId,cohort,capabilities); } : undefined};
-      const adapterConfig = {...execution.settings, scenario:execution.scenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
-        ...(adapter === loadExecutors.jmeter ? {scenarioCatalog:config.scenarios} : {}),
-        moduleSettings:mapping(moduleSettings[typeof execution.settings.executor==='string' ? execution.settings.executor : execution.executor], execution.executor),
-        // Classic process adapters validate the authored options and do not consume live-control scope.
-        ...(adapter === classicExecutors[execution.executor] ? {} : {runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId}),
-        projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
-        captureErrorBodies:options.captureErrorBodies ?? false};
-      const module = await adapter.create(adapterConfig, pluginContext);
-      const scopedContext = (ctx:LifecycleContext):LifecycleContext=>({...ctx,provenance:pluginContext.provenance,registerControl:pluginContext.registerControl,registerCohort:pluginContext.registerCohort});
-      entries.push({module:{
-        prepare:async ctx=>{try {await module.prepare?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
-        startup:async ctx=>{try {await module.startup?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
-        check:async ctx => {
-          try {
-            const done = await module.check(scopedContext(ctx));
-            if (done) {
-              options.controls?.unregister(actorId);
-              // Built-ins drain their final native report before a successful check returns.
-              if (resultPolicy(execution.executor) !== 'unrestricted') options.onSourceComplete?.(index);
-            }
-            return done;
-          } catch (error) {
-            options.controls?.unregister(actorId);
-            throw error;
-          }
-        },
-        shutdown:async ctx=>{try {await module.shutdown?.(scopedContext(ctx));} finally {options.controls?.unregister(actorId);}},
-        postProcess:ctx=>module.postProcess?.(scopedContext(ctx)),
-      }, delayMs: execution.delayMs + startDelay(execution.startAt, now)});
-    }
-  }
-  // Services use the same lifecycle and do not occupy execution capacity.
-  const started = [] as typeof services;
+  const prepareInOrder = plan.services.some(service => service.module === 'unpacker' && (service['run-at'] ?? 'local') === plan.provisioning);
+  const started:LifecycleInstance[] = [];
   const monitor = new AbortController();
   const serviceComplete = new Error('Service completed');
   let checking: Promise<void> | undefined;
+  const registerReporters = () => {
+    for (const spec of plan.reporting) {
+      const id=spec.module; const {__sourceModule:source,...params}=spec;
+      if (['passfail','console','maxoperf_aggregate_ldjson'].includes(id)) continue;
+      if (id==='blazemeter') {reporters.push(createExternalReporter(params,mapping(moduleSettings[String(source ?? spec.module)],spec.module),{explicitHosted:true,results:sharedResults,output:options.log}));continue;}
+      reporters.push(createBuiltinReporter(id,params,builtin(String(source ?? spec.module))) ?? requireContribution(registry.reporters, id, 'reporter'));
+    }
+  };
   try {
-    for (const service of services) { started.push(service); await service.prepare?.(context); }
+    if (!prepareInOrder) registerReporters();
+    const services:LifecycleInstance[] = [];
+    for (const spec of plan.services) {
+      const id=spec.module; const {__sourceModule:source,...params}=spec;
+      if (id === 'passfail') continue;
+      if (id === 'proxy2jmx') throw new Error('Proxy recording is unavailable; configure a supported external recorder and import its generated script');
+      const service = createBuiltinService(id,params,builtin(String(source ?? spec.module))) ?? await requireContribution(registry.services,id,'service').create(params,context);
+      services.push(service);
+      if (prepareInOrder) { started.push(service); await service.prepare?.(context); }
+    }
+    if (prepareInOrder) registerReporters();
+    const consumers = await createSampleConsumers(settings,moduleSettings,registry,context,options.projectDir);
+    const listenerContext: LifecycleContext = {...context, emit:async () => { throw new Error('Sample listeners cannot emit recursively'); }};
+    for (const consumer of consumers) {
+      services.push(consumer);
+      reporters.push({onSample:event=>consumer.onSample!(event,listenerContext)});
+    }
+    const entries: ScheduleEntry[] = [];
+    const provisioning=plan.provisioning;
+    if (provisioning !== 'local') {
+      if (provisioning === 'maxoperf') {
+        if (!options.entrypoint) throw new Error('MaxoPerf provisioning requires a local project entrypoint');
+        const module=await provisionerFromSettings({projectDir:options.projectDir,entrypoint:options.entrypoint,moduleSettings:mapping(moduleSettings.maxoperf,'modules.maxoperf')});
+        if (!module) throw new Error('MaxoPerf provisioner is unavailable');
+        entries.push({module});
+      } else if (provisioning==='cloud') {
+        const module=createCloudProvisioner({hasLocalExecutions:plan.executions.length>0},mapping(moduleSettings[String((plan as RunPlan & {__sourceProvisioning?:string}).__sourceProvisioning ?? plan.provisioning)],'modules.cloud'),{explicitHosted:true,results:sharedResults,onRemoteResults:options.onRemoteResults,output:options.log});
+        entries.push({module});
+      } else {
+        const provider = requireContribution(registry.provisioners, provisioning, 'provisioner');
+        entries.push({module: await provider.create({plan, config}, context)});
+      }
+    } else {
+      if (!plan.executions.length && !services.length) throw new Error('No executions configured');
+      const now = new Date();
+      for (const [index, execution] of plan.executions.entries()) {
+        const adapter = requireContribution(registry.executors, execution.executor, 'executor');
+        const named = typeof execution.settings.scenario === 'string' ? execution.settings.scenario : undefined;
+        const scenarioId = localScenarioId(named,execution.settings,index);
+        const actorId = `${execution.executor}:${index+1}`;
+        const pluginContext: LifecycleContext = {...context, provenance:{source:options.projectDir, path:`execution[${index}]`},
+          registerControl:options.controls ? registration=>options.controls!.registerNative(actorId,{runnerId:options.runnerId ?? 'local',scenarioId},registration) : undefined,
+          registerCohort:options.controls ? (controller,capabilities)=>{ const cohort=controller as CohortController<unknown>; const snapshot=cohort.snapshot(); if(snapshot.runnerId!==(options.runnerId ?? 'local') || snapshot.scenarioId!==scenarioId)throw new Error('Cohort scope mismatch'); options.controls!.registerCohort(actorId,cohort,capabilities); } : undefined};
+        const fileInputs = (input:Record<string,unknown>) => execution.executor.includes(':') ? input :
+          unpackedInputs(input,assetRoots,options.projectDir,options.artifactsDir ?? options.projectDir);
+        const adapterConfig = {...fileInputs(execution.settings), scenario:fileInputs(execution.scenario), scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
+          ...(adapter === loadExecutors.jmeter ? {scenarioCatalog:config.scenarios} : {}),
+          moduleSettings:mapping(moduleSettings[typeof execution.settings.executor==='string' ? execution.settings.executor : execution.executor], execution.executor),
+          // Classic process adapters validate the authored options and do not consume live-control scope.
+          ...(adapter === classicExecutors[execution.executor] ? {} : {runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId}),
+          projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
+          captureErrorBodies:options.captureErrorBodies ?? false};
+        const module = await adapter.create(adapterConfig, pluginContext);
+        const scopedContext = (ctx:LifecycleContext):LifecycleContext=>({...ctx,provenance:pluginContext.provenance,registerControl:pluginContext.registerControl,registerCohort:pluginContext.registerCohort});
+        entries.push({module:{
+          prepare:async ctx=>{try {await module.prepare?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
+          startup:async ctx=>{try {await module.startup?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
+          check:async ctx => {
+            try {
+              const done = await module.check(scopedContext(ctx));
+              if (done) {
+                options.controls?.unregister(actorId);
+                // Built-ins drain their final native report before a successful check returns.
+                if (resultPolicy(execution.executor) !== 'unrestricted') options.onSourceComplete?.(index);
+              }
+              return done;
+            } catch (error) {
+              options.controls?.unregister(actorId);
+              throw error;
+            }
+          },
+          shutdown:async ctx=>{try {await module.shutdown?.(scopedContext(ctx));} finally {options.controls?.unregister(actorId);}},
+          postProcess:ctx=>module.postProcess?.(scopedContext(ctx)),
+        }, delayMs: execution.delayMs + startDelay(execution.startAt, now)});
+      }
+    }
+    for (const service of services.slice(started.length)) { started.push(service); await service.prepare?.(context); }
     for (const service of services) await service.startup?.(context);
     const interval = durationMs(settings['check-interval'] ?? '100ms');
     if (services.length) {

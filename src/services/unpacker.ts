@@ -1,7 +1,7 @@
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, existsSync } from 'node:fs';
 import { link, lstat, mkdir, mkdtemp, readdir, realpath, rm, rmdir, stat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { LifecycleInstance } from '@maxoperf/miniperf-sdk';
@@ -108,4 +108,21 @@ export function replaceArchiveReferences(roots:object[], replacements:Map<string
     }
   }
   for (const root of roots) visit(root);
+}
+
+/** Relocate first-party file arguments while keeping authored scalar values in the effective config. */
+export function unpackedInputs(config:Record<string,unknown>, roots:ReadonlySet<string>, projectDir:string, artifactsDir:string) {
+  if (!roots.size) return config;
+  function locate(value:unknown) {
+    if (typeof value !== 'string' || isAbsolute(value) || value.split(/[\\/]/).includes('..')) return value;
+    const candidate = resolve(artifactsDir,value);
+    const top = relative(artifactsDir,candidate).split(sep)[0];
+    return roots.has(top) && !existsSync(resolve(projectDir,value)) && existsSync(candidate) ? candidate : value;
+  }
+  const inputs = {...config};
+  for (const key of ['script','data-file','errors-file']) if (Object.hasOwn(inputs,key)) inputs[key]=locate(inputs[key]);
+  if (Array.isArray(inputs.files)) inputs.files=inputs.files.map(locate);
+  if (Array.isArray(inputs['data-sources'])) inputs['data-sources']=inputs['data-sources'].map(source =>
+    typeof source === 'string' ? locate(source) : source && typeof source === 'object' && typeof source.path === 'string' ? {...source,path:locate(source.path)} : source);
+  return inputs;
 }
