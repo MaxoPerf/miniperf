@@ -70,7 +70,13 @@ class Listener:
     await writeFile(join(dir,'config.json'),JSON.stringify(config));
     let exit=0, diagnostics='';
     try { await exec(process.execPath,[cli,'-n','--quiet','config.json'],{cwd:dir,signal:t.signal,timeout:40000}); }
-    catch(error) { exit=error.code;diagnostics=error.stdout+error.stderr; }
+    catch(error) {
+      exit=error.code;
+      diagnostics=[
+        `Robot fixture ${name} (code=${error.code}, signal=${error.signal}, killed=${error.killed})`,
+        error.message, error.stdout, error.stderr,
+      ].filter(Boolean).join('\n');
+    }
     const failed=name==='invalid'|| name==='missing-interpreter';
     assert.equal(exit,failed || name==='listener' ? 1 : 0,diagnostics);
     const lines=async file=>(await readFile(join(dir,file),'utf8').catch(error=>{
