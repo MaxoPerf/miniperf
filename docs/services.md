@@ -58,7 +58,7 @@ The POSIX subprocess tests use fixture executables for discovery, readiness and 
 | `screenshoter`, `capturehar` | Emit a warning in local runs. Hosted artifact retrieval is unavailable. |
 | `unpacker` | Extracts ZIP resources during preparation. See [ZIP resources](services-unpacker.md). |
 | `jmx-rampup` | Polls a local authenticated ramp controller when `modules.jmx-rampup.enabled` is true. |
-| `proxy2jmx` | Recorder sessions are unavailable. Import a script produced by an external recorder. |
+| `proxy2jmx` | Records Linux workload traffic through the selected account’s proxy and retrieves simple and smart JMX. See [recorder configuration](services-proxy-recorder.md). |
 
 ## Run the native checks
 

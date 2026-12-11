@@ -1,3 +1,5 @@
+import { recordingProxy, type RecorderScope } from './services/proxy-recorder.js';
+import { basename } from 'node:path';
 import { replaceArchiveReferences, unpackedInputs } from './services/unpacker.js';
 import type { CohortController } from './control.js';
 import type { LifecycleContext, LifecycleInstance, Reporter, SampleEvent } from '@maxoperf/miniperf-sdk';
@@ -120,6 +122,8 @@ export function resultSources(plan: RunPlan): ResultSource[] {
   }));
 }
 
+export class KeyboardInterrupt extends Error { constructor() {super('Interrupted');} }
+
 export interface SessionOptions {
   projectDir: string;
   entrypoint?: string;
@@ -189,7 +193,11 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   const remember = (err: unknown) => { if (!failed) { failure=err; failed=true; } };
   const sharedResults = options.aggregate ?? new ResultAggregator();
   const assetRoots = new Set<string>();
+  const scenario=plan.executions.length===1 ? plan.executions[0] : undefined;
+  const recorder:RecorderScope={unsupported:plan.executions.map(e=>e.executor).filter(id=>!Object.hasOwn(functionalExecutors,id) && !Object.hasOwn(loadExecutors,id)),
+    label:typeof scenario?.settings.scenario==='string' ? scenario.settings.scenario : typeof scenario?.scenario.script==='string' ? basename(scenario.scenario.script) : undefined};
   const builtin = (id: string) => ({
+    recorder, keyboardInterrupt:()=>failure instanceof KeyboardInterrupt,
     projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir, provisioning:plan.provisioning,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,
     onMonitoring:async (sample:MonitoringSample)=>{monitoring.push(sample);if(monitoring.length>1024) monitoring.shift(); await options.onMonitoring?.(sample);},
@@ -227,7 +235,6 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     for (const spec of plan.services) {
       const id=spec.module; const {__sourceModule:source,...params}=spec;
       if (id === 'passfail') continue;
-      if (id === 'proxy2jmx') throw new Error('Proxy recording is unavailable; configure a supported external recorder and import its generated script');
       const service = createBuiltinService(id,params,builtin(String(source ?? spec.module))) ?? await requireContribution(registry.services,id,'service').create(params,context);
       services.push(service);
       if (prepareInOrder) { started.push(service); await service.prepare?.(context); }
@@ -275,7 +282,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
           projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
           captureErrorBodies:options.captureErrorBodies ?? false};
         const module = await adapter.create(adapterConfig, pluginContext);
-        const scopedContext = (ctx:LifecycleContext):LifecycleContext=>({...ctx,provenance:pluginContext.provenance,registerControl:pluginContext.registerControl,registerCohort:pluginContext.registerCohort});
+        const scopedContext = (ctx:LifecycleContext):LifecycleContext=>({...ctx,...(recorder.address && {[recordingProxy]:recorder.address}),provenance:pluginContext.provenance,registerControl:pluginContext.registerControl,registerCohort:pluginContext.registerCohort});
         entries.push({module:{
           prepare:async ctx=>{try {await module.prepare?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
           startup:async ctx=>{try {await module.startup?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},

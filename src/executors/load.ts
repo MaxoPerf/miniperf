@@ -1,3 +1,4 @@
+import { recordingEnvironment } from '../services/proxy-recorder.js';
 import { bindRampJmeter } from '../services/jmx-rampup.js';
 import { createHash } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -273,7 +274,7 @@ class NativeLoad implements LifecycleInstance {
     if (this.id === 'jmeter' && !this.native && !this.xmlReader) args.push('-Jjmeter.save.saveservice.subresults=false');
     const out = openSync(join(this.dir,'stdout.log'),'w',0o600), err = openSync(join(this.dir,'stderr.log'),'w',0o600);
     try {
-      this.child = spawn(this.binary,[...prefixArgs,...args],{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', env:this.nativeEnv, ...((this.id === 'molotov' || this.id === 'locust') && {env:{...process.env,...this.executionEnv, MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0', MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,this.executionEnv.PYTHONPATH ?? process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
+      this.child = spawn(this.binary,[...prefixArgs,...args],{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', env:recordingEnvironment(context,this.nativeEnv ?? process.env), ...((this.id === 'molotov' || this.id === 'locust') && {env:{...recordingEnvironment(context,{...process.env,...this.executionEnv}), MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0', MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,this.executionEnv.PYTHONPATH ?? process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
       this.child.once('error', error => { this.childError = error; });
       this.child.once('close', (code, signal) => { this.code=code; this.signalName=signal; this.done=true; });
     } finally { closeSync(out); closeSync(err); }

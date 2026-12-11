@@ -6,19 +6,22 @@ export interface ExternalOptions {explicitHosted:boolean; results:ResultAggregat
 type Dict=Record<string,unknown>;
 const object=(value:unknown):value is Dict=>!!value && typeof value==='object' && !Array.isArray(value);
 const identifier=(value:unknown):string=>{const s=String(value ?? '');if(!/^[A-Za-z0-9_-]+$/.test(s)) throw new Error('Invalid remote identifier');return s;};
-function endpoint(value:unknown, fallback:string):string {
+export function providerEndpoint(value:unknown, fallback:string):string {
   const url=new URL(typeof value==='string'?value:fallback);
   if (url.username || url.password || url.search || url.hash || (url.protocol!=='https:' && !(url.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname)))) throw new Error('Invalid provider endpoint');
   return url.href.replace(/\/$/,'');
+}
+export function providerAuth(token:string):Record<string,string> {
+  return token.includes(':') ? {Authorization:`Basic ${Buffer.from(token).toString('base64')}`} : {'X-Api-Key':token};
 }
 class ExternalClient {
   readonly address:string; readonly dataAddress:string; private readonly fetcher:typeof fetch; private readonly auth:Record<string,string>;
   constructor(settings:Dict, options:ExternalOptions) {
     if(!options.explicitHosted) throw new Error('Remote provider requires explicit selection');
-    this.address=endpoint(settings.address,'https://a.blazemeter.com');this.dataAddress=endpoint(settings['data-address'],'https://data.blazemeter.com');this.fetcher=options.fetch ?? fetch;
+    this.address=providerEndpoint(settings.address,'https://a.blazemeter.com');this.dataAddress=providerEndpoint(settings['data-address'],'https://data.blazemeter.com');this.fetcher=options.fetch ?? fetch;
     if(settings.token!==undefined && typeof settings.token!=='string') throw new TypeError('Provider token must be a string');
     const token=settings.token as string|undefined;
-    this.auth=token ? token.includes(':') ? {Authorization:`Basic ${Buffer.from(token).toString('base64')}`} : {'X-Api-Key':token} : {};
+    this.auth=token ? providerAuth(token) : {};
   }
   async request(path:string, method='GET', body?:unknown, data=false):Promise<Dict> {
     let response:Response;

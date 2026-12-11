@@ -1,3 +1,4 @@
+import { createProxyRecorder, type RecorderScope } from './services/proxy-recorder.js';
 import { createJmxRampup } from './services/jmx-rampup.js';
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -16,6 +17,8 @@ import { createMonitoringService, type MonitoringSample } from './services/monit
 import { createInfluxReporter } from './services/influx.js';
 
 export interface BuiltinOptions extends ShellOptions {
+  recorder?: RecorderScope;
+  keyboardInterrupt?: ()=>boolean;
   results: ResultAggregator;
   provisioning?: string;
   onMonitoring?: (sample:MonitoringSample)=>void|Promise<void>;
@@ -32,6 +35,7 @@ export interface BuiltinOptions extends ShellOptions {
 export class ToolCheckComplete extends Error { constructor() {super('Tool checks completed'); this.name='ToolCheckComplete';} }
 const list = (v:unknown):string[] => typeof v === 'string' ? v.split(',').map(s=>s.trim()).filter(Boolean) : Array.isArray(v) && v.every(x=>typeof x==='string') ? v : v === undefined ? [] : (()=>{throw new TypeError('Expected list of tool names');})();
 export function createBuiltinService(name:string, spec:Record<string,unknown>, options:BuiltinOptions):LifecycleInstance|undefined {
+  if (name === 'proxy2jmx') return createProxyRecorder(spec,options);
   if (name === 'jmx-rampup') return createJmxRampup(options.moduleSettings ?? {},options.artifactsDir,options.output);
   if (name === 'unpacker') return createUnpackerService(spec, options);
   if (name === 'pip-install') return createPipInstallService(spec, options);

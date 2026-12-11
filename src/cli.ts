@@ -16,7 +16,7 @@ import { createRunOutput, captureEnabled } from './run-output.js';
 import { attachTerminal, terminalFilters, type TerminalPanel, type TerminalFilter } from './terminal/index.js';
 import { attachPlainTerminal } from './terminal/plain.js';
 import { RunCriteria, CriteriaExit } from './run-criteria.js';
-import { runSession, resolveBuiltinPlan, resultSources } from './session.js';
+import { KeyboardInterrupt, runSession, resolveBuiltinPlan, resultSources } from './session.js';
 
 function takeControlOptions(): ControlIpcOptions | undefined {
   const {MINIPERF_CONTROL_SOCKET:path, MINIPERF_CONTROL_TOKEN:token, MINIPERF_CONTROL_RUN_ID:expected,
@@ -57,7 +57,7 @@ async function main(argv: string[]): Promise<number> {
   const logger = createEarlyLogger({logPath:options.logFile ?? undefined, consoleLevel:options.verbose ? 'debug' : options.quiet ? 'warning' : 'info', verbose: options.verbose});
   const controller = new AbortController();
   let terminatingSignal: NodeJS.Signals | undefined;
-  const interrupt = (signal: NodeJS.Signals) => { terminatingSignal ??= signal; controller.abort(new Error('Interrupted')); };
+  const interrupt = (signal: NodeJS.Signals) => { terminatingSignal ??= signal; controller.abort(signal==='SIGINT' ? new KeyboardInterrupt() : new Error('Interrupted')); };
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', interrupt);
   let artifacts: RunArtifacts | undefined;
@@ -103,7 +103,7 @@ async function main(argv: string[]): Promise<number> {
       const initialFilter = terminalSettings.filter === undefined ? 'all' : terminalSettings.filter as TerminalFilter;
       if (!terminalFilters.includes(initialFilter)) throw new Error(`modules.console.filter must be one of ${terminalFilters.join(', ')}`);
       terminal=terminalSettings.mode === 'plain' ? attachPlainTerminal(output.aggregate,process.stdout,initialFilter) : attachTerminal({aggregator:output.aggregate,initialFilter,panels,controls, evidence:()=>output!.evidence.items(),
-        evidenceEnabled:captureEnabled(settings), onStop:()=>controller.abort(new Error('Interrupted'))});
+        evidenceEnabled:captureEnabled(settings), onStop:()=>controller.abort(new KeyboardInterrupt())});
       terminal.refresh();
     }
     let providerReports: string[] | undefined;

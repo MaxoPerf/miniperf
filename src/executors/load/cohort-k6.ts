@@ -1,3 +1,4 @@
+import { recordingEnvironment } from '../../services/proxy-recorder.js';
 import {randomBytes} from 'node:crypto';
 import {spawn, type ChildProcess} from 'node:child_process';
 import {closeSync, openSync} from 'node:fs';
@@ -89,7 +90,7 @@ export class CohortK6 implements LifecycleInstance {
     const childEnv:NodeJS.ProcessEnv={...process.env};for(const [key,value] of Object.entries(mapping(this.config.env,'execution env'))){if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)||!['string','number','boolean'].includes(typeof value))throw Error('Invalid execution environment entry');childEnv[key]=String(value);}
     const settings=mapping(this.config.moduleSettings,'moduleSettings');const unknownSettings=Object.keys(settings).filter(k=>!['path','cache-dir','mirror','proxy','downloads-disabled'].includes(k));if(unknownSettings.length)throw Error(`Unsupported k6 module options: ${unknownSettings.join(', ')}`);
     const str=(key:string)=>{const value=settings[key];if(value!==undefined&&typeof value!=='string')throw Error(`${key} must be a string`);return value as string|undefined;};
-    const tool=await resolveNativeTool('k6',{configuredPath:str('path'),cacheDir:str('cache-dir'),mirror:str('mirror'),proxy:str('proxy'),downloadsDisabled:settings['downloads-disabled']===true,env:childEnv,signal:context.signal});this.binary=tool.path;this.env=tool.env;
+    const tool=await resolveNativeTool('k6',{configuredPath:str('path'),cacheDir:str('cache-dir'),mirror:str('mirror'),proxy:str('proxy'),downloadsDisabled:settings['downloads-disabled']===true,env:childEnv,signal:context.signal});this.binary=tool.path;this.env=recordingEnvironment(context,tool.env);
     const root=typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir();await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'k6-cohort-'));
     this.script=join(this.dir,'worker.js');
     const capture=this.config.captureErrorBodies===true;

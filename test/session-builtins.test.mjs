@@ -86,7 +86,7 @@ test('aliased pass-fail class drives criteria and process status through normal 
   assert.equal(code,3,output);assert.match(output,/fail/);
 });
 
-test('unavailable proxy recorder fails explicitly before any work starts',async t=>{
+test('proxy recorder requires an explicit API token before workload creation',async t=>{
   const dir=await fixture(t);const config={settings:{plugins:['scope-fixture']},services:[{module:'proxy2jmx'}],execution:[{executor:'scope-fixture:worker',scenario:{requests:[]}}]};
-  await assert.rejects(runSession(compilePlan(config),config,{projectDir:dir}),/Proxy recording is unavailable/);
+  await assert.rejects(runSession(compilePlan(config),config,{projectDir:dir}),/API token in the proxy2jmx or blazemeter module/);
 });
