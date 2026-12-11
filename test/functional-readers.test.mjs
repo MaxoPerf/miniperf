@@ -20,3 +20,9 @@ test('functional adapters reject unsupported load rather than ignoring it', asyn
   const ctx={signal:new AbortController().signal,emit:async()=>{},reportFailure:()=>{}};
   for(const settings of [{iterations:2},{iterations:0},{concurrency:2},{'hold-for':'30s'},{throughput:5}]) { assert.throws(()=>functionalExecutors.pytest.create({scenario:{script:'test.py'},settings},ctx),/unsupported/i); assert.throws(()=>functionalExecutors.pytest.create({scenario:{script:'test.py'},...settings},ctx),/unsupported/i); }
 });
+
+test('generated HTTP scenarios reject unimplemented semantics', async()=>{
+ const {functionalExecutors}=await import('../dist/executors/functional.js'); const ctx={signal:new AbortController().signal,emit:async()=>{},reportFailure:()=>{}};
+ const instance=await functionalExecutors.apiritif.create({scenario:{requests:['https://example.test/'],'think-time':'5s'}},ctx);
+ try{await assert.rejects(instance.prepare(ctx),/unsupported/i);}finally{await instance.postProcess(ctx);}
+});

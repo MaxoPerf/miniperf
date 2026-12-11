@@ -42,6 +42,8 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
       async prepare() {
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
         if (generated) {
+          const unsupported = Object.keys(execution.scenario).filter(key => key !== 'requests');
+          if (unsupported.length) throw new Error(`Unsupported generated scenario option: ${unsupported.join(', ')}`);
           const requests = (execution.scenario.requests as unknown[]).map((value, index) => {
             const item = typeof value === 'string' ? {url:value} : value;
             if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`Invalid request ${index}`);
