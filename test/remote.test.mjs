@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { remoteExecutors } from '../dist/executors/remote.js';
+
+const scenarioId='cart';
+const ctx=(events, signal=new AbortController().signal)=>({signal,emit:async e=>events.push(e),reportFailure:()=>{}});
+async function serverFixture(options={}) {
+ const calls=[];let readAttempts=0, running=Boolean(options.running);
+ const server=createServer(async(req,res)=>{const u=new URL(req.url,'http://127.0.0.1');const parts=[];for await(const part of req)parts.push(part);const body=Buffer.concat(parts);calls.push({path:u.pathname,params:Object.fromEntries(u.searchParams),body:body.toString()});res.setHeader('content-type','application/json');
+  if(u.pathname==='/info')return res.end(JSON.stringify({rootPath:'/fixture',os:'linux'}));
+  if(u.pathname==='/upload')return res.end('{}');
+  if(u.pathname==='/command'){const c=JSON.parse(body);if(c.command.startsWith('kill '))running=false;return res.end(JSON.stringify({pid:options.badPid?'invalid':42,output:c.command.includes('-o args=')&&running?(options.wrongIdentity?'sh /unrelated/run.sh':`sh ${c.workingDir}/run.sh`):c.command.startsWith('ps ')&&running?'42':''}));}
+  if(u.pathname==='/file'){if(u.searchParams.get('path').endsWith('kpi.jtl') && readAttempts++===0){res.statusCode=503;return res.end('{}');}const content=u.searchParams.get('path').endsWith('exit.status')?(options.exit??'0'):(u.searchParams.get('path').endsWith('report.xml')||u.searchParams.get('path').endsWith('TEST-junit-jupiter.xml'))?'<testsuite timestamp="2026-01-01T00:00:00Z"><testcase classname="case" name="passes" time="0.01"/><testcase classname="case" name="fails" time="0.02"><failure message="bad"/></testcase></testsuite>':u.searchParams.get('path').endsWith('report.json')?JSON.stringify({suites:[{specs:[{title:'checkout',tests:[{results:[{status:'passed',duration:10,startTime:'2026-01-01T00:00:00Z'}]}]}]}]}):'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,10,checkout,200,OK,true\n';const offset=Number(u.searchParams.get('offset'));return res.end(JSON.stringify({chunk:Buffer.from(content.slice(offset,offset+17)).toString('base64')}));}
+  res.statusCode=404;res.end('{}');
+ });await new Promise(r=>server.listen(0,'127.0.0.1',r));return {server,calls,url:`http://127.0.0.1:${server.address().port}`};
+}
+
+test('remote JMeter uploads only named files, starts a fixed process, retries and drains JTL once',async()=>{
+ const fixture=await serverFixture(),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{await writeFile(join(dir,'case.jmx'),'<jmeterTestPlan/>');const events=[],context=ctx(events);
+ const instance=await remoteExecutors['remote-jmeter'].create({scenario:{script:'case.jmx'},scenarioId,projectDir:dir,moduleSettings:{'bridge-url':fixture.url}},context);
+ await instance.prepare(context);await instance.startup(context);assert.equal(await instance.check(context),true);assert.equal(await instance.check(context),true);await instance.shutdown(context);await instance.postProcess(context);
+ assert.equal(events.filter(e=>e.kind==='observation').length,1);assert.equal(events[0].scenarioId,scenarioId);assert.equal(events[0].executor,'remote-jmeter');assert.equal(events[0].outcome,'passed');
+ assert.ok(fixture.calls.some(c=>c.path==='/upload'&&c.body.includes('<jmeterTestPlan/>')));const files=fixture.calls.filter(c=>c.path==='/file'&&c.params.path.endsWith('kpi.jtl'));assert.equal(files[0].params.offset,'0');assert.equal(files[1].params.offset,'0');assert.ok(files.some(c=>Number(c.params.offset)>0));
+ }finally{await new Promise(r=>fixture.server.close(r));await rm(dir,{recursive:true,force:true});}
+});
+
+test('remote rejects an unconfigured bridge and unsupported modes before a remote command',async()=>{
+ const context=ctx([]);assert.throws(()=>remoteExecutors['remote-jmeter'].create({scenario:{script:'x'},scenarioId},context),/bridge-url/);
+ assert.throws(()=>remoteExecutors['remote-junit'].create({scenario:{script:'x'},scenarioId,moduleSettings:{'bridge-url':'http://127.0.0.1:1'}},context),/test JAR/);
+ assert.throws(()=>remoteExecutors['remote-selenium'].create({scenario:{script:'x'},scenarioId,moduleSettings:{'bridge-url':'http://127.0.0.1:1'}},context),/only supports explicit pytest/);
+});
+
+
+test('interrupt terminates the owned remote PID and waits for observed exit',async()=>{
+ const fixture=await serverFixture({running:true}),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{await writeFile(join(dir,'case.jmx'),'<jmeterTestPlan/>');const context=ctx([]);
+ const instance=remoteExecutors['remote-jmeter'].create({scenario:{script:'case.jmx'},scenarioId,projectDir:dir,moduleSettings:{'bridge-url':fixture.url}},context);
+ await instance.prepare(context);await instance.startup(context);assert.equal(await instance.check(context),false);await instance.shutdown(context);await instance.postProcess(context);
+ const commands=fixture.calls.filter(c=>c.path==='/command').map(c=>JSON.parse(c.body).command);assert.ok(commands.includes('kill -TERM 42'));assert.ok(commands.filter(c=>c.startsWith('ps -p 42')).length>=2);
+ }finally{await new Promise(r=>fixture.server.close(r));await rm(dir,{recursive:true,force:true});}
+});
+
+test('a failed native exit retains samples but fails the run',async()=>{
+ const fixture=await serverFixture({exit:'2'}),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{await writeFile(join(dir,'case.jmx'),'<jmeterTestPlan/>');const events=[],context=ctx(events);
+ const instance=remoteExecutors['remote-jmeter'].create({scenario:{script:'case.jmx'},scenarioId,projectDir:dir,moduleSettings:{'bridge-url':fixture.url}},context);
+ await instance.prepare(context);await instance.startup(context);await assert.rejects(instance.check(context),/exited 2/);assert.equal(events.filter(e=>e.kind==='observation').length,1);await instance.shutdown(context);await instance.postProcess(context);
+ }finally{await new Promise(r=>fixture.server.close(r));await rm(dir,{recursive:true,force:true});}
+});
+
+test('rejects unsupported load overrides and escaping resource paths',()=>{
+ const context=ctx([]), base={scenario:{script:'case.jmx'},scenarioId,moduleSettings:{'bridge-url':'http://127.0.0.1:1'}};
+ assert.throws(()=>remoteExecutors['remote-jmeter'].create({...base,concurrency:10},context),/does not yet support/);
+ assert.throws(()=>remoteExecutors['remote-jmeter'].create({...base,scenario:{script:'case.jmx',files:['../escape']}},context),/relative paths/);
+});
+
+
+test('never signals a reused PID whose command does not match the started wrapper',async()=>{
+ const fixture=await serverFixture({running:true,wrongIdentity:true}),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{await writeFile(join(dir,'case.jmx'),'<jmeterTestPlan/>');const context=ctx([]);
+ const instance=remoteExecutors['remote-jmeter'].create({scenario:{script:'case.jmx'},scenarioId,projectDir:dir,moduleSettings:{'bridge-url':fixture.url}},context);
+ await instance.prepare(context);await instance.startup(context);await assert.rejects(instance.shutdown(context),/identity changed/);await instance.postProcess(context);
+ assert.equal(fixture.calls.filter(c=>c.path==='/command').map(c=>JSON.parse(c.body).command).some(c=>c.startsWith('kill ')),false);
+ }finally{await new Promise(r=>fixture.server.close(r));await rm(dir,{recursive:true,force:true});}
+});
+
+
+for(const [id,extension,expected] of [['remote-pytest','py',2],['remote-playwright','spec.js',1]]) test(`${id} uploads native input and reads shared functional result`,async()=>{
+ const fixture=await serverFixture(),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{const file=`case.${extension}`;await writeFile(join(dir,file),'native fixture');const events=[],context=ctx(events);
+ const instance=remoteExecutors[id].create({scenario:{script:file},scenarioId,projectDir:dir,moduleSettings:{'bridge-url':fixture.url}},context);
+ await instance.prepare(context);await instance.startup(context);assert.equal(await instance.check(context),true);await instance.shutdown(context);await instance.postProcess(context);
+ assert.equal(events.filter(e=>e.kind==='functional-case').length,expected);assert.ok(events.every(e=>e.executor===id));
+ assert.ok(fixture.calls.some(c=>c.path==='/upload'&&c.params.path.endsWith('/'+file)));
+ }finally{await new Promise(r=>fixture.server.close(r));await rm(dir,{recursive:true,force:true});}
+});
+
+
+test('JUnit and Selenium modes form bridge commands and consume shared result fixtures',async()=>{
+ for(const [id,file,extra] of [['remote-junit','test.jar',{'console-jar':'console.jar'}],['remote-selenium','browser.py',{runner:'pytest'}]]){
+  const fixture=await serverFixture(),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{await writeFile(join(dir,file),'native fixture');await writeFile(join(dir,'console.jar'),'console');const events=[],context=ctx(events);
+   const instance=remoteExecutors[id].create({scenario:{script:file,...extra},scenarioId,projectDir:dir,moduleSettings:{'bridge-url':fixture.url}},context);
+   await instance.prepare(context);await instance.startup(context);assert.equal(await instance.check(context),true);await instance.shutdown(context);await instance.postProcess(context);
+   assert.equal(events.filter(e=>e.kind==='functional-case').length,2);assert.ok(events.every(e=>e.executor===id));
+   if(id==='remote-junit')assert.ok(fixture.calls.some(c=>c.path==='/upload'&&c.params.path.endsWith('/console.jar')));
+  }finally{await new Promise(r=>fixture.server.close(r));await rm(dir,{recursive:true,force:true});}
+ }
+});
