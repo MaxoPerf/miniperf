@@ -3,7 +3,7 @@ import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { inferVersion, validate, type BodyAvailability, type BodySide, type ErrorBodyItem } from './schemas/index.js';
 
-export type EvidenceSide = { headers?: Record<string, unknown>; body?: string | Uint8Array | null; body_availability?: BodyAvailability; body_content_type?: string | null };
+export type EvidenceSide = { headers?: Record<string, unknown>; body?: string | Uint8Array | null; original_bytes?: number; body_availability?: BodyAvailability; body_content_type?: string | null };
 export type EvidenceSample = Omit<ErrorBodyItem, 'schema_version' | 'role' | 'role_index' | 'request' | 'response'> & {
   request: EvidenceSide & {method: string; url: string | null}; response: EvidenceSide & {status: number | null};
 };
@@ -23,6 +23,9 @@ const replacements: [RegExp, string][] = [
   [/\beyJ[\w-]*\.[\w-]*\.[\w-]*/g, '[REDACTED]'],
   [/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[REDACTED]'],
 ];
+// Source-side bounds can end inside a secret value, before the closing quote or XML tag.
+const partialJsonSecret = new RegExp(String.raw`("[^"\\]*${KEY}[^"\\]*"\s*:\s*)"(?:[^"\\]|\\[\s\S])*\\?$`, 'i');
+const partialXmlSecret = new RegExp(String.raw`<((?:[\w-]+:)?[\w-]*${KEY}[\w-]*)(\s[^<>]*)?>(?:<!\[CDATA\[[\s\S]*|[^<]*)$`, 'i');
 function redact(text: string): string { for (const [pattern, replacement] of replacements) text = text.replace(pattern, replacement); return text; }
 export { redact as redactEvidenceText };
 function cut(buffer: Buffer, cap: number): Buffer {
@@ -45,13 +48,24 @@ function headers(input: Record<string, unknown> | undefined): Record<string,stri
 }
 function side(input: EvidenceSide): BodySide {
   const data = input.body == null ? null : Buffer.from(input.body);
-  const validUtf8 = data === null || Buffer.from(data.toString('utf8')).equals(data);
-  const binary = !!data && (!validUtf8 || data.subarray(0,8192).some(byte => byte < 9));
-  let payload: Buffer | null = data;
-  if (data && validUtf8) payload = Buffer.from(redact(cut(data, 262144).toString('utf8')));
-  const truncated = !!data && (data.length > BODY_CAP || (payload?.length ?? 0) > BODY_CAP);
+  const length = input.original_bytes ?? data?.length ?? 0;
+  if (!Number.isSafeInteger(length) || length < (data?.length ?? 0) || (data === null && length !== 0)) throw new Error('Invalid original evidence body length');
+  let binary = !!data && data.subarray(0,8192).some(byte => byte < 9);
+  let payload = data;
+  if (data) {
+    const prefix = data.subarray(0,262144);
+    let text: string | undefined;
+    try {
+      text = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(prefix,{stream:length > prefix.length});
+    } catch { binary = true; }
+    if (text !== undefined) {
+      if (length > prefix.length) text = text.replace(partialJsonSecret,'$1"[REDACTED]"').replace(partialXmlSecret,'<$1$2>[REDACTED]');
+      payload = Buffer.from(redact(text));
+    }
+  }
+  const truncated = length > BODY_CAP || (payload?.length ?? 0) > BODY_CAP;
   const bounded = payload ? (binary ? payload.subarray(0, BODY_CAP) : cut(payload, BODY_CAP)) : null;
-  const result: BodySide = { headers: headers(input.headers), body_text: bounded?.length ? bounded.toString(binary ? 'base64' : 'utf8') : null, body_truncated: truncated, body_bytes: data?.length ?? 0, body_encoding: binary ? 'base64' : 'utf-8', body_content_type: input.body_content_type == null ? null : limit(redact(input.body_content_type), 1024) };
+  const result: BodySide = { headers: headers(input.headers), body_text: bounded?.length ? bounded.toString(binary ? 'base64' : 'utf8') : null, body_truncated: truncated, body_bytes: length, body_encoding: binary ? 'base64' : 'utf-8', body_content_type: input.body_content_type == null ? null : limit(redact(input.body_content_type), 1024) };
   if (input.body_availability) result.body_availability = input.body_availability;
   else if (data !== null) result.body_availability = data.length ? 'captured' : 'known_empty';
   return result;

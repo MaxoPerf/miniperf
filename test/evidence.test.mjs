@@ -42,3 +42,18 @@ test('enforces 500 distinct groups without changing input and preserves legacy n
 test('redacts labels and attribution text while retaining canonical group identity',t=>{
  const path=temp(t),store=createEvidenceStore({path,runnerId:'r',enabled:true});const value=sample();value.label_id='label-identity';value.sample_label='https://user:pass@example.test/?token=topsecret';value.scenario_ref='contact person@example.test';value.response_code='Bearer tokenvalue';value.capture_source='header token=topsecret';store.record(value);store.flush();const raw=readFileSync(path,'utf8'), items=readEvidence(path);for(const secret of ['topsecret','user:pass','person@example.test','tokenvalue'])assert.equal(raw.includes(secret),false);assert.equal(items[0].label_id,'label-identity');assert.equal(items.length,3);
 });
+
+test('redacts a sensitive text field crossing a native prefix boundary and keeps the original measured byte count', t => {
+  const path = temp(t), store = createEvidenceStore({path, runnerId:'r', enabled:true});
+  for (const [label,body] of [['json','{"password":"body-marker' + 'x'.repeat(310000) + '"}'],['xml','<token>body-marker' + 'x'.repeat(310000) + '</token>']]) {
+    const row = sample(); row.label_id = label;
+    const bytes = Buffer.from(body); row.response = {status:503, body:bytes.subarray(0,262144), original_bytes:bytes.length};
+    store.record(row);
+  }
+  for(const item of store.items()){
+    assert.equal(item.response.body_truncated,true);
+    assert.ok(item.response.body_bytes > 310000);
+    assert.doesNotMatch(item.response.body_text,/body-marker/);
+    assert.match(item.response.body_text,/REDACTED/);
+  }
+});

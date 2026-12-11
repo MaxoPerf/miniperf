@@ -12,6 +12,7 @@ import { durationMs, mapping } from '../plan.js';
 import { JmeterXmlReader, type JmeterSample } from './load/jmeter-xml.js';
 import { stableLabelCatalogId, errorSignature } from '../error-identity.js';
 import { resolveNativeTool } from '../native-tools.js';
+import { pythonEvidence } from './load/python-evidence.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
 import { createJmeterIncreaseOnlyControl, jmeterIncreaseWatcherScript } from './load/jmeter-control.js';
@@ -111,20 +112,40 @@ async def record(event, **info):
         start = _requests.pop(id(request), None)
         if start is not None:
             response = info['response']
-            _write(dict(workerId=str(os.getpid()), kind='request', label=str(request.url), timestampMs=int(start[0]*1000), elapsedMs=(time.monotonic()-start[1])*1000, outcome='failed_error_code' if response.status >= 400 else 'passed', code=str(response.status), message=str(response.reason or '')))
+            record = dict(workerId=str(os.getpid()), kind='request', label=str(request.url), timestampMs=int(start[0]*1000), elapsedMs=(time.monotonic()-start[1])*1000, outcome='failed_error_code' if response.status >= 400 else 'passed', code=str(response.status), message=str(response.reason or ''))
+            _write(record)
+            if response.status >= 400 and os.environ['MINIPERF_NATIVE_CAPTURE'] == '1':
+                from miniperf_python_evidence import molotov_exchange
+                molotov_exchange(_write, record, request, response)
 `;
 const LOCUST_HOOK = `import json, os, runpy, sys, time
 from locust import events
+from locust.exception import CatchResponseError, ResponseError
+from requests.exceptions import HTTPError
 _report = os.environ['MINIPERF_LOCUST_REPORT']
-@events.request.add_listener
-def _observe(request_type, name, response_time, response_length, exception, **kw):
-    response = kw.get('response')
-    status = getattr(response, 'status_code', None)
-    record = dict(kind='request', label=name, timestampMs=int(kw.get('start_time', time.time())*1000), elapsedMs=response_time, outcome='passed' if exception is None else ('failed_assertion' if isinstance(exception, AssertionError) else 'failed_error_code'), code=str(status) if status is not None else '', message=str(exception) if exception is not None else '')
+def _write(record):
     data = (json.dumps(record, ensure_ascii=False) + "\\n").encode('utf-8')
     fd = os.open(_report, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
     try: os.write(fd, data)
     finally: os.close(fd)
+@events.request.add_listener
+def _observe(request_type, name, response_time, response_length, exception, **kw):
+    response = kw.get('response')
+    status = getattr(response, 'status_code', None)
+    manual = isinstance(exception, (AssertionError, CatchResponseError, ResponseError))
+    message = str(exception) if exception is not None else ''
+    code = str(status) if status is not None else ''
+    if isinstance(exception, HTTPError):
+        _, separator, detail = message.partition(': ')
+        if separator:
+            message = detail
+    elif manual or (exception is not None and not status):
+        code = '500'
+    record = dict(kind='request', label=name, timestampMs=int(kw.get('start_time', time.time())*1000), elapsedMs=response_time, outcome='passed' if exception is None else ('failed_assertion' if manual else 'failed_error_code'), code=code, message=message)
+    _write(record)
+    if exception is not None and os.environ['MINIPERF_NATIVE_CAPTURE'] == '1':
+        from miniperf_python_evidence import locust_exchange
+        locust_exchange(_write, record, response, request_type, kw.get('url'))
 _script = os.environ['MINIPERF_LOCUST_SCRIPT']
 sys.path.insert(0, os.path.dirname(_script))
 for _name, _value in runpy.run_path(_script).items():
@@ -213,7 +234,7 @@ class NativeLoad implements LifecycleInstance {
       }
     }
     if (this.id === 'jmeter' && this.config.captureErrorBodies === true) this.xmlReader = new JmeterXmlReader();
-    if (this.config.captureErrorBodies === true && (this.id === 'molotov' || this.id === 'locust' || (this.id === 'k6' && script !== undefined))) await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:this.id,message:'Failed-exchange body capture is unavailable for this native script; observations remain enabled'});
+    if (this.config.captureErrorBodies === true && (this.id === 'k6' && script !== undefined)) await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:this.id,message:'Failed-exchange body capture is unavailable for this native script; observations remain enabled'});
     if (script !== undefined) {
       if (typeof script !== 'string' || !script) throw new Error('Native script must be a nonempty path');
       const extra = Object.keys(scenario).filter(key => key !== 'script');
@@ -222,6 +243,9 @@ class NativeLoad implements LifecycleInstance {
       const projectDir = typeof this.config.projectDir === 'string' ? this.config.projectDir : (this.owner.provenance?.source ?? process.cwd());
       this.script = isAbsolute(script) ? script : resolve(projectDir, script); this.native = true;
       await readFile(this.script);
+      if ((this.id === 'molotov' || this.id === 'locust') && this.config.captureErrorBodies === true) {
+        await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
+      }
       if (this.id === 'molotov') {
         if (this.config.throughput !== undefined) throw new Error('Molotov throughput control is unsupported');
         if (this.config['fail-on-error'] !== undefined && typeof this.config['fail-on-error'] !== 'boolean') throw new Error('fail-on-error must be boolean');
@@ -260,7 +284,7 @@ class NativeLoad implements LifecycleInstance {
     const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterControl ? [`-Jsearch_paths=${this.jmeterControl.plugins}`,`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
     const out = openSync(join(this.dir,'stdout.log'),'w',0o600), err = openSync(join(this.dir,'stderr.log'),'w',0o600);
     try {
-      this.child = spawn(this.binary,args,{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', env:this.nativeEnv, ...((this.id === 'molotov' || this.id === 'locust') && {env:{...process.env,...this.executionEnv, MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,this.executionEnv.PYTHONPATH ?? process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
+      this.child = spawn(this.binary,args,{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', env:this.nativeEnv, ...((this.id === 'molotov' || this.id === 'locust') && {env:{...process.env,...this.executionEnv, MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0', MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,this.executionEnv.PYTHONPATH ?? process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
       this.child.once('error', error => { this.childError = error; });
       this.child.once('close', (code, signal) => { this.code=code; this.signalName=signal; this.done=true; });
     } finally { closeSync(out); closeSync(err); }
@@ -394,6 +418,15 @@ class NativeLoad implements LifecycleInstance {
       for (const line of input.split('\n').filter(line => line.trim())) {
         let event: any; try { event=JSON.parse(line); } catch { throw new Error(`Invalid ${this.id} JSON result`); }
         if (this.id === 'molotov' || this.id === 'locust') {
+          if (event.kind === 'exchange') {
+            if (this.config.captureErrorBodies === true) {
+              const decode = (body: {prefix:string; length:number} | null) => body === null ? null : Buffer.from(body.prefix,'base64');
+              await this.evidence(context,{...event,timestamp:event.timestampMs,duration:event.elapsedMs,
+                requestBody:decode(event.requestBody),requestBodyBytes:event.requestBody?.length,
+                responseBody:decode(event.responseBody),responseBodyBytes:event.responseBody?.length,source:`${this.id}-hook`});
+            }
+            continue;
+          }
           if (!['request','transaction'].includes(event.kind) || !['passed','failed_assertion','failed_error_code'].includes(event.outcome) || !Number.isFinite(event.timestampMs) || !Number.isFinite(event.elapsedMs)) throw new Error(`Invalid ${this.id} event`);
           records.push({timestampMs:event.timestampMs,elapsedMs:event.elapsedMs,label:String(event.label),kind:event.kind,workerId:event.workerId,outcome:event.outcome,code:event.code,message:event.message});
           continue;
@@ -420,10 +453,10 @@ class NativeLoad implements LifecycleInstance {
     for (const record of records) { this.observationCount++; await context.emit({kind:'observation',timestamp:record.timestampMs, timestampMs:record.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:record.label,sampleKind:record.kind ?? 'transaction',...(record.workerId && {workerId:record.workerId}),outcome:record.outcome,elapsedMs:record.elapsedMs,...(record.outcome !== 'passed' && {error:{code:record.code,message:record.message}})}); }
   }
 
-  private async evidence(context:LifecycleContext, data:{ timestamp:number; duration:number; label:string; code:string; message:string; method:string; url:string|null; requestHeaders:Record<string,string>; responseHeaders:Record<string,string>; requestBody:string|null; responseBody:string|null; source:string; status:number|null }):Promise<void> {
+  private async evidence(context:LifecycleContext, data:{ timestamp:number; duration:number; label:string; code:string; message:string; method:string; url:string|null; requestHeaders:Record<string,string>; responseHeaders:Record<string,string>; requestBody:string|Buffer|null; requestBodyBytes?:number; responseBody:string|Buffer|null; responseBodyBytes?:number; source:string; status:number|null }):Promise<void> {
     const label=data.label.trim() === 'ALL' ? 'COMBINED' : data.label.trim();
     const contentType=(headers:Record<string,string>) => Object.entries(headers).find(([key])=>key.toLowerCase()==='content-type')?.[1] ?? null;
-    await context.emit({kind:'failed-exchange',timestamp:data.timestamp,evidence:{scenario_id:this.config.scenarioId,scenario_ref:this.scenarioRef ?? String(this.config.scenarioId),executor:this.id,label_id:stableLabelCatalogId(label || 'ERROR'),sample_label:label,timestamp:data.timestamp,duration_ms:data.duration,response_code:data.code,response_message:data.message,error_key:errorSignature(data.code,data.message),capture_source:data.source,request:{method:data.method,url:data.url,headers:data.requestHeaders,body:data.requestBody,body_content_type:contentType(data.requestHeaders),body_availability:data.requestBody===null?'unavailable':data.requestBody.length?'captured':'known_empty'},response:{status:data.status,headers:data.responseHeaders,body:data.responseBody,body_content_type:contentType(data.responseHeaders),body_availability:data.responseBody===null?'unavailable':data.responseBody.length?'captured':'known_empty'}}});
+    await context.emit({kind:'failed-exchange',timestamp:data.timestamp,evidence:{scenario_id:this.config.scenarioId,scenario_ref:this.scenarioRef ?? String(this.config.scenarioId),executor:this.id,label_id:stableLabelCatalogId(label || 'ERROR'),sample_label:label,timestamp:data.timestamp,duration_ms:data.duration,response_code:data.code,response_message:data.message,error_key:errorSignature(data.code,data.message),capture_source:data.source,request:{method:data.method,url:data.url,headers:data.requestHeaders,body:data.requestBody,original_bytes:data.requestBodyBytes,body_content_type:contentType(data.requestHeaders),body_availability:data.requestBody===null?'unavailable':data.requestBody.length?'captured':'known_empty'},response:{status:data.status,headers:data.responseHeaders,body:data.responseBody,original_bytes:data.responseBodyBytes,body_content_type:contentType(data.responseHeaders),body_availability:data.responseBody===null?'unavailable':data.responseBody.length?'captured':'known_empty'}}});
   }
   private async jmeterObservation(context:LifecycleContext, sample:JmeterSample):Promise<void> {
     const status=Number(sample.code), failed=!sample.success;
