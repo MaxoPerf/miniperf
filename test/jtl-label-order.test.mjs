@@ -32,6 +32,26 @@ test('CSV JTL label choice follows report seconds, then file order within a seco
   }
 });
 
+test('one existing CSV file can cross the reader byte budget before its last row',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-jtl-size-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const header='timeStamp,elapsed,label,responseCode,responseMessage,threadName,success,bytes,grpThreads,allThreads,Latency,Connect';
+  const base=1700000000000;
+  const row=(delta,label,message='OK')=>[base+delta,10,label,200,message,'worker',true,1,1,1,0,0].join(',');
+  const filler=row(31,'ignore filler','x'.repeat(64000));
+  for(const [chunks,label,seconds] of [[16,'cart-1',[0,2,4,8]],[17,'cart-2',[2,4,5,8]]]){
+    const body=[header,row(2020,'cart-2'),row(4020,'cart-4'),row(8020,'cart-8'),...Array(chunks).fill(filler),row(51,'cart-1'),''].join('\n');
+    assert.equal(Buffer.byteLength(body)>=1024*1024,chunks===17);
+    await writeFile(join(dir,'input.jtl'),body);
+    const config={settings:{'artifacts-dir':String(chunks)},modules:{consolidator:{'generalize-labels':1}},
+      execution:[{executor:'external-results-loader','data-file':'input.jtl'}]};
+    await writeFile(join(dir,'run.json'),JSON.stringify(config));
+    await promisify(execFile)(process.execPath,[cli,'-n','run.json'],{cwd:dir,timeout:20000});
+    const result=(await readFile(join(dir,String(chunks),'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(s=>JSON.parse(s));
+    assert.deepEqual(result.filter(r=>r.label!=='COMBINED' && r.outcome==='all').map(r=>[r.timestamp-base/1000,r.label,r.count]),
+      seconds.map(second=>[second,label,1]));
+  }
+});
+
 test('spilled seconds retain source order, connect availability and independent raw values',async t=>{
   const queue=new JtlLabelOrder(1);t.after(()=>queue.close());
   const sample=(n,label)=>{
