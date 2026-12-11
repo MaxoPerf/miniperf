@@ -15,6 +15,7 @@ const lanes = [
   {file:'test/jmeter-grpc.test.mjs',pattern:'^native JMeter gRPC',min:2},
   {file:'test/jmeter-class-alias.test.mjs',min:5},
   {file:'test/replay-jmeter-evidence.test.mjs',min:7},
+  {file:'test/jmeter-csv-cli.test.mjs',pattern:'^generated JMeter CSV ',min:5},
   {file:'test/jmeter-mqtt.test.mjs',pattern:'^native JMeter MQTT',min:1},
   {file:'test/load-jmeter-cli.test.mjs',min:2},
   {file:'test/load-k6-control.test.mjs',min:2},

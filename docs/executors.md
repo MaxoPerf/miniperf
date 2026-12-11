@@ -4,7 +4,7 @@ Set `execution[].executor` to the name in the first column. Use `scenario` to na
 
 | Executor | Tested workload | Source of measurements |
 | --- | --- | --- |
-| `jmeter` | Generated HTTP flows and existing JMX, including assertions, loops, includes and variables | CSV or XML JTL. A successful HTTP status can accompany a failed assertion. XML can supply the failed exchange. |
+| `jmeter` | Generated HTTP flows and existing JMX, including assertions, loops, includes, variables and [CSV data sources](jmeter-csv.md) | CSV or XML JTL. A successful HTTP status can accompany a failed assertion. XML can supply the failed exchange. |
 | `k6` | Generated HTTP and native JavaScript | Native HTTP duration points and tags. Script thresholds retain their own verdict. Generated HTTP can capture failed exchanges. |
 | `gatling` | A Java simulation in a Maven project or [generated HTTP requests](gatling-generated.md) | The binary simulation log supplies measured labels and durations. Generated checks distinguish native HTTP failures and explicit assertion failures. A generic KO can lack the failure class. |
 | `locust` | Python locustfile making requests to a loopback service | The request listener records individual requests, duration and native verdict. |

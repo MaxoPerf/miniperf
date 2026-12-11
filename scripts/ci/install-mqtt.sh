@@ -21,6 +21,8 @@ import {appendFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {prepareJmeterProtocolPlugins} from './dist/executors/load/jmeter-protocol-plugins.js';
 const cache=resolve('.native-tools/cache');
-await prepareJmeterProtocolPlugins(join(process.argv[2],'plugins'),'',{plugins:['mqtt-xmeter=2.0.2','jmeter-grpc-request=1.2.6'],'cache-dir':cache},process.env,AbortSignal.timeout(60000));
+const plugins=join(process.argv[2],'plugins');
+await prepareJmeterProtocolPlugins(plugins,'',{plugins:['mqtt-xmeter=2.0.2','jmeter-grpc-request=1.2.6','bzm-random-csv=0.8'],'cache-dir':cache},process.env,AbortSignal.timeout(60000));
 appendFileSync(process.env.GITHUB_ENV,'MINIPERF_TEST_JMETER_PROTOCOL_CACHE='+cache+'\n');
+appendFileSync(process.env.GITHUB_ENV,'MINIPERF_JMETER_RANDOM_CSV_JAR='+join(plugins,'jmeter-plugins-random-csv-data-set-0.8.jar')+'\n');
 JS
