@@ -15,7 +15,7 @@ export interface TerminalControls { targets(): readonly TerminalControlTarget[];
 export interface TerminalOptions { controls?: TerminalControls; aggregator: ResultAggregator; input?: NodeJS.ReadStream; output?: NodeJS.WriteStream; onStop?: () => void; evidence?: () => readonly ErrorBodyItem[]; evidenceEnabled?: boolean; panels?: readonly TerminalPanel[] }
 function observedText(value: unknown): string {
   if (!value || typeof value !== 'object') return value === undefined ? 'unavailable' : safe(value);
-  const object=value as Record<string,unknown>; const fields=['target','busy','draining','paused','stopped','complete','completed','failed'];
+  const object=value as Record<string,unknown>; const fields=['target','vus','busy','draining','paused','stopped','complete','completed','failed'];
   const items=fields.filter(key=>object[key]!==undefined).map(key=>`${key} ${safe(object[key])}`); return items.length ? items.join(' · ') : safe(JSON.stringify(value));
 }
 const filters: TerminalFilter[] = ['all','passed','failed_error_code','failed_assertion'];
@@ -117,7 +117,7 @@ export function attachTerminal(options: TerminalOptions) {
         const capability=target.capabilities.find(c=>c.kind==='concurrency')!;
         if(capability.direction==='increase-only'){
           const observed=target.observed as Record<string,unknown> | undefined;
-          const current=observed?.target;
+          const current=observed?.target ?? observed?.vus;
           if(typeof current!=='number'||amount<current){receiptText='This target supports increases only; current capacity must be observed.';preview=false;draft='';render();return;}
         }
         const command:ControlCommand={runId:target.runId,sessionId:target.sessionId,previousRevision:target.revision,revision:target.revision+1,correlationId:randomUUID(),kind:'concurrency',target:amount,selector:{runnerId:target.runnerId,scenarioId:target.scenarioId},...(capability.unit?{unit:capability.unit}:{})};
