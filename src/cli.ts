@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
 import { ActiveControlRegistry, FileRevisionStore } from './controls/registry.js';
+import { serveControlIpc, type ControlIpcOptions } from './controls/ipc.js';
 import { bindScenarioManifest } from './scenario-manifest.js';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -15,6 +16,17 @@ import { createRunOutput, captureEnabled } from './run-output.js';
 import { attachTerminal, type TerminalPanel } from './terminal/index.js';
 import { RunCriteria, CriteriaExit } from './run-criteria.js';
 import { runSession } from './session.js';
+
+function takeControlOptions(): ControlIpcOptions | undefined {
+  const {MINIPERF_CONTROL_SOCKET:path, MINIPERF_CONTROL_TOKEN:token, MINIPERF_CONTROL_RUN_ID:expected,
+    MAXOPERF_RUN_ID:managedRun, MAXOPERF_RUNNER_ID:runnerId} = process.env;
+  delete process.env.MINIPERF_CONTROL_TOKEN;
+  delete process.env.MINIPERF_CONTROL_SOCKET;
+  if (path === undefined && token === undefined) return undefined;
+  const runId=expected ?? managedRun;
+  if (!path || !token || !runnerId || !runId || (managedRun && managedRun !== runId)) throw new Error('Incomplete or conflicting managed control configuration');
+  return {path, token, runId,runnerId};
+}
 
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === 'assistant') {
@@ -34,6 +46,7 @@ async function main(argv: string[]): Promise<number> {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     process.stdout.write(`miniperf ${pkg.version}\n`); return 0;
   }
+  const ipcOptions=takeControlOptions();
   const logger = createEarlyLogger({logPath:options.logFile ?? undefined, consoleLevel:options.verbose ? 'debug' : options.quiet ? 'warning' : 'info', verbose: options.verbose});
   const controller = new AbortController();
   let terminatingSignal: NodeJS.Signals | undefined;
@@ -41,6 +54,7 @@ async function main(argv: string[]): Promise<number> {
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', interrupt);
   let artifacts: RunArtifacts | undefined;
+  let ipc: Awaited<ReturnType<typeof serveControlIpc>> | undefined;
   let terminal: ReturnType<typeof attachTerminal> | undefined;
   let output: Awaited<ReturnType<typeof createRunOutput>> | undefined;
   try {
@@ -64,9 +78,10 @@ async function main(argv: string[]): Promise<number> {
     const projectFile = input.files.find(path => !/^https?:\/\//i.test(path));
     let plan = compilePlan(config);
     if (process.env.MAXOPERF_SCENARIO_MANIFEST) plan = await bindScenarioManifest(plan, process.env.MAXOPERF_SCENARIO_MANIFEST);
-    const runId = randomUUID();
+    const runId = ipcOptions?.runId ?? process.env.MAXOPERF_RUN_ID ?? randomUUID();
     const runnerId = process.env.MAXOPERF_RUNNER_ID ?? runId;
     const controls = new ActiveControlRegistry({runId, sessionId:randomUUID(), store:new FileRevisionStore(resolve(artifacts.directory,`control-${runId}`))});
+    if (ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
     const criteria = new RunCriteria(plan, verdict => controller.abort(verdict));
     output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, plan.executions.every(entry=>entry.executor==='external-results-loader'));
     const panels: TerminalPanel[] = [];
@@ -91,7 +106,7 @@ async function main(argv: string[]): Promise<number> {
     return code;
   } finally {
     process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt);
-    try { await output?.finish(); } finally { terminal?.dispose(); logger.close(); }
+    try { await output?.finish(); } finally { terminal?.dispose(); logger.close(); await ipc?.close(); }
     if (terminatingSignal === 'SIGTERM' && process.platform !== 'win32') process.kill(process.pid, 'SIGTERM');
   }
 }

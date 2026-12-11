@@ -1,0 +1,15 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!LICENSE
+!src/
+!src/**
+!schemas/
+!schemas/**
+!packages/
+!packages/sdk/
+!packages/sdk/**
+packages/sdk/dist/
+packages/sdk/node_modules/
+packages/sdk/test/
