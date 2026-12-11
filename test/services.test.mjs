@@ -187,3 +187,11 @@ test('Linux local monitoring returns live counters and explicit units', {skip:pr
   assert.equal(received.find(x=>x.metric==='disk-read').unit,'bytes/s');
   assert.equal(received.find(x=>x.metric==='engine-loop').value,0.25);
 });
+
+test('final stats explicitly reports historical unknown verdicts',async t=>{
+  const {options,output}=await setup(t);
+  options.results.addHistorical({timestampMs:1000,scenarioId:'scn-0000000001',executor:'fixture',label:'historical',sampleKind:'transaction',outcome:'unclassified',elapsedMs:10});
+  await createBuiltinReporter('final-stats',{},options).flush(ctx);
+  assert.match(output.join('\n'),/0 known failures, 1 verdict unavailable/);
+  assert.doesNotMatch(output.join('\n'),/0\.00% failures/);
+});

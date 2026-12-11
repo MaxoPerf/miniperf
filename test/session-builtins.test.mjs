@@ -77,3 +77,16 @@ test('normal CLI sends selected detached cloud test to its configured peer',asyn
   assert.equal(code,0,output);assert.deepEqual(requests.map(r=>[r.method,r.path]),[['GET','/api/v4/tests/7'],['POST','/api/v4/tests/7/start']]);
   assert.ok(requests.every(r=>r.key==='fixture-secret'));assert.equal(output.includes('fixture-secret'),false);
 });
+
+test('aliased pass-fail class drives criteria and process status through normal CLI',async t=>{
+  const dir=await fixture(t); await writeFile(join(dir,'input.jtl'),'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,25,cart,503,unavailable,false\n');
+  const config={settings:{'artifacts-dir':join(dir,'artifacts')},modules:{gate:{class:'bzt.modules.passfail.PassFailStatus'}},execution:[{executor:'external-results-loader','data-file':'input.jtl'}],reporting:[{module:'gate',criteria:['fail>0']}]};
+  const file=join(dir,'config.json');await writeFile(file,JSON.stringify(config));
+  const child=spawn(process.execPath,[resolve('dist/cli.js'),'-n',file],{cwd:dir});let output='';child.stdout.on('data',v=>output+=v);child.stderr.on('data',v=>output+=v);const [code]=await once(child,'close');
+  assert.equal(code,3,output);assert.match(output,/fail/);
+});
+
+test('unavailable proxy recorder fails explicitly before any work starts',async t=>{
+  const dir=await fixture(t);const config={settings:{plugins:['scope-fixture']},services:[{module:'proxy2jmx'}],execution:[{executor:'scope-fixture:worker',scenario:{requests:[]}}]};
+  await assert.rejects(runSession(compilePlan(config),config,{projectDir:dir}),/Proxy recording is unavailable/);
+});

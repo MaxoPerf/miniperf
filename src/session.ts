@@ -54,8 +54,32 @@ const builtinClasses:Record<string,string> = {
   "bzt.modules.external.ExternalResultsLoader": "external-results-loader",
   "bzt.modules.blazemeter.BlazeMeterUploader": "blazemeter",
   "bzt.modules.blazemeter.CloudProvisioning": "cloud",
-  "bzt.modules.provisioning.Local": "local"
+  "bzt.modules.provisioning.Local": "local",
+  "bzt.modules.proxy2jmx.Proxy2JMX": "proxy2jmx"
 };
+
+const resolvedPlans = new WeakSet<RunPlan>();
+/** Resolve configured class aliases before every plan consumer. Safe to call again with the same plan. */
+export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>):RunPlan {
+  if(resolvedPlans.has(plan)) return plan;
+  const modules=mapping(config.modules,'modules');
+  const resolveId=(id:string):string=>{
+    const entry=modules[id];
+    const cls=entry && typeof entry==='object' && !Array.isArray(entry) ? (entry as Record<string,unknown>).class : undefined;
+    if(cls!==undefined && typeof cls!=='string') throw new Error(`Module ${id} class must be a string`);
+    const requested=typeof cls==='string' ? cls : id;
+    if(builtinClasses[requested]) return builtinClasses[requested]!;
+    if(typeof cls==='string' || requested.startsWith('bzt.')) throw new Error(`Unsupported legacy module class ${requested}; install a compatible TypeScript plugin and select its namespaced contribution`);
+    return id;
+  };
+  const sourceProvisioning=(plan as RunPlan & {__sourceProvisioning?:string}).__sourceProvisioning ?? plan.provisioning;
+  const result:RunPlan={...plan, provisioning:resolveId(sourceProvisioning),
+    services:plan.services.map(item=>{const source=typeof item.__sourceModule==='string'?item.__sourceModule:item.module;return {...item,module:resolveId(source),__sourceModule:source};}),
+    reporting:plan.reporting.map(item=>{const source=typeof item.__sourceModule==='string'?item.__sourceModule:item.module;return {...item,module:resolveId(source),__sourceModule:source};}),
+    executions:plan.executions.map(item=>({...item,executor:resolveId(typeof item.settings.executor==='string'?item.settings.executor:item.executor)}))};
+  Object.defineProperty(result,'__sourceProvisioning',{value:sourceProvisioning,enumerable:true});
+  resolvedPlans.add(result);return result;
+}
 
 function startDelay(startAt: string | undefined, now: Date): number {
   if (startAt === undefined) return 0;
@@ -90,6 +114,7 @@ export interface SessionOptions {
   onSample?: (sample: SampleEvent) => void | Promise<void>;
 }
 export async function runSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {
+  plan=resolveBuiltinPlan(plan,config);
   if (options.controls && (!options.runId || !options.sessionId || !options.runnerId)) throw new Error('Controls require runId, sessionId and runnerId');
   const settings = mapping(config.settings, 'settings');
   const names = settings.plugins ?? [];
@@ -97,15 +122,6 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   const {registry, resolved} = await loadPlugins({projectDir: options.projectDir, packages:names, capabilities:['lifecycle','samples']});
   const moduleSettings = mapping(config.modules, 'modules');
   for (const [id, adapter] of Object.entries({...loadExecutors, ...functionalExecutors, ...classicExecutors, ...replayExecutors, ...remoteExecutors})) registry.executors.set(id, adapter);
-  const moduleId=(id:string):string=>{
-    const configEntry=moduleSettings[id];
-    const cls=configEntry && typeof configEntry==='object' && !Array.isArray(configEntry) ? (configEntry as Record<string,unknown>).class : undefined;
-    if(cls!==undefined && typeof cls!=='string') throw new Error(`Module ${id} class must be a string`);
-    const requested=typeof cls==='string' ? cls : id;
-    if(builtinClasses[requested]) return builtinClasses[requested]!;
-    if(typeof cls==='string' || requested.startsWith('bzt.')) throw new Error(`Unsupported legacy module class ${requested}; install a compatible TypeScript plugin and select its namespaced contribution`);
-    return id;
-  };
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
   const reporters: Reporter[] = [];
@@ -152,19 +168,20 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   });
   options.onPanels?.([...registry.panels].map(([id,panel])=>({id,title:id,render:async()=>await panel.render?.(context) ?? ''})));
   for (const spec of plan.reporting) {
-    const id=moduleId(spec.module);
+    const id=spec.module; const {__sourceModule:source,...params}=spec;
     if (['passfail','console','maxoperf_aggregate_ldjson'].includes(id)) continue;
-    if (id==='blazemeter') {reporters.push(createExternalReporter(spec,mapping(moduleSettings[spec.module],spec.module),{explicitHosted:true,results:sharedResults,output:options.log}));continue;}
-    reporters.push(createBuiltinReporter(id,spec,builtin(spec.module)) ?? requireContribution(registry.reporters, id, 'reporter'));
+    if (id==='blazemeter') {reporters.push(createExternalReporter(params,mapping(moduleSettings[String(source ?? spec.module)],spec.module),{explicitHosted:true,results:sharedResults,output:options.log}));continue;}
+    reporters.push(createBuiltinReporter(id,params,builtin(String(source ?? spec.module))) ?? requireContribution(registry.reporters, id, 'reporter'));
   }
   const services = [];
   for (const spec of plan.services) {
-    const id=moduleId(spec.module);
+    const id=spec.module; const {__sourceModule:source,...params}=spec;
     if (id === 'passfail') continue;
-    services.push(createBuiltinService(id,spec,builtin(spec.module)) ?? await requireContribution(registry.services,id,'service').create(spec,context));
+    if (id === 'proxy2jmx') throw new Error('Proxy recording is unavailable; configure a supported external recorder and import its generated script');
+    services.push(createBuiltinService(id,params,builtin(String(source ?? spec.module))) ?? await requireContribution(registry.services,id,'service').create(params,context));
   }
   const entries: ScheduleEntry[] = [];
-  const provisioning=moduleId(plan.provisioning);
+  const provisioning=plan.provisioning;
   if (provisioning !== 'local') {
     if (provisioning === 'maxoperf') {
       if (!options.entrypoint) throw new Error('MaxoPerf provisioning requires a local project entrypoint');
@@ -172,7 +189,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
       if (!module) throw new Error('MaxoPerf provisioner is unavailable');
       entries.push({module});
     } else if (provisioning==='cloud') {
-      const module=createCloudProvisioner({hasLocalExecutions:plan.executions.length>0},mapping(moduleSettings[plan.provisioning],'modules.cloud'),{explicitHosted:true,results:sharedResults,onRemoteResults:options.onRemoteResults,output:options.log});
+      const module=createCloudProvisioner({hasLocalExecutions:plan.executions.length>0},mapping(moduleSettings[String((plan as RunPlan & {__sourceProvisioning?:string}).__sourceProvisioning ?? plan.provisioning)],'modules.cloud'),{explicitHosted:true,results:sharedResults,onRemoteResults:options.onRemoteResults,output:options.log});
       entries.push({module});
     } else {
       const provider = requireContribution(registry.provisioners, provisioning, 'provisioner');
@@ -182,14 +199,14 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     if (!plan.executions.length && !services.length) throw new Error('No executions configured');
     const now = new Date();
     for (const [index, execution] of plan.executions.entries()) {
-      const adapter = requireContribution(registry.executors, moduleId(execution.executor), 'executor');
+      const adapter = requireContribution(registry.executors, execution.executor, 'executor');
       const named = typeof execution.settings.scenario === 'string' ? execution.settings.scenario : undefined;
       const scenarioId = localScenarioId(named,execution.settings,index);
       const actorId = `${execution.executor}:${index+1}`;
       const pluginContext: LifecycleContext = {...context, provenance:{source:options.projectDir, path:`execution[${index}]`},
         registerControl:options.controls ? registration=>options.controls!.registerNative(actorId,{runnerId:options.runnerId ?? 'local',scenarioId},registration) : undefined};
       const adapterConfig = {...execution.settings, scenario:execution.scenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
-        moduleSettings:mapping(moduleSettings[execution.executor], execution.executor),
+        moduleSettings:mapping(moduleSettings[typeof execution.settings.executor==='string' ? execution.settings.executor : execution.executor], execution.executor),
         runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId,
         projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
         captureErrorBodies:options.captureErrorBodies ?? false};

@@ -15,7 +15,7 @@ import { compilePlan, mapping } from './plan.js';
 import { createRunOutput, captureEnabled } from './run-output.js';
 import { attachTerminal, type TerminalPanel } from './terminal/index.js';
 import { RunCriteria, CriteriaExit } from './run-criteria.js';
-import { runSession } from './session.js';
+import { runSession, resolveBuiltinPlan } from './session.js';
 
 function takeControlOptions(): ControlIpcOptions | undefined {
   const {MINIPERF_CONTROL_SOCKET:path, MINIPERF_CONTROL_TOKEN:token, MINIPERF_CONTROL_RUN_ID:expected,
@@ -76,7 +76,7 @@ async function main(argv: string[]): Promise<number> {
     for (const problem of lint.problems) artifacts.write('warning', `${problem.identifier} ${problem.path.join('.')}: ${problem.message}`);
     if (lint.exitCode !== null) return lint.exitCode;
     const projectFile = input.files.find(path => !/^https?:\/\//i.test(path));
-    let plan = compilePlan(config);
+    let plan = resolveBuiltinPlan(compilePlan(config),config);
     if (process.env.MAXOPERF_SCENARIO_MANIFEST) plan = await bindScenarioManifest(plan, process.env.MAXOPERF_SCENARIO_MANIFEST);
     const runId = ipcOptions?.runId ?? process.env.MAXOPERF_RUN_ID ?? randomUUID();
     const runnerId = process.env.MAXOPERF_RUNNER_ID ?? runId;

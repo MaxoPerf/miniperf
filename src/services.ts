@@ -66,7 +66,7 @@ async function dumpStats(spec:Record<string,unknown>, options:BuiltinOptions):Pr
   for (const key of ['dump-csv','dump-xml']) if (spec[key] !== undefined && typeof spec[key] !== 'string') throw new TypeError(`${key} must be a path`);
   const codes=[...new Set(rows.flatMap(r=>Object.keys(r.responseCodes ?? {})))].sort();
   const fields=['label','throughput','succ','fail','avg_rt','stdev_rt','avg_lt','avg_ct','bytes','concurrency','perc_0.0','perc_50.0','perc_90.0','perc_95.0','perc_99.0','perc_100.0',...codes.map(c=>`rc_${c}`)];
-  const values=rows.map(r=>({label:r.label,throughput:r.count,succ:r.outcomes.passed,fail:r.outcomes.failed_assertion+r.outcomes.failed_error_code,avg_rt:r.avgRtSeconds,stdev_rt:r.stddevRtMs === null ? null : r.stddevRtMs/1000,avg_lt:r.avgLatencySeconds,avg_ct:r.avgConnectSeconds,bytes:r.bytes,concurrency:r.concurrency,'perc_0.0':percentile(r.rtHist,0),'perc_50.0':percentile(r.rtHist,.5),'perc_90.0':percentile(r.rtHist,.9),'perc_95.0':percentile(r.rtHist,.95),'perc_99.0':percentile(r.rtHist,.99),'perc_100.0':percentile(r.rtHist,1),...Object.fromEntries(codes.map(c=>[`rc_${c}`,r.responseCodes?.[c] ?? '']))} as Record<string,unknown>));
+  const values=rows.map(r=>({label:r.label,throughput:r.count,succ:r.unknownVerdicts ? null : r.outcomes.passed,fail:r.unknownVerdicts ? null : r.knownFailures,avg_rt:r.avgRtSeconds,stdev_rt:r.stddevRtMs === null ? null : r.stddevRtMs/1000,avg_lt:r.avgLatencySeconds,avg_ct:r.avgConnectSeconds,bytes:r.bytes,concurrency:r.concurrency,'perc_0.0':percentile(r.rtHist,0),'perc_50.0':percentile(r.rtHist,.5),'perc_90.0':percentile(r.rtHist,.9),'perc_95.0':percentile(r.rtHist,.95),'perc_99.0':percentile(r.rtHist,.99),'perc_100.0':percentile(r.rtHist,1),...Object.fromEntries(codes.map(c=>[`rc_${c}`,r.responseCodes?.[c] ?? '']))} as Record<string,unknown>));
   if (typeof spec['dump-csv']==='string' && spec['dump-csv']) {
     const format=(v:unknown)=>typeof v==='number' && !Number.isInteger(v) ? v.toFixed(5) : v;
     await writeFile(resolve(options.projectDir,spec['dump-csv']), [fields.join(','),...values.map(row=>fields.map(k=>csvCell(format(row[k]))).join(','))].join('\n')+'\n');
@@ -83,7 +83,7 @@ export function createBuiltinReporter(name:string, spec:Record<string,unknown>, 
     const summary=options.results.snapshot();
     if (!summary.count) {options.output('No samples recorded'); return;}
     const failed=summary.knownFailures;
-    if (spec.summary !== false) options.output(`Samples count: ${summary.count}, ${(failed*100/summary.count).toFixed(2)}% failures`);
+    if (spec.summary !== false) options.output(summary.unknownVerdicts ? `Samples count: ${summary.count}, ${failed} known failures, ${summary.unknownVerdicts} verdict${summary.unknownVerdicts === 1 ? '' : 's'} unavailable` : `Samples count: ${summary.count}, ${(failed*100/summary.count).toFixed(2)}% failures`);
     if (spec.percentiles !== false && summary.timingAvailable) {
       options.output(`Average response time: ${summary.avgRtSeconds!.toFixed(3)}s`);
       options.output(`Percentile 95%: ${(summary.p95Ms!/1000).toFixed(3)}s`);
