@@ -113,3 +113,10 @@ test('admits a delayed module while its peer runs and enforces shared capacity',
   assert.ok(events.includes('queued:startup'));
   assert.equal(now, 100);
 });
+
+test('rejects samples when no consumer is configured', async () => {
+  const events = [];
+  const m = moduleWith('a', events, { check: async context => { await context.emit({ kind: 'sample', timestamp: 0 }); return true; } });
+  await assert.rejects(runSchedule([{ modules: [m] }]), /No sample consumer configured/);
+  assert.ok(events.includes('a:post'));
+});
