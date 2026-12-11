@@ -168,3 +168,21 @@ test('a replay-only earlier second holds later criterion verdicts without holdin
   await writer.finalize();
   assert.deepEqual(closed,[1000,2000]);
 });
+
+test('fresh errors gain the local runner identity only where retained KPIs split that population',async()=>{
+  const {combineOutput}=await import('../dist/mixed-output.js');
+  const secondScenario={scenario_id:'second',scenario_ref:'second'};
+  const freshKpis=[record('pay',undefined,1,10),record('pay',undefined,1,12,secondScenario)];
+  const recordedKpi=record('pay','archived-runner',1,20);
+  const error={schema_version:1,source_kind:'error',timestamp:1,scenario_id:'cart',scenario_ref:'cart',
+    executor:'external-results-loader',label:'pay',responseCode:'200',responseMessage:'body assertion',
+    errorType:'assertion',sample_count:1};
+  const companion={...error,...secondScenario,responseMessage:'companion error',responseCode:'503',errorType:'error'};
+  const fresh={kpis:freshKpis,errors:[error,{...error,...secondScenario}],untimed:[]};
+  const replay={kpis:[recordedKpi],errors:[companion],untimed:[]};
+  const combined=combineOutput(fresh,replay,'current-runner',false);
+  assert.deepEqual(combined.errors.filter(row=>row.scenario_id==='cart').map(row=>row.runner_id),['current-runner']);
+  assert.deepEqual(combined.errors.filter(row=>row.scenario_id==='second'),[{...error,...secondScenario},companion]);
+  const sidecarOnly=combineOutput(fresh,{...replay,kpis:[]},'different-runner',false);
+  assert.deepEqual(sidecarOnly.errors,[...fresh.errors,companion]);
+});

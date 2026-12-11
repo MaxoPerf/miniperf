@@ -61,6 +61,9 @@ export function combineOutput(fresh:OutputRows, retained:OutputRows, runnerId:st
   const previous=grouped(expandOutcomeRows(retained.kpis),groupKey);
   const localRows=(rows:Wire[])=>runnerId ? rows.map(row=>({...row,runner_id:runnerId})) : rows;
   const current=grouped(fresh.kpis,groupKey);
+  // Error rows share the outer scenario scope across sample kinds.
+  const errorScope=(row:Wire)=>JSON.stringify([row.timestamp,row.scenario_id,row.scenario_ref,row.executor]);
+  const partitionedErrorScopes=new Set<string>();
   for (const key of new Set([...current.keys(),...previous.keys()])) {
     const old=previous.get(key) ?? [], newRows=current.get(key) ?? [];
     if (!old.length) {for (const row of newRows) merged.kpis.push(row);continue;}
@@ -72,6 +75,7 @@ export function combineOutput(fresh:OutputRows, retained:OutputRows, runnerId:st
     if (newRows.some(r=>isUntimedMarker(r) && oldLabels.has(r.label)) || old.some(r=>isUntimedMarker(r) && newLabels.has(r.label)))
       throw Error('Overlapping timing-unavailable KPI scopes cannot preserve independent runner partitions in the v1 sidecar');
     if (!managed && runnerId && !byRunner.has(runnerId)) {
+      partitionedErrorScopes.add(errorScope(newRows[0]));
       for (const row of localRows(newRows)) merged.kpis.push(row);
       for (const row of old) merged.kpis.push(row);
       if (newLabels.has('COMBINED')) for (const partition of byRunner.values()) {
@@ -101,7 +105,9 @@ export function combineOutput(fresh:OutputRows, retained:OutputRows, runnerId:st
     }
   }
   const errorKey=(r:Wire)=>JSON.stringify([groupKey(r),r.label,r.errorType,r.responseCode,r.responseMessage]);
-  const allErrors=[...(!managed ? localRows(fresh.errors) : fresh.errors),...retained.errors];
+  const freshErrors=fresh.errors.map(row=>partitionedErrorScopes.has(errorScope(row))
+    ? {...row,runner_id:runnerId} : row);
+  const allErrors=[...freshErrors,...retained.errors];
   for (const group of grouped(allErrors,r=>JSON.stringify([managed ? null : r.runner_id,errorKey(r)])).values()) {
     if (group.length===1) merged.errors.push(group[0]);
     else {
