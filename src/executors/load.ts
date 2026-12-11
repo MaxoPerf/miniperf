@@ -13,7 +13,9 @@ import { JmeterXmlReader, type JmeterSample } from './load/jmeter-xml.js';
 import { stableLabelCatalogId, errorSignature } from '../error-identity.js';
 import { resolveNativeTool } from '../native-tools.js';
 import { createK6Control } from './load/k6-control.js';
+import { CohortK6 } from './load/cohort-k6.js';
 import { createJmeterIncreaseOnlyControl, jmeterIncreaseWatcherScript } from './load/jmeter-control.js';
+import { validateLiveControlConfig } from '../schemas/control-config.js';
 
 type Obj = Record<string, unknown>;
 type Request = { url: string; method: string; body?: string; headers: Record<string,string>; label: string };
@@ -188,6 +190,7 @@ class NativeLoad implements LifecycleInstance {
     this.samplePath = join(this.dir, this.id === 'jmeter' ? 'samples.jtl' : 'samples.jsonl');
     const script = scenario.script;
     if (this.config['live-control'] !== undefined) {
+      const problems=validateLiveControlConfig({...this.config,executor:this.id});if(problems.length)throw new Error(problems.join('; '));
       if (!['k6','jmeter'].includes(this.id) || script !== undefined || !this.owner.registerControl) throw new Error('Live control requires a generated load workload with a control registry');
       if (this.id === 'k6' && process.platform !== 'linux') throw new Error('k6 live control requires Linux child-listener verification');
       const control=mapping(this.config['live-control'],'live-control');
@@ -487,5 +490,5 @@ class NativeLoad implements LifecycleInstance {
   }
 
 }
-function adapter(id: 'k6'|'jmeter'|'molotov'|'locust'): LifecycleModule { return {create(config,context) { return new NativeLoad(id,mapping(config,'execution'),context); }}; }
+function adapter(id: 'k6'|'jmeter'|'molotov'|'locust'): LifecycleModule { return {create(config,context) { const execution=mapping(config,'execution'); if (id === 'k6' && execution['cohort-control'] !== undefined) return new CohortK6(execution,context,requests); return new NativeLoad(id,execution,context); }}; }
 export const loadExecutors: Record<string,LifecycleModule> = {k6:adapter('k6'),jmeter:adapter('jmeter'),molotov:adapter('molotov'),locust:adapter('locust')};
