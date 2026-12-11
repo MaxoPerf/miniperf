@@ -19,6 +19,8 @@ function k6Release(target:string, sha256:string): Readonly<NativeManifest> {
 }
 const jmeter = Object.freeze({version:'5.6.3', sha256:'f68efc17fe060f698c48a6abe2599a933927486bda2924dbe14c74895318ddde',
   url:'https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz', format:'tar.gz', executable:'apache-jmeter-5.6.3/bin/jmeter'} as const);
+// Apache's macOS shell launcher splits its icon argument when the install path contains spaces.
+const jmeterJar = Object.freeze({...jmeter, executable:'apache-jmeter-5.6.3/bin/ApacheJMeter.jar'});
 /** Release artifacts are separate third-party downloads, retaining their own licenses. */
 export const nativeToolManifests: Readonly<Record<string, Readonly<NativeManifest>>> = Object.freeze({
   'k6:linux:x64': k6Release('linux-amd64', 'c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589'),
@@ -27,8 +29,7 @@ export const nativeToolManifests: Readonly<Record<string, Readonly<NativeManifes
   'k6:darwin:arm64': k6Release('macos-arm64', '9fb42e1343d28fc26e6efa1269283edf39ddc20767249869c84aa333741fc3ae'),
   'k6:win32:x64': k6Release('windows-amd64', 'b1b1221c31b82f81b95f67c0041c8067c9cf49017b0eb05ecaafd05f330a2dac'),
   'jmeter:linux:x64': jmeter, 'jmeter:linux:arm64': jmeter,
-  'jmeter:darwin:x64': jmeter, 'jmeter:darwin:arm64': jmeter,
-  'jmeter:win32:x64': Object.freeze({...jmeter, executable:'apache-jmeter-5.6.3/bin/ApacheJMeter.jar'}),
+  'jmeter:darwin:x64': jmeterJar, 'jmeter:darwin:arm64': jmeterJar, 'jmeter:win32:x64': jmeterJar,
 });
 export interface NativeToolOptions {
   cacheDir?:string; configuredPath?:string; javaPath?:string; downloadsDisabled?:boolean;
@@ -37,7 +38,7 @@ export interface NativeToolOptions {
   manifest?:NativeManifest;
 }
 export interface ResolvedNativeTool {path:string; prefixArgs:readonly string[]; version:string; source:'configured'|'path'|'managed'; env:NodeJS.ProcessEnv}
-const patterns:Record<NativeToolName,string> = {k6:'k6 v([0-9]+\\.[0-9]+\\.[0-9]+)',jmeter:'(?:Version\\s+|Apache JMeter \\(|\\s)([0-9]+\\.[0-9]+\\.[0-9]+)(?=\\s|\\)|$)',java:'(?:openjdk|java)(?: version)?\\s+"?([0-9][0-9._]*)'};
+const patterns:Record<NativeToolName,string> = {k6:'(?:^|\\s)k6(?:\\.exe)? v([0-9]+\\.[0-9]+\\.[0-9]+)',jmeter:'(?:Version\\s+|Apache JMeter \\(|\\s)([0-9]+\\.[0-9]+\\.[0-9]+)(?=\\s|\\)|$)',java:'(?:openjdk|java)(?: version)?\\s+"?([0-9][0-9._]*)'};
 const args:Record<NativeToolName,string[]> = {k6:['version'],jmeter:['--version','-j',devNull],java:['-version']};
 function supported(name:NativeToolName,version:string):boolean {
   if (name==='java') {const parts=version.split(/[._]/).map(Number); return (parts[0]===1 ? parts[1] : parts[0]) >= 8;}

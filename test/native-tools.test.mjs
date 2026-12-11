@@ -22,7 +22,7 @@ test('desktop release manifests pin upstream ZIP members and the JMeter platform
       url:`https://github.com/grafana/k6/releases/download/v0.54.0/${base}.zip`});
     const manifest = nativeToolManifests['jmeter:'+platform];
     assert.equal(manifest.sha256,nativeToolManifests['jmeter:linux:x64'].sha256);
-    assert.equal(manifest.executable, 'apache-jmeter-5.6.3/bin/' + (platform === 'win32:x64' ? 'ApacheJMeter.jar' : 'jmeter'));
+    assert.equal(manifest.executable, 'apache-jmeter-5.6.3/bin/ApacheJMeter.jar');
   }
   assert.equal(nativeToolManifests['k6:win32:arm64'], undefined);
 });
@@ -54,7 +54,7 @@ test("a configured JMeter version probe leaves the caller's project directory em
 test('configured and PATH tools are probed, explicit errors do not fall back',async t=>{
  isolateNativeOverrides(t);
  const dir=await mkdtemp(join(tmpdir(),'native-probe-')); t.after(()=>rm(dir,{recursive:true,force:true}));
- const file=join(dir,'k6'); await writeFile(file,`#!${process.execPath}\nconsole.log('k6 v0.54.0 (build)')\n`); await chmod(file,0o755);
+ const file=join(dir,'k6'); await writeFile(file,`#!${process.execPath}\nconsole.log('k6.exe v0.54.0 (build)')\n`); await chmod(file,0o755);
  const a=await resolveNativeTool('k6',{cacheDir:dir,pathEnv:dir,downloadsDisabled:true}); assert.equal(a.path,file); assert.equal(a.version,'0.54.0'); assert.equal(a.source,'path');
  await assert.rejects(resolveNativeTool('k6',{cacheDir:dir,pathEnv:dir,configuredPath:join(dir,'missing'),downloadsDisabled:true}),/configured/i);
  await assert.rejects(resolveNativeTool('jmeter',{cacheDir:dir,pathEnv:dir,downloadsDisabled:true}),/java/i);

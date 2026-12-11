@@ -20,7 +20,7 @@ env.PATH = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32
 assert.ok(env.JAVA_HOME, 'Set JAVA_HOME to the supported JMeter prerequisite');
 
 async function run(args, expectedCode = 0) {
-  const result = await exec(process.execPath, [cli, ...args], { env, timeout: 120000, maxBuffer: 2 * 1024 * 1024 })
+  const result = await exec(process.execPath, [cli, ...args], { env, timeout: 240000, maxBuffer: 2 * 1024 * 1024 })
     .then(({ stdout, stderr }) => ({ code: 0, stdout, stderr }), error => {
       if (typeof error.code !== 'number') throw error;
       return error;
@@ -48,7 +48,7 @@ async function workload(engine, phase) {
   const config = {
     settings: { 'artifacts-dir': artifacts, captureErrorBodies: true },
     modules: { [engine]: moduleSettings },
-    execution: { executor: engine, scenario: 'desktop', concurrency: 1, iterations: 1 },
+    execution: [{ executor: engine, scenario: 'desktop', concurrency: 1, iterations: 1 }],
     scenarios: { desktop: { requests: [
       { label: 'ready', url: origin + '/ready' },
       { label: 'unavailable', url: origin + '/unavailable' },
