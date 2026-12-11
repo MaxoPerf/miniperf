@@ -85,13 +85,18 @@ function setVariables(value: unknown): string {
   return element('TestAction','TestActionGui','Set variables',action + args,processor);
 }
 
-export function jmeterRequestTree(scenario: Obj, catalog: Obj = {}): string {
-  const name = Object.keys(catalog).find(key => catalog[key] === scenario);
-  const initial = scenario.variables === undefined ? '' : element('Arguments','ArgumentsPanel','Variables',variableArguments(scenario.variables));
-  return initial + scenarioTree(scenario, catalog, name ? [name] : [], scenario.headers, undefined);
+export interface JmeterTreeOptions {
+  projectDir?: string;
+  fileSearchPaths?: readonly string[];
 }
 
-function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown): string {
+export function jmeterRequestTree(scenario: Obj, catalog: Obj = {}, options: JmeterTreeOptions = {}): string {
+  const name = Object.keys(catalog).find(key => catalog[key] === scenario);
+  const initial = scenario.variables === undefined ? '' : element('Arguments','ArgumentsPanel','Variables',variableArguments(scenario.variables));
+  return initial + scenarioTree(scenario, catalog, name ? [name] : [], scenario.headers, undefined, options);
+}
+
+function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown, options: JmeterTreeOptions): string {
   only(scenario,['requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects'],'generated scenario');
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
   // The selected scenario initializes variables and global headers for this thread group.
@@ -150,7 +155,7 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
         if (ancestry.includes(target)) throw new Error('Recursive JMeter include-scenario: ' + [...ancestry,target].join(' -> '));
         if (!Object.hasOwn(catalog,target)) throw new Error(`Unknown JMeter include-scenario: ${target}`);
         const child = mapping(catalog[target],`scenarios.${target}`);
-        return element('GenericController','LogicControllerGui',target,'',scenarioTree(child,catalog,[...ancestry,target],rootHeaders,address));
+        return element('GenericController','LogicControllerGui',target,'',scenarioTree(child,catalog,[...ancestry,target],rootHeaders,address,options));
       }
       if ('set-variables' in request) {
         only(request,['set-variables'],'set-variables');

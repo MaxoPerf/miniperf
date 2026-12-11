@@ -154,7 +154,7 @@ class NativeLoad implements LifecycleInstance {
   constructor(private readonly id: 'k6'|'jmeter'|'molotov'|'locust', private readonly config: Obj, private readonly owner: LifecycleContext) {}
   async prepare(): Promise<void> {
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','scenario-ref','scenarioRef','artifactStem','env','runId','sessionId','runnerId','live-control','delay','start-at','concurrency','iterations','hold-for','ramp-up','throughput'];
-    if (this.id === 'jmeter') accepted.push('scenarioCatalog');
+    if (this.id === 'jmeter') accepted.push('scenarioCatalog','fileSearchPaths');
     if (this.id === 'molotov') accepted.push('processes','fail-on-error');
     const unknown=Object.keys(this.config).filter(key => !accepted.includes(key));
     if (unknown.length) throw new Error(`Unsupported execution options: ${unknown.join(', ')}`);
@@ -245,7 +245,11 @@ class NativeLoad implements LifecycleInstance {
     if (this.id === 'k6') {
       await writeFile(this.script, k6Script(requests(scenario),concurrency,iterations,this.config['hold-for'],this.config.captureErrorBodies === true,this.maxControlVUs));
     } else {
-      const samplers = jmeterRequestTree(scenario,mapping(this.config.scenarioCatalog,'scenarios'));
+      const searchPaths = this.config.fileSearchPaths ?? [];
+      if (!Array.isArray(searchPaths) || searchPaths.some(dir => typeof dir !== 'string')) throw new Error('Invalid JMeter file search paths');
+      const samplers = jmeterRequestTree(scenario,mapping(this.config.scenarioCatalog,'scenarios'),{
+        projectDir:typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), fileSearchPaths:searchPaths,
+      });
       const hold = this.config['hold-for'];
       await writeFile(this.script, this.jmeterControl ? jmeterControlScript(samplers,concurrency,hold)
         : jmeterScript(samplers,concurrency,this.config.iterations === undefined ? undefined : iterations,hold));
