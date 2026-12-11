@@ -12,6 +12,7 @@ const lanes = [
   {file:'test/native-tools.test.mjs',min:3},
   {file:'test/converter-native-reentry.test.mjs',min:2},
   {file:'test/load.test.mjs',pattern:'^(k6 |jmeter |JMeter |aborting a running k6|generated k6|native execution receives configured|captured native failure|concurrent generated k6|native k6 capture|CLI process delivers generated k6|interrupting a generated k6)',min:19},
+  {file:'test/jmeter-rte.test.mjs',pattern:'^native JMeter RTE',min:1},
   {file:'test/jmeter-grpc.test.mjs',pattern:'^native JMeter gRPC',min:2},
   {file:'test/jmeter-class-alias.test.mjs',min:5},
   {file:'test/replay-jmeter-evidence.test.mjs',min:7},

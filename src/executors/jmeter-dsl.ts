@@ -1,4 +1,5 @@
 import { mqttSampler, type MqttCheckResults } from './load/jmeter-mqtt.js';
+import { rteSampler, rteServer } from './load/jmeter-rte.js';
 import { grpcDefaults, grpcSampler } from './load/jmeter-grpc.js';
 import { element, bool, prop, escapeJmx } from './load/jmeter-elements.js';
 export { escapeJmx } from './load/jmeter-elements.js';
@@ -84,18 +85,19 @@ function setVariables(value: unknown): string {
 
 const jmeterProtocolHandlers: Record<string,string> = {
   http:'bzt.jmx.http.HTTPProtocolHandler',
+  rte:'bzt.jmx.rte.RTEProtocolHandler',
   grpc:'bzt.jmx.grpc.GRPCProtocolHandler',
   mqtt:'bzt.jmx.mqtt.MQTTProtocolHandler',
 };
 
-export function jmeterHandlerNames(value:unknown):string[] {
+export function jmeterHandlerNames(value:unknown, inheritDefaults=false):string[] {
   const handlers=mapping(value,'JMeter protocol-handlers');
   for (const [name,handler] of Object.entries(handlers)) {
     if (!Object.hasOwn(jmeterProtocolHandlers,name) || jmeterProtocolHandlers[name] !== handler) {
       throw new Error(`JMeter requires protocol-handlers.${name} to name the supported native handler`);
     }
   }
-  return Object.keys(handlers);
+  return inheritDefaults ? [...new Set([...Object.keys(jmeterProtocolHandlers).filter(name=>name!=='rte'),...Object.keys(handlers)])] : Object.keys(handlers);
 }
 
 export interface JmeterTreeOptions {
@@ -137,7 +139,7 @@ export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inpu
 
 function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown, options: JmeterTreeOptions): string {
   const grpc=scenario.protocol === 'grpc';
-  only(scenario,[...(grpc ? grpcDefaults : []),...(Object.hasOwn(jmeterProtocolHandlers,String(scenario.protocol)) ? ['protocol'] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
+  only(scenario,[...(grpc ? grpcDefaults : []),...(scenario.protocol === 'rte' ? ['rte-protocol','rte-server','rte-config'] : []),...(Object.hasOwn(jmeterProtocolHandlers,String(scenario.protocol)) ? ['protocol'] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
   // The selected scenario initializes variables and global headers for this thread group.
   // Includes have their own sampler defaults and share the thread's current variables.
@@ -148,6 +150,7 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
 
   function sampler(input: Obj, index: number): string {
     const protocol=String(scenario.protocol ?? 'http');
+    if (protocol==='rte' && !options.protocolHandlers?.includes(protocol)) throw new Error('RTE requires protocol-handlers.rte registration');
     if (options.protocolHandlers && !options.protocolHandlers.includes(protocol)) throw new Error(`An inline JMeter alias requires protocol-handlers.${protocol}`);
 
     const {['extract-regexp']:regex, ['extract-jsonpath']:json, ['follow-redirects']:redirects, ['think-time']:think, ...leaf} = input;
@@ -158,6 +161,7 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
       if (redirects!==undefined) throw new Error('follow-redirects is unsupported for MQTT');
       return mqttSampler(leaf,children,options.mqttMinimumChecks);
     }
+    if (protocol === 'rte') return rteSampler(leaf,children);
     if (grpc) {
       if (redirects !== undefined) throw new Error('follow-redirects is unsupported for gRPC');
       return grpcSampler(leaf,scenario,options,children);
@@ -240,5 +244,6 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
   const sources = scenario['data-sources'] ?? [];
   if (!Array.isArray(sources)) throw new Error('JMeter data-sources must be a list');
   if (sources.length && !options.csvSource) throw new Error('JMeter CSV data sources require preparation');
-  return sources.map(source => options.csvSource!(source)).join('') + compile(scenario.requests,'requests');
+  const server = scenario.protocol === 'rte' ? rteServer(scenario) : '';
+  return sources.map(source => options.csvSource!(source)).join('') + server + compile(scenario.requests,'requests');
 }

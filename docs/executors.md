@@ -54,3 +54,32 @@ scenarios:
 The generated connection uses MQTT 3.1 over TCP port 1883 and a clean session. Publish and subscribe use QoS 0. Published payloads include the plugin’s timestamp prefix and are sent with retain disabled. A subscriber needs a retained broker message or a concurrent publisher. The generator truncates `time` to whole seconds before emitting the receive window in milliseconds. Each command defaults to its command name as the sample label. A positive integer `min-count` fails the subscriber result when its native received count is below the requested minimum.
 
 A command supplies one transaction and its native elapsed time. The plugin can report zero elapsed milliseconds for a timed subscription. The native result code 200 can accompany a failed message-count check. The live reader uses the authored minimum and the native result message to recognize that check. Raw JTL preserves the plugin’s original verdict, timing and code. MQTT messages have no HTTP request or response body fields. [XMeter plugin](https://github.com/emqx/mqtt-jmeter)
+
+### JMeter terminal sessions
+
+Register the RTE handler under the JMeter module. The generated plan stages the bzm-rte 3.3.1 sampler and its four dependencies, with SHA-256 verification. The following example expects a VT420 endpoint on loopback that displays `READY`.
+
+```yaml
+modules:
+  jmeter:
+    protocol-handlers:
+      rte: bzt.jmx.rte.RTEProtocolHandler
+execution:
+  - executor: jmeter
+    scenario: terminal
+    iterations: 1
+scenarios:
+  terminal:
+    protocol: rte
+    rte-server: 127.0.0.1:2323
+    rte-protocol: VT420
+    rte-config: {ssl: NONE, terminal-type: VT420-7, connection-timeout: 4s}
+    requests:
+      - {label: Open, rte-action: CONNECT, wait-for: {text: {regex: READY, timeout: 2s}}}
+      - {label: Enter, rte-action: SEND_INPUT, attention-key: ENTER, fields: [], wait-for: {}}
+      - {label: Close, rte-action: DISCONNECT}
+```
+
+For an offline installation check, set `modules.jmeter.plugins: [bzm-rte=3.3.1]` and select `jmeter` in the install-checker service. It verifies all five cached files.
+
+Set the transport explicitly. `NONE` selects plaintext for this local fixture. Include `fields: []` when sending an attention key alone. With these properties omitted, the native sampler can log an error and emit no sample for the operation. Native loopback checks cover connect, attention-key input, a successful and a timed-out text wait, and disconnect. Coordinate, label and tab fields, cursor and field extractors, and cursor, sync and silent waits have JMX generation coverage. TN3270 and TN5250 session behavior remains unverified.

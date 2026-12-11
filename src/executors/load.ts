@@ -194,9 +194,8 @@ class NativeLoad implements LifecycleInstance {
       if (settings.class === 'bzt.modules.jmeter.JMeterExecutor') allowedSettings.push('class');
       const alias = settings.class === 'bzt.modules.jmeter.JMeterExecutor' && this.config.executor !== 'jmeter';
       if (settings['protocol-handlers'] !== undefined || (alias && scenario.script === undefined)) {
-        const registered = jmeterHandlerNames(settings['protocol-handlers']);
         // The built-in executor inherits the default handlers. Class aliases declare their own.
-        if (alias) protocolHandlers = registered;
+        protocolHandlers = jmeterHandlerNames(settings['protocol-handlers'], !alias);
         allowedSettings.push('protocol-handlers');
       }
     }

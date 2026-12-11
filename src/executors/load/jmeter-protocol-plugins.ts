@@ -4,7 +4,20 @@ export interface JmeterProtocolPlugin extends JmeterPluginFile {
   id:string; version:string; sampler:string | readonly string[]; dependencies?:readonly JmeterPluginFile[];
 }
 
+const rteRelease = 'https://github.com/Blazemeter/RTEPlugin/releases/download/v3.3.1/';
+function rteFile(file:string, sha256:string):JmeterPluginFile {
+  return {file,sha256,url:rteRelease + file};
+}
+
 const protocolPlugins: JmeterProtocolPlugin[] = [
+  {id:'bzm-rte', version:'3.3.1', sampler:'com.blazemeter.jmeter.rte.sampler.RTESampler',
+    ...rteFile('jmeter-bzm-rte-3.3.1.jar','51aa65a3ea755a676e62d86daf09529dc83aadd5e7c8d98876b5f9b86b61c01e'),
+    dependencies:[
+      rteFile('dm3270-lib-0.15.jar','e8868ca32314086a3bdabb1af38c23c180d20f630744a0a548f5f48cbeb675e2'),
+      rteFile('jVT220-1.3.2.jar','25dfd1515e80e8ca7a208d5279830db3bc094c561617e197a3f7efba9ecc4319'),
+      rteFile('jmeter-bzm-commons-0.2.4.jar','b7580117a798181d424f13b98b0b5d706dd3f843ad9482c8b5af5922afcb99a5'),
+      rteFile('xtn5250-3.2.4.jar','1d114e9d7e5442a02474b715e477bf58909a87792bea0f40e19349abb04f8a82'),
+    ]},
   {id:'bzm-random-csv', version:'0.8', file:'jmeter-plugins-random-csv-data-set-0.8.jar',
     sha256:'2c0cda90992d19937928b2e763eb989164f7a8045c5da0e99aee0415de8f8b1f',
     url:'https://repo.maven.apache.org/maven2/com/blazemeter/jmeter-plugins-random-csv-data-set/0.8/jmeter-plugins-random-csv-data-set-0.8.jar',
