@@ -1,0 +1,18 @@
+[
+  {"case":"literal installed name","requirement":"miniperf-pip-fixture","install":false},
+  {"case":"canonical case and punctuation","requirement":"MiniPerf.PIP_fixture","install":false},
+  {"case":"satisfied prerelease range","requirement":"miniperf-pip-fixture>=1,<2","install":false},
+  {"case":"satisfied exclusion","requirement":"miniperf-pip-fixture<1.6,!=1.4.*","install":false},
+  {"case":"compatible release","requirement":"miniperf-pip-fixture~=1.4","install":false},
+  {"case":"matching inline pin","requirement":"MINIPERF-PIP-FIXTURE==1.5rc1","install":false},
+  {"case":"matching mapped pin","requirement":{"name":"miniperf_pip_fixture","version":"1.5rc1"},"install":false},
+  {"case":"unsatisfied lower bound","requirement":"miniperf-pip-fixture>=2","install":true,"pipSucceeds":false},
+  {"case":"installed version excluded","requirement":"miniperf-pip-fixture!=1.5rc1","install":true,"pipSucceeds":false},
+  {"case":"wrong mapped pin","requirement":{"name":"miniperf-pip-fixture","version":"9.0"},"install":true,"pipSucceeds":false},
+  {"case":"textually different equivalent pin","requirement":"miniperf-pip-fixture==1.5.0rc1","install":true,"pipSucceeds":true},
+  {"case":"extra","requirement":"miniperf-pip-fixture[fixture]","install":true,"pipSucceeds":true},
+  {"case":"applicable marker","requirement":"miniperf-pip-fixture; python_version > '1'","install":true,"pipSucceeds":true},
+  {"case":"inapplicable marker","requirement":"miniperf-pip-fixture; python_version < '1'","install":true,"pipSucceeds":true},
+  {"case":"direct wheel URL","requirement":"miniperf-pip-fixture @ WHEEL_URI","install":true,"pipSucceeds":true},
+  {"case":"invalid requirement","requirement":"miniperf pip fixture","install":true,"pipSucceeds":false}
+]

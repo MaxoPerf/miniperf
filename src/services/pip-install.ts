@@ -39,10 +39,10 @@ function requirements(raw: unknown): Map<string | null, string> {
   return result;
 }
 
-async function runPython(args: string[], cwd: string, signal: AbortSignal, readOutput = false) {
+async function runPython(args: string[], cwd: string, signal: AbortSignal, readOutput = false, input?: string) {
   signal.throwIfAborted();
   const child = spawn(process.platform === 'win32' ? 'python' : 'python3', args, {
-    cwd, detached: process.platform !== 'win32', stdio: ['ignore', readOutput ? 'pipe' : 'ignore', 'ignore'],
+    cwd, detached: process.platform !== 'win32', stdio: [input === undefined ? 'ignore' : 'pipe', readOutput ? 'pipe' : 'ignore', 'ignore'],
     env: { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: '1' },
   });
   const kill = () => {
@@ -65,12 +65,52 @@ async function runPython(args: string[], cwd: string, signal: AbortSignal, readO
     const code = await new Promise<number | null>((resolve, reject) => {
       child.once('error', error => reject(new Error('Cannot start the Python interpreter for pip-install', { cause: error })));
       child.once('close', resolve);
+      if (child.stdin) {
+        child.stdin.on('error', (error: NodeJS.ErrnoException) => {
+          if (error.code !== 'EPIPE') { kill(); reject(error); }
+        });
+        child.stdin.end(input);
+      }
     });
     signal.throwIfAborted();
     if (size > limit) throw new Error('pip-install inventory output exceeded the limit');
     return { code, output: Buffer.concat(chunks).toString('utf8') };
   } finally { signal.removeEventListener('abort', kill); }
 }
+
+// Delegate Python distribution names and PEP 440 specifiers to the interpreter that owns pip.
+// The request strings and inventory are JSON data on stdin, including paths and direct URLs.
+const compareInstalled = `
+import json
+import sys
+try:
+    from packaging.requirements import InvalidRequirement, Requirement
+    from packaging.utils import canonicalize_name
+except ImportError:
+    from pip._vendor.packaging.requirements import InvalidRequirement, Requirement
+    from pip._vendor.packaging.utils import canonicalize_name
+
+inventory, requested = json.load(sys.stdin.buffer)
+by_name = {item["name"]: item["version"] for item in inventory}
+canonical = {canonicalize_name(key): value for key, value in by_name.items()}
+
+def satisfied(text, pin):
+    if text is None:
+        return False
+    try:
+        req = Requirement(text)
+    except InvalidRequirement:
+        req = None
+    if req is None or req.extras or req.marker is not None or req.url is not None:
+        installed = by_name.get(text)
+    else:
+        installed = canonical.get(canonicalize_name(req.name))
+        if installed is not None and req.specifier and not req.specifier.contains(installed, prereleases=True):
+            return False
+    return installed is not None and (not pin or installed == pin)
+
+print(json.dumps([satisfied(text, pin) for text, pin in requested]))
+`;
 
 const pythonVersionPattern = /^\d+\.\d+\.\d+[a-zA-Z0-9.+-]*$/;
 
@@ -125,8 +165,13 @@ export function createPipInstallService(spec: Record<string, unknown>, options: 
       if (packages.size) await mkdir(target, { recursive: true });
       const inventory = await invoke(['-m', 'pip', 'list', '--format=json'], true);
       if (inventory.code !== 0) throw new Error('Cannot list installed pip packages');
-      const installed = new Map<string, string>((JSON.parse(inventory.output) as { name: string; version: string }[]).map(pkg => [pkg.name, pkg.version]));
-      const missing = [...packages].filter(([name, pin]) => name === null || !installed.has(name) || (pin && pin !== installed.get(name)));
+      if (!packages.size) return;
+      const requested = [...packages];
+      const input = JSON.stringify([JSON.parse(inventory.output), requested]);
+      const comparison = await runPython(['-c', compareInstalled], options.projectDir, signal, true, input);
+      if (comparison.code !== 0) throw new Error('Cannot compare pip requirements with installed Python distributions');
+      const satisfied: boolean[] = JSON.parse(comparison.output);
+      const missing = requested.filter((_, index) => !satisfied[index]);
       if (!missing.length) return;
       if (temporary && process.platform !== 'win32') cleanup = target;
       if (packages.has(null)) {
