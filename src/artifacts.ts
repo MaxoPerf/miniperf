@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { stringify } from 'yaml';
@@ -80,7 +80,18 @@ export function saveProviderReports(directory: string, reports: {aggregate:unkno
 export function createEarlyLogger(options: ConsoleOptions = {}): EarlyLogger {
   const tempDir = options.logPath === undefined ? mkdtempSync(join(tmpdir(), 'miniperf-log-')) : null;
   let path: string | null = options.logPath === '' ? null : tempDir ? join(tempDir, 'early.log') : resolve(options.cwd ?? process.cwd(), options.logPath!);
-  if (path) appendFileSync(path, '', {mode: 0o600});
+  let earlyFd: number | undefined;
+  let created = false;
+  if (path) {
+    try { earlyFd = openSync(path, 'ax+', 0o600); created = true; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      earlyFd = openSync(path,'a+');
+    }
+  }
+  function closeEarlyFile() {
+    if (earlyFd !== undefined) { closeSync(earlyFd); earlyFd = undefined; }
+  }
   let closed = false;
   const secrets = new Set<string>();
   const scrub = (s: string) => [...secrets].sort ( (a, b) => b.length - a.length ).reduce((v, secret) => v.split(secret).join('********'), scrubText(s));
@@ -90,7 +101,7 @@ export function createEarlyLogger(options: ConsoleOptions = {}): EarlyLogger {
       if (closed) throw new Error('Logger is closed');
       const date = new Date();
       const safe = scrub(message);
-      if (path) appendFileSync(path, `[${date.toISOString()} ${level.toUpperCase()} miniperf] ${safe}\n`, {mode: 0o600});
+      if (path) appendFileSync(earlyFd ?? path, `[${date.toISOString()} ${level.toUpperCase()} miniperf] ${safe}\n`, {mode: 0o600});
       if (levels[level] >= levels[options.consoleLevel ?? (options.verbose ? 'debug' : 'info')]) {
         const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
         (options.console ?? (line => process.stdout.write(line)))(options.verbose ? `[${date.toISOString()} ${level.toUpperCase()} miniperf] ${safe}\n` : `${time} ${level.toUpperCase()}: ${safe}\n`);
@@ -100,16 +111,36 @@ export function createEarlyLogger(options: ConsoleOptions = {}): EarlyLogger {
     attach(directory, configs) {
       if (closed) throw new Error('Logger is closed');
       configs.forEach(config => collectSecrets(config, '', secrets));
-      if (!path) return null;
-      const contents = scrub(readFileSync(path, 'utf8'));
+      if (!path || earlyFd === undefined) return path;
+      const info = fstatSync(earlyFd);
+      if (!info.isFile()) return path;
+      // The named source can be moved by a concurrent invocation. Read our open file.
+      const bytes = Buffer.alloc(info.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const count = readSync(earlyFd,bytes,offset,bytes.length-offset,offset);
+        if (!count) break;
+        offset += count;
+      }
+      const original = bytes.toString('utf8',0,offset);
+      const contents = scrub(original);
+      const sourcePath = path;
+      const isOriginalFile = () => {
+        const source = lstatSync(sourcePath,{throwIfNoEntry:false});
+        return source?.dev === info.dev && source.ino === info.ino;
+      };
+      if (path === join(directory,'miniperf.log') && isOriginalFile() && contents === original) return path;
       const target = reserve(directory, 'miniperf', '.log');
-      try { writeFileSync(target, contents); } catch (error) { unlinkSync(target); throw error; }
-      // Explicit logs may predate this run; keep them intact, even on transfer failure.
-      if (tempDir) rmSync(tempDir, {recursive: true, force: true});
+      try {
+        writeFileSync(target,contents);
+        closeEarlyFile();
+        if (tempDir) rmSync(tempDir, {recursive:true,force:true});
+        else if (created && isOriginalFile()) rmSync(sourcePath,{force:true});
+      } catch (error) { unlinkSync(target); throw error; }
       path = target;
       return path;
     },
-    close() { closed = true; },
+    close() { closeEarlyFile(); closed = true; },
   };
 }
 /** Writes shareable snapshots without copying original configuration files. */

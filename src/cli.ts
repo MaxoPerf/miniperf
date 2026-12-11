@@ -49,8 +49,8 @@ async function main(argv: string[]): Promise<number> {
   }
   const options = parseArguments(argv);
   if (options.help) { process.stdout.write(helpText); return 0; }
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   if (options.version) {
-    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
     process.stdout.write(`miniperf ${pkg.version}\n`); return 0;
   }
   const ipcOptions=takeControlOptions();
@@ -61,10 +61,13 @@ async function main(argv: string[]): Promise<number> {
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', interrupt);
   let artifacts: RunArtifacts | undefined;
+  let exitCode = 1;
   let ipc: Awaited<ReturnType<typeof serveControlIpc>> | undefined;
   let terminal: ReturnType<typeof attachTerminal> | undefined;
   let output: Awaited<ReturnType<typeof createRunOutput>> | undefined;
   try {
+    logger.write('info', `miniperf ${pkg.version}`);
+    logger.write('debug', 'Loading configuration');
     const personal = ensurePersonalConfig({noSystemConfigs:options.noSystemConfigs, homeDir:homedir()});
     const system = defaultConfigFiles({noSystemConfigs:options.noSystemConfigs}).filter(path => path !== personal);
     const input = expandShorthands(options.configFiles);
@@ -81,7 +84,11 @@ async function main(argv: string[]): Promise<number> {
     artifacts.write('info', `Artifacts dir: ${artifacts.directory}`);
     const lint = lintConfig(config);
     for (const problem of lint.problems) artifacts.write('warning', `${problem.identifier} ${problem.path.join('.')}: ${problem.message}`);
-    if (lint.exitCode !== null) return lint.exitCode;
+    if (lint.exitCode !== null) {
+      exitCode = lint.exitCode;
+      if (exitCode) logger.write('error','Errors were found in the configuration');
+      return exitCode;
+    }
     const projectFile = input.files.find(path => !/^https?:\/\//i.test(path));
     let plan = resolveBuiltinPlan(compilePlan(config),config);
     if (process.env.MAXOPERF_SCENARIO_MANIFEST) plan = await bindScenarioManifest(plan, process.env.MAXOPERF_SCENARIO_MANIFEST);
@@ -122,16 +129,21 @@ async function main(argv: string[]): Promise<number> {
     } else {
       artifacts.write('info', `Completed · ${result.samples} samples`);
     }
-    return 0;
+    exitCode = 0;
+    return exitCode;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const code = error instanceof CriteriaExit ? error.exitCode : 1;
-    terminal?.finish(code ? 'failed' : 'completed');
-    logger.write(code ? 'error' : 'info',message);
-    return code;
+    exitCode = error instanceof CriteriaExit ? error.exitCode : 1;
+    terminal?.finish(exitCode ? 'failed' : 'completed');
+    logger.write(exitCode ? 'error' : 'info',message);
+    return exitCode;
   } finally {
     process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt);
-    try { await output?.finish(); } finally { terminal?.dispose(); logger.close(); await ipc?.close(); }
+    try {
+      await output?.finish();
+      if (!artifacts) logger.write('info',`Log file: ${logger.logPath ?? ''}`);
+      logger.write(exitCode ? 'warning' : 'info',`Done performing with code: ${exitCode}`);
+    } finally { terminal?.dispose(); logger.close(); await ipc?.close(); }
     if (terminatingSignal === 'SIGTERM' && process.platform !== 'win32') process.kill(process.pid, 'SIGTERM');
   }
 }

@@ -105,3 +105,22 @@ test('failed attach leaves explicit log intact', () => fixture(dir => {
   assert.equal(readFileSync(original, 'utf8'), 'keep');
   logger.close();
 }));
+
+test('overlapping log handoffs read their open source and leave a replacement path alone', () => fixture(dir => {
+  const path=join(dir,'shared.log');
+  const first=createEarlyLogger({logPath:path,console:()=>{}});
+  const second=createEarlyLogger({logPath:path,console:()=>{}});
+  try {
+    mkdirSync(join(dir,'run'));
+    first.write('info','shared start');
+    const one=first.attach(join(dir,'run'),[]);
+    assert.equal(existsSync(path),false);
+    writeFileSync(path,'unrelated replacement');
+    second.write('info','second run');
+    const two=second.attach(join(dir,'run'),[]);
+    assert.notEqual(one,two);
+    assert.match(readFileSync(one,'utf8'),/shared start/);
+    assert.match(readFileSync(two,'utf8'),/second run/);
+    assert.equal(readFileSync(path,'utf8'),'unrelated replacement');
+  } finally {first.close();second.close();}
+}));
