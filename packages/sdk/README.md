@@ -1,0 +1,18 @@
+# miniperf SDK
+
+The SDK provides TypeScript contracts for extension manifests, lifecycle modules, reporters, panels, installers, providers and tools. Install `@maxoperf/miniperf-sdk` as a peer dependency of an extension. A plugin is an ESM default export with `manifest` and `contributions`; contribution IDs are exposed by the host as `manifest-id:contribution-id`. Use lowercase letters, digits, `.`, `_` or `-` for IDs, starting with a letter or digit.
+
+Create a starting plugin in a new directory:
+
+```sh
+npx --package @maxoperf/miniperf-sdk miniperf-sdk scaffold hello-extension
+cd hello-extension
+npm install
+npx miniperf-sdk check ./index.js
+```
+
+The scaffold contains a JSDoc-typed executor that emits a sample, a reporter and a panel. It is an npm package and can be packed with `npm pack`. The check invokes each executor once, validates the returned `check` result and emitted samples, and invokes reporter and panel hooks. It also calls shutdown and post-processing on a created instance when a lifecycle hook fails. It is a basic local check, not a substitute for testing the plugin in a real run. It passes an empty config to the executor.
+
+A lifecycle module's `create(config, context)` returns an instance. The host can call `prepare`, `startup`, `check`, `shutdown`, and `postProcess` with the context. `check` returns `true` when the instance is done. Await `context.emit` for backpressure, observe `context.signal` for cancellation, and report errors through the host. The optional `context.provenance` contains the configuration source and path.
+
+A manifest declares the installed package version, supported SDK semver range, JSON Schema for the config supplied to lifecycle contributions, hooks, sample kinds, controls and required host capabilities. The host checks compatibility and capabilities before registration and checks config against the schema on creation. Plugin packages must be explicitly configured and installed in the project; loading a plugin executes developer-supplied code.

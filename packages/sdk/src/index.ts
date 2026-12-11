@@ -4,6 +4,8 @@ export type Awaitable<T> = T | Promise<T>;
 export interface SampleEvent { kind: string; timestamp: number; [field: string]: unknown }
 export interface LifecycleContext {
   signal: AbortSignal;
+  /** Location of the configuration passed to this contribution. */
+  provenance?: { source: string; path?: string };
   /** Implementations must await this call to respect the host's queue budget. */
   emit(event: SampleEvent): Promise<void>;
   reportFailure(error: unknown): void;
