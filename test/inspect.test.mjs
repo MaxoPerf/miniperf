@@ -34,7 +34,7 @@ os.write(master,b'f');read(0.2);os.write(master,b'q');read(0.4)
 try:code=p.wait(timeout=4)
 except subprocess.TimeoutExpired:p.kill();code=p.wait()
 os.close(master);sys.stdout.buffer.write(out);sys.exit(code)`;
- try{const run=spawnSync('python3',['-c',runner,process.execPath,dir],{encoding:'utf8',timeout:16000});assert.equal(run.status,0,run.stderr);assert.match(run.stdout,/SAVED/);assert.match(run.stdout,/2 samples/);assert.match(run.stdout,/Passed/);assert.match(run.stdout,/1 samples/);assert.match(run.stdout,/\x1b\[\?1049l/);assert.deepEqual(await readdir(dir),before);}finally{await rm(dir,{recursive:true,force:true})}
+ try{const run=spawnSync('python3',['-c',runner,process.execPath,dir],{encoding:'utf8',timeout:16000});assert.equal(run.status,0,run.stderr);assert.match(run.stdout,/SAVED/);assert.match(run.stdout,/2 samples/);assert.match(run.stdout,/Passed/);assert.match(run.stdout,/1 sample\b/);assert.match(run.stdout,/\x1b\[\?1049l/);assert.deepEqual(await readdir(dir),before);}finally{await rm(dir,{recursive:true,force:true})}
 });
 
 test('inspect reads actual writer output and requires opt in for retained exchanges',async()=>{

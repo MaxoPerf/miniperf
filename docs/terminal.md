@@ -1,12 +1,25 @@
 # Terminal view
 
-For an interactive terminal, the run view shows the lifecycle, selected transaction population, aggregate count and latency percentiles from the same result aggregator used by the run. The latest-second percentile uses the most recent observed bucket; `STALE` means the running test has not produced a bucket in five seconds. Missing timings are shown as unavailable. In redirected or piped output, the view leaves the stream untouched so the caller can produce its normal machine-readable output.
+The interactive view shows counts, p95 and p99 from the run’s result aggregator. The overview covers all scenarios at the selected tier and outcome. The scenario table and detail use the selected window. The status shows `STALE` when the selected tier has produced no observed bucket for five seconds during a running test. Missing histograms and unavailable historical outcome breakdowns appear as unavailable. Redirected and piped output keep their normal machine-readable formats.
 
 For a screen reader or an append-only terminal transcript, run `miniperf -o modules.console.mode=plain test.yml`. Progress lines show the transaction count, known failures and p95. The final line for each scenario uses the same filtered populations as the interactive display. A saved run supports `miniperf inspect DIR --plain --filter=passed`. Include `--show-evidence` to print retained exchanges for the selected failure population. Plain mode leaves the keyboard and terminal screen under the caller’s control.
 
 On color terminals, the status heading and selected row have visual emphasis. `NO_COLOR=1` uses the same text and selection marker without color. The scenario list scrolls around the selected row to leave room for details on compact terminals.
 
-Use Up/Down (or `k`/`j`) to select a scenario and `f` to cycle All, Passed, Failed by error code, and Failed by assertion. `e` opens the related captured exchange for the selected scenario when capture was explicitly enabled. `p` cycles registered extension panels. `q` asks before stopping; `y` confirms and `n` or Escape cancels. Ctrl-C requests a stop immediately. Capture-off and unavailable body states are explicit. A related exchange is not necessarily the exact sample behind a selected aggregate.
+## Select a result population
+
+| Key | Action |
+| --- | --- |
+| Up / Down or `k` / `j` | Select a scenario by its stable ID. A scenario remains selected when its count in the new scope is zero. |
+| `t` | Cycle through transactions, steps and requests. Each count and percentile uses a single tier. |
+| `f` | Cycle all outcomes, passed, failed by error code and failed by assertion. |
+| `w` | Cycle whole run, latest observed second and last 30 seconds. From a pinned second, return to the whole run. |
+| `,` / `.` | Pin the previous or next observed second in the selected tier, skipping gaps. At the end, `.` resumes following the latest second. |
+| `?` | Open keyboard help. Type to filter bindings. Escape returns to the current selection. |
+
+The latest second follows the selected tier across all outcomes. For example, switching to failed requests can show zero failures in the latest request second even when an earlier request failed. The 30-second window ends at that same observed second and includes the preceding 29 seconds. A pinned UTC second stays fixed across refreshes and tier changes. All-run and latest-second percentiles remain visible beside the selected-window results.
+
+Press `e` to open a captured exchange for a whole-run transaction error when capture is enabled. Captures carry scenario, executor and label identity. A narrower time window, a child tier or a scenario shared by multiple executors leaves exchange details unavailable. Press `p` to cycle extension panels. Press `q` to stop an active run, then `y` to confirm or `n` or Escape to cancel. Ctrl-C requests a stop immediately.
 
 Call `attachTerminal({ aggregator, onStop })`, add observations to that same aggregator, and call `refresh()` after updates. Call `finish('completed')` or `finish('failed')`, then `dispose()` after cleanup to restore raw mode and the original screen. Optional `evidence` returns validated, already-redacted items; `evidenceEnabled` must be true before bodies display. Optional panels provide `{id, title, render, dispose?}`; their rendering runs asynchronously and failures appear in the panel. The caller owns evidence access, lifecycle cancellation, control authorization and sample aggregation.
 
