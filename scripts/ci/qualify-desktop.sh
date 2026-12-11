@@ -28,3 +28,9 @@ npm pack --silent --ignore-scripts ./desktop-plugin --pack-destination "$work/pa
 npm install --ignore-scripts --no-audit --no-fund "$work"/packs/desktop-plugin-*.tgz
 npm run check-plugin
 node "$root/scripts/ci/desktop-workloads.mjs"
+npm install --ignore-scripts --no-audit --no-fund --save-exact 'mocha@11.1.0'
+python -m venv functional-venv
+python_bin=./functional-venv/bin/python
+if [[ -f ./functional-venv/Scripts/python.exe ]]; then python_bin=./functional-venv/Scripts/python.exe; fi
+"$python_bin" -m pip --disable-pip-version-check install 'pytest==8.3.4' 'robotframework==7.2.2'
+node "$root/scripts/ci/desktop-functional.mjs" "$python_bin"
