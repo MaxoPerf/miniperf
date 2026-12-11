@@ -1,4 +1,5 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { applyWdioAttempt, type WdioAttempts } from './wdio.js';
 import type { RobotKeyword } from './robot-results.js';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
 import {redactResultText} from '../../ldjson.js';
@@ -6,7 +7,7 @@ import { networkAttachment, normalizeNavigation, type NavigationMetrics } from '
 export type FunctionalCase = NavigationMetrics & { verdictCode?: '200'|'500'; label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; caseName?:string; stacktrace?:string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: ({label:string; elapsedMs:number; failed:boolean} | RobotKeyword)[] };
 export type FunctionalIdentity = { scenarioId: string; scenarioRef?: string; executor: string };
 const array = (x: any): any[] => x === undefined ? [] : Array.isArray(x) ? x : [x];
-export function readJUnitCases(text: string): FunctionalCase[] {
+export function readJUnitCases(text: string, wdioAttempts?: WdioAttempts): FunctionalCase[] {
   if (XMLValidator.validate(text) !== true) throw new Error('Invalid JUnit XML');
   const root = new XMLParser({ignoreAttributes:false,attributeNamePrefix:'@_',parseAttributeValue:false}).parse(text);
   if (!root.testsuites && !root.testsuite) throw new Error('Missing JUnit test suite');
@@ -21,7 +22,11 @@ export function readJUnitCases(text: string): FunctionalCase[] {
       if ((seconds !== null && (!Number.isFinite(seconds) || seconds < 0)) || !item['@_name']) throw new Error('Invalid JUnit case');
       const caseName=[item['@_classname'],item['@_name']].filter(Boolean).join('.');
       const trace=typeof detail==='string' ? detail : detail?.['#text'];
-      cases.push({ caseName, ...(typeof trace==='string' && trace && status!=='skipped' && {stacktrace:trace}), label: [item['@_classname'], item['@_name']].filter(Boolean).join('::'), status, timestampMs: timestamp, elapsedMs: seconds === null ? null : seconds * 1000, ...(status === 'failed' ? {failureKind: /(?:AssertionError|assertion|\bassert\b|\bassert\.)/i.test(JSON.stringify(detail)) ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(detail && typeof detail === 'object' && detail['@_message'] ? {message:String(detail['@_message'])} : {}) });
+      const assertion = wdioAttempts ? ['AssertionError','JestAssertionError'].includes(detail?.['@_type']) :
+        /(?:AssertionError|assertion|\bassert\b|\bassert\.)/i.test(JSON.stringify(detail));
+      const row: FunctionalCase = { caseName, ...(typeof trace==='string' && trace && status!=='skipped' && {stacktrace:trace}), label: [item['@_classname'], item['@_name']].filter(Boolean).join('::'), status, timestampMs: timestamp, elapsedMs: seconds === null ? null : seconds * 1000, ...(status === 'failed' ? {failureKind: assertion ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(detail && typeof detail === 'object' && detail['@_message'] ? {message:String(detail['@_message'])} : {}) };
+      if (wdioAttempts) applyWdioAttempt(array(item.properties?.property),row,wdioAttempts);
+      cases.push(row);
     }
     for (const child of array(suite.testsuite)) visit(child, timestamp);
   };

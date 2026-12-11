@@ -1,3 +1,4 @@
+import { wdioConfig, type WdioAttempts } from './functional/wdio.js';
 import {seleniumFeederRun, seleniumMissingSourceScript, type FeederRow} from './functional/selenium-feeders.js';
 import {fileURLToPath} from 'node:url';
 import { recordingEnvironment } from '../services/proxy-recorder.js';
@@ -113,6 +114,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
           dotnet=await prepareDotnetLoad(dir,script,command,load,{scenarioId,scenarioRef:execution.scenarioName,executor},context.signal,execution.artifactsDir);
         }
         if (prepareCommand) command = await prepareCommand(dir, context);
+        if (executor === 'wdio') script = await wdioConfig(script, dir);
         if (executor === 'robot' && execution.scenario.variables !== undefined) {
           const vars = execution.scenario.variables;
           if (typeof vars === 'string') robotVariables = resolve(cwd, vars);
@@ -231,7 +233,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
               } else if (executor === 'junit' || executor === 'testng' || executor === 'wdio') {
                 const reports = executor === 'testng' ? join(dir, 'testng', 'junitreports') : dir;
                 const files = (await readdir(reports)).filter(file => file.endsWith('.xml'));
-                for (const file of files) { const xml = join(reports, file); if ((await stat(xml)).size > 16 * 1024 * 1024) throw new Error('JUnit report exceeds 16 MiB processing budget'); cases.push(...readJUnitCases(await readFile(xml, 'utf8'))); }
+                const attempts: WdioAttempts | undefined = executor === 'wdio' ? new Map() : undefined;
+                for (const file of files) { const xml = join(reports, file); if ((await stat(xml)).size > 16 * 1024 * 1024) throw new Error('JUnit report exceeds 16 MiB processing budget'); cases.push(...readJUnitCases(await readFile(xml, 'utf8'), attempts)); }
               } else {
               if ((await stat(path)).size > 16 * 1024 * 1024) throw new Error(`${executor} report exceeds 16 MiB processing budget`);
               const text = await readFile(path, 'utf8');

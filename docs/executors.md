@@ -29,7 +29,7 @@ On an authored JMX, a positive integer `iterations` sets the main loop count of 
 | `nunit`, `xunit` | .NET project or compiled test assembly | TRX results preserve case identity, verdict and recorded duration. |
 | `robot` | Robot suite with variables, tags and repeated iterations | Native output XML supplies case verdicts and nested keyword timings. The transaction view counts cases. Select the step tier to inspect executed keywords. |
 | `newman` | Postman collection | Newman JSON records HTTP response time and status separately from script assertions. |
-| `wdio` | WebdriverIO and ChromeDriver | The configured JUnit reporter supplies native cases. A real Chrome fixture exercised a passing case. |
+| `wdio` | WebdriverIO and ChromeDriver | The configured JUnit reporter supplies native case durations and verdicts. In Mocha suites, matching case observations identify Node and WebdriverIO matcher assertions. Untyped failures retain their native duration with an unknown failure subtype. |
 | `external` | An explicit executable with an argument list | The runner preserves native process exit and output. A process that emits no measured test results produces an empty KPI stream. |
 | `external-results-loader` | Reprocess retained test results | Reads native k6 CSV with Unix-second timestamps, supported JTL CSV/XML, Gatling text logs, ApacheBench TSV and aggregate LDJSON. Only the observations present in the input can be recovered. |
 

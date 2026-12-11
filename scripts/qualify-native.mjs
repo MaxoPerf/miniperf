@@ -45,6 +45,7 @@ const lanes = [
 ];
 if (process.arch === 'x64') lanes.push(
   {file:'test/functional-native.test.mjs',pattern:'^native (Selenium|WDIO)',min:2},
+  {file:'test/wdio-assertion.test.mjs',min:2},
   {file:'test/selenium-local-journey.test.mjs',min:3},
   {file:'test/selenium-transactions.test.mjs',min:2},
   {file:'test/selenium-markers.test.mjs',min:2},
