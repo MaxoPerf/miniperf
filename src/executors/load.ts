@@ -17,7 +17,8 @@ import { durationMs, mapping } from '../plan.js';
 import { JmeterXmlReader, jmeterFailedExchange, type JmeterSample } from './load/jmeter-xml.js';
 import { emitFailedExchange, type CapturedExchange } from './load/failed-exchange.js';
 import { resolveLoadPython } from '../prerequisites/load-python.js';
-import { resolveNativeTool } from '../native-tools.js';
+import { grpcCompilerBundled } from './load/jmeter-grpc.js';
+import { downloadsDisabled, resolveNativeTool } from '../native-tools.js';
 import { pythonEvidence } from './load/python-evidence.js';
 import { parseRequests as requests, type HttpRequest as Request } from './load/http-requests.js';
 import { escapeJmx, jmeterHandlerNames, prepareJmeterRequestTree } from './jmeter-dsl.js';
@@ -267,6 +268,7 @@ class NativeLoad implements LifecycleInstance {
         mqttMinimumChecks:this.mqttChecks,
         projectDir:typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), fileSearchPaths:searchPaths,
         artifactsDir:this.dir, protocolArtifactsDir:root, protocolHandlers, signal:this.owner.signal, functionalMode:this.config.functionalMode === true,
+        requireGrpcDescriptor:!grpcCompilerBundled() && (settings['downloads-disabled']===true || downloadsDisabled({...process.env,...this.executionEnv})),
       });
       await this.prepareJmeterPlugins(samplers, settings);
       const hold = this.config['hold-for'];

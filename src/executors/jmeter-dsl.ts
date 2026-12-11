@@ -99,6 +99,7 @@ export function jmeterHandlerNames(value:unknown):string[] {
 }
 
 export interface JmeterTreeOptions {
+  requireGrpcDescriptor?: boolean;
   artifactsDir?: string;
   protocolHandlers?: readonly string[];
   mqttMinimumChecks?: MqttCheckResults;
@@ -113,7 +114,7 @@ export function jmeterRequestTree(scenario: Obj, catalog: Obj = {}, options: Jme
   return initial + scenarioTree(scenario, catalog, name ? [name] : [], scenario.headers, undefined, options);
 }
 
-export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inputs: JmeterCsvInputs & Pick<JmeterTreeOptions,"protocolHandlers"|"mqttMinimumChecks"> & {protocolArtifactsDir?: string}) {
+export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inputs: JmeterCsvInputs & Pick<JmeterTreeOptions,"protocolHandlers"|"mqttMinimumChecks"|"requireGrpcDescriptor"> & {protocolArtifactsDir?: string}) {
   const sources: unknown[] = [];
   // Only visited scenarios contribute inputs. Authored fields are XML escaped,
   // so they cannot introduce one of these temporary processing instructions.

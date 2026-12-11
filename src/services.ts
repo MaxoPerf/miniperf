@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { resolveLoadPython } from './prerequisites/load-python.js';
 import { isFunctionalTool, resolveFunctionalTool } from './prerequisites/functional.js';
 import { ResultAggregator } from './results.js';
+import { prepareJmeterProtocolPlugins } from './executors/load/jmeter-protocol-plugins.js';
 import { downloadsDisabled, resolveNativeTool } from './native-tools.js';
 import { createUnpackerService } from './services/unpacker.js';
 import { createPipInstallService } from './services/pip-install.js';
@@ -88,6 +89,12 @@ export function createBuiltinService(name:string, spec:Record<string,unknown>, o
         if (cfg['downloads-disabled'] !== undefined && typeof cfg['downloads-disabled'] !== 'boolean') throw new TypeError(`${id} downloads-disabled must be a boolean`);
         const resolved=await resolveNativeTool(id,{configuredPath:opt('path'), javaPath:opt('java-path'), cacheDir:opt('cache-dir'),
           mirror:opt('mirror'), proxy:opt('proxy'), downloadsDisabled:offline || cfg['downloads-disabled'] === true, signal:context.signal});
+        if (id === 'jmeter' && cfg.plugins !== undefined) {
+          const dir=await mkdtemp(join(tmpdir(),'miniperf-jmeter-check-'));
+          try {
+            await prepareJmeterProtocolPlugins(dir,'',{...cfg,'downloads-disabled':offline || cfg['downloads-disabled']===true},process.env,context.signal);
+          } finally { await rm(dir,{recursive:true,force:true}); }
+        }
         options.output(`${id}: ${resolved.version} (${resolved.source})`);
       }]));
       const tools = new Map(Object.entries(builtins));

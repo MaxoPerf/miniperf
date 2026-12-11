@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http2';
+import { createServer as createHttpServer } from 'node:http';
+import { createReadStream } from 'node:fs';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +12,7 @@ import { promisify } from 'node:util';
 import { stringify } from 'yaml';
 import { prepareJmeterProtocolPlugins } from '../dist/executors/load/jmeter-protocol-plugins.js';
 import { jmeterHandlerNames, jmeterRequestTree } from '../dist/executors/jmeter-dsl.js';
+import { grpcCompilerBundled } from '../dist/executors/load/jmeter-grpc.js';
 import { JmeterXmlReader } from '../dist/executors/load/jmeter-xml.js';
 
 const exec=promisify(execFile), cli=resolve('dist/cli.js');
@@ -37,6 +40,9 @@ test('a gRPC leaf requires a registered gRPC handler in an inline class alias',(
   assert.throws(()=>jmeterRequestTree(scenario,{},{protocolHandlers:http}),/requires protocol-handlers.grpc/);
   const grpc=jmeterHandlerNames({grpc:'bzt.jmx.grpc.GRPCProtocolHandler'});
   assert.match(jmeterRequestTree(scenario,{},{protocolHandlers:grpc}),/vn.zalopay.benchmark.GRPCSampler/);
+  assert.equal(grpcCompilerBundled('linux','arm64'),false);assert.equal(grpcCompilerBundled('darwin','arm64'),true);
+  assert.throws(()=>jmeterRequestTree(scenario,{},{requireGrpcDescriptor:true}),/compiled .bin descriptor/);
+  assert.match(jmeterRequestTree({...scenario,'grpc-proto-folder':'service.bin'},{},{requireGrpcDescriptor:true}),/service.bin/);
 });
 
 test('generated gRPC stages a verified jar and rejects missing and corrupt offline plugins',async t=>{
@@ -82,9 +88,9 @@ test('native JMeter gRPC sends real protobuf calls and preserves sampler and RPC
   const {server,calls}=serverFixture(t);
   server.listen(0,'127.0.0.1');await once(server,'listening');
   await cp(resolve('test/fixtures/jmeter-grpc'),join(dir,'fixture'),{recursive:true});
-  const cache=nativeJar ? join(dir,'cache') : protocolCache,jar=join(cache,'jmeter-plugins',pluginHash,'jmeter-grpc-request.jar');
+  const cache=nativeJar ? join(dir,'cache') : resolve(protocolCache),jar=join(cache,'jmeter-plugins',pluginHash,'jmeter-grpc-request.jar');
   if(nativeJar) {await mkdir(dirname(jar),{recursive:true});await cp(nativeJar,jar);}
-  const embeddedCompiler=process.arch==='x64' || (process.platform==='darwin' && process.arch==='arm64');
+  const embeddedCompiler=grpcCompilerBundled();
   const url='http://127.0.0.1:'+server.address().port+'/fixture.Echo/Send';
   const config={modules:{jmeter:{plugins:['jmeter-grpc-request=1.2.6'],'cache-dir':cache,'downloads-disabled':true}},
     settings:{'artifacts-dir':join(dir,'artifacts'),captureErrorBodies:true},execution:[{executor:'jmeter',iterations:1,scenario:'echo'}],
@@ -139,6 +145,12 @@ test('native JMeter gRPC sends real protobuf calls and preserves sampler and RPC
   config.settings['artifacts-dir']=missing;
   config.scenarios.echo['grpc-proto-folder']='fixture';
   await writeFile(join(dir,'missing.yml'),stringify(config));
+  if(!embeddedCompiler) {
+    await assert.rejects(exec(process.execPath,[cli,'-n','missing.yml'],{cwd:dir,timeout:85000}),
+      error=>error.code===1 && /compiled .bin descriptor/.test(error.stdout+error.stderr));
+    assert.equal(calls.length,priorCalls);
+    return;
+  }
   await assert.rejects(exec(process.execPath,[cli,'-n','missing.yml'],{cwd:dir,timeout:85000}),{code:3});
   const missingRun=(await readdir(missing)).find(n=>n.startsWith('jmeter-'));
   const failureRows=new JmeterXmlReader().write(await readFile(join(missing,missingRun,'samples.jtl'),'utf8'),true);
@@ -146,4 +158,30 @@ test('native JMeter gRPC sends real protobuf calls and preserves sampler and RPC
   assert.equal(calls.length,priorCalls);
   if(originals) await cp(join(missing,missingRun,'samples.jtl'),join(originals,'missing-schema.jtl'));
 
+});
+
+test('native JMeter gRPC install checker cold acquisition and offline verification use the same pinned cache', {
+  timeout:90000,skip:!process.env.MINIPERF_JMETER_PATH||(!nativeJar && !protocolCache),
+},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'grpc-installer-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const jar=nativeJar ?? join(protocolCache,'jmeter-plugins',pluginHash,'jmeter-grpc-request.jar'), hits=[];
+  const mirror=createHttpServer((req,res)=>{hits.push(req.url);createReadStream(jar).pipe(res);});
+  mirror.listen(0,'127.0.0.1');await once(mirror,'listening');
+  t.after(()=>new Promise(resolve=>{mirror.closeAllConnections();mirror.close(resolve);}));
+  const settings={plugins:['jmeter-grpc-request=1.2.6'],'cache-dir':join(dir,'cache'),
+    path:process.env.MINIPERF_JMETER_PATH,mirror:'http://127.0.0.1:'+mirror.address().port+'/'};
+  const config={modules:{jmeter:settings,'install-checker':{include:['jmeter'],offline:true}},
+    services:['install-checker'],settings:{'artifacts-dir':join(dir,'artifacts')}};
+  const run=async()=>{
+    await writeFile(join(dir,'tools.yml'),stringify(config));
+    return exec(process.execPath,[cli,'-n','tools.yml'],{cwd:dir,timeout:30000});
+  };
+  await assert.rejects(run(),error=>error.code===1 && /missing or corrupt/.test(error.stdout+error.stderr));
+  assert.deepEqual(hits,[]);
+  config.modules['install-checker'].offline=false;
+  await run();
+  assert.deepEqual(hits,['/jmeter-grpc-request.jar']);
+  config.modules['install-checker'].offline=true;
+  await run();
+  assert.deepEqual(hits,['/jmeter-grpc-request.jar']);
 });

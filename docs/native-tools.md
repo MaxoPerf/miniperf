@@ -44,6 +44,8 @@ The pinned k6 checksums come from the [0.54.0 release checksum file](https://git
 
 `resolveNativeTool(name, options)` returns `{ path, version, source, env }`. Pass the returned `env` when launching the tool; it carries the selected Java home. `source` is `configured`, `path`, or `managed`. Programmatic callers may supply a trusted, digest-pinned alternate manifest. The same resolver should be used by both execution and install checking so that discovery and version requirements agree.
 
+Generated JMeter gRPC scenarios use the pinned native sampler and the same tool cache. [gRPC schema paths and plugin installation](jmeter-grpc.md)
+
 ## Python load runners
 
 Locust uses an existing executable on `PATH` or acquires its pinned 2.43.1 distribution automatically. Molotov requires an installed executable by default. To acquire Molotov 2.6, set `modules.molotov.auto-install: true`. For either runner, `modules.<executor>.path` or `MINIPERF_LOCUST_PATH` / `MINIPERF_MOLOTOV_PATH` selects a particular executable. The runner probes the selected tool before starting the workload. Use `version` to require an exact version. Use `auto-install: false` to require an existing installation.

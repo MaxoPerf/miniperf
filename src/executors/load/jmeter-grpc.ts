@@ -8,6 +8,10 @@ type Obj = Record<string,unknown>;
 export const grpcDefaults = ['grpc-proto-folder','grpc-lib-folder','grpc-max-inbound-message-size',
   'grpc-max-inbound-metadata-size','tls-disable-verification','timeout'];
 
+export function grpcCompilerBundled(platform:NodeJS.Platform=process.platform, arch:string=process.arch):boolean {
+  return (arch==='x64' && ['linux','win32','darwin'].includes(platform)) || (platform==='darwin' && arch==='arm64');
+}
+
 function bodyPath(value:unknown, options:JmeterTreeOptions):string {
   if (typeof value !== 'string' || !value) throw new Error('JMeter gRPC body-file must be a path');
   if (isAbsolute(value)) return value;
@@ -64,13 +68,17 @@ export function grpcSampler(request:Obj, scenario:Obj, options:JmeterTreeOptions
   };
   const disableVerification=setting('tls-disable-verification',false);
   if (typeof disableVerification !== 'boolean') throw new Error('tls-disable-verification must be boolean');
+  const root=schemaPath(setting('grpc-proto-folder'),options);
+  if (options.requireGrpcDescriptor && !root.endsWith('.bin')) {
+    throw new Error('Offline JMeter gRPC on this platform requires a compiled .bin descriptor in grpc-proto-folder');
+  }
   const lib=setting('grpc-lib-folder');
   let body=requestJson(request.body,'body');
   if ((!body || (typeof request.body==='object' && !Object.keys(request.body ?? {}).length)) && request['body-file']) {
     body=readFileSync(bodyPath(request['body-file'],options),'utf8');
   }
   const key=(name:string)=>'GRPCSampler.'+name;
-  const properties=prop(key('protoFolder'),schemaPath(setting('grpc-proto-folder'),options))
+  const properties=prop(key('protoFolder'),root)
     + prop(key('libFolder'),libraryPaths(lib,options))
     + prop(key('metadata'),requestJson(request.metadata,'metadata')) + bool(key('tls'),scheme!.toLowerCase()==='https')
     + bool(key('tlsDisableVerification'),disableVerification) + prop(key('host'),host!.replace(/^\[|\]$/g,'').toLowerCase())
