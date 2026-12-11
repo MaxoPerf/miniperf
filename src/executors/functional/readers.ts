@@ -1,7 +1,8 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import type { RobotKeyword } from './robot-results.js';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
 import { networkAttachment, normalizeNavigation, type NavigationMetrics } from './playwright-metrics.js';
-export type FunctionalCase = NavigationMetrics & { verdictCode?: '200'|'500'; label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: {label:string; elapsedMs:number; failed:boolean}[] };
+export type FunctionalCase = NavigationMetrics & { verdictCode?: '200'|'500'; label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: ({label:string; elapsedMs:number; failed:boolean} | RobotKeyword)[] };
 export type FunctionalIdentity = { scenarioId: string; scenarioRef?: string; executor: string };
 const array = (x: any): any[] => x === undefined ? [] : Array.isArray(x) ? x : [x];
 export function readJUnitCases(text: string): FunctionalCase[] {
@@ -67,7 +68,7 @@ export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity
   return cases.flatMap(item => {
     if (item.failureKind === 'error-code' && (!item.responseCode || item.status !== 'failed')) throw new Error('Error-code outcome requires an observed response code');
     const common = { timestamp:item.timestampMs, timestampMs:item.timestampMs, ...identity, label:item.label };
-    const sample: SampleEvent = {kind:'functional-case',...common,status:item.status,elapsedMs:item.elapsedMs,...(item.message ? {message:item.message} : {})};
+    const sample: SampleEvent = {kind:'functional-case',...common,status:item.status,elapsedMs:item.elapsedMs,...(identity.executor === 'robot' && item.steps && {steps:item.steps}),...(item.message ? {message:item.message} : {})};
     const events: SampleEvent[] = [sample];
     if (item.status !== 'skipped') {
       const unknown = item.status === 'broken' || item.status === 'unknown' || (item.status === 'failed' && (item.failureKind === undefined || item.failureKind === 'unknown'));
@@ -84,7 +85,16 @@ export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity
         ...(unknown && item.status !== 'unknown' && {failureObserved:true}), elapsedMs:item.elapsedMs,
       });
     }
-    for (const step of item.steps ?? []) events.push({kind:'observation',...common,sampleKind:'step',stepLabel:step.label,outcome:step.failed ? 'failed_error_code' : 'passed',elapsedMs:step.elapsedMs});
+    for (const step of item.steps ?? []) {
+      if ('failed' in step) {
+        events.push({kind:'observation',...common,sampleKind:'step',stepLabel:step.label,outcome:step.failed ? 'failed_error_code' : 'passed',elapsedMs:step.elapsedMs});
+      } else if (step.timestampMs !== undefined && (step.status === 'passed' || step.status === 'failed')) {
+        const unknown = step.status === 'failed' && !step.assertion;
+        events.push({...common,timestamp:step.timestampMs,timestampMs:step.timestampMs,sampleKind:'step',stepLabel:step.label,elapsedMs:step.elapsedMs,
+          kind:unknown ? 'replay-unclassified' : 'observation',outcome:unknown ? 'unclassified' : step.assertion ? 'failed_assertion' : 'passed',
+          ...(unknown && {failureObserved:true})});
+      }
+    }
     return events;
   });
 }
