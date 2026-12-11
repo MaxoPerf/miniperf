@@ -29,6 +29,9 @@ function takeControlOptions(): ControlIpcOptions | undefined {
 }
 
 async function main(argv: string[]): Promise<number> {
+  if (argv[0] === 'inspect') {
+    const {runInspect}=await import('./inspect.js');return runInspect(argv.slice(1));
+  }
   if (argv[0] === 'assistant') {
     const {runAssistantCommand} = await import('./assistant/cli.js');
     return runAssistantCommand(argv.slice(1),process.cwd());

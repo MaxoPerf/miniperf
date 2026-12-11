@@ -26,6 +26,7 @@ export const helpText = `Usage: miniperf [options] [configs] [-aliases]
 
 Run performance tests from configuration files, URLs, scripts, or result files.
 
+  miniperf inspect DIR   Inspect a saved run without executing it
   miniperf assistant     Author tests and inspect results
   miniperf mcp           Start the local stdio server for an external assistant
 
