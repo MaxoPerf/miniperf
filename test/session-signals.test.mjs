@@ -86,7 +86,7 @@ for (const [signal, pty] of [['SIGINT', false], ['SIGTERM', true]]) {
     const result = await run.done;
     await verifyMarkers(f.artifacts);
     assert.throws(() => process.kill(child.pid, 0), {code:'ESRCH'});
-    assert.equal(result.code, 1, result.output);
+    assert.equal(result.code, signal === 'SIGTERM' ? 143 : 1, result.output);
     assert.match(result.output, /Interrupted/);
     assert.doesNotMatch(result.output, /cleanup failure/);
   });
