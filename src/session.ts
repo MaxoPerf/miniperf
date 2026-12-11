@@ -2,6 +2,7 @@ import type { CohortController } from './control.js';
 import type { LifecycleContext, Reporter, SampleEvent } from '@maxoperf/miniperf-sdk';
 import type { ActiveControlRegistry } from './controls/registry.js';
 import { performance } from 'node:perf_hooks';
+import { createSampleConsumers } from './sample-plugins.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createCloudProvisioner, createExternalReporter } from './services/hosted.js';
 import type { MonitoringSample } from './services/monitoring.js';
@@ -184,6 +185,12 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     if (id === 'passfail') continue;
     if (id === 'proxy2jmx') throw new Error('Proxy recording is unavailable; configure a supported external recorder and import its generated script');
     services.push(createBuiltinService(id,params,builtin(String(source ?? spec.module))) ?? await requireContribution(registry.services,id,'service').create(params,context));
+  }
+  const consumers = await createSampleConsumers(settings,moduleSettings,registry,context,options.projectDir);
+  const listenerContext: LifecycleContext = {...context, emit:async () => { throw new Error('Sample listeners cannot emit recursively'); }};
+  for (const consumer of consumers) {
+    services.push(consumer);
+    reporters.push({onSample:event=>consumer.onSample!(event,listenerContext)});
   }
   const entries: ScheduleEntry[] = [];
   const provisioning=plan.provisioning;

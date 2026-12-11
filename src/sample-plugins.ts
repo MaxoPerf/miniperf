@@ -1,0 +1,29 @@
+import type { LifecycleContext, SampleConsumerInstance } from '@maxoperf/miniperf-sdk';
+import { mapping } from './plan.js';
+import type { PluginRegistry } from './plugins.js';
+
+const builtinAggregators = new Set(['consolidator','functional-consolidator','bzt.modules.aggregator.ConsolidatingAggregator','bzt.modules.functional.FunctionalAggregator']);
+
+/** Create the result extensions selected by this project, in declared order. */
+export async function createSampleConsumers(settings:Record<string,unknown>, modules:Record<string,unknown>, registry:PluginRegistry, context:LifecycleContext, project:string):Promise<SampleConsumerInstance[]> {
+  const selected: {id:string; kind:'aggregators'|'listeners'}[] = [];
+  if (settings.aggregator) {
+    if (typeof settings.aggregator !== 'string') throw new TypeError('settings.aggregator must name a module');
+    const config = mapping(modules[settings.aggregator],settings.aggregator);
+    if (!builtinAggregators.has(String(config.class ?? settings.aggregator))) selected.push({id:settings.aggregator,kind:'aggregators'});
+  }
+  const listeners = settings['sample-listeners'] ?? [];
+  if (!Array.isArray(listeners) || listeners.some(id => typeof id !== 'string' || !id)) throw new TypeError('settings.sample-listeners must list module IDs');
+  if (new Set(listeners).size !== listeners.length) throw new Error('Duplicate sample listener');
+  for (const id of listeners) selected.push({id,kind:'listeners'});
+  const consumers: SampleConsumerInstance[] = [];
+  for (const {id,kind} of selected) {
+    const config = mapping(modules[id],id);
+    const target = registry[kind].get(String(config.class ?? id));
+    if (!target) throw new Error(`No ${kind==='listeners'?'listener':'aggregator'} registered for "${id}"`);
+    const instance = await target.create(config,{...context,provenance:{source:project,path:`modules.${id}`}});
+    if (typeof instance.onSample !== 'function') throw new Error(`Sample consumer "${id}" requires onSample()`);
+    consumers.push(instance);
+  }
+  return consumers;
+}

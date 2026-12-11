@@ -37,6 +37,13 @@ export interface LifecycleInstance {
 }
 export interface LifecycleModule { create(config: unknown, context: LifecycleContext): Awaitable<LifecycleInstance> }
 export interface Reporter { onSample?(sample: SampleEvent, context: LifecycleContext): Awaitable<void>; flush?(context: LifecycleContext): Awaitable<void> }
+/** An additional result consumer can receive samples and own a lifecycle. */
+export interface SampleConsumerInstance extends LifecycleInstance {
+  onSample?(sample: SampleEvent, context: LifecycleContext): Awaitable<void>;
+}
+export interface SampleConsumerModule extends LifecycleModule {
+  create(config: unknown, context: LifecycleContext): Awaitable<SampleConsumerInstance>;
+}
 export interface Panel { render?(context: LifecycleContext): Awaitable<string> }
 export interface Installer { install(config: unknown, context: LifecycleContext): Awaitable<void> }
 export interface Provider { create(config: unknown, context: LifecycleContext): Awaitable<LifecycleInstance> }
@@ -60,8 +67,8 @@ export interface PluginContributions {
   converters?: Record<string, LifecycleModule>;
   provisioners?: Record<string, Provider>;
   services?: Record<string, LifecycleModule>;
-  aggregators?: Record<string, LifecycleModule>;
-  listeners?: Record<string, LifecycleModule>;
+  aggregators?: Record<string, SampleConsumerModule>;
+  listeners?: Record<string, SampleConsumerModule>;
   reporters?: Record<string, Reporter>;
   installers?: Record<string, Installer>;
   providers?: Record<string, Provider>;
