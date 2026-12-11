@@ -33,8 +33,8 @@ export function createConsoleConfirmation(text:ConfirmationText=defaults) {
 export async function provisionerFromSettings(options:{projectDir:string; entrypoint:string; moduleSettings:Record<string,unknown>; env?:NodeJS.ProcessEnv; text?:ConfirmationText}) {
   const env=options.env ?? process.env, settings=options.moduleSettings;
   const read=(key:string):string=>{const value=settings[key]; if(typeof value!=='string' || !value) throw new Error(`Hosted setting ${key} is required`); return value;};
-  const assets=settings.assets ?? [];
-  if(!Array.isArray(assets) || assets.some(x=>typeof x!=='string')) throw new Error('Hosted assets must be a list of project-relative paths');
+  const assets=settings.assets;
+  if(assets !== undefined && (!Array.isArray(assets) || assets.some(x=>typeof x!=='string'))) throw new Error('Hosted assets must be a list of project-relative paths');
   const apiOrigin=typeof settings['api-origin']==='string' ? settings['api-origin'] : env.MAXOPERF_API_URL;
   if(!apiOrigin || !env.MAXOPERF_API_KEY || !env.MAXOPERF_ACCOUNT_ID) throw new Error('Hosted API origin, API key and account ID are required');
   const [{HostedClient},{createBindingProvisioner,createFreshBindingProvisioner}]=await Promise.all([import('./provider.js'),import('./provider-binding.js')]);
@@ -42,7 +42,7 @@ export async function provisionerFromSettings(options:{projectDir:string; entryp
   const confirmation=createConsoleConfirmation(options.text);
   // The CLI resolves the workload once. The binding manifest uses paths relative to its project.
   const entrypoint = isAbsolute(options.entrypoint) ? relative(options.projectDir,options.entrypoint) : options.entrypoint;
-  const base={projectDir:options.projectDir,entrypoint,assets:assets as string[]};
+  const base={projectDir:options.projectDir,entrypoint,assets:assets as string[]|undefined};
   const consoleBase = env.MAXOPERF_CONSOLE_URL && new URL(env.MAXOPERF_CONSOLE_URL);
   if (consoleBase && (consoleBase.username || consoleBase.password || consoleBase.search || consoleBase.hash ||
     !(consoleBase.protocol === 'https:' || (consoleBase.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(consoleBase.hostname))))) {

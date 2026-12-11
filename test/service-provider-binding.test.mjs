@@ -130,3 +130,27 @@ test('fresh lifecycle reports created test then requires separate approval befor
   assert.equal(f.calls.filter(c=>c.method==='POST' && c.url==='/v1/tests').length,1);
   assert.equal(f.calls.some(c=>c.url.includes('initiate-upload') || c.url==='/v1/runs'),false);
 });
+
+test('automatic preview follows shared includes, inline scripts and data sources once',async t=>{
+  const f=await setup(t);
+  await writeFile(join(f.dir,'test.yml'),'included-configs: [common.json, common.json]\nexecution:\n- scenario: {script: script.js}\n');
+  await writeFile(join(f.dir,'common.json'),JSON.stringify({scenarios:{cart:{'data-sources':[{path:'values.yaml'}]}}}));
+  // A data file can itself look like a config; the runner only discovers configuration includes.
+  await writeFile(join(f.dir,'values.yaml'),'included-configs: [private.txt]\n');
+  await writeFile(join(f.dir,'private.txt'),'unrelated');
+  const input={...f.input,assets:undefined};
+  const preview=await previewBinding(f.client,input);
+  assert.deepEqual(preview.files.map(file=>file.filename),['test.yml','common.json','script.js','values.yaml']);
+  await writeFile(join(f.dir,'values.yaml'),'changed data\n');
+  await assert.rejects(applyBinding(f.client,input,preview,{approved:true,digest:preview.digest}),/changed/);
+  assert.equal(f.calls.some(c=>c.method!=='GET'),false);
+});
+test('automatic preview identifies directory-dependent references before uploading',async t=>{
+  const f=await setup(t);
+  const {mkdir}=await import('node:fs/promises');
+  await mkdir(join(f.dir,'nested'));
+  await writeFile(join(f.dir,'nested','data.csv'),'n\n1');
+  await writeFile(join(f.dir,'test.yml'),'scenarios: {cart: {data-sources: [nested/data.csv]}}');
+  await assert.rejects(previewBinding(f.client,{...f.input,assets:undefined}),/cannot preserve reference nested\/data.csv/);
+  assert.equal(f.calls.some(c=>c.method!=='GET'),false);
+});

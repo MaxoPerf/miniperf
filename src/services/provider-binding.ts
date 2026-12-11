@@ -5,44 +5,89 @@ import { parseAllDocuments } from 'yaml';
 import { HostedClient, type HostedPreview } from './provider.js';
 
 type Role='entrypoint'|'test_asset';
-export interface BindingInput {projectDir:string; entrypoint:string; assets:string[]; testId:string; expectedProjectId:string; expectedWorkspaceId:string}
+export interface BindingInput {projectDir:string; entrypoint:string; assets?:string[]; testId:string; expectedProjectId:string; expectedWorkspaceId:string}
 export interface BindingFile {path:string; filename:string; role:Role; sha256:string; size:number; action:'unchanged'|'upload'|'replace'}
 export interface BindingPreview {hosted:HostedPreview; files:BindingFile[]; untouchedRemote:string[]; digest:string}
 type RemoteFile={fileId:string; filename:string; fileRole:string; uploadState:string; sha256Hex:string|null; contentType?:string};
 const hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex');
 const types:Record<string,string>={'.yml':'application/x-yaml','.yaml':'application/x-yaml','.json':'application/json','.js':'application/javascript','.mjs':'application/javascript','.ts':'application/typescript','.jmx':'application/xml','.xml':'application/xml','.csv':'text/csv','.txt':'text/plain'};
-async function readInputs(input:Pick<BindingInput,'projectDir'|'entrypoint'|'assets'>):Promise<{files:Omit<BindingFile,'action'>[]; bytes:Map<string,Buffer>}> {
-  const root=await realpath(input.projectDir), seen=new Set<string>(), bytes=new Map<string,Buffer>();
-  const files:Omit<BindingFile,'action'>[]=[];
-  for(const [path,role] of [[input.entrypoint,'entrypoint'],...input.assets.map(path=>[path,'test_asset'])] as [string,Role][]) {
-    if(!path || isAbsolute(path)) throw new Error('Binding paths must be project-relative');
-    const absolute=await realpath(resolve(root,path)); const rel=relative(root,absolute);
-    if(!rel || rel==='..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error('Binding path escapes project directory');
-    const filename=basename(absolute); if(seen.has(filename)) throw new Error(`Duplicate uploaded filename: ${filename}`); seen.add(filename);
-    const content=await readFile(absolute); bytes.set(rel,content);
-    files.push({path:rel,filename,role,sha256:hash(content),size:content.length});
-  }
-  // Require every statically referenced local include/script/data source in the reviewed manifest.
-  const available=new Set(files.map(f=>f.path));
-  for(const file of files.filter(f=>/\.ya?ml$/i.test(f.path))) {
-    const docs=parseAllDocuments(bytes.get(file.path)!.toString('utf8'));
-    if(docs.some(d=>d.errors.length)) throw new Error(`Invalid YAML: ${file.path}`);
-    const refs:string[]=[];
-    const paths=(value:unknown) => {if(typeof value==='string') refs.push(value); else if(Array.isArray(value)) value.forEach(paths); else if(value && typeof value==='object') {const row=value as Record<string,unknown>; if(typeof row.path==='string') refs.push(row.path);}};
-    for(const doc of docs) {
-      const config=doc.toJS() as Record<string,unknown>|null;
-      if(!config || typeof config!=='object') continue;
-      paths(config['included-configs']);
-      const checkScenario=(value:unknown) => {if(value && typeof value==='object' && !Array.isArray(value)) {const scenario=value as Record<string,unknown>; paths(scenario.script); paths(scenario['data-sources']);}};
-      if(config.scenarios && typeof config.scenarios==='object') Object.values(config.scenarios).forEach(checkScenario);
-      const executions=Array.isArray(config.execution)?config.execution:[config.execution];
-      executions.forEach(entry=>{if(entry && typeof entry==='object') checkScenario((entry as Record<string,unknown>).scenario);});
+interface FileReference {path:string; includedConfig:boolean}
+function configurationReferences(content:Buffer, filename:string):FileReference[] {
+  const docs = parseAllDocuments(content.toString('utf8'));
+  if (docs.some(doc => doc.errors.length)) throw new Error(`Invalid YAML: ${filename}`);
+  const refs:FileReference[] = [];
+  function collect(value:unknown, includedConfig=false) {
+    if (typeof value === 'string') refs.push({path:value,includedConfig});
+    else if (Array.isArray(value)) value.forEach(entry => collect(entry,includedConfig));
+    else if (value && typeof value === 'object' && 'path' in value && typeof value.path === 'string') {
+      refs.push({path:value.path,includedConfig});
     }
-    for(const ref of refs) {
-      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(ref)) continue;
-      if (ref.includes('${') || /[*?{]/.test(ref)) throw new Error(`Dynamic file reference cannot be verified: ${file.path}`);
-      let real:string; try {real=await realpath(resolve(root,dirname(file.path),ref));} catch {throw new Error(`Referenced file is unavailable: ${ref}`);}
-      if(!available.has(relative(root,real))) throw new Error(`Referenced file missing from binding: ${ref}`);
+  }
+  function scenario(value:unknown) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+    const row = value as Record<string,unknown>;
+    collect(row.script);
+    collect(row['data-sources']);
+  }
+  for (const doc of docs) {
+    const config = doc.toJS() as Record<string,unknown> | null;
+    if (!config || typeof config !== 'object') continue;
+    collect(config['included-configs'],true);
+    if (config.scenarios && typeof config.scenarios === 'object') Object.values(config.scenarios).forEach(scenario);
+    const executions = Array.isArray(config.execution) ? config.execution : [config.execution];
+    for (const entry of executions) if (entry && typeof entry === 'object') scenario(entry.scenario);
+  }
+  return refs;
+}
+async function readInputs(input:Pick<BindingInput,'projectDir'|'entrypoint'|'assets'>):Promise<{files:Omit<BindingFile,'action'>[]; bytes:Map<string,Buffer>}> {
+  const root = await realpath(input.projectDir);
+  const bytes = new Map<string,Buffer>(), filenames = new Set<string>();
+  const files:Omit<BindingFile,'action'>[] = [];
+  const configs = new Set<string>();
+  const discover = input.assets === undefined;
+
+  async function localPath(path:string) {
+    if (!path || isAbsolute(path)) throw new Error('Binding paths must be project-relative');
+    const real = relative(root,await realpath(resolve(root,path)));
+    if (!real || real === '..' || real.startsWith('..'+sep) || isAbsolute(real)) throw new Error('Binding path escapes project directory');
+    return real;
+  }
+  async function add(path:string, role:Role) {
+    const filename = basename(path);
+    if (filenames.has(filename)) throw new Error(`Duplicate uploaded filename: ${filename}`);
+    const content = await readFile(resolve(root,path));
+    filenames.add(filename);
+    bytes.set(path,content);
+    files.push({path, filename, role, sha256:hash(content), size:content.length});
+  }
+  const entrypoint = await localPath(input.entrypoint);
+  await add(entrypoint,'entrypoint');
+  if (/\.(ya?ml|json)$/i.test(entrypoint)) configs.add(entrypoint);
+  for (const asset of input.assets ?? []) {
+    const path = await localPath(asset);
+    await add(path,'test_asset');
+    if (/\.ya?ml$/i.test(path)) configs.add(path);
+  }
+  // Set iteration visits newly discovered includes once, including a shared or cyclic include.
+  for (const config of configs) {
+    for (const ref of configurationReferences(bytes.get(config)!,config)) {
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(ref.path)) continue;
+      if (ref.path.includes('${') || /[*?{]/.test(ref.path)) throw new Error(`Dynamic file reference cannot be verified: ${config}`);
+      if (isAbsolute(ref.path)) throw new Error('Binding paths must be project-relative');
+      let path:string;
+      try { path = await localPath(relative(root,resolve(root,dirname(config),ref.path))); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`Referenced file is unavailable: ${ref.path}`);
+        throw error;
+      }
+      if (discover && (dirname(ref.path) !== '.' || basename(ref.path) !== basename(path))) {
+        throw new Error(`Hosted file names are flat; cannot preserve reference ${ref.path} from ${config}`);
+      }
+      if (!bytes.has(path)) {
+        if (!discover) throw new Error(`Referenced file missing from binding: ${ref.path}`);
+        await add(path,'test_asset');
+      }
+      if (ref.includedConfig) configs.add(path);
     }
   }
   return {files,bytes};
@@ -135,7 +180,7 @@ export function createBindingProvisioner(name:string,input:BindingInput,options:
 }
 
 export interface FreshBindingInput {
-  projectDir:string; entrypoint:string; assets:string[]; projectId:string; workspaceId:string;
+  projectDir:string; entrypoint:string; assets?:string[]; projectId:string; workspaceId:string;
   name:string; engineKind:string; loadProfile:Record<string,unknown>; locationPlan?:Record<string,unknown>; privateDatacenterId?:string;
 }
 export interface FreshPreview {
