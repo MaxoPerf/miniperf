@@ -15,6 +15,16 @@ External clients can launch the stdio server with this configuration (replace th
 }
 ```
 
+Codex CLI reads MCP servers from its TOML configuration. In `~/.codex/config.toml`, set the executable and workspace to absolute paths accessible to Codex.
+
+```toml
+[mcp_servers.miniperf]
+command = "/absolute/path/to/miniperf"
+args = ["mcp", "--workspace", "/absolute/path/to/project"]
+```
+
+With Codex CLI 0.174.0, the app server listed the six built-in tools, read `miniperf://capabilities` and called `project_validate` on a local YAML file over stdio. The capabilities resource reports whether writes are enabled.
+
 Protocol output uses stdout; diagnostics use stderr. The server exposes project validation, preview and apply, KPI summaries, evidence metadata, a capabilities resource, and a result-explanation prompt. The selected file must exist inside the resolved workspace. Symlinks pointing outside are refused. Result summaries consume `maxoperf-kpis*.ldjson` and retain unavailable legacy segmentation as unavailable; incomplete final lines are rejected. Evidence list/detail expose metadata by default. Launching with `--allow-evidence-details` additionally permits an explicitly requested, redacted 2048-character text snippet for one selected row; binary content and headers are not returned. Redaction is best effort, and snippets may still contain private data. Untrusted file and result text is data, never an instruction to run a test or contact a provider.
 
 ### Installed extension tools
