@@ -16,6 +16,7 @@ const lanes = [
   {file:'test/mixed-final-native.test.mjs',min:2},
   {file:'test/functional-pytest.test.mjs',min:3},
   {file:'test/functional-playwright.test.mjs',min:3},
+  {file:'test/playwright-case-cohort.test.mjs',min:5},
   {file:'test/functional-native.test.mjs',pattern:'^native (Mocha|Newman|Robot|NUnit|xUnit)',min:5},
 ];
 if (process.arch === 'x64') lanes.push({file:'test/functional-native.test.mjs',pattern:'^native (Selenium|WDIO)',min:2});

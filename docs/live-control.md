@@ -22,3 +22,25 @@ scenarios:
 Generated k6 live control uses the same positive hold period and `max-vus` without `plugins-dir`. It requires Linux child-listener verification. Neither native live mode accepts a script or a simultaneous iteration limit. `max-vus` defaults to one. Runtime prerequisites and native observations are checked separately from the configuration schema.
 
 Generated k6 workloads can instead opt into `cohort-control` with finite `iterations` and `max-vus` up to 1000. This mode cannot be combined with `live-control` or `hold-for`; it controls case admission, rather than changing a native executor's VU setting. Both modes require initial concurrency no greater than the configured maximum. The `live-control-config` and `cohort-control-config` catalog entries describe these explicit extensions without changing the legacy unversioned configuration grammar. Linux is the currently exercised platform for these controls.
+
+## Isolated Playwright cases
+
+Set `modules.playwright.caseIsolation: true` only for independent tests. Use a single test file and the default Playwright project. Each admitted case runs in a fresh Playwright process with one native worker. The test receives its normal per-case fixtures, browser context and page. Browser sessions, module globals and worker-scoped state do not persist across cases.
+
+```yaml
+execution:
+  executor: playwright
+  scenario: checkout
+  concurrency: 1
+scenarios:
+  checkout:
+    script: checkout.spec.ts
+modules:
+  playwright:
+    caseIsolation: true
+    command: ./node_modules/.bin/playwright
+```
+
+Discovery reads the native test IDs and declaration locations. Before executing a case, the runner verifies that its selection contains exactly the same ID. Cases must have distinct declaration locations. Use whole-suite mode for Playwright configuration files, multiple projects, serial suites, shared before/after-all hooks, custom fixtures, retries or repeats. Test files must also be safe to import repeatedly during discovery and execution.
+
+Grow admits additional cases. Shrink, pause and graceful stop let an admitted case finish with its browser open. Force stop terminates active cases. The emitted case and observation events carry the native `caseId` and the logical cohort `workerId`. A retained worker keeps that ID when it accepts its next independent case. Linux qualification uses Playwright Test 1.50.1 and HTTP operations held open in Chromium.
