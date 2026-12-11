@@ -1,0 +1,22 @@
+[
+  {
+    "id": "scenario-kpi",
+    "version": "1.3.0",
+    "value": {
+      "schema_version": 1,
+      "source_kind": "kpi",
+      "scenario_id": "native",
+      "scenario_ref": "case",
+      "executor": "external-results-loader",
+      "timestamp": 1000,
+      "label": "checkout",
+      "outcome": "all",
+      "count": 2,
+      "succ": 1,
+      "fail": 1,
+      "avg_ct": 0,
+      "avg_lt": 0.045,
+      "bytes": 234
+    }
+  }
+]

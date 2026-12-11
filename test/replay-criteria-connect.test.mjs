@@ -47,7 +47,12 @@ test('replay criteria count qualified JTL and Gatling samples while inspection r
     await output.finish();
     assert.equal(output.aggregate.snapshot().avgConnectSeconds,inspectedConnect,ids.join('+'));
     const rows = (await readFile(output.writer.kpiPath,'utf8')).trim().split('\n').map(line => JSON.parse(line));
-    assert.ok(rows.every(row => !('connectMs' in row) && !('avg_ct' in row)));
+    for (const row of rows) {
+      assert.equal('connectMs' in row,false);
+      const measured=samples.get(row.scenario_id)?.connectMs;
+      if (measured === undefined) assert.equal('avg_ct' in row,false);
+      else assert.equal(row.avg_ct,measured/1000);
+    }
     if (code === 3) assert.throws(() => criteria.finish(),error => error instanceof CriteriaExit && error.exitCode === 3);
     else assert.doesNotThrow(() => criteria.finish());
     assert.equal(criteria.reports()[0].unavailable,unavailable);
