@@ -7,9 +7,13 @@ import {parseCsvRows} from '../../csv.js';
 import {isObject} from '../../plan.js';
 import {sniffCsvDelimiter} from '../load/jmeter-csv.js';
 
-export type FeederRow = {variables: Record<string,string>; iteration: number};
+export type FeederRow = {variables: Record<string,string>; iteration: number; missingPath?:string};
 type Source = {fields: string[]; records: string[][]; loop: boolean};
 type FeederOptions = {projectDir: string; searchPaths: readonly string[]; functionalMode: boolean};
+
+class MissingSource extends Error {
+  constructor(readonly path:string) { super('Selenium data source file not found'); }
+}
 
 async function readLocalFile(name: string, options: FeederOptions) {
   const local = name.startsWith('~/') ? resolve(homedir(),name.slice(2)) : name;
@@ -27,7 +31,7 @@ async function readLocalFile(name: string, options: FeederOptions) {
       return await file.readFile();
     } finally { await file.close(); }
   }
-  throw new Error('Selenium data source file not found');
+  throw new MissingSource(paths[0]);
 }
 
 async function source(input: unknown, options: FeederOptions): Promise<Source> {
@@ -80,8 +84,18 @@ export function seleniumFeederRun(input:unknown, options:FeederOptions, concurre
   const workers:Worker[] = [];
   let rows: Awaited<ReturnType<typeof seleniumDataRows>>;
   let firstFailure: unknown;
+  let missing:MissingSource|undefined;
+  async function loadRows() {
+    try { rows = await seleniumDataRows(input,options); missing = undefined; }
+    catch (error) {
+      if (!(error instanceof MissingSource)) throw error;
+      missing = error;
+      rows = (_worker,iteration) => ({variables:{},iteration,missingPath:error.path});
+    }
+  }
   async function start(worker:Worker, ctx:LifecycleContext) {
     if (worker.iteration >= iterations || ctx.signal.aborted) return;
+    if (missing) await loadRows();
     const row = rows(worker.index,worker.iteration,concurrency);
     if (!row) return;
     worker.child = await create(row,ctx);
@@ -100,7 +114,7 @@ export function seleniumFeederRun(input:unknown, options:FeederOptions, concurre
   }
   return {
     async prepare() {
-      rows = await seleniumDataRows(input,options);
+      await loadRows();
       for (let index=0; index<concurrency && rows(index,0,concurrency); index++) workers.push({index,iteration:0});
     },
     async startup(ctx) { await each(worker => start(worker,ctx)); },
@@ -119,4 +133,19 @@ export function seleniumFeederRun(input:unknown, options:FeederOptions, concurre
     },
     async shutdown(ctx) { await each(worker => finish(worker,ctx)); },
   };
+}
+
+
+// Let pytest time the same failed open the browser worker would perform during setup.
+export function seleniumMissingSourceScript(path:string) {
+  return `import pytest
+
+@pytest.fixture(autouse=True)
+def source_file():
+    with open(${JSON.stringify(path)}, 'rb'):
+        raise RuntimeError('Selenium data source changed during setup')
+
+def test_source():
+    pass
+`;
 }
