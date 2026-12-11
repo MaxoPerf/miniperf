@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { isFunctionalTool, resolveFunctionalTool } from './prerequisites/functional.js';
 import { ResultAggregator } from './results.js';
 import { downloadsDisabled, resolveNativeTool } from './native-tools.js';
+import { createUnpackerService } from './services/unpacker.js';
 import { createVirtualDisplay } from './services/virtual-display.js';
 import { createAppiumService } from './services/appium.js';
 import { createShellService, type ShellOptions } from './services/shell.js';
@@ -19,6 +20,8 @@ export interface BuiltinOptions extends ShellOptions {
   toolSettings?: Record<string, unknown>;
   installers?: ReadonlyMap<string, Installer>;
   entrypoint?: string;
+  fileSearchPaths?: readonly string[];
+  onUnpacked?: (names:Map<string,string>, roots:string[])=>void;
   installTools?: Record<string, () => Promise<void>>;
   criteriaResults?: () => {name:string; triggered:boolean; fail:boolean; unavailable:boolean; message?:string}[];
 }
@@ -26,6 +29,7 @@ export interface BuiltinOptions extends ShellOptions {
 export class ToolCheckComplete extends Error { constructor() {super('Tool checks completed'); this.name='ToolCheckComplete';} }
 const list = (v:unknown):string[] => typeof v === 'string' ? v.split(',').map(s=>s.trim()).filter(Boolean) : Array.isArray(v) && v.every(x=>typeof x==='string') ? v : v === undefined ? [] : (()=>{throw new TypeError('Expected list of tool names');})();
 export function createBuiltinService(name:string, spec:Record<string,unknown>, options:BuiltinOptions):LifecycleInstance|undefined {
+  if (name === 'unpacker') return createUnpackerService(spec, options);
   if (name === 'virtual-display') return createVirtualDisplay(spec,options.moduleSettings ?? {},options.output);
   if (name === 'appium') return createAppiumService(spec,options.moduleSettings ?? {});
   if (name === 'screenshoter' || name === 'capturehar') {

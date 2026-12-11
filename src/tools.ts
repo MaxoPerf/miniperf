@@ -4,6 +4,8 @@ import { constants, createWriteStream } from 'node:fs';
 import { chmod, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
+import { crc32 } from 'node:zlib';
 import * as tar from 'tar';
 import * as yauzl from 'yauzl';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -154,20 +156,18 @@ function safePath(value: string): boolean {
     !/^[a-zA-Z]:/.test(value) && value.split('/').every(part => part !== '..' && part !== '.') && !value.includes('\0');
 }
 
-async function extractArchive(source: string, target: string, opts: ToolInstallOptions): Promise<void> {
+export async function extractArchive(source:string, target:string, format:'zip'|'tar.gz', signal?:AbortSignal, budget={count:0,size:0}, preserveMode=true): Promise<void> {
   await mkdir(target, { recursive: true });
-  let count = 0;
-  let size = 0;
   const seen = new Set<string>();
   function validate(name: string, type: 'file' | 'directory', bytes: number): void {
-    checkAbort(opts.signal);
+    checkAbort(signal);
     const key = name.replace(/^(?:\.\/)+/, '').replace(/\/$/, '');
     if (!safePath(key) || seen.has(key)) throw new Error('Unsafe or duplicate archive path');
     seen.add(key);
-    if (++count > MAX_ARCHIVE_ENTRIES || (size += bytes) > MAX_EXTRACTED_BYTES) throw new Error('Archive extraction limit exceeded');
+    if (++budget.count > MAX_ARCHIVE_ENTRIES || (budget.size += bytes) > MAX_EXTRACTED_BYTES) throw new Error('Archive extraction limit exceeded');
     if (type !== 'file' && type !== 'directory') throw new Error('Unsafe archive entry');
   }
-  if (opts.archive!.format === 'tar.gz') {
+  if (format === 'tar.gz') {
     let invalid: Error | undefined;
     await tar.x({ file: source, cwd: target, strict: true, preservePaths: false, filter: (name, entry) => {
       try {
@@ -177,7 +177,7 @@ async function extractArchive(source: string, target: string, opts: ToolInstallO
         return true;
       } catch (e) { invalid = e as Error; return false; }
     } });
-    checkAbort(opts.signal);
+    checkAbort(signal);
     if (invalid) throw invalid;
   } else {
     const zip = await new Promise<yauzl.ZipFile>((resolve, reject) => yauzl.open(source, { lazyEntries: true, autoClose: false, strictFileNames: true }, (err, file) => err ? reject(err) : resolve(file!)));
@@ -195,12 +195,16 @@ async function extractArchive(source: string, target: string, opts: ToolInstallO
         const mode = entry.externalFileAttributes >>> 16;
         const kind = mode & 0o170000;
         if (kind && kind !== 0o100000 && kind !== 0o040000) throw new Error('Unsafe archive link or special entry');
+        if (entry.fileName.split('/').filter(Boolean).some(part => /[:\x00-\x1f]|[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) throw new Error('Invalid ZIP entry name');
         validate(entry.fileName, isDir ? 'directory' : 'file', entry.uncompressedSize);
         const out = join(target, entry.fileName);
         if (isDir) { await mkdir(out, { recursive: true }); continue; }
         await mkdir(dirname(out), { recursive: true });
         const stream = await new Promise<NodeJS.ReadableStream>((resolve, reject) => zip.openReadStream(entry, (err, stream) => err ? reject(err) : resolve(stream!)));
-        await pipeline(stream, createWriteStream(out, { flags: 'wx', mode: mode & 0o111 ? 0o700 : 0o600 }), { signal: opts.signal });
+        let checksum = 0;
+        const hash = new Transform({transform(chunk, _, next) { checksum = crc32(chunk, checksum); next(null, chunk); }});
+        await pipeline(stream, hash, createWriteStream(out, { flags: 'wx', mode: preserveMode && (mode & 0o111) ? 0o700 : 0o600 }), { signal });
+        if (checksum !== entry.crc32) throw new Error('ZIP entry CRC mismatch');
       }
     } finally { zip.close(); }
   }
@@ -222,7 +226,7 @@ async function verifyArchive(destination: string, opts: ToolInstallOptions, scra
   try {
     const archive = join(destination, 'archive');
     if (await digest(archive) !== opts.sha256.toLowerCase()) return undefined;
-    await extractArchive(archive, scratch, opts);
+    await extractArchive(archive, scratch, opts.archive!.format, opts.signal);
     const files = join(destination, 'files');
     if (JSON.stringify(await tree(scratch)) !== JSON.stringify(await tree(files))) return undefined;
     const executable = join(files, ...opts.archive!.executable.split('/'));
@@ -273,7 +277,7 @@ export async function installTool(opts: ToolInstallOptions): Promise<InstalledTo
           const target = join(staging, opts.archive ? 'archive' : 'binary');
           await download(url, target, opts);
           if (opts.archive) {
-            await extractArchive(target, join(staging, 'files'), opts);
+            await extractArchive(target, join(staging, 'files'), opts.archive.format, opts.signal);
             const executable = join(staging, 'files', ...opts.archive.executable.split('/'));
             if (opts.archive.executableSha256 && await digest(executable) !== opts.archive.executableSha256.toLowerCase()) throw new Error('Executable SHA-256 mismatch');
             await probe(executable, opts);

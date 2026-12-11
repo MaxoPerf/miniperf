@@ -36,7 +36,8 @@ The local qualification covers Appium **1.22.0** server startup, status and shut
 | `monitoring` | Samples the supported local counters. |
 | `install-checker` | Checks built-in tools and installers from packages in `settings.plugins`. Select names such as `example:formatter` with `modules.install-checker.include` and `exclude`. Set `modules.install-checker.offline: true` to require local prerequisites. |
 | `screenshoter`, `capturehar` | Emit a warning in local runs. Hosted artifact retrieval is unavailable. |
-| `android-emulator`, `pip-install`, `unpacker`, `jmx-rampup` | No built-in implementation. |
+| `unpacker` | Extracts ZIP resources into the run artifacts during preparation. |
+| `android-emulator`, `pip-install`, `jmx-rampup` | No built-in implementation. |
 | `proxy2jmx` | Recorder sessions are unavailable. Import a script produced by an external recorder. |
 
 ## Run the native checks

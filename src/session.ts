@@ -50,6 +50,7 @@ const builtinClasses:Record<string,string> = {
   "bzt.modules.passfail.PassFailStatus": "passfail",
   "bzt.modules.shellexec.ShellExecutor": "shellexec",
   "bzt.modules.reporting.JUnitXMLReporter": "junit-xml",
+  "bzt.modules.services.Unpacker": "unpacker",
   "bzt.modules.services.InstallChecker": "install-checker",
   "bzt.modules.services.VirtualDisplay": "virtual-display",
   "bzt.modules.services.AppiumLoader": "appium",
