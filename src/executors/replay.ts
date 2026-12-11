@@ -1,8 +1,8 @@
 import { redactEvidenceText } from '../evidence.js';
 import { K6Results } from './load/k6-results.js';
 import { createPhantomReplay } from './phantom-replay.js';
-import { createHash } from 'node:crypto';
-import { JmeterXmlReader, jmeterFailedExchange, type JmeterSample } from './load/jmeter-xml.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { JmeterXmlReader, jmeterFailedExchange, jmeterObservationMetrics, type JmeterSample } from './load/jmeter-xml.js';
 import { emitFailedExchange, type CapturedExchange, type ExchangeScope } from './load/failed-exchange.js';
 import { isUntimedMarker, readUntimedSidecar } from '../untimed.js';
 import { globSync } from 'node:fs';
@@ -42,6 +42,9 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
   const project=typeof config.projectDir === 'string'?config.projectDir:process.cwd();
   const scenarioId=config.scenarioId, scenarioRef=typeof config.scenarioName==='string'?config.scenarioName:undefined;
   let path:string|undefined, identity='', offset=0, pending='', format:Format|undefined, header:string[]|undefined, decoder=new StringDecoder('utf8'), seen=0, lastChange=Date.now(), gatlingLegacy=false, paused=false, paceMs=0;
+  // JMeter's allThreads is a JVM-wide gauge. Labels and thread groups on the
+  // same source share it; independently registered files and named engines do not.
+  const jtlSource=randomUUID();
   let k6=new K6Results();
   let xml:JmeterXmlReader | undefined;
   const capture=config.captureErrorBodies===true;
@@ -73,7 +76,10 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       const timestamp=numeric(r.timestamp,'timestamp'), elapsed=numeric(r.elapsed,'elapsed'); const code=r.responsecode??''; const marker=r.success?.toLowerCase(); const failed=marker==='false';
       if(marker !== undefined && marker !== '' && !['true','false'].includes(marker))throw new Error('Invalid JTL success');
       const assertion=failed && !!r.failuremessage; const message=r.failuremessage||r.responsemessage||'unknown error';
-      const sample = event(timestamp,r.label,elapsed,failed?(assertion?'failed_assertion':'unknown'):(marker==='true'?'passed':'unknown'), {...(failed?{failureObserved:true}:{}), ...(code?{responseCode:code}:{}), ...(failed?{error:{code,message}}:{}), ...(r.bytes?{bytes:numeric(r.bytes,'bytes')}:{}), ...(r.latency?{latencyMs:numeric(r.latency,'latency')}:{}), ...(r.connect?{connectMs:numeric(r.connect,'connect')}:{})});
+      const host=r.hostname?.trim();
+      const partition=host ? createHash('sha256').update(jtlSource).update(host).digest('hex') : jtlSource;
+      const gauge=r.hostname!==undefined && !host ? {} : jmeterObservationMetrics({allThreads:r.allthreads},undefined,partition);
+      const sample = event(timestamp,r.label,elapsed,failed?(assertion?'failed_assertion':'unknown'):(marker==='true'?'passed':'unknown'), {...gauge,...(failed?{failureObserved:true}:{}), ...(code?{responseCode:code}:{}), ...(failed?{error:{code,message}}:{}), ...(r.bytes?{bytes:numeric(r.bytes,'bytes')}:{}), ...(r.latency?{latencyMs:numeric(r.latency,'latency')}:{}), ...(r.connect?{connectMs:numeric(r.connect,'connect')}:{})});
       if (countOmittedConnect && [r.timestamp,r.elapsed,r.latency,r.allthreads,r.bytes ?? '0'].every(value => /^\d+$/.test(value))) {
         replayedWithoutConnect.add(sample);
       }

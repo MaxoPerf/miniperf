@@ -1,3 +1,4 @@
+import {createReplayReader} from '../dist/executors/replay.js';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp, mkdir, readFile, readdir, rm} from 'node:fs/promises';
@@ -57,6 +58,13 @@ for (const xml of [false,true]) test('live JMeter '+(xml?'XML':'CSV')+' network,
   const artifact=join(dir,'saved');await mkdir(artifact);
   const criteria=new RunCriteria({services:[],executions:[],reporting:[{module:'passfail',criteria:['rc200>0']}]},()=>{});
   const output=await createRunOutput(artifact,{},criteria,'test',true);
+  if (!xml) {
+    const replayed=[];
+    const reader=createReplayReader({'data-file':join(dir,files.find(f=>f.startsWith('jmeter-')),'samples.jtl'),scenarioId:'cart'});
+    await reader.poll({signal:new AbortController().signal,emit:async e=>replayed.push(e)},true);
+    assert.deepEqual(replayed.map(e=>[e.concurrency,e.bytes,e.responseCode]),samples.map(e=>[e.concurrency,e.bytes,e.responseCode]));
+    assert.equal(new Set(replayed.map(e=>e.partitionId)).size,1);assert.ok(replayed[0].partitionId);
+  }
   const buckets=new Map();
   for (const [i,row] of rows.entries()) {
     for(const key of ['bytes','Latency','Connect','allThreads']) assert.match(row[key],/^\d+$/);
