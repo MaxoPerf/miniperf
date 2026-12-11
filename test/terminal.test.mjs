@@ -77,3 +77,10 @@ test('evidence requires selected scenario, executor and label and identifies exa
  assert.doesNotMatch(renderTerminal({...state,filter:'passed'},80,24),/safe/);
  assert.doesNotMatch(renderTerminal({...state,evidence:[{...evidence[0],sample_label:'other'}]},80,24),/safe/);
 });
+
+test('increase-only capability is visible and rejects a decrease before dispatch',async()=>{
+ class Input extends EventEmitter {isTTY=true;setRawMode(){} resume(){} pause(){}}
+ class Output extends EventEmitter {isTTY=true;columns=100;rows=30;text='';write(v){this.text+=v;return true}}
+ const input=new Input(),output=new Output(),sent=[];const target={actorId:'one',runId:'r',sessionId:'s',runnerId:'one',scenarioId:'cart',revision:0,observed:{target:4},capabilities:[{kind:'concurrency',direction:'increase-only'}]};
+ const ui=attachTerminal({aggregator:aggregate(),input,output,controls:{targets:()=>[target],command:async(...a)=>sent.push(a)}});ui.refresh();input.emit('data',Buffer.from('c2\ry'));assert.match(output.text,/increase only/);assert.match(output.text,/supports increases only/);assert.equal(sent.length,0);ui.dispose();
+});

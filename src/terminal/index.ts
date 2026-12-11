@@ -10,7 +10,7 @@ export type TerminalFilter = 'all' | SampleOutcome;
 export type TerminalStatus = 'starting' | 'running' | 'stopping' | 'completed' | 'failed';
 export interface TerminalPanel { id: string; title: string; render(): string | Promise<string>; dispose?(): void | Promise<void> }
 export interface TerminalState { aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; selectedId?: string; evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceError?: string; detail?: boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number }
-export interface TerminalControlTarget { actorId: string; runId: string; sessionId: string; runnerId: string; scenarioId: string; revision: number | undefined; observed?: unknown; capabilities: readonly {kind: string; unit?: string}[] }
+export interface TerminalControlTarget { actorId: string; runId: string; sessionId: string; runnerId: string; scenarioId: string; revision: number | undefined; observed?: unknown; capabilities: readonly {kind: string; unit?: string; direction?: 'increase-only'}[] }
 export interface TerminalControls { targets(): readonly TerminalControlTarget[]; command(actorId: string, command: ControlCommand): Promise<RegistryReceipt>; subscribe?(listener: (event: ControlEvent) => void): () => void }
 export interface TerminalOptions { controls?: TerminalControls; aggregator: ResultAggregator; input?: NodeJS.ReadStream; output?: NodeJS.WriteStream; onStop?: () => void; evidence?: () => readonly ErrorBodyItem[]; evidenceEnabled?: boolean; panels?: readonly TerminalPanel[] }
 function observedText(value: unknown): string {
@@ -95,7 +95,7 @@ export function attachTerminal(options: TerminalOptions) {
     if(detail && options.evidenceEnabled) try { evidence=options.evidence?.(); } catch(error) { evidenceError=error instanceof Error?error.message:String(error); }
     const base=renderTerminal({aggregator:options.aggregator,status,filter,selectedId,evidence,evidenceError,evidenceEnabled:options.evidenceEnabled,detail,detailScroll,evidenceIndex,panelText},output.columns || 80,output.rows || 24);
     const targets=options.controls?.targets() ?? []; const target=targets[targetIndex];
-    const controlLines = !target ? ['Controls','No active control targets.'] : ['Controls',`Target: ${safe(target.actorId)} · runner ${safe(target.runnerId)} · scenario ${safe(target.scenarioId)}`,`Revision: ${target.revision ?? 'unavailable'} · observed: ${observedText(target.observed)}`,`Requested concurrency: ${draft || '(enter a number)'}`, preview ? 'Confirm this change? y apply · n cancel' : 'Type target · Enter preview · t next target · Esc close', receiptText];
+    const controlLines = !target ? ['Controls','No active control targets.'] : ['Controls',`Target: ${safe(target.actorId)} · runner ${safe(target.runnerId)} · scenario ${safe(target.scenarioId)}`,`Revision: ${target.revision ?? 'unavailable'} · observed: ${observedText(target.observed)}`,`Requested concurrency: ${draft || '(enter a number)'}${target.capabilities.some(c=>c.kind==='concurrency' && c.direction==='increase-only')?' · increase only':''}`, preview ? 'Confirm this change? y apply · n cancel' : 'Type target · Enter preview · t next target · Esc close', receiptText];
     const controlFrame=controlLines.map(line=>fit(line,output.columns || 80)).join('\n');
     const view=controlOpen ? controlFrame : base;
     const frame=confirmStop ? view.split('\n').slice(0,-1).concat('Stop the running test? y confirm · n cancel').join('\n') : view;
@@ -115,6 +115,11 @@ export function attachTerminal(options: TerminalOptions) {
         const latest=options.controls?.targets()[targetIndex]; const amount=Number(draft); const original=previewTarget;
         if(status!=='running'||!latest||!original||latest.actorId!==original.actorId||latest.runId!==original.runId||latest.sessionId!==original.sessionId||latest.runnerId!==original.runnerId||latest.scenarioId!==original.scenarioId||latest.revision!==original.revision||target.revision===undefined||!Number.isSafeInteger(amount)||amount<0||!target.capabilities.some(c=>c.kind==='concurrency')){receiptText='Target changed or concurrency is unavailable. Refresh and retry.';preview=false;draft='';render();return;}
         const capability=target.capabilities.find(c=>c.kind==='concurrency')!;
+        if(capability.direction==='increase-only'){
+          const observed=target.observed as Record<string,unknown> | undefined;
+          const current=observed?.target;
+          if(typeof current!=='number'||amount<current){receiptText='This target supports increases only; current capacity must be observed.';preview=false;draft='';render();return;}
+        }
         const command:ControlCommand={runId:target.runId,sessionId:target.sessionId,previousRevision:target.revision,revision:target.revision+1,correlationId:randomUUID(),kind:'concurrency',target:amount,selector:{runnerId:target.runnerId,scenarioId:target.scenarioId},...(capability.unit?{unit:capability.unit}:{})};
         pending=true;preview=false;receiptText='Pending';render();
         void Promise.resolve().then(()=>options.controls!.command(target.actorId,command)).then(receipt=>{receiptText=`${target.actorId}: ${receipt.status} · revision ${receipt.revision} · observed ${observedText(receipt.observed)}${receipt.reason?' · '+receipt.reason:''}`;},error=>{receiptText=`Control failed: ${error instanceof Error?error.message:String(error)}`;}).finally(()=>{pending=false;draft='';render();});return;
