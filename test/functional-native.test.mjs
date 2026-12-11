@@ -89,3 +89,14 @@ test('native Apiritif Python script executes real HTTP request', {skip:!process.
     const {events,error}=await execute('apiritif',dir,'test_http.py',process.env.MINIPERF_TEST_APIRITIF_PYTEST);assert.equal(error,undefined);assert.equal(count,1);const row=events.find(e=>e.kind==='observation');assert.equal(row.executor,'apiritif');assert.equal(row.outcome,'passed');
   } finally {await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
 });
+
+test('native WDIO drives Chrome and exports JUnit results', {skip:(!process.env.MINIPERF_TEST_WDIO || !process.env.MINIPERF_TEST_WDIO_NODE_MODULES || !process.env.MINIPERF_TEST_CHROMEDRIVER || !process.env.MINIPERF_TEST_CHROME) && 'Set MINIPERF_TEST_WDIO, MINIPERF_TEST_WDIO_NODE_MODULES, MINIPERF_TEST_CHROMEDRIVER and MINIPERF_TEST_CHROME'}, async () => {
+  const {spawn}=await import('node:child_process'); const {symlink}=await import('node:fs/promises');
+  const server=createServer((req,res)=>{res.writeHead(200,{'content-type':'text/html'});res.end('<title>WDIO target</title>');});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const socket=createServer();await new Promise(r=>socket.listen(0,'127.0.0.1',r));const port=socket.address().port;await new Promise(r=>socket.close(r));
+  const driver=spawn(process.env.MINIPERF_TEST_CHROMEDRIVER,[`--port=${port}`],{stdio:'ignore'}); const dir=await mkdtemp(join(tmpdir(),'functional-wdio-'));
+  try {await symlink(process.env.MINIPERF_TEST_WDIO_NODE_MODULES,join(dir,'node_modules')); await writeFile(join(dir,'case.cjs'),`const assert=require('node:assert'); describe('browser',()=>{it('loads target',async()=>{await browser.url('http://127.0.0.1:${server.address().port}/'); assert.equal(await browser.getTitle(),'WDIO target')});});`);
+    await writeFile(join(dir,'wdio.conf.mjs'),`export const config={runner:'local', hostname:'127.0.0.1',port:${port},path:'/',specs:[${JSON.stringify(join(dir,'case.cjs'))}],maxInstances:1,capabilities:[{browserName:'chrome','goog:chromeOptions':{binary:${JSON.stringify(process.env.MINIPERF_TEST_CHROME)},args:['--headless=new','--no-sandbox']}}],framework:'mocha',reporters:[['junit',{outputDir:process.env.MINIPERF_REPORT_DIR,outputFileFormat:()=> 'report.xml'}]],logLevel:'error'};`);
+    const {events,error}=await execute('wdio',dir,'wdio.conf.mjs',process.env.MINIPERF_TEST_WDIO);assert.equal(error,undefined);assert.equal(events.filter(e=>e.kind==='observation').length,1);assert.equal(events.find(e=>e.kind==='observation').outcome,'passed');
+  } finally {driver.kill('SIGTERM');await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
+});
