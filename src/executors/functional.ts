@@ -5,6 +5,7 @@ import { delimiter, join, relative, resolve } from 'node:path';
 import { readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
 import { observedFailures } from './functional/trace.js';
 import { stringify as stringifyYaml } from 'yaml';
+import { isFunctionalTool, resolveFunctionalTool } from '../prerequisites/functional.js';
 import { stableLabelCatalogId, errorSignature } from '../error-identity.js';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 
@@ -30,21 +31,26 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     if ((executor === 'selenium' || executor === 'apiritif') && !generated && !(execution.scenario.script as string).endsWith('.py')) throw new Error(`${executor} currently supports Python pytest scripts only`);
     const settings = execution.moduleSettings ?? {};
     if (settings.command !== undefined && typeof settings.command !== 'string') throw new Error('command must be a string');
-    const command = (settings.command as string | undefined) ?? (['junit', 'testng'].includes(executor) ? 'java' : ['nunit', 'xunit'].includes(executor) ? 'dotnet' : ['selenium', 'apiritif'].includes(executor) ? 'pytest' : executor);
+    if (settings.command !== undefined && settings.path !== undefined && isFunctionalTool(executor)) throw new Error('Specify either command or path for the functional executor');
+    let command = (settings.command as string | undefined) ?? (['junit', 'testng'].includes(executor) ? 'java' : ['nunit', 'xunit'].includes(executor) ? 'dotnet' : ['selenium', 'apiritif'].includes(executor) ? 'pytest' : executor);
+    const prepareCommand = settings.command === undefined && isFunctionalTool(executor)
+      ? async (workDir: string, context: LifecycleContext) => (await resolveFunctionalTool(executor, settings, workDir, context.signal)).path
+      : undefined;
     if (['nunit','xunit'].includes(executor) && settings.testFilter !== undefined && typeof settings.testFilter !== 'string') throw new Error('testFilter must be a string');
     if (executor === 'junit' && typeof settings.consoleJar !== 'string') throw new Error('JUnit requires moduleSettings.consoleJar');
     if (executor === 'testng' && (typeof settings.testngClasspath !== 'string' || typeof settings.testClass !== 'string')) throw new Error('TestNG requires moduleSettings.testngClasspath and testClass');
     const cwd = resolve(execution.projectDir ?? process.cwd());
     let script = generated ? '' : resolve(cwd, execution.scenario.script as string);
     const scenarioId = execution.scenarioId ?? execution.scenarioName ?? 'local';
-    if (isolated) return import('./functional/cohort.js').then(({isolatedPytestModule}) => isolatedPytestModule({script,projectDir:cwd,command,isolated:true,runId:execution.runId!,sessionId:execution.sessionId!,runnerId:execution.runnerId!,scenarioId,scenarioRef:execution.scenarioName,initialConcurrency:typeof load.concurrency === 'number' ? load.concurrency : 1}));
+    if (isolated) return import('./functional/cohort.js').then(({isolatedPytestModule}) => isolatedPytestModule({script,projectDir:cwd,command,prepareCommand,isolated:true,runId:execution.runId!,sessionId:execution.sessionId!,runnerId:execution.runnerId!,scenarioId,scenarioRef:execution.scenarioName,initialConcurrency:typeof load.concurrency === 'number' ? load.concurrency : 1}));
     let robotVariables: string | undefined;
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
     let failure = '', processed = false, done = false;
     let launchError: Error | undefined;
     return {
-      async prepare() {
+      async prepare(context) {
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
+        if (prepareCommand) command = await prepareCommand(dir, context);
         if (executor === 'robot' && execution.scenario.variables !== undefined) {
           const vars = execution.scenario.variables;
           if (typeof vars === 'string') robotVariables = resolve(cwd, vars);

@@ -43,10 +43,19 @@ export async function createPytestCaseCohort(options: PytestCaseCohortOptions): 
 }
 
 /** Adapt explicitly isolated cases to the host lifecycle and its scoped control surface. */
-export function isolatedPytestModule(options: Omit<PytestCaseCohortOptions, 'context'> & {initialConcurrency:number}): import('@maxoperf/miniperf-sdk').LifecycleInstance {
+export function isolatedPytestModule(options: Omit<PytestCaseCohortOptions, 'context'> & {initialConcurrency:number; prepareCommand?:(dir:string, context:LifecycleContext)=>Promise<string>}): import('@maxoperf/miniperf-sdk').LifecycleInstance {
   let cohort: CohortController<string> | undefined;
+  let toolDir: string | undefined;
   return {
-    async prepare(context) { cohort = await createPytestCaseCohort({...options,context}); },
+    async prepare(context) {
+      let command = options.command;
+      if (options.prepareCommand) {
+        toolDir = await mkdtemp(join(tmpdir(), 'miniperf-pytest-'));
+        command = await options.prepareCommand(toolDir, context);
+      }
+      cohort = await createPytestCaseCohort({...options, command, context});
+    },
+    async postProcess() { if (toolDir) await rm(toolDir, {recursive:true, force:true}); },
     startup(context) {
       if (!cohort) throw new Error('Case cohort not prepared');
       const active = cohort;

@@ -98,7 +98,7 @@ async function lock(path: string, signal?: AbortSignal): Promise<void> {
     }
   }
 }
-async function download(url: string, target: string, opts: ToolInstallOptions): Promise<void> {
+async function download(url: string, target: string, opts: Pick<ToolInstallOptions, 'sha256' | 'signal' | 'proxy'>): Promise<void> {
   const proxy = opts.proxy ? new ProxyAgent(opts.proxy) : undefined;
   try {
     const response = await undiciFetch(url, { signal: opts.signal, dispatcher: proxy });
@@ -110,6 +110,37 @@ async function download(url: string, target: string, opts: ToolInstallOptions): 
       if (hash.digest('hex') !== opts.sha256.toLowerCase()) throw new Error('SHA-256 mismatch');
     } finally { await file.close(); }
   } finally { if (proxy) await proxy.close(); }
+}
+
+/** Publish a digest-pinned package in the shared cache and recover any interrupted download. */
+export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'>): Promise<string> {
+  const lockPath = file + '.lock';
+  const pending = file + '.pending';
+  await mkdir(dirname(file), {recursive:true});
+  await lock(lockPath, opts.signal);
+  try {
+    await rm(pending, {force:true});
+    try { if (await digest(file) === opts.sha256) return file; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    if (opts.offline) throw new PrerequisiteError('Required package file is missing or corrupt in offline cache');
+    let cause: unknown;
+    for (const url of opts.urls) {
+      try {
+        await download(url, pending, opts);
+        checkAbort(opts.signal);
+        await rename(pending, file);
+        return file;
+      } catch (error) {
+        checkAbort(opts.signal);
+        cause = error;
+        await rm(pending, {force:true});
+      }
+    }
+    throw new PrerequisiteError('Could not download and verify package file', {cause});
+  } finally {
+    try { await rm(pending, {force:true}); }
+    finally { await rm(lockPath, {recursive:true, force:true}); }
+  }
 }
 
 const MAX_ARCHIVE_ENTRIES = 100_000;

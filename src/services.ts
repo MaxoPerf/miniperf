@@ -1,8 +1,10 @@
-import { open, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { LifecycleInstance, Reporter } from '@maxoperf/miniperf-sdk';
+import { tmpdir } from 'node:os';
+import { isFunctionalTool, resolveFunctionalTool } from './prerequisites/functional.js';
 import { ResultAggregator } from './results.js';
-import { resolveNativeTool, type NativeToolName } from './native-tools.js';
+import { resolveNativeTool } from './native-tools.js';
 import { createVirtualDisplay } from './services/virtual-display.js';
 import { createAppiumService } from './services/appium.js';
 import { createShellService, type ShellOptions } from './services/shell.js';
@@ -36,9 +38,17 @@ export function createBuiltinService(name:string, spec:Record<string,unknown>, o
   if (name === 'install-checker') {
     const settings = options.moduleSettings ?? {}, include=list(settings.include), exclude=list(settings.exclude);
     return {async prepare(context) {
-      const tools = options.installTools ?? Object.fromEntries((['k6','jmeter','java'] as NativeToolName[]).map(id => [id, async () => {
+      const tools = options.installTools ?? Object.fromEntries((['k6','jmeter','java','mocha','newman','pytest','robot'] as const).map(id => [id, async () => {
         const raw=options.toolSettings?.[id]; const cfg=raw && typeof raw==='object' && !Array.isArray(raw) ? raw as Record<string,unknown> : {};
         if (cfg.path !== undefined && typeof cfg.path !== 'string') throw new TypeError(`${id} path must be a string`);
+        if (isFunctionalTool(id)) {
+          const dir = await mkdtemp(join(tmpdir(), 'miniperf-install-check-'));
+          try {
+            const tool = await resolveFunctionalTool(id, {...cfg, ...(settings.offline === true ? {'downloads-disabled':true} : {})}, dir, context.signal, options.projectDir);
+            options.output(`${id}: ${tool.version} (${tool.source})`);
+          } finally { await rm(dir, {recursive:true, force:true}); }
+          return;
+        }
         const resolved=await resolveNativeTool(id,{configuredPath:cfg.path as string|undefined, downloadsDisabled:settings.offline === true, signal:context.signal});
         options.output(`${id}: ${resolved.version} (${resolved.source})`);
       }]));

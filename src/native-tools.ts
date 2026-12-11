@@ -38,7 +38,8 @@ async function probe(name:NativeToolName,path:string,env:NodeJS.ProcessEnv,signa
     return version;
   } catch (error) {if (error instanceof PrerequisiteError) throw error; throw new PrerequisiteError(`Could not probe ${name}`,{cause:error});}
 }
-async function pathExecutable(name:string,pathEnv:string):Promise<string|undefined> {
+export function downloadsDisabled(env: NodeJS.ProcessEnv): boolean { return Boolean(env.TAURUS_DISABLE_DOWNLOADS); }
+export async function pathExecutable(name:string,pathEnv:string):Promise<string|undefined> {
   for (const dir of pathEnv.split(delimiter)) {
     const path=resolve(dir || '.',name);
     try { await access(path,constants.X_OK); return path; } catch { /* search the next directory */ }
@@ -70,6 +71,6 @@ export async function resolveNativeTool(name:NativeToolName,options:NativeToolOp
   const cacheDir=options.cacheDir ?? join(env.XDG_CACHE_HOME || join(homedir(),'.cache'),'miniperf','tools');
   let urls=[manifest.url];
   if (options.mirror) { try { urls=[new URL(basename(new URL(manifest.url).pathname),options.mirror.endsWith('/')?options.mirror:`${options.mirror}/`).href,manifest.url]; } catch { throw new PrerequisiteError('Invalid native tool mirror'); } }
-  const result=await installTool({name,version:manifest.version,sha256:manifest.sha256,urls,cacheDir,versionArgs:args[name],expectedVersion:manifest.version,versionPattern:patterns[name],archive:{format:manifest.format,executable:manifest.executable},offline:options.downloadsDisabled || Boolean(env.TAURUS_DISABLE_DOWNLOADS),proxy:options.proxy,signal:options.signal,probeEnv:env});
+  const result=await installTool({name,version:manifest.version,sha256:manifest.sha256,urls,cacheDir,versionArgs:args[name],expectedVersion:manifest.version,versionPattern:patterns[name],archive:{format:manifest.format,executable:manifest.executable},offline:options.downloadsDisabled || downloadsDisabled(env),proxy:options.proxy,signal:options.signal,probeEnv:env});
   return {...result,source:'managed',env};
 }

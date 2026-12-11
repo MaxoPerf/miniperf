@@ -115,5 +115,9 @@ jobs:
           printf '%s\n' '{"sdk":{"version":"8.0.406","rollForward":"disable"}}' > "$RUNNER_TEMP/native-tmp/global.json"
           export TMPDIR="$RUNNER_TEMP/native-tmp"
           node scripts/qualify-native.mjs
+      - name: Qualify automatic functional prerequisites through the packed CLI
+        env:
+          MINIPERF_QUALIFY_FUNCTIONAL_INSTALL: '1'
+        run: node --test test/functional-install.test.mjs
       - name: Verify offline bundle and packed CLI workload
         run: node --test test/offline-bundle.test.mjs

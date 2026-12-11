@@ -1,0 +1,125 @@
+import { execFile } from 'node:child_process';
+import { chmod, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, isAbsolute, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import * as tar from 'tar';
+import { cachedPackageFile, PrerequisiteError } from '../tools.js';
+import { downloadsDisabled, pathExecutable } from '../native-tools.js';
+import mochaLock from './mocha-lock.json' with { type: 'json' };
+import newmanLock from './newman-lock.json' with { type: 'json' };
+import pytestWheels from './pytest-wheels.json' with { type: 'json' };
+import robotPackages from './robot-packages.json' with { type: 'json' };
+
+const exec = promisify(execFile);
+const locks = { mocha: mochaLock, newman: newmanLock };
+const pinned = {
+  mocha: mochaLock.packages[''].dependencies.mocha,
+  newman: newmanLock.packages[''].dependencies.newman,
+  pytest: '8.3.4',
+  robot: '7.2.2',
+};
+export type FunctionalToolName = keyof typeof pinned;
+export function isFunctionalTool(name: string): name is FunctionalToolName {
+  return Object.hasOwn(pinned, name);
+}
+
+function stringSetting(settings: Record<string, unknown>, key: string): string | undefined {
+  const value = settings[key];
+  if (value !== undefined && (typeof value !== 'string' || !value)) throw new PrerequisiteError(`${key} must be a non-empty string`);
+  return value as string | undefined;
+}
+
+async function probe(name: FunctionalToolName, command: string, cwd: string, signal?: AbortSignal): Promise<string> {
+  let banner: string;
+  try {
+    banner = (await exec(command, ['--version'], {cwd, signal, timeout:10_000})).stdout;
+  } catch (error) {
+    // Robot reserves 251 for successful help and version requests.
+    const failure = error as {code?:number; stdout?:string};
+    if (name !== 'robot' || failure.code !== 251 || !failure.stdout) throw new PrerequisiteError(`Could not verify the ${name} executable`, {cause:error});
+    banner = failure.stdout;
+  }
+  const version = (name === 'robot' ? /^Robot Framework (\d+\.\d+\.\d+)\b/m : /^(?:pytest\s+)?(\d+\.\d+\.\d+)\s*$/m).exec(banner)?.[1];
+  if (!version) throw new PrerequisiteError(`Unrecognized ${name} version`);
+  return version;
+}
+
+interface InstallOptions { workDir:string; cacheDir:string; offline:boolean; mirror?:string; proxy?:string; signal?:AbortSignal }
+
+async function installPython(name: 'pytest' | 'robot', options: InstallOptions): Promise<string> {
+  const {workDir, cacheDir, offline, proxy, signal, mirror} = options;
+  if (!await pathExecutable('python3', process.env.PATH ?? '')) throw new PrerequisiteError(`Python 3 is required for ${name}`);
+  const imports: string[] = [];
+  for (const {url, sha256} of name === 'pytest' ? pytestWheels : robotPackages) {
+    const file = basename(new URL(url).pathname);
+    const urls = mirror ? [new URL(file, mirror).href, url] : [url];
+    const path = await cachedPackageFile(join(cacheDir, 'python', sha256, file), {urls, sha256, offline, proxy, signal});
+    if (file.endsWith('.whl')) {
+      // These pure-Python wheels support zipimport directly from their verified bytes.
+      imports.push(path);
+    } else {
+      // Robot YAML variables use the portable Python implementation in the official PyYAML sdist.
+      await tar.x({file:path, cwd:workDir, strip:2, strict:true, filter:(entry, info) =>
+        info.type === 'File' && /^pyyaml-6\.0\.3\/lib\/yaml\/[A-Za-z_]+\.py$/.test(entry)});
+      imports.push(workDir);
+    }
+  }
+  const entrypoint = name === 'pytest' ? 'from pytest import console_main\nsys.exit(console_main())' : 'from robot import run_cli\nrun_cli()';
+  const command = join(workDir, name);
+  await writeFile(command, `#!/usr/bin/env python3\nimport sys\nsys.path[:0] = ${JSON.stringify(imports)}\n${entrypoint}\n`, {mode:0o700});
+  return command;
+}
+
+async function installNpm(name: keyof typeof locks, options: InstallOptions): Promise<string> {
+  const {workDir, cacheDir, offline, mirror, proxy, signal} = options;
+  const lock = locks[name];
+  await writeFile(join(workDir, 'package.json'), JSON.stringify({...lock.packages[''], private:true}));
+  await writeFile(join(workDir, 'package-lock.json'), JSON.stringify(lock));
+  // npm checks the committed SRI of each tarball while installing into this fresh directory.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_/i.test(key)));
+  if (proxy) { env.npm_config_proxy = proxy; env.npm_config_https_proxy = proxy; }
+  const args = ['ci', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', '--logs-max=0', '--no-update-notifier', '--bin-links=false',
+    '--cache', join(cacheDir, 'npm'), '--userconfig', join(workDir, 'user.npmrc'), '--globalconfig', join(workDir, 'global.npmrc')];
+  if (offline) args.push('--offline');
+  const upstream = 'https://registry.npmjs.org/';
+  for (const registry of mirror && mirror !== upstream ? [mirror, upstream] : [upstream]) {
+    try { await exec('npm', [...args, '--registry', registry], {cwd:workDir, env, signal, timeout:120_000}); break; }
+    catch (error) {
+      if (signal?.aborted || registry === upstream) {
+        throw new PrerequisiteError(offline ? `Tool ${name} is missing or corrupt in offline cache` : `Could not install the locked ${name} packages with npm`, {cause:error});
+      }
+    }
+  }
+  const command = join(workDir, 'node_modules', name, 'bin', name === 'mocha' ? 'mocha.js' : 'newman.js');
+  await chmod(command, 0o700);
+  return command;
+}
+
+/** Materialize locked packages in a private, disposable directory. Only verified downloads persist. */
+export async function resolveFunctionalTool(name: FunctionalToolName, settings: Record<string, unknown>, workDir: string, signal?: AbortSignal, projectDir = process.cwd()) {
+  const command = stringSetting(settings, 'command');
+  const path = stringSetting(settings, 'path');
+  if (path && command) throw new PrerequisiteError('Specify either command or path for the functional executor');
+  const configured = path ?? process.env[`MINIPERF_${name.toUpperCase()}_PATH`];
+  if (!command && configured !== undefined && !isAbsolute(configured)) throw new PrerequisiteError(`Configured ${name} path must be absolute`);
+  const existing = command ? (command.includes('/') ? resolve(projectDir, command) : command) : configured ?? await pathExecutable(name, process.env.PATH ?? '');
+  if (existing) return {path:existing, version:await probe(name, existing, workDir, signal), source:configured || command ? 'configured' : 'path'};
+  if (process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch)) throw new PrerequisiteError(`No managed ${name} distribution for ${process.platform}/${process.arch}`);
+  const cacheDir = resolve(stringSetting(settings, 'cache-dir') ?? join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'miniperf', 'tools'));
+  if (settings['downloads-disabled'] !== undefined && typeof settings['downloads-disabled'] !== 'boolean') throw new PrerequisiteError('downloads-disabled must be boolean');
+  const offline = settings['downloads-disabled'] === true || downloadsDisabled(process.env);
+  let mirror = stringSetting(settings, 'mirror');
+  if (mirror) {
+    let url: URL;
+    try { url = new URL(mirror); } catch { throw new PrerequisiteError('Invalid native tool mirror'); }
+    if (!['https:','http:'].includes(url.protocol)) throw new PrerequisiteError('Invalid native tool mirror');
+    if (!url.pathname.endsWith('/')) url.pathname += '/';
+    mirror = url.href;
+  }
+  const options = {workDir, cacheDir, offline, mirror, proxy:stringSetting(settings, 'proxy'), signal};
+  const binary = name === 'pytest' || name === 'robot' ? await installPython(name, options) : await installNpm(name, options);
+  const version = await probe(name, binary, workDir, signal);
+  if (version !== pinned[name]) throw new PrerequisiteError(`Unexpected managed ${name} version ${version}`);
+  return {path:binary, version, source:'managed'};
+}
