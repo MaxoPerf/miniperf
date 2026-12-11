@@ -20,7 +20,8 @@ import { parseRequests as requests, type HttpRequest as Request } from './load/h
 import { escapeJmx, jmeterRequestTree } from './jmeter-dsl.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
-import { createJmeterIncreaseOnlyControl, jmeterIncreaseWatcherScript } from './load/jmeter-control.js';
+import { createJmeterFileControl } from './load/jmeter-control.js';
+import { jmeterIterationBoundary, jmeterWorkerSetup, jmeterWorkerTarget } from './load/jmeter-workers.js';
 import { validateLiveControlConfig } from '../schemas/control-config.js';
 
 type Obj = Record<string, unknown>;
@@ -39,9 +40,11 @@ function jmeterScript(samplers: string, concurrency: number, iterations: number 
   return `<?xml version="1.0" encoding="UTF-8"?><jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3"><hashTree><TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Plan" enabled="true"><boolProp name="TestPlan.functional_mode">false</boolProp><boolProp name="TestPlan.serialize_threadgroups">false</boolProp><elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="Variables" enabled="true"><collectionProp name="Arguments.arguments"/></elementProp></TestPlan><hashTree><ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Load" enabled="true"><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop" enabled="true"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">${loops}</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">${concurrency}</stringProp><stringProp name="ThreadGroup.ramp_time">0</stringProp>${duration}</ThreadGroup><hashTree>${samplers}</hashTree></hashTree></hashTree></jmeterTestPlan>`;
 }
 function jmeterControlScript(samplers:string, concurrency:number, hold:unknown):string {
-  const base=jmeterScript(samplers,concurrency,undefined,hold);
-  const setup=`<SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="miniperf-control-setup" enabled="true"><elementProp name="ThreadGroup.main_controller" elementType="LoopController"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">1</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">1</stringProp><stringProp name="ThreadGroup.ramp_time">0</stringProp></SetupThreadGroup><hashTree><JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="control watcher" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="script">${escapeJmx(jmeterIncreaseWatcherScript + '\nSampleResult.setIgnore()')}</stringProp></JSR223Sampler><hashTree/></hashTree>`;
-  const group=`<com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup guiclass="com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroupGui" testclass="com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup" testname="Load" enabled="true"><elementProp name="ThreadGroup.main_controller" elementType="com.blazemeter.jmeter.control.VirtualUserController"/><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><stringProp name="TargetLevel">\${__P(miniperf_vus_target,${concurrency})}</stringProp><stringProp name="RampUp">0</stringProp><stringProp name="Steps">0</stringProp><stringProp name="Hold">${durationMs(hold)/1000}</stringProp><stringProp name="LogFilename"></stringProp><stringProp name="Iterations"></stringProp><stringProp name="Unit">S</stringProp></com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup>`;
+  // A zero-duration flow action has no sample result and preserves the previous HTTP verdict.
+  const boundary = (enter: boolean) => `<TestAction guiclass="TestActionGui" testclass="TestAction" testname="iteration boundary" enabled="true"><intProp name="ActionProcessor.action">1</intProp><intProp name="ActionProcessor.target">0</intProp><stringProp name="ActionProcessor.duration">0</stringProp></TestAction><hashTree><JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="worker admission" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="script">${escapeJmx(jmeterIterationBoundary(enter))}</stringProp></JSR223PreProcessor><hashTree/></hashTree>`;
+  const base=jmeterScript(boundary(true)+samplers+boundary(false),concurrency,undefined,hold);
+  const setup=`<SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="miniperf-control-setup" enabled="true"><elementProp name="ThreadGroup.main_controller" elementType="LoopController"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">1</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">1</stringProp><stringProp name="ThreadGroup.ramp_time">0</stringProp></SetupThreadGroup><hashTree><JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="control watcher" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="script">${escapeJmx(jmeterWorkerSetup)}</stringProp></JSR223Sampler><hashTree/></hashTree>`;
+  const group=`<com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup guiclass="com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroupGui" testclass="com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup" testname="Load" enabled="true"><elementProp name="ThreadGroup.main_controller" elementType="com.blazemeter.jmeter.control.VirtualUserController"/><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><stringProp name="TargetLevel">${escapeJmx(jmeterWorkerTarget)}</stringProp><stringProp name="RampUp">0</stringProp><stringProp name="Steps">0</stringProp><stringProp name="Hold">${durationMs(hold)/1000}</stringProp><stringProp name="LogFilename"></stringProp><stringProp name="Iterations"></stringProp><stringProp name="Unit">S</stringProp></com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup>`;
   const out=base.replace(/<ThreadGroup\b[\s\S]*?<\/ThreadGroup>/,setup+group);
   if (out === base) throw new Error('Cannot build controlled JMeter plan');
   return out;
@@ -303,6 +306,10 @@ class NativeLoad implements LifecycleInstance {
       const observe=async()=>{
         if (this.done) throw new Error('JMeter control child has exited');
         const value=JSON.parse(await readFile(config.ack,'utf8'));
+        if (!Number.isSafeInteger(value.nativeActive) || value.nativeActive < 0 ||
+            !Array.isArray(value.workerIds) || value.workerIds.length !== value.active || new Set(value.workerIds).size !== value.active ||
+            !Array.isArray(value.drainingIds) || value.drainingIds.length !== value.draining || new Set(value.drainingIds).size !== value.draining ||
+            !value.drainingIds.every((id: unknown) => value.workerIds.includes(id))) throw new Error('Invalid JMeter worker observation');
         if (!Number.isFinite(value.updatedAt) || Date.now()-value.updatedAt > 2000 || value.updatedAt > Date.now()+1000) throw new Error('JMeter native observation is stale');
         return value;
       };
@@ -311,8 +318,8 @@ class NativeLoad implements LifecycleInstance {
         context.signal.throwIfAborted();
         try {
           const observed=await observe();
-          if (observed.active !== config.initial || observed.target !== config.initial || observed.revision !== 0) throw new Error('JMeter worker count not ready');
-          const registration=createJmeterIncreaseOnlyControl({plan:'generated-ctg',targetFile:config.target,observe});
+          if (observed.active !== config.initial || observed.nativeActive !== config.initial || observed.target !== config.initial || observed.revision !== 0) throw new Error('JMeter worker count not ready');
+          const registration=createJmeterFileControl({plan:'generated-ctg',targetFile:config.target,observe});
           const apply=registration.apply;
           registration.apply=async(command,signal)=>{
             if (typeof command.target === 'number' && command.target > config.max) return {status:'rejected',observed:{},reason:'Requested VUs exceed configured maximum'};

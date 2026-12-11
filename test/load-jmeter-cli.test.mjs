@@ -11,34 +11,103 @@ import {once} from 'node:events';
 async function call(path,payload) {return await new Promise((resolve,reject)=>{let buf='';const s=connect(path);s.on('connect',()=>s.write(JSON.stringify(payload)+'\n'));s.on('data',x=>buf+=x);s.on('end',()=>resolve(JSON.parse(buf)));s.on('error',reject);});}
 async function until(fn,timeout=30000) {const end=Date.now()+timeout;while(Date.now()<end){const x=await fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}throw new Error('Timed out waiting for native effect');}
 
-test('CLI IPC increases real generated JMeter workers and target observes additional held request', {skip:!(process.env.MINIPERF_JMETER_PATH && process.env.MINIPERF_JMETER_PLUGINS && process.env.JAVA_HOME) && 'set JMeter, plugin directory, and Java home'}, async t=>{
- const dir=await mkdtemp(join(tmpdir(),'load-ipc-')); t.after(()=>rm(dir,{recursive:true,force:true}));
- let active=0, interrupted=0; const pending=[];
- const target=httpServer((_req,res)=>{active++;let ended=false;pending.push(()=>{if(!ended){ended=true;active--;res.end('ok');}});res.on('close',()=>{if(!ended){ended=true;active--;interrupted++;}});});
- target.listen(0,'127.0.0.1');await once(target,'listening');t.after(()=>{pending.forEach(fn=>fn());target.closeAllConnections();target.close();});
- const config=join(dir,'config.json'),socket=join(dir,'control.sock'),token='local-control-secret-fixture';
- await writeFile(config,JSON.stringify({settings:{'artifacts-dir':join(dir,'artifacts'),captureErrorBodies:false},execution:{executor:'jmeter',scenario:'checkout',concurrency:1,'hold-for':'20s','live-control':{'max-vus':3,'plugins-dir':process.env.MINIPERF_JMETER_PLUGINS}},scenarios:{checkout:{requests:[`http://127.0.0.1:${target.address().port}/held`]}}}));
- const child=spawn(process.execPath,['dist/cli.js','--no-system-configs','--quiet',config],{cwd:process.cwd(),env:{...process.env,HOME:dir,MINIPERF_CONTROL_SOCKET:socket,MINIPERF_CONTROL_TOKEN:token,MINIPERF_CONTROL_RUN_ID:'run-fixture',MAXOPERF_RUNNER_ID:'runner-fixture'},stdio:['ignore','pipe','pipe']});
- let logs='';child.stdout.on('data',x=>logs+=x);child.stderr.on('data',x=>logs+=x);t.after(async()=>{if(child.exitCode===null && child.signalCode===null){child.kill('SIGINT');await once(child,'close');}});
- const actor=await until(async()=>{if(child.exitCode!==null)throw new Error(`CLI ended: ${logs}`);try{return (await call(socket,{id:'targets',token,op:'targets'})).targets?.find(x=>x.actorId==='jmeter:1' && x.revision===0);}catch{return undefined;}});
- await until(()=>active===1);
- assert.deepEqual(actor.capabilities,[{kind:'concurrency',unit:'virtual-users',direction:'increase-only'}]);
- assert.equal(actor.observed.active,1);
- const cmd={runId:'run-fixture',sessionId:actor.sessionId,revision:1,previousRevision:0,correlationId:'scale-1',kind:'concurrency',unit:'virtual-users',target:2};
- const receipt=await call(socket,{id:'scale',token,op:'command',actorId:actor.actorId,command:cmd});
- assert.equal(receipt.receipt.status,'applied');await until(()=>active===2);
- const live=(await call(socket,{id:'after',token,op:'targets'})).targets.find(x=>x.actorId===actor.actorId);
- assert.equal(live.observed.active,2); assert.equal(live.revision,1);
- assert.equal(interrupted,0);
- const shrink=await call(socket,{id:'shrink',token,op:'command',actorId:actor.actorId,command:{...cmd,revision:2,previousRevision:1,correlationId:'scale-2',target:1}});
- assert.equal(shrink.receipt.status,'rejected');assert.equal(interrupted,0);
- const second=await call(socket,{id:'grow-again',token,op:'command',actorId:actor.actorId,command:{...cmd,revision:3,previousRevision:2,correlationId:'scale-3',target:3}});
- assert.equal(second.receipt.status,'applied');await until(()=>active===3);assert.equal(interrupted,0);
- pending.forEach(fn=>fn());child.kill('SIGINT');await once(child,'close');
- const files=await import('node:fs/promises').then(fs=>fs.readdir(join(dir,'artifacts'),{recursive:true}));
- const result=files.find(name=>String(name).endsWith('samples.jtl'));assert.ok(result);
- const raw=await import('node:fs/promises').then(fs=>fs.readFile(join(dir,'artifacts',result),'utf8'));
- assert.ok(!raw.includes('control watcher'));
+test('generated JMeter finishes retiring iterations and preserves the surviving native thread', {
+  timeout:75_000,
+  skip:!(process.env.MINIPERF_JMETER_PATH && process.env.MINIPERF_JMETER_PLUGINS && process.env.JAVA_HOME) && 'requires JMeter, plugins and Java',
+}, async t => {
+  const dir = await mkdtemp(join(tmpdir(),'jmeter-cli-drain-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const held = new Map(), started = [], finished = [];
+  let interrupted = 0, releaseAll = false;
+  const target = httpServer((req,res) => {
+    const id = req.headers['x-worker'];
+    if (req.url === '/finish') {
+      finished.push(id);
+      if (finished.length===1) res.statusCode=503;
+      res.setHeader('content-type','application/json');
+      res.end(JSON.stringify({ticket:'ticket-'+id}));
+      return;
+    }
+    started.push({id,ticket:req.headers['x-ticket'],lastOk:req.headers['x-last-ok']});
+    const release = () => { held.delete(id); res.end('ok'); };
+    res.on('close', () => { if (!res.writableEnded) interrupted++; });
+    if (releaseAll) setTimeout(release, 70);
+    else held.set(id,release);
+  });
+  target.listen(0,'127.0.0.1'); await once(target,'listening');
+  t.after(()=>{for(const release of held.values()) release(); target.closeAllConnections(); target.close();});
+  const base = 'http://127.0.0.1:'+target.address().port;
+  const artifacts = join(dir,'artifacts'), file = join(dir,'project.json'), socket = join(dir,'control.sock'), token='local-control-secret-fixture';
+  await writeFile(file,JSON.stringify({settings:{'artifacts-dir':artifacts,captureErrorBodies:false},
+    execution:[{executor:'jmeter',scenario:'checkout',concurrency:2,'hold-for':'24s','live-control':{'max-vus':4,'plugins-dir':process.env.MINIPERF_JMETER_PLUGINS}}],
+    scenarios:{checkout:{headers:{'X-Worker':'${__threadNum}'},requests:[
+      {label:'Gate',url:base+'/gate',headers:{'X-Ticket':'${ticket}','X-Last-Ok':'${JMeterThread.last_sample_ok}'}},
+      {label:'Finish',url:base+'/finish','extract-jsonpath':{ticket:'$.ticket'}},
+    ]}}}));
+  const child=spawn(process.execPath,['dist/cli.js','--no-system-configs','--quiet',file],{env:{...process.env,HOME:dir,
+    MINIPERF_CONTROL_SOCKET:socket,MINIPERF_CONTROL_TOKEN:token,MINIPERF_CONTROL_RUN_ID:'run-fixture',MAXOPERF_RUNNER_ID:'fixture-runner'},stdio:['ignore','pipe','pipe']});
+  let logs='';child.stdout.on('data',x=>logs+=x);child.stderr.on('data',x=>logs+=x);
+  const closed=once(child,'close');
+  t.after(async()=>{if(child.exitCode===null && child.signalCode===null){child.kill('SIGINT');await closed;}});
+  const actors=async()=>(await call(socket,{id:'targets',token,op:'targets'})).targets;
+  const actor=await until(async()=>{
+    if(child.exitCode!==null) throw new Error('CLI exited: '+logs.slice(-1000));
+    try { return (await actors()).find(x=>x.actorId==='jmeter:1'); } catch { return undefined; }
+  });
+  const control=async(revision,target,extra={})=>(await call(socket,{id:'scale',token,op:'command',actorId:actor.actorId,command:{
+    runId:'run-fixture',sessionId:actor.sessionId,revision,previousRevision:revision-1,correlationId:'scale-'+revision,kind:'concurrency',unit:'virtual-users',target,...extra,
+  }})).receipt;
+  await until(()=>held.size===2);
+  assert.deepEqual(actor.capabilities,[{kind:'concurrency',unit:'virtual-users'}]);
+  assert.equal((await control(1,4)).status,'applied');
+  await until(()=>held.size===4);
+  const workers=[...held.keys()];
+  const timeout=await control(2,1,{deadlineMs:350});
+  assert.ok(['partial','timeout'].includes(timeout.status),JSON.stringify(timeout));
+  assert.equal(held.size,4);
+  let acknowledged=false;
+  const shrink=control(3,1).then(result=>{acknowledged=true;return result;});
+  const observed=await until(async()=>{
+    const current=(await actors()).find(x=>x.actorId===actor.actorId)?.observed;
+    return current?.revision===3 && current?.draining===3 && current;
+  });
+  assert.equal(observed.active,4); assert.equal(acknowledged,false);
+  const survivor=observed.workerIds.find(id=>!observed.drainingIds.includes(id));
+  assert.ok(workers.includes(survivor),JSON.stringify(observed));
+  held.get(survivor)();
+  await until(()=>held.has(survivor));
+  assert.deepEqual(started.at(-1),{id:survivor,ticket:'ticket-'+survivor,lastOk:'false'});
+  for (const id of workers.filter(id=>id!==survivor)) held.get(id)();
+  const receipt=await shrink;
+  assert.equal(receipt.status,'applied',JSON.stringify(receipt)); assert.deepEqual(receipt.observed.workerIds,[survivor]);
+  assert.equal(receipt.observed.active,1); assert.equal(receipt.observed.draining,0); assert.equal(receipt.observed.interrupted,0);
+  assert.deepEqual(await control(3,1),receipt);
+  assert.deepEqual(new Set(finished),new Set(workers)); assert.equal(finished.length,4); assert.equal(started.length,5);
+  const force=await control(4,0,{kind:'stop',mode:'force',correlationId:'stop'});
+  assert.equal(force.status,'rejected'); assert.equal(held.size,1);
+  const idle=control(4,0);
+  await until(async()=>(await actors()).find(x=>x.actorId===actor.actorId)?.observed?.draining===1);
+  held.get(survivor)();
+  const idleReceipt=await idle;
+  assert.equal(idleReceipt.status,'applied',JSON.stringify(idleReceipt)); assert.equal(idleReceipt.observed.nativeActive,0);
+  assert.deepEqual(idleReceipt.observed.workerIds,[]); assert.equal(held.size,0);
+  const grow=await control(5,1);
+  assert.equal(grow.status,'applied',JSON.stringify(grow));
+  await until(()=>held.size===1);
+  const fresh=[...held.keys()][0]; assert.ok(!workers.includes(fresh));
+  assert.notEqual(started.at(-1).ticket,'ticket-'+survivor);
+  releaseAll=true;held.get(fresh)();
+  const [code]=await closed; assert.equal(code,0,logs.slice(-1000)); assert.equal(interrupted,0);
+  assert.ok(started.slice(6).every(row=>row.id===fresh && row.ticket==='ticket-'+fresh));
+  const fs=await import('node:fs/promises');
+  const files=await fs.readdir(artifacts,{recursive:true});
+  const raw=await fs.readFile(join(artifacts,files.find(file=>file.endsWith('samples.jtl'))),'utf8');
+  assert.equal(raw.trim().split('\n').length-1,started.length+finished.length);
+  const kpis=(await fs.readFile(join(artifacts,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(JSON.parse);
+  for(const [label,count] of [['Gate',started.length],['Finish',finished.length]]) {
+    assert.equal(kpis.filter(row=>row.label===label && row.outcome==='all').reduce((n,row)=>n+row.count,0),count);
+    assert.equal(kpis.filter(row=>row.label===label && row.outcome==='passed').reduce((n,row)=>n+row.count,0),count-(label==='Finish' ? 1 : 0));
+  }
 });
 
 test('JMeter controlled plan refuses unverified plugin bytes before launching',async t=>{
