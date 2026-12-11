@@ -160,3 +160,19 @@ test('a merged local run can retain its original custom manifest IDs and stems',
  const saved=await loadInspection(dir);
  assert.equal(saved.aggregate.snapshot().count,2);
 });
+
+test('help and saved inspection do not initialize the run engine',async t=>{
+  const dir=await fixture(); t.after(()=>rm(dir,{recursive:true,force:true}));
+  // Fail at module load, independently of machine speed. Run-time limits belong to the PTY tests.
+  const hook=`export async function resolve(specifier,context,next) {
+    const result=await next(specifier,context);
+    if(result.url.endsWith('/dist/session.js')) throw new Error('Unnecessary run engine import');
+    return result;
+  }`;
+  const source=`import {register} from 'node:module';register(${JSON.stringify('data:text/javascript,'+encodeURIComponent(hook))},import.meta.url);`;
+  const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+  const run=args=>spawnSync(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(source),cli,...args],{cwd:dir,encoding:'utf8'});
+  const help=run(['--help']);assert.equal(help.status,0,help.stderr);assert.match(help.stdout,/Usage: miniperf/);
+  const saved=run(['inspect',dir]);assert.equal(saved.status,0,saved.stderr);assert.equal(JSON.parse(saved.stdout).summary.count,2);
+  const invalid=run(['--help','--unknown']);assert.equal(invalid.status,2);assert.match(invalid.stderr,/unknown/i);
+});
