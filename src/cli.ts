@@ -80,7 +80,8 @@ async function main(argv: string[]): Promise<number> {
     if (process.env.MAXOPERF_SCENARIO_MANIFEST) plan = await bindScenarioManifest(plan, process.env.MAXOPERF_SCENARIO_MANIFEST);
     const runId = ipcOptions?.runId ?? process.env.MAXOPERF_RUN_ID ?? randomUUID();
     const runnerId = process.env.MAXOPERF_RUNNER_ID ?? runId;
-    const controls = new ActiveControlRegistry({runId, sessionId:randomUUID(), store:new FileRevisionStore(resolve(artifacts.directory,`control-${runId}`))});
+    const sessionId = randomUUID();
+    const controls = new ActiveControlRegistry({runId, sessionId, store:new FileRevisionStore(resolve(artifacts.directory,`control-${runId}`))});
     if (ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
     const criteria = new RunCriteria(plan, verdict => controller.abort(verdict));
     output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, plan.executions.every(entry=>entry.executor==='external-results-loader'));
@@ -91,7 +92,7 @@ async function main(argv: string[]): Promise<number> {
       terminal.refresh();
     }
     const result = await runSession(plan, config, {
-      controls, runnerId, criteriaResults:()=>criteria.reports(), beforeReportFlush:async()=>{await output!.finish(); criteria.finish();}, artifactsDir:artifacts.directory, aggregate:output.aggregate, captureErrorBodies:captureEnabled(settings), onSample:async event => { await output!.accept(event); terminal?.refresh(); },
+      controls, runId, sessionId, runnerId, criteriaResults:()=>criteria.reports(), beforeReportFlush:async()=>{await output!.finish(); criteria.finish();}, artifactsDir:artifacts.directory, aggregate:output.aggregate, captureErrorBodies:captureEnabled(settings), onSample:async event => { await output!.accept(event); terminal?.refresh(); },
       explicitUserConfig:input.files.length > 0 && input.files.every(path=>!/^https?:\/\//i.test(path)), log:line=>artifacts!.write('info',line), onPanels:registered=>panels.push(...registered),
       entrypoint:projectFile ? resolve(projectFile) : undefined, projectDir: projectFile ? dirname(resolve(projectFile)) : process.cwd(), signal:controller.signal,
     });
