@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {execFile} from 'node:child_process';
+import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {promisify} from 'node:util';
+import {parse,stringify} from 'yaml';
+import {createCloudProvisioner} from '../dist/services/hosted.js';
+
+const cli=resolve('dist/cli.js');
+async function fixture(t,opts={}) {
+  const calls=[],uploads=[];
+  const project={id:6,workspaceId:3,name:'Project'},saved={id:7,projectId:6,name:'Upload',configuration:{type:'taurus'}};
+  const wsp={id:3,accountId:1,enabled:true,name:'Workspace',locations:[
+    {id:'us-central1-a',title:'Central',sandbox:false},{id:'eu-demo',title:'Europe',sandbox:true}]};
+  const server=createServer(async(req,res)=>{
+    const u=new URL(req.url,'http://fixture'),method=req.method,path=u.pathname;
+    const chunks=[];for await(const chunk of req) chunks.push(chunk);
+    const raw=Buffer.concat(chunks),call={method,path,query:u.searchParams};calls.push(call);
+    let value;
+    if(path==='/api/v4/tests/7/files' && method==='POST') {
+      const parts=await new Response(raw,{headers:{'content-type':req.headers['content-type']}}).formData();
+      const names=[];for(const [field,file] of parts) names.push({field,name:file.name,type:file.type,bytes:Buffer.from(await file.arrayBuffer())});uploads.push(names);
+      if(opts.failUpload===uploads.length) {res.writeHead(503);res.end('{"error":"upload rejected"}');return;}
+      value=opts.rejectUpload ? false : [];
+    } else {
+      if(raw.length)call.body=JSON.parse(raw);
+      const data={'/api/v4/accounts':[{id:1,name:'Account'}],'/api/v4/workspaces':[wsp],'/api/v4/user':{defaultProject:{id:6,accountId:1,workspaceId:3}},
+        '/api/v4/projects/6':project,'/api/v4/tests':method==='POST'?saved:opts.existing?[saved]:[],'/api/v4/tests/7':saved,
+        '/api/v4/tests/7/files':opts.existing?[{name:'previous + asset.csv'}]:[],'/api/v4/tests/7/delete-file':true,
+        '/api/v4/tests/7/validate':{success:!opts.rejectValidation},'/api/v4/tests/7/validations':[{fileName:'taurus.yml',status:100,warnings:[],fileWarnings:[]}],
+        '/api/v4/tests/7/start':{id:9},'/api/v4/masters/9/status':{progress:140},'/api/v4/masters/9/full':{sessions:[]},
+        '/api/v4/masters/9/reports/aggregatereport/data':[{label:'load',samples:4}],'/api/v4/masters/9/reports/errorsreport/data':[]};
+      value=data[path];if(value===undefined){res.writeHead(404);res.end('{}');return;}
+      if(opts.dropStart && path.endsWith('/start')) {req.socket.destroy();return;}
+    }
+    res.end(JSON.stringify({result:value}));
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>new Promise(r=>{server.close(r);server.closeAllConnections();}));
+  const root=await mkdtemp(join(tmpdir(),'provider-upload-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  await mkdir(join(root,'assets'));
+  const script="const data = open('./data.csv');\nexport default function(){ if (!data.includes('local')) throw Error('Missing fixture data'); }\n",csv="name\nlocal\n";
+  await writeFile(join(root,'assets','case.js'),script);await writeFile(join(root,'assets','data.csv'),csv);
+  const settings={address:'http://127.0.0.1:'+server.address().port,token:'fixture-credential',test:'Upload','default-location':'us-central1-a'};
+  const config={provisioning:'cloud',settings:{'artifacts-dir':'results'},modules:{cloud:settings},
+    scenarios:{load:{script:'assets/case.js'}},execution:[
+      {executor:'k6',scenario:'load',files:['assets/data.csv'],concurrency:{local:4,cloud:2},iterations:2},
+      {executor:'k6',scenario:'load',locations:{'eu-demo':1}}]};
+  const run=async()=>{await writeFile(join(root,'run.yml'),stringify(config));return promisify(execFile)(process.execPath,[cli,'-n','run.yml'],{cwd:root,timeout:14000});};
+  return {root,settings,script,csv,config,calls,uploads,run};
+}
+test('cloud CLI creates, uploads, validates, starts and finishes a YAML workload with mapped assets and locations',async t=>{
+  const f=await fixture(t);
+  const criterion={module:'passfail',criteria:['fail>0%']};
+  f.config.reporting=['blazemeter',criterion];
+  const result=await f.run();
+  assert.match(result.stdout+result.stderr,/Remote test completed/);
+  const writes=f.calls.filter(c=>c.method!=='GET');
+  assert.deepEqual(writes.map(x=>[x.method,x.path]),[
+    ['POST','/api/v4/tests'],['POST','/api/v4/tests/7/files'],...Array(4).fill(['PATCH','/api/v4/tests/7']),
+    ['POST','/api/v4/tests/7/validate'],['POST','/api/v4/tests/7/start']]);
+  assert.deepEqual(writes[0].body,{name:'Upload',projectId:6,configuration:{type:'taurus',plugins:{taurus:{filename:''}}}});
+  assert.deepEqual(writes.slice(2,6).map(x=>x.body),[{configuration:{executionType:null}},{shouldSendReportEmail:false},{overrideExecutions:[]},{configuration:{scriptType:'taurus'}}]);
+  assert.deepEqual(writes[6].body,{files:[{fileName:'taurus.yml'}],performDataMerge:false});
+  const [parts]=f.uploads;assert.deepEqual(parts.map(({field,name})=>[field,name]),[['script','taurus.yml'],['files[0]','case.js'],['files[1]','data.csv']]);
+  const yaml=parts[0].bytes.toString(),doc=parse(yaml);
+  assert.deepEqual(doc.execution,[{...f.config.execution[0],concurrency:2,files:['data.csv'],locations:{'us-central1-a':1}},f.config.execution[1]]);
+  assert.deepEqual(doc.scenarios,{load:{script:'case.js'}});
+  assert.deepEqual(doc.reporting,[criterion]);assert.deepEqual(parts.map(p=>p.type),['application/yaml','text/javascript','text/csv']);
+  assert.equal(parts[1].bytes.toString(),f.script);assert.equal(parts[2].bytes.toString(),f.csv);
+  if(process.env.MINIPERF_K6_PATH) {
+    const received=join(f.root,'received');await mkdir(received);
+    for(const part of parts.slice(1)) await writeFile(join(received,part.name),part.bytes);
+    const native=await promisify(execFile)(process.env.MINIPERF_K6_PATH,['run','--quiet','--no-usage-report','--iterations','2','case.js'],{cwd:received,timeout:10000});
+    assert.match(native.stdout,/iterations\.+:\s+2\s/);assert.doesNotMatch(native.stderr,/Missing fixture data|level=error/);
+  }
+  assert.doesNotMatch(yaml,/fixture-credential|TAURUS_ARTIFACTS_DIR|artifacts-dir|provisioning:/);
+  const out=join(f.root,'results'),aggregate=(await readdir(out)).find(name=>name.startsWith('provider-aggregate'));
+  assert.deepEqual(JSON.parse(await readFile(join(out,aggregate),'utf8')),[{label:'load',samples:4}]);
+});
+test('existing generated JMeter upload rewrites literal request resources and respects global location weights',async t=>{
+  const f=await fixture(t,{existing:true});f.config.execution=[{executor:'jmeter',scenario:'load'}];
+  f.config.scenarios.load={'data-sources':[{path:'assets/data.csv'}],requests:[{url:'http://fixture.invalid','body-file':'assets/case.js'}]};
+  f.config.locations={'eu-demo':2};await f.run();
+  assert.ok(!f.calls.some(c=>c.method==='POST' && c.path==='/api/v4/tests'));
+  const deletion=f.calls.find(c=>c.path.endsWith('/delete-file'));assert.deepEqual(deletion.query.getAll('fileName'),['previous + asset.csv']);
+  const doc=parse(f.uploads[0][0].bytes.toString());
+  assert.deepEqual(doc.locations,{'eu-demo':2});assert.equal(doc.execution[0].locations,undefined);
+  assert.equal(doc.scenarios.load['data-sources'][0].path,'data.csv');assert.equal(doc.scenarios.load.requests[0]['body-file'],'case.js');
+});
+test('failed second multipart chunk cannot start a partially uploaded workload',async t=>{
+  const f=await fixture(t,{failUpload:2});
+  for(let i=0;i<50;i++) {await writeFile(join(f.root,'assets',i+'.txt'),String(i));f.config.execution[0].files.push('assets/'+i+'.txt');}
+  await assert.rejects(f.run(),e=>e.code===1 && /503/.test(e.stdout+e.stderr));
+  assert.deepEqual(f.uploads.map(x=>x.length),[51,2]);
+  assert.deepEqual(f.uploads[1].map(x=>x.field),['files[0]','files[1]']);
+  assert.ok(!f.calls.some(c=>c.method==='PATCH' || c.path.endsWith('/start')));
+});
+test('unsafe collisions, unavailable locations and rejected validation stop before the next mutation',async t=>{
+  const f=await fixture(t);await mkdir(join(f.root,'other'));await writeFile(join(f.root,'other','data.csv'),'different');
+  f.config.execution[0].files.push('other/data.csv');
+  await assert.rejects(f.run(),e=>e.code===1 && /conflicting cloud resource/.test(e.stdout+e.stderr));assert.equal(f.calls.length,0);
+  f.config.execution[0].files.pop();f.config.execution[0].locations={absent:1};
+  await assert.rejects(f.run(),e=>e.code===1 && /unavailable cloud workload location/.test(e.stdout+e.stderr));assert.ok(f.calls.every(c=>c.method==='GET'));
+  const g=await fixture(t,{rejectValidation:true});await assert.rejects(g.run(),e=>e.code===1 && /validation was rejected/.test(e.stdout+e.stderr));
+  assert.ok(!g.calls.some(c=>c.path.endsWith('/start')));
+});
+test('generated cloud scenario with no assets sends its config, and a negative upload acknowledgement blocks start',async t=>{
+  const f=await fixture(t,{rejectUpload:true});
+  f.config.execution=[{executor:'jmeter',scenario:'load'}];f.config.scenarios.load={requests:['http://fixture.invalid']};
+  await assert.rejects(f.run(),e=>e.code===1 && /did not acknowledge/.test(e.stdout+e.stderr));
+  assert.deepEqual(f.uploads[0].map(x=>x.name),['taurus.yml']);assert.ok(!f.calls.some(c=>c.method==='PATCH' || c.path.endsWith('/start')));
+});
+test('concurrent or repeated startup cannot duplicate an ambiguous accepted start',async t=>{
+  const f=await fixture(t,{dropStart:true});
+  const mod=createCloudProvisioner({}, {...f.settings,'test-id':7,detach:true},{explicitHosted:true});
+  await mod.prepare();
+  const results=await Promise.allSettled([mod.startup(),mod.startup()]);assert.ok(results.every(x=>x.status==='rejected'));
+  await assert.rejects(mod.startup());assert.equal(f.calls.filter(c=>c.path.endsWith('/start')).length,1);
+});

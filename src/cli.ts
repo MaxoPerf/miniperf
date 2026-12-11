@@ -102,7 +102,9 @@ async function main(argv: string[]): Promise<number> {
     const sessionId = randomUUID();
     const controls = new ActiveControlRegistry({runId, sessionId, store:new FileRevisionStore(resolve(artifacts.directory,`control-${runId}`))});
     if (ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-    const criteria = new RunCriteria(plan, verdict => controller.abort(verdict), consolidatorPercentiles(config));
+    // The provider evaluates criteria in the uploaded workload.
+    const remoteCriteria = plan.provisioning === 'cloud' && plan.executions.length > 0;
+    const criteria = new RunCriteria(remoteCriteria ? {...plan,executions:[],services:[],reporting:[]} : plan, verdict => controller.abort(verdict), consolidatorPercentiles(config));
     const replay = plan.executions.every(entry => entry.executor === 'external-results-loader');
     const sources = plan.provisioning === 'local' ? resultSources(plan) : undefined;
     output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, replay, Boolean(process.env.MAXOPERF_RUN_ID), sources);

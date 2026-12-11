@@ -161,3 +161,33 @@ modules:
 Supply the provider token through your configuration. Shared `modules.blazemeter` options apply to discovery, with `modules.cloud` taking precedence. Account, workspace and project accept numeric IDs or names. The test can also be a digit string or a full BlazeMeter test link. Omitted scope resolves through the account’s default project. The default saved-test name is `Taurus Cloud Test`. Missing or ambiguous resources fail the preflight. The result prints the resolved IDs and eligible default location.
 
 The built-in default is `us-central1-a`. Override it with `modules.cloud.default-location`. If it is unavailable in the selected workspace, the CLI chooses the first sorted sandbox usable for load testing, then the first sorted location. This value describes the selection rule for a prospective workload. The saved test keeps its own location plan. The preflight uses read-only requests.
+
+## Upload a cloud performance workload
+
+Select `provisioning: cloud`, supply a provider token, and run `miniperf run.yml` from the project. This example creates or updates the named Taurus test in the selected project, then starts it. An explicit test ID selects an existing Taurus test in that project.
+
+```yaml
+provisioning: cloud
+modules:
+  cloud:
+    project: Storefront
+    test: Checkout
+    token: ${BZA_TOKEN}
+scenarios:
+  checkout:
+    script: assets/checkout.js
+execution:
+  - executor: k6
+    scenario: checkout
+    files: [assets/orders.csv]
+    concurrency: 2
+    iterations: 4
+```
+
+The provider receives the workload as `taurus.yml` and the files as `checkout.js` and `orders.csv`. The client rewrites exact path values in the YAML. Script bytes are preserved, so this script should open `orders.csv` by its uploaded basename. List script dependencies in `execution[].files`. Each execution can set a `locations` map of provider IDs and weights. An execution without locations uses the top-level map, then the selected workspace’s default. For scoped concurrency or throughput, the uploader selects the cloud value.
+
+Resource discovery covers authored k6 scripts and generated HTTP JMeter scenarios, including CSV data sources, request body files, upload files, JSR223 script files and included scenarios. Supply regular files under the entrypoint directory with distinct basenames. File limits are 64 MiB each, 128 MiB total and 10,000 files. Native JMX dependency discovery, directory packaging, dynamic resource names and functional cloud uploads are outside this upload mode.
+
+By default, updating a saved test deletes its previous files before uploading the workload. Set `modules.cloud.delete-test-files: false` to keep additional files. The client posts up to 50 resources per multipart request. It starts the master after all uploads, property updates and provider validation succeed. Provider validation also handles the uploaded pass/fail configuration. A failed preparation can leave a newly created or partially updated test. If the provider accepted a start but its response was lost, check the project’s masters before starting a new CLI invocation.
+
+The upload, status and final report paths have been exercised against a disposable local provider. Hosted account and engine execution qualification remain open.

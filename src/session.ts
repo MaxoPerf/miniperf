@@ -225,6 +225,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
       const id=spec.module; const {__sourceModule:source,...params}=spec;
       if (['passfail','console','maxoperf_aggregate_ldjson'].includes(id)) continue;
       if (id==='blazemeter') {
+        if (plan.provisioning==='cloud' && plan.executions.length) continue;
         const reporter=createExternalReporter(params,mapping(moduleSettings[String(source ?? spec.module)],spec.module),{explicitHosted:true,results:sharedResults,output:options.log});
         reporters.push(reporter);
         if(reporter.recordMonitoring) monitoringListeners.push(reporter.recordMonitoring);
@@ -266,7 +267,11 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
         if (!module) throw new Error('MaxoPerf provisioner is unavailable');
         entries.push({module});
       } else if (provisioning==='cloud') {
-        const module=createCloudProvisioner({hasLocalExecutions:plan.executions.length>0},mapping(moduleSettings[String((plan as RunPlan & {__sourceProvisioning?:string}).__sourceProvisioning ?? plan.provisioning)],'modules.cloud'),{explicitHosted:true,results:sharedResults,onRemoteResults:options.onRemoteResults && ((reports,source)=>{cloudReport=source;return options.onRemoteResults!(reports);}),output:options.log});
+        const source=String((plan as RunPlan & {__sourceProvisioning?:string}).__sourceProvisioning ?? plan.provisioning);
+        const providerSettings={...mapping(moduleSettings.blazemeter,'modules.blazemeter'),...mapping(moduleSettings[source],'modules.cloud')};
+        const module=createCloudProvisioner({hasLocalExecutions:plan.executions.length>0},providerSettings,{
+          workload:{plan,config,projectDir:options.projectDir},explicitHosted:true,results:sharedResults,
+          onRemoteResults:options.onRemoteResults && ((reports,source)=>{cloudReport=source;return options.onRemoteResults!(reports);}),output:options.log});
         entries.push({module});
       } else {
         const provider = requireContribution(registry.provisioners, provisioning, 'provisioner');

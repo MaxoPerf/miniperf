@@ -1,3 +1,4 @@
+import {uploadCloudWorkload,type CloudWorkload} from './cloud-upload.js';
 import {discoverCloud} from './cloud-discovery.js';
 import {builtinClasses} from '../builtin-modules.js';
 import {basename,extname} from 'node:path';
@@ -14,7 +15,7 @@ export interface CloudFinalReport {
   reportUrl:string;
   csv:(filename:string)=>Promise<unknown>;
 }
-export interface ExternalOptions {explicitHosted:boolean; results:ResultAggregator; onRemoteResults?:(result:{aggregate:unknown;errors:unknown}, source:CloudFinalReport)=>void|Promise<void>; fetch?:typeof fetch; waitForRetry?:(milliseconds:number, signal?:AbortSignal)=>Promise<void>; output?:(message:string)=>void}
+export interface ExternalOptions {workload?:CloudWorkload; explicitHosted:boolean; results:ResultAggregator; onRemoteResults?:(result:{aggregate:unknown;errors:unknown}, source:CloudFinalReport)=>void|Promise<void>; fetch?:typeof fetch; waitForRetry?:(milliseconds:number, signal?:AbortSignal)=>Promise<void>; output?:(message:string)=>void}
 type Dict=Record<string,unknown>;
 const object=(value:unknown):value is Dict=>!!value && typeof value==='object' && !Array.isArray(value);
 const identifier=(value:unknown):string=>{const s=String(value ?? '');if(!/^[A-Za-z0-9_-]+$/.test(s)) throw new Error('Invalid remote identifier');return s;};
@@ -60,8 +61,9 @@ class ExternalClient {
     }
   }
   async request(path:string, method:string, body?:unknown, data=false, signal?:AbortSignal):Promise<Dict> {
+    const multipart=body instanceof FormData;
     let response:Response;
-    try {response=await this.fetcher(`${data?this.dataAddress:this.address}${path}`,{method,signal,headers:{...this.auth,'X-Client-Id':'miniperf',...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'error'});}
+    try {response=await this.fetcher(`${data?this.dataAddress:this.address}${path}`,{method,signal,headers:{...this.auth,'X-Client-Id':'miniperf',...(body===undefined || multipart?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:multipart?body:JSON.stringify(body)}),redirect:'error'});}
     catch {throw new ProviderRequestError('Provider request failed');}
     if(!response.ok) {
       await response.body?.cancel().catch(()=>{});
@@ -94,7 +96,7 @@ export async function cloudPreflight(config:Dict, requireLocations:boolean, outp
 }
 const result=(response:Dict):Dict=>{if(!object(response.result)) throw new Error('Provider response is incomplete');return response.result;};
 
-/** Existing remote test only. Local workload upload and provider account discovery require separate support. */
+/** Prepare a selected test, then start a single master and retain its final reports. */
 export function createCloudProvisioner(spec:Dict,settings:Dict,options:ExternalOptions):LifecycleInstance {
   const client=new ExternalClient(settings,options);
   if(!settings.token) throw new Error('A provider token is required');
@@ -105,13 +107,26 @@ export function createCloudProvisioner(spec:Dict,settings:Dict,options:ExternalO
     },
     check(){return true;}
   };
-  const testId=identifier(settings['test-id'] ?? spec['test-id']);
-  if(spec.hasLocalExecutions) throw new Error('Remote workload upload is not available; select an existing remote test');
+  const workload=spec.hasLocalExecutions ? options.workload : undefined;
+  if(spec.hasLocalExecutions && !workload) throw new Error('Remote workload upload requires the local plan and its project directory');
+  let testId=workload ? undefined : identifier(settings['test-id'] ?? spec['test-id']);
   if(!options.onRemoteResults && settings.detach!==true) throw new Error('Remote result consumer is required');
   let master:string|undefined, ended=false, detached=false;
+  let preparation:Promise<void>|undefined,start:Promise<void>|undefined;
   return {
-    async prepare(context){await client.read(`/api/v4/tests/${testId}`,'test lookup',context?.signal);},
-    async startup(){const res=result(await client.request(`/api/v4/tests/${testId}/start`,'POST'));master=identifier(res.id);options.output?.(`Remote run started: ${master}`);},
+    prepare(context){return preparation ??= (async()=>{
+      if(workload) testId=await uploadCloudWorkload(workload,settings,{
+        read:path=>client.read(path,'cloud discovery',context?.signal),
+        write:(path,method,body)=>client.request(path,method,body,false,context?.signal)
+      },context?.signal);
+      else await client.read(`/api/v4/tests/${testId}`,'test lookup',context?.signal);
+    })();},
+    startup(context){return start ??= (async()=>{
+      if(!preparation) throw Error('Cloud test has not completed preparation');
+      await preparation;context?.signal.throwIfAborted();
+      const res=result(await client.request(`/api/v4/tests/${testId}/start`,'POST',undefined,false,context?.signal));
+      master=identifier(res.id);options.output?.(`Remote run started: ${master}`);
+    })();},
     async check(context){
       if(!master) throw new Error('Remote run was not started');
       if(settings.detach===true) {detached=true;return true;}

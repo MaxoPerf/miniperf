@@ -55,8 +55,7 @@ function defaultLocation(locations:Map<string,Row>,configured:unknown) {
 }
 const visible=(value:unknown)=>String(value??'').replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
 
-/** Read-only enumeration and saved-test preflight. These operations have no write transport. */
-export async function discoverCloud(read:Reader,settings:Row):Promise<string> {
+async function inventory(read:Reader) {
   const accounts=rows((await read('/api/v4/accounts')).result,'account');
   const enabled:Workspace[]=[];
   for(const account of accounts) {
@@ -65,13 +64,24 @@ export async function discoverCloud(read:Reader,settings:Row):Promise<string> {
     }
   }
   if(!enabled.length) throw Error('Your account has no active workspaces');
+  return {accounts,enabled};
+}
+
+/** Read-only enumeration and saved-test preflight. These operations have no write transport. */
+export async function discoverCloud(read:Reader,settings:Row):Promise<string> {
   if(settings['dump-locations']===true) {
+    const {enabled}=await inventory(read);
     const all=new Map<string,Row>();
     for(const {workspace} of enabled) for(const loc of await locations(read,workspace)) all.set(id(loc),loc);
     const lines=[...all.keys()].sort().map(key=>key+'\t'+visible(all.get(key)!.title));
     return ['Available cloud locations','ID\tName',...lines].join('\n');
   }
 
+  const target=await resolveCloudTarget(read,settings,false);
+  return `Cloud preflight: account ${id(target.account)}, workspace ${id(target.workspace)}, project ${id(target.project)}, test ${id(target.saved!)} (${visible(target.saved!.name)}), default location ${target.defaultLocation}`;
+}
+export async function resolveCloudTarget(read:Reader,settings:Row,upload:boolean) {
+  const {accounts,enabled}=await inventory(read);
   let {account,workspace,project,test}=settings;
   const direct=settings['test-id'];
   if(direct!==undefined && test!==undefined && String(direct)!==String(test)) throw Error('Conflicting provider test selectors');
@@ -98,10 +108,18 @@ export async function discoverCloud(read:Reader,settings:Row):Promise<string> {
     selected(await pages(read,'/api/v4/projects',{workspaceId:id(wsp),name:String(projectSelector)}),projectSelector,'project');
   if(String(proj.workspaceId)!==id(wsp)) throw Error('Provider project is outside the selected workspace');
   if(typeof test==='string' && /^\d+$/.test(test)) test=BigInt(test).toString();
-  const saved=direct!==undefined || typeof test==='number' || typeof test==='string' && /^\d+$/.test(test) ?
-    await detail(read,'/api/v4/tests',test) :
-    selected(await pages(read,'/api/v4/tests',{projectId:id(proj),name:String(test)}),test,'test');
-  if(String(saved.projectId)!==id(proj)) throw Error('Provider test is outside the selected project');
+  let saved:Row|undefined;
+  if(direct!==undefined || typeof test==='number' || typeof test==='string' && /^\d+$/.test(test)) {
+    saved=await detail(read,'/api/v4/tests',test);
+    if(upload && (!isRow(saved.configuration) || saved.configuration.type!=='taurus')) throw Error('Selected test does not use a Taurus configuration');
+  } else {
+    if(typeof test!=='string' || !test.trim()) throw Error('Invalid provider test name');
+    const matches=(await pages(read,'/api/v4/tests',{projectId:id(proj),name:test})).filter(row=>row.name===test &&
+      (!upload || isRow(row.configuration) && row.configuration.type==='taurus'));
+    if(matches.length || !upload) saved=selected(matches,test,'test');
+  }
+  if(saved && String(saved.projectId)!==id(proj)) throw Error('Provider test is outside the selected project');
   const available=new Map((await locations(read,wsp)).map(loc=>[id(loc),loc]));
-  return `Cloud preflight: account ${id(acc)}, workspace ${id(wsp)}, project ${id(proj)}, test ${id(saved)} (${visible(saved.name)}), default location ${defaultLocation(available,settings['default-location'])}`;
+  return {account:acc,workspace:wsp,project:proj,saved,name:String(test),available,
+    defaultLocation:defaultLocation(available,settings['default-location'])};
 }
