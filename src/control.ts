@@ -14,7 +14,7 @@ export interface WorkerContext { workerId: string; state: Record<string, unknown
 export interface CohortOptions<T> {
   runId: string; sessionId: string; runnerId: string; scenarioId: string;
   cases?: readonly T[]; createWork?: (index: number) => T; execute(item: T, context: WorkerContext): Promise<void>;
-  throughputUnit: string; maxWorkers?: number; initialRevision?: number;
+  throughputUnit: string; initialRate?: number; maxWorkers?: number; initialRevision?: number;
   /** Idempotent resource teardown; retried until it succeeds before a worker is removed. */
   retire?: (context: WorkerContext) => Promise<void>;
   /** Persist before admission changes; callers must make this durable for managed sessions. */
@@ -57,6 +57,8 @@ export class CohortController<T> {
     if (!options.runId || !options.sessionId || !options.runnerId || !options.scenarioId || !options.throughputUnit) throw new Error('Run, session, scope and throughput unit are required');
     if (!Number.isSafeInteger(options.initialRevision ?? 0) || (options.initialRevision ?? 0) < 0 || !Number.isSafeInteger(options.maxWorkers ?? 1000) || (options.maxWorkers ?? 1000) < 1) throw new Error('Invalid revision or worker limit');
     if ((options.cases === undefined) === (options.createWork === undefined)) throw new Error('Provide exactly one of cases or createWork');
+    if (options.initialRate !== undefined && (!Number.isFinite(options.initialRate) || options.initialRate <= 0)) throw new Error('Invalid initial throughput');
+    this.rate = options.initialRate;
     this.revision = options.initialRevision ?? 0; this.persistRevision = options.persistRevision; this.cases = [...(options.cases ?? [])];
     this.finished = new Promise(resolve => { this.finish = resolve; });
   }

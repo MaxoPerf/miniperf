@@ -8,6 +8,10 @@ const base = { type:'object', properties:{executor:{enum:['k6','jmeter']},scenar
 export const controlSchemas = [
   {id:'live-control-config',version:'1.0.0',schema:{...base,$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:live-control-config:1.0.0',properties:{...base.properties,'live-control':{type:'object',properties:{'max-vus':positive,'plugins-dir':{type:'string'}},additionalProperties:false}},required:[...base.required,'hold-for','live-control']}},
   {id:'cohort-control-config',version:'1.0.0',schema:{...base,$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:cohort-control-config:1.0.0',properties:{...base.properties,executor:{const:'k6'},'cohort-control':{type:'object',properties:{'max-vus':{type:'integer',minimum:1,maximum:1000}},additionalProperties:false}},required:[...base.required,'iterations','cohort-control']}},
+  {id:'vegeta-cohort-control-config',version:'1.0.0',schema:{...base,$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:vegeta-cohort-control-config:1.0.0',
+    properties:{...base.properties,executor:{const:'vegeta'},throughput:{...positive,maximum:1000000},iterations:{...positive,maximum:100000},
+      'cohort-control':{type:'object',properties:{'max-vus':{...positive,maximum:64}},additionalProperties:false}},
+    required:[...base.required,'throughput','iterations','cohort-control']}},
 ] as const;
 const ajv = new Ajv2020({strict:false,allErrors:true});
 const validators = controlSchemas.map(entry => ajv.compile(entry.schema));
@@ -34,7 +38,7 @@ export function validateLiveControlConfig(input:unknown, platform:NodeJS.Platfor
  return errors;
 }
 export function validateCohortControlConfig(input:unknown):string[] {
- const errors=shape(1,input); if(errors.length)return errors;
+ const errors=shape(record(input).executor==='vegeta'?2:1,input); if(errors.length)return errors;
  const exec=record(input), scenario=record(exec.scenario), control=record(exec['cohort-control']);
  if(scenario.script !== undefined) errors.push('Cohort control requires a generated workload');
  if(exec['hold-for'] !== undefined || exec['live-control'] !== undefined) errors.push('Cohort control cannot be combined with hold-for or live-control');

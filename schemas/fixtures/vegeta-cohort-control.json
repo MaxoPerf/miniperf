@@ -1,0 +1,20 @@
+[
+  {
+    "id": "vegeta-cohort-control-config",
+    "version": "1.0.0",
+    "value": {
+      "executor": "vegeta",
+      "scenario": {
+        "requests": [
+          "http://127.0.0.1/"
+        ]
+      },
+      "iterations": 6,
+      "throughput": 2,
+      "concurrency": 1,
+      "cohort-control": {
+        "max-vus": 2
+      }
+    }
+  }
+]

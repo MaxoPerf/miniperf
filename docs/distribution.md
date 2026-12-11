@@ -76,7 +76,7 @@ The `Native load engines` workflow runs three independent profiles on Linux x64 
 
 | Profile | Native tool versions | What the tests exercise | Cases per architecture |
 | --- | --- | --- | ---: |
-| Classic | ApacheBench 2.3 revision 1923142 (apache2-utils 2.4.66-2ubuntu2), Siege 4.1.6, Tsung 1.8.0, Vegeta 12.13.0 | ApacheBench single-response and homogeneous-population classification, pinned ApacheBench exchange-v1 mixed-status attribution and capture, Siege CSV success and failure on one URL, Tsung protocol observations, Vegeta success and failure at a fixed rate, and CLI execution of all four engines plus an external command | 13 |
+| Classic | ApacheBench 2.3 revision 1923142 (apache2-utils 2.4.66-2ubuntu2), Siege 4.1.6, Tsung 1.8.0, Vegeta 12.13.0 | ApacheBench single-response and homogeneous-population classification, pinned ApacheBench exchange-v1 mixed-status attribution and capture, Siege CSV success and failure on one URL, Tsung protocol observations, Vegeta fixed-rate results, request evidence and finite cohort resizing, and CLI execution of all four engines plus an external command | 18 |
 | Python | Locust 2.43.1 and Molotov 2.6 on CPython 3.11.15 | Native request events, failed transactions, multiprocess execution, and failed HTTP exchange evidence and both native runners through the CLI | 7 |
 | JVM | Gatling 3.13.5 on Temurin 21.0.9+10 and The Grinder 3.11 on Temurin 8u472-b08 | Generated HTTP Gatling scenarios, Java and Scala source, standalone JARs, class or resource selection, failing compilation and an instrumented Grinder script, plus both native runners through the CLI | 11 |
 

@@ -20,3 +20,29 @@ reporting:
 ```
 
 With this rule, a measured failed request makes the finished run exit with code 3. Saved local results remain in the configured artifacts directory until it is removed.
+
+## Resize a finite generated workload
+
+Use an execution like this to control the number of requests that can be in flight. One iteration admits one generated request. Targets rotate in the order written, shared across the workers.
+
+```yaml
+execution:
+  - executor: vegeta
+    scenario: checkout
+    throughput: 2
+    iterations: 60
+    concurrency: 1
+    cohort-control:
+      max-vus: 4
+scenarios:
+  checkout:
+    requests:
+      - url: http://127.0.0.1:8080/checkout
+        label: checkout
+```
+
+The control target reports logical workers and the configured scenario-wide admission rate in requests per second. Growing from one to two workers allows an additional in-flight request. The rate ceiling still applies across the scenario. Throughput also depends on native startup time, target latency and available workers. Shrinking waits for retiring workers to finish their exchanges and deliver their results. A target of zero leaves pending iterations available for later admission. A new worker receives a fresh identity.
+
+Vegeta 12.13.0 sets a native attack’s rate and worker bounds at startup. In this mode each admission launches a one-request native attack with a preloaded target. The surviving logical worker keeps its identity and its native `X-Vegeta-Attack` name across requests. Each request opens a fresh native process and connection pool. Its measured latency comes from Vegeta. Request failures and optional retained bodies follow the same rules as fixed attacks.
+
+This mode accepts generated requests, up to 100,000 iterations and up to 64 workers, and exposes the concurrency control. A single decoded request must fit within 2 MiB. For ordinary fixed-duration attacks, continue to use `throughput` and `hold-for` with the native target file or generated requests.

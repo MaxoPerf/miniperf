@@ -313,7 +313,8 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {fileSearchPaths:options.fileSearchPaths ?? []} : {}),
           moduleSettings:mapping(moduleSettings[typeof execution.settings.executor==='string' ? execution.settings.executor : execution.executor], execution.executor),
           // Classic process adapters validate the authored options and do not consume live-control scope.
-          ...(adapter === classicExecutors[execution.executor] ? {} : {runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId}),
+          ...(adapter === classicExecutors[execution.executor] && !(execution.executor==='vegeta' && execution.settings['cohort-control']!==undefined)
+            ? {} : {runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId}),
           projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
           captureErrorBodies:options.captureErrorBodies ?? false};
         const module = await adapter.create(adapterConfig, pluginContext);

@@ -7,19 +7,30 @@ import type {LifecycleContext,LifecycleInstance,LifecycleModule} from '@maxoperf
 import {durationMs,mapping} from '../../plan.js';
 import {emitFailedExchange} from '../load/failed-exchange.js';
 import {vegetaCaptureBytes,vegetaExchange} from './vegeta-evidence.js';
+import {VegetaCohort} from './vegeta-cohort.js';
+import {validateCohortControlConfig} from '../../schemas/control-config.js';
 type Obj=Record<string,unknown>;
 const limit=64*1024*1024;
 const encode=promisify(execFile);
 class Vegeta implements LifecycleInstance {
   private child?:ChildProcess;private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private failure?:Error;private drained=false;
   private binary='';private dir='';private args:string[]=[];private labels=new Map<string,string>();
+  private cohort?:VegetaCohort;
   constructor(private readonly config:Obj){}
-  async prepare(){
+  async prepare(context:LifecycleContext){
+    const controlled=this.config['cohort-control']!==undefined;
     const allowed=['executor','scenario','scenarioId','scenario-id','scenario-ref','artifactStem','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at','throughput','hold-for'];
+    if(controlled) {
+      allowed.push('cohort-control','concurrency','iterations','runId','sessionId','runnerId');
+      const invalid=validateCohortControlConfig({...this.config,executor:'vegeta'});
+      if(invalid.length)throw Error(invalid.join('; '));
+      if(!context.registerCohort)throw Error('Vegeta cohort mode requires a control registry');
+    }
     const extra=Object.keys(this.config).filter(k=>!allowed.includes(k));if(extra.length)throw new Error(`Unsupported vegeta load options: ${extra.join(', ')}`);
     if(typeof this.config.scenarioId!=='string'||!this.config.scenarioId)throw new Error('vegeta requires scenarioId');
     const rate=this.config.throughput;if(typeof rate!=='number'||!Number.isSafeInteger(rate)||rate<1||rate>1000000)throw new Error('vegeta requires a positive integer throughput in requests/second');
-    if(this.config['hold-for']===undefined)throw new Error('vegeta requires hold-for');const duration=durationMs(this.config['hold-for']);if(duration<=0)throw new Error('vegeta hold-for must be positive');
+    const duration=controlled?0:durationMs(this.config['hold-for']);
+    if(!controlled && duration<=0)throw new Error('vegeta requires a positive hold-for');
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['path','format'].includes(k)))throw new Error('Unsupported vegeta module option');
     const binary=settings.path??process.env.MINIPERF_VEGETA_PATH??'vegeta';if(typeof binary!=='string'||!binary)throw new Error('Invalid vegeta executable');this.binary=binary;
     const scenario=mapping(this.config.scenario,'scenario');if(Object.keys(scenario).some(k=>!['requests','script'].includes(k))||scenario.requests!==undefined&&scenario.script!==undefined)throw new Error('Unsupported vegeta scenario fields');
@@ -30,6 +41,10 @@ class Vegeta implements LifecycleInstance {
       else {
         if(settings.format!==undefined&&settings.format!=='json')throw new Error('Generated vegeta targets require JSON format');if(!Array.isArray(scenario.requests)||!scenario.requests.length)throw new Error('vegeta requires requests');
         const targets=scenario.requests.map(value=>{const item=typeof value==='string'?{url:value}:mapping(value,'request');if(Object.keys(item).some(k=>!['url','method','headers','body','label'].includes(k))||typeof item.url!=='string')throw new Error('Unsupported vegeta request');const url=new URL(item.url);if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw new Error('Invalid vegeta URL');const method=item.method??'GET';if(typeof method!=='string'||!/^[A-Za-z]+$/.test(method)||item.body!==undefined&&typeof item.body!=='string')throw new Error('Invalid vegeta method or body');const headers=mapping(item.headers,'headers');for(const [k,v] of Object.entries(headers))if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(k)||typeof v!=='string'||/[\r\n]/.test(v))throw new Error('Invalid vegeta header');const label=item.label??url.href;if(typeof label!=='string'||!label)throw new Error('Invalid vegeta label');const prior=this.labels.get(url.href);if(prior&&prior!==label)throw new Error('Identical vegeta URLs cannot have different labels');this.labels.set(url.href,label);return {method:method.toUpperCase(),url:url.href,header:Object.fromEntries(Object.entries(headers).map(([k,v])=>[k,[v]])),...(typeof item.body==='string'?{body:Buffer.from(item.body).toString('base64')}:{})};});
+        if(controlled) {
+          this.cohort=new VegetaCohort(this.config,this.binary,this.dir,targets.map(t=>JSON.stringify(t)),context,(ctx,row)=>this.emitRow(ctx,row));
+          return;
+        }
         target=join(this.dir,'targets.jsonl');await writeFile(target,targets.map(x=>JSON.stringify(x)).join('\n')+'\n',{mode:0o600});format='json';
       }
       this.args=['attack',`-targets=${target}`,`-format=${format}`,`-rate=${rate}/1s`,`-duration=${duration}ms`,`-max-body=${this.config.captureErrorBodies===true?vegetaCaptureBytes:0}`,`-output=${join(this.dir,'results.gob')}`];
@@ -37,6 +52,7 @@ class Vegeta implements LifecycleInstance {
   }
   async startup(context:LifecycleContext) {
     context.signal.throwIfAborted();
+    if(this.cohort){this.cohort.start();return;}
     this.child=spawn(this.binary,this.args,{cwd:this.dir,stdio:'ignore',detached:process.platform!=='win32'});
     this.child.once('error',error=>{this.failure=error;});
     this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});
@@ -45,6 +61,7 @@ class Vegeta implements LifecycleInstance {
     if (this.dir) await rm(this.dir,{recursive:true,force:true});
   }
   async check(context:LifecycleContext) {
+    if(this.cohort)return this.cohort.check();
     const gob=join(this.dir,'results.gob');
     const size=await stat(gob).then(file=>file.size,error=>{if(error.code!=='ENOENT')throw error;return 0;});
     if(size>limit)throw new Error('vegeta output exceeds 64 MiB limit');
@@ -101,6 +118,7 @@ class Vegeta implements LifecycleInstance {
     finally {await this.clean();}
   }
   async shutdown(context:LifecycleContext){
+    if(this.cohort){try{await this.cohort.close();}finally{await this.clean();}return;}
     const child=this.child;
     try {
       if (!child?.pid || this.done) return;
