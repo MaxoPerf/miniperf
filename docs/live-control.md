@@ -1,6 +1,6 @@
-# Generated workload controls
+# Local workload controls
 
-Live control is opt-in. The local CLI control channel applies to a running generated workload, and an acknowledgement describes what the native runner actually observed. A request can be rejected or partially applied; a requested target alone does not establish that work has drained.
+Live control is opt-in. The local CLI control channel applies to a supported running workload, and an acknowledgement describes what the native runner actually observed. A request can be rejected or partially applied; a requested target alone does not establish that work has drained.
 
 For a generated JMeter workload, select a positive hold period and an initial concurrency no greater than `max-vus`. The runner downloads the two pinned thread-group JARs on first use, verifies their SHA-256 digests and reuses them from the tool cache. The existing JMeter `mirror`, `proxy`, `cache-dir` and `downloads-disabled` settings apply. For a manually provisioned installation, set `plugins-dir` to an absolute directory containing `casutg-3.1.1.jar` and `cmn-0.6.jar`. The generated plan uses one instrumented concurrency thread group; imported JMX files are not eligible. On Linux the generated plan can grow and gracefully shrink. Each retiring JMeter thread finishes its current scenario iteration, including trailing requests and postprocessors. Other threads retain their variables and can continue immediately. A completed decrease reports the remaining worker IDs and requires both the admission count and the native JMeter thread count to reach the target.
 
@@ -21,9 +21,28 @@ scenarios:
       - https://example.test/
 ```
 
-Generated k6 live control uses the same positive hold period and `max-vus` without `plugins-dir`. It requires Linux child-listener verification. Neither native live mode accepts a script or a simultaneous iteration limit. `max-vus` defaults to one. Runtime prerequisites and native observations are checked separately from the configuration schema.
+Generated k6 live control uses the same positive hold period and `max-vus` without `plugins-dir`. It requires Linux child-listener verification. These generated k6 and JMeter modes require a request list and a timed run. `max-vus` defaults to one. Runtime prerequisites and native observations are checked separately from the configuration schema.
 
 Generated k6 workloads can instead opt into `cohort-control` with finite `iterations` and `max-vus` up to 1000. This mode cannot be combined with `live-control` or `hold-for`; it controls case admission, rather than changing a native executor's VU setting. Both modes require initial concurrency no greater than the configured maximum. The `live-control-config` and `cohort-control-config` catalog entries describe these explicit extensions without changing the legacy unversioned configuration grammar. Linux is the currently exercised platform for these controls.
+
+## Authored Locust HTTP sessions
+
+A single-process headless Locust run can change the number of active virtual users while an authored Python Locustfile runs. Set a positive hold period and a maximum of 1–1000 users. The default maximum is one. The initial concurrency must fit within that maximum. The standalone configuration contract is `locust-live-control-config@1.0.0`.
+
+```yaml
+execution:
+  - executor: locust
+    scenario: checkout
+    concurrency: 1
+    hold-for: 30s
+    live-control: {max-vus: 4}
+scenarios:
+  checkout: {script: checkout.py}
+```
+
+Use one concrete `HttpUser` class with ordinary method tasks and Locust’s native user lifecycle and dispatcher. Set the desired concurrency on the execution. A class with its own `fixed_count` is ineligible. Authored `on_start` and `on_stop` hooks run on each original user. A decrease retires the newest admitted users. Each finishes its active hook or task, including requests made after a wait inside the task. The others keep their user objects and HTTP sessions. Increasing from zero starts fresh users. Draining users still count toward the physical cap. The observer publishes local worker IDs, the native user count, and which workers are draining.
+
+The control deadline bounds acknowledgement. A held request may finish later, after the caller received a timeout. Read the fresh observed count before sending the next revision. The configured end of the run and process shutdown follow Locust’s own stop semantics. Use ordinary execution for multiple user classes, distributed workers, custom runner or task dispatch, nested task sets, and load shapes. Background work that a task detaches from its user is outside the task boundary. Linux qualification uses Locust 2.43.1.
 
 ## Isolated Playwright cases
 

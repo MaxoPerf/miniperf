@@ -15,6 +15,7 @@ const profiles = {
   ],
   python: [
     ['load', '^(molotov native scenario|molotov honors two processes|locust native script)', 3],
+    ['locust-live-control', '^native Locust control', 2],
     ['load-python-evidence', '^native (Locust|Molotov)', 2],
     ['native-load-cli', '^CLI launches native (locust|molotov) ', 2],
   ],

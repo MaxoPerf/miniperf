@@ -12,6 +12,10 @@ export const controlSchemas = [
     properties:{...base.properties,executor:{const:'vegeta'},throughput:{...positive,maximum:1000000},iterations:{...positive,maximum:100000},
       'cohort-control':{type:'object',properties:{'max-vus':{...positive,maximum:64}},additionalProperties:false}},
     required:[...base.required,'throughput','iterations','cohort-control']}},
+  {id:'locust-live-control-config',version:'1.0.0',schema:{...base,$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:locust-live-control-config:1.0.0',
+    properties:{executor:{const:'locust'},scenario:{type:'object',properties:{script:{type:'string',minLength:1,pattern:'\\.py$'}},required:['script'],additionalProperties:false},
+      concurrency:{...positive,maximum:1000},'hold-for':{type:['string','number']},'live-control':{type:'object',properties:{'max-vus':{...positive,maximum:1000}},additionalProperties:false},
+      iterations:false,'ramp-up':false,throughput:false,processes:false,'cohort-control':false},required:[...base.required,'hold-for','live-control']}},
 ] as const;
 const ajv = new Ajv2020({strict:false,allErrors:true});
 const validators = controlSchemas.map(entry => ajv.compile(entry.schema));
@@ -21,17 +25,18 @@ function shape(index:number, input:unknown):string[] {
 function record(value:unknown):Obj {return value && typeof value === 'object' && !Array.isArray(value) ? value as Obj : {};}
 /** Validate pure configuration semantics; runtime verifies plugins and control registry separately. */
 export function validateLiveControlConfig(input:unknown, platform:NodeJS.Platform=process.platform):string[] {
- const errors=shape(0,input); if(errors.length)return errors;
+ const locust=record(input).executor==='locust';
+ const errors=shape(locust?3:0,input); if(errors.length)return errors;
  const exec=record(input), scenario=record(exec.scenario), control=record(exec['live-control']);
  const max=Number(control['max-vus'] ?? 1), concurrency=Number(exec.concurrency ?? 1);
- if (scenario.script !== undefined) errors.push('Live control requires a generated workload');
+ if (!locust && scenario.script !== undefined) errors.push('Live control requires a generated workload');
  if (max < concurrency) errors.push('max-vus must be at least concurrency');
  if (exec.iterations !== undefined) errors.push('Live control does not support iterations');
  try { if(durationMs(exec['hold-for']) <= 0) errors.push('Live control requires positive hold-for'); } catch {errors.push('Invalid hold-for');}
  if (exec.executor === 'k6') {
    if (platform !== 'linux') errors.push('k6 live control requires Linux');
    if (control['plugins-dir'] !== undefined) errors.push('k6 does not support plugins-dir');
- } else {
+ } else if (!locust) {
    if (max > 1000) errors.push('JMeter max-vus cannot exceed 1000');
    if (control['plugins-dir'] !== undefined && (typeof control['plugins-dir'] !== 'string' || !isAbsolute(control['plugins-dir']))) errors.push('JMeter requires an absolute plugins-dir');
  }

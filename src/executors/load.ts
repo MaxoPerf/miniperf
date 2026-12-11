@@ -1,3 +1,4 @@
+import {prepareLocustControl} from './load/locust-control.js';
 import {stopChild} from '../stop-child.js';
 import { pythonChildEnvironment } from '../prerequisites/python-environment.js';
 import {defaultJmeterProperties} from '../builtin-modules.js';
@@ -183,6 +184,7 @@ class NativeLoad implements LifecycleInstance {
   private executionEnv: NodeJS.ProcessEnv = {};
   private scenarioRef?: string;
   private maxControlVUs?: number;
+  private locustControl?: Awaited<ReturnType<typeof prepareLocustControl>>;
   private controlPort?: number;
   private rampBinding?: Awaited<ReturnType<typeof bindRampJmeter>>;
   private jmeterPluginDir?: string;
@@ -255,13 +257,14 @@ class NativeLoad implements LifecycleInstance {
     const script = scenario.script;
     if (this.config['live-control'] !== undefined) {
       const problems=validateLiveControlConfig({...this.config,executor:this.id});if(problems.length)throw new Error(problems.join('; '));
-      if (!['k6','jmeter'].includes(this.id) || script !== undefined || !this.owner.registerControl) throw new Error('Live control requires a generated load workload with a control registry');
+      if (!this.owner.registerControl) throw new Error('Live control requires a control registry');
       if (this.id === 'k6' && process.platform !== 'linux') throw new Error('k6 live control requires Linux child-listener verification');
       const control=mapping(this.config['live-control'],'live-control');
       if (Object.keys(control).some(key=>!['max-vus',...(this.id === 'jmeter' ? ['plugins-dir'] : [])].includes(key))) throw new Error('Unsupported live-control option');
       this.maxControlVUs=integer(control['max-vus'],1,'max-vus');
       const initial=integer(this.config.concurrency,1,'concurrency');
       if (this.maxControlVUs < initial || this.config['hold-for'] === undefined || durationMs(this.config['hold-for']) <= 0 || this.config.iterations !== undefined) throw new Error('Live control requires hold-for and max-vus at least concurrency');
+      if (this.id === 'locust') this.locustControl=await prepareLocustControl(this.dir,initial,this.maxControlVUs);
       if (this.id === 'jmeter') {
         if (this.maxControlVUs > 1000) throw new Error('JMeter control maximum is 1000 virtual users');
         const plugins=join(this.dir,'control-plugins');
@@ -305,7 +308,7 @@ class NativeLoad implements LifecycleInstance {
       }
       if (this.id === 'locust') {
         if (this.config['hold-for'] === undefined || this.config.iterations !== undefined || this.config['ramp-up'] !== undefined || this.config.throughput !== undefined) throw new Error('Locust requires hold-for; iteration, ramp-up and throughput overrides are unsupported');
-        await writeFile(join(this.dir,'miniperf_locust.py'), LOCUST_HOOK);
+        await writeFile(join(this.dir,'miniperf_locust.py'), (this.locustControl?.preamble ?? '') + LOCUST_HOOK);
       }
       return;
     }
@@ -372,6 +375,7 @@ class NativeLoad implements LifecycleInstance {
       await new Promise<void>((resolve,reject)=>socket.close(error=>error ? reject(error) : resolve()));
     }
     const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,'--no-usage-report',...this.k6Args,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterPluginDir ? [`-Jsearch_paths=${this.jmeterPluginDir}`] : []),...(this.jmeterControl ? [`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
+    if (this.locustControl) args.push('--miniperf-local-users');
     if (this.jmeterProperties) args.push('-q',this.jmeterProperties);
     if (this.rampBinding) args.push(...this.rampBinding.args);
     // Match the native KPI listener: a parent transaction contributes one row in both JTL formats.
@@ -384,7 +388,7 @@ class NativeLoad implements LifecycleInstance {
       let env=recordingEnvironment(context,this.nativeEnv);
       if (this.id === 'molotov' || this.id === 'locust') {
         const base=await pythonChildEnvironment(this.binary,cwd,{...process.env,...this.executionEnv},context.signal);
-        env={...recordingEnvironment(context,base), MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0',
+        env={...recordingEnvironment(context,base), ...this.locustControl?.env, MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0',
           MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script,
           PYTHONPATH:[this.dir,base.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')};
       }
@@ -393,6 +397,10 @@ class NativeLoad implements LifecycleInstance {
       this.child.once('error', error => { this.childError = error; });
       this.child.once('close', (code, signal) => { this.code=code; this.signalName=signal; this.done=true; });
     } finally { closeSync(out); closeSync(err); }
+    if (this.locustControl) {
+      context.registerControl!(await this.locustControl.registration(()=>this.done,context.signal));
+      return;
+    }
     if (this.jmeterControl) {
       const config=this.jmeterControl;
       const observe=async()=>{

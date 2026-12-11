@@ -4192,6 +4192,77 @@
     "changes": "Initial explicit control configuration"
   },
   {
+    "id": "locust-live-control-config",
+    "version": "1.0.0",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "executor": {
+          "const": "locust"
+        },
+        "scenario": {
+          "type": "object",
+          "properties": {
+            "script": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\.py$"
+            }
+          },
+          "required": [
+            "script"
+          ],
+          "additionalProperties": false
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "hold-for": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "live-control": {
+          "type": "object",
+          "properties": {
+            "max-vus": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          "additionalProperties": false
+        },
+        "iterations": false,
+        "ramp-up": false,
+        "throughput": false,
+        "processes": false,
+        "cohort-control": false
+      },
+      "required": [
+        "executor",
+        "scenario",
+        "hold-for",
+        "live-control"
+      ],
+      "additionalProperties": true,
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:locust-live-control-config:1.0.0"
+    },
+    "owner": "miniperf",
+    "producers": [
+      "configuration authors"
+    ],
+    "consumers": [
+      "load adapter"
+    ],
+    "digest": "sha256:cd0d2235784aabb9d6e40c7ce6b4f30f2c49eb32512c9ba2ee675389417a0336",
+    "changes": "Initial explicit control configuration"
+  },
+  {
     "id": "scenario-kpi-untimed",
     "version": "1.0.0",
     "owner": "miniperf",
