@@ -113,3 +113,20 @@ test('timer flushes a sparse completed second before finalization', {timeout:300
   await writer.finalize();
   assert.equal((await readRows(writer.kpiPath)).length, rows.length);
 });
+
+test('transaction wire moments follow independently observed histogram bin conventions',async t=>{
+  const {writer}=await setup(t);
+  for(const ms of [10.5,2048,4096]) await writer.add(sample(ms));
+  await writer.finalize();
+  const row=(await readRows(writer.kpiPath)).find(r=>r.label==='checkout' && r.outcome==='all');
+  assert.deepEqual(row.rt_hist,{'10':1,'2049':1,'4099':1});
+  assert.equal(row.sum_rt_ms,6154.5);assert.equal(row.sumsq_rt_ms,21000302);
+  assert.equal(row.min_rt_ms,10);assert.equal(row.max_rt_ms,4096);
+  assert.ok(Math.abs(row.avg_rt-2.0515)<1e-12);assert.ok(Math.abs(row.stdev_rt-1.6689208838847536)<1e-12);
+});
+
+test('transaction wire reflects initial histogram growth minimum observed in reference',async t=>{
+  const {writer}=await setup(t); await writer.add(sample(1500));await writer.add(sample(1900));await writer.finalize();
+  const row=(await readRows(writer.kpiPath)).find(r=>r.label==='checkout' && r.outcome==='all');
+  assert.equal(row.min_rt_ms,0);assert.equal(row.max_rt_ms,1900);
+});

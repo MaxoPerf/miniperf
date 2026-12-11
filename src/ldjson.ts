@@ -1,3 +1,4 @@
+import { transactionHistogramMedian, transactionRecordedValue, transactionReportedExtreme } from './hdr.js';
 import { open, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ResultAggregator, type MeasuredObservation } from './results.js';
@@ -107,8 +108,14 @@ export class LdjsonWriter {
       const rows=[...blended,...bucket.aggregate.buckets().filter(row=>!incomplete.has(dimension(row)))];
       const kpiLines = rows.map(row => {
         if (!row.rtHist || row.minRtMs === null || row.maxRtMs === null || row.avgRtSeconds === null || row.stddevRtMs === null) throw new Error('Missing segmented response-time histogram');
-        const base = {schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef, executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind, step_label:row.stepLabel ?? '', outcome:row.outcome, count:row.count, sum_rt_ms:row.sumRtMs, sumsq_rt_ms:row.sumsqRtMs, min_rt_ms:row.minRtMs, max_rt_ms:row.maxRtMs, rt_hist:row.rtHist};
-        return row.outcome === 'all' ? {...base, throughput:row.count, ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed, fail:row.knownFailures}), avg_rt:row.avgRtSeconds, stdev_rt:row.stddevRtMs / 1000, elapsed:row.avgRtSeconds * 1000} : base;
+        // Transaction wire moments use histogram equivalents; sidecar tiers retain measured moments.
+        const transaction=row.sampleKind==='transaction';
+        const bins=Object.entries(row.rtHist).map(([v,n])=>[Number(v),n] as const);
+        const sumsq=transaction ? bins.reduce((sum,[v,n])=>sum+v*v*n,0) : row.sumsqRtMs;
+        const meanMs=row.avgRtSeconds*1000;
+        const stdev=transaction ? Math.sqrt(bins.reduce((sum,[v,n])=>sum+(transactionHistogramMedian(v)-meanMs)**2*n,0)/row.count)/1000 : row.stddevRtMs/1000;
+        const base = {schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef, executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind, step_label:row.stepLabel ?? '', outcome:row.outcome, count:row.count, sum_rt_ms:row.sumRtMs, sumsq_rt_ms:sumsq, min_rt_ms:transaction ? (transactionRecordedValue(row.minRtMs)>1000 && transactionRecordedValue(row.maxRtMs)<=2000 ? 0 : transactionReportedExtreme(row.minRtMs)) : row.minRtMs, max_rt_ms:transaction ? transactionReportedExtreme(row.maxRtMs) : row.maxRtMs, rt_hist:row.rtHist};
+        return row.outcome === 'all' ? {...base, throughput:row.count, ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed, fail:row.knownFailures}), avg_rt:row.avgRtSeconds, stdev_rt:stdev, elapsed:row.avgRtSeconds * 1000} : base;
       });
       const errorLines = [...bucket.errors.values()].map(item => ({schema_version:1, source_kind:'error', aggregation:'1s', ...item, success:false, throughput:item.sample_count, fail:item.sample_count, elapsed:0, avg_rt:0}));
       if (kpiLines.length) await this.kpi.writeFile(kpiLines.map(row => JSON.stringify(row)).join('\n') + '\n');

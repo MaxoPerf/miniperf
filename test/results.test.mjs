@@ -50,7 +50,7 @@ test('keeps absent timings and run failures distinct from empty data', () => {
   assert.equal(result.sumRtMs, null);
 });
 
-test('rejects invalid input, honors measured zero and rounds histogram ties to even', () => {
+test('rejects invalid input, honors measured zero and bins transactions as recorded', () => {
   const a = new ResultAggregator();
   assert.throws(() => a.add(sample(-1)), /elapsedMs/);
   assert.throws(() => a.add(sample(1, 'all')), /outcome/);
@@ -58,7 +58,7 @@ test('rejects invalid input, honors measured zero and rounds histogram ties to e
   a.add(sample(0)); a.add(sample(0.5)); a.add(sample(1.5)); a.add(sample(2.5));
   const summary = a.snapshot();
   assert.equal(summary.count, 4); assert.equal(summary.sumRtMs, 4.5);
-  assert.deepEqual(summary.rtHist, { 0: 2, 2: 2 });
+  assert.deepEqual(summary.rtHist, { 0: 2, 1: 1, 2: 1 });
   assert.equal(summary.p95Ms, 2);
 });
 

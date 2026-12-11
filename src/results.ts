@@ -1,3 +1,4 @@
+import { transactionHistogramBin } from './hdr.js';
 import { summarizeKpiRows, type HistoricalKpiRow } from './kpi-rows.js';
 /** Canonical observations use epoch milliseconds and measured response time in milliseconds. */
 export type SampleKind = 'transaction' | 'step' | 'request';
@@ -176,7 +177,7 @@ export class ResultAggregator {
     if (o.elapsedMs !== null) {
       bucket.measured++; bucket.sum += o.elapsedMs; bucket.sumsq += o.elapsedMs ** 2;
       bucket.min = Math.min(bucket.min, o.elapsedMs); bucket.max = Math.max(bucket.max, o.elapsedMs);
-      const ms = roundEven(o.elapsedMs); bucket.hist.set(ms, (bucket.hist.get(ms) ?? 0) + 1);
+      const ms = o.sampleKind === 'transaction' ? transactionHistogramBin(o.elapsedMs) : roundEven(o.elapsedMs); bucket.hist.set(ms, (bucket.hist.get(ms) ?? 0) + 1);
     }
     if (o.responseCode !== undefined) { bucket.codesCount++; bucket.codes.set(o.responseCode, (bucket.codes.get(o.responseCode) ?? 0) + 1); }
     if (o.bytes !== undefined) { bucket.bytesCount++; bucket.bytesSum += o.bytes; }
@@ -237,7 +238,7 @@ export class ResultAggregator {
     if (hist && fresh.count && n && historical.rtHist) for(const [key,value] of Object.entries(historical.rtHist)) hist[key]=(hist[key]??0)+value;
     const pct=(q:number)=>{if(!hist||!count)return null;let total=0;for(const [ms,weight] of Object.entries(hist).sort(([a],[b])=>Number(a)-Number(b))){total+=weight;if(total>=count*q)return Number(ms);}return null;};
     const totals={...fresh.outcomes};if(historical.outcomes)for(const kind of outcomes)totals[kind]+=historical.outcomes[kind];
-    const errorDimension=(e:HistoricalErrorRow)=>JSON.stringify([e.timestamp,e.scenario_id,e.scenario_ref,e.executor,e.responseCode,e.responseMessage,e.errorType]);const namedErrors=new Set(this.historicalErrors.filter(e=>e.label!=='COMBINED').map(errorDimension));
+    const errorDimension=(e:HistoricalErrorRow)=>JSON.stringify([e.timestamp,e.scenario_id,e.scenario_ref,e.executor,e.runner_id??null,e.responseCode,e.responseMessage,e.errorType]);const namedErrors=new Set(this.historicalErrors.filter(e=>e.label!=='COMBINED').map(errorDimension));
     const selectedErrors=this.historicalErrors.filter(e=> (filter.scenarioId===undefined||e.scenario_id===filter.scenarioId) && (filter.scenarioRef===undefined||e.scenario_ref===filter.scenarioRef) && (filter.executor===undefined||e.executor===filter.executor) && (filter.label===undefined?(e.label!=='COMBINED'||!namedErrors.has(errorDimension(e))):e.label===filter.label) && (filter.fromMs===undefined||e.timestamp*1000>=filter.fromMs) && (filter.toMs===undefined||e.timestamp*1000<filter.toMs) && (!filter.outcome||filter.outcome==='all'||(filter.outcome==='failed_assertion' && e.errorType==='assertion')||(filter.outcome==='failed_error_code' && e.errorType==='error')));
     const errors=[...fresh.errors];for(const e of selectedErrors){const found=errors.find(v=>v.code===e.responseCode&&v.message===e.responseMessage);if(found)found.count+=e.sample_count;else errors.push({code:e.responseCode,message:e.responseMessage,count:e.sample_count});}
     return {...fresh,selectionUnavailable:unknown, count, outcomes:totals, knownFailures:fresh.knownFailures+(historical.outcomes?historical.outcomes.failed_assertion+historical.outcomes.failed_error_code:0), unclassified:fresh.unclassified+(historical.outcomes?0:n), unknownVerdicts:fresh.unknownVerdicts+(historical.outcomes?0:n),
@@ -263,5 +264,5 @@ export class ResultAggregator {
     return [...fresh,...historic];
   }
 }
-export interface HistoricalErrorRow { timestamp:number; scenario_id:string; scenario_ref?:string; executor:string; label:string; responseCode:string; responseMessage:string; errorType:'assertion'|'error'|'unknown'; sample_count:number; }
+export interface HistoricalErrorRow { runner_id?:string; timestamp:number; scenario_id:string; scenario_ref?:string; executor:string; label:string; responseCode:string; responseMessage:string; errorType:'assertion'|'error'|'unknown'; sample_count:number; }
 
