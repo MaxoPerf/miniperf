@@ -1,6 +1,9 @@
 execution:
   - executor: external-results-loader
+    scenario: checkout
     data-file: checkout.jtl
+scenarios:
+  checkout: {}
 reporting:
   - module: passfail
     criteria:
