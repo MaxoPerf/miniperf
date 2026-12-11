@@ -7,7 +7,7 @@ import { ResultAggregator, sampleKinds, type HistoricalErrorRow, type SampleKind
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { inferVersion, validate, type ErrorBodyItem } from './schemas/index.js';
 import { attachTerminal, terminalFilters, type TerminalFilter } from './terminal/index.js';
-import { selectTransactionEvidence } from './selected-evidence.js';
+import { selectScopedEvidence } from './selected-evidence.js';
 import { plainScenarios, plainSummary } from './terminal/plain.js';
 
 const MIB = 1024*1024;
@@ -140,7 +140,7 @@ export async function loadInspection(directory:string):Promise<{aggregate:Result
       const problems = validate('error-body-item',inferVersion('error-body-item',item),item);
       if (problems.length) throw new Error(`Invalid evidence: ${problems.join('; ')}`);
       verifyIdentity(item,scenario);
-      const key = JSON.stringify([item.scenario_id,item.label_id,item.error_key,item.role,item.role_index]);
+      const key = JSON.stringify([item.scenario_id,item.label_id,item.error_key,item.sample_kind ?? 'transaction',item.step_label ?? '',item.role,item.role_index]);
       if (slots.has(key)) throw new Error('Duplicate retained evidence slot');
       slots.add(key);
       evidence.push(item);
@@ -169,7 +169,7 @@ export async function runInspect(args:string[]):Promise<number> {
   }
   const saved=await loadInspection(path);
   const tier = explicitTier ?? 'transaction';
-  const selectedEvidence = () => tier === 'transaction' ? selectTransactionEvidence(saved.aggregate, saved.evidence, filter) : [];
+  const selectedEvidence = () => selectScopedEvidence(saved.aggregate, saved.evidence, tier, filter);
   if(plain){
     process.stdout.write([plainSummary(saved.aggregate,filter,tier),...plainScenarios(saved.aggregate,filter,tier)].join('\n')+'\n');
     if(showEvidence) for(const item of selectedEvidence()) process.stdout.write(JSON.stringify(item)+'\n');

@@ -75,7 +75,7 @@ test('saved mixed tiers select exactly one histogram and keep retained exchanges
   const pty = resolve('test/fixtures/terminal-scope-pty.py');
   const actions = [
     {expect:['SAVED','Requests: All requests','11 samples']},
-    {key:'e',expect:['Exchanges require whole-run transaction errors.']},
+    {key:'e',expect:['No captured exchange for this selection.']},
     {key:'e',expect:['Requests: All requests']},
     {key:'t',expect:['Transactions: All transactions','3 samples']},
   ];

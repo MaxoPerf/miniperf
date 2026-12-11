@@ -100,10 +100,15 @@ export function createEvidenceStore(options: EvidenceStoreOptions) {
       if (!publisher) return 'disabled';
       publisher.assertOpen();
       for (const [name,value] of [['scenario_id',input.scenario_id],['label_id',input.label_id]] as const) if (redact(value)!==value) throw new Error(`Sensitive data in evidence identity ${name}`);
+      if (input.step_label !== undefined && (typeof input.step_label !== 'string' || redact(input.step_label) !== input.step_label)) {
+        throw new Error('Invalid or sensitive evidence step_label');
+      }
       const sample: Snapshot = { schema_version:1, scenario_id:input.scenario_id, scenario_ref:redact(input.scenario_ref), executor:redact(input.executor), label_id:input.label_id, sample_label:input.sample_label === null ? null : redact(input.sample_label), timestamp:input.timestamp, duration_ms:input.duration_ms, response_code:redact(input.response_code), response_message:input.response_message === null ? null : limit(redact(input.response_message), MESSAGE_CAP), error_key:limit(redact(input.error_key), MESSAGE_CAP), capture_source:redact(input.capture_source),
+        ...(input.sample_kind !== undefined && {sample_kind:input.sample_kind}),
+        ...(input.step_label !== undefined && {step_label:input.step_label}),
         request:{...side(input.request),method:redact(input.request.method),url:input.request.url === null ? null : limit(redact(input.request.url), URL_CAP)}, response:{...side(input.response),status:input.response.status} };
       validateItem({...sample,role:'first',role_index:0});
-      const key = JSON.stringify([options.runnerId,input.scenario_id,input.label_id,input.error_key]);
+      const key = JSON.stringify([options.runnerId,input.scenario_id,input.label_id,input.error_key,sample.sample_kind ?? 'transaction',sample.step_label ?? '']);
       const existing = slots.get(key);
       if (!existing && slots.size >= maxKeys) { stats.droppedKeys++; return 'dropped_key_cap'; }
       const next = existing ? {first:existing.first,last:sample,recent:[...existing.recent,sample].slice(-5)} : {first:sample,last:sample,recent:[sample]};

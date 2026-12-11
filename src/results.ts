@@ -328,7 +328,7 @@ export class ResultAggregator {
       (filter.scenarioRef === undefined || b.scenarioRef === filter.scenarioRef) &&
       (filter.executor === undefined || b.executor === filter.executor) &&
       (filter.label === undefined ? !b.rollupAlias : b.label === filter.label || (filter.label === 'COMBINED' && b.rollupAlias === undefined)) &&
-      (filter.stepLabel === undefined || b.stepLabel === filter.stepLabel) &&
+      (filter.stepLabel === undefined || (b.stepLabel ?? '') === filter.stepLabel) &&
       (filter.fromMs === undefined || b.timestampMs >= filter.fromMs) &&
       (filter.toMs === undefined || b.timestampMs < filter.toMs));
     return this.summarizeScope(matches,this.historical,this.historicalErrors,filter);
@@ -357,7 +357,7 @@ export class ResultAggregator {
     const errorRows=filter.label === undefined ? independentErrors(errorsInScope) : errorsInScope;
     const selectedErrors=errorRows.filter(e =>
       (e.sample_kind ?? 'transaction') === (filter.sampleKind ?? 'transaction') &&
-      (filter.stepLabel === undefined || e.step_label === filter.stepLabel) &&
+      (filter.stepLabel === undefined || (e.step_label ?? '') === filter.stepLabel) &&
       (filter.scenarioId === undefined || e.scenario_id === filter.scenarioId) &&
       (filter.scenarioRef === undefined || e.scenario_ref === filter.scenarioRef) &&
       (filter.executor === undefined || e.executor === filter.executor) &&

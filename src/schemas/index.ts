@@ -1,3 +1,4 @@
+import type { SampleKind } from '../results.js';
 import {readGauges, type GaugeRow} from '../kpi-gauges.js';
 import { outcomeSegmentErrors } from '../outcome-segments.js';
 import { mcpReadToolSchema } from '@maxoperf/miniperf-sdk';
@@ -16,6 +17,7 @@ export interface BodySide {
 }
 export interface ErrorBodyItem {
   schema_version: 1; scenario_id: string; scenario_ref: string; executor: string;
+  sample_kind?: SampleKind; step_label?: string;
   label_id: string; sample_label: string | null; role: 'first' | 'last' | 'last_n';
   role_index: number; timestamp: number; duration_ms: number | null; response_code: string;
   response_message: string | null; error_key: string; capture_source: string;
@@ -32,7 +34,7 @@ const sideProperties = {
 };
 const sideRequired = Object.keys(sideProperties);
 function evidenceSchema(version: Version): Schema {
-  const availability = version === '1.1.0' ? { body_availability: { type: 'string', enum: ['captured', 'known_empty', 'unavailable'], 'x-since': '1.1.0' } } : {};
+  const availability = version !== '1.0.0' ? { body_availability: { type: 'string', enum: ['captured', 'known_empty', 'unavailable'], 'x-since': '1.1.0' } } : {};
   const side = (extra: Schema) => ({ type: 'object', properties: { ...sideProperties, ...availability, ...extra }, required: [...sideRequired, ...Object.keys(extra)], additionalProperties: true });
   const properties = {
     schema_version: { const: 1 }, scenario_id: str, scenario_ref: str, executor: str,
@@ -42,7 +44,11 @@ function evidenceSchema(version: Version): Schema {
     response_message: nullableString, error_key: str,
     request: side({ method: str, url: nullableString }), response: side({ status: nullableNumber }), capture_source: str,
   };
-  return { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:error-body-item:${version}`, title: 'Failed exchange evidence', type: 'object', properties, required: Object.keys(properties), additionalProperties: true };
+  const scope = version === '1.2.0' ? {
+    sample_kind: {enum:['transaction','step','request'], description:'Native sample tier. Historical exchanges without a tier belong to the transaction view.', 'x-since':'1.2.0'},
+    step_label: {type:'string', description:'Native step dimension for an explicitly tiered exchange. An absent or empty label denotes no step.', 'x-since':'1.2.0'},
+  } : {};
+  return { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:error-body-item:${version}`, title: 'Failed exchange evidence', type: 'object', properties: {...properties,...scope}, required: Object.keys(properties), additionalProperties: true };
 }
 function freeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -51,9 +57,9 @@ function freeze<T>(value: T): T {
   }
   return value;
 }
-const entries: { id: string; version: Version; owner: string; producers: string[]; consumers: string[]; schema: Schema; digest: string; changes: string }[] = (['1.0.0', '1.1.0'] as const).map(version => {
+const entries: { id: string; version: Version; owner: string; producers: string[]; consumers: string[]; schema: Schema; digest: string; changes: string }[] = (['1.0.0', '1.1.0', '1.2.0'] as const).map(version => {
   const schema = evidenceSchema(version);
-  return { id: 'error-body-item', version, owner: 'miniperf', producers: ['capture adapters'], consumers: ['local evidence readers'], schema, digest: `sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`, changes: version === '1.0.0' ? 'Initial numeric v1 evidence format' : 'Add optional per-side body availability' };
+  return { id: 'error-body-item', version, owner: 'miniperf', producers: ['capture adapters'], consumers: ['local evidence readers'], schema, digest: `sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`, changes: version === '1.0.0' ? 'Initial numeric v1 evidence format' : version === '1.1.0' ? 'Add optional per-side body availability' : 'Add optional native sample tier and step label to exchange roles.' };
 });
 const stringArray = { type: 'array', items: str };
 const sdkSchemas: Record<string, Schema> = {
@@ -241,6 +247,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
   const size = (label: string, text: string | null, max: number) => {
     if (text !== null && Buffer.byteLength(text, 'utf8') > max) errors.push(`${label} exceeds ${max} bytes`);
   };
+  if (version === '1.2.0' && item.step_label !== undefined && item.sample_kind === undefined) errors.push('step_label requires sample_kind');
   size('request.url', item.request.url, 8192);
   size('response_message', item.response_message, 2048);
   for (const [name, side] of [['request', item.request], ['response', item.response]] as const) {
@@ -280,6 +287,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   const item = value as Partial<ErrorBodyItem> | null;
   if (!item || item.schema_version !== 1) throw new Error('Unsupported evidence wire version');
+  if (Object.hasOwn(item,'sample_kind') || Object.hasOwn(item,'step_label')) return '1.2.0';
   return item.request?.body_availability !== undefined || item.response?.body_availability !== undefined ? '1.1.0' : '1.0.0';
 }
 

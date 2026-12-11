@@ -63,7 +63,7 @@ test('read filters and evidence navigation preserve write-target identity', asyn
   ui.refresh();
   input.emit('data','jtwe');
   assert.match(output.frame,/Selected scenario \/ search/);
-  assert.match(output.frame,/Exchanges require whole-run transaction errors/);
+  assert.match(output.frame,/Exchanges require whole-run failures/);
   assert.equal(reads,0);
   assert.deepEqual(sent,[]);
   input.emit('data','c');
@@ -124,9 +124,9 @@ test('shipped inspect CLI scopes all three tiers and observed windows in a resiz
     {key:'.',expect:['00:03:20 UTC','Window p95 40 ms']},
     {key:'t',expect:['00:03:20 UTC','Requests: All requests  |  0 samples','No requests match this scope.','Latest second p95 75 ms']},
     {key:'w',expect:['Whole run','3 samples','All-run p95 400 ms','Latest second p95 75 ms','Selected scenario / search']},
-    {key:'e',expect:['Exchanges require whole-run transaction errors.']},
-    {resize:[160,48],expect:['Selected scenario / search','Exchanges require','Requests: 3']},
-    {resize:[120,32],expect:['Selected scenario / search','Exchanges require whole-run transaction errors.','Requests: 3']},
+    {key:'e',expect:['Exchange details hidden; reopen with --show-evidence.']},
+    {resize:[160,48],expect:['Selected scenario / search','Exchange details hidden','Requests: 3']},
+    {resize:[120,32],expect:['Selected scenario / search','Exchange details hidden','Requests: 3']},
     {key:'?',expect:['Keyboard help','Time window','next observed second']},
     {key:'window',expect:['Search bindings  window','Time window']},
     {key:'\x1b',expect:['Whole run','Requests: All requests','Selected scenario / search']},

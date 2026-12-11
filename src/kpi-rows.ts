@@ -96,7 +96,7 @@ export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: His
   let rows = input.filter(r => (r.sample_kind ?? 'transaction') === (filter.sampleKind ?? 'transaction') &&
     (filter.scenarioId === undefined || r.scenario_id === filter.scenarioId) && (filter.scenarioRef === undefined || r.scenario_ref === filter.scenarioRef) &&
     (filter.executor === undefined || r.executor === filter.executor) && (filter.label === undefined || r.label === filter.label) &&
-    (filter.stepLabel === undefined || r.step_label === filter.stepLabel) && (filter.fromMs === undefined || r.timestamp*1000 >= filter.fromMs) &&
+    (filter.stepLabel === undefined || (r.step_label ?? '') === filter.stepLabel) && (filter.fromMs === undefined || r.timestamp*1000 >= filter.fromMs) &&
     (filter.toMs === undefined || r.timestamp*1000 < filter.toMs));
   // When specific labels exist, the corresponding aggregate label is redundant.
   if (filter.label === undefined) rows = independentKpiRows(rows);

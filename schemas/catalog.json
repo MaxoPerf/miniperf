@@ -428,6 +428,243 @@
     "changes": "Add optional per-side body availability"
   },
   {
+    "id": "error-body-item",
+    "version": "1.2.0",
+    "owner": "miniperf",
+    "producers": [
+      "capture adapters"
+    ],
+    "consumers": [
+      "local evidence readers"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:error-body-item:1.2.0",
+      "title": "Failed exchange evidence",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "scenario_id": {
+          "type": "string"
+        },
+        "scenario_ref": {
+          "type": "string"
+        },
+        "executor": {
+          "type": "string"
+        },
+        "label_id": {
+          "type": "string"
+        },
+        "sample_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "enum": [
+            "first",
+            "last",
+            "last_n"
+          ]
+        },
+        "role_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "timestamp": {
+          "type": "number",
+          "x-unit": "epoch milliseconds"
+        },
+        "duration_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "x-unit": "milliseconds"
+        },
+        "response_code": {
+          "type": "string"
+        },
+        "response_message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_key": {
+          "type": "string"
+        },
+        "request": {
+          "type": "object",
+          "properties": {
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "body_text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body_truncated": {
+              "type": "boolean"
+            },
+            "body_bytes": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "body_encoding": {
+              "type": "string"
+            },
+            "body_content_type": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body_availability": {
+              "type": "string",
+              "enum": [
+                "captured",
+                "known_empty",
+                "unavailable"
+              ],
+              "x-since": "1.1.0"
+            },
+            "method": {
+              "type": "string"
+            },
+            "url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "headers",
+            "body_text",
+            "body_truncated",
+            "body_bytes",
+            "body_encoding",
+            "body_content_type",
+            "method",
+            "url"
+          ],
+          "additionalProperties": true
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "body_text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body_truncated": {
+              "type": "boolean"
+            },
+            "body_bytes": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "body_encoding": {
+              "type": "string"
+            },
+            "body_content_type": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body_availability": {
+              "type": "string",
+              "enum": [
+                "captured",
+                "known_empty",
+                "unavailable"
+              ],
+              "x-since": "1.1.0"
+            },
+            "status": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "headers",
+            "body_text",
+            "body_truncated",
+            "body_bytes",
+            "body_encoding",
+            "body_content_type",
+            "status"
+          ],
+          "additionalProperties": true
+        },
+        "capture_source": {
+          "type": "string"
+        },
+        "sample_kind": {
+          "enum": [
+            "transaction",
+            "step",
+            "request"
+          ],
+          "description": "Native sample tier. Historical exchanges without a tier belong to the transaction view.",
+          "x-since": "1.2.0"
+        },
+        "step_label": {
+          "type": "string",
+          "description": "Native step dimension for an explicitly tiered exchange. An absent or empty label denotes no step.",
+          "x-since": "1.2.0"
+        }
+      },
+      "required": [
+        "schema_version",
+        "scenario_id",
+        "scenario_ref",
+        "executor",
+        "label_id",
+        "sample_label",
+        "role",
+        "role_index",
+        "timestamp",
+        "duration_ms",
+        "response_code",
+        "response_message",
+        "error_key",
+        "request",
+        "response",
+        "capture_source"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:dc013b67fb46da1d6309347079deed3c538db977d3afc81e26b65995e7461d46",
+    "changes": "Add optional native sample tier and step label to exchange roles."
+  },
+  {
     "id": "sample-event",
     "version": "1.0.0",
     "owner": "miniperf-sdk",

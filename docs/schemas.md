@@ -6,6 +6,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | --- | --- | --- | --- | --- |
 | error-body-item | 1.0.0 | miniperf | `sha256:db9e18a536e4256dc0ac9dadda86b345a500f85d584bc46786778d2e76803cb4` | Initial numeric v1 evidence format |
 | error-body-item | 1.1.0 | miniperf | `sha256:4fd3cea5d8841d0072ac2a6f48164d1ed7346d4e41b77faf1052f20161a7676a` | Add optional per-side body availability |
+| error-body-item | 1.2.0 | miniperf | `sha256:dc013b67fb46da1d6309347079deed3c538db977d3afc81e26b65995e7461d46` | Add optional native sample tier and step label to exchange roles. |
 | sample-event | 1.0.0 | miniperf-sdk | `sha256:ceca8333b680d034a53c4212fe91be9801c4f6381886d6d87165373cbc16382c` | Initial SDK contract |
 | control-command | 1.0.0 | miniperf-sdk | `sha256:1dd46856ab54660fd4b15688f003df82fa4715d8383d8c47e7000f37119c1619` | Initial SDK contract |
 | plugin-manifest | 1.0.0 | miniperf-sdk | `sha256:1daf0cd5ba95fd99268cf2b8f2b2b67395a4e58f854d09aad8f87029fad58639` | Initial SDK contract |

@@ -1,0 +1,45 @@
+[
+  {
+    "id": "error-body-item",
+    "version": "1.2.0",
+    "value": {
+      "schema_version": 1,
+      "scenario_id": "scn-0000000002",
+      "scenario_ref": "checkout",
+      "executor": "playwright",
+      "label_id": "lbl-25ec792990",
+      "sample_label": "checkout",
+      "timestamp": 1796955110414,
+      "duration_ms": 14.606,
+      "response_code": "503",
+      "response_message": "Service Unavailable",
+      "error_key": "503 Service Unavailable",
+      "capture_source": "playwright-trace",
+      "request": {
+        "headers": {},
+        "body_text": null,
+        "body_truncated": false,
+        "body_bytes": 0,
+        "body_encoding": "utf-8",
+        "body_content_type": null,
+        "body_availability": "unavailable",
+        "method": "GET",
+        "url": "https://checkout.invalid/items"
+      },
+      "response": {
+        "headers": {},
+        "body_text": "catalog unavailable",
+        "body_truncated": false,
+        "body_bytes": 19,
+        "body_encoding": "utf-8",
+        "body_content_type": "text/plain",
+        "body_availability": "captured",
+        "status": 503
+      },
+      "role": "first",
+      "role_index": 0,
+      "sample_kind": "request",
+      "step_label": "catalog"
+    }
+  }
+]

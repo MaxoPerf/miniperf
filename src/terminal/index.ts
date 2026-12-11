@@ -5,7 +5,7 @@ import { ConcurrencySheet } from './controls.js';
 import type { ControlCommand } from '../control.js';
 import type { RegistryReceipt, ControlEvent } from '../controls/registry.js';
 import { sampleKinds, type ResultAggregator, type ResultFilter, type ResultSummary, type SampleKind, type SampleOutcome } from '../results.js';
-import { selectTransactionEvidence } from '../selected-evidence.js';
+import { selectScopedEvidence } from '../selected-evidence.js';
 import { bodyAvailability } from '../evidence.js';
 import type { ErrorBodyItem } from '../schemas/index.js';
 
@@ -59,8 +59,8 @@ function percentiles(label: string, summary: ResultSummary | undefined): string 
   return `${label} p95 ${ms(available ? summary.p95Ms : null)} · p99 ${ms(available ? summary.p99Ms : null)}`;
 }
 
-function exchangeScope(tier: SampleKind, window: TerminalWindow, filter: TerminalFilter): boolean {
-  return tier === 'transaction' && window === 'run' && filter !== 'passed';
+function exchangeScope(window: TerminalWindow, filter: TerminalFilter): boolean {
+  return window === 'run' && filter !== 'passed';
 }
 
 
@@ -118,11 +118,11 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
       details.push([`${categories.assertion} assertion`,`${categories.errorCode} error-code`,
         ...(categories.unclassified ? [`${categories.unclassified} unclassified`] : [])].join(' · '));
     }
-    if (!exchangeScope(tier,window,state.filter)) details.push('Exchange roles outside this scope.');
+    if (!exchangeScope(window,state.filter)) details.push('Exchange roles outside this scope.');
     else if (!state.evidenceEnabled) details.push(state.evidenceNotice ?? 'Exchange capture is off.');
     else if (first.multipleExecutors || detail.selectionUnavailable || state.evidenceError) details.push('Exchange attribution unavailable.');
     else {
-      const roles=selectTransactionEvidence(aggregate,state.evidence ?? [],state.filter,selected);
+      const roles=selectScopedEvidence(aggregate,state.evidence ?? [],tier,state.filter,selected);
       if (!roles.length) details.push('No attributed exchange roles.');
       else {
         const matched=roles.filter(item=>item.evidence_match==='error_group').length;
@@ -132,16 +132,15 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
   } else if (detail && first) {
     details.push(`Executor: ${first.multipleExecutors ? 'Multiple' : first.executor}`,`${tierNames[tier]}: ${count(detail)}`,
       percentiles('Window',detail));
-    // Historical error-group records have no sample tier. Child views show their own counted failures.
     if (tier !== 'transaction' && !detail.selectionUnavailable) details.push(`Known failures: ${detail.knownFailures}`);
-    if(tier === 'transaction' && !detail.selectionUnavailable && detail.errors.length) details.push(...detail.errors.map(e=>`Error ${e.code}: ${e.message} (${e.count})`));
+    if(!detail.selectionUnavailable && detail.errors.length) details.push(...detail.errors.map(e=>`Error ${e.code}: ${e.message} (${e.count})`));
     if(state.detail) {
-      if(!exchangeScope(tier,window,state.filter)) details.push('Exchanges require whole-run transaction errors.');
+      if(!exchangeScope(window,state.filter)) details.push('Exchanges require whole-run failures.');
       else if(first.multipleExecutors) details.push('Exchange identity is unavailable for this selection.');
       else if(!state.evidenceEnabled) details.push(state.evidenceNotice ?? 'Exchange capture is off.');
       else if(state.evidenceError) details.push(`Exchange unavailable: ${state.evidenceError}`);
       else {
-        const evidence = selectTransactionEvidence(aggregate,state.evidence ?? [],state.filter,selected);
+        const evidence = selectScopedEvidence(aggregate,state.evidence ?? [],tier,state.filter,selected);
         if (!evidence.length) details.push(detail.selectionUnavailable ? 'Exchange identity is unavailable for this selection.' :
           'No captured exchange for this selection.');
         else {
@@ -232,7 +231,7 @@ export function attachTerminal(options: TerminalOptions) {
       selectedId ??= [...index.scenarios.keys()].sort()[0];
       let evidence: readonly ErrorBodyItem[] | undefined, evidenceError: string | undefined;
       const scenario = selectedId ? index.scenarios.get(selectedId) : undefined;
-      if ((detail || explain) && scenario && !scenario.multipleExecutors && exchangeScope(tier,window,filter) && options.evidenceEnabled) {
+      if ((detail || explain) && scenario && !scenario.multipleExecutors && exchangeScope(window,filter) && options.evidenceEnabled) {
         try { evidence = options.evidence?.(); } catch(error) { evidenceError=error instanceof Error ? error.message : String(error); }
       }
       base = renderScope({aggregator:options.aggregator,status,filter,tier,window,selectedId,evidence,evidenceError,

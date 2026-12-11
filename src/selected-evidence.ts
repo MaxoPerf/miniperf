@@ -1,5 +1,5 @@
 import { stableLabelCatalogId } from './error-identity.js';
-import type { ResultAggregator, ResultFilter, SampleOutcome } from './results.js';
+import type { ResultAggregator, ResultFilter, SampleKind, SampleOutcome } from './results.js';
 import type { ErrorBodyItem } from './schemas/index.js';
 
 const failureOutcomes = ['failed_error_code','failed_assertion'] as const;
@@ -24,14 +24,15 @@ function failureClasses(aggregate: ResultAggregator, scope: ResultFilter): Failu
   return classes;
 }
 
-/** Relate retained exchange roles to classified transactions at their original label. */
-export function selectTransactionEvidence(aggregate: ResultAggregator, items: readonly ErrorBodyItem[],
-  outcome: SampleOutcome | 'all', selectedScenario?: string): InspectedEvidence[] {
+/** Relate retained exchange roles to classified failures at their original tier, step and label. */
+export function selectScopedEvidence(aggregate: ResultAggregator, items: readonly ErrorBodyItem[],
+  tier: SampleKind, outcome: SampleOutcome | 'all', selectedScenario?: string): InspectedEvidence[] {
   if (outcome === 'passed' || !items.length) return [];
-  const {scenarios} = aggregate.scopeIndex('transaction');
+  const {scenarios} = aggregate.scopeIndex(tier);
   const populations = new Map<string,{catalogId:string; classes:FailureClass[]}>();
   const result: InspectedEvidence[] = [];
   for (const item of items) {
+    if ((item.sample_kind ?? 'transaction') !== tier) continue;
     if (selectedScenario !== undefined && item.scenario_id !== selectedScenario) continue;
     const scenario = scenarios.get(item.scenario_id);
     const label = item.sample_label;
@@ -39,11 +40,13 @@ export function selectTransactionEvidence(aggregate: ResultAggregator, items: re
         (scenario.scenarioRef ?? item.scenario_id) !== item.scenario_ref || !item.label_id ||
         !label || label === 'COMBINED' || !scenario.labels.has(label)) continue;
 
-    const identity = JSON.stringify([item.scenario_id,item.scenario_ref,item.executor,label]);
+    // Legacy captures used the full transaction label. Typed captures identify an exact native step dimension.
+    const stepLabel = item.sample_kind === undefined ? undefined : item.step_label ?? '';
+    const identity = JSON.stringify([item.scenario_id,item.scenario_ref,item.executor,label,stepLabel]);
     let population = populations.get(identity);
     if (!population) {
       const classes = failureClasses(aggregate,{scenarioId:item.scenario_id,scenarioRef:scenario.scenarioRef,
-        executor:item.executor,sampleKind:'transaction',label});
+        executor:item.executor,sampleKind:tier,stepLabel,label});
       population = {catalogId:stableLabelCatalogId(label),classes};
       populations.set(identity,population);
     }
@@ -60,4 +63,9 @@ export function selectTransactionEvidence(aggregate: ResultAggregator, items: re
     }
   }
   return result;
+}
+
+export function selectTransactionEvidence(aggregate: ResultAggregator, items: readonly ErrorBodyItem[],
+  outcome: SampleOutcome | 'all', selectedScenario?: string): InspectedEvidence[] {
+  return selectScopedEvidence(aggregate, items, 'transaction', outcome, selectedScenario);
 }
