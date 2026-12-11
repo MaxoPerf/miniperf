@@ -1,3 +1,4 @@
+import { expandOutcomeRows } from './outcome-segments.js';
 import type { SampleKind, SampleOutcome } from './results.js';
 
 /** Historical wire rows are merged as weighted populations, never expanded into observations.
@@ -78,6 +79,7 @@ function passedPopulation(all: HistoricalKpiRow, passed: HistoricalKpiRow | unde
 export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: HistoricalFilter = {}): HistoricalSummary {
   for (const bound of [filter.fromMs,filter.toMs]) if (bound !== undefined && (!Number.isSafeInteger(bound) || bound < 0 || bound % 1000)) throw new RangeError('window bounds must be whole seconds');
   if (filter.fromMs !== undefined && filter.toMs !== undefined && filter.fromMs > filter.toMs) throw new RangeError('invalid window');
+  input = expandOutcomeRows(input);
   for (const row of input) validate(row);
   let rows = input.filter(r => (r.sample_kind ?? 'transaction') === (filter.sampleKind ?? 'transaction') &&
     (filter.scenarioId === undefined || r.scenario_id === filter.scenarioId) && (filter.scenarioRef === undefined || r.scenario_ref === filter.scenarioRef) &&

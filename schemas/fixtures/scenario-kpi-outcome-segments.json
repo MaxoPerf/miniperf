@@ -1,0 +1,44 @@
+[
+  {
+    "id": "scenario-kpi",
+    "version": "1.1.0",
+    "value": {
+      "schema_version": 1,
+      "source_kind": "kpi",
+      "scenario_id": "scn-0000000001",
+      "scenario_ref": "cart",
+      "executor": "gatling",
+      "timestamp": 1,
+      "label": "cart",
+      "sample_kind": "transaction",
+      "step_label": "",
+      "outcome": "all",
+      "count": 3,
+      "succ": 2,
+      "fail": 1,
+      "rt_hist": {
+        "0": 1,
+        "10": 1,
+        "700": 1
+      },
+      "sum_rt_ms": 710,
+      "sumsq_rt_ms": 490100,
+      "min_rt_ms": 0,
+      "max_rt_ms": 700,
+      "outcome_segments": [
+        {
+          "outcome": "passed",
+          "count": 2,
+          "rt_hist": {
+            "0": 1,
+            "10": 1
+          },
+          "sum_rt_ms": 10,
+          "sumsq_rt_ms": 100,
+          "min_rt_ms": 0,
+          "max_rt_ms": 10
+        }
+      ]
+    }
+  }
+]

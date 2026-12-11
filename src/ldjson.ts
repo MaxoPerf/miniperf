@@ -1,3 +1,4 @@
+import { materializeOutcomeRows } from './outcome-segments.js';
 import { ResultWatermarks, resultPartition, type ResultSource } from './result-watermarks.js';
 import { isUntimedMarker, sidecarPath, type UntimedKpiRow } from './untimed.js';
 import { transactionHistogramMedian, transactionRecordedValue, transactionReportedExtreme } from './hdr.js';
@@ -10,6 +11,7 @@ export interface LdjsonOptions {
   directory: string;
   sources?: readonly ResultSource[];
   allowUntimed?: boolean;
+  kpiFormat?: 'saved' | 'managed-v1';
   onClosedSecond?: (timestampMs: number) => void;
   maxBufferedSamples?: number;
   flushIntervalMs?: number;
@@ -41,6 +43,7 @@ export class LdjsonWriter {
   private readonly error: FileHandle;
   private readonly max: number;
   private allowUntimed = true;
+  private managedKpis = false;
   private untimed?: FileHandle;
   private onClosedSecond?: (timestampMs: number) => void;
   private readonly pending = new Map<string, Bucket & {partition:string; second:number}>();
@@ -68,7 +71,8 @@ export class LdjsonWriter {
       const writer = new LdjsonWriter(kpi, await reserve(options.directory, 'maxoperf-errors'), max);
       writer.onClosedSecond = options.onClosedSecond;
       if (options.sources) writer.sources = new ResultWatermarks(options.sources);
-      writer.allowUntimed = options.allowUntimed !== false;
+      writer.managedKpis = options.kpiFormat === 'managed-v1';
+      writer.allowUntimed = options.allowUntimed !== false && !writer.managedKpis;
       if (interval) {
         writer.timer = setInterval(() => {
           if (!writer.closing && (writer.pending.size || writer.criteriaSeconds.size)) {
@@ -186,7 +190,7 @@ export class LdjsonWriter {
         return row.outcome === 'all' ? {...base, throughput:row.count, ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed, fail:row.knownFailures}), avg_rt:row.avgRtSeconds, stdev_rt:stdev, elapsed:row.avgRtSeconds * 1000} : base;
       })];
       const errorLines = [...bucket.errors.values()].map(item => ({schema_version:1, source_kind:'error', aggregation:'1s', ...item, success:false, throughput:item.sample_count, fail:item.sample_count, elapsed:0, avg_rt:0}));
-      if (kpiLines.length) await this.kpi.writeFile(kpiLines.map(row => JSON.stringify(row)).join('\n') + '\n');
+      if (kpiLines.length) await this.kpi.writeFile(materializeOutcomeRows(kpiLines,this.managedKpis).map(row => JSON.stringify(row)).join('\n') + '\n');
       if (errorLines.length) await this.error.writeFile(errorLines.map(row => JSON.stringify(row)).join('\n') + '\n');
       this.pending.delete(key); this.buffered -= bucket.samples;
       if (this.sources) this.sealed.set(partition, (second + 1) * 1000);
@@ -208,8 +212,9 @@ export class LdjsonWriter {
     return this.enqueue(async () => {
       if (kpis.some(isUntimedMarker) && !untimed.length) throw new Error('Untimed sidecar required for timing-unavailable KPI counts');
       for (const row of kpis) this.observeSecond(Number(row.timestamp) * 1000);
+      const output = materializeOutcomeRows(kpis,this.managedKpis);
       await this.writeSidecar(untimed);
-      if(kpis.length)await this.kpi.writeFile(kpis.map(row=>JSON.stringify(row)).join('\n')+'\n');
+      if(output.length)await this.kpi.writeFile(output.map(row=>JSON.stringify(row)).join('\n')+'\n');
       if(errors.length)await this.error.writeFile(errors.map(row=>JSON.stringify({...row,responseCode:redactResultText(String(row.responseCode??'')),responseMessage:redactResultText(String(row.responseMessage??''))})).join('\n')+'\n');
     });
   }

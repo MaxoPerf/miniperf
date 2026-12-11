@@ -1,3 +1,4 @@
+import { expandOutcomeRows } from './outcome-segments.js';
 import type { UntimedKpiRow } from './untimed.js';
 import { transactionHistogramBin } from './hdr.js';
 import { summarizeKpiRows, type HistoricalKpiRow } from './kpi-rows.js';
@@ -181,7 +182,7 @@ export class ResultAggregator {
     return {latestMs,scenarios};
   }
   addHistoricalRows(rows: readonly HistoricalKpiRow[], errors: readonly HistoricalErrorRow[] = []): void {
-    const next=[...this.historical,...structuredClone(rows)]; summarizeKpiRows(next);
+    const next=[...this.historical,...expandOutcomeRows(structuredClone(rows))]; summarizeKpiRows(next);
     this.historical=next; this.historicalErrors.push(...structuredClone(errors));
   }
 

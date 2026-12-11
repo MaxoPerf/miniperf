@@ -925,6 +925,188 @@
     "changes": "Initial numeric v1 scenario result"
   },
   {
+    "id": "scenario-kpi",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "runner"
+    ],
+    "consumers": [
+      "result readers"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:scenario-kpi:1.1.0",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "scenario_id": {
+          "type": "string"
+        },
+        "scenario_ref": {
+          "type": "string"
+        },
+        "executor": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "source_kind": {
+          "const": "kpi"
+        },
+        "sample_kind": {
+          "enum": [
+            "transaction",
+            "step",
+            "request"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "all",
+            "passed",
+            "failed_error_code",
+            "failed_assertion",
+            null,
+            ""
+          ]
+        },
+        "count": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "rt_hist": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "x-unit": "milliseconds"
+        },
+        "sum_rt_ms": {
+          "type": "number"
+        },
+        "sumsq_rt_ms": {
+          "type": "number"
+        },
+        "min_rt_ms": {
+          "type": "number"
+        },
+        "max_rt_ms": {
+          "type": "number"
+        },
+        "outcome_segments": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "x-since": "1.1.0",
+          "description": "Measured subsets of a blended bucket with complete verdict counts and incomplete classification.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "passed",
+                  "failed_error_code",
+                  "failed_assertion"
+                ]
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "sum_rt_ms": {
+                "type": "number",
+                "minimum": 0,
+                "x-unit": "milliseconds"
+              },
+              "sumsq_rt_ms": {
+                "type": "number",
+                "minimum": 0,
+                "x-unit": "milliseconds squared"
+              },
+              "min_rt_ms": {
+                "type": "number",
+                "minimum": 0,
+                "x-unit": "milliseconds"
+              },
+              "max_rt_ms": {
+                "type": "number",
+                "minimum": 0,
+                "x-unit": "milliseconds"
+              },
+              "rt_hist": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "x-unit": "milliseconds"
+              }
+            },
+            "required": [
+              "outcome",
+              "count",
+              "sum_rt_ms",
+              "sumsq_rt_ms",
+              "min_rt_ms",
+              "max_rt_ms",
+              "rt_hist"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "schema_version",
+        "scenario_id",
+        "scenario_ref",
+        "timestamp",
+        "source_kind",
+        "executor"
+      ],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "passed",
+                  "failed_error_code",
+                  "failed_assertion"
+                ]
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          },
+          "then": {
+            "required": [
+              "count",
+              "sum_rt_ms",
+              "sumsq_rt_ms",
+              "min_rt_ms",
+              "max_rt_ms",
+              "rt_hist"
+            ]
+          }
+        }
+      ]
+    },
+    "digest": "sha256:d90b35d1d0364176f6770cc0ca0d6b7b589fcb91031e2fc3338c419d73f067ca",
+    "changes": "Add optional measured outcome_segments on the saved blended row. Managed transport keeps its v1 outcome rows."
+  },
+  {
     "id": "config",
     "version": "1.0.0",
     "owner": "miniperf",

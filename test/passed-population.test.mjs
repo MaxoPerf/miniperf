@@ -23,8 +23,9 @@ test('a known failure without a subclass preserves the complete passed histogram
   const raw=(await readFile(writer.kpiPath,'utf8')).trim().split('\n').map(JSON.parse);
   for(const label of ['checkout','COMBINED']){
     const bucket=raw.filter(r=>r.label===label);
-    assert.deepEqual(bucket.map(r=>r.outcome).sort(),['all','passed']);
-    assert.deepEqual(bucket.find(r=>r.outcome==='passed').rt_hist,{'10':1,'20':1});
+    assert.deepEqual(bucket.map(r=>r.outcome),['all']);
+    assert.deepEqual(bucket[0].outcome_segments.map(segment=>segment.outcome),['passed']);
+    assert.deepEqual(bucket[0].outcome_segments[0].rt_hist,{'10':1,'20':1});
     const blended=bucket.find(r=>r.outcome==='all');assert.equal(blended.succ,2);assert.equal(blended.fail,2);
   }
   const retained=(await loadInspection(dir)).aggregate;

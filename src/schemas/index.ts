@@ -1,3 +1,4 @@
+import { outcomeSegmentErrors } from '../outcome-segments.js';
 import { mcpReadToolSchema } from '@maxoperf/miniperf-sdk';
 import { controlSchemas } from './control-config.js';
 export { validateLiveControlConfig, validateCohortControlConfig } from './control-config.js';
@@ -105,6 +106,21 @@ for (const kind of ['kpi', 'error'] as const) {
   if (kind === 'kpi') schema.allOf = [{ if: { properties: { outcome: { enum: ['passed', 'failed_error_code', 'failed_assertion'] } }, required: ['outcome'] }, then: { required: ['count', 'sum_rt_ms', 'sumsq_rt_ms', 'min_rt_ms', 'max_rt_ms', 'rt_hist'] } }];
   entries.push({ id: `scenario-${kind}`, version: '1.0.0', owner: 'miniperf', producers: ['runner'], consumers: ['result readers'], schema, digest: `sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`, changes: 'Initial numeric v1 scenario result' });
 }
+const priorKpi = entries.find(entry => entry.id === 'scenario-kpi')!;
+const outcomeSegments = {
+  type:'array', minItems:1, maxItems:3, 'x-since':'1.1.0',
+  description:'Measured subsets of a blended bucket with complete verdict counts and incomplete classification.',
+  items:{type:'object', properties:{
+    outcome:{enum:['passed','failed_error_code','failed_assertion']}, count:{type:'integer',minimum:1},
+    sum_rt_ms:{type:'number',minimum:0,'x-unit':'milliseconds'}, sumsq_rt_ms:{type:'number',minimum:0,'x-unit':'milliseconds squared'},
+    min_rt_ms:{type:'number',minimum:0,'x-unit':'milliseconds'}, max_rt_ms:{type:'number',minimum:0,'x-unit':'milliseconds'},
+    rt_hist:{type:'object',additionalProperties:{type:'integer',minimum:1},'x-unit':'milliseconds'},
+  }, required:['outcome','count','sum_rt_ms','sumsq_rt_ms','min_rt_ms','max_rt_ms','rt_hist'], additionalProperties:true},
+};
+const retainedKpi = {...priorKpi.schema, $id:'urn:miniperf:scenario-kpi:1.1.0',
+  properties:{...priorKpi.schema.properties as Schema, outcome_segments:outcomeSegments}};
+entries.push({...priorKpi, version:'1.1.0', schema:retainedKpi, digest:`sha256:${createHash('sha256').update(JSON.stringify(retainedKpi)).digest('hex')}`,
+  changes:'Add optional measured outcome_segments on the saved blended row. Managed transport keeps its v1 outcome rows.'});
 // The original configuration grammar permits arbitrary user and plugin namespaces.
 const configSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: 'urn:miniperf:config:1.0.0', title: 'Legacy configuration mapping', type: 'object', additionalProperties: true };
 entries.push({ id: 'config', version: '1.0.0', owner: 'miniperf', producers: ['configuration authors'], consumers: ['configuration loader'], schema: configSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(configSchema)).digest('hex')}`, changes: 'Initial legacy configuration grammar' });
@@ -137,6 +153,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
   entryFor(id, version);
   const validator = validators.get(`${id}@${version}`)!;
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
+  if (id === 'scenario-kpi' && version === '1.1.0') return outcomeSegmentErrors(value as Record<string,unknown>);
   if (id === 'scenario-kpi-untimed') {
     const row = value as {count:number;timed_count:number;known_failures:number;outcome:string;timed_rt_hist?:Record<string,number>;timed_min_rt_ms?:number;timed_max_rt_ms?:number};
     const errors: string[] = [];
@@ -160,13 +177,14 @@ export function validate(id: string, version: string, value: unknown): string[] 
   return errors;
 }
 export function inferVersion(id: string, value: unknown): Version {
-  if (id === 'native-control-registration' || id === 'inspect-summary') return minimumVersion(id, value);
+  if (id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi') return minimumVersion(id, value);
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
   return minimumVersion(id, value);
 }
 export function minimumVersion(id: string, value: unknown): Version {
+  if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1 && 'outcome_segments' in value) return '1.1.0';
   if (id === 'inspect-summary') {
     const summary = value as { evidence?: unknown } | null;
     const classified = Array.isArray(summary?.evidence) && summary.evidence.some(
