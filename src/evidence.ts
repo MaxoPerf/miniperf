@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { EvidencePublication } from './evidence-publication.js';
+import { closeSync,constants,existsSync,fstatSync,openSync,readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { evidenceStream,isScopedEvidence,scopedEvidencePath } from './evidence-streams.js';
+import { EvidencePublication, type EvidenceFile } from './evidence-publication.js';
 import { inferVersion, validate, type BodyAvailability, type BodySide, type ErrorBodyItem } from './schemas/index.js';
 
 export type EvidenceSide = { headers?: Record<string, unknown>; body?: string | Uint8Array | null; original_bytes?: number; body_availability?: BodyAvailability; body_content_type?: string | null };
@@ -93,7 +95,19 @@ export function createEvidenceStore(options: EvidenceStoreOptions) {
       ...slot.recent.map((sample,index) => ({...sample,role:'last_n' as const,role_index:index})),
     ]);
   }
-  const publisher=options.enabled ? new EvidencePublication(options.path,options.publishIntervalMs??0,items,stats) : undefined;
+  const scopedPath = options.enabled ? scopedEvidencePath(options.path) : undefined;
+  // A reused SDK artifact stem may still have a sidecar from its previous run.
+  const replaceOldSidecar = !!scopedPath && existsSync(scopedPath);
+  function snapshots(): EvidenceFile[] {
+    const rows = items();
+    if (!scopedPath) return [{path:options.path,rows}];
+    const historical:ErrorBodyItem[] = [], scoped:ErrorBodyItem[] = [];
+    for (const item of rows) (isScopedEvidence(item) ? scoped : historical).push(item);
+    const files = [{path:options.path,rows:historical}];
+    if (scoped.length || replaceOldSidecar) files.push({path:scopedPath,rows:scoped});
+    return files;
+  }
+  const publisher=options.enabled ? new EvidencePublication(options.path,options.publishIntervalMs??0,snapshots,stats) : undefined;
   return {
     stats,
     record(input: EvidenceSample): 'disabled' | 'accepted' | 'dropped_key_cap' | 'dropped_byte_cap' {
@@ -125,9 +139,30 @@ export function createEvidenceStore(options: EvidenceStoreOptions) {
     finish(): Promise<void> {return publisher?.finish() ?? Promise.resolve();},
   };
 }
+/** A canonical historical filename opens the complete retained set. A custom SDK filename opens that file. */
 export function readEvidence(path: string): ErrorBodyItem[] {
-  const parsed: unknown = JSON.parse(readFileSync(path,'utf8'));
-  if (!Array.isArray(parsed)) throw new Error('Invalid evidence: expected an array');
-  for (const item of parsed) validateItem(item);
-  return parsed;
+  const stream = evidenceStream(basename(path));
+  let remaining = 193*1024*1024;
+  function read(file:string, scoped?:boolean):ErrorBodyItem[] {
+    const fd = openSync(file,constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = fstatSync(fd);
+      if (!info.isFile() || info.size > remaining) throw new Error('Evidence exceeds the retained snapshot size limit or is not a regular file');
+      remaining -= info.size;
+      const parsed: unknown = JSON.parse(readFileSync(fd,'utf8'));
+      if (!Array.isArray(parsed)) throw new Error('Invalid evidence: expected an array');
+      for (const item of parsed) {
+        validateItem(item);
+        if (scoped !== undefined && isScopedEvidence(item) !== scoped) throw new Error('Evidence tier conflicts with its snapshot stream');
+      }
+      return parsed;
+    } finally { closeSync(fd); }
+  }
+  const historical = read(path,stream?.scoped);
+  if (!stream || stream.scoped) return historical;
+  try { return historical.concat(read(scopedEvidencePath(path)!,true)); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return historical;
+    throw error;
+  }
 }

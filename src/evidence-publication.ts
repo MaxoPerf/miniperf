@@ -15,6 +15,9 @@ function* encode(rows: readonly ErrorBodyItem[]): Generator<string> {
   yield batch+']';
 }
 
+export type EvidenceFile = {path:string; rows:ErrorBodyItem[]};
+type StagedFile = {path:string; tmp:string};
+
 export class EvidencePublication {
   private revision=0;
   private published=-1;
@@ -26,13 +29,13 @@ export class EvidencePublication {
   private closed=false;
   private warned=false;
 
-  constructor(private readonly path:string,private readonly interval:number,private readonly snapshot:()=>ErrorBodyItem[],
+  constructor(private readonly path:string,private readonly interval:number,private readonly snapshot:()=>EvidenceFile[],
     private readonly stats:{publications:number;publishFailures:number}) {
     if (!Number.isSafeInteger(interval) || interval<0 || interval>2147483647) throw new RangeError('Invalid evidence publication interval');
   }
   assertOpen():void { if (this.closed) throw new Error('Evidence store is closed'); }
   changed():void { this.revision++; this.schedule(); }
-  private tmp():string { return join(dirname(this.path),`.${basename(this.path)}.${randomUUID()}.tmp`); }
+  private tmp(path:string):string { return join(dirname(path),`.${basename(path)}.${randomUUID()}.tmp`); }
   private cancelTimer():void { if (this.timer) clearTimeout(this.timer); this.timer=undefined; }
   private schedule():void {
     if (!this.interval || this.closed || this.active || this.timer || this.published===this.revision) return;
@@ -51,11 +54,12 @@ export class EvidencePublication {
     this.timer.unref();
   }
 
-  private replace(tmp:string, revision:number):void {
+  private replace(files:StagedFile[], revision:number):void {
     // An explicit synchronous flush may have already published a newer version while
     // this asynchronous writer was persisting its immutable view.
     if (revision<=this.published) return;
-    renameSync(tmp,this.path);
+    // The historical filename appears first so a sidecar always has a companion.
+    for (const {tmp,path} of files) renameSync(tmp,path);
     this.published=revision;
     this.stats.publications++;
     this.warned=false;
@@ -64,13 +68,16 @@ export class EvidencePublication {
     const revision=this.revision;
     if (this.published===revision) return;
     // Snapshot before the first await. Subsequent record() calls replace entire slots.
-    const rows=this.snapshot(),tmp=this.tmp();
-    const file=await open(tmp,'wx',0o600);
+    const files:StagedFile[]=[];
     try {
-      try { await file.writeFile(encode(rows));await file.sync(); }
-      finally { await file.close(); }
-      this.replace(tmp,revision);
-    } finally { await rm(tmp,{force:true}); }
+      for (const {path,rows} of this.snapshot()) {
+        const tmp=this.tmp(path), file=await open(tmp,'wx',0o600);
+        files.push({path,tmp});
+        try { await file.writeFile(encode(rows)); await file.sync(); }
+        finally { await file.close(); }
+      }
+      this.replace(files,revision);
+    } finally { await Promise.all(files.map(({tmp})=>rm(tmp,{force:true}))); }
   }
   private syncDirectory():void {
     if (this.durable===this.published) return;
@@ -86,12 +93,16 @@ export class EvidencePublication {
     this.cancelTimer();
     try {
       if (this.published!==this.revision) {
-        const tmp=this.tmp(),file=openSync(tmp,'wx',0o600);
+        const files:StagedFile[]=[];
         try {
-          try { for (const chunk of encode(this.snapshot())) writeFileSync(file,chunk);fsyncSync(file); }
-          finally {closeSync(file);}
-          this.replace(tmp,this.revision);
-        } finally {rmSync(tmp,{force:true});}
+          for (const {path,rows} of this.snapshot()) {
+            const tmp=this.tmp(path),file=openSync(tmp,'wx',0o600);
+            files.push({path,tmp});
+            try { for (const chunk of encode(rows)) writeFileSync(file,chunk); fsyncSync(file); }
+            finally { closeSync(file); }
+          }
+          this.replace(files,this.revision);
+        } finally { for (const {tmp} of files) rmSync(tmp,{force:true}); }
       }
       this.syncDirectory();
     } catch (error) {this.stats.publishFailures++;this.schedule();throw error;}

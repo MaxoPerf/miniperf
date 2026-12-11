@@ -1,3 +1,4 @@
+import { evidenceStream,isScopedEvidence } from './evidence-streams.js';
 import { parseScenarioManifest, type ScenarioManifestEntry } from './scenario-manifest.js';
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, type UntimedMarker } from './untimed.js';
 import { constants } from 'node:fs';
@@ -126,19 +127,24 @@ export async function loadInspection(directory:string):Promise<{aggregate:Result
   aggregate.addHistoricalRows(timed,errors);
   aggregate.addUntimedRows(allUntimed);
   const evidence:ErrorBodyItem[] = [];
-  const evidenceFiles = names.filter(name=>/^maxoperf-error-bodies\..+\.json$/.test(name));
+  const evidenceFiles = names.flatMap(name => {
+    const stream = evidenceStream(name);
+    return stream ? [{name,...stream}] : [];
+  });
+  const historicalStems = new Set(evidenceFiles.filter(file => !file.scoped).map(file => file.stem));
   const evidenceBudget = {remaining:snapshotLimit};
   const slots = new Set<string>();
   const byStem = new Map(entries?.map(entry=>[entry.artifactStem,entry]));
-  for (const name of evidenceFiles) {
-    const stem = name.slice('maxoperf-error-bodies.'.length,-'.json'.length);
+  for (const {name,stem,scoped} of evidenceFiles) {
+    if (scoped && !historicalStems.has(stem)) throw new Error('Scoped evidence snapshot has no matching historical stream');
     const scenario = byStem.get(stem);
-    if (!scenario && (evidenceFiles.length > 1 || /^\d+-scn-/.test(stem))) throw new Error('Ambiguous or undeclared retained evidence snapshot');
+    if (!scenario && (historicalStems.size > 1 || /^\d+-scn-/.test(stem))) throw new Error('Ambiguous or undeclared retained evidence snapshot');
     const items:unknown = JSON.parse(await readBounded(join(root,name),evidenceBudget));
     if (!Array.isArray(items)) throw new Error('Invalid evidence artifact');
     for (const item of items) {
       const problems = validate('error-body-item',inferVersion('error-body-item',item),item);
       if (problems.length) throw new Error(`Invalid evidence: ${problems.join('; ')}`);
+      if (isScopedEvidence(item) !== scoped) throw new Error('Evidence tier conflicts with its snapshot stream');
       verifyIdentity(item,scenario);
       const key = JSON.stringify([item.scenario_id,item.label_id,item.error_key,item.sample_kind ?? 'transaction',item.step_label ?? '',item.role,item.role_index]);
       if (slots.has(key)) throw new Error('Duplicate retained evidence slot');
