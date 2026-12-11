@@ -1,10 +1,11 @@
 import { cpus, freemem, totalmem } from 'node:os';
 import { appendFile, open, readFile, readdir, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { LifecycleInstance } from '@maxoperf/miniperf-sdk';
+import type { LifecycleContext, LifecycleInstance } from '@maxoperf/miniperf-sdk';
 import { durationMs } from '../plan.js';
-export interface MonitoringSample {source:string; ts:number; metric:string; value:number; unit:'percent'|'bytes/s'|'count'|'ratio'}
-export interface MonitoringOptions {artifactsDir:string; onMonitoring?:(sample:MonitoringSample)=>void|Promise<void>; engineLoop?:()=>number}
+import { createGraphiteClient } from './graphite.js';
+export interface MonitoringSample {source:string; ts:number; metric:string; value:number; unit:'percent'|'bytes/s'|'count'|'ratio'|'unspecified'}
+export interface MonitoringOptions {artifactsDir:string; onMonitoring?:(sample:MonitoringSample)=>void|Promise<void>; engineLoop?:()=>number; warning?:(message:string)=>void}
 const object=(value:unknown):value is Record<string,unknown> => !!value && typeof value==='object' && !Array.isArray(value);
 const supported=new Set(['cpu','mem','disk-space','bytes-recv','bytes-sent','disk-read','disk-write','conn-all','engine-loop']);
 function cpuTicks() {let idle=0,total=0; for (const core of cpus()) {idle+=core.times.idle; total+=Object.values(core.times).reduce((a,b)=>a+b,0);} return {idle,total};}
@@ -34,10 +35,50 @@ async function counters(metrics:string[]):Promise<Record<string,number>> {
   }
   return data;
 }
+const factories: Record<string, (config:Record<string,unknown>, options:MonitoringOptions)=>LifecycleInstance> = {
+  graphite: createGraphiteClient,
+};
+
 export function createMonitoringService(spec:Record<string,unknown>, options:MonitoringOptions):LifecycleInstance {
-  for(const name of Object.keys(spec)) if (!['module','run-at','local'].includes(name)) throw new Error(`Unsupported monitoring source: ${name}`);
-  if (!Array.isArray(spec.local) || !spec.local.length || spec.local.some(x=>!object(x))) throw new Error('Monitoring requires local source settings');
-  const merged=Object.assign({},...spec.local) as Record<string,unknown>;
+  const sources:LifecycleInstance[]=[];
+  for (const [name, configs] of Object.entries(spec)) {
+    if (name==='module' || name==='run-at') continue;
+    if (name!=='local' && !Object.hasOwn(factories,name)) throw new Error(`Unsupported monitoring source: ${name}`);
+    if (!Array.isArray(configs) || configs.some(config=>!object(config))) throw new Error(`Monitoring ${name} requires a list of source settings`);
+    if (!configs.length) continue;
+    if (name==='local') sources.push(createLocalClient(Object.assign({},...configs),options));
+    else for (const config of configs) sources.push(factories[name]!(config,options));
+  }
+  if (!sources.length) throw new Error('Monitoring requires source settings');
+  const prepared:LifecycleInstance[]=[];
+  let stopped=false;
+  async function shutdown(context:LifecycleContext) {
+    stopped=true;
+    const results=await Promise.allSettled(prepared.splice(0).reverse().map(async client=>client.shutdown?.(context)));
+    for (const result of results) if (result.status==='rejected') throw result.reason;
+  }
+  return {
+    async prepare(context) {
+      try {
+        for (const client of sources) { prepared.push(client); await client.prepare?.(context); }
+      } catch (error) {
+        try { await shutdown(context); } catch (cleanup) { throw new AggregateError([error,cleanup],'Monitoring preparation and cleanup failed'); }
+        throw error;
+      }
+    },
+    async startup(context) { for (const client of sources) await client.startup?.(context); },
+    async check(context) {
+      for (const client of sources) {
+        if (stopped || context.signal.aborted) break;
+        await client.check(context);
+      }
+      return false;
+    },
+    shutdown,
+  };
+}
+
+function createLocalClient(merged:Record<string,unknown>, options:MonitoringOptions):LifecycleInstance {
   if (!Array.isArray(merged.metrics) || !merged.metrics.length || merged.metrics.some(m=>typeof m!=='string')) throw new Error('Monitoring metrics must be a nonempty list');
   const metrics=[...new Set(merged.metrics as string[])].sort();
   const unsupported=metrics.filter(metric=>!supported.has(metric));

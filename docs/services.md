@@ -77,7 +77,7 @@ The POSIX subprocess tests use fixture executables for discovery, readiness and 
 | Service | Local behavior |
 | --- | --- |
 | `shellexec` | Runs configured lifecycle commands from an explicitly authored local configuration. |
-| `monitoring` | Samples the supported local counters. |
+| `monitoring` | Samples local counters and polls configured [Graphite sources](monitoring-graphite.md). |
 | `pip-install` | Installs Python packages before workloads start. See the [package and directory options](services-pip-install.md). |
 | `install-checker` | Checks built-in tools and installers from packages in `settings.plugins`. Select names such as `example:formatter` with `modules.install-checker.include` and `exclude`. Set `modules.install-checker.offline: true` to require local prerequisites. |
 | `screenshoter`, `capturehar` | Emit a warning in local runs. Hosted artifact retrieval is unavailable. |
