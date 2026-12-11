@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { constants } from 'node:fs';
 
 // This is an explicit Linux qualification lane, not the full adapter or platform matrix.
-const paths = ['MINIPERF_K6_PATH','MINIPERF_JMETER_PATH','MINIPERF_NATIVE_K6_BINARY','MINIPERF_NATIVE_K6_ARCHIVE','MINIPERF_NATIVE_JMETER_ARCHIVE','MINIPERF_NATIVE_JAVA','MINIPERF_INCOMPATIBLE_JAVA_PATH','MINIPERF_JAVA_GOOD_HOME','MINIPERF_JAVA_BAD_HOME','MINIPERF_TEST_PYTEST','MINIPERF_TEST_PLAYWRIGHT','MINIPERF_TEST_MOCHA','MINIPERF_TEST_NEWMAN','MINIPERF_TEST_ROBOT','MINIPERF_TEST_DOTNET','MINIPERF_TEST_NUGET_PACKAGES'];
+const paths = ['MINIPERF_K6_PATH','MINIPERF_JMETER_PATH','MINIPERF_NATIVE_K6_BINARY','MINIPERF_NATIVE_K6_ARCHIVE','MINIPERF_NATIVE_JMETER_ARCHIVE','MINIPERF_NATIVE_JAVA','MINIPERF_INCOMPATIBLE_JAVA_PATH','MINIPERF_JAVA_GOOD_HOME','MINIPERF_JAVA_BAD_HOME','MINIPERF_TEST_PYTEST','MINIPERF_TEST_APIRITIF_PYTEST','MINIPERF_TEST_PLAYWRIGHT','MINIPERF_TEST_MOCHA','MINIPERF_TEST_NEWMAN','MINIPERF_TEST_ROBOT','MINIPERF_TEST_DOTNET','MINIPERF_TEST_NUGET_PACKAGES'];
 if (process.arch === 'x64') paths.push('MINIPERF_TEST_SELENIUM_PYTEST','MINIPERF_TEST_SELENIUM_PYTHON','MINIPERF_TEST_WDIO','MINIPERF_TEST_WDIO_NODE_MODULES','MINIPERF_TEST_CHROMEDRIVER','MINIPERF_TEST_CHROME');
 const lanes = [
   {file:'test/native-tools.test.mjs',min:3},
@@ -15,6 +15,7 @@ const lanes = [
   {file:'test/load-k6-control.test.mjs',min:2},
   {file:'test/mixed-final-native.test.mjs',min:2},
   {file:'test/functional-pytest.test.mjs',min:3},
+  {file:'test/python-browser-case-cohort.test.mjs',pattern:process.arch === 'x64' ? undefined : '^(apiritif |admission rejects)',min:process.arch === 'x64' ? 6 : 3},
   {file:'test/functional-playwright.test.mjs',min:3},
   {file:'test/playwright-case-cohort.test.mjs',min:5},
   {file:'test/functional-native.test.mjs',pattern:'^native (Mocha|Newman|Robot|NUnit|xUnit)',min:5},
