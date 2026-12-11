@@ -12,6 +12,14 @@ const plugins = [
 
 export async function prepareControlPlugins(destination:string, configuredDir:string | undefined,
   settings:Record<string,unknown>, env:NodeJS.ProcessEnv, signal:AbortSignal) {
+  const files = plugins.map(({file,artifact,version,sha256}) => ({
+    file, sha256, url:`https://repo.maven.apache.org/maven2/kg/apc/${artifact}/${version}/${artifact}-${version}.jar`,
+  }));
+  await stageJmeterPlugins(files,destination,configuredDir,settings,env,signal);
+}
+
+export async function stageJmeterPlugins(files: readonly {file:string; sha256:string; url:string}[],
+  destination:string, configuredDir:string | undefined, settings:Record<string,unknown>, env:NodeJS.ProcessEnv, signal:AbortSignal) {
   function stringOption(key:string):string | undefined {
     if (settings[key] === undefined) return;
     if (typeof settings[key] !== 'string' || !settings[key]) throw new Error(`Invalid JMeter ${key}`);
@@ -22,15 +30,15 @@ export async function prepareControlPlugins(destination:string, configuredDir:st
   const cache = stringOption('cache-dir') ?? join(env.XDG_CACHE_HOME || join(homedir(),'.cache'),'miniperf','tools');
   const mirror = stringOption('mirror');
   const proxy = stringOption('proxy');
-  await mkdir(destination, {mode:0o700});
-  for (const {file, artifact, version, sha256} of plugins) {
+  await mkdir(destination, {mode:0o700,recursive:true});
+  for (const {file, url, sha256} of files) {
     signal.throwIfAborted();
     let source:string;
     if (configuredDir) {
       source = join(configuredDir,file);
     } else {
-      const filename = `${artifact}-${version}.jar`;
-      const urls = [`https://repo.maven.apache.org/maven2/kg/apc/${artifact}/${version}/${filename}`];
+      const filename = new URL(url).pathname.split('/').at(-1)!;
+      const urls = [url];
       if (mirror) urls.unshift(new URL(filename, mirror.endsWith('/') ? mirror : mirror+'/').href);
       source = await cachedPackageFile(join(cache,'jmeter-plugins',sha256,file),
         {urls,sha256,signal,proxy,offline:offline === true || downloadsDisabled(env)});

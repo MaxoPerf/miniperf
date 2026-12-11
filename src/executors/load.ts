@@ -1,6 +1,7 @@
 import {parseCsvRows} from '../csv.js';
 import { recordingEnvironment } from '../services/proxy-recorder.js';
 import { bindRampJmeter } from '../services/jmx-rampup.js';
+import { prepareJmeterProtocolPlugins } from './load/jmeter-protocol-plugins.js';
 import { prepareControlPlugins } from './load/jmeter-plugins.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
@@ -150,6 +151,7 @@ class NativeLoad implements LifecycleInstance {
   private maxControlVUs?: number;
   private controlPort?: number;
   private rampBinding?: Awaited<ReturnType<typeof bindRampJmeter>>;
+  private jmeterPluginDir?: string;
   private jmeterControl?: {plugins:string; target:string; ack:string; max:number; initial:number};
   constructor(private readonly id: 'k6'|'jmeter'|'molotov'|'locust', private readonly config: Obj, private readonly owner: LifecycleContext) {}
   async prepare(): Promise<void> {
@@ -172,6 +174,7 @@ class NativeLoad implements LifecycleInstance {
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('scenarioId is required');
     const settings = mapping(this.config.moduleSettings, 'moduleSettings');
     const allowedSettings = ['path','java-path','cache-dir','mirror','proxy','downloads-disabled'];
+    if (this.id === 'jmeter') allowedSettings.push('plugins');
     if (this.id === 'jmeter' && settings.class === 'bzt.modules.jmeter.JMeterExecutor') {
       allowedSettings.push('class');
       const handlers = settings['protocol-handlers'];
@@ -208,6 +211,7 @@ class NativeLoad implements LifecycleInstance {
         const plugins=join(this.dir,'control-plugins');
         await prepareControlPlugins(plugins,control['plugins-dir'] as string|undefined,settings,
           {...process.env,...this.executionEnv},this.owner.signal);
+        this.jmeterPluginDir=plugins;
         this.jmeterControl={plugins,target:join(this.dir,'control-target.json'),ack:join(this.dir,'control-ack.json'),max:this.maxControlVUs,initial};
         await writeFile(this.jmeterControl.target,JSON.stringify({target:initial,revision:0}),{mode:0o600});
       }
@@ -222,6 +226,7 @@ class NativeLoad implements LifecycleInstance {
       const projectDir = typeof this.config.projectDir === 'string' ? this.config.projectDir : (this.owner.provenance?.source ?? process.cwd());
       this.script = isAbsolute(script) ? script : resolve(projectDir, script); this.native = true;
       await readFile(this.script);
+      if (this.id === 'jmeter') await this.prepareJmeterPlugins('', settings);
       if ((this.id === 'molotov' || this.id === 'locust') && this.config.captureErrorBodies === true) {
         await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
       }
@@ -250,9 +255,16 @@ class NativeLoad implements LifecycleInstance {
       const samplers = jmeterRequestTree(scenario,mapping(this.config.scenarioCatalog,'scenarios'),{
         projectDir:typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), fileSearchPaths:searchPaths,
       });
+      await this.prepareJmeterPlugins(samplers, settings);
       const hold = this.config['hold-for'];
       await writeFile(this.script, this.jmeterControl ? jmeterControlScript(samplers,concurrency,hold)
         : jmeterScript(samplers,concurrency,this.config.iterations === undefined ? undefined : iterations,hold));
+    }
+  }
+  private async prepareJmeterPlugins(generatedTree:string, settings:Obj) {
+    const destination = this.jmeterPluginDir ?? join(this.dir,'protocol-plugins');
+    if (await prepareJmeterProtocolPlugins(destination,generatedTree,settings,{...process.env,...this.executionEnv},this.owner.signal)) {
+      this.jmeterPluginDir=destination;
     }
   }
   async startup(context: LifecycleContext): Promise<void> {
@@ -277,7 +289,7 @@ class NativeLoad implements LifecycleInstance {
       this.controlPort=address.port;
       await new Promise<void>((resolve,reject)=>socket.close(error=>error ? reject(error) : resolve()));
     }
-    const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterControl ? [`-Jsearch_paths=${this.jmeterControl.plugins}`,`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
+    const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterPluginDir ? [`-Jsearch_paths=${this.jmeterPluginDir}`] : []),...(this.jmeterControl ? [`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
     if (this.rampBinding) args.push(...this.rampBinding.args);
     // Match the native KPI listener: a parent transaction contributes one row in both JTL formats.
     if (this.id === 'jmeter' && !this.native && !this.xmlReader) args.push('-Jjmeter.save.saveservice.subresults=false');

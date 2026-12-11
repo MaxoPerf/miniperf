@@ -1,15 +1,9 @@
+import { element, bool, prop, escapeJmx } from './load/jmeter-elements.js';
+export { escapeJmx } from './load/jmeter-elements.js';
 import { durationMs, mapping } from '../plan.js';
 import { parseHttpRequest } from './load/http-requests.js';
 
 type Obj = Record<string, unknown>;
-export const escapeJmx = (s: string) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
-const prop = (name: string, value: string | number) => `<stringProp name="${name}">${escapeJmx(String(value))}</stringProp>`;
-const bool = (name: string, value: boolean) => `<boolProp name="${name}">${value}</boolProp>`;
-
-function element(type: string, gui: string, label: string, properties: string, children = ''): string {
-  return `<${type} guiclass="${gui}" testclass="${type}" testname="${escapeJmx(label)}" enabled="true">${properties}</${type}><hashTree>${children}</hashTree>`;
-}
-
 function only(config: Obj, fields: string[], location: string): void {
   const unknown = Object.keys(config).filter(key => !fields.includes(key));
   if (unknown.length) throw new Error(`Unsupported ${location} fields: ${unknown.join(', ')}`);
