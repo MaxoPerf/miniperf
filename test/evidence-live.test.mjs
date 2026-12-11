@@ -116,7 +116,13 @@ for (const interrupted of [false,true]) test('active native k6 publishes sanitiz
   const safe=async()=>assert.doesNotMatch(await readFile(live,'utf8'),/live-(url|header|body|cookie|response)-secret/);
   await safe();gates[0]();
   await until(()=>gates.length===2,5000);
-  if(interrupted)child.kill('SIGINT');else gates[1]();
+  if(interrupted)child.kill('SIGINT');
+  else {
+    await until(()=>readEvidence(live).filter(x=>x.role==='last_n').length===2,18000);
+    assert.equal(child.exitCode,null);assert.equal(failures,2);
+    assert.equal(JSON.parse(readEvidence(live).find(x=>x.role==='last').response.body_text).sequence,2);
+    await safe();gates[1]();
+  }
   const [code]=await done;assert.equal(code,interrupted?1:0,output);
   const expected=interrupted?2:3;
   const final=readEvidence(live);
