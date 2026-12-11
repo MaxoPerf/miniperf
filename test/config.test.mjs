@@ -141,3 +141,51 @@ test('reports remote include failures and rejects unsafe keys in override collec
   await assert.rejects(loadConfig([], { overrides: ['value={__proto__: {polluted: true}}'] }), /Invalid configuration key/);
   assert.equal({}.polluted, undefined);
 });
+
+test('redirected remote includes resolve relative to the final URL and record safe provenance', async t => {
+  const { createServer } = await import('node:http');
+  const { compileConfig } = await import('../dist/config.js');
+  const seen = [];
+  const server = createServer((req, res) => {
+    seen.push(req.url);
+    if (req.url === '/redirect?token=private-query') return res.writeHead(302, {location: '/final/main.yml?secret=hidden'}).end();
+    if (req.url === '/final/main.yml?secret=hidden') return res.end('items: [remote]\nincluded-configs: [child.yml]\n');
+    if (req.url === '/final/child.yml') return res.end('items: [child]\n');
+    return res.writeHead(404).end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const result = await compileConfig([`${origin}/redirect?token=private-query`]);
+  assert.deepEqual(result.config.items, ['remote', 'child']);
+  assert.deepEqual(seen, ['/redirect?token=private-query', '/final/main.yml?secret=hidden', '/final/child.yml']);
+  const source = result.sources.find(s => s.kind === 'file');
+  assert.ok(source.id.startsWith('remote:'));
+  assert.doesNotMatch(JSON.stringify(result.sources), /private-query|hidden|\/redirect|\/final/);
+});
+
+test('remote configuration errors do not disclose URL credentials or sensitive YAML excerpts', async t => {
+  const { createServer } = await import('node:http');
+  const server = createServer((_req, res) => res.end('secret: [private-value\n'));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  await assert.rejects(loadConfig([`${origin}/private-path?token=private-query`]), error => {
+    assert.doesNotMatch(error.message, /private-path|private-query|private-value/);
+    return true;
+  });
+  await assert.rejects(loadConfig([`http://user:password@127.0.0.1:${server.address().port}/secret`]), error => {
+    assert.doesNotMatch(error.message, /user|password|\/secret/);
+    return true;
+  });
+});
+
+test('override and alias errors do not echo embedded URL credentials', async () => {
+  const secret = 'https://user:password@example.test/path?token=private';
+  await assert.rejects(loadConfig([], { overrides: [`items..v=${secret}`] }), error => {
+    assert.doesNotMatch(error.message, /user|password|private/); return true;
+  });
+  await assert.rejects(loadConfig([], { aliases: [secret] }), error => {
+    assert.doesNotMatch(error.message, /user|password|private/); return true;
+  });
+});

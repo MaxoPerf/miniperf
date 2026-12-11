@@ -1,5 +1,6 @@
 import { readFile, access, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { parse, parseAllDocuments, type SchemaOptions, type DocumentOptions } from 'yaml';
 
@@ -66,12 +67,12 @@ function replaceRecursive(value: unknown, key: string, replacement: string): voi
 
 function applyOverride(config: Mapping, expression: string): void {
   const equals = expression.indexOf('=');
-  if (equals < 1) throw new Error(`Invalid override: ${expression}`);
+  if (equals < 1) throw new Error('Invalid override');
   const path = expression.slice(0, equals).split('.');
-  if (path.some(part => !part)) throw new Error(`Invalid override path: ${expression}`);
+  if (path.some(part => !part)) throw new Error('Invalid override path');
   const rhs = expression.slice(equals + 1);
   const parts = path.map(part => /^-?\d+$/.test(part) ? Number(part) : part);
-  if (parts.some(part => typeof part === 'number' && (!Number.isSafeInteger(part) || part > 100_000))) throw new Error(`Invalid override index: ${expression}`);
+  if (parts.some(part => typeof part === 'number' && (!Number.isSafeInteger(part) || part > 100_000))) throw new Error('Invalid override index');
   let current: Container = config;
   for (let i = 0; i < parts.length - 1; i++) {
     const part = parts[i];
@@ -79,7 +80,7 @@ function applyOverride(config: Mapping, expression: string): void {
     const fresh = () => typeof next === 'number' ? [] : {};
     let child: unknown;
     if (Array.isArray(current)) {
-      if (typeof part !== 'number' || !Number.isSafeInteger(part)) throw new Error(`Invalid override path: ${expression}`);
+      if (typeof part !== 'number' || !Number.isSafeInteger(part)) throw new Error('Invalid override path');
       if (part < 0) { child = fresh(); current.push(child); }
       else {
         while (current.length <= part) current.push(fresh());
@@ -90,7 +91,7 @@ function applyOverride(config: Mapping, expression: string): void {
       if (!Object.hasOwn(current, key)) current[key] = fresh();
       child = current[key];
     }
-    if (!isMapping(child) && !Array.isArray(child)) throw new Error(`Invalid override path: ${expression}`);
+    if (!isMapping(child) && !Array.isArray(child)) throw new Error('Invalid override path');
     current = child;
   }
   const last = parts[parts.length - 1];
@@ -100,7 +101,7 @@ function applyOverride(config: Mapping, expression: string): void {
   if (typeof last === 'string' && last.startsWith('^')) {
     const key = last.slice(1); safeKey(key);
     if (Array.isArray(current)) {
-      if (!/^-?\d+$/.test(key)) throw new Error(`Invalid override path: ${expression}`);
+      if (!/^-?\d+$/.test(key)) throw new Error('Invalid override path');
       let index = Number(key); if (index < 0) index += current.length;
       if (index >= 0 && index < current.length) current.splice(index, 1);
     } else delete current[key];
@@ -110,7 +111,7 @@ function applyOverride(config: Mapping, expression: string): void {
   try { value = parse(rhs, yamlOptions); } catch { value = rhs; }
   validateValue(value);
   if (Array.isArray(current)) {
-    if (typeof last !== 'number' || !Number.isSafeInteger(last)) throw new Error(`Invalid override path: ${expression}`);
+    if (typeof last !== 'number' || !Number.isSafeInteger(last)) throw new Error('Invalid override path');
     if (last < 0) current.push(value);
     else { while (current.length <= last) current.push({}); current[last] = value; }
   } else { safeKey(String(last)); current[String(last)] = value; }
@@ -181,6 +182,8 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
   const searchPaths: string[] = [];
   const home = options.env?.HOME ?? process.env.HOME ?? homedir();
   const isHttp = (value: string) => /^https?:\/\//i.test(value);
+  const sourceId = (value: string) => isHttp(value) ? `remote:sha256:${createHash('sha256').update(value).digest('hex')}` : value;
+  const safeLabel = (value: string) => value.replace(/https?:\/\/[^\s]+/gi, url => sourceId(url));
   const expandHome = (value: string) => value === '~' ? home : value.startsWith('~/') ? resolve(home, value.slice(2)) : value;
   const discover = async (input: string, origin?: string): Promise<string> => {
     const file = expandHome(input);
@@ -193,30 +196,46 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
     return candidates[0];
   };
   const load = async (input: string, kind: 'file' | 'base-file' | 'include', origin?: string): Promise<void> => {
-    const path = await discover(input, origin);
+    let path: string;
+    try { path = await discover(input, origin); }
+    catch { throw new Error('Invalid configuration location'); }
     if (kind === 'include' && visited.has(path)) return;
     visited.add(path);
     try {
       let content: string;
+      let actualPath = path;
       if (isHttp(path)) {
-        const response = await fetch(path, { signal: AbortSignal.timeout(30_000) });
+        let response: Response;
+        try { response = await fetch(path, { signal: AbortSignal.timeout(30_000) }); }
+        catch { throw new Error('Remote request failed'); }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        actualPath = response.url;
+        if (kind === 'include' && actualPath !== path && visited.has(actualPath)) {
+          await response.body?.cancel(); return;
+        }
+        visited.add(actualPath);
         content = await response.text();
       } else content = await readFile(path, 'utf8');
-      for (const document of parseAllDocuments(content, yamlOptions)) {
-        if (document.errors.length) throw document.errors[0];
+      let documents: ReturnType<typeof parseAllDocuments>;
+      try { documents = parseAllDocuments(content, yamlOptions); }
+      catch { throw new Error('Invalid YAML configuration'); }
+      for (const document of documents) {
+        if (document.errors.length) throw new Error('Invalid YAML configuration');
         const value: unknown = document.toJS();
         if (value === null) continue;
         if (!isMapping(value)) throw new Error('Configuration document must be a mapping');
         validateValue(value);
         const includes = value['included-configs'];
-        if (Array.isArray(includes)) for (const entry of includes) if (typeof entry === 'string') origins.set(entry, path);
+        if (Array.isArray(includes)) for (const entry of includes) if (typeof entry === 'string') origins.set(entry, actualPath);
         merge(config, value);
         if (kind === 'file') merge(merged, value);
       }
       if (kind === 'file' && !isHttp(path)) searchPaths.push(dirname(path));
-      sources.push({ kind, id: path });
-    } catch (error) { throw new Error(`Error reading configuration ${input}: ${error instanceof Error ? error.message : String(error)}`); }
+      sources.push({ kind, id: sourceId(actualPath) });
+    } catch (error) {
+      const description = isHttp(path) ? sourceId(path) : input;
+      throw new Error(`Error reading configuration ${description}: ${error instanceof Error ? error.message : 'unknown error'}`);
+    }
   };
   if (options.defaults) {
     validateValue(options.defaults); merge(config, options.defaults);
@@ -239,10 +258,10 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
   config['included-configs'] = includes;
   for (const alias of options.aliases ?? []) {
     const aliases = config['cli-aliases'];
-    if (!isMapping(aliases) || !Object.hasOwn(aliases, alias)) throw new Error(`Unknown alias ${alias}. Available aliases: ${isMapping(aliases) ? Object.keys(aliases).sort().join(', ') : ''}`);
+    if (!isMapping(aliases) || !Object.hasOwn(aliases, alias)) throw new Error(`Unknown alias ${safeLabel(alias)}. Available aliases: ${isMapping(aliases) ? Object.keys(aliases).sort().map(safeLabel).join(', ') : ''}`);
     const value = aliases[alias];
-    if (!isMapping(value)) throw new Error(`Alias ${alias} must be a mapping`);
-    merge(config, structuredClone(value)); sources.push({kind: 'alias', id: alias});
+    if (!isMapping(value)) throw new Error(`Alias ${safeLabel(alias)} must be a mapping`);
+    merge(config, structuredClone(value)); sources.push({kind: 'alias', id: safeLabel(alias)});
   }
   for (const [index, override] of (options.overrides ?? []).entries()) {
     applyOverride(config, override); sources.push({kind: 'override', id: String(index)});
