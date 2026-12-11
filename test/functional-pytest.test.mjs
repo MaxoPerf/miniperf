@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { functionalExecutors } from '../dist/executors/functional.js';
+
+const pytest = process.env.MINIPERF_TEST_PYTEST ?? 'pytest';
+const run = async (script) => {
+  const dir = await mkdtemp(join(tmpdir(), 'functional-py-')); const path = join(dir, 'test_cases.py');
+  await writeFile(path, script);
+  const events = []; const context = { signal: new AbortController().signal, emit: async e => events.push(e), reportFailure: () => {} };
+  const instance = await functionalExecutors.pytest.create({ scenario: { script: path }, scenarioName: 'suite', projectDir: dir, moduleSettings: { command: pytest } }, context);
+  let error;
+  try { await instance.prepare(context); await instance.startup(context); while (!await instance.check(context)) await new Promise(r => setTimeout(r, 20)); }
+  catch (e) { error = e; } finally { await instance.shutdown(context); await instance.postProcess(context); await rm(dir, { recursive: true, force: true }); }
+  return {events, error};
+};
+test('real pytest produces distinct passed, failed, skipped and setup-error cases', { skip: !process.env.MINIPERF_TEST_PYTEST && 'Set MINIPERF_TEST_PYTEST to run the native pytest suite' }, async () => {
+  const {events, error} = await run(`import pytest\n@pytest.fixture\ndef bad():\n    raise RuntimeError('setup')\ndef test_pass():\n    assert True\ndef test_fail():\n    assert False\n@pytest.mark.skip(reason='no')\ndef test_skip():\n    pass\ndef test_setup(bad):\n    pass\n`);
+  assert.ok(error, 'failed native run must fail the lifecycle');
+  const cases = events.filter(e => e.kind === 'functional-case');
+  assert.deepEqual(cases.map(e => e.status).sort(), ['broken','failed','passed','skipped']);
+  const observations = events.filter(e => e.kind === 'observation');
+  assert.equal(observations.length, 3);
+  assert.ok(observations.every(e => e.executor === 'pytest' && e.sampleKind === 'transaction' && e.scenarioId === 'suite'));
+  assert.equal(events.filter(e => e.kind === 'failed-exchange').length, 0);
+});
+
+test('missing executable fails explicitly', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'functional-missing-')); const path = join(dir, 'test_cases.py'); await writeFile(path, 'def test_one(): pass\n');
+  const context = { signal: new AbortController().signal, emit: async () => {}, reportFailure: () => {} };
+  const instance = await functionalExecutors.pytest.create({ scenario: { script: path }, projectDir: dir, moduleSettings: { command: join(dir, 'missing-executable') } }, context);
+  try { await instance.prepare(context); await instance.startup(context); await assert.rejects(async () => { while (!await instance.check(context)) await new Promise(r => setTimeout(r, 10)); }, /Unable to launch pytest/); }
+  finally { await instance.shutdown(context); await instance.postProcess(context); await rm(dir, {recursive:true, force:true}); }
+});
+
+test('shutdown terminates an in-flight pytest process', { skip: !process.env.MINIPERF_TEST_PYTEST && 'Set MINIPERF_TEST_PYTEST to run the native pytest suite' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'functional-stop-')); const path = join(dir, 'test_long.py'); const marker = join(dir, 'ready');
+  await writeFile(path, `from pathlib import Path\nimport time\ndef test_slow():\n    Path(${JSON.stringify(marker)}).write_text('ready')\n    time.sleep(60)\n`);
+  const context = { signal: new AbortController().signal, emit: async () => {}, reportFailure: () => {} };
+  const instance = await functionalExecutors.pytest.create({ scenario: { script: path }, projectDir: dir, moduleSettings: { command: pytest } }, context);
+  try {
+    await instance.prepare(context); await instance.startup(context);
+    const { access } = await import('node:fs/promises');
+    const deadline = Date.now() + 10000;
+    while (true) { try { await access(marker); break; } catch { if (Date.now() > deadline) throw new Error('test did not start'); await new Promise(r => setTimeout(r, 25)); } }
+    const started = Date.now(); await instance.shutdown(context); assert.ok(Date.now() - started < 5000);
+  } finally { await instance.shutdown(context); await instance.postProcess(context); await rm(dir, {recursive:true, force:true}); }
+});
+
+test('teardown failure remains visible without duplicating test observations', { skip: !process.env.MINIPERF_TEST_PYTEST && 'Set MINIPERF_TEST_PYTEST to run the native pytest suite' }, async () => {
+  const {events, error} = await run(`import pytest\n@pytest.fixture\ndef resource():\n    yield\n    raise RuntimeError('teardown failed')\ndef test_case(resource):\n    assert True\n`);
+  assert.ok(error);
+  const cases = events.filter(e => e.kind === 'functional-case');
+  assert.equal(cases.length, 1);
+  assert.equal(cases[0].status, 'broken');
+  assert.equal(events.filter(e => e.kind === 'observation').length, 1);
+});
+
+test('success without a native result report fails loudly', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'functional-empty-')); const path = join(dir, 'test.py'); await writeFile(path, '');
+  const context = { signal: new AbortController().signal, emit: async () => {}, reportFailure: () => {} };
+  const instance = await functionalExecutors.pytest.create({ scenario: { script: path }, projectDir: dir, moduleSettings: { command: '/bin/true' } }, context);
+  try { await instance.prepare(context); await instance.startup(context); await assert.rejects(async () => { while (!await instance.check(context)) await new Promise(r => setTimeout(r, 10)); }, /result report/); }
+  finally { await instance.shutdown(context); await instance.postProcess(context); await rm(dir, {recursive:true, force:true}); }
+});

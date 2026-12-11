@@ -1,0 +1,90 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join, resolve } from 'node:path';
+import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
+
+type Execution = { scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; moduleSettings?: Record<string, unknown> };
+type Case = { label: string; status: 'passed' | 'failed' | 'skipped' | 'broken'; timestampMs: number; elapsedMs: number; message?: string };
+const pytestPlugin = `import json, os, time\n\ndef pytest_runtest_logreport(report):\n    if report.when == 'teardown' and report.passed: return\n    if report.when == 'setup' and report.passed: return\n    status = ('skipped' if report.skipped else ('broken' if report.when != 'call' else ('failed' if report.failed else 'passed')))\n    record = dict(label=report.nodeid, status=status, timestampMs=int(time.time()*1000), elapsedMs=report.duration*1000, message=str(report.longrepr) if not report.passed else None)\n    with open(os.environ['MINIPERF_CASES'], 'a', encoding='utf-8') as stream: stream.write(json.dumps(record)+'\\n')\n`;
+function asExecution(config: unknown): Execution {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Functional execution requires a configuration');
+  const value = config as Execution;
+  if (!value.scenario || typeof value.scenario !== 'object' || typeof value.scenario.script !== 'string' || !value.scenario.script) throw new Error('Functional execution requires scenario.script');
+  return value;
+}
+function moduleFor(executor: 'pytest' | 'playwright'): LifecycleModule {
+  return { create(config): LifecycleInstance {
+    const execution = asExecution(config);
+    const settings = execution.moduleSettings ?? {};
+    if (settings.command !== undefined && typeof settings.command !== 'string') throw new Error('command must be a string');
+    const command = (settings.command as string | undefined) ?? executor;
+    const cwd = resolve(execution.projectDir ?? process.cwd());
+    const script = resolve(cwd, execution.scenario.script as string);
+    const scenarioId = execution.scenarioId ?? execution.scenarioName ?? 'local';
+    let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
+    let failure = '', processed = false, done = false;
+    let launchError: Error | undefined;
+    return {
+      async prepare() {
+        dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
+        await writeFile(join(dir, 'miniperf_pytest_plugin.py'), pytestPlugin);
+      },
+      startup(context) {
+        if (context.signal.aborted) throw context.signal.reason;
+        const args = executor === 'pytest' ? [script, '-p', 'miniperf_pytest_plugin', '-q'] : ['test', script, '--reporter=json'];
+        child = spawn(command, args, { cwd, env: { ...process.env, PYTHONPATH: [dir, process.env.PYTHONPATH].filter(Boolean).join(delimiter), MINIPERF_CASES: join(dir, 'cases.jsonl'), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json') }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+        child.stdout?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
+        child.stderr?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
+        close = new Promise((resolveClose) => { child!.once('error', error => { launchError = error; done = true; resolveClose({ code: null, signal: null }); }); child!.once('close', (code, signal) => { done = true; resolveClose({ code, signal }); }); });
+        void close.catch(() => {});
+      },
+      async check(context) {
+        if (!child || !close) throw new Error('Functional process was not started');
+        if (!done) return false;
+        const result = await close;
+        if (launchError) throw new Error(`Unable to launch ${executor}: ${launchError.message}`);
+        if (!processed) {
+          processed = true;
+          let contents = '';
+          try { contents = await readFile(join(dir, 'cases.jsonl'), 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+          const parsed: Case[] = contents.split('\n').filter(Boolean).map(line => JSON.parse(line) as Case);
+          const cases: Case[] = [...new Map(parsed.map(item => [item.label, item])).values()];
+          if (executor === 'playwright') {
+            try {
+              const report = JSON.parse(await readFile(join(dir, 'playwright.json'), 'utf8')) as { suites?: unknown[] };
+              const visit = (node: any): void => {
+                for (const spec of node.specs ?? []) for (const test of spec.tests ?? []) {
+                  const last = test.results?.at(-1);
+                  const raw = last?.status ?? test.status;
+                  const status = raw === 'passed' ? 'passed' : raw === 'skipped' || test.expectedStatus === 'skipped' ? 'skipped' : raw === 'failed' || raw === 'timedOut' ? 'failed' : 'broken';
+                  cases.push({ label: spec.title, status, timestampMs: last?.startTime ? Date.parse(last.startTime) : Date.now(), elapsedMs: last?.duration ?? 0, message: last?.error?.message });
+                }
+                for (const nested of node.suites ?? []) visit(nested);
+              };
+              for (const suite of report.suites ?? []) visit(suite);
+            } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+          }
+          if (result.code === 0 && cases.length === 0) throw new Error(`${executor} produced no native result report`);
+          for (const item of cases) {
+            const identity = { timestamp: item.timestampMs, timestampMs: item.timestampMs, scenarioId, ...(execution.scenarioName ? { scenarioRef: execution.scenarioName } : {}), executor, label: item.label };
+            await context.emit({ kind: 'functional-case', ...identity, status: item.status, elapsedMs: item.elapsedMs, ...(item.message ? { message: item.message } : {}) });
+            if (item.status !== 'skipped') await context.emit({ kind: 'observation', ...identity, sampleKind: 'transaction', outcome: item.status === 'passed' ? 'passed' : 'failed_assertion', elapsedMs: item.elapsedMs });
+          }
+        }
+        if (result.code !== 0) throw new Error(`${executor} exited ${result.code ?? result.signal}: ${failure.trim() || 'native test run failed'}`);
+        return true;
+      },
+      async shutdown() {
+        if (!child || !close) return;
+        if (child.exitCode === null && child.signalCode === null && child.pid) {
+          try { if (process.platform !== 'win32') process.kill(-child.pid, 'SIGTERM'); else child.kill('SIGTERM'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
+          const timer = setTimeout(() => { try { if (child?.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL'); else child?.kill('SIGKILL'); } catch {} }, 3000);
+          try { await close; } finally { clearTimeout(timer); }
+        }
+      },
+      async postProcess() { if (dir) await rm(dir, { recursive: true, force: true }); },
+    };
+  } };
+}
+export const functionalExecutors: Record<string, LifecycleModule> = { pytest: moduleFor('pytest'), playwright: moduleFor('playwright') };
