@@ -50,9 +50,14 @@ export function urlWorkload(scenario:Config,execution:Config,settings:Config) {
   }
   const processor=feedback ? element('JSR223PreProcessor','TestBeanGUI','Update local throughput',prop('scriptLanguage','groovy')+prop('cacheKey','true')+prop('script',urlFeedbackRamp)) : '';
   const pause=element('TestAction','TestActionGui','pause','<intProp name="ActionProcessor.action">1</intProp><intProp name="ActionProcessor.target">0</intProp>'+prop('ActionProcessor.duration','0'),processor);
+  // TST 2.6 interrupts live samplers when its last schedule row expires. For adaptive
+  // runs CTG owns the hold deadline. Keep the pacer available while admitted work drains.
+  const longestTimerRow = 2_147_483_647; // Native JMeterProperty.getIntValue() seconds.
+  if (feedback && duration>=longestTimerRow) throw new Error('Adaptive URL hold-for exceeds the JMeter timer range');
+  const timerDuration = feedback ? longestTimerRow : duration;
   const timerType='kg.apc.jmeter.timers.VariableThroughputTimer';
   const timer=element(timerType,timerType+'Gui','Throughput_Limiter',
-    '<collectionProp name="load_profile"><collectionProp name="">'+prop('',String(rate))+prop('',String(rate))+prop('',duration)+'</collectionProp></collectionProp>');
+    '<collectionProp name="load_profile"><collectionProp name="">'+prop('',String(rate))+prop('',String(rate))+prop('',timerDuration)+'</collectionProp></collectionProp>');
   const plugins=feedback ? [jmeterThroughputPlugin,jmeterCommonPlugin,jmeterConcurrencyPlugin] : [jmeterThroughputPlugin,jmeterCommonPlugin];
   return {scenario:{...scenario,requests:requests.slice(1),...(feedback && {'follow-redirects':false})},pause,timer,feedback,plugins};
 }

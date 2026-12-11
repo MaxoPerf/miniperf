@@ -26,7 +26,7 @@ const lanes = [
   {file:'test/k6-results.test.mjs',min:3},
   {file:'test/mixed-final-native.test.mjs',min:2},
   {file:'test/jmeter-vegeta-tiers.test.mjs',min:1},
-  {file:'test/jmeter-url-profile.test.mjs',min:1},
+  {file:'test/jmeter-url-profile.test.mjs',min:2},
   {file:'test/newman-evidence.test.mjs',min:2},
   {file:'test/robot-keywords.test.mjs',pattern:'^native Robot',min:1},
   {file:'test/robot-options.test.mjs',pattern:'^native Robot',min:1},
