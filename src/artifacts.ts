@@ -55,6 +55,22 @@ function reserve(directory: string, prefix: string, suffix: string): string {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
   }
 }
+/** Keep the provider's final report shape and apply the same redaction used for configuration snapshots. */
+export function saveProviderReports(directory: string, reports: {aggregate:unknown; errors:unknown}): string[] {
+  const files: string[] = [];
+  try {
+    for (const [name, report] of Object.entries(reports)) {
+      const file = reserve(directory, 'provider-' + name, '.json');
+      files.push(file);
+      writeFileSync(file, JSON.stringify(sanitize(report), null, 2) + '\n', {mode:0o600});
+    }
+    return files;
+  } catch (error) {
+    for (const file of files) rmSync(file,{force:true});
+    throw error;
+  }
+}
+
 /** Begin logging before configuration is read. Call attach after artifact creation. */
 export function createEarlyLogger(options: ConsoleOptions = {}): EarlyLogger {
   const tempDir = options.logPath === undefined ? mkdtempSync(join(tmpdir(), 'miniperf-log-')) : null;

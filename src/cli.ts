@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { CliArgumentError, defaultConfigFiles, ensurePersonalConfig, expandShorthands, helpText, parseArguments } from './arguments.js';
-import { createEarlyLogger, createRunArtifacts, type RunArtifacts } from './artifacts.js';
+import { createEarlyLogger, createRunArtifacts, saveProviderReports, type RunArtifacts } from './artifacts.js';
 import { compileConfig } from './config.js';
 import { defaults } from './defaults.js';
 import { lintConfig } from './lint.js';
@@ -88,19 +88,28 @@ async function main(argv: string[]): Promise<number> {
     if (ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
     const criteria = new RunCriteria(plan, verdict => controller.abort(verdict));
     output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, plan.executions.every(entry=>entry.executor==='external-results-loader'));
+    if (plan.provisioning === 'cloud' && criteria.reports().length) {
+      throw new Error('Local criteria require per-second observations. Configure criteria on the saved hosted test.');
+    }
     const panels: TerminalPanel[] = [];
     if (plan.provisioning==='local' && !options.quiet && mapping(mapping(config.modules,'modules').console,'console').disable !== true) {
       terminal=attachTerminal({aggregator:output.aggregate,panels,controls, evidence:()=>output!.evidence.items(),
         evidenceEnabled:captureEnabled(settings), onStop:()=>controller.abort(new Error('Interrupted'))});
       terminal.refresh();
     }
+    let providerReports: string[] | undefined;
     const result = await runSession(plan, config, {
+      onRemoteResults: reports => { providerReports = saveProviderReports(artifacts!.directory,reports); },
       controls, runId, sessionId, runnerId, criteriaResults:()=>criteria.reports(), beforeReportFlush:async()=>{await output!.finish(); criteria.finish();}, artifactsDir:artifacts.directory, aggregate:output.aggregate, captureErrorBodies:captureEnabled(settings), onSample:async event => { await output!.accept(event); terminal?.refresh(); },
       explicitUserConfig:input.files.length > 0 && input.files.every(path=>!/^https?:\/\//i.test(path)), log:line=>artifacts!.write('info',line), onPanels:registered=>panels.push(...registered),
       entrypoint:projectFile ? resolve(projectFile) : undefined, projectDir: projectFile ? dirname(resolve(projectFile)) : process.cwd(), signal:controller.signal,
     });
     terminal?.finish('completed');
-    artifacts.write('info', `Completed · ${result.samples} samples`);
+    if (plan.provisioning === 'cloud') {
+      artifacts.write('info', providerReports ? `Remote test completed · saved ${providerReports.join(', ')}` : 'Detached · remote run continues');
+    } else {
+      artifacts.write('info', `Completed · ${result.samples} samples`);
+    }
     return 0;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
