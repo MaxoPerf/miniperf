@@ -313,3 +313,18 @@ test('JMeter thread fatal with no samples is a failed run even when native exit 
   assert.match(result.error?.message ?? '',/fatal thread error.*no samples/i);
   assert.equal(result.events.filter(e=>e.kind==='observation').length,0);
 });
+
+test('JMeter probes and launches the Java home supplied per execution', {skip: !(process.env.MINIPERF_JMETER_PATH && process.env.MINIPERF_JAVA_GOOD_HOME && process.env.MINIPERF_JAVA_BAD_HOME) && 'set real JMeter and compatible/incompatible Java homes'}, async t=>{
+  const f=await fixture(t); const old=process.env.JAVA_HOME;
+  t.after(()=>{if(old===undefined)delete process.env.JAVA_HOME;else process.env.JAVA_HOME=old;});
+  process.env.JAVA_HOME=process.env.MINIPERF_JAVA_GOOD_HOME;
+  const initial=await execute('jmeter',{...common(f),scenario:{requests:[`${f.url}/ok`]},iterations:1}); assert.ifError(initial.error);
+  const files=await import('node:fs/promises').then(fs=>fs.readdir(f.dir,{recursive:true}));
+  const jmx=await readFile(join(f.dir,files.find(name=>String(name).endsWith('generated.jmx'))),'utf8');
+  const sampler='<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="script" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="script">SampleResult.setResponseData("fixture", "UTF-8")</stringProp></JSR223Sampler>';
+  const path=join(f.dir,'java.jmx'); await writeFile(path,jmx.replace(/<HTTPSamplerProxy[\s\S]*?<\/HTTPSamplerProxy>/,sampler));
+  process.env.JAVA_HOME=process.env.MINIPERF_JAVA_BAD_HOME;
+  const result=await execute('jmeter',{...common(f),scenario:{script:path},env:{JAVA_HOME:process.env.MINIPERF_JAVA_GOOD_HOME},captureErrorBodies:true});
+  assert.ifError(result.error);
+  assert.equal(result.events.filter(e=>e.kind==='observation' && e.outcome==='passed').length,1);
+});

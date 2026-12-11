@@ -1,14 +1,17 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
-import { mkdir, mkdtemp, open, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, readdir, readlink, writeFile } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 import { durationMs, mapping } from '../plan.js';
 import { JmeterXmlReader, type JmeterSample } from './load/jmeter-xml.js';
 import { stableLabelCatalogId, errorSignature } from '../error-identity.js';
 import { resolveNativeTool } from '../native-tools.js';
+import { createK6Control } from './load/k6-control.js';
 
 type Obj = Record<string, unknown>;
 type Request = { url: string; method: string; body?: string; headers: Record<string,string>; label: string };
@@ -38,8 +41,8 @@ function requests(scenario: Obj): Request[] {
     return {url: request.url, method:method.toUpperCase(), headers:headers as Record<string,string>, label: (request.label as string | undefined) ?? request.url, ...(typeof request.body === 'string' && {body:request.body})};
   });
 }
-function k6Script(reqs: Request[], concurrency: number, iterations: number, hold: unknown, capture: boolean): string {
-  const options = hold === undefined ? {vus:concurrency,iterations} : {vus:concurrency,duration:`${durationMs(hold)}ms`};
+function k6Script(reqs: Request[], concurrency: number, iterations: number, hold: unknown, capture: boolean, maxVUs?: number): string {
+  const options = maxVUs !== undefined ? {scenarios:{miniperf:{executor:'externally-controlled',vus:concurrency,maxVUs,duration:`${durationMs(hold)}ms`}}} : hold === undefined ? {vus:concurrency,iterations} : {vus:concurrency,duration:`${durationMs(hold)}ms`};
   return `import http from 'k6/http';\nexport const options = ${JSON.stringify(options)};\nexport default function(){\n${reqs.map(r => `{ const result = http.request(${JSON.stringify(r.method)},${JSON.stringify(r.url)},${JSON.stringify(r.body ?? null)},{headers:${JSON.stringify(r.headers)},tags:{name:${JSON.stringify(r.label)}}}); ${capture ? `if (result.status === 0 || result.status >= 400) console.log('MP_CAPTURE:' + JSON.stringify({timestamp: Date.now(), duration:result.timings.duration,label:${JSON.stringify(r.label)},method:result.request.method,url:result.request.url,requestHeaders:result.request.headers,requestBody:result.request.body,responseHeaders:result.headers,responseBody:result.body,status:result.status,message:result.error || ('Response code: ' + result.status)}));` : ''} }`).join('\n')}\n}\n`;
 }
 function jmeterScript(reqs: Request[], concurrency: number, iterations: number, hold: unknown): string {
@@ -143,9 +146,11 @@ class NativeLoad implements LifecycleInstance {
   private nativeEnv: NodeJS.ProcessEnv = process.env;
   private executionEnv: NodeJS.ProcessEnv = {};
   private scenarioRef?: string;
+  private maxControlVUs?: number;
+  private controlPort?: number;
   constructor(private readonly id: 'k6'|'jmeter'|'molotov'|'locust', private readonly config: Obj, private readonly owner: LifecycleContext) {}
   async prepare(): Promise<void> {
-    const accepted = ['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','scenario-ref','scenarioRef','artifactStem','env','delay','start-at','concurrency','iterations','hold-for','ramp-up','throughput'];
+    const accepted = ['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','scenario-ref','scenarioRef','artifactStem','env','runId','sessionId','runnerId','live-control','delay','start-at','concurrency','iterations','hold-for','ramp-up','throughput'];
     if (this.id === 'molotov') accepted.push('processes','fail-on-error');
     const unknown=Object.keys(this.config).filter(key => !accepted.includes(key));
     if (unknown.length) throw new Error(`Unsupported execution options: ${unknown.join(', ')}`);
@@ -171,6 +176,13 @@ class NativeLoad implements LifecycleInstance {
     await mkdir(root, {recursive:true}); this.dir = await mkdtemp(join(root, `${this.id}-`));
     this.samplePath = join(this.dir, this.id === 'jmeter' ? 'samples.jtl' : 'samples.jsonl');
     const script = scenario.script;
+    if (this.config['live-control'] !== undefined) {
+      if (this.id !== 'k6' || script !== undefined || !this.owner.registerControl || process.platform !== 'linux') throw new Error('Live control requires a generated k6 workload on Linux with a control registry');
+      const control=mapping(this.config['live-control'],'live-control');
+      if (Object.keys(control).some(key=>key !== 'max-vus')) throw new Error('Unsupported live-control option');
+      this.maxControlVUs=integer(control['max-vus'],1,'max-vus');
+      if (this.maxControlVUs < integer(this.config.concurrency,1,'concurrency') || this.config['hold-for'] === undefined || durationMs(this.config['hold-for']) <= 0 || this.config.iterations !== undefined) throw new Error('Live control requires hold-for and max-vus at least concurrency');
+    }
     if (this.id === 'jmeter' && this.config.captureErrorBodies === true) this.xmlReader = new JmeterXmlReader();
     if (this.config.captureErrorBodies === true && (this.id === 'molotov' || this.id === 'locust' || (this.id === 'k6' && script !== undefined))) await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:this.id,message:'Failed-exchange body capture is unavailable for this native script; observations remain enabled'});
     if (script !== undefined) {
@@ -198,7 +210,7 @@ class NativeLoad implements LifecycleInstance {
     if (this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported');
     const list = requests(scenario), concurrency = integer(this.config.concurrency,1,'concurrency'), iterations = integer(this.config.iterations,1,'iterations');
     this.script = join(this.dir, this.id === 'k6' ? 'generated.js' : 'generated.jmx');
-    await writeFile(this.script, this.id === 'k6' ? k6Script(list,concurrency,iterations,this.config['hold-for'],this.config.captureErrorBodies === true) : jmeterScript(list,concurrency,iterations,this.config['hold-for']));
+    await writeFile(this.script, this.id === 'k6' ? k6Script(list,concurrency,iterations,this.config['hold-for'],this.config.captureErrorBodies === true,this.maxControlVUs) : jmeterScript(list,concurrency,iterations,this.config['hold-for']));
   }
   async startup(context: LifecycleContext): Promise<void> {
     if (context.signal.aborted) throw context.signal.reason ?? new Error('Run aborted');
@@ -206,16 +218,55 @@ class NativeLoad implements LifecycleInstance {
       const settings = mapping(this.config.moduleSettings, 'moduleSettings');
       const stringOption = (key:string) => { const value=settings[key]; if (value !== undefined && typeof value !== 'string') throw new Error(`${key} must be a string`); return value as string|undefined; };
       if (settings['downloads-disabled'] !== undefined && typeof settings['downloads-disabled'] !== 'boolean') throw new Error('downloads-disabled must be boolean');
-      const tool=await resolveNativeTool(this.id,{configuredPath:stringOption('path'),javaPath:stringOption('java-path'),cacheDir:stringOption('cache-dir'),mirror:stringOption('mirror'),proxy:stringOption('proxy'),downloadsDisabled:settings['downloads-disabled'] as boolean|undefined,signal:context.signal});
+      const tool=await resolveNativeTool(this.id,{configuredPath:stringOption('path'),javaPath:stringOption('java-path'),cacheDir:stringOption('cache-dir'),mirror:stringOption('mirror'),proxy:stringOption('proxy'),downloadsDisabled:settings['downloads-disabled'] as boolean|undefined,env:{...process.env,...this.executionEnv},signal:context.signal});
       this.binary=tool.path; this.nativeEnv=tool.env;
     }
-    const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet','--out',`json=${this.samplePath}`,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
+    if (this.maxControlVUs !== undefined) {
+      const socket=createServer();
+      await new Promise<void>((resolve,reject)=>{socket.once('error',reject);socket.listen(0,'127.0.0.1',()=>resolve());});
+      const address=socket.address(); if (!address || typeof address === 'string') throw new Error('Cannot reserve k6 control port');
+      this.controlPort=address.port;
+      await new Promise<void>((resolve,reject)=>socket.close(error=>error ? reject(error) : resolve()));
+    }
+    const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
     const out = openSync(join(this.dir,'stdout.log'),'w',0o600), err = openSync(join(this.dir,'stderr.log'),'w',0o600);
     try {
-      this.child = spawn(this.binary,args,{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', env:{...this.nativeEnv,...this.executionEnv}, ...((this.id === 'molotov' || this.id === 'locust') && {env:{...process.env,...this.executionEnv, MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,this.executionEnv.PYTHONPATH ?? process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
+      this.child = spawn(this.binary,args,{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', env:this.nativeEnv, ...((this.id === 'molotov' || this.id === 'locust') && {env:{...process.env,...this.executionEnv, MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,this.executionEnv.PYTHONPATH ?? process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
       this.child.once('error', error => { this.childError = error; });
       this.child.once('close', (code, signal) => { this.code=code; this.signalName=signal; this.done=true; });
     } finally { closeSync(out); closeSync(err); }
+    if (this.controlPort && this.maxControlVUs && this.child?.pid) {
+      const deadline=Date.now()+10000; let last:unknown;
+      while (Date.now()<deadline && !this.done) {
+        context.signal.throwIfAborted();
+        try {
+          if (!await this.ownsControlPort()) throw new Error('k6 control listener not owned by child');
+          const registration=await createK6Control({origin:`http://127.0.0.1:${this.controlPort}`,maxVUs:this.maxControlVUs,externallyControlled:true,signal:context.signal});
+          const apply=registration.apply;
+          const snapshot=registration.snapshot;
+          if (snapshot) registration.snapshot=async signal=>{
+            if (this.done || !await this.ownsControlPort()) throw new Error('Native control listener is no longer owned by the active child');
+            return snapshot(signal);
+          };
+          registration.apply=async(command,signal)=>{
+            if (this.done || !await this.ownsControlPort()) return {status:'rejected',observed:{},reason:'Native control listener is no longer owned by the active child'};
+            return apply(command,signal);
+          };
+          context.registerControl!(registration); return;
+        } catch (error) { last=error; await sleep(50,undefined,{signal:context.signal}); }
+      }
+      throw new Error(`Could not establish owned k6 control listener: ${last instanceof Error ? last.message : 'native child exited'}`);
+    }
+  }
+  private async ownsControlPort():Promise<boolean> {
+    if (process.platform !== 'linux' || !this.child?.pid || !this.controlPort || this.done) return false;
+    try {
+      const fdDir=`/proc/${this.child.pid}/fd`;
+      const links=await Promise.all((await readdir(fdDir)).map(fd=>readlink(`${fdDir}/${fd}`).catch(()=>'')));
+      const inodes=new Set(links.map(link=>/^socket:\[(\d+)\]$/.exec(link)?.[1]).filter(Boolean));
+      const table=await readFile(`/proc/${this.child.pid}/net/tcp`,'utf8');
+      return table.split('\n').slice(1).some(line=>{const fields=line.trim().split(/\s+/);return fields[1]?.toUpperCase()===`0100007F:${this.controlPort!.toString(16).padStart(4,'0').toUpperCase()}` && fields[3]==='0A' && inodes.has(fields[9]);});
+    } catch { return false; }
   }
   async check(context: LifecycleContext): Promise<boolean> {
     if (!this.drained) { await this.drain(context, this.done); if (this.done) this.drained=true; }
