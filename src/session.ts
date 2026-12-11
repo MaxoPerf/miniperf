@@ -312,6 +312,9 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
         const scenarioCatalog = adapter === loadExecutors.jmeter && named !== undefined
           ? {...mapping(config.scenarios,'scenarios'), [named]:nativeScenario}
           : config.scenarios;
+        const moduleName = typeof execution.settings.executor === 'string' ? execution.settings.executor : execution.executor;
+        const executorSettings = mapping(moduleSettings[moduleName],moduleName);
+        const delegatedTestng = adapter === functionalExecutors.selenium && execution.settings.runner === 'testng';
         const adapterConfig = {...fileInputs(execution.settings), scenario:nativeScenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog} : {}),
           ...(adapter === loadExecutors.jmeter ? {functionalMode} : {}),
@@ -319,7 +322,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
           ...(execution.executor==='pytest' && {functionalMode}),
           ...(adapter===functionalExecutors.selenium && {publishUrl:settings.master_publish_url,functionalMode,fileSearchPaths:options.fileSearchPaths ?? []}),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {fileSearchPaths:options.fileSearchPaths ?? []} : {}),
-          moduleSettings:mapping(moduleSettings[typeof execution.settings.executor==='string' ? execution.settings.executor : execution.executor], execution.executor),
+          moduleSettings:delegatedTestng ? {...executorSettings,...mapping(moduleSettings.testng,'testng')} : executorSettings,
           // Classic process adapters validate the authored options and do not consume live-control scope.
           ...(adapter === classicExecutors[execution.executor] && !(execution.executor==='vegeta' && execution.settings['cohort-control']!==undefined)
             ? {} : {runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId}),
