@@ -37,6 +37,7 @@ Options:
       --exclude-failed-transactions  Show percentiles for passing transactions
   -l, --log PATH           Log file location
   -o, --option PATH=VALUE  Override a configuration value (repeatable)
+  -locations               List eligible cloud locations and exit
   -q, --quiet              Print only warnings and errors
   -v, --verbose            Print detailed messages
   -n, --no-system-configs  Skip system and user config files

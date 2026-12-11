@@ -140,3 +140,24 @@ reporting:
 Monitoring values share a health record when their source and millisecond timestamp match. Supported names include `cpu`, `mem`, `disk-space`, `engine-loop`, `conn-all`, `bytes-recv` and names beginning with `net` (case insensitive). More recent samples can overwrite the same metric within a record. The pending health buffer retains the latest 500 raw readings by default. Set `monitoring-buffer-limit` to change this limit and the maximum number of concurrency points per batch.
 
 The reporter sends health during execution and drains the last readings at completion. With `send-concurrency-metric: true`, the finalized combined transaction result supplies one concurrency point per measured second, including measured zero. Seconds with unavailable concurrency are omitted. Each batch requires the peer’s acknowledgement. The transport uses Socket.IO over websocket at `<address path>/api-ws` and namespace `/v1/engine`. Setting `happysocks-use-clickhouse: true` selects `/v1/engine-ch`. A local Socket.IO server verified the transport. Production peer qualification remains open.
+
+## Discover cloud locations and saved tests
+
+Run `miniperf -locations run.yml` to print the IDs and names of eligible public and private BlazeMeter locations and exit. The CLI reads enabled workspaces across the accounts visible to the configured token. The listing also works with `-n`. The selection finishes before local workloads, services, plugins and reporters start.
+
+To check how a saved test resolves, select `provisioning: cloud` and enable `modules.cloud.prepare-only`. The following configuration resolves a named test.
+
+```yaml
+provisioning: cloud
+modules:
+  cloud:
+    prepare-only: true
+    account: Example account
+    workspace: Performance
+    project: Storefront
+    test: Checkout
+```
+
+Supply the provider token through your configuration. Shared `modules.blazemeter` options apply to discovery, with `modules.cloud` taking precedence. Account, workspace and project accept numeric IDs or names. The test can also be a digit string or a full BlazeMeter test link. Omitted scope resolves through the account’s default project. The default saved-test name is `Taurus Cloud Test`. Missing or ambiguous resources fail the preflight. The result prints the resolved IDs and eligible default location.
+
+The built-in default is `us-central1-a`. Override it with `modules.cloud.default-location`. If it is unavailable in the selected workspace, the CLI chooses the first sorted sandbox usable for load testing, then the first sorted location. This value describes the selection rule for a prospective workload. The saved test keeps its own location plan. The preflight uses read-only requests.

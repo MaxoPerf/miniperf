@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { CliArgumentError, defaultConfigFiles, ensurePersonalConfig, expandShorthands, helpText, parseArguments } from './arguments.js';
 import { createEarlyLogger, createRunArtifacts, saveProviderReports, type RunArtifacts } from './artifacts.js';
+import {cloudPreflight} from './services/hosted.js';
 import { compileConfig } from './config.js';
 import { defaults } from './defaults.js';
 import { lintConfig } from './lint.js';
@@ -72,8 +73,10 @@ async function main(argv: string[]): Promise<number> {
     const personal = ensurePersonalConfig({noSystemConfigs:options.noSystemConfigs, homeDir:homedir()});
     const system = defaultConfigFiles({noSystemConfigs:options.noSystemConfigs}).filter(path => path !== personal);
     const input = expandShorthands(options.configFiles);
+    const locationsRequested=options.aliases.includes('locations');
+    const standaloneDefaults=locationsRequested ? {'cli-aliases':{locations:defaults['cli-aliases'].locations}} : {};
     const compiled = await compileConfig([...(personal ? [personal] : []), ...input.files], {
-      defaults:options.noSystemConfigs ? {} : defaults, baseFiles:system,
+      defaults:options.noSystemConfigs ? standaloneDefaults : defaults, baseFiles:system,
       generated:input.generated.map(item => item.config), aliases:options.aliases, overrides:options.overrides,
     });
     const settings = mapping(compiled.config.settings, 'settings');
@@ -83,6 +86,7 @@ async function main(argv: string[]): Promise<number> {
     const config = compiled.applyEnvironment(process.env, artifacts.directory);
     artifacts.capture('effective', config);
     artifacts.write('info', `Artifacts dir: ${artifacts.directory}`);
+    if(await cloudPreflight(config,locationsRequested,text=>artifacts!.write('warning',text),controller.signal)) {exitCode=0;return exitCode;}
     const lint = lintConfig(config);
     for (const problem of lint.problems) artifacts.write('warning', `${problem.identifier} ${problem.path.join('.')}: ${problem.message}`);
     if (lint.exitCode !== null) {

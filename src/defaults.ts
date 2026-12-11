@@ -9,6 +9,7 @@ modules['remote-jmeter']['protocol-handlers'] = {http,mqtt,grpc};
 modules.jmeter.properties = defaultJmeterProperties;
 modules.gatling.properties = {'gatling.data.file.bufferSize':256};
 modules['jmx-rampup'].enabled = false;
+modules.cloud['default-location'] = 'us-central1-a';
 
 /** Settings applied before machine, personal and project configuration. */
 export const defaults = {

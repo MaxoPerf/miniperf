@@ -1,3 +1,5 @@
+import {discoverCloud} from './cloud-discovery.js';
+import {builtinClasses} from '../builtin-modules.js';
 import {basename,extname} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createEngineMetricsReporter,type MonitoringReporter} from './engine-metrics.js';
@@ -24,14 +26,14 @@ export function providerEndpoint(value:unknown, fallback:string):string {
 export function providerAuth(token:string):Record<string,string> {
   return token.includes(':') ? {Authorization:`Basic ${Buffer.from(token).toString('base64')}`} : {'X-Api-Key':token};
 }
-type ReadPolicy = 'test lookup'|'master status'|'result report'|'single read';
-const attempts:Record<ReadPolicy,number>={'test lookup':10,'master status':5,'result report':2,'single read':1};
+type ReadPolicy = 'cloud discovery'|'test lookup'|'master status'|'result report'|'single read';
+const attempts:Record<ReadPolicy,number>={'cloud discovery':10,'test lookup':10,'master status':5,'result report':2,'single read':1};
 class ProviderRequestError extends Error {}
 
 class ExternalClient {
   readonly address:string; readonly dataAddress:string; private readonly fetcher:typeof fetch; private readonly auth:Record<string,string>;
   private readonly timeoutMs:number;
-  constructor(settings:Dict, private readonly options:ExternalOptions) {
+  constructor(settings:Dict, private readonly options:Omit<ExternalOptions,'results'>) {
     if(!options.explicitHosted) throw new Error('Remote provider requires explicit selection');
     this.address=providerEndpoint(settings.address,'https://a.blazemeter.com');this.dataAddress=providerEndpoint(settings['data-address'],'https://data.blazemeter.com');this.fetcher=options.fetch ?? fetch;
     if(settings.token!==undefined && typeof settings.token!=='string') throw new TypeError('Provider token must be a string');
@@ -71,12 +73,38 @@ class ExternalClient {
     return parsed;
   }
 }
+function discoveryEnabled(settings:Dict) {
+  for(const field of ['dump-locations','prepare-only']) if(settings[field]!==undefined && typeof settings[field]!=='boolean') throw Error(`modules.cloud.${field} must be a boolean`);
+  return settings['dump-locations']===true || settings['prepare-only']===true;
+}
+/** Complete read-only provider commands before local services, plugins or reporters start. */
+export async function cloudPreflight(config:Dict, requireLocations:boolean, output:(text:string)=>void, signal?:AbortSignal):Promise<boolean> {
+  const name=typeof config.provisioning==='string' ? config.provisioning : 'local';
+  const modules=object(config.modules) ? config.modules : {};
+  const provider=modules[name], shared=modules.blazemeter;
+  const settings={...(object(shared) ? shared : {}),...(object(provider) ? provider : {})};
+  const kind=object(provider) && typeof provider.class==='string' ? builtinClasses[provider.class] : name;
+  if(requireLocations && (kind!=='cloud' || settings['dump-locations']!==true)) throw Error('-locations requires read-only cloud location discovery');
+  if(kind!=='cloud') return false;
+  if(!discoveryEnabled(settings)) return false;
+  if(typeof settings.token!=='string' || !settings.token) throw Error('A provider token is required');
+  const client=new ExternalClient(settings,{explicitHosted:true,output});
+  output(await discoverCloud(path=>client.read(path,'cloud discovery',signal),settings));
+  return true;
+}
 const result=(response:Dict):Dict=>{if(!object(response.result)) throw new Error('Provider response is incomplete');return response.result;};
 
 /** Existing remote test only. Local workload upload and provider account discovery require separate support. */
 export function createCloudProvisioner(spec:Dict,settings:Dict,options:ExternalOptions):LifecycleInstance {
   const client=new ExternalClient(settings,options);
   if(!settings.token) throw new Error('A provider token is required');
+  if(discoveryEnabled(settings)) return {
+    async prepare(context) {
+      const report=await discoverCloud(path=>client.read(path,'cloud discovery',context?.signal),settings);
+      options.output?.(report);
+    },
+    check(){return true;}
+  };
   const testId=identifier(settings['test-id'] ?? spec['test-id']);
   if(spec.hasLocalExecutions) throw new Error('Remote workload upload is not available; select an existing remote test');
   if(!options.onRemoteResults && settings.detach!==true) throw new Error('Remote result consumer is required');
