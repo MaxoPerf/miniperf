@@ -7,16 +7,16 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-async function setup(t) {
+async function setup(t, approval = true, allowDetails = false) {
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-mcp-'));
   const outside = await mkdtemp(join(tmpdir(), 'miniperf-outside-'));
   await writeFile(join(dir,'test.yml'), 'execution:\n  - executor: jmeter\n    scenario: {requests: ["http://example.test"]}\n');
   await writeFile(join(outside,'secret.yml'), 'secret: private\n');
   await symlink(outside, join(dir,'escape'));
-  const code = `import {runMcpServer} from ${JSON.stringify(new URL('../dist/mcp.js', import.meta.url).href)}; await runMcpServer({workspace:process.argv[1],allowWrites:true});`;
+  const code = `import {runMcpServer} from ${JSON.stringify(new URL('../dist/mcp.js', import.meta.url).href)}; await runMcpServer({workspace:process.argv[1],allowWrites:true,allowEvidenceDetails:${allowDetails}});`;
   const transport = new StdioClientTransport({command:process.execPath,args:['--input-type=module','-e',code,dir],stderr:'pipe'});
   const client = new Client({name:'fixture-client',version:'1.0.0'},{capabilities:{elicitation:{form:{}}}});
-  client.setRequestHandler(ElicitRequestSchema, async () => ({action:'accept',content:{confirm:true}}));
+  client.setRequestHandler(ElicitRequestSchema, async () => approval ? ({action:'accept',content:{confirm:true}}) : ({action:'decline'}));
   await client.connect(transport);
   t.after(async () => { await client.close(); await rm(dir,{recursive:true,force:true}); await rm(outside,{recursive:true,force:true}); });
   return {dir, client};
@@ -86,4 +86,32 @@ test('approved edit applies once and unsafe includes never execute', async t => 
   await writeFile(join(dir,'unsafe.yml'),'included-configs: ["http://127.0.0.1:1/secret"]\n');
   const unsafe = body(await client.callTool({name:'project_validate',arguments:{path:'unsafe.yml'}}));
   assert.equal(unsafe.valid,false); assert.match(JSON.stringify(unsafe.diagnostics),/not permitted/);
+});
+
+test('declined user elicitation cannot modify a workspace file', async t => {
+  const {dir,client} = await setup(t,false);
+  const original = await readFile(join(dir,'test.yml'),'utf8');
+  const content = 'execution:\n  - executor: jmeter\n    concurrency: 2\n    scenario: {requests: ["http://example.test"]}\n';
+  const preview=body(await client.callTool({name:'project_preview',arguments:{path:'test.yml',content}}));
+  const result=await client.callTool({name:'project_apply',arguments:{path:'test.yml',content,baseDigest:preview.baseDigest,previewId:preview.previewId,confirmed:true}});
+  assert.equal(result.isError,true);
+  assert.equal(await readFile(join(dir,'test.yml'),'utf8'),original);
+});
+
+test('body detail is denied by default even if the caller requests it', async t => {
+  const {dir,client} = await setup(t);
+  const side = {headers:{},body_text:'secret: known',body_truncated:false,body_bytes:13,body_encoding:'utf-8',body_content_type:'text/plain',body_availability:'captured'};
+  const item = {schema_version:1,scenario_id:'s',scenario_ref:'ref',executor:'jmeter',label_id:'label-id',sample_label:'checkout',role:'first',role_index:0,timestamp:1000,duration_ms:10,response_code:'503',response_message:'fail',error_key:'e',capture_source:'jmeter',request:{...side,method:'GET',url:null},response:{...side,status:503}};
+  await writeFile(join(dir,'evidence.json'),JSON.stringify([item]));
+  const denied=await client.callTool({name:'evidence_detail',arguments:{path:'evidence.json',scenarioId:'s',index:0,includeBody:true}});
+  assert.equal(denied.isError,true); assert.doesNotMatch(JSON.stringify(denied),/secret: known/);
+});
+
+test('explicitly enabled evidence detail returns only a bounded redacted snippet', async t => {
+  const {dir,client} = await setup(t,true,true);
+  const side = {headers:{Authorization:'secret'},body_text:'token: known\n'+'x'.repeat(3000),body_truncated:false,body_bytes:3013,body_encoding:'utf-8',body_content_type:'text/plain',body_availability:'captured'};
+  const item = {schema_version:1,scenario_id:'s',scenario_ref:'ref',executor:'jmeter',label_id:'label-id',sample_label:'checkout',role:'first',role_index:0,timestamp:1000,duration_ms:10,response_code:'503',response_message:'fail',error_key:'e',capture_source:'jmeter',request:{...side,method:'GET',url:null},response:{...side,status:503}};
+  await writeFile(join(dir,'evidence.json'),JSON.stringify([item]));
+  const result=body(await client.callTool({name:'evidence_detail',arguments:{path:'evidence.json',scenarioId:'s',index:0,includeBody:true}}));
+  assert.match(result.item.response.snippet,/REDACTED/); assert.doesNotMatch(JSON.stringify(result),/token: known|Authorization/); assert.ok(result.item.response.snippet.length <= 2048);
 });

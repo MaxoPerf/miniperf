@@ -10,6 +10,7 @@ import type { ResultFilter } from '../results.js';
 import { summarizeKpiRows, type HistoricalKpiRow } from '../kpi-rows.js';
 import { inferVersion, validate, type ErrorBodyItem } from '../schemas/index.js';
 import { bodyAvailability } from '../evidence.js';
+import { redactProviderText } from './provider.js';
 
 const MAX_BYTES = 1_048_576;
 const digest = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
@@ -30,9 +31,9 @@ function displayDiff(before: string, after: string): string {
 export class AssistantService {
   private previews = new Map<string,{path:string;base:string;content:string}>();
   private root: string;
-  private constructor(root: string, private readonly allowWrites: boolean) { this.root = root; }
-  static async create(workspace: string, options: {allowWrites?:boolean} = {}): Promise<AssistantService> {
-    return new AssistantService(await realpath(workspace), options.allowWrites === true);
+  private constructor(root: string, private readonly allowWrites: boolean, private readonly allowEvidenceDetails: boolean) { this.root = root; }
+  static async create(workspace: string, options: {allowWrites?:boolean;allowEvidenceDetails?:boolean} = {}): Promise<AssistantService> {
+    return new AssistantService(await realpath(workspace), options.allowWrites === true, options.allowEvidenceDetails === true);
   }
   private async path(path: string): Promise<string> {
     if (!path || isAbsolute(path)) throw new Error('A workspace-relative path is required');
@@ -107,8 +108,16 @@ export class AssistantService {
     const metadata = (item:ErrorBodyItem) => ({scenarioId:item.scenario_id,labelId:item.label_id,label:redact(item.sample_label),role:item.role,roleIndex:item.role_index,timestamp:item.timestamp,durationMs:item.duration_ms,responseCode:item.response_code,matchStrength:'recorded_exchange',request:{availability:bodyAvailability(item.request),truncated:item.request.body_truncated,bytes:item.request.body_bytes},response:{availability:bodyAvailability(item.response),truncated:item.response.body_truncated,bytes:item.response.body_bytes}});
     if (index === undefined) return {items:selected.slice(0,100).map(metadata),total:selected.length};
     if (!Number.isSafeInteger(index) || index < 0 || index >= selected.length) throw new Error('Evidence row not found');
-    if (includeBody) throw new Error('Body detail access is not enabled for this session');
-    return {item:metadata(selected[index]!)};
+    const item = selected[index]!;
+    if (!includeBody) return {item:metadata(item)};
+    if (!this.allowEvidenceDetails) throw new Error('Body detail access is not enabled for this session');
+    const snippet = (side:ErrorBodyItem['request'] | ErrorBodyItem['response']) => {
+      if (side.body_encoding !== 'utf-8' || side.body_text === null) return {snippet:null, snippetTruncated:false};
+      const safe = redactProviderText(side.body_text);
+      return {snippet:safe.slice(0,2048),snippetTruncated:safe.length > 2048 || side.body_truncated};
+    };
+    const meta = metadata(item);
+    return {item:{...meta,request:{...meta.request,...snippet(item.request)},response:{...meta.response,...snippet(item.response)}}};
   }
   async results(path:string, filter:ResultFilter = {}) {
     const file = await this.read(path);

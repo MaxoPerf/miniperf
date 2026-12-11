@@ -6,8 +6,8 @@ import { AssistantService } from './assistant/service.js';
 const filter = z.object({scenarioId:z.string().optional(),scenarioRef:z.string().optional(),executor:z.string().optional(),label:z.string().optional(),sampleKind:z.enum(['transaction','step','request']).optional(),stepLabel:z.string().optional(),outcome:z.enum(['all','passed','failed_error_code','failed_assertion']).optional(),fromMs:z.number().int().optional(),toMs:z.number().int().optional()}).strict();
 const text = (value:unknown) => ({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 const wrap = async (fn:()=>Promise<unknown>) => { try { return text(await fn()); } catch (error) { return {isError:true,...text({error:error instanceof Error ? error.message : 'Operation failed'})}; } };
-export async function createMcpServer(options: {workspace:string;allowWrites?:boolean}): Promise<McpServer> {
-  const service = await AssistantService.create(options.workspace,{allowWrites:options.allowWrites});
+export async function createMcpServer(options: {workspace:string;allowWrites?:boolean;allowEvidenceDetails?:boolean}): Promise<McpServer> {
+  const service = await AssistantService.create(options.workspace,{allowWrites:options.allowWrites,allowEvidenceDetails:options.allowEvidenceDetails});
   const server = new McpServer({name:'miniperf',version:'1.0.0'});
   server.registerTool('project_validate',{description:'Validate a workspace configuration without running it.',inputSchema:{path:z.string().min(1)}}, async ({path})=>wrap(()=>service.validate(path)));
   server.registerTool('project_preview',{description:'Validate proposed content and preview a change against the current file.',inputSchema:{path:z.string().min(1),content:z.string().max(1_048_576)}},async ({path,content})=>wrap(()=>service.preview(path,content)));
@@ -19,12 +19,12 @@ export async function createMcpServer(options: {workspace:string;allowWrites?:bo
   }));
   server.registerTool('results_explain',{description:'Compute a bounded filtered summary from local sample observations.',inputSchema:{path:z.string().min(1),filter:filter.optional()}},async ({path,filter})=>wrap(()=>service.results(path,filter)));
   server.registerTool('evidence_list',{description:'List selected failed-exchange metadata, without raw bodies.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1)}},async ({path,scenarioId})=>wrap(()=>service.evidence(path,scenarioId)));
-  server.registerTool('evidence_detail',{description:'Read selected failed-exchange metadata; body access is disabled.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1),index:z.number().int().nonnegative(),includeBody:z.boolean().optional()}},async ({path,scenarioId,index,includeBody})=>wrap(()=>service.evidence(path,scenarioId,index,includeBody)));
-  server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,writesEnabled:options.allowWrites === true,trafficControl:false,hosted:false})}]}));
+  server.registerTool('evidence_detail',{description:'Read selected failed-exchange metadata; body snippets require explicit session access.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1),index:z.number().int().nonnegative(),includeBody:z.boolean().optional()}},async ({path,scenarioId,index,includeBody})=>wrap(()=>service.evidence(path,scenarioId,index,includeBody)));
+  server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,writesEnabled:options.allowWrites === true,trafficControl:false,hosted:false,evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
   server.registerPrompt('explain_results',{description:'Explain a selected result cohort using a local results summary.',argsSchema:{question:z.string()}},({question})=>({messages:[{role:'user',content:{type:'text',text:`Explain the results with precise units and state missing evidence. User question: ${question}`}}]}));
   return server;
 }
-export async function runMcpServer(options: {workspace:string;allowWrites?:boolean}): Promise<void> {
+export async function runMcpServer(options: {workspace:string;allowWrites?:boolean;allowEvidenceDetails?:boolean}): Promise<void> {
   const server = await createMcpServer(options);
   await server.connect(new StdioServerTransport());
 }
