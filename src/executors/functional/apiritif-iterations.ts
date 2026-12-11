@@ -1,0 +1,56 @@
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { FunctionalCase } from './readers.js';
+import { compileApiritifScenario } from './apiritif-expressions.js';
+
+export async function prepareApiritif(dir: string, scenario: Record<string, unknown>, users: number, iterations: number) {
+  const journey = join(dir, 'journey.py');
+  const generated = compileApiritifScenario(scenario);
+  await writeFile(journey, generated.script);
+  const sensitive = generated.runtimeNames.length > 0;
+  const script = join(dir, 'test_generated.py');
+  const report = join(dir, 'iterations.ldjson');
+  // The configured pytest command selects the Python environment. Apiritif owns the worker
+  // threads, iteration loop and native timing. Persist only top-level case observations.
+  await writeFile(script, `import json
+import os
+from apiritif import loadgen, thread
+
+def write_case(writer, sample, test_count, success_count):
+    fields = {key: getattr(sample, key) for key in ("test_case", "status", "start_time", "duration", "error_msg")}
+    if ${sensitive ? 'True' : 'False'} and fields["error_msg"]:
+        missing = [key for key in ${JSON.stringify(generated.runtimeNames)} if key not in os.environ and key in fields["error_msg"]]
+        fields["error_msg"] = "Missing runtime variable " + missing[0] if missing else "Apiritif iteration failed"
+    writer.out_stream.write((json.dumps(fields) + "\\n").encode())
+    writer.out_stream.flush()
+
+def test_requests(monkeypatch):
+    monkeypatch.setattr(loadgen.LDJSONSampleWriter, "_write_sample", write_case)
+    params = loadgen.Params()
+    params.concurrency = ${users}
+    params.iterations = ${iterations}
+    params.steps = 1
+    params.tests = [${JSON.stringify(journey)}]
+    params.report = ${JSON.stringify(report)}
+    thread.set_total(params.concurrency)
+    loadgen.spawn_worker(params)
+`);
+  return {script, report, count:users * iterations, sensitive};
+}
+
+export async function apiritifCases(report: string, expected: number): Promise<FunctionalCase[]> {
+  if ((await stat(report)).size > 16 * 1024 * 1024) throw new Error('Apiritif iteration report exceeds 16 MiB processing budget');
+  const text = (await readFile(report, 'utf8')).trim();
+  const cases = (text ? text.split('\n') : []).map(line => {
+    const row = JSON.parse(line);
+    if (row.test_case !== 'test_requests' || !['PASSED','FAILED','BROKEN','SKIPPED'].includes(row.status) ||
+        !Number.isFinite(row.start_time) || !Number.isFinite(row.duration) || row.duration < 0 ||
+        (row.error_msg !== null && typeof row.error_msg !== 'string')) throw new Error('Invalid native Apiritif case');
+    const status = row.status.toLowerCase() as FunctionalCase['status'];
+    return {label:'test_generated::test_requests', caseName:'test_generated.test_requests', status,
+      timestampMs:Math.round(row.start_time * 1000), elapsedMs:row.duration * 1000, message:row.error_msg ?? undefined,
+      ...(status === 'failed' && {failureKind:'assertion' as const})};
+  });
+  if (cases.length !== expected) throw new Error(`Apiritif recorded ${cases.length} of ${expected} iterations`);
+  return cases;
+}

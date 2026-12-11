@@ -10,6 +10,7 @@ import { readNewmanCase, readJUnitCases, readPlaywrightCases, readTrxCases, case
 import { preparePytestSelection, pytestSelectionEnv, selectionPluginArgs, type PytestCase, type PytestFramework } from './functional/pytest-discovery.js';
 import { caseFilePattern, isolationReporter, type PlaywrightCase } from './functional/playwright-discovery.js';
 import { metricsReporter, playwrightMetricsEnv } from './functional/playwright-metrics.js';
+import { apiritifCases, prepareApiritif } from './functional/apiritif-iterations.js';
 import { seleniumScenario } from './functional/selenium-actions.js';
 import { seleniumScript } from './functional/selenium-runtime.js';
 import { readSeleniumTransactions, seleniumRequestLabel, type SeleniumResult } from './functional/selenium-results.js';
@@ -41,6 +42,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
       if (scheduledDotnet && ['iterations','concurrency','ramp-up','hold-for'].includes(key)) continue;
       if (robot && (key === 'iterations' || key === 'hold-for')) continue;
       const value = load[key];
+      if (generated && executor === 'apiritif' && ['concurrency','iterations'].includes(key) && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) continue;
       if (robot && key === 'concurrency' && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) continue;
       if (value !== undefined && value !== null && !((key === 'iterations' || key === 'concurrency') ? (key === 'concurrency' && isolated ? Number.isSafeInteger(value) && (value as number) > 0 : value === 1) : value === 0)) throw new Error(`${executor} unsupported execution setting ${key}`);
     }
@@ -65,6 +67,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     let dotnet: Awaited<ReturnType<typeof prepareDotnetLoad>> | undefined;
     let robotVariables: string | undefined;
     let robotIterations: Awaited<ReturnType<typeof prepareRobotIterations>> | undefined;
+    let apiritifRun: Awaited<ReturnType<typeof prepareApiritif>> | undefined;
     let seleniumTransactions: {path: string; labels: string[]} | undefined;
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
     let failure = '', processed = false, done = false;
@@ -124,19 +127,8 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
             const payload = JSON.stringify(JSON.stringify({...journey, transactionPath:seleniumTransactions.path, chromeBinary:settings.chromeBinary ?? null, driverPath:driverPath ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
             await writeFile(script, seleniumScript(payload));
           } else {
-          const unsupported = Object.keys(execution.scenario).filter(key => key !== 'requests');
-          if (unsupported.length) throw new Error(`Unsupported generated scenario option: ${unsupported.join(', ')}`);
-          const requests = (execution.scenario.requests as unknown[]).map((value, index) => {
-            const item = typeof value === 'string' ? {url:value} : value;
-            if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`Invalid request ${index}`);
-            const req = item as Record<string, unknown>;
-            if (Object.keys(req).some(key => !['url','method','headers','body'].includes(key))) throw new Error(`Unsupported generated request option at ${index}`);
-            if (typeof req.url !== 'string' || !/^https?:\/\//i.test(req.url) || (req.method !== undefined && typeof req.method !== 'string') || (req.body !== undefined && typeof req.body !== 'string') || (req.headers !== undefined && (!req.headers || typeof req.headers !== 'object' || Array.isArray(req.headers) || Object.values(req.headers).some(value => typeof value !== 'string')))) throw new Error(`Invalid generated request ${index}`);
-            return {url:req.url,method:req.method ?? 'GET',headers:req.headers ?? {},body:req.body ?? null};
-          });
-          script = join(dir, 'test_generated.py');
-          const encoded = JSON.stringify(JSON.stringify(requests));
-          await writeFile(script, `import apiritif, json\ndef test_requests():\n    requests = json.loads(${encoded})\n    for request in requests:\n        apiritif.http.request(request['method'], request['url'], headers=request['headers'], data=request['body']).assert_ok()\n`);
+            apiritifRun = await prepareApiritif(dir, execution.scenario, Number(load.concurrency ?? 1), Number(load.iterations ?? 1));
+            script = apiritifRun.script;
           }
         }
       },
@@ -171,7 +163,10 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
           const cases: FunctionalCase[] = [];
           const traces: { path: string; label: string }[] = [];
           let seleniumResults: SeleniumResult[] = [];
-          if (seleniumTransactions) {
+          if (apiritifRun) {
+            if (result.code !== 0) throw new Error(`Apiritif worker exited ${result.code ?? result.signal}${apiritifRun.sensitive ? '' : ': ' + failure.trim()}`);
+            cases.push(...await apiritifCases(apiritifRun.report, apiritifRun.count));
+          } else if (seleniumTransactions) {
             try {
               seleniumResults = await readSeleniumTransactions(seleniumTransactions.path, seleniumTransactions.labels, result.code === 0);
               cases.push(...seleniumResults);
@@ -242,6 +237,10 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
           }
           const events = caseEvents(cases, {scenarioId, ...(execution.scenarioName ? {scenarioRef:execution.scenarioName} : {}), executor});
           for (const event of events) await context.emit(event);
+          if (apiritifRun) {
+            const failed = cases.find(item => item.status === 'failed' || item.status === 'broken');
+            if (failed) throw new Error(`Apiritif iteration failed: ${failed.message ?? failed.status}`);
+          }
           if (executor === 'selenium' && generated && execution.captureErrorBodies !== false) {
             try {
               const path = join(dir, 'selenium-evidence.json');
