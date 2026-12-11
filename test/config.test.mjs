@@ -73,3 +73,71 @@ test('loads multiple documents, uses source config directories for includes, and
   assert.equal(defaults.nested.value, 1);
   await assert.rejects(loadConfig(['missing.yml'], { cwd }), /missing\.yml/);
 });
+
+test('detailed compilation retains sources, user-only merge and defers environment effects', async t => {
+  const { compileConfig } = await import('../dist/config.js');
+  const cwd = await fixtures(t, { 'one.yml': 'list: [user]\nincluded-configs: [two.yml]\nsettings:\n  env:\n    ROOT: "$BASE"\n    DELETE: null\npath: "${ROOT}/${TAURUS_ARTIFACTS_DIR}"\n', 'two.yml': 'list: [included]\n' });
+  const inputEnv = { BASE: 'base', DELETE: 'old' };
+  const result = await compileConfig(['one.yml'], { cwd, defaults: { list: ['default'] }, generated: [{list: ['generated']}], env: inputEnv });
+  assert.deepEqual(result.merged.list, ['user', 'generated']);
+  assert.deepEqual(result.config.list, ['default', 'user', 'generated', 'included']);
+  assert.equal(result.config.path, '${ROOT}/${TAURUS_ARTIFACTS_DIR}');
+  assert.equal(inputEnv.DELETE, 'old');
+  assert.deepEqual(result.sources.map(s => s.kind), ['defaults', 'file', 'generated', 'include']);
+  result.applyEnvironment(inputEnv, '/artifacts');
+  assert.equal(result.config.path, 'base//artifacts');
+  assert.equal(inputEnv.ROOT, 'base');
+  assert.equal(inputEnv.TAURUS_ARTIFACTS_DIR, '/artifacts');
+  assert.equal('DELETE' in inputEnv, false);
+});
+
+test('resolves home, nested parent and loopback HTTP includes without repeating cyclic aliases', async t => {
+  const { createServer } = await import('node:http');
+  const { compileConfig } = await import('../dist/config.js');
+  const cwd = await fixtures(t, {
+    'home/start.yml': 'order: [home]\nincluded-configs: [nested/child.yml]\n',
+    'home/nested/child.yml': 'order: [child]\nincluded-configs: [../start.yml]\n',
+  });
+  const server = createServer((req, res) => {
+    if (req.url === '/remote.yml') { res.end('order: [remote]\nincluded-configs: [nested.yml]\n'); return; }
+    if (req.url === '/nested.yml') { res.end('order: [nested]\nincluded-configs: [./remote.yml]\n'); return; }
+    res.writeHead(404).end();
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/remote.yml`;
+  const result = await compileConfig(['~/start.yml', url], { cwd, env: { HOME: join(cwd, 'home') } });
+  assert.deepEqual(result.config.order, ['home', 'remote', 'child', 'nested']);
+  assert.equal(result.sources.filter(s => s.kind === 'file' || s.kind === 'include').length, 4);
+});
+
+test('rejects unsafe cyclic YAML and excessively large override indexes', async t => {
+  const cwd = await fixtures(t, { 'cycle.yml': 'node: &a {self: *a}\n' });
+  await assert.rejects(loadConfig(['cycle.yml'], {cwd}), /cyclic/i);
+  await assert.rejects(loadConfig([], {overrides: ['items.1000000000.value=1']}), /override/i);
+});
+
+test('base files precede user files and do not appear in the merged user config', async t => {
+  const { compileConfig } = await import('../dist/config.js');
+  const cwd = await fixtures(t, { 'system.yml': 'order: [system]\n', 'user.yml': 'order: [user]\n' });
+  const result = await compileConfig(['user.yml'], { cwd, defaults: {order: ['packaged']}, baseFiles: ['system.yml'] });
+  assert.deepEqual(result.config.order, ['packaged', 'system', 'user']);
+  assert.deepEqual(result.merged.order, ['user']);
+  assert.deepEqual(result.sources.map(s => s.kind), ['defaults', 'base-file', 'file']);
+});
+
+test('aliases can merge their own definition without mutating the input during traversal', async () => {
+  const c = await loadConfig([], { defaults: { 'cli-aliases': { self: { 'cli-aliases': { self: { values: [1] } } } } }, aliases: ['self'] });
+  assert.deepEqual(c['cli-aliases'].self['cli-aliases'].self.values, [1]);
+});
+
+test('reports remote include failures and rejects unsafe keys in override collections', async t => {
+  const { createServer } = await import('node:http');
+  const server = createServer((_req, res) => res.writeHead(404).end());
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/missing.yml`;
+  await assert.rejects(loadConfig([], { defaults: { 'included-configs': [url] } }), /HTTP 404/);
+  await assert.rejects(loadConfig([], { overrides: ['value={__proto__: {polluted: true}}'] }), /Invalid configuration key/);
+  assert.equal({}.polluted, undefined);
+});

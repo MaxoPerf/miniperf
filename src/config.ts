@@ -1,4 +1,5 @@
-import { readFile, access } from 'node:fs/promises';
+import { readFile, access, realpath } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { parse, parseAllDocuments, type SchemaOptions, type DocumentOptions } from 'yaml';
 
@@ -18,6 +19,7 @@ export interface ConfigOptions {
   overrides?: string[];
   aliases?: string[];
   defaults?: Mapping;
+  baseFiles?: string[];
   generated?: Mapping[];
   env?: NodeJS.ProcessEnv;
 }
@@ -69,6 +71,7 @@ function applyOverride(config: Mapping, expression: string): void {
   if (path.some(part => !part)) throw new Error(`Invalid override path: ${expression}`);
   const rhs = expression.slice(equals + 1);
   const parts = path.map(part => /^-?\d+$/.test(part) ? Number(part) : part);
+  if (parts.some(part => typeof part === 'number' && (!Number.isSafeInteger(part) || part > 100_000))) throw new Error(`Invalid override index: ${expression}`);
   let current: Container = config;
   for (let i = 0; i < parts.length - 1; i++) {
     const part = parts[i];
@@ -105,6 +108,7 @@ function applyOverride(config: Mapping, expression: string): void {
   }
   let value: unknown;
   try { value = parse(rhs, yamlOptions); } catch { value = rhs; }
+  validateValue(value);
   if (Array.isArray(current)) {
     if (typeof last !== 'number' || !Number.isSafeInteger(last)) throw new Error(`Invalid override path: ${expression}`);
     if (last < 0) current.push(value);
@@ -112,7 +116,12 @@ function applyOverride(config: Mapping, expression: string): void {
   } else { safeKey(String(last)); current[String(last)] = value; }
 }
 
-function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv): void {
+function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv, artifactsDir?: string): void {
+  if (artifactsDir !== undefined) {
+    if (!isMapping(config.settings)) config.settings = {};
+    if (!isMapping((config.settings as Mapping).env)) (config.settings as Mapping).env = {};
+    ((config.settings as Mapping).env as Mapping).TAURUS_ARTIFACTS_DIR = artifactsDir;
+  }
   if (!isMapping(config.settings) || !isMapping(config.settings.env)) return;
   const env = config.settings.env;
   for (const [key, value] of Object.entries(env)) {
@@ -131,37 +140,101 @@ function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv): void
     return value;
   };
   walk(config);
+  for (const [key, value] of Object.entries(env)) {
+    if (value === null) delete processEnv[key];
+    else processEnv[key] = String(value);
+  }
 }
 
-export async function loadConfig(files: string[], options: ConfigOptions = {}): Promise<Mapping> {
+export interface ConfigSource {
+  kind: 'defaults' | 'base-file' | 'file' | 'generated' | 'include' | 'alias' | 'override';
+  id: string;
+}
+export interface CompiledConfig {
+  config: Mapping;
+  merged: Mapping;
+  sources: ConfigSource[];
+  applyEnvironment(env: NodeJS.ProcessEnv, artifactsDir?: string): Mapping;
+}
+
+// YAML aliases may create graphs. Reject cycles and unsafe property names before
+// merging, including inside arrays and override values.
+function validateValue(value: unknown, ancestors = new Set<object>()): void {
+  if (value === null || typeof value !== 'object') return;
+  if (ancestors.has(value)) throw new Error('Cyclic configuration value');
+  ancestors.add(value);
+  if (Array.isArray(value)) for (const child of value) validateValue(child, ancestors);
+  else for (const [key, child] of Object.entries(value)) {
+    safeKey(['^', '~', '$'].includes(key[0] ?? '') ? key.slice(1) : key);
+    validateValue(child, ancestors);
+  }
+  ancestors.delete(value);
+}
+
+export async function compileConfig(files: string[], options: ConfigOptions = {}): Promise<CompiledConfig> {
   const cwd = resolve(options.cwd ?? process.cwd());
   const config: Mapping = {};
-  merge(config, options.defaults ?? {});
-  const searchPaths = files.map(file => dirname(resolve(cwd, file)));
-  const load = async (file: string): Promise<void> => {
-    const candidates = isAbsolute(file) ? [file] : [resolve(cwd, file), ...searchPaths.map(dir => resolve(dir, file))];
-    let path = candidates[0];
-    for (const candidate of candidates) { try { await access(candidate); path = candidate; break; } catch { /* try next path */ } }
+  const merged: Mapping = {};
+  const sources: ConfigSource[] = [];
+  const visited = new Set<string>();
+  const origins = new Map<string, string>();
+  const searchPaths: string[] = [];
+  const home = options.env?.HOME ?? process.env.HOME ?? homedir();
+  const isHttp = (value: string) => /^https?:\/\//i.test(value);
+  const expandHome = (value: string) => value === '~' ? home : value.startsWith('~/') ? resolve(home, value.slice(2)) : value;
+  const discover = async (input: string, origin?: string): Promise<string> => {
+    const file = expandHome(input);
+    if (isHttp(file)) return new URL(file).href;
+    if (origin && isHttp(origin)) return new URL(file, origin).href;
+    const candidates = isAbsolute(file) ? [file] : [resolve(cwd, file), ...searchPaths.map(dir => resolve(dir, file)), ...(origin ? [resolve(dirname(origin), file)] : [])];
+    for (const candidate of candidates) {
+      try { await access(candidate); return await realpath(candidate); } catch { /* try next candidate */ }
+    }
+    return candidates[0];
+  };
+  const load = async (input: string, kind: 'file' | 'base-file' | 'include', origin?: string): Promise<void> => {
+    const path = await discover(input, origin);
+    if (kind === 'include' && visited.has(path)) return;
+    visited.add(path);
     try {
-      const content = await readFile(path, 'utf8');
+      let content: string;
+      if (isHttp(path)) {
+        const response = await fetch(path, { signal: AbortSignal.timeout(30_000) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        content = await response.text();
+      } else content = await readFile(path, 'utf8');
       for (const document of parseAllDocuments(content, yamlOptions)) {
         if (document.errors.length) throw document.errors[0];
         const value: unknown = document.toJS();
         if (value === null) continue;
         if (!isMapping(value)) throw new Error('Configuration document must be a mapping');
+        validateValue(value);
+        const includes = value['included-configs'];
+        if (Array.isArray(includes)) for (const entry of includes) if (typeof entry === 'string') origins.set(entry, path);
         merge(config, value);
+        if (kind === 'file') merge(merged, value);
       }
-    } catch (error) { throw new Error(`Error reading configuration ${file}: ${error instanceof Error ? error.message : String(error)}`); }
+      if (kind === 'file' && !isHttp(path)) searchPaths.push(dirname(path));
+      sources.push({ kind, id: path });
+    } catch (error) { throw new Error(`Error reading configuration ${input}: ${error instanceof Error ? error.message : String(error)}`); }
   };
-  for (const file of files) await load(file);
-  for (const document of options.generated ?? []) merge(config, document);
+  if (options.defaults) {
+    validateValue(options.defaults); merge(config, options.defaults);
+    sources.push({kind: 'defaults', id: 'defaults'});
+  }
+  for (const file of options.baseFiles ?? []) await load(file, 'base-file');
+  for (const file of files) await load(file, 'file');
+  for (const [index, document] of (options.generated ?? []).entries()) {
+    validateValue(document); merge(config, document); merge(merged, document);
+    sources.push({kind: 'generated', id: String(index)});
+  }
   const includes: string[] = [];
   while (Object.hasOwn(config, 'included-configs')) {
     const pending = config['included-configs']; delete config['included-configs'];
     if (!Array.isArray(pending) || pending.some(item => typeof item !== 'string')) throw new Error('included-configs must be a list of paths');
     const selected = pending.filter(item => !includes.includes(item) && !files.includes(item));
     includes.push(...pending);
-    for (const file of selected) await load(file);
+    for (const file of selected) await load(file, 'include', origins.get(file));
   }
   config['included-configs'] = includes;
   for (const alias of options.aliases ?? []) {
@@ -169,9 +242,21 @@ export async function loadConfig(files: string[], options: ConfigOptions = {}): 
     if (!isMapping(aliases) || !Object.hasOwn(aliases, alias)) throw new Error(`Unknown alias ${alias}. Available aliases: ${isMapping(aliases) ? Object.keys(aliases).sort().join(', ') : ''}`);
     const value = aliases[alias];
     if (!isMapping(value)) throw new Error(`Alias ${alias} must be a mapping`);
-    merge(config, value);
+    merge(config, structuredClone(value)); sources.push({kind: 'alias', id: alias});
   }
-  for (const override of options.overrides ?? []) applyOverride(config, override);
-  expandEnvironment(config, options.env ?? process.env);
-  return config;
+  for (const [index, override] of (options.overrides ?? []).entries()) {
+    applyOverride(config, override); sources.push({kind: 'override', id: String(index)});
+  }
+  let environmentApplied = false;
+  return { config, merged, sources, applyEnvironment(env, artifactsDir) {
+    if (environmentApplied) throw new Error('Configuration environment has already been applied');
+    environmentApplied = true;
+    expandEnvironment(config, env, artifactsDir);
+    return config;
+  } };
+}
+
+export async function loadConfig(files: string[], options: ConfigOptions = {}): Promise<Mapping> {
+  const compiled = await compileConfig(files, options);
+  return compiled.applyEnvironment({ ...(options.env ?? process.env) });
 }
