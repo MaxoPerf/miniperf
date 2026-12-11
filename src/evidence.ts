@@ -1,0 +1,107 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { inferVersion, validate, type BodyAvailability, type BodySide, type ErrorBodyItem } from './schemas/index.js';
+
+export type EvidenceSide = { headers?: Record<string, unknown>; body?: string | Uint8Array | null; body_availability?: BodyAvailability; body_content_type?: string | null };
+export type EvidenceSample = Omit<ErrorBodyItem, 'schema_version' | 'role' | 'role_index' | 'request' | 'response'> & {
+  request: EvidenceSide & {method: string; url: string | null}; response: EvidenceSide & {status: number | null};
+};
+export type EvidenceStoreOptions = { path: string; runnerId: string; enabled: boolean; maxKeys?: number; maxBytes?: number };
+type Snapshot = Omit<ErrorBodyItem, 'role' | 'role_index'>;
+type Slot = {first: Snapshot; last: Snapshot; recent: Snapshot[]};
+const BODY_CAP = 65536, HEADER_CAP = 16384, URL_CAP = 8192, MESSAGE_CAP = 2048;
+const KEY = '(?:password|passwd|secret|token|api[_-]?key|authorization|access[_-]?key|client[_-]?secret|session|cookie|email|phone)';
+const sensitive = new RegExp(KEY, 'i');
+const replacements: [RegExp, string][] = [
+  [new RegExp(`("[^"\\\\]*${KEY}[^"\\\\]*"\\s*:\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?|true|false|null)`, 'gi'), '$1"[REDACTED]"'],
+  [new RegExp(`<((?:[\\w-]+:)?[\\w-]*${KEY}[\\w-]*)(\\s[^<>]*)?>(?:<!\\[CDATA\\[(?:(?!<!\\[CDATA\\[|\\]\\]>)[\\s\\S])*\\]\\]>|[^<]*)<\\/\\1>`, 'gi'), '<$1$2>[REDACTED]</$1>'],
+  [new RegExp(`(Content-Disposition:[^\\r\\n]*?\\bname="[^"\\r\\n]*${KEY}[^"\\r\\n]*"[^\\r\\n]*\\r?\\n(?:[^\\r\\n]+\\r?\\n){0,8}\\r?\\n)[\\s\\S]*?(?=\\r?\\n--|$)`, 'gi'), '$1[REDACTED]'],
+  [new RegExp(`(\\b[\\w.-]*${KEY}[\\w.-]*)=[^&\\s"'<>#]*`, 'gi'), '$1=[REDACTED]'],
+  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/?#"'<>]+@/gi, '$1[REDACTED]@'],
+  [/\b(Bearer|Basic) [\w.~+/-]+=*/gi, '$1 [REDACTED]'],
+  [/\beyJ[\w-]*\.[\w-]*\.[\w-]*/g, '[REDACTED]'],
+  [/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[REDACTED]'],
+];
+function redact(text: string): string { for (const [pattern, replacement] of replacements) text = text.replace(pattern, replacement); return text; }
+function cut(buffer: Buffer, cap: number): Buffer {
+  if (buffer.length <= cap) return buffer;
+  let end = cap;
+  while (end > 0 && (buffer[end] & 0xc0) === 0x80) end--;
+  return buffer.subarray(0, end);
+}
+function limit(text: string, cap: number): string { return cut(Buffer.from(text), cap).toString('utf8'); }
+function headers(input: Record<string, unknown> | undefined): Record<string,string> {
+  const out: Record<string,string> = Object.create(null);
+  for (const [key, value] of Object.entries(input ?? {})) {
+    if (!key) continue;
+    const val = String(value ?? '');
+    const safe = sensitive.test(key) ? '[REDACTED]' : redact(val);
+    out[key] = safe;
+    if (Buffer.byteLength(JSON.stringify(out)) > HEADER_CAP) { delete out[key]; break; }
+  }
+  return out;
+}
+function side(input: EvidenceSide): BodySide {
+  const data = input.body == null ? null : Buffer.from(input.body);
+  const validUtf8 = data === null || Buffer.from(data.toString('utf8')).equals(data);
+  const binary = !!data && (!validUtf8 || data.subarray(0,8192).some(byte => byte < 9));
+  let payload: Buffer | null = data;
+  if (data && validUtf8) payload = Buffer.from(redact(cut(data, 262144).toString('utf8')));
+  const truncated = !!data && (data.length > BODY_CAP || (payload?.length ?? 0) > BODY_CAP);
+  const bounded = payload ? (binary ? payload.subarray(0, BODY_CAP) : cut(payload, BODY_CAP)) : null;
+  const result: BodySide = { headers: headers(input.headers), body_text: bounded?.length ? bounded.toString(binary ? 'base64' : 'utf8') : null, body_truncated: truncated, body_bytes: data?.length ?? 0, body_encoding: binary ? 'base64' : 'utf-8', body_content_type: input.body_content_type == null ? null : limit(redact(input.body_content_type), 1024) };
+  if (input.body_availability) result.body_availability = input.body_availability;
+  else if (data !== null) result.body_availability = data.length ? 'captured' : 'known_empty';
+  return result;
+}
+/** Legacy null/zero does not establish whether an empty body was observed. */
+export function bodyAvailability(value: Pick<BodySide,'body_text'|'body_bytes'> & Partial<Pick<BodySide,'body_availability'>>): BodyAvailability | 'legacy_unknown' {
+  return value.body_availability ?? (value.body_text !== null || (value.body_bytes ?? 0) > 0 ? 'captured' : 'legacy_unknown');
+}
+function validateItem(item: unknown): asserts item is ErrorBodyItem {
+  const version = inferVersion('error-body-item', item); const errors = validate('error-body-item', version, item);
+  if (errors.length) throw new Error(`Invalid evidence: ${errors.join('; ')}`);
+}
+function size(slot: Slot): number { return [...new Set([slot.first,slot.last,...slot.recent])].reduce((n,item) => n + Buffer.byteLength(JSON.stringify(item)), 0); }
+export function createEvidenceStore(options: EvidenceStoreOptions) {
+  const slots = new Map<string,Slot>(); let bytes = 0;
+  const stats = { accepted: 0, droppedKeys: 0, droppedBytes: 0 };
+  const maxKeys = Math.min(500, Math.max(0, options.maxKeys ?? 500));
+  const maxBytes = Math.min(64 * 1024 * 1024, Math.max(0, options.maxBytes ?? 64 * 1024 * 1024));
+  function items(): ErrorBodyItem[] {
+    return [...slots.values()].flatMap(slot => [
+      {...slot.first,role:'first' as const,role_index:0}, {...slot.last,role:'last' as const,role_index:0},
+      ...slot.recent.map((sample,index) => ({...sample,role:'last_n' as const,role_index:index})),
+    ]);
+  }
+  return {
+    stats,
+    record(input: EvidenceSample): 'disabled' | 'accepted' | 'dropped_key_cap' | 'dropped_byte_cap' {
+      if (!options.enabled) return 'disabled';
+      const sample: Snapshot = { schema_version:1, scenario_id:input.scenario_id, scenario_ref:input.scenario_ref, executor:input.executor, label_id:input.label_id, sample_label:input.sample_label, timestamp:input.timestamp, duration_ms:input.duration_ms, response_code:input.response_code, response_message:input.response_message === null ? null : limit(redact(input.response_message), MESSAGE_CAP), error_key:limit(redact(input.error_key), MESSAGE_CAP), capture_source:input.capture_source,
+        request:{...side(input.request),method:input.request.method,url:input.request.url === null ? null : limit(redact(input.request.url), URL_CAP)}, response:{...side(input.response),status:input.response.status} };
+      validateItem({...sample,role:'first',role_index:0});
+      const key = JSON.stringify([options.runnerId,input.scenario_id,input.label_id,input.error_key]);
+      const existing = slots.get(key);
+      if (!existing && slots.size >= maxKeys) { stats.droppedKeys++; return 'dropped_key_cap'; }
+      const next = existing ? {first:existing.first,last:sample,recent:[...existing.recent,sample].slice(-5)} : {first:sample,last:sample,recent:[sample]};
+      const delta = size(next) - (existing ? size(existing) : 0);
+      if (bytes + delta > maxBytes) { stats.droppedBytes++; return 'dropped_byte_cap'; }
+      bytes += delta; slots.set(key,next); stats.accepted++; return 'accepted';
+    },
+    items,
+    flush(): void {
+      if (!options.enabled) return;
+      const tmp = join(dirname(options.path), `.${basename(options.path)}.${randomUUID()}.tmp`);
+      try { writeFileSync(tmp, JSON.stringify(items()), {flag:'wx',mode:0o600}); renameSync(tmp,options.path); }
+      finally { try { unlinkSync(tmp); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } }
+    },
+  };
+}
+export function readEvidence(path: string): ErrorBodyItem[] {
+  const parsed: unknown = JSON.parse(readFileSync(path,'utf8'));
+  if (!Array.isArray(parsed)) throw new Error('Invalid evidence: expected an array');
+  for (const item of parsed) validateItem(item);
+  return parsed;
+}
