@@ -21,10 +21,11 @@ test('real pytest produces distinct passed, failed, skipped and setup-error case
   assert.ok(error, 'failed native run must fail the lifecycle');
   const cases = events.filter(e => e.kind === 'functional-case');
   assert.deepEqual(cases.map(e => e.status).sort(), ['broken','failed','passed','skipped']);
-  const observations = events.filter(e => e.kind === 'observation');
+  const observations = events.filter(e => e.kind === 'observation' || e.kind === 'replay-unclassified');
   assert.equal(observations.length, 3);
   assert.ok(observations.every(e => e.executor === 'pytest' && e.sampleKind === 'transaction' && e.scenarioId === 'suite'));
   assert.equal(events.filter(e => e.kind === 'failed-exchange').length, 0);
+  assert.equal(events.filter(e => e.kind === 'replay-unclassified' && e.failureObserved === true).length, 1);
 });
 
 test('missing executable fails explicitly', async () => {
@@ -55,7 +56,7 @@ test('teardown failure remains visible without duplicating test observations', {
   const cases = events.filter(e => e.kind === 'functional-case');
   assert.equal(cases.length, 1);
   assert.equal(cases[0].status, 'broken');
-  assert.equal(events.filter(e => e.kind === 'observation').length, 1);
+  assert.equal(events.filter(e => e.kind === 'replay-unclassified' && e.failureObserved === true).length, 1);
 });
 
 test('success without a native result report fails loudly', async () => {
@@ -64,4 +65,12 @@ test('success without a native result report fails loudly', async () => {
   const instance = await functionalExecutors.pytest.create({ scenario: { script: path }, projectDir: dir, moduleSettings: { command: '/bin/true' } }, context);
   try { await instance.prepare(context); await instance.startup(context); await assert.rejects(async () => { while (!await instance.check(context)) await new Promise(r => setTimeout(r, 10)); }, /result report/); }
   finally { await instance.shutdown(context); await instance.postProcess(context); await rm(dir, {recursive:true, force:true}); }
+});
+
+test('real pytest observations survive LDJSON and public schema validation', { skip: !process.env.MINIPERF_TEST_PYTEST && 'Set MINIPERF_TEST_PYTEST' }, async()=>{
+ const {events,error}=await run('def test_pass(): assert True\ndef test_fail(): assert 1 == 2\n');assert.ok(error);
+ const dir=await mkdtemp(join(tmpdir(),'functional-output-'));
+ try {const {createRunOutput}=await import('../dist/run-output.js');const {validate}=await import('../dist/schemas/index.js');const {readFile}=await import('node:fs/promises');const output=await createRunOutput(dir,{},undefined,'local');for(const event of events)await output.accept(event);await output.finish();
+  const read=async p=>(await readFile(p,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);const rows=await read(output.writer.kpiPath),errors=await read(output.writer.errorPath);assert.ok(rows.length);assert.ok(errors.length);for(const row of rows)assert.deepEqual(validate('scenario-kpi','1.0.0',row),[]);for(const row of errors)assert.deepEqual(validate('scenario-error','1.0.0',row),[]);assert.equal(output.aggregate.snapshot().knownFailures,1);assert.equal(output.aggregate.snapshot({outcome:'passed'}).count,1);assert.equal(output.aggregate.snapshot({outcome:'passed'}).knownFailures,0);assert.equal(output.aggregate.snapshot().knownFailures,1);
+ }finally{await rm(dir,{recursive:true,force:true});}
 });

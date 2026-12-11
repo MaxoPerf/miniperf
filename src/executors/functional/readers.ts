@@ -1,6 +1,6 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
-export type FunctionalCase = { label: string; status: 'passed' | 'failed' | 'skipped' | 'broken'; timestampMs: number; elapsedMs: number; message?: string; responseCode?: string };
+export type FunctionalCase = { label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; responseCode?: string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: {label:string; elapsedMs:number; failed:boolean}[] };
 export type FunctionalIdentity = { scenarioId: string; scenarioRef?: string; executor: string };
 const array = (x: any): any[] => x === undefined ? [] : Array.isArray(x) ? x : [x];
 export function readJUnitCases(text: string): FunctionalCase[] {
@@ -14,9 +14,9 @@ export function readJUnitCases(text: string): FunctionalCase[] {
     for (const item of array(suite.testcase)) {
       const status = item.error !== undefined ? 'broken' : item.failure !== undefined ? 'failed' : item.skipped !== undefined ? 'skipped' : 'passed';
       const detail = item.error ?? item.failure ?? item.skipped;
-      const seconds = Number(item['@_time'] ?? 0);
-      if (!Number.isFinite(seconds) || seconds < 0 || !item['@_name']) throw new Error('Invalid JUnit case');
-      cases.push({ label: [item['@_classname'], item['@_name']].filter(Boolean).join('::'), status, timestampMs: timestamp, elapsedMs: seconds * 1000, ...(detail && typeof detail === 'object' && detail['@_message'] ? {message:String(detail['@_message'])} : {}) });
+      const seconds = item['@_time'] === undefined ? null : Number(item['@_time']);
+      if ((seconds !== null && (!Number.isFinite(seconds) || seconds < 0)) || !item['@_name']) throw new Error('Invalid JUnit case');
+      cases.push({ label: [item['@_classname'], item['@_name']].filter(Boolean).join('::'), status, timestampMs: timestamp, elapsedMs: seconds === null ? null : seconds * 1000, ...(status === 'failed' ? {failureKind: /(?:AssertionError|assertion|\bassert\b|\bassert\.)/i.test(JSON.stringify(detail)) ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(detail && typeof detail === 'object' && detail['@_message'] ? {message:String(detail['@_message'])} : {}) });
     }
     for (const child of array(suite.testsuite)) visit(child, timestamp);
   };
@@ -29,10 +29,13 @@ export function readPlaywrightCases(text: string): {cases: FunctionalCase[]; tra
   const visit = (node: any) => {
     for (const spec of node.specs ?? []) for (const test of spec.tests ?? []) {
       const last = test.results?.at(-1), raw = last?.status ?? test.status;
-      const status = raw === 'passed' ? 'passed' : raw === 'skipped' || test.expectedStatus === 'skipped' ? 'skipped' : raw === 'failed' || raw === 'timedOut' ? 'failed' : 'broken';
+      const status = raw === 'passed' ? 'passed' : raw === 'skipped' || test.expectedStatus === 'skipped' ? 'skipped' : raw === 'failed' ? 'failed' : 'broken';
       for (const attachment of last?.attachments ?? []) if (attachment.name === 'trace' && typeof attachment.path === 'string') traces.push({path:attachment.path,label:spec.title});
       const parsed = Date.parse(last?.startTime ?? '');
-      cases.push({label:spec.title,status,timestampMs:Number.isFinite(parsed)?parsed:Date.now(),elapsedMs:last?.duration ?? 0,message:last?.error?.message});
+      const steps: {label:string; elapsedMs:number; failed:boolean}[] = [];
+      const visitSteps = (children:any[], prefix:string) => { for (const step of children) { const label=prefix ? `${prefix} > ${step.title}` : step.title; if (typeof step.title !== 'string') throw new Error('Invalid Playwright step title'); if (typeof step.duration === 'number' && Number.isFinite(step.duration) && step.duration >= 0) steps.push({label,elapsedMs:step.duration,failed:!!step.error}); if (Array.isArray(step.steps)) visitSteps(step.steps,label); } };
+      if (Array.isArray(last?.steps)) visitSteps(last.steps,'');
+      cases.push({label:spec.title,status,timestampMs:Number.isFinite(parsed)?parsed:Date.now(),elapsedMs:typeof last?.duration === 'number' ? last.duration : null,message:last?.error?.message,...(status === 'failed' ? {failureKind: /(?:expect\(|AssertionError|assertion)/i.test(last?.error?.message ?? '') ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}),steps});
     }
     for (const child of node.suites ?? []) visit(child);
   };
@@ -41,9 +44,17 @@ export function readPlaywrightCases(text: string): {cases: FunctionalCase[]; tra
 }
 export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity): SampleEvent[] {
   return cases.flatMap(item => {
+    if (item.failureKind === 'error-code' && (!item.responseCode || item.status !== 'failed')) throw new Error('Error-code outcome requires an observed response code');
     const common = { timestamp:item.timestampMs, timestampMs:item.timestampMs, ...identity, label:item.label };
     const sample: SampleEvent = {kind:'functional-case',...common,status:item.status,elapsedMs:item.elapsedMs,...(item.message ? {message:item.message} : {})};
-    return item.status === 'skipped' ? [sample] : [sample,{kind:'observation',...common,sampleKind:'transaction',...(item.responseCode === undefined ? {} : {responseCode:item.responseCode}),outcome:item.status === 'passed' ? 'passed' : 'failed_assertion',elapsedMs:item.elapsedMs}];
+    const events: SampleEvent[] = [sample];
+    if (item.status !== 'skipped') {
+      const unknown = item.status === 'broken' || item.status === 'unknown' || (item.status === 'failed' && (item.failureKind === undefined || item.failureKind === 'unknown'));
+      const outcome = item.status === 'passed' ? 'passed' : item.failureKind === 'error-code' ? 'failed_error_code' : 'failed_assertion';
+      events.push({kind:unknown ? 'replay-unclassified' : 'observation',...common,sampleKind:'transaction',...(item.responseCode === undefined ? {} : {responseCode:item.responseCode}),...(!unknown && item.status === 'failed' && item.message ? {error:{code:item.responseCode ?? '',message:item.message}} : {}),outcome:unknown ? 'unclassified' : outcome,...(unknown && item.status !== 'unknown' ? {failureObserved:true} : {}),elapsedMs:item.elapsedMs});
+    }
+    for (const step of item.steps ?? []) events.push({kind:'observation',...common,sampleKind:'step',stepLabel:step.label,outcome:step.failed ? 'failed_error_code' : 'passed',elapsedMs:step.elapsedMs});
+    return events;
   });
 }
 export function parseFunctionalReport(format:'junit-xml'|'playwright-json', text:string, identity:FunctionalIdentity): SampleEvent[] {
@@ -58,10 +69,10 @@ export function readTrxCases(text: string): FunctionalCase[] {
   return array(root.Results.UnitTestResult).map(item => {
     const raw = item['@_outcome'];
     const status = raw === 'Passed' ? 'passed' : raw === 'NotExecuted' ? 'skipped' : raw === 'Failed' ? 'failed' : 'broken';
-    const match = /^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$/.exec(item['@_duration'] ?? '');
-    if (!match || !item['@_testName']) throw new Error('Invalid TRX case');
-    const elapsedMs = (Number(match[1])*3600 + Number(match[2])*60 + Number(match[3]))*1000;
+    const match = item['@_duration'] === undefined ? null : /^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$/.exec(item['@_duration']);
+    if ((item['@_duration'] !== undefined && !match) || !item['@_testName']) throw new Error('Invalid TRX case');
+    const elapsedMs = match ? (Number(match[1])*3600 + Number(match[2])*60 + Number(match[3]))*1000 : null;
     const date = Date.parse(item['@_startTime'] ?? '');
-    return { label: definitions.get(item['@_testId']) ?? item['@_testName'], status, timestampMs: Number.isFinite(date)?date:Date.now(), elapsedMs, ...(item.Output?.ErrorInfo?.Message ? {message:String(item.Output.ErrorInfo.Message)} : {}) };
+    return { label: definitions.get(item['@_testId']) ?? item['@_testName'], status, timestampMs: Number.isFinite(date)?date:Date.now(), elapsedMs, ...(status === 'failed' ? {failureKind: /(?:AssertionError|assertion|\bassert\b|\bassert\.)/i.test(JSON.stringify(item.Output?.ErrorInfo ?? '')) ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(item.Output?.ErrorInfo?.Message ? {message:String(item.Output.ErrorInfo.Message)} : {}) };
   });
 }

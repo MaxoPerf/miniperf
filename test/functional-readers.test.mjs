@@ -8,7 +8,7 @@ test('native XML and Playwright JSON share case and observation semantics', () =
   assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status),['passed','failed','skipped']);
   assert.equal(events.find(e=>e.kind==='observation').elapsedMs,125);
   assert.equal(events.filter(e=>e.kind==='observation').length,2);
-  const report={suites:[{specs:[{title:'case',tests:[{results:[{status:'failed',duration:12,startTime:'2026-01-01T00:00:00Z'}]}]}]}]};
+  const report={suites:[{specs:[{title:'case',tests:[{results:[{status:'failed',duration:12,startTime:'2026-01-01T00:00:00Z',error:{message:'AssertionError: expected'}}]}]}]}]};
   const pw=parseFunctionalReport('playwright-json',JSON.stringify(report),{...identity,executor:'playwright'});
   assert.equal(pw.find(e=>e.kind==='observation').elapsedMs,12);
   assert.equal(pw.find(e=>e.kind==='functional-case').status,'failed');

@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0.0",
+  "scope": "local native adapters; this is a capability and evidence inventory, not a release qualification",
+  "executors": [
+    {"id":"pytest","mode":"native Python tests; isolated cases opt-in","report":"JUnit XML","case_verdicts":["passed","failed","skipped","broken"],"nested_steps":"unavailable","http_evidence":"unavailable","qualification":"local fixture executed"},
+    {"id":"playwright","mode":"native Playwright Test","report":"Playwright JSON","case_verdicts":["passed","failed","skipped","broken"],"nested_steps":"only if native report supplies timed steps","http_evidence":"observed HTTP errors from temporary native trace; 200 assertion linkage unavailable","qualification":"local browser and loopback fixtures executed"},
+    {"id":"mocha","mode":"native Mocha suite","report":"Mocha JSON","case_verdicts":["passed","failed","skipped"],"nested_steps":"unavailable","http_evidence":"unavailable","qualification":"local fixture executed"},
+    {"id":"newman","mode":"native Postman collection","report":"Newman JSON","case_verdicts":["passed","failed","broken"],"nested_steps":"unavailable","http_evidence":"unavailable","qualification":"local loopback fixture executed"},
+    {"id":"robot","mode":"native Robot file or directory","report":"xUnit XML","case_verdicts":["passed","failed","skipped"],"nested_steps":"unavailable","http_evidence":"unavailable","qualification":"local fixture with tags and variables executed"},
+    {"id":"junit","mode":"compiled classes or JAR with supplied console","report":"JUnit XML","case_verdicts":["passed","failed","skipped"],"nested_steps":"unavailable","http_evidence":"unavailable","qualification":"local compiled fixture executed"},
+    {"id":"testng","mode":"compiled classes with explicit test class","report":"JUnit XML","case_verdicts":["passed","failed","skipped"],"nested_steps":"unavailable","http_evidence":"unavailable","qualification":"local compiled pass/fail fixture executed"},
+    {"id":"nunit","mode":".NET project or compiled assembly","report":"TRX","case_verdicts":["passed","failed","skipped"],"nested_steps":"unavailable","http_evidence":"unavailable","qualification":"local project and compiled assembly fixtures executed"},
+    {"id":"xunit","mode":".NET project or compiled assembly","report":"TRX","case_verdicts":["passed","failed","skipped"],"nested_steps":"unavailable","http_evidence":"unavailable","qualification":"local project, selection and skip fixture executed"},
+    {"id":"selenium","mode":"Python pytest script or generated Chrome navigation/actions subset","report":"JUnit XML","case_verdicts":["passed","failed","skipped","broken"],"nested_steps":"unavailable","http_evidence":"generated Chrome only: observed HTTP errors via CDP; arbitrary scripts and non-Chrome unqualified","qualification":"local Chrome loopback fixtures executed"},
+    {"id":"apiritif","mode":"Python pytest script or generated HTTP subset","report":"JUnit XML","case_verdicts":["passed","failed","skipped","broken"],"nested_steps":"unavailable","http_evidence":"unavailable","qualification":"local HTTP and generated request fixtures executed"},
+    {"id":"wdio","mode":"native WDIO config with explicit JUnit reporter","report":"JUnit XML","case_verdicts":["passed","failed","skipped"],"nested_steps":"unavailable","http_evidence":"unavailable","qualification":"local Chrome loopback pass fixture executed"}
+  ]
+}
