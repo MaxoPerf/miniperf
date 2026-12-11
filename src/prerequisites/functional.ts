@@ -30,10 +30,19 @@ function stringSetting(settings: Record<string, unknown>, key: string): string |
   return value as string | undefined;
 }
 
+/** Windows runs an installed Mocha JavaScript entrypoint through Node for both probes and workloads. */
+export function functionalCommand(executor: string, command: string, args: string[]) {
+  if (process.platform === 'win32' && executor === 'mocha' && isAbsolute(command) && /\.[cm]?js$/i.test(command)) {
+    return { file:process.execPath, args:[command, ...args] };
+  }
+  return { file:command, args };
+}
+
 async function probe(name: FunctionalToolName, command: string, cwd: string, signal?: AbortSignal): Promise<string> {
   let banner: string;
   try {
-    banner = (await exec(command, ['--version'], {cwd, signal, timeout:10_000})).stdout;
+    const invocation = functionalCommand(name, command, ['--version']);
+    banner = (await exec(invocation.file, invocation.args, {cwd, signal, timeout:10_000})).stdout;
   } catch (error) {
     // Robot reserves 251 for successful help and version requests.
     const failure = error as {code?:number; stdout?:string};
