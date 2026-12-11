@@ -236,7 +236,8 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
         registerCohort:options.controls ? (controller,capabilities)=>{ const cohort=controller as CohortController<unknown>; const snapshot=cohort.snapshot(); if(snapshot.runnerId!==(options.runnerId ?? 'local') || snapshot.scenarioId!==scenarioId)throw new Error('Cohort scope mismatch'); options.controls!.registerCohort(actorId,cohort,capabilities); } : undefined};
       const adapterConfig = {...execution.settings, scenario:execution.scenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
         moduleSettings:mapping(moduleSettings[typeof execution.settings.executor==='string' ? execution.settings.executor : execution.executor], execution.executor),
-        runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId,
+        // Classic process adapters validate the authored options and do not consume live-control scope.
+        ...(adapter === classicExecutors[execution.executor] ? {} : {runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId}),
         projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
         captureErrorBodies:options.captureErrorBodies ?? false};
       const module = await adapter.create(adapterConfig, pluginContext);

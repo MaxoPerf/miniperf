@@ -6,14 +6,17 @@ const profiles = {
     ['classic-siege', '^native siege', 2],
     ['classic-tsung', '^actual Tsung', 1],
     ['classic-vegeta', '^actual vegeta', 1],
+    ['native-load-cli', '^CLI launches native (ab|siege|tsung|vegeta|external) ', 5],
   ],
   python: [
     ['load', '^(molotov native scenario|molotov honors two processes|locust native script)', 3],
     ['load-python-evidence', '^native (Locust|Molotov)', 2],
+    ['native-load-cli', '^CLI launches native (locust|molotov) ', 2],
   ],
   jvm: [
     ['classic-gatling', '^native Gatling', 1],
     ['classic-grinder', '^native Grinder', 1],
+    ['native-load-cli', '^CLI launches native (gatling|grinder) ', 2],
   ],
 };
 

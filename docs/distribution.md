@@ -56,12 +56,12 @@ Create a new bundle from the new version and verify its manifest checksum indepe
 
 ### Native load engine qualification
 
-The `Native load engines` workflow runs three independent profiles on Linux x64 and Linux arm64. Each workload sends requests to a loopback server and compares the runner's observations to the responses served. Qualification requires the exact number of selected tests with zero skips.
+The `Native load engines` workflow runs three independent profiles on Linux x64 and Linux arm64. Each profile runs native adapter tests and starts the standalone CLI from a YAML project. The tests count requests at a loopback server and check the resulting observations or CLI artifacts. Qualification requires the exact number of selected tests with zero skips.
 
 | Profile | Native tool versions | What the tests exercise | Cases per architecture |
 | --- | --- | --- | ---: |
-| Classic | ApacheBench 2.3 revision 1923142 (apache2-utils 2.4.66-2ubuntu2), Siege 4.1.6, Tsung 1.8.0, Vegeta 12.13.0 | ApacheBench non-2xx reporting, Siege CSV success and failure on one URL, Tsung protocol observations, Vegeta success and failure at a fixed rate | 5 |
-| Python | Locust 2.43.1 and Molotov 2.6 on CPython 3.11.15 | Native request events, failed transactions, multiprocess execution, and failed HTTP exchange evidence | 5 |
-| JVM | Gatling 3.13.5 on Temurin 21.0.9+10 and The Grinder 3.11 on Temurin 8u472-b08 | Compiled Gatling simulation and instrumented Grinder script, each with a successful and a failing request | 2 |
+| Classic | ApacheBench 2.3 revision 1923142 (apache2-utils 2.4.66-2ubuntu2), Siege 4.1.6, Tsung 1.8.0, Vegeta 12.13.0 | ApacheBench non-2xx reporting, Siege CSV success and failure on one URL, Tsung protocol observations, Vegeta success and failure at a fixed rate, and CLI execution of all four engines plus an external command | 10 |
+| Python | Locust 2.43.1 and Molotov 2.6 on CPython 3.11.15 | Native request events, failed transactions, multiprocess execution, and failed HTTP exchange evidence and both native runners through the CLI | 7 |
+| JVM | Gatling 3.13.5 on Temurin 21.0.9+10 and The Grinder 3.11 on Temurin 8u472-b08 | Compiled Gatling simulation and instrumented Grinder script, each with a successful and a failing request, plus both native runners through the CLI | 4 |
 
-The classic jobs verify SHA-256 for the Ubuntu packages and the upstream Vegeta archive before installation. Python jobs install from PyPI using a hash-locked dependency list in a fresh virtual environment. JVM jobs verify the SHA-256 of both Maven Central distributions, then execute the Gatling fixture against the bundled Maven repository in offline mode. The jobs provision the tools in their own test environments. See the [native load workflow](../.github/workflows/native-load.yml).
+The classic jobs verify SHA-256 for the Ubuntu packages and the upstream Vegeta archive before installation. Python jobs install from PyPI using a hash-locked dependency list in a fresh virtual environment. JVM jobs verify the SHA-256 of both Maven Central distributions, then execute the Gatling fixture against the bundled Maven repository in offline mode. The jobs provision the tools in their own test environments. See the [native load workflow](https://github.com/MaxoPerf/miniperf/actions/workflows/native-load.yml).
