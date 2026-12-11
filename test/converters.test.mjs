@@ -92,3 +92,62 @@ test('JMX warns when duplicate group names replace a scenario', t => {
   assert.deepEqual(config.scenarios.users.requests, []);
   assert.deepEqual(config.execution.map(e => e.scenario), ['users', 'users']);
 });
+test('Swagger CLI honors grouped flags and writes a log on failure', t => {
+  const dir = temp(t);
+  writeFileSync(join(dir,'-input.yaml'), "openapi: '2.0'\npaths: {}\n");
+  const success = cli('swagger2yaml', ['-qj', '-oout', '-lnotes', '--', '-input.yaml'], dir);
+  assert.equal(success.status, 0, success.stdout + success.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir,'out'))).scenarios.Swagger.requests, []);
+  assert.match(readFileSync(join(dir,'notes'),'utf8'), /Converted/);
+  const failure = cli('swagger2yaml', ['missing.yaml','-lnotes'], dir);
+  assert.equal(failure.status, 1);
+  assert.match(readFileSync(join(dir,'notes'),'utf8'), /Error:/);
+  assert.equal(cli('swagger2yaml', ['--quiet=1'], dir).status, 2);
+});
+
+test('Swagger keeps operation order, parameter types, inherited security and sensitive export masks', t => {
+  const dir = temp(t);
+  const spec = {swagger:'2.0', host:'localhost', info:{title:'Example'}, security:[{key:[]}],
+    securityDefinitions:{key:{type:'apiKey',in:'query',name:'api_key'}},
+    paths:{'/items/{n}':{post:{operationId:'create',parameters:[{name:'q',in:'query',required:true,type:'array'}]},
+      get:{operationId:'list',parameters:[{name:'token',in:'header',required:true,type:'string'},
+        {name:'include',in:'header',required:true,type:'boolean'}]},
+      parameters:[{name:'n',in:'path',type:'integer'}]}}};
+  writeFileSync(join(dir,'api.json'), JSON.stringify(spec));
+  const result = cli('swagger2yaml',['api.json','-q','-j'],dir);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const config = JSON.parse(readFileSync(join(dir,'api.json.json')));
+  const {requests,variables} = config.scenarios.Example;
+  assert.deepEqual(requests.map(r => [r.label,r.url]), [['list','/items/1'],['create','/items/1?q=%5B1%2C+2%2C+3%5D']]);
+  assert.deepEqual(requests[0].headers, {token:'********',include:true});
+  assert.deepEqual(requests[1].body,{api_key:'${key}'});
+  assert.equal(variables.key,'TOKEN');
+});
+
+test('SoapUI converts nested resources, payloads, and response transfers', t => {
+  const dir = temp(t);
+  const project = `<con:soapui-project xmlns:con="http://eviware.com/soapui/config" name="Example">
+  <con:interface name="service"><con:endpoints><con:endpoint>http://localhost</con:endpoint></con:endpoints>
+    <con:resource path="/parent"><con:parameters><con:parameter><con:name>lang</con:name><con:default>en</con:default></con:parameter></con:parameters>
+      <con:resource path="/child"><con:method name="find" method="POST"><con:request><con:request> payload </con:request></con:request></con:method></con:resource>
+    </con:resource></con:interface><con:testSuite name="suite"><con:testCase name="case">
+    <con:testStep name="r" type="restrequest"><con:config service="service" resourcePath="/parent/child" methodName="find"><con:restRequest>
+      <con:assertion type="unsupported"/></con:restRequest></con:config></con:testStep>
+    <con:testStep name="v" type="properties"><con:config/></con:testStep>
+    <con:testStep name="transfer" type="transfer"><con:config><con:transfers><con:sourceType>Response</con:sourceType>
+      <con:sourceStep>#r#</con:sourceStep><con:type>JSONPATH</con:type><con:sourcePath>$.a</con:sourcePath>
+      <con:targetStep>v</con:targetStep><con:targetType>out</con:targetType></con:transfers></con:config></con:testStep>
+    <con:testStep name="pause" type="groovy"><con:config><script> return 1 </script></con:config></con:testStep>
+  </con:testCase></con:testSuite></con:soapui-project>`;
+  writeFileSync(join(dir,'project.xml'),project);
+  const result = cli('soapui2yaml',['project.xml','-q','-j','-t','case'],dir);
+  assert.equal(result.status,0,result.stdout + result.stderr);
+  assert.match(result.stderr,/Omitted SoapUI assertion: unsupported/);
+  const config = JSON.parse(readFileSync(join(dir,'project.xml.json')));
+  assert.deepEqual(config.scenarios.Example.requests.map(r => [r.url,r.body]),
+    [['http://localhost/parent',' payload '],['http://localhost/child',' payload ']]);
+  const [request,pause] = config.scenarios['suite-case'].requests;
+  assert.deepEqual(request.body,{lang:'en'});
+  assert.deepEqual(request['extract-jsonpath'],{out:{jsonpath:'$.a',default:'NOT_FOUND'}});
+  assert.deepEqual(pause.jsr223,[{language:'groovy','script-text':'return 1'}]);
+});
