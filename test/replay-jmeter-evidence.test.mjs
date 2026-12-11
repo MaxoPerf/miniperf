@@ -71,6 +71,16 @@ test('a stopped XML listener may omit the outer closing tag after its last compl
   await writeFile(path,results(readXml('<responseData/>')).split('</httpSample>')[0]);
   await assert.rejects(createReplayReader(settings(dir,path)).poll(context([]),true),/Invalid JMeter XML/);
 });
+test('paired XML frequency preserves true repeats, unmatched sidecar samples and different threads within one second',async t=>{
+  const dir=await fixture(t),events=[];
+  const assertion=thread=>readXml('<assertionResult><failure>true</failure><failureMessage>missing</failureMessage></assertionResult>','s="false" tn="'+thread+'"');
+  await writeFile(join(dir,'main.xml'),results(assertion('one'),assertion('one'),assertion('two')));
+  await writeFile(join(dir,'errors.xml'),results(assertion('one'),assertion('one'),assertion('one'),assertion('three')));
+  const module=await replayExecutors['external-results-loader'].create(settings(dir,'main.xml',{'errors-file':'errors.xml'}));
+  await module.check(context(events));
+  assert.equal(events.filter(e=>e.outcome==='failed_assertion').length,3);
+  assert.equal(events.filter(e=>e.kind==='replay-error').reduce((n,e)=>n+e.row.sample_count,0),2);
+});
 test('malformed retained XML can never print a raw body or an untrusted element name',async t=>{
   const dir=await fixture(t), marker='fixture-private-marker';
   await writeFile(join(dir,'malformed.jtl'),results(readXml('<responseData><'+marker+'></responseData>')));
@@ -143,6 +153,8 @@ test('real CLI replays saved HTTP assertion and 503 bodies, honors capture setti
   for (const [mode,execution] of [['main',replay(direct.jtl)],['side',replay(sameRunCsv,sameRunErrors)],['both',replay(direct.jtl,sameRunErrors)]]) {
     const active=await launch(mode,execution,undefined),off=await launch(mode+'-off',execution,false);
     assert.deepEqual(off.items,[]);assert.deepEqual(active.kpis,off.kpis);assert.deepEqual(active.errors,off.errors);
+    const frequency=active.errors.filter(row=>row.label==='assertion' && row.errorType==='assertion').reduce((n,row)=>n+row.sample_count,0);
+    assert.equal(frequency,1,mode+' named assertion frequency');
     const count=active.kpis.filter(r=>r.outcome==='all' && r.label!=='COMBINED').reduce((n,r)=>n+r.count,0);
     assert.equal(count,3);
     const normalize=items=>items.map(({executor,...row})=>row).sort((a,b)=>(a.sample_label+a.role).localeCompare(b.sample_label+b.role));

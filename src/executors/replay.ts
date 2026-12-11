@@ -31,7 +31,8 @@ const replayedWithoutConnect = new WeakSet<SampleEvent>();
 export function countsUnmeasuredReplayConnect(event: SampleEvent): boolean { return replayedWithoutConnect.has(event); }
 
 type ExchangeConsumer = (ctx:LifecycleContext, sample:JmeterSample, exchange:CapturedExchange)=>Promise<void>;
-export function createReplayReader(config: Obj, externalReplayCriteria = false, onExchange?:ExchangeConsumer) {
+type AssertionConsumer = (event:ReplayEvent,threadName?:string)=>void;
+export function createReplayReader(config: Obj, externalReplayCriteria = false, onExchange?:ExchangeConsumer, onAssertion?:AssertionConsumer) {
   const scenario=mapping(config.scenario,'scenario');
   const file=config['data-file']??scenario['data-file']; const pattern=config['data-file-pattern']??scenario['data-file-pattern'];
   if (typeof file !== 'string' && typeof pattern !== 'string') throw new Error('Replay requires data-file or data-file-pattern');
@@ -45,9 +46,10 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
   let countOmittedConnect = false;
   const identify=(first:string):Format=> { const trimmed=first.trimStart(); if(trimmed.startsWith('<?xml')||trimmed.startsWith('<testResults'))return 'xml'; if(first.startsWith('starttime\tseconds\tctime\tdtime\tttime\twait'))return 'ab'; if(first.startsWith('RUN\t')||first.includes('\tRUN\t'))return 'gatling'; if(trimmed.startsWith('{'))return 'ldjson';if(/timestamp/i.test(first)&&/elapsed/i.test(first))return 'csv'; if(/^\d+\.\d{3}\t/.test(first))throw new Error('PBench replay is unavailable: native column semantics not qualified');throw new Error('Unsupported replay format'); };
   const event=(timestamp:number,label:string,elapsed:number|null,outcome:string,extra:Obj={}):ReplayEvent=>({kind:outcome==='unknown'?'replay-unclassified':'observation', timestamp, timestampMs:timestamp,scenarioId, ...(scenarioRef?{scenarioRef}:{}),executor:'external-results-loader',label,sampleKind:'transaction',...(outcome==='unknown'?{outcomeAvailability:'unavailable'}:{outcome}),elapsedMs:elapsed,evidenceAvailability:'unavailable',...extra});
-  async function send(ctx:LifecycleContext,e:ReplayEvent){ if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');
+  async function send(ctx:LifecycleContext,e:ReplayEvent,threadName?:string){ if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');
     if(paceMs>0) await new Promise<void>((resolveDelay,reject) => {const timer=setTimeout(()=>{ctx.signal.removeEventListener('abort',cancel);resolveDelay();},paceMs);const cancel=()=>{clearTimeout(timer);reject(ctx.signal.reason??new Error('Replay aborted'));};ctx.signal.addEventListener('abort',cancel,{once:true});if(ctx.signal.aborted)cancel();});
-    await ctx.emit(e); seen++; }
+    await ctx.emit(e); seen++;
+    if (e.outcome==='failed_assertion') onAssertion?.(e,threadName); }
   async function processRecord(line:string,ctx:LifecycleContext) {
     if(!format) format=identify(line);
     if(format==='csv') {
@@ -63,7 +65,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       if (countOmittedConnect && [r.timestamp,r.elapsed,r.latency,r.allthreads,r.bytes ?? '0'].every(value => /^\d+$/.test(value))) {
         replayedWithoutConnect.add(sample);
       }
-      await send(ctx,sample); return;
+      await send(ctx,sample,r.threadname); return;
     }
     if(format==='ab') {if(!header){header=[];return;} const f=line.split('\t'); if(f.length<6)throw new Error('Invalid AB row');await send(ctx,event(numeric(f[1],'seconds')*1000,'N/A',numeric(f[4],'duration'),'unknown',{connectMs:numeric(f[2],'connect'),latencyMs:numeric(f[5],'latency')}));return;}
     if (format === 'gatling') {
@@ -111,7 +113,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
         await send(ctx,event(sample.timestampMs,sample.label || 'N/A',sample.elapsedMs,failed?(assertion?'failed_assertion':'unknown'):'passed',{
           ...(failed && {failureObserved:true,error:{code:sample.code,message:sample.replayFailure ?? sample.message ?? 'unknown error'}}),
           ...(sample.code && {responseCode:sample.code}),...(exchange && {evidenceAvailability:'available'}),
-        }));
+        }),sample.threadName);
         if (exchange) {
           if (onExchange) await onExchange(ctx,sample,exchange);
           else await emitFailedExchange(ctx,{scenarioId,scenarioRef,executor:'external-results-loader'},exchange);
@@ -183,6 +185,13 @@ class PairedJmeterEvidence {
     for (const choice of choices) {ctx.signal.throwIfAborted();await emitFailedExchange(ctx,scope,choice.data);}
   }
 }
+function sideError(event:SampleEvent) {
+  const error=mapping(event.error,'sidecar error'), timestamp=Math.floor(event.timestamp/1000), label=redactEvidenceText(String(event.label??'')), code=String(error.code??''),message=String(error.message??'');
+  const row={schema_version:1,source_kind:'error',aggregation:'1s',timestamp,scenario_id:String(event.scenarioId),scenario_ref:redactEvidenceText(String(event.scenarioRef??event.scenarioId)),executor:String(event.executor),label,responseCode:code,responseMessage:message,errorType:event.outcome==='failed_assertion'?'assertion':'unknown',sample_count:1};
+  const key=JSON.stringify([timestamp,row.scenario_id,row.scenario_ref,row.executor,label,code,message,row.errorType]);
+  return {key,row};
+}
+
 export const replayExecutors: Record<string,LifecycleModule> = {
   'external-results-loader': {create(config) {
     const settings=mapping(config,'replay execution'), scenario=mapping(settings.scenario,'scenario');
@@ -195,8 +204,23 @@ export const replayExecutors: Record<string,LifecycleModule> = {
       if (!other || (other.format && other.format!=='xml')) await emitFailedExchange(ctx,scope,data);
       else paired.add(source,sample,data);
     };
-    const reader=createReplayReader(settings,true,record('main'));
-    const side=typeof errorFile==='string'?createReplayReader({...settings,'data-file':errorFile,'data-file-pattern':undefined,scenario:{}},false,record('side')):undefined;
+    const counts=new Map<string,{main:number; side:number; group?:Record<string,unknown>}>();
+    const assertions=(source:'main'|'side'):AssertionConsumer=>(event,threadName)=>{
+      const peer=source==='main' ? side : reader;
+      if (!peer || (peer.format && peer.format!=='xml' && peer.format!=='csv')) return;
+      const error=mapping(event.error,'assertion error');
+      // Keep native occurrence identity at millisecond precision, before per-second error aggregation.
+      const id=createHash('sha256').update(JSON.stringify([threadName,event.timestamp,event.elapsedMs,event.label,error.code,error.message])).digest('hex');
+      let count=counts.get(id);
+      if (!count) {
+        if (counts.size>=100000) throw new Error('Replay paired assertion identity capacity exceeded');
+        counts.set(id,count={main:0,side:0});
+      }
+      count[source]++;
+      if (source==='side') count.group=groups.get(sideError(event).key);
+    };
+    const reader=createReplayReader(settings,true,record('main'),errorFile ? assertions('main') : undefined);
+    const side=typeof errorFile==='string'?createReplayReader({...settings,'data-file':errorFile,'data-file-pattern':undefined,scenario:{}},false,record('side'),assertions('side')):undefined;
     const groups=new Map<string,Record<string,unknown>>();let groupBytes=0;
     const tail=settings.tail===true, timeout=durationMs(settings['results-timeout']??'1s'), start=Date.now(), wait=durationMs(settings['wait-for-file']??'1s');let finished=false;
     const sideContext=(ctx:LifecycleContext):LifecycleContext=>({...ctx,async emit(event){
@@ -205,9 +229,7 @@ export const replayExecutors: Record<string,LifecycleModule> = {
       if(event.kind==='observation' && event.outcome==='passed')return;
       if(event.kind!=='observation' && event.kind!=='replay-unclassified')throw new Error('Unsupported errors-file event');
       if(event.kind==='replay-unclassified' && event.failureObserved!==true)return;
-      const error=mapping(event.error,'sidecar error'), timestamp=Math.floor(event.timestamp/1000), label=redactEvidenceText(String(event.label??'')), code=String(error.code??''),message=String(error.message??'');
-      const row={schema_version:1,source_kind:'error',aggregation:'1s',timestamp,scenario_id:String(event.scenarioId),scenario_ref:redactEvidenceText(String(event.scenarioRef??event.scenarioId)),executor:String(event.executor),label,responseCode:code,responseMessage:message,errorType:event.outcome==='failed_assertion'?'assertion':'unknown',sample_count:1};
-      const key=JSON.stringify([timestamp,row.scenario_id,row.scenario_ref,row.executor,label,code,message,row.errorType]);const old=groups.get(key);
+      const {key,row}=sideError(event);const old=groups.get(key);
       if(old){old.sample_count=Number(old.sample_count)+1;return;}
       const bytes=Buffer.byteLength(JSON.stringify(row));if(groups.size>=100000 || groupBytes+bytes>64*1024*1024)throw new Error('Replay error sidecar capacity exceeded');groupBytes+=bytes;groups.set(key,row);
     }});
@@ -221,7 +243,18 @@ export const replayExecutors: Record<string,LifecycleModule> = {
       if (side) await side.poll(sideContext(ctx),final);
       if (final) await paired.flush(ctx,scope);
     }
-    async function finish(ctx:LifecycleContext){await poll(ctx,true);for(const row of groups.values())await ctx.emit({kind:'replay-error',timestamp:Number(row.timestamp)*1000,evidenceAvailability:'unavailable',row});groups.clear();finished=true;}
+    async function finish(ctx:LifecycleContext) {
+      await poll(ctx,true);
+      // The main observation already contributes one named error and its COMBINED rollup.
+      for (const {main,side,group} of counts.values()) {
+        if (group) group.sample_count=Number(group.sample_count)-Math.min(main,side);
+      }
+      counts.clear();
+      for (const row of groups.values()) if (Number(row.sample_count)>0) {
+        await ctx.emit({kind:'replay-error',timestamp:Number(row.timestamp)*1000,evidenceAvailability:'unavailable',row});
+      }
+      groups.clear();finished=true;
+    }
     return { pause(){reader.pause();side?.pause();}, resume(){reader.resume();side?.resume();}, setPace(ms:number){reader.setPace(ms);side?.setPace(ms);}, async check(ctx) {if(reader.paused)return false;await poll(ctx);if(!tail){await finish(ctx);return true;}if(!reader.seen&&Date.now()-start>wait)throw new Error('Replay has no observed data before wait-for-file timeout');if(reader.seen&&Date.now()-Math.max(reader.lastChange,side?.lastChange??0)>=timeout){await finish(ctx);return true;}return false;}, async postProcess(ctx){if(!finished&&!ctx.signal.aborted)await finish(ctx);} };
   }},
 };
