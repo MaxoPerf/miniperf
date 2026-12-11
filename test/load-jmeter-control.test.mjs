@@ -53,3 +53,8 @@ test('real JMeter CTG waits for held transactions during a decrease', {skip:!pro
 test('cancellation during the initial observation leaves the target file untouched',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'jmeter-control-'));try{const file=join(dir,'target');let resolve;const control=createJmeterFileControl({plan:'generated-ctg',targetFile:file,observe:()=>new Promise(r=>{resolve=r})});const controller=new AbortController();const command={runId:'r',sessionId:'s',revision:1,previousRevision:0,correlationId:'c',kind:'concurrency',target:2};const pending=control.apply(command,controller.signal);await new Promise(r=>setImmediate(r));controller.abort();resolve({active:1,draining:0,interrupted:0,target:1,revision:0});assert.equal((await pending).status,'rejected');await assert.rejects(readFile(file),e=>e.code==='ENOENT');}finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test('stale revision is rejected without changing the target file',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'jmeter-control-'));try{const file=join(dir,'target');const control=createJmeterFileControl({plan:'generated-ctg',targetFile:file,observe:async()=>({active:2,draining:0,interrupted:0,target:2,revision:3})});
+ const result=await control.apply({runId:'r',sessionId:'s',revision:2,previousRevision:1,correlationId:'c',kind:'concurrency',target:3},new AbortController().signal);assert.equal(result.status,'rejected');assert.match(result.reason,/stale/);await assert.rejects(readFile(file),e=>e.code==='ENOENT');}finally{await rm(dir,{recursive:true,force:true});}
+});

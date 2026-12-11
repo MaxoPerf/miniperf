@@ -40,6 +40,7 @@ export function createJmeterFileControl(options:JmeterFileControlOptions):Native
       });
     };
     let before:JmeterObservation;try{before=await read();}catch{return {status:'rejected',observed:{},reason:'Native observation unavailable or command cancelled'};}if(!valid(before))return {status:'rejected',observed:{},reason:'Native observation is unavailable or invalid'};
+    if(command.previousRevision!==before.revision||command.revision!==before.revision+1)return {status:'rejected',observed:{...before},reason:'Control revision is stale'};
     if(signal.aborted)return {status:'rejected',observed:{...before},reason:'Command cancelled before target was written'};
     const temporary=join(dirname(options.targetFile),`.${basename(options.targetFile)}.${randomUUID()}.tmp`);
     try{await writeFile(temporary,JSON.stringify({target:command.target,revision:command.revision}),{mode:0o600,flag:'wx'});if(signal.aborted)return {status:'rejected',observed:{...before},reason:'Command cancelled before target was written'};await rename(temporary,options.targetFile);}finally{await unlink(temporary).catch(()=>{});}
@@ -47,6 +48,8 @@ export function createJmeterFileControl(options:JmeterFileControlOptions):Native
     while(!signal.aborted){
       try{last=await read();}catch{return {status:'partial',observed:{...last},reason:'Native observation failed after target was requested'};}
       if(!valid(last))return {status:'partial',observed:{...last},reason:'Native observation became invalid'};
+      if(last.revision>command.revision)return {status:'partial',observed:{...last},reason:'A newer control revision was observed'};
+      if(last.interrupted<before.interrupted)return {status:'partial',observed:{...last},reason:'Interruption counter reset during control'};
       if(last.interrupted>before.interrupted)return {status:'partial',observed:{...last},reason:'A held operation was interrupted'};
       if(last.target===command.target && last.revision===command.revision && last.active===command.target && last.draining===0)return {status:'applied',observed:{...last}};
       await new Promise<void>(resolve=>{const timer=setTimeout(done,interval);function done(){clearTimeout(timer);signal.removeEventListener('abort',done);resolve();}signal.addEventListener('abort',done,{once:true});if(signal.aborted)done();});
