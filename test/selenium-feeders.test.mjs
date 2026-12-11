@@ -95,5 +95,12 @@ test('native Chrome reads a finite YAML data source once per assigned row; a mis
   await writeFile(config,stringify(spec));
   const {stdout}=await exec(process.execPath,[cli,'-n',config],{cwd:dir});
   assert.match(stdout,/Test test_data - FAILED/);
+  await writeFile(join(dir,'empty.csv'),'id,note\n');
+  spec.scenarios.data['data-sources']=[{path:'empty.csv',delimiter:','}];
+  spec.settings.aggregator='consolidator';
+  spec.settings['artifacts-dir']=join(dir,'empty');
+  await writeFile(config,stringify(spec));
+  await assert.rejects(exec(process.execPath,[cli,'-n',config],{cwd:dir}),error=>error.code===1);
+  assert.match(await readFile(join(dir,'empty','miniperf.log'),'utf8'),/exhausted before the first/);
   assert.equal(visits.length,4);
 });

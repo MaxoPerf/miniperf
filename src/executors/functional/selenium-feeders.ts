@@ -117,7 +117,11 @@ export function seleniumFeederRun(input:unknown, options:FeederOptions, concurre
       await loadRows();
       for (let index=0; index<concurrency && rows(index,0,concurrency); index++) workers.push({index,iteration:0});
     },
-    async startup(ctx) { await each(worker => start(worker,ctx)); },
+    async startup(ctx) {
+      if (!workers.length) throw new Error('Selenium data sources exhausted before the first browser journey');
+      try { await each(worker => start(worker,ctx)); }
+      catch (error) { await each(worker => finish(worker,ctx)); throw error; }
+    },
     async check(ctx) {
       await each(async worker => {
         if (!worker.child) return;
