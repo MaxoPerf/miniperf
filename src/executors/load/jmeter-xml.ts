@@ -1,7 +1,27 @@
 import type { CapturedExchange } from './failed-exchange.js';
 import { SaxesParser } from 'saxes';
 
+type JtlMetricValues = { bytes?: string; Latency?: string; Connect?: string; allThreads?: string };
+
+/** Saved JTL integers are optional. A recorded zero is distinct from an absent column. */
+export function jmeterObservationMetrics(values: JtlMetricValues, code: string | undefined, partitionId: string) {
+  const metrics: {bytes?: number; latencyMs?: number; connectMs?: number; concurrency?: number; partitionId?: string; responseCode?: string} = {};
+  for (const [source, target] of [
+    ['bytes', 'bytes'], ['Latency', 'latencyMs'], ['Connect', 'connectMs'], ['allThreads', 'concurrency'],
+  ] as const) {
+    const raw = values[source]?.trim();
+    if (!raw) continue;
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new Error('Invalid JMeter ' + source);
+    metrics[target] = Number(raw);
+  }
+  // The all-thread gauge is shared by every label and thread group in this JVM.
+  if (metrics.concurrency !== undefined) metrics.partitionId = partitionId;
+  if (code?.trim()) metrics.responseCode = code;
+  return metrics;
+}
+
 export interface JmeterSample {
+  metrics: JtlMetricValues;
   timestampMs:number; elapsedMs:number; label:string; success:boolean; code:string; message?:string; dataType?:string;
   httpSample:boolean; groupThreads?:string; threadName?:string; assertion?:string; replayFailure?:string; method?:string; url?:string; requestHeaders?:string; responseHeaders?:string;
   requestBody?:string; responseBody?:string;
@@ -62,7 +82,7 @@ export class JmeterXmlReader {
         const a=sample.attrs, f=sample.fields, timestampMs=Number(a.ts), elapsedMs=Number(a.t);
         if (!a.ts?.trim() || !a.t?.trim() || !Number.isFinite(timestampMs) || timestampMs<0 ||
             !Number.isFinite(elapsedMs) || elapsedMs<0 || !['true','false'].includes(a.s)) throw new Error('Invalid JMeter XML timing or outcome');
-        this.output.push({timestampMs,elapsedMs,httpSample:this.path.at(-1)==='httpSample',groupThreads:a.gt,threadName:a.tn,label:a.lb ?? '',success:a.s==='true',code:a.rc ?? '',message:a.rm,dataType:a.dt,
+        this.output.push({timestampMs,elapsedMs,metrics:{bytes:a.by,Latency:a.lt,Connect:a.ct,allThreads:a.na},httpSample:this.path.at(-1)==='httpSample',groupThreads:a.gt,threadName:a.tn,label:a.lb ?? '',success:a.s==='true',code:a.rc ?? '',message:a.rm,dataType:a.dt,
           assertion:sample.assertion,replayFailure:sample.replayFailure,method:f.method,url:f['java.net.URL'],requestHeaders:f.requestHeader,responseHeaders:f.responseHeader,
           requestBody:f.queryString,responseBody:f.responseData});
         this.sample=undefined;

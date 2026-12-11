@@ -4,6 +4,7 @@ import { bindRampJmeter } from '../services/jmx-rampup.js';
 import { MqttCheckResults } from './load/jmeter-mqtt.js';
 import { prepareJmeterProtocolPlugins } from './load/jmeter-protocol-plugins.js';
 import { prepareControlPlugins } from './load/jmeter-plugins.js';
+import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
@@ -14,7 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 import { durationMs, mapping } from '../plan.js';
-import { JmeterXmlReader, jmeterFailedExchange, type JmeterSample } from './load/jmeter-xml.js';
+import { JmeterXmlReader, jmeterFailedExchange, jmeterObservationMetrics, type JmeterSample } from './load/jmeter-xml.js';
 import { emitFailedExchange, type CapturedExchange } from './load/failed-exchange.js';
 import { resolveLoadPython } from '../prerequisites/load-python.js';
 import { grpcCompilerBundled } from './load/jmeter-grpc.js';
@@ -142,6 +143,7 @@ class NativeLoad implements LifecycleInstance {
   private pending = '';
   private decoder = new StringDecoder('utf8');
   private csvHeader?: string[];
+  private readonly jmeterPartitionId = randomUUID();
   private xmlReader?: JmeterXmlReader;
   private dir = '';
   private samplePath = '';
@@ -458,7 +460,7 @@ class NativeLoad implements LifecycleInstance {
     this.pending=this.pending.slice(length);
     if (this.pending.length > 8*1024*1024) throw new Error(`${this.id} result record exceeds 8 MiB`);
     if (!input) return;
-    const records: {timestampMs:number; elapsedMs:number; label:string; outcome:'passed'|'failed_error_code'|'failed_assertion'; kind?:'request'|'transaction'; workerId?:string; code?:string; message?:string}[] = [];
+    const records: {timestampMs:number; elapsedMs:number; label:string; outcome:'passed'|'failed_error_code'|'failed_assertion'; kind?:'request'|'transaction'; metrics?:ReturnType<typeof jmeterObservationMetrics>; workerId?:string; code?:string; message?:string}[] = [];
     if (this.id === 'k6' || this.id === 'molotov' || this.id === 'locust') {
       for (const line of input.split('\n').filter(line => line.trim())) {
         let event: any; try { event=JSON.parse(line); } catch { throw new Error(`Invalid ${this.id} JSON result`); }
@@ -495,10 +497,10 @@ class NativeLoad implements LifecycleInstance {
         const failed = row.success === 'false'; const status=Number(row.responseCode);
         const assertion = this.mqttChecks.failed(row.label ?? '',row.responseCode,row.responseMessage)
           || row.failureMessage && !(Number.isFinite(status) && status >= 400);
-        records.push({timestampMs,elapsedMs,label:row.label ?? '',outcome:!failed?'passed':assertion?'failed_assertion':'failed_error_code',...(failed && {code:row.responseCode,message:row.failureMessage || row.responseMessage})});
+        records.push({timestampMs,elapsedMs,metrics:jmeterObservationMetrics(row,row.responseCode,this.jmeterPartitionId),label:row.label ?? '',outcome:!failed?'passed':assertion?'failed_assertion':'failed_error_code',...(failed && {code:row.responseCode,message:row.failureMessage || row.responseMessage})});
       }
     }
-    for (const record of records) { this.observationCount++; await context.emit({kind:'observation',timestamp:record.timestampMs, timestampMs:record.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:record.label,sampleKind:record.kind ?? 'transaction',...(record.workerId && {workerId:record.workerId}),outcome:record.outcome,elapsedMs:record.elapsedMs,...(record.outcome !== 'passed' && {error:{code:record.code,message:record.message}})}); }
+    for (const record of records) { this.observationCount++; await context.emit({kind:'observation',timestamp:record.timestampMs, timestampMs:record.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:record.label,sampleKind:record.kind ?? 'transaction',...record.metrics,...(record.workerId && {workerId:record.workerId}),outcome:record.outcome,elapsedMs:record.elapsedMs,...(record.outcome !== 'passed' && {error:{code:record.code,message:record.message}})}); }
   }
 
   private evidence(context:LifecycleContext, data:CapturedExchange) {
@@ -512,7 +514,7 @@ class NativeLoad implements LifecycleInstance {
       || sample.assertion && !(Number.isFinite(status) && status >= 400);
     const outcome=!failed?'passed':assertion?'failed_assertion':'failed_error_code';
     this.observationCount++;
-    await context.emit({kind:'observation',timestamp:sample.timestampMs,timestampMs:sample.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:sample.label,sampleKind:'transaction',outcome,elapsedMs:sample.elapsedMs,...(failed && {error:{code:sample.code,message}})});
+    await context.emit({kind:'observation',timestamp:sample.timestampMs,timestampMs:sample.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:sample.label,sampleKind:'transaction',outcome,elapsedMs:sample.elapsedMs,...jmeterObservationMetrics(sample.metrics,sample.code,this.jmeterPartitionId),...(failed && {error:{code:sample.code,message}})});
     if (!failed) return;
     const exchange=jmeterFailedExchange(sample);
     if (exchange) await this.evidence(context,exchange);
