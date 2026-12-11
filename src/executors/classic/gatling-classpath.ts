@@ -118,7 +118,7 @@ export async function nativeInputPom(input: string, project: string, stage: stri
   return scala ? pom.replace('</plugins>',scalaPlugin+'</plugins>') : pom;
 }
 
-export async function nativeInputFailure(directory: string, selected: string) {
+export async function nativeInputFailure(directory: string, selected: string, generated = false) {
   // Native compiler output can be very large. Only expose recognized error categories.
   let tail = '';
   for (const name of ['stdout.log','stderr.log']) {
@@ -129,6 +129,12 @@ export async function nativeInputFailure(directory: string, selected: string) {
       const {bytesRead} = await handle.read(last,0,last.length,size - last.length);
       tail += last.toString('utf8',0,bytesRead);
     } finally { await handle.close(); }
+  }
+  if (generated) {
+    const missing = /Gatling row missing session variable ([A-Za-z_][A-Za-z0-9_]*)/.exec(tail);
+    if (missing) return `Gatling row missing session variable ${missing[1]}`;
+    const source = /Feeder csv\(miniperf-data-(\d+)\.csv\) is now empty, stopping engine/.exec(tail);
+    return source ? `Gatling data source ${Number(source[1]) + 1} exhausted its queue` : undefined;
   }
   if (tail.includes('more than 1 simulation is available')) return 'Ambiguous Gatling simulations. Set scenario.simulation to the fully qualified class name';
   if (tail.includes('No simulations to run')) return 'No Gatling simulation found on the staged classpath';

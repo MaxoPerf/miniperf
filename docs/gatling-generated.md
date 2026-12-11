@@ -56,7 +56,42 @@ Each generated run compiles under its own temporary directory, removed after fin
 | `concurrency`, `iterations` | One virtual user and one iteration by default. Each user repeats the full chain. With a time cap and no positive iteration count, users repeat until the cap. |
 | `ramp-up`, `hold-for`, `throughput` | Gatling injects users over the ramp or starts them together. The maximum runtime is ramp plus hold. A positive integer throughput caps requests per second and requires a time cap. |
 
-Static HTTP requests are supported. Data feeders, expressions, extractors, included scenarios, header assertions, nested controllers and resource inference require other implementations. Unsupported options fail during preparation. Native simulation inputs have separate build and selection rules.
+## Feed each iteration from CSV
+
+Place a UTF-8 data file next to the scenario, with a header row and one record per set of values. For example, `stock.csv` can contain:
+
+```csv
+sku,department
+blue,writing
+green,drawing
+```
+
+```yaml
+execution:
+  - executor: gatling
+    scenario: stock
+    concurrency: 1
+    iterations: 3
+scenarios:
+  stock:
+    default-address: http://127.0.0.1:8080
+    data-sources:
+      - path: stock.csv
+        loop: true
+    requests:
+      - set-variables:
+          action: reserve
+      - url: /stock/${sku}?action=#{action}
+        label: stock ${sku}
+        headers:
+          X-Department: ${department}
+```
+
+This example requests blue, green and blue again. Gatling takes one record from each source at the start of each iteration. All requests in that iteration use the same session values. Each source defaults to circular consumption. With `loop: false`, its queue is shared by the virtual users and exhaustion stops the native run with a failing exit.
+
+A string entry such as `- stock.csv` uses comma separation. A mapping accepts `path`, `delimiter` and `loop`. A project-relative or absolute path must identify a local regular file. A delimiter is a single character, with `tab` and `\t` accepted for tab-separated files. Referenced columns use simple names such as `item_id`. Other headers can remain in the file unused. The header record can occupy up to 64 KiB. The loader snapshots each file in the private Maven project and checks its header. A short row can omit an unused trailing column. A request using an absent column stops the run before that request is sent. Earlier completed requests retain their measurements. Quoted cells can contain delimiters, doubled quotes and newlines.
+
+Use `${name}` or Gatling’s `#{name}` for a simple feeder column or a preceding `set-variables` string assignment. Values can appear in URL paths and queries, labels, header values, raw string bodies, form values and body checks. Configuration-level `settings.env` expansion happens before scenario generation; use `#{name}` for a session key that also occurs there. URL origins, methods, header names, structured JSON bodies and HTTP-code checks remain static. Extractors, feeder transforms, expression functions, included scenarios, nested controllers, header assertions and resource inference fall outside this generated grammar. Native simulation inputs have separate build and selection rules.
 
 ## Results
 

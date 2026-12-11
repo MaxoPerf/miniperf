@@ -6,6 +6,7 @@ import {basename,dirname,join,relative,resolve,sep} from 'node:path';
 import type {LifecycleContext,LifecycleInstance,LifecycleModule} from '@maxoperf/miniperf-sdk';
 import {mapping} from '../../plan.js';
 import {generateGatlingSimulation,generatedFailure,gatlingPom} from './gatling-generated.js';
+import {stageGatlingFeeders} from './gatling-feeders.js';
 import {nativeInputFailure,nativeInputPom,selectedSimulation} from './gatling-classpath.js';
 import {parseGatlingBinary} from './gatling-log.js';
 type Obj=Record<string,unknown>;
@@ -26,10 +27,8 @@ class Gatling implements LifecycleInstance {
     if (unknown.length) throw new Error(`Unsupported native Gatling load options: ${unknown.join(', ')}`);
 
     const project = resolve(typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd());
-    let generatedSource: string | undefined;
     let standaloneInput: string | undefined;
     if (generated) {
-      generatedSource = generateGatlingSimulation(scenario, this.config);
       this.className = 'MiniperfSimulation';
     } else {
       const unknown = Object.keys(scenario).filter(key => !['script','simulation','additional-classpath'].includes(key));
@@ -86,7 +85,9 @@ class Gatling implements LifecycleInstance {
         await mkdir(javaDir, {recursive:true});
         await mkdir(resources);
         await writeFile(join(resources,'gatling.conf'), 'gatling.data.enableAnalytics = false\n', {mode:0o600});
-        await writeFile(join(javaDir,'MiniperfSimulation.java'), generatedSource!, {mode:0o600});
+        const feeders = await stageGatlingFeeders(scenario['data-sources'], project, resources, context.signal);
+        const source = generateGatlingSimulation(scenario, this.config, feeders);
+        await writeFile(join(javaDir,'MiniperfSimulation.java'), source, {mode:0o600});
       }
       await writeFile(join(this.stagedProject,'pom.xml'), pom, {mode:0o600});
       // The bundled wrapper reads .mvn/local-settings.xml relative to its working directory.
@@ -128,7 +129,7 @@ class Gatling implements LifecycleInstance {
       }
     }
     if(this.code!==0) {
-      const inputFailure = this.stagedProject && !this.generated ? await nativeInputFailure(this.dir,this.className) : undefined;
+      const inputFailure = this.stagedProject ? await nativeInputFailure(this.dir,this.className,this.generated) : undefined;
       throw new Error(`${inputFailure ?? `Gatling exited ${this.code??`on ${this.signalName}`}`}; see ${this.dir}`);
     }
     return true;

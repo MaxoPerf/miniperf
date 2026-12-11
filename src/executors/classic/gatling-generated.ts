@@ -1,5 +1,6 @@
 import { validateHeaderName, validateHeaderValue } from 'node:http';
 import { durationMs, isObject, mapping } from '../../plan.js';
+import { sessionKey, type GatlingFeeder } from './gatling-feeders.js';
 import { parseHttpRequest } from '../load/http-requests.js';
 
 type Obj = Record<string, unknown>;
@@ -38,10 +39,25 @@ function requireStatic(value: string) {
 
 // javac expands Unicode escapes before it tokenizes a source file. Encoding every authored
 // string as data also keeps quotes, line breaks and literal backslash-u sequences intact.
-function literal(value: string) {
-  requireStatic(value);
+function encoded(value: string) {
   const chunks = Buffer.from(value, 'utf8').toString('base64').match(/.{1,16000}/g) ?? [''];
   return `text(${chunks.map(chunk => '"' + chunk + '"').join(', ')})`;
+}
+
+function literal(value: string) {
+  requireStatic(value);
+  return encoded(value);
+}
+
+function expression(value: string, keys: Set<string>, used: Set<string>) {
+  // Gatling 3.13 uses #{column}; convert the reference generator's legacy spelling.
+  const text = value.replace(/[$#]\{([^}]*)\}|[$#]\{/g,(match, key: string | undefined) => {
+    if (!key || !sessionKey.test(key)) throw new Error(`Unsupported Gatling expression: ${match}`);
+    if (!keys.has(key)) throw new Error(`Unknown Gatling session variable: ${key}`);
+    used.add(key);
+    return '#{' + key + '}';
+  });
+  return encoded(text);
 }
 
 function integer(value: unknown, field: string, minimum: number) {
@@ -61,7 +77,7 @@ function flag(value: unknown, field: string) {
   return value;
 }
 
-function checks(specs: unknown) {
+function checks(specs: unknown, keys: Set<string>, used: Set<string>) {
   if (!Array.isArray(specs)) throw new Error('Gatling assert requires a list');
   const result: string[] = [];
   for (const spec of specs) {
@@ -79,7 +95,7 @@ function checks(specs: unknown) {
           throw new Error('Gatling http-code assertion requires a literal HTTP status');
         check = `status().${negated ? 'not' : 'is'}(${Number(value)})`;
       } else if (subject === 'body' && typeof value === 'string') {
-        check = `${regexp ? 'regex' : 'substring'}(${literal(value)}).${negated ? 'notExists' : 'exists'}()`;
+        check = `${regexp ? 'regex' : 'substring'}(${expression(value,keys,used)}).${negated ? 'notExists' : 'exists'}()`;
       } else throw new Error('Unsupported Gatling assertion subject or value');
       result.push(`${check}.name("${generatedAssertion} ${result.length + 1} (${subject})")`);
     }
@@ -87,8 +103,9 @@ function checks(specs: unknown) {
   return result.length ? `.check(${result.join(', ')})` : '';
 }
 
-function requestChain(scenario: Obj) {
-  onlyKeys(scenario, ['requests','default-address','headers','think-time','follow-redirects','store-cache','timeout'], 'scenario option');
+function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[]) {
+  const keys = new Set(feeders.flatMap(feeder=>feeder.columns));
+  onlyKeys(scenario, ['requests','default-address','headers','think-time','follow-redirects','store-cache','timeout','data-sources'], 'scenario option');
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Gatling requires a nonempty requests list');
   let base = scenario['default-address'];
   if (typeof base === 'string') requireStatic(base);
@@ -101,40 +118,65 @@ function requestChain(scenario: Obj) {
   if (scenario.timeout !== undefined && timeout === 0) throw new Error('Gatling timeout must be positive');
   return scenario.requests.map((item, index) => {
     const request = typeof item === 'string' ? {url:item} : mapping(item,`Gatling request ${index}`);
+    if ('set-variables' in request) {
+      onlyKeys(request,['set-variables'],'set-variables block');
+      let session = 'session';
+      for (const [key,value] of Object.entries(mapping(request['set-variables'],'set-variables'))) {
+        if (!sessionKey.test(key) || typeof value !== 'string') throw new Error('Gatling set-variables requires simple keys and string values');
+        session += `.set(${literal(key)}, ${literal(value)})`;
+        keys.add(key);
+      }
+      return `exec(session -> ${session})`;
+    }
+    const used = new Set<string>();
     const {assert:assertions, 'think-time':thinkTime, 'follow-redirects':followRedirects, body, ...fields} = request;
-    if (typeof fields.url === 'string') requireStatic(fields.url);
     // The reference appends relative request paths to the configured default-address path.
     if (typeof fields.url === 'string' && typeof base === 'string' && !/^[a-z][\w+.-]*:/i.test(fields.url)) {
       fields.label ??= fields.url;
       fields.url = base.replace(/\/$/, '') + '/' + fields.url.replace(/^\//, '');
     }
+    // URL normalization would percent-encode the braces or treat a native #{...}
+    // as a fragment. Validate the structure using a placeholder and give Gatling the authored URL.
+    const dynamicUrl = typeof fields.url === 'string' && /[$#]\{/.test(fields.url) ? fields.url : undefined;
+    if (dynamicUrl) {
+      const authority = /^[a-z][\w+.-]*:\/\/([^/?]*)/i.exec(dynamicUrl)?.[1];
+      if (authority) requireStatic(authority);
+      fields.label ??= dynamicUrl;
+      fields.url = dynamicUrl.replace(/[$#]\{[^}]*\}/g,'parameter');
+    }
     const normalized = parse(fields, index);
     if (!normalized.label) throw new Error('Gatling request label must be nonempty');
-    let action = `http(${literal(normalized.label)}).httpRequest(${literal(normalized.method)}, ${literal(normalized.url)})`;
+    let action = `http(${expression(normalized.label,keys,used)}).httpRequest(${literal(normalized.method)}, ${expression(dynamicUrl ?? normalized.url,keys,used)})`;
     let jsonBody = false;
     for (const [name,value] of Object.entries(normalized.headers)) {
       validateHeaderName(name); validateHeaderValue(name,value);
-      action += `.header(${literal(name)}, ${literal(value)})`;
+      action += `.header(${literal(name)}, ${expression(value,keys,used)})`;
       if (name.toLowerCase() === 'content-type') jsonBody = value.split(';')[0].trim().toLowerCase() === 'application/json';
     }
     if (body !== undefined && body !== null) {
       if (typeof body === 'string' || typeof body === 'number' || jsonBody) {
         const content = typeof body === 'string' ? body : JSON.stringify(body);
-        action += `.body(StringBody(${literal(content)}))`;
+        action += `.body(StringBody(${typeof body === 'string' ? expression(content,keys,used) : literal(content)}))`;
       } else if (isObject(body) && Object.values(body).every(value => ['string','number','boolean'].includes(typeof value))) {
-        for (const [key,value] of Object.entries(body)) action += `.formParam(${literal(key)}, ${literal(String(value))})`;
+        for (const [key,value] of Object.entries(body)) action += `.formParam(${literal(key)}, ${expression(String(value),keys,used)})`;
       } else throw new Error('Gatling body requires text, simple form fields or JSON content-type');
     }
-    action += checks(assertions ?? []);
+    action += checks(assertions ?? [],keys,used);
     if (!flag(followRedirects ?? redirects, 'follow-redirects')) action += '.disableFollowRedirect()';
     if (timeout) action += `.requestTimeout(Duration.ofMillis(${timeout}L))`;
     const think = thinkTime === undefined ? pause : duration(thinkTime, 'think-time');
-    return `exec(${action})` + (think ? `.pause(Duration.ofMillis(${think}L))` : '');
+    const required = [...used].map(key => `crashLoadGeneratorIf(${literal('Gatling row missing session variable ' + key)}, session -> session.getString(${literal(key)}) == null)`);
+    return [...required,`exec(${action})`].join('.') + (think ? `.pause(Duration.ofMillis(${think}L))` : '');
   }).join('\n      .');
 }
 
-export function generateGatlingSimulation(scenario: Obj, execution: Obj): string {
-  const chain = requestChain(scenario);
+export function generateGatlingSimulation(scenario: Obj, execution: Obj, feeders: readonly GatlingFeeder[] = []): string {
+  const feeds = feeders.map(({resource,delimiter,loop}) =>
+    `feed(separatedValues(${literal(resource)}, (char)${delimiter.charCodeAt(0)}).${loop ? 'circular' : 'queue'}())`);
+  // A short row must not inherit a previous iteration's value for an absent column.
+  const columns = [...new Set(feeders.flatMap(feeder => feeder.columns))];
+  const reset = columns.length ? [`exec(session -> session${columns.map(key => `.remove(${literal(key)})`).join('')})`] : [];
+  const chain = [...reset,...feeds,requestChain(scenario,feeders)].join('\n      .');
   const cache = flag(scenario['store-cache'] ?? true, 'store-cache');
   const users = integer(execution.concurrency ?? 1, 'concurrency', 1);
   const ramp = duration(execution['ramp-up'], 'ramp-up');
