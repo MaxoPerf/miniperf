@@ -1,0 +1,85 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+
+type Obj = Record<string, any>;
+type Kind = 'jmx2yaml'|'soapui2yaml'|'swagger2yaml';
+type Node = Record<string, any>;
+const list = (v: any): any[] => v == null ? [] : Array.isArray(v) ? v : [v];
+const text = (v: any): string => typeof v === 'string' || typeof v === 'number' ? String(v) : typeof v?.['#text'] === 'string' || typeof v?.['#text'] === 'number' ? String(v['#text']) : '';
+function xml(source:string, ordered=false): any {
+  if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw new Error('DTD and entity declarations are not supported');
+  const valid=XMLValidator.validate(source); if(valid!==true) throw new Error(`Invalid XML: ${valid.err.msg}`);
+  return new XMLParser({ignoreAttributes:false,attributeNamePrefix:'@_',removeNSPrefix:true,preserveOrder:ordered,parseTagValue:false,processEntities:true}).parse(source);
+}
+function orderedName(node:Node):string {return Object.keys(node).find(k=>k!==':@')??'';}
+function orderedChildren(node:Node):Node[] {const value=node[orderedName(node)];return Array.isArray(value)?value:[];}
+function orderedAttr(node:Node,name:string):string {return String(node[':@']?.[`@_${name}`]??'');}
+function properties(nodes:Node[]):Record<string,string> {
+  const result:Record<string,string>={};
+  for(const node of nodes) {const name=orderedAttr(node,'name');if(name && ['stringProp','boolProp','intProp','longProp'].includes(orderedName(node))) result[name]=orderedChildren(node).map(x=>text(x['#text'])).join(''); Object.assign(result,properties(orderedChildren(node)));} return result;
+}
+export function convertJmx(source:string):Obj {
+  const parsed:Node[]=xml(source,true); const root=parsed.find(n=>orderedName(n)==='jmeterTestPlan');if(!root)throw new Error('Expected JMeter test plan');
+  const scenarios:Obj={},execution:Obj[]=[];
+  function visit(nodes:Node[]) {
+    for(let i=0;i<nodes.length;i++) {const node=nodes[i],kind=orderedName(node);if(kind==='ThreadGroup') {
+      if(orderedAttr(node,'enabled')==='false'){i++;continue;}const name=orderedAttr(node,'testname')||'Thread Group'; const p=properties(orderedChildren(node));const subtree=nodes[i+1];if(!subtree || orderedName(subtree)!=='hashTree')throw new Error('Thread group missing hashTree');
+      const requests:Obj[]=[];
+      function requestsIn(elements:Node[]) {for(let j=0;j<elements.length;j++) {const child=elements[j], type=orderedName(child);if(type==='HTTPSamplerProxy') {if(orderedAttr(child,'enabled')==='false'){j++;continue;}const c=properties(orderedChildren(child));
+        const forbidden=Object.keys(c).filter(k=>!['HTTPSampler.protocol','HTTPSampler.domain','HTTPSampler.port','HTTPSampler.path','HTTPSampler.method','HTTPSampler.follow_redirects','HTTPSampler.auto_redirects','HTTPSampler.use_keepalive'].includes(k));if(forbidden.length)throw new Error(`Unsupported sampler properties: ${forbidden.join(', ')}`);
+        const domain=c['HTTPSampler.domain']??'',protocol=c['HTTPSampler.protocol']??'',port=c['HTTPSampler.port']??'',path=c['HTTPSampler.path']??'';const url=domain?`${protocol||'http'}://${domain}${port?':'+port:''}${path.startsWith('/')?'':'/'}${path}`:path;
+        requests.push({url,method:c['HTTPSampler.method']||'GET',label:orderedAttr(child,'testname')||url,'follow-redirects':c['HTTPSampler.follow_redirects']==='true'});
+        if(elements[j+1] && orderedName(elements[j+1])==='hashTree' && orderedChildren(elements[j+1]).length)throw new Error('Sampler child elements are not supported');j++;
+      } else if(type==='hashTree')requestsIn(orderedChildren(child)); else if(type && !type.startsWith('#'))throw new Error(`Unsupported JMX element: ${type}`);}}
+      requestsIn(orderedChildren(subtree)); scenarios[name]={requests,'store-cookie':false,'store-cache':false,'use-dns-cache-mgr':false};
+      const count=Number(p['ThreadGroup.num_threads']??1), iterations=Number(p['LoopController.loops']??1),ramp=Number(p['ThreadGroup.ramp_time']??0); if(![count,iterations,ramp].every(Number.isFinite)||count<0||iterations<0||ramp<0)throw new Error('Unsupported thread group load');
+      execution.push({scenario:name,concurrency:count,iterations,'ramp-up':`${ramp}s`});i++;
+    } else if(kind==='hashTree'||kind==='jmeterTestPlan')visit(orderedChildren(node)); else if(kind && !['TestPlan','?xml'].includes(kind))throw new Error(`Unsupported JMX element: ${kind}`);}
+  } visit(orderedChildren(root));if(!execution.length)throw new Error('No supported thread groups found');return {scenarios,execution};
+}
+export function convertSoap(source:string,selector?:string):Obj {
+  const doc=xml(source);const root=doc['soapui-project'];if(!root || typeof root!=='object')throw new Error('Expected SoapUI project');
+  if(list(root.testSuite).length||selector)throw new Error('SoapUI test case conversion is not yet supported');
+  const requests:Obj[]=[];
+  for(const iface of list(root.interface)) for(const resource of list(iface.resource)) for(const method of list(resource.method)) for(const req of list(method.request)) {
+    const endpoint=text(req.endpoint)||text(list(iface.endpoints?.endpoint)[0]);const path=String(resource['@_path']??'');
+    if(!endpoint)throw new Error('Missing SoapUI endpoint'); const body=text(req.request); if(body)throw new Error('SoapUI request bodies are not yet supported');
+    requests.push({body:null,method:String(method['@_method']??'GET'),url:endpoint.replace(/\/$/,'')+'/'+path.replace(/^\//,'')});
+  }
+  if(!requests.length)throw new Error('No supported SOAP or REST requests found');const name=String(root['@_name']??'project');return {execution:[{concurrency:1,iterations:1,'hold-for':'10s',scenario:name}],scenarios:{[name]:{requests}}};
+}
+function object(v:unknown,what:string):Obj {if(!v||typeof v!=='object'||Array.isArray(v))throw new Error(`${what} must be an object`);return v as Obj;}
+export function convertSwagger(source:string, mode:string, perPath:boolean):Obj {
+  const doc=object(parseYaml(source,{maxAliasCount:50}),'Swagger document');if(doc.swagger!=='2.0')throw new Error('Only Swagger 2.0 documents are supported');
+  if(doc.security || doc.securityDefinitions)throw new Error('Swagger security schemes are not yet supported');
+  const paths=object(doc.paths,'paths'); const info=object(doc.info,'info');const title=String(info.title??'API').replace(/\s+/g,'-');const scenarios:Obj={},execution:Obj[]=[];const scheme=Array.isArray(doc.schemes)&&doc.schemes.length?doc.schemes[0]:'http'; const address=`${scheme}://${doc.host??'HOST'}`;
+  for(const [path,value] of Object.entries(paths)) {const group=object(value,'path');if(group.parameters)throw new Error('Path-level parameters are not yet supported');
+    for(const [method,raw] of Object.entries(group)) {if(!['get','post','put','delete','patch','head','options'].includes(method))throw new Error(`Unsupported path operation: ${method}`);const op=object(raw,'operation');if(op.security)throw new Error('Operation security is not yet supported');let url=path;const query:[string,string][]=[];const headers:Obj={};let body:unknown;
+      for(const param of list(op.parameters)){const p=object(param,'parameter');if(p.$ref)throw new Error('Parameter references are not yet supported');if(!p.required)continue;const name=String(p.name??'');if(!name)throw new Error('Parameter name is required');const placeholder=mode==='variables'?`\${${name}}`:mode==='values'?(p.type==='integer'||p.type==='number'?'1':p.type==='boolean'?'true':'some_string'):null;
+        if(p.in==='path'){if(placeholder!==null)url=url.replace(`{${name}}`,placeholder);}else if(p.in==='query')query.push([name,placeholder??'None']);else if(p.in==='header')headers[name]=placeholder;else if(p.in==='body'){if(mode==='variables')body='${body}';}else throw new Error(`Unsupported parameter location: ${p.in}`);
+      }
+      const scenario=perPath?url:title;const request:Obj={};if(method!=='get')request.method=method.toUpperCase();if(op.operationId)request.label=String(op.operationId);if(Object.keys(headers).length)request.headers=headers;if(body!==undefined)request.body=body;
+      request.url=(doc.basePath?'${default-path}':'')+url+(query.length?'?'+query.map(([k,v])=>`${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&'):'');
+      if(!scenarios[scenario]){scenarios[scenario]={'default-address':'${default-address}',requests:[]};execution.push({concurrency:1,scenario,'hold-for':'1m'});}scenarios[scenario].requests.push(request);
+    }
+  }
+  const env:Obj={'default-address':address};if(doc.basePath)env['default-path']=doc.basePath;return {scenarios,execution,settings:{env}};
+}
+class ArgumentError extends Error {}
+export function runConverter(kind:Kind,argv:string[]):number {
+  const usage=`Usage: ${kind} [input file] [options]\n`;
+  try {let input:string|undefined,out:string|undefined,log:string|undefined,dump:string|undefined,selector:string|undefined,mode='values',json=false,quiet=false,perPath=false,help=false;
+    for(let i=0;i<argv.length;i++){const arg=argv[i];if(arg==='-h'||arg==='--help'){help=true;continue;}if(arg==='-q'||arg==='--quiet'){quiet=true;continue;}if(arg==='-v'||arg==='--verbose')continue;if(arg==='-j'||arg==='--json'){json=true;continue;}if(arg==='--scenarios-from-paths' && kind==='swagger2yaml'){perPath=true;continue;}
+      const split=arg.indexOf('=');const key=split<0?arg:arg.slice(0,split);const names:Record<string,string>={'-o':'out','-l':'log',...(kind==='jmx2yaml'?{'-d':'dump','--dump-jmx':'dump'}:{}),...(kind==='soapui2yaml'?{'-t':'selector','--test-case':'selector'}:{}),...(kind==='swagger2yaml'?{'--parameter-interpolation':'mode'}:{}),'--out':'out','--log':'log'};
+      const matches=Object.keys(names).filter(k=>k.startsWith('--')&&k.startsWith(key)); const resolved=names[key]??(matches.length===1?names[matches[0]]:undefined);
+      if(resolved){const value=split>=0?arg.slice(split+1):argv[++i];if(value===undefined)throw new ArgumentError(`${key} requires a value`);if(resolved==='out')out=value;else if(resolved==='log')log=value;else if(resolved==='dump')dump=value;else if(resolved==='selector')selector=value;else mode=value;continue;}
+      if(arg.startsWith('-'))throw new ArgumentError(`unknown option: ${arg}`);if(!input)input=arg;
+    }
+    if(help||!input){const extra=kind==='jmx2yaml'?'  -d, --dump-jmx PATH\n':kind==='soapui2yaml'?'  -t, --test-case NAME\n':'  --scenarios-from-paths  --parameter-interpolation MODE\n'; process.stdout.write(usage+(help?'  -h, --help  -o, --out  -q, --quiet  -j, --json  -v, --verbose  -l, --log\n'+extra:''));return 0;}
+    const source=readFileSync(input,'utf8');if(Buffer.byteLength(source)>16*1024*1024)throw new Error('Input exceeds 16 MiB');
+    const result=kind==='jmx2yaml'?convertJmx(source):kind==='soapui2yaml'?convertSoap(source,selector):convertSwagger(source,mode,perPath);
+    const target=out??`${input}.${json?'json':'yaml'}`; if(dump){if(kind!=='jmx2yaml')throw new Error('Dump is only available for JMX');writeFileSync(dump,source,{mode:0o600});}
+    writeFileSync(target,json?JSON.stringify(result,null,2)+'\n':stringifyYaml(result),{mode:0o600});const message=`Converted ${input} to ${target}\n`;if(!quiet)process.stdout.write(message);if(log)writeFileSync(log,message,{flag:'a',mode:0o600});return 0;
+  }catch(error){const message=error instanceof Error?error.message:String(error);if(error instanceof ArgumentError){process.stderr.write(`${usage}\n${kind}: error: ${message}\n`);return 2;}process.stdout.write(`Error: ${message}\n`);return 1;}
+}
