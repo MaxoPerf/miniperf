@@ -26,6 +26,6 @@ miniperf inspect ./results --filter=passed
 miniperf inspect ./results --filter=failed_error_code --show-evidence
 ```
 
-Snapshot limits are 16 MiB per file and 100,000 samples. The native test uses the Linux amd64 Phantom package `0.14.0~pre65load5nmu`. Set `MINIPERF_TEST_PHANTOM_ROOT` to its extracted root to run the repository's [loopback HTTP workload](../test/fixtures/phantom-loopback.conf).
+Snapshot limits are 16 MiB per file and 100,000 samples. The native test uses the Linux amd64 Phantom package `0.14.0~pre65load5nmu`. Set `MINIPERF_TEST_PHANTOM_ROOT` to its extracted root to run the repository's [loopback HTTP workload](../examples/phantom/loopback.conf).
 
 The Linux amd64 `phantom-replay` CI job verifies the native archive's SHA-256 digest and checks that every test ran. Its artifact contains the input provenance, candidate commit, and TAP with the measured native results. After a local build, run the same gate with `bash scripts/ci/qualify-phantom.sh /path/to/archive-cache /path/to/new-receipt`.

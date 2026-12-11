@@ -27,7 +27,7 @@ acquire() {
 acquire "$source_url/phantom_${version}_amd64.deb" "phantom_${version}_amd64.deb" 1e33c8fa9d461169afd039fffd841c89e47b713aaeb276a32a333a3f36a0acfe
 export MINIPERF_TEST_PHANTOM_ROOT="$scratch/root"
 dpkg-deb -x "$cache/phantom_${version}_amd64.deb" "$MINIPERF_TEST_PHANTOM_ROOT"
-sha256sum test/fixtures/phantom-loopback.conf > "$receipt/workload.sha256"
+sha256sum examples/phantom/loopback.conf > "$receipt/workload.sha256"
 git rev-parse HEAD > "$receipt/candidate-commit"
 node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/phantom-replay.test.mjs | tee "$receipt/native.tap"
 test "$(grep -c '^# phantom-receipt ' "$receipt/native.tap")" = 1

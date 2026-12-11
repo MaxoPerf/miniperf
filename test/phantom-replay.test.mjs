@@ -137,7 +137,7 @@ test(
       rows.push(Buffer.from(`${raw.length} 0 ${label}\n`), raw, Buffer.from('\n'));
     }
     await writeFile(join(dir, 'schedule'), Buffer.concat(rows));
-    const source = await readFile(new URL('./fixtures/phantom-loopback.conf', import.meta.url), 'utf8');
+    const source = await readFile(new URL('../examples/phantom/loopback.conf', import.meta.url), 'utf8');
     const substitutions = { modules_path: join(root, 'usr/lib/phantom'), port };
     const conf = source.replace(/\$(\w+)/g, (_, key) => {
       assert.ok(Object.hasOwn(substitutions, key));
