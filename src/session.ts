@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createCloudProvisioner, createExternalReporter } from './services/hosted.js';
 import type { MonitoringSample } from './services/monitoring.js';
 import { provisionerFromSettings } from './services/provider-console.js';
+import { exposeExistingPythonPackages } from './services/pip-install.js';
 import { createBuiltinReporter, createBuiltinService, ToolCheckComplete } from './services.js';
 import { classicExecutors } from './executors/classic.js';
 import { remoteExecutors } from './executors/remote.js';
@@ -206,6 +207,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   const monitor = new AbortController();
   const serviceComplete = new Error('Service completed');
   let checking: Promise<void> | undefined;
+  let releasePythonPath: (() => void) | undefined;
   const registerReporters = () => {
     for (const spec of plan.reporting) {
       const id=spec.module; const {__sourceModule:source,...params}=spec;
@@ -215,6 +217,9 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     }
   };
   try {
+    if (plan.provisioning === 'local' && !plan.services.some(service => service.module === 'pip-install')) {
+      releasePythonPath = await exposeExistingPythonPackages(options.projectDir, options.artifactsDir ?? options.projectDir, signal);
+    }
     if (!prepareInOrder) registerReporters();
     const services:LifecycleInstance[] = [];
     for (const spec of plan.services) {
@@ -309,6 +314,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     for (const service of started) try { await service.shutdown?.(context); } catch (error) { remember(error); }
     await checking;
     for (const service of started) try { await service.postProcess?.(context); } catch (error) { remember(error); }
+    releasePythonPath?.();
     try { await delivery; } catch (error) { remember(error); }
     try { await options.beforeReportFlush?.(); } catch (error) { remember(error); }
     for (const reporter of reporters) try { await reporter.flush?.(context); } catch (error) { remember(error); }

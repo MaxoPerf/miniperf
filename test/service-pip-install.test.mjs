@@ -26,7 +26,7 @@ test('CLI installs a real local wheel, reuses named pins, and continues after pi
   await mkdir(home);
   await cp(join(fixtures, 'probe.py'), join(cwd, 'probe.py'));
   await writeFile(join(cwd, 'input.jtl'), 'timeStamp,elapsed,label,responseCode,responseMessage,threadName,success,bytes,grpThreads,allThreads,Latency,Connect\n1700000000000,14,local,200,OK,t,true,10,1,1,5,1\n');
-  const env = { ...process.env, HOME: home, USERPROFILE: home, PIP_NO_INDEX: '1', PIP_FIND_LINKS: pathToFileURL(wheels).href, PIP_CONFIG_FILE: process.platform === 'win32' ? 'nul' : '/dev/null', PIP_DISABLE_PIP_VERSION_CHECK: '1', PYTHONPATH: '', TAURUS_DISABLE_DOWNLOADS: '1' };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PIP_NO_INDEX: '1', PIP_FIND_LINKS: pathToFileURL(wheels).href, PIP_CONFIG_FILE: process.platform === 'win32' ? 'nul' : '/dev/null', PIP_DISABLE_PIP_VERSION_CHECK: '1', PYTHONPATH: '' };
   const built = spawnSync(python, [join(fixtures, 'make_wheel.py'), wheels, '1.0'], { cwd, env });
   assert.equal(built.status, 0, built.stderr?.toString());
   const alias = 'project-packages';
@@ -34,7 +34,7 @@ test('CLI installs a real local wheel, reuses named pins, and continues after pi
     await writeFile(join(cwd, 'plan.json'), JSON.stringify({
       settings: { 'artifacts-dir': label, 'check-interval': '50ms' },
       modules: { [alias]: { class: 'bzt.modules.services.PipInstaller', ...settings } },
-      services: [service, { module: 'shellexec', startup: `${python} probe.py` }],
+      services: [...(service ? [service] : []), { module: 'shellexec', startup: `${python} probe.py` }],
       execution: [{ executor: 'external-results-loader', 'data-file': 'input.jtl' }],
     }));
     await rm(join(cwd, 'probe.json'), { force: true });
@@ -53,6 +53,19 @@ test('CLI installs a real local wheel, reuses named pins, and continues after pi
   await rm(wheels, { recursive: true });
   const warm = await run('warm', { module: alias, packages: [{ name: 'miniperf-pip-fixture', version: '1.0' }] }, { temp: false });
   assert.deepEqual(warm, persistent);
+  assert.deepEqual(await run('warm-no-service'), persistent);
   assert.deepEqual(await run('invalid-pin', { module: 'pip-install', packages: [{version: '1.0'}] }), persistent);
   assert.deepEqual(await run('missing', { module: 'pip-install', packages: ['miniperf-never-published-fixture'] }), persistent);
+});
+
+
+test('a normal replay without Python package directories never starts Python', { skip: process.platform === 'win32' }, async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'miniperf-no-pip-test-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'python3'), '#!/bin/sh\necho unexpected > python-invoked\nexit 1\n', {mode: 0o755});
+  await writeFile(join(cwd, 'input.jtl'), 'timeStamp,elapsed,label,responseCode,success\n1700000000000,14,local,200,true\n');
+  await writeFile(join(cwd, 'plan.json'), JSON.stringify({ settings: {'artifacts-dir': 'out'}, execution: [{executor: 'external-results-loader', 'data-file': 'input.jtl'}] }));
+  const child = spawnSync(process.execPath, [cli, 'plan.json'], { cwd, env: {...process.env, HOME: cwd, PATH: cwd}, encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr + child.stdout);
+  await assert.rejects(stat(join(cwd, 'python-invoked')), {code: 'ENOENT'});
 });

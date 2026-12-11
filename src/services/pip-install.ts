@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import type { LifecycleInstance } from '@maxoperf/miniperf-sdk';
@@ -63,13 +63,47 @@ async function runPython(args: string[], cwd: string, signal: AbortSignal, readO
   signal.addEventListener('abort', kill, { once: true });
   try {
     const code = await new Promise<number | null>((resolve, reject) => {
-      child.once('error', () => reject(new Error('Cannot start the Python interpreter for pip-install')));
+      child.once('error', error => reject(new Error('Cannot start the Python interpreter for pip-install', { cause: error })));
       child.once('close', resolve);
     });
     signal.throwIfAborted();
     if (size > limit) throw new Error('pip-install inventory output exceeded the limit');
     return { code, output: Buffer.concat(chunks).toString('utf8') };
   } finally { signal.removeEventListener('abort', kill); }
+}
+
+const pythonVersionPattern = /^\d+\.\d+\.\d+[a-zA-Z0-9.+-]*$/;
+
+async function pythonVersion(cwd: string, signal: AbortSignal): Promise<string> {
+  const info = await runPython(['-c', 'import sys; print(sys.version.split()[0])'], cwd, signal, true);
+  const version = info.output.trim();
+  if (info.code !== 0 || !pythonVersionPattern.test(version)) throw new Error('Cannot determine the pip-install Python version');
+  return version;
+}
+
+/** A previously installed target remains importable on later runs that omit the installer. */
+export async function exposeExistingPythonPackages(cwd: string, artifactsDir: string, signal: AbortSignal): Promise<() => void> {
+  const roots = [join(artifactsDir, 'python-packages'), join(homedir(), '.bzt', 'python-packages')];
+  const candidates = new Set<string>();
+  for (const root of roots) {
+    try {
+      for (const entry of await readdir(root, { withFileTypes: true })) {
+        if ((entry.isDirectory() || entry.isSymbolicLink()) && pythonVersionPattern.test(entry.name)) candidates.add(entry.name);
+      }
+    } catch (error) {
+      if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    }
+  }
+  if (!candidates.size) return () => {};
+  let version: string;
+  try { version = await pythonVersion(cwd, signal); }
+  catch (error) {
+    if (error instanceof Error && (error.cause as NodeJS.ErrnoException)?.code === 'ENOENT') return () => {};
+    throw error;
+  }
+  if (!candidates.has(version)) return () => {};
+  const release = roots.map(root => exposePath(join(root, version)));
+  return () => { for (const restore of release) restore(); };
 }
 
 export function createPipInstallService(spec: Record<string, unknown>, options: ShellOptions): LifecycleInstance {
@@ -82,9 +116,7 @@ export function createPipInstallService(spec: Record<string, unknown>, options: 
   return {
     async prepare({ signal }) {
       const invoke = (args: string[], readOutput = false) => runPython(args, options.projectDir, signal, readOutput);
-      const versionInfo = await invoke(['-c', 'import sys; print(sys.version.split()[0])'], true);
-      const version = versionInfo.output.trim();
-      if (versionInfo.code !== 0 || !/^\d+\.\d+\.\d+[a-zA-Z0-9.+-]*$/.test(version)) throw new Error('Cannot determine the pip-install Python version');
+      const version = await pythonVersion(options.projectDir, signal);
       const temporaryDir = join(options.artifactsDir, 'python-packages', version);
       const persistentDir = join(homedir(), '.bzt', 'python-packages', version);
       release.push(exposePath(temporaryDir), exposePath(persistentDir));
