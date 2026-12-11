@@ -1,10 +1,11 @@
+import { isUntimedMarker, sidecarPath, type UntimedKpiRow } from './untimed.js';
 import { transactionHistogramMedian, transactionRecordedValue, transactionReportedExtreme } from './hdr.js';
 import { open, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ResultAggregator, type MeasuredObservation } from './results.js';
 
 export interface ErrorDetail { responseCode?: string; responseMessage?: string }
-export interface LdjsonOptions { onClosedSecond?: (timestampMs: number) => void; directory: string; maxBufferedSamples?: number; flushIntervalMs?: number; allowedLatenessMs?: number }
+export interface LdjsonOptions { allowUntimed?: boolean; onClosedSecond?: (timestampMs: number) => void; directory: string; maxBufferedSamples?: number; flushIntervalMs?: number; allowedLatenessMs?: number }
 type ErrorBucket = { timestamp: number; scenario_id: string; scenario_ref: string; executor: string; label: string; responseCode: string; responseMessage: string; errorType: 'assertion' | 'error'; sample_count: number };
 interface Bucket { aggregate: ResultAggregator; errors: Map<string, ErrorBucket>; samples: number }
 
@@ -30,6 +31,8 @@ export class LdjsonWriter {
   private readonly kpi: FileHandle;
   private readonly error: FileHandle;
   private readonly max: number;
+  private allowUntimed = true;
+  private untimed?: FileHandle;
   private onClosedSecond?: (timestampMs: number) => void;
   private readonly pending = new Map<number, Bucket>();
   private buffered = 0;
@@ -51,6 +54,7 @@ export class LdjsonWriter {
     try {
       const writer = new LdjsonWriter(kpi, await reserve(options.directory, 'maxoperf-errors'), max);
       writer.onClosedSecond = options.onClosedSecond;
+      writer.allowUntimed = options.allowUntimed !== false;
       if (interval) {
         writer.timer = setInterval(() => {
           if (!writer.closing && writer.pending.size) {
@@ -74,7 +78,7 @@ export class LdjsonWriter {
     return this.enqueue(() => {
       if (!observation.scenarioRef) throw new Error('scenarioRef is required for result output');
       if (!observation.label || observation.label === 'COMBINED') throw new Error('A nonempty non-reserved sample label is required');
-      if (observation.elapsedMs == null) throw new Error('A fresh result requires elapsedMs and a segmented histogram');
+      if (observation.elapsedMs == null && !this.allowUntimed) throw new Error('Managed v1 output does not support untimed observations');
       const second = Math.floor(observation.timestampMs / 1000);
       if (second * 1000 < this.watermark) throw new Error('Sample arrived before flushed watermark');
       if (this.buffered >= this.max) throw new Error('LDJSON buffer capacity exceeded; flush before adding more samples');
@@ -103,10 +107,24 @@ export class LdjsonWriter {
     for (const [second, bucket] of [...this.pending].sort((a,b) => a[0]-b[0])) {
       if (second * 1000 >= before) continue;
       const blended=bucket.aggregate.buckets({outcome:'all'});
-      const dimension=(r:typeof blended[number])=>JSON.stringify([r.scenarioId,r.scenarioRef,r.executor,r.label,r.sampleKind,r.stepLabel]);
-      const incomplete=new Set(blended.filter(r=>r.unclassified).map(dimension));
-      const rows=[...blended,...bucket.aggregate.buckets().filter(row=>!incomplete.has(dimension(row)))];
-      const kpiLines = rows.map(row => {
+      const dimension=(r:typeof blended[number])=>JSON.stringify([r.scenarioId,r.scenarioRef,r.executor,r.label,r.sampleKind,r.stepLabel ?? '']);
+      const missingTiming = blended.filter(row => !row.timingAvailable);
+      const untimed = new Set(missingTiming.map(dimension));
+      const incomplete = new Set(blended.filter(row => row.unclassified).map(dimension));
+      const segmented = bucket.aggregate.buckets().filter(row => !incomplete.has(dimension(row)) && !untimed.has(dimension(row)));
+      const rows = [...blended.filter(row => row.timingAvailable), ...segmented];
+      if (untimed.size) {
+        const sideRows = bucket.aggregate.untimedBuckets().filter(row => untimed.has(
+          JSON.stringify([row.scenario_id,row.scenario_ref,row.executor,row.label,row.sample_kind,row.step_label])));
+        await this.writeSidecar(sideRows);
+      }
+      const countOnly = missingTiming.map(row => ({
+        schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef,
+        executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind,
+        step_label:row.stepLabel ?? '', outcome:'all', throughput:row.count, timing_unavailable:true,
+        ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed,fail:row.knownFailures}),
+      }));
+      const kpiLines = [...countOnly, ...rows.map(row => {
         if (!row.rtHist || row.minRtMs === null || row.maxRtMs === null || row.avgRtSeconds === null || row.stddevRtMs === null) throw new Error('Missing segmented response-time histogram');
         // Transaction wire moments use histogram equivalents; sidecar tiers retain measured moments.
         const transaction=row.sampleKind==='transaction';
@@ -116,7 +134,7 @@ export class LdjsonWriter {
         const stdev=transaction ? Math.sqrt(bins.reduce((sum,[v,n])=>sum+(transactionHistogramMedian(v)-meanMs)**2*n,0)/row.count)/1000 : row.stddevRtMs/1000;
         const base = {schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef, executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind, step_label:row.stepLabel ?? '', outcome:row.outcome, count:row.count, sum_rt_ms:row.sumRtMs, sumsq_rt_ms:sumsq, min_rt_ms:transaction ? (transactionRecordedValue(row.minRtMs)>1000 && transactionRecordedValue(row.maxRtMs)<=2000 ? 0 : transactionReportedExtreme(row.minRtMs)) : row.minRtMs, max_rt_ms:transaction ? transactionReportedExtreme(row.maxRtMs) : row.maxRtMs, rt_hist:row.rtHist};
         return row.outcome === 'all' ? {...base, throughput:row.count, ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed, fail:row.knownFailures}), avg_rt:row.avgRtSeconds, stdev_rt:stdev, elapsed:row.avgRtSeconds * 1000} : base;
-      });
+      })];
       const errorLines = [...bucket.errors.values()].map(item => ({schema_version:1, source_kind:'error', aggregation:'1s', ...item, success:false, throughput:item.sample_count, fail:item.sample_count, elapsed:0, avg_rt:0}));
       if (kpiLines.length) await this.kpi.writeFile(kpiLines.map(row => JSON.stringify(row)).join('\n') + '\n');
       if (errorLines.length) await this.error.writeFile(errorLines.map(row => JSON.stringify(row)).join('\n') + '\n');
@@ -124,8 +142,16 @@ export class LdjsonWriter {
       this.onClosedSecond?.(second * 1000);
     }
   }
-  addReplayRows(kpis:readonly Record<string,unknown>[], errors:readonly Record<string,unknown>[]): Promise<void> {
+  private async writeSidecar(rows: readonly UntimedKpiRow[]): Promise<void> {
+    if (!rows.length) return;
+    if (!this.allowUntimed) throw new Error('Managed v1 output does not support untimed observations');
+    this.untimed ??= await open(sidecarPath(this.kpiPath), 'wx', 0o600);
+    await this.untimed.writeFile(rows.map(row => JSON.stringify(row)).join('\n')+'\n');
+  }
+  addReplayRows(kpis:readonly Record<string,unknown>[], errors:readonly Record<string,unknown>[], untimed:readonly UntimedKpiRow[] = []): Promise<void> {
     return this.enqueue(async () => {
+      if (kpis.some(isUntimedMarker) && !untimed.length) throw new Error('Untimed sidecar required for timing-unavailable KPI counts');
+      await this.writeSidecar(untimed);
       if(kpis.length)await this.kpi.writeFile(kpis.map(row=>JSON.stringify(row)).join('\n')+'\n');
       if(errors.length)await this.error.writeFile(errors.map(row=>JSON.stringify({...row,responseCode:redactResultText(String(row.responseCode??'')),responseMessage:redactResultText(String(row.responseMessage??''))})).join('\n')+'\n');
     });
@@ -137,7 +163,7 @@ export class LdjsonWriter {
     this.finalPromise = (async () => {
       await this.chain;
       try { if (this.failure) throw this.failure; await this.flushBuckets(Infinity); }
-      finally { await Promise.all([this.kpi.close(), this.error.close()]); }
+      finally { await Promise.all([this.kpi.close(), this.error.close(), ...(this.untimed ? [this.untimed.close()] : [])]); }
     })();
     return this.finalPromise;
   }

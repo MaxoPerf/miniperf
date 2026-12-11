@@ -87,7 +87,7 @@ async function main(argv: string[]): Promise<number> {
     const controls = new ActiveControlRegistry({runId, sessionId, store:new FileRevisionStore(resolve(artifacts.directory,`control-${runId}`))});
     if (ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
     const criteria = new RunCriteria(plan, verdict => controller.abort(verdict));
-    output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, plan.executions.every(entry=>entry.executor==='external-results-loader'));
+    output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, plan.executions.every(entry=>entry.executor==='external-results-loader'), Boolean(process.env.MAXOPERF_RUN_ID));
     if (plan.provisioning === 'cloud' && criteria.reports().length) {
       throw new Error('Local criteria require per-second observations. Configure criteria on the saved hosted test.');
     }

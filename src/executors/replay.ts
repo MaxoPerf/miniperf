@@ -1,3 +1,4 @@
+import { isUntimedMarker, readUntimedSidecar } from '../untimed.js';
 import { globSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -45,6 +46,7 @@ export function createReplayReader(config: Obj) {
   const project=typeof config.projectDir === 'string'?config.projectDir:process.cwd();
   const scenarioId=config.scenarioId, scenarioRef=typeof config.scenarioName==='string'?config.scenarioName:undefined;
   let path:string|undefined, identity='', offset=0, pending='', format:Format|undefined, header:string[]|undefined, decoder=new StringDecoder('utf8'), seen=0, lastChange=Date.now(), gatlingLegacy=false, paused=false, paceMs=0;
+  let needsSidecar = false;
   const identify=(first:string):Format=> { const trimmed=first.trimStart(); if(trimmed.startsWith('<?xml')||trimmed.startsWith('<testResults'))return 'xml'; if(first.startsWith('starttime\tseconds\tctime\tdtime\tttime\twait'))return 'ab'; if(first.startsWith('RUN\t')||first.includes('\tRUN\t'))return 'gatling'; if(trimmed.startsWith('{'))return 'ldjson';if(/timestamp/i.test(first)&&/elapsed/i.test(first))return 'csv'; if(/^\d+\.\d{3}\t/.test(first))throw new Error('PBench replay is unavailable: native column semantics not qualified');throw new Error('Unsupported replay format'); };
   const event=(timestamp:number,label:string,elapsed:number|null,outcome:string,extra:Obj={}):ReplayEvent=>({kind:outcome==='unknown'?'replay-unclassified':'observation', timestamp, timestampMs:timestamp,scenarioId, ...(scenarioRef?{scenarioRef}:{}),executor:'external-results-loader',label,sampleKind:'transaction',...(outcome==='unknown'?{outcomeAvailability:'unavailable'}:{outcome}),elapsedMs:elapsed,evidenceAvailability:'unavailable',...extra});
   async function send(ctx:LifecycleContext,e:ReplayEvent){ if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');
@@ -62,7 +64,7 @@ export function createReplayReader(config: Obj) {
     }
     if(format==='ab') {if(!header){header=[];return;} const f=line.split('\t'); if(f.length<6)throw new Error('Invalid AB row');await send(ctx,event(numeric(f[1],'seconds')*1000,'N/A',numeric(f[4],'duration'),'unknown',{connectMs:numeric(f[2],'connect'),latencyMs:numeric(f[5],'latency')}));return;}
     if(format==='gatling') {const f=line.split('\t'); if(f[0]==='RUN') {const v=f.at(-1)??''; const m=/^(\d+)\.(\d+)/.exec(v); if(!m)throw new Error('Unknown Gatling log version');gatlingLegacy=Number(m[1])<3||(Number(m[1])===3&&Number(m[2])<4);return;} if(f[0]!=='REQUEST')return; const x=gatlingLegacy?[f[0],...f.slice(2)]:f; if(x.length<6)throw new Error('Invalid Gatling request'); if(x[1])return;const start=numeric(x[3],'start'), end=numeric(x[4],'end');if(end<start)throw new Error('Invalid Gatling request duration'); const failed=x[5]!=='OK'; const message=x[6]??'request failed';const code=/\b(?:found|actually)\s+(\d{3})\b/i.exec(message)?.[1];await send(ctx,event(end,x[2],end-start,failed?'unknown':'passed',failed?{failureObserved:true,error:{code:code??'N/A',message},...(code?{responseCode:code}:{})}:{}));return;}
-    if(format==='ldjson') {let value:unknown;try{value=JSON.parse(line);}catch{throw new Error('Invalid replay LDJSON');} const row=mapping(value,'replay row'); if(row.source_kind!=='kpi' && row.source_kind!=='error')throw new Error('Unsupported replay LDJSON record'); const id=row.source_kind==='kpi'?'scenario-kpi':'scenario-error';const errors=validate(id,inferVersion(id,row),row);if(errors.length)throw new Error(`Invalid replay record: ${errors.join('; ')}`); const ts=typeof row.timestamp==='number'?row.timestamp*1000:Date.parse(String(row.timestamp));if(!Number.isFinite(ts))throw new Error('Invalid replay timestamp'); await send(ctx,{kind:row.source_kind==='kpi'?'replay-aggregate':'replay-error',timestamp:ts,evidenceAvailability:'unavailable',row});}
+    if(format==='ldjson') {let value:unknown;try{value=JSON.parse(line);}catch{throw new Error('Invalid replay LDJSON');} const row=mapping(value,'replay row'); if(isUntimedMarker(row)) needsSidecar = true; if(row.source_kind!=='kpi' && row.source_kind!=='error')throw new Error('Unsupported replay LDJSON record'); const id=row.source_kind==='kpi'?'scenario-kpi':'scenario-error';const errors=validate(id,inferVersion(id,row),row);if(errors.length)throw new Error(`Invalid replay record: ${errors.join('; ')}`); const ts=typeof row.timestamp==='number'?row.timestamp*1000:Date.parse(String(row.timestamp));if(!Number.isFinite(ts))throw new Error('Invalid replay timestamp'); await send(ctx,{kind:row.source_kind==='kpi'?'replay-aggregate':'replay-error',timestamp:ts,evidenceAvailability:'unavailable',row});}
   }
   async function drain(ctx:LifecycleContext,final:boolean) {
     if(!format) {const nl=pending.indexOf('\n'); if(nl<0&&!final && !pending.trimStart().startsWith('<?xml')&&!pending.trimStart().startsWith('<testResults'))return; const first=nl<0?pending:pending.slice(0,nl);if(!first.trim())return;format=identify(first);}
@@ -88,7 +90,16 @@ export function createReplayReader(config: Obj) {
       if(!st.isFile())throw new Error('Replay input must be a file');
       const id=`${st.dev}:${st.ino}`;if(identity && (identity!==id||st.size<offset)){offset=0;pending='';format=undefined;header=undefined;decoder=new StringDecoder('utf8');}identity=id;
       if(st.size>offset){lastChange=Date.now(); const handle=await open(path,'r');try {const buffer=Buffer.alloc(65536);while(offset<st.size){if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,st.size-offset),offset);if(!bytesRead)break;offset+=bytesRead;pending+=decoder.write(buffer.subarray(0,bytesRead));if(Buffer.byteLength(pending)>MAX_PENDING)throw new Error('Replay buffer limit exceeded');await drain(ctx,false);}}finally{await handle.close();}}
-      if(final){pending+=decoder.end();await drain(ctx,true);}
+      if (final) {
+        pending+=decoder.end();
+        await drain(ctx,true);
+        if (needsSidecar) {
+          for (const row of await readUntimedSidecar(path)) {
+            await send(ctx,{kind:'replay-untimed',timestamp:row.timestamp*1000,evidenceAvailability:'unavailable',row});
+          }
+          needsSidecar = false;
+        }
+      }
     },
   };
 }

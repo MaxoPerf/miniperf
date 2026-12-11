@@ -1,3 +1,4 @@
+import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, sidecarPath, type UntimedMarker } from '../untimed.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, realpath, rename, unlink, writeFile } from 'node:fs/promises';
@@ -6,7 +7,7 @@ import { parseAllDocuments } from 'yaml';
 import { compileConfig } from '../config.js';
 import { compilePlan } from '../plan.js';
 import { lintConfig } from '../lint.js';
-import type { ResultFilter } from '../results.js';
+import { ResultAggregator, type ResultFilter } from '../results.js';
 import { summarizeKpiRows, type HistoricalKpiRow } from '../kpi-rows.js';
 import { inferVersion, validate, type ErrorBodyItem } from '../schemas/index.js';
 import { bodyAvailability } from '../evidence.js';
@@ -124,9 +125,17 @@ export class AssistantService {
     if (file.text && !file.text.endsWith('\n')) throw new Error('Incomplete final LDJSON record');
     const lines = file.text.split('\n').filter(line => line.trim());
     if (lines.length > 10000) throw new Error('Too many result records');
-    let rows: HistoricalKpiRow[];
-    try { rows = lines.map(line => JSON.parse(line) as HistoricalKpiRow); }
+    let rows: (HistoricalKpiRow|UntimedMarker)[];
+    try { rows = lines.map(line => JSON.parse(line) as HistoricalKpiRow|UntimedMarker); }
     catch { throw new Error('Invalid result record'); }
-    return {evidence:{path,filter},summary:redact(summarizeKpiRows(rows,filter))};
+    if (rows.some(isUntimedMarker)) {
+      const filePath = sidecarPath(file.path);
+      const sidecar = parseUntimedSidecar((await this.read(relative(this.root,filePath))).text);
+      const aggregate = new ResultAggregator();
+      aggregate.addHistoricalRows(reconcileUntimed(rows,sidecar));
+      aggregate.addUntimedRows(sidecar);
+      return {evidence:{path,filter},summary:redact(aggregate.snapshot(filter))};
+    }
+    return {evidence:{path,filter},summary:redact(summarizeKpiRows(rows as HistoricalKpiRow[],filter))};
   }
 }

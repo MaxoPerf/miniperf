@@ -1,3 +1,4 @@
+import { isUntimedMarker, populationKey, reconcileUntimed, type UntimedKpiRow, type UntimedMarker } from './untimed.js';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
@@ -28,19 +29,21 @@ export function captureEnabled(settings: Record<string, unknown>): boolean {
   return configured === undefined || String(configured) === '1';
 }
 
-export async function createRunOutput(directory: string, settings: Record<string, unknown>, criteria?: RunCriteria, runnerId:string=randomUUID(), replay=false) {
+export async function createRunOutput(directory: string, settings: Record<string, unknown>, criteria?: RunCriteria, runnerId:string=randomUUID(), replay=false, managed=false) {
   const aggregate = new ResultAggregator();
-  const writer = await LdjsonWriter.create({directory, flushIntervalMs:replay ? 0 : undefined, onClosedSecond:second => criteria?.closeSecond(second)});
+  const writer = await LdjsonWriter.create({directory, allowUntimed:!managed, flushIntervalMs:replay ? 0 : undefined, onClosedSecond:second => criteria?.closeSecond(second)});
   const evidencePath = join(directory, `maxoperf-error-bodies.${randomUUID()}.json`);
   const evidence = createEvidenceStore({path:evidencePath, runnerId, enabled:captureEnabled(settings)});
   let done: Promise<void> | undefined;
-  const replayKpis=new Map<string,HistoricalKpiRow>(), replayErrors=new Map<string,HistoricalErrorRow & Record<string,unknown>>();let replayBytes=0;
-  function reserveReplay(row:unknown) {const bytes=Buffer.byteLength(JSON.stringify(row));if(replayKpis.size+replayErrors.size>=100000 || replayBytes+bytes>64*1024*1024)throw new Error('Replay row capacity exceeded');replayBytes+=bytes;}
+  const replayKpis=new Map<string,HistoricalKpiRow | UntimedMarker>(), replayErrors=new Map<string,HistoricalErrorRow & Record<string,unknown>>();let replayBytes=0;
+  const replayUntimed = new Map<string,UntimedKpiRow>();
+  function reserveReplay(row:unknown) {const bytes=Buffer.byteLength(JSON.stringify(row));if(replayKpis.size+replayErrors.size+replayUntimed.size>=100000 || replayBytes+bytes>64*1024*1024)throw new Error('Replay row capacity exceeded');replayBytes+=bytes;}
   function canonical(value:unknown):string {if(Array.isArray(value))return `[${value.map(canonical).join(',')}]`;if(isObject(value))return `{${Object.keys(value).sort().map(key=>`${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;return JSON.stringify(value)??'null';}
   function captureRow(value:unknown,kind:'kpi'|'error') {
     if(!isObject(value))throw new Error('Invalid replay row');const id=kind==='kpi'?'scenario-kpi':'scenario-error';const problems=validate(id,inferVersion(id,value),value);if(problems.length)throw new Error(`Invalid replay row: ${problems.join('; ')}`);
     const timestamp=typeof value.timestamp==='number'?value.timestamp:Date.parse(String(value.timestamp))/1000;if(!Number.isSafeInteger(timestamp)||timestamp<0)throw new Error('Replay timestamp must be whole epoch seconds');
     const row={...value,timestamp};if(kind==='kpi'){
+      if (managed && isUntimedMarker(row)) throw new Error('Managed v1 output does not support untimed observations');
       const typed=row as unknown as HistoricalKpiRow;const key=JSON.stringify([typed.runner_id??null,typed.timestamp,typed.scenario_id,typed.scenario_ref??null,typed.executor,typed.label,typed.sample_kind??'transaction',typed.step_label??'',typed.outcome??'all']);const old=replayKpis.get(key);if(old&&canonical(old)!==canonical(typed))throw new Error('Conflicting replay KPI rows');if(!old){reserveReplay(typed);replayKpis.set(key,typed);}
     } else {
       const typed=row as unknown as HistoricalErrorRow & Record<string,unknown>;
@@ -55,13 +58,22 @@ export async function createRunOutput(directory: string, settings: Record<string
         // ResultAggregator verifies the observation at the SDK boundary.
         const observation = event as unknown as SampleObservation;
         const normalized = shareableObservation(observation);
+        await writer.add(normalized);
         aggregate.add(normalized);
         criteria?.add(normalized);
-        await writer.add(normalized);
       } else if (event.kind === 'replay-unclassified') {
         const sample=event as unknown as HistoricalObservation;
         const observed=shareableObservation({...sample,outcome:'unclassified' as const});
-        aggregate.addHistorical(observed); criteria?.add(observed); await writer.add(observed);
+        await writer.add(observed); aggregate.addHistorical(observed); criteria?.add(observed);
+      } else if (event.kind === 'replay-untimed') {
+        if (managed) throw new Error('Managed v1 output does not support untimed observations');
+        const problems = validate('scenario-kpi-untimed',inferVersion('scenario-kpi-untimed',event.row),event.row);
+        if (problems.length) throw new Error(`Invalid untimed replay: ${problems.join('; ')}`);
+        const row = event.row as UntimedKpiRow;
+        const key = JSON.stringify([populationKey(row),row.outcome]);
+        const old = replayUntimed.get(key);
+        if (old && canonical(old) !== canonical(row)) throw new Error('Conflicting untimed replay rows');
+        if (!old) { reserveReplay(row); replayUntimed.set(key,row); }
       } else if (event.kind === 'replay-aggregate' || event.kind === 'replay-error') {
         captureRow(event.row,event.kind==='replay-aggregate'?'kpi':'error');
       } else if (event.kind === 'failed-exchange') {
@@ -73,7 +85,19 @@ export async function createRunOutput(directory: string, settings: Record<string
       done ??= (async () => {
         try {
           const rows=[...replayKpis.values()], errors=[...replayErrors.values()];
-          if(rows.length || errors.length){aggregate.addHistoricalRows(rows,errors);criteria?.addHistoricalRows(rows,errors);await writer.addReplayRows(rows as unknown as Record<string,unknown>[], errors);for(const sec of [...new Set(rows.map(row=>row.timestamp))].sort((a,b)=>a-b))criteria?.closeSecond(sec*1000);replayKpis.clear();replayErrors.clear();replayBytes=0;}
+          const sideRows = [...replayUntimed.values()];
+          if (rows.length || errors.length || sideRows.length) {
+            const timed = reconcileUntimed(rows,sideRows);
+            aggregate.addHistoricalRows(timed,errors);
+            aggregate.addUntimedRows(sideRows);
+            criteria?.addHistoricalRows(timed,errors,sideRows);
+            await writer.addReplayRows(rows as unknown as Record<string,unknown>[],errors,sideRows);
+            for (const sec of [...new Set(rows.map(row => row.timestamp))].sort((a,b) => a-b)) criteria?.closeSecond(sec*1000);
+            replayKpis.clear();
+            replayErrors.clear();
+            replayUntimed.clear();
+            replayBytes = 0;
+          }
         } finally { try { await writer.finalize(); } finally { evidence.flush(); } }
       })();
       return done;

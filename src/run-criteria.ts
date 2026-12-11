@@ -1,3 +1,4 @@
+import type { UntimedKpiRow } from './untimed.js';
 import { CriteriaEvaluator, type CriterionConfig, type CriteriaState } from './criteria.js';
 import { ResultAggregator, type MeasuredObservation, type HistoricalErrorRow } from './results.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
@@ -34,8 +35,11 @@ export class RunCriteria {
     if (sample.sampleKind !== 'transaction') return;
     for (const scope of this.scopes) if (!scope.id || scope.id === sample.scenarioId) { if (sample.outcome==='unclassified') scope.data.addHistorical(sample); else scope.data.add(sample); }
   }
-  addHistoricalRows(rows: readonly HistoricalKpiRow[], errors: readonly HistoricalErrorRow[]) {
-    for (const scope of this.scopes) scope.data.addHistoricalRows(scope.id ? rows.filter(row=>row.scenario_id===scope.id) : rows,scope.id ? errors.filter(row=>row.scenario_id===scope.id) : errors);
+  addHistoricalRows(rows: readonly HistoricalKpiRow[], errors: readonly HistoricalErrorRow[], sidecar: readonly UntimedKpiRow[] = []) {
+    for (const scope of this.scopes) {
+      scope.data.addHistoricalRows(scope.id ? rows.filter(row=>row.scenario_id===scope.id) : rows,scope.id ? errors.filter(row=>row.scenario_id===scope.id) : errors);
+      scope.data.addUntimedRows(scope.id ? sidecar.filter(row=>row.scenario_id===scope.id) : sidecar);
+    }
   }
   private verdict(state: CriteriaState): CriteriaExit {
     const message = state.triggered.map(rule=>rule.message || `${rule.subject} ${rule.condition} ${rule.threshold}`).join(', ');

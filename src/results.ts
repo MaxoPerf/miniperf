@@ -1,3 +1,4 @@
+import type { UntimedKpiRow } from './untimed.js';
 import { transactionHistogramBin } from './hdr.js';
 import { summarizeKpiRows, type HistoricalKpiRow } from './kpi-rows.js';
 /** Canonical observations use epoch milliseconds and measured response time in milliseconds. */
@@ -50,6 +51,7 @@ interface Bucket {
   timestampMs: number; scenarioId: string; scenarioRef?: string; executor: string; label: string;
   sampleKind: SampleKind; stepLabel?: string; outcome: SampleOutcome | 'unclassified';
   unclassifiedFailures: number;
+  rollupAlias?: boolean;
   count: number; measured: number; sum: number; sumsq: number; min: number; max: number;
   codes: Map<string, number>; codesCount: number; bytesCount: number; bytesSum: number;
   latencyCount: number; latencySum: number; connectCount: number; connectSum: number;
@@ -146,6 +148,42 @@ export class ResultAggregator {
     this.historical=next; this.historicalErrors.push(...structuredClone(errors));
   }
 
+  /** Export exact measured subsets; callers choose only dimensions requiring the sidecar. */
+  untimedBuckets(): UntimedKpiRow[] {
+    return [...this.data.values()].map(b => ({
+      schema_version:1, source_kind:'kpi_timing_unavailable', timestamp:b.timestampMs/1000,
+      scenario_id:b.scenarioId, scenario_ref:b.scenarioRef ?? b.scenarioId, executor:b.executor,
+      label:b.label, sample_kind:b.sampleKind, step_label:b.stepLabel ?? '', outcome:b.outcome,
+      count:b.count, timed_count:b.measured, known_failures:b.unclassifiedFailures,
+      ...(b.measured ? {timed_sum_rt_ms:b.sum, timed_sumsq_rt_ms:b.sumsq, timed_min_rt_ms:b.min,
+        timed_max_rt_ms:b.max, timed_rt_hist:Object.fromEntries(b.hist)} : {}),
+    }));
+  }
+
+  /** Restore validated populations as buckets, retaining measured subsets and unclassified failures. */
+  addUntimedRows(rows: readonly UntimedKpiRow[]): void {
+    const dimension = (row: UntimedKpiRow) => JSON.stringify([row.timestamp,row.scenario_id,row.scenario_ref,row.executor,row.sample_kind,row.step_label]);
+    const named = new Set(rows.filter(row => row.label !== 'COMBINED').map(dimension));
+    for (const row of rows) {
+      const identity = {timestampMs:row.timestamp*1000, scenarioId:row.scenario_id, scenarioRef:row.scenario_ref,
+        executor:row.executor, label:row.label, sampleKind:row.sample_kind, stepLabel:row.step_label || undefined, outcome:row.outcome};
+      const key = keyOf(identity);
+      if (this.data.has(key)) throw new Error('Duplicate untimed result population');
+      const bucket = blank(identity);
+      bucket.count = row.count;
+      bucket.measured = row.timed_count;
+      bucket.rollupAlias = row.label === 'COMBINED' && named.has(dimension(row));
+      bucket.unclassifiedFailures = row.known_failures;
+      if (row.timed_count) {
+        bucket.sum = row.timed_sum_rt_ms!;
+        bucket.sumsq = row.timed_sumsq_rt_ms!;
+        bucket.min = row.timed_min_rt_ms!;
+        bucket.max = row.timed_max_rt_ms!;
+        for (const [ms,n] of Object.entries(row.timed_rt_hist!)) bucket.hist.set(Number(ms),n);
+      }
+      this.data.set(key,bucket);
+    }
+  }
   add(observation: SampleObservation): void {
     if (!outcomes.includes(observation.outcome)) throw new TypeError('invalid outcome');
     this.ingest(observation);
@@ -220,7 +258,7 @@ export class ResultAggregator {
       (filter.scenarioId === undefined || b.scenarioId === filter.scenarioId) &&
       (filter.scenarioRef === undefined || b.scenarioRef === filter.scenarioRef) &&
       (filter.executor === undefined || b.executor === filter.executor) &&
-      (filter.label === undefined || b.label === filter.label) &&
+      (filter.label === undefined ? !b.rollupAlias : b.label === filter.label) &&
       (filter.stepLabel === undefined || b.stepLabel === filter.stepLabel) &&
       (filter.outcome === undefined || filter.outcome === 'all' || b.outcome === filter.outcome) &&
       (filter.fromMs === undefined || b.timestampMs >= filter.fromMs) &&
@@ -249,7 +287,7 @@ export class ResultAggregator {
   buckets(options: { outcome?: 'all' } = {}): ResultBucket[] {
     const groups = new Map<string, Bucket[]>();
     for (const b of this.data.values()) {
-      if (b.outcome === 'unclassified' && options.outcome !== 'all') continue;
+      if (b.rollupAlias || (b.outcome === 'unclassified' && options.outcome !== 'all')) continue;
       const key = options.outcome === 'all' ? keyOf({ ...b, outcome: 'passed' }) : keyOf(b);
       const list = groups.get(key) ?? []; list.push(b); groups.set(key, list);
     }

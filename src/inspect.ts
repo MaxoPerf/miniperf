@@ -1,3 +1,4 @@
+import { isUntimedMarker, readUntimedSidecar, reconcileUntimed, type UntimedMarker } from './untimed.js';
 import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ResultAggregator, type HistoricalErrorRow } from './results.js';
@@ -28,11 +29,16 @@ function records(text:string,kind:'kpi'|'error'):Record<string,unknown>[] {
 export async function loadInspection(directory:string):Promise<{aggregate:ResultAggregator;evidence:ErrorBodyItem[]; evidenceRetained:boolean}> {
   const root=resolve(directory), info=await lstat(root);if(!info.isDirectory())throw new Error('Artifact path must be a directory');
   const names=await readdir(root);const find=(pattern:RegExp)=>names.filter(name=>pattern.test(name)).sort();
+  const untimed=find(/^miniperf-untimed(?:\.\d+)?\.ldjson$/);
   const kpis=find(/^maxoperf-kpis(?:\.\d+)?\.ldjson$/), errors=find(/^maxoperf-errors(?:\.\d+)?\.ldjson$/), evidenceFiles=find(/^maxoperf-error-bodies\.[A-Za-z0-9-]+\.json$/);
-  if(kpis.length!==1||errors.length>1||evidenceFiles.length>1)throw new Error('Expected exactly one KPI file and at most one error and evidence file; this directory may contain multiple runs');
+  if(kpis.length!==1||errors.length>1||evidenceFiles.length>1||untimed.length>1)throw new Error('Expected exactly one KPI file and at most one error and evidence file; this directory may contain multiple runs');
   const kpiRows=records(await readBounded(join(root,kpis[0])),'kpi');
   const errorRows=errors.length?records(await readBounded(join(root,errors[0])),'error'):[];
-  const aggregate=new ResultAggregator();aggregate.addHistoricalRows(kpiRows as unknown as HistoricalKpiRow[],errorRows as unknown as HistoricalErrorRow[]);
+  const rows = kpiRows as unknown as (HistoricalKpiRow|UntimedMarker)[];
+  const sidecar = rows.some(isUntimedMarker) || untimed.length ? await readUntimedSidecar(join(root,kpis[0])) : [];
+  const aggregate = new ResultAggregator();
+  aggregate.addHistoricalRows(reconcileUntimed(rows,sidecar),errorRows as unknown as HistoricalErrorRow[]);
+  aggregate.addUntimedRows(sidecar);
   let evidence:ErrorBodyItem[]=[];if(evidenceFiles.length){
     let value:unknown;try{value=JSON.parse(await readBounded(join(root,evidenceFiles[0])));}catch{throw new Error('Invalid evidence artifact');}
     if(!Array.isArray(value))throw new Error('Invalid evidence artifact');
