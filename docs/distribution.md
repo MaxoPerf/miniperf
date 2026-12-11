@@ -1,0 +1,55 @@
+# Local distribution and offline installation
+
+Node.js 22.12 or newer and npm are required. The source checkout builds the CLI and SDK packages with `npm ci && npm run build`. The packages use Apache-2.0; separately acquired native engines retain their own licenses and notices. No account or hosted service is required for local execution.
+
+## Build and install an offline bundle
+
+On a connected machine with the target OS and architecture, from the source checkout:
+
+```sh
+npm ci
+npm run build
+node scripts/offline-bundle.mjs create "$PWD/offline-bundle" --tool-cache "$HOME/.cache/miniperf/tools"
+sha256sum "$PWD/offline-bundle/manifest.json"
+```
+
+The optional `--tool-cache` copies a previously warmed native tool cache. Omit it if the target already has the tools it needs. Populate the cache by running the desired local engine once while downloads are enabled; see [native tool discovery](native-tools.md). Java is a system prerequisite for JMeter and is not included automatically. The cache and npm packages must be suitable for the target machine. The bundle directory must not already exist. Creation packs the CLI and SDK, resolves their npm dependencies into a dedicated npm cache, and records the SHA-256 and mode of each bundle file. It removes npm cache logs before packaging.
+
+Transfer the bundle and the manifest checksum through a trusted channel. On the disconnected machine, verify the manifest checksum using the trusted value and from an existing npm project run:
+
+```sh
+sha256sum /path/to/offline-bundle/manifest.json
+node /path/to/offline-bundle/install.mjs install /path/to/offline-bundle "$PWD" --tool-cache "$PWD/native-cache"
+```
+
+Omit `--tool-cache` on install if the bundle has no tools or no tool cache is needed. The destination for a copied tool cache must not already exist. The installer checks the manifest and every listed file before invoking npm with `--offline`; it makes a temporary copy of the npm cache so the bundle stays unchanged. The manifest detects accidental changes but is not a signature. A maliciously replaced bundle and manifest are not authenticated by this mechanism; obtain the expected manifest checksum independently. Run the installer from a trusted source, since the installer itself is executable code.
+
+Bundle creation and installation currently support Linux x64 and arm64 only. The bundle records its creator's OS and architecture and rejects a different pair. Native managed archive entries currently cover Linux x64 and Linux arm64 for k6 0.54.0 and JMeter 5.6.3; this is separate from availability of npm packages on other systems. An installed executable can be configured where no managed archive exists. JMeter needs a compatible Java installation. The selected native CI profile uses Java 17; other Java versions and other platforms are not certified by that lane.
+
+## Run a local workload
+
+With a verified k6 executable installed, start a local target in another terminal:
+
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1
+```
+
+Create `local.json` in the npm project, replacing the executable path with the verified local k6 path:
+
+```json
+{
+  "modules": { "k6": { "path": "/absolute/path/to/k6", "downloads-disabled": true } },
+  "execution": { "executor": "k6", "scenario": "local", "iterations": 1 },
+  "scenarios": { "local": { "requests": ["http://127.0.0.1:8765/"] } }
+}
+```
+
+Run `./node_modules/.bin/miniperf -n local.json`. This sends a request only to the loopback target and writes local run artifacts. If using a copied managed cache instead of an installed executable, replace `path` with `cache-dir` pointing to the restored cache. Keep `downloads-disabled` enabled for offline runs.
+
+## Upgrade and uninstall
+
+Create a new bundle from the new version and verify its manifest checksum independently. Run its install command in the same project to update the two packages. Preserve the previous bundle and project lockfile for rollback; reinstall from the previous bundle if needed. Run `npm uninstall @maxoperf/miniperf @maxoperf/miniperf-sdk` in the project to remove the packages. Remove a separately copied tool cache when it is no longer needed.
+
+## Qualification scope
+
+`.github/workflows/native.yml` provisions pinned tools on Linux x64 and arm64 and runs `scripts/qualify-native.mjs`. It requires all named fixture paths and fails if a selected native test is skipped or missing. The selected cases cover real k6, JMeter, pytest, Playwright, Mocha, Newman, Robot, NUnit and xUnit execution; the workflow also tests a packed offline install and loopback k6 workload. A workflow definition is not evidence that a particular run or platform has passed. Other native engines, operating systems, managed deployment, hosted services and published registry or image promotion require separate qualification.

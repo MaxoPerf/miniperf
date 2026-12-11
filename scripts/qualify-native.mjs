@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { access, stat } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { constants } from 'node:fs';
+
+// This is an explicit Linux qualification lane, not the full adapter or platform matrix.
+const paths = ['MINIPERF_K6_PATH','MINIPERF_JMETER_PATH','MINIPERF_NATIVE_K6_BINARY','MINIPERF_NATIVE_K6_ARCHIVE','MINIPERF_NATIVE_JMETER_ARCHIVE','MINIPERF_NATIVE_JAVA','MINIPERF_TEST_PYTEST','MINIPERF_TEST_PLAYWRIGHT','MINIPERF_TEST_MOCHA','MINIPERF_TEST_NEWMAN','MINIPERF_TEST_ROBOT','MINIPERF_TEST_DOTNET','MINIPERF_TEST_NUGET_PACKAGES'];
+const lanes = [
+  {file:'test/native-tools.test.mjs',min:3},
+  {file:'test/load.test.mjs',pattern:'^(k6 |jmeter |JMeter |aborting a running k6|generated k6|native execution receives configured|captured native failure|concurrent generated k6|native k6 capture|CLI process delivers generated k6|interrupting a generated k6)',min:12},
+  {file:'test/load-k6-control.test.mjs',min:2},
+  {file:'test/functional-pytest.test.mjs',min:3},
+  {file:'test/functional-playwright.test.mjs',min:3},
+  {file:'test/functional-native.test.mjs',pattern:'^native (Mocha|Newman|Robot|NUnit|xUnit)',min:5},
+];
+try {
+  if (process.platform !== 'linux' || !['x64','arm64'].includes(process.arch)) throw new Error('Native qualification currently supports Linux x64 and arm64 profiles only');
+  for(const name of paths) {
+    const path=process.env[name]; if(!path) throw new Error(`Required native qualification variable ${name} is missing`);
+    await access(path, name.endsWith('_ARCHIVE') || name.endsWith('_PACKAGES') ? constants.R_OK : constants.X_OK);
+    if(name.endsWith('_PACKAGES') && !(await stat(path)).isDirectory()) throw new Error(`${name} must be a directory`);
+  }
+  if (!process.env.NODE_PATH) throw new Error('NODE_PATH must point to the installed Playwright dependencies');
+  const probes=[
+    ['MINIPERF_K6_PATH',['version'],/k6 v0\.54\.0\b/], ['MINIPERF_NATIVE_K6_BINARY',['version'],/k6 v0\.54\.0\b/], ['MINIPERF_JMETER_PATH',['--version'],/\b5\.6\.3\b/],
+    ['MINIPERF_NATIVE_JAVA',['-version'],/\b17\.0\.13\b/], ['MINIPERF_TEST_PYTEST',['--version'],/pytest 8\.3\.4\b/],
+    ['MINIPERF_TEST_PLAYWRIGHT',['--version'],/\b1\.50\.1\b/], ['MINIPERF_TEST_MOCHA',['--version'],/\b11\.1\.0\b/],
+    ['MINIPERF_TEST_NEWMAN',['--version'],/\b6\.2\.1\b/], ['MINIPERF_TEST_ROBOT',['--version'],/Robot Framework 7\.2\.2\b/],
+    ['MINIPERF_TEST_DOTNET',['--version'],/\b8\.0\.406\b/],
+  ];
+  for(const [name,args,expected] of probes) {
+    const result=spawnSync(process.env[name],args,{env:process.env,encoding:'utf8',timeout:20000,maxBuffer:65536});
+    const acceptedExit=result.status===0 || (name==='MINIPERF_TEST_ROBOT' && result.status===251);
+    if(result.error || !acceptedExit || !expected.test(`${result.stdout}\n${result.stderr}`)) throw new Error(`Native version check failed for ${name}`);
+    console.log(`Verified ${name}`);
+  }
+  const archivePins=[['MINIPERF_NATIVE_K6_ARCHIVE',process.arch==='x64'?'c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589':'6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe246655b1f'],['MINIPERF_NATIVE_JMETER_ARCHIVE','f68efc17fe060f698c48a6abe2599a933927486bda2924dbe14c74895318ddde']];
+  for(const [name,expected] of archivePins) { const hash=createHash('sha256'); for await(const chunk of createReadStream(process.env[name]))hash.update(chunk); if(hash.digest('hex')!==expected)throw new Error(`Native archive digest mismatch for ${name}`); }
+  for(const lane of lanes) {
+    const args=['--test','--test-concurrency=1',...(lane.pattern?['--test-name-pattern',lane.pattern]:[]),lane.file];
+    const result=spawnSync(process.execPath,args,{env:process.env,encoding:'utf8',timeout:300000,maxBuffer:20*1024*1024});
+    process.stdout.write(result.stdout ?? ''); process.stderr.write(result.stderr ?? '');
+    const passed=Number(/^# pass (\d+)$/m.exec(result.stdout ?? '')?.[1] ?? -1);
+    const skipped=Number(/^# skipped (\d+)$/m.exec(result.stdout ?? '')?.[1] ?? -1);
+    if(result.error || result.status!==0 || skipped!==0 || passed<lane.min) throw new Error(`Native lane ${lane.file} failed, skipped required tests, or ran fewer than ${lane.min} cases`);
+  }
+  console.log('Selected native qualification lanes passed without skips');
+} catch(error) {console.error(error instanceof Error?error.message:String(error)); process.exitCode=1;}

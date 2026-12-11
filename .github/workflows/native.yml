@@ -1,0 +1,79 @@
+name: Native qualification
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  selected-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            k6_arch: amd64
+            k6_sha256: c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589
+          - runner: ubuntu-24.04-arm
+            k6_arch: arm64
+            k6_sha256: 6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe246655b1f
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.8'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17.0.13+11'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.406
+      - run: npm ci
+      - run: npm run build
+      - name: Acquire pinned native archives
+        shell: bash
+        env:
+          K6_ARCH: ${{ matrix.k6_arch }}
+          K6_SHA256: ${{ matrix.k6_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.native-tools"
+          cd "$GITHUB_WORKSPACE/.native-tools"
+          curl --fail --location --retry 3 "https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-${K6_ARCH}.tar.gz" -o k6.tar.gz
+          printf '%s  %s\n' "$K6_SHA256" k6.tar.gz | sha256sum --check
+          curl --fail --location --retry 3 https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz -o jmeter.tgz
+          printf '%s  %s\n' f68efc17fe060f698c48a6abe2599a933927486bda2924dbe14c74895318ddde jmeter.tgz | sha256sum --check
+          tar -xzf k6.tar.gz
+          tar -xzf jmeter.tgz
+          printf 'MINIPERF_K6_PATH=%s\n' "$PWD/k6-v0.54.0-linux-${K6_ARCH}/k6" >> "$GITHUB_ENV"
+          printf 'MINIPERF_NATIVE_K6_BINARY=%s\n' "$PWD/k6-v0.54.0-linux-${K6_ARCH}/k6" >> "$GITHUB_ENV"
+          printf 'MINIPERF_JMETER_PATH=%s\n' "$PWD/apache-jmeter-5.6.3/bin/jmeter" >> "$GITHUB_ENV"
+          printf 'MINIPERF_NATIVE_K6_ARCHIVE=%s\n' "$PWD/k6.tar.gz" >> "$GITHUB_ENV"
+          printf 'MINIPERF_NATIVE_JMETER_ARCHIVE=%s\n' "$PWD/jmeter.tgz" >> "$GITHUB_ENV"
+          printf 'MINIPERF_NATIVE_JAVA=%s\n' "$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
+      - name: Install pinned functional test runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install 'pytest==8.3.4' 'robotframework==7.2.2'
+          npm install --prefix "$GITHUB_WORKSPACE/.native-js" --no-save --ignore-scripts --no-audit --no-fund '@playwright/test@1.50.1' 'mocha@11.1.0' 'newman@6.2.1'
+          "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright" install --with-deps chromium
+          mkdir -p "$HOME/.nuget/packages"
+          printf 'MINIPERF_TEST_PYTEST=%s\n' "$(command -v pytest)" >> "$GITHUB_ENV"
+          printf 'MINIPERF_TEST_ROBOT=%s\n' "$(command -v robot)" >> "$GITHUB_ENV"
+          printf 'MINIPERF_TEST_DOTNET=%s\n' "$(command -v dotnet)" >> "$GITHUB_ENV"
+          printf 'MINIPERF_TEST_NUGET_PACKAGES=%s\n' "$HOME/.nuget/packages" >> "$GITHUB_ENV"
+          printf 'MINIPERF_TEST_PLAYWRIGHT=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright" >> "$GITHUB_ENV"
+          printf 'MINIPERF_TEST_MOCHA=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/mocha" >> "$GITHUB_ENV"
+          printf 'MINIPERF_TEST_NEWMAN=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/newman" >> "$GITHUB_ENV"
+          printf 'NODE_PATH=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules" >> "$GITHUB_ENV"
+      - name: Run selected native suites without skips
+        run: node scripts/qualify-native.mjs
+      - name: Verify offline bundle and packed CLI workload
+        run: node --test test/offline-bundle.test.mjs
