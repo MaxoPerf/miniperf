@@ -14,3 +14,9 @@ test('native XML and Playwright JSON share case and observation semantics', () =
   assert.equal(pw.find(e=>e.kind==='functional-case').status,'failed');
   assert.throws(()=>parseFunctionalReport('junit-xml','not xml',identity));
 });
+
+test('functional adapters reject unsupported load rather than ignoring it', async () => {
+  const {functionalExecutors} = await import('../dist/executors/functional.js');
+  const ctx={signal:new AbortController().signal,emit:async()=>{},reportFailure:()=>{}};
+  for(const settings of [{iterations:2},{concurrency:2},{'hold-for':'30s'},{throughput:5}]) assert.throws(()=>functionalExecutors.pytest.create({scenario:{script:'test.py'},settings},ctx),/unsupported/i);
+});

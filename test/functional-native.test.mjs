@@ -74,3 +74,18 @@ test('native xUnit project reports pass and failure through dotnet', {skip:(!pro
     assert.ok(error);assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed']);
   } finally {await rm(dir,{recursive:true,force:true});}
 });
+
+test('native Selenium Python case drives real Chrome against loopback', {skip:(!process.env.MINIPERF_TEST_SELENIUM_PYTEST || !process.env.MINIPERF_TEST_CHROMEDRIVER || !process.env.MINIPERF_TEST_CHROME) && 'Set MINIPERF_TEST_SELENIUM_PYTEST, MINIPERF_TEST_CHROMEDRIVER and MINIPERF_TEST_CHROME'}, async () => {
+  let count=0; const server=createServer((req,res)=>{count++;res.writeHead(200,{'content-type':'text/html'});res.end('<title>Local fixture</title>');}); await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const dir=await mkdtemp(join(tmpdir(),'functional-selenium-'));
+  try {await writeFile(join(dir,'test_browser.py'),`from selenium import webdriver\nfrom selenium.webdriver.chrome.service import Service\ndef test_browser():\n    options=webdriver.ChromeOptions()\n    options.binary_location=${JSON.stringify(process.env.MINIPERF_TEST_CHROME)}\n    options.add_argument('--headless=new')\n    options.add_argument('--no-sandbox')\n    driver=webdriver.Chrome(service=Service(${JSON.stringify(process.env.MINIPERF_TEST_CHROMEDRIVER)}), options=options)\n    try:\n        driver.get('http://127.0.0.1:${server.address().port}/')\n        assert driver.title == 'Local fixture'\n    finally:\n        driver.quit()\n`);
+    const {events,error}=await execute('selenium',dir,'test_browser.py',process.env.MINIPERF_TEST_SELENIUM_PYTEST);assert.equal(error,undefined);assert.ok(count>=1);const row=events.find(e=>e.kind==='observation');assert.equal(row.executor,'selenium');assert.equal(row.outcome,'passed');
+  } finally {await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
+});
+
+test('native Apiritif Python script executes real HTTP request', {skip:!process.env.MINIPERF_TEST_APIRITIF_PYTEST && 'Set MINIPERF_TEST_APIRITIF_PYTEST to run the native Apiritif suite'}, async () => {
+  let count=0; const server=createServer((req,res)=>{count++;res.writeHead(200,{'content-type':'text/plain'});res.end('ready');});await new Promise(r=>server.listen(0,'127.0.0.1',r));const dir=await mkdtemp(join(tmpdir(),'functional-apiritif-'));
+  try {await writeFile(join(dir,'test_http.py'), `import apiritif\ndef test_http():\n    response = apiritif.http.get('http://127.0.0.1:${server.address().port}/')\n    assert response.status_code == 200\n`);
+    const {events,error}=await execute('apiritif',dir,'test_http.py',process.env.MINIPERF_TEST_APIRITIF_PYTEST);assert.equal(error,undefined);assert.equal(count,1);const row=events.find(e=>e.kind==='observation');assert.equal(row.executor,'apiritif');assert.equal(row.outcome,'passed');
+  } finally {await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
+});
