@@ -4,6 +4,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, resolve } from 'node:path';
 import { newmanExchange, newmanReporter, prepareNewmanReporter } from './functional/newman-evidence.js';
+import { prepareDotnetLoad, usesDotnetLoad } from './functional/dotnet-load.js';
 import { prepareRobotIterations, robotLoad } from './functional/robot-iterations.js';
 import { readNewmanCase, readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
 import { preparePytestSelection, pytestSelectionEnv, selectionPluginArgs, type PytestCase, type PytestFramework } from './functional/pytest-discovery.js';
@@ -35,7 +36,9 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     if (isolated && (!execution.runId || !execution.sessionId || !execution.runnerId || !execution.scenarioId)) throw new Error('Isolated case dispatch requires run, session, runner and scenario scope');
     const load = execution.settings ?? (execution as unknown as Record<string, unknown>);
     const robot = executor === 'robot' ? robotLoad(load) : undefined;
+    const scheduledDotnet=usesDotnetLoad(executor,load);
     for (const key of ['iterations', 'concurrency', 'throughput', 'ramp-up', 'hold-for', 'steps']) {
+      if (scheduledDotnet && ['iterations','concurrency','ramp-up','hold-for'].includes(key)) continue;
       if (robot && (key === 'iterations' || key === 'hold-for')) continue;
       const value = load[key];
       if (robot && key === 'concurrency' && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) continue;
@@ -59,6 +62,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     let script = generated ? '' : resolve(cwd, execution.scenario.script as string);
     const scenarioId = execution.scenarioId ?? execution.scenarioName ?? 'local';
     if (isolated) return import('./functional/cohort.js').then(({isolatedCaseModule}) => isolatedCaseModule({executor: executor as PytestFramework|'playwright',captureErrorBodies:execution.captureErrorBodies,script,projectDir:cwd,command,prepareCommand,isolated:true,runId:execution.runId!,sessionId:execution.sessionId!,runnerId:execution.runnerId!,scenarioId,scenarioRef:execution.scenarioName,initialConcurrency:typeof load.concurrency === 'number' ? load.concurrency : 1}));
+    let dotnet: Awaited<ReturnType<typeof prepareDotnetLoad>> | undefined;
     let robotVariables: string | undefined;
     let robotIterations: Awaited<ReturnType<typeof prepareRobotIterations>> | undefined;
     let seleniumTransactions: {path: string; labels: string[]} | undefined;
@@ -71,6 +75,10 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
         if (executor === 'newman') await prepareNewmanReporter(dir,execution.captureErrorBodies !== false);
         if (pytestCase) await preparePytestSelection(dir);
+        if (scheduledDotnet) {
+          if (settings.testFilter !== undefined) throw new Error('testFilter requires the single-run .NET test adapter');
+          dotnet=await prepareDotnetLoad(dir,script,command,load,{scenarioId,scenarioRef:execution.scenarioName,executor},context.signal,execution.artifactsDir);
+        }
         if (prepareCommand) command = await prepareCommand(dir, context);
         if (executor === 'robot' && execution.scenario.variables !== undefined) {
           const vars = execution.scenario.variables;
@@ -134,7 +142,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
       },
       startup(context) {
         if (context.signal.aborted) throw context.signal.reason;
-        const args = python ? [pytestCase?.selector ?? script, ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter=json,' + metricsReporter + ',' + isolationReporter] : [script,'--reporter=json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json')];
+        const args = dotnet ? dotnet.args : python ? [pytestCase?.selector ?? script, ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter=json,' + metricsReporter + ',' + isolationReporter] : [script,'--reporter=json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json')];
         const nativeEnv = recordingEnvironment(context,process.env);
         const invocation = functionalCommand(executor, command, args);
         child = spawn(invocation.file, invocation.args, { cwd, env: { ...nativeEnv, ...robotIterations?.env, ...(executor === 'newman' && {NODE_PATH:[dir,nativeEnv.NODE_PATH].filter(Boolean).join(delimiter)}), ...(pytestCase && pytestSelectionEnv(dir,executor as PytestFramework,pytestCase.id)), ...(executor === 'playwright' && playwrightMetricsEnv(nativeEnv.NODE_OPTIONS)), ...(selectedCase && {MINIPERF_PLAYWRIGHT_CASE_ID:selectedCase.id, MINIPERF_PLAYWRIGHT_DISCOVERY:''}), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
@@ -146,6 +154,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
       async check(context) {
         if (!child || !close) throw new Error('Functional process was not started');
         const finished = done;
+        if (dotnet) await dotnet.drain(context);
         if (robotIterations) await robotIterations.drain(context);
         if (!finished) return false;
         const result = await close;
@@ -169,7 +178,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
             } catch (error) {
               if (result.code === 0 || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
             }
-          } else if (executor === 'pytest' || executor === 'selenium' || executor === 'apiritif' || executor === 'playwright' || executor === 'junit' || executor === 'testng' || executor === 'nunit' || executor === 'xunit' || executor === 'wdio') {
+          } else if (executor === 'pytest' || executor === 'selenium' || executor === 'apiritif' || executor === 'playwright' || executor === 'junit' || executor === 'testng' || (!dotnet && (executor === 'nunit' || executor === 'xunit')) || executor === 'wdio') {
             try {
               const path = join(dir, executor === 'playwright' ? 'playwright.json' : 'junit.xml');
               if (executor === 'nunit' || executor === 'xunit') { const trx = join(dir, 'results.trx'); if ((await stat(trx)).size > 16 * 1024 * 1024) throw new Error('TRX report exceeds 16 MiB processing budget'); cases.push(...readTrxCases(await readFile(trx, 'utf8')));
@@ -222,7 +231,8 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
               }
             } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
           }
-          if (result.code === 0 && robotIterations) await robotIterations.verifyComplete();
+          if (result.code === 0 && dotnet) await dotnet.verifyComplete();
+          else if (result.code === 0 && robotIterations) await robotIterations.verifyComplete();
           else if (result.code === 0 && cases.length === 0) throw new Error(`${executor} produced no native result report: ${failure.trim()}`);
           if (executor==='pytest' && execution.functionalMode && !isolated && !pytestCase && result.code===1) {
             // In functional mode the wrapper records ordinary pytest failures; criteria own the run verdict.
@@ -258,6 +268,13 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
         if (!child || !close) return;
         if (child.exitCode === null && child.signalCode === null && child.pid) {
           let stopError: unknown;
+          if (dotnet) {
+            await dotnet.stop();
+            let timeout: NodeJS.Timeout | undefined;
+            try {
+              if (await Promise.race([close.then(()=>true),new Promise<false>(res=>{timeout=setTimeout(()=>res(false),3000);})])) return;
+            } finally { clearTimeout(timeout); }
+          }
           try { await robotIterations?.requestStop(); } catch (error) { stopError = error; }
           if (robotIterations && process.platform === 'win32') {
             // robot.exe can own both the selected interpreter and its suite driver.
@@ -280,7 +297,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
         }
       },
       async postProcess(context) {
-        try { await robotIterations?.drain(context); }
+        try { await dotnet?.drain(context); await robotIterations?.drain(context); }
         finally {
           try { await robotIterations?.releaseEmptyFiles(); }
           finally { if (dir) await rm(dir, { recursive: true, force: true }); }

@@ -1,3 +1,4 @@
+import { usesDotnetLoad } from './executors/functional/dotnet-load.js';
 import { callExtensionWorker } from './extension-worker.js';
 import type { TerminalPanel } from './terminal/index.js';
 import { recordingProxy, type RecorderScope } from './services/proxy-recorder.js';
@@ -118,10 +119,10 @@ function startDelay(startAt: string | undefined, now: Date): number {
   return Math.max(0, date.getTime() - now.getTime());
 }
 
-function resultPolicy(executor: string): ResultSource['policy'] {
+function resultPolicy(executor: string, settings:Record<string,unknown>): ResultSource['policy'] {
   if (Object.hasOwn(loadExecutors, executor)) return 'stream';
   if (Object.hasOwn(remoteExecutors,executor)) return 'event-time';
-  if (executor === 'robot') return 'ordered';
+  if (executor === 'robot' || usesDotnetLoad(executor,settings)) return 'ordered';
   if ([functionalExecutors, classicExecutors].some(catalog => Object.hasOwn(catalog, executor))) return 'final';
   return 'unrestricted';
 }
@@ -130,7 +131,7 @@ export function resultSources(plan: RunPlan): ResultSource[] {
   return plan.executions.map((entry, index) => ({
     executor:entry.executor,
     scenarioId:localScenarioId(entry.settings.scenario, entry.settings, index),
-    policy:resultPolicy(entry.executor),
+    policy:resultPolicy(entry.executor,entry.settings),
   }));
 }
 
@@ -328,7 +329,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
               if (done) {
                 options.controls?.unregister(actorId);
                 // Built-ins drain their final native report before a successful check returns.
-                if (resultPolicy(execution.executor) !== 'unrestricted') options.onSourceComplete?.(index);
+                if (resultPolicy(execution.executor,execution.settings) !== 'unrestricted') options.onSourceComplete?.(index);
               }
               return done;
             } catch (error) {

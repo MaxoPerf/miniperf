@@ -1,0 +1,25 @@
+# Scheduled .NET test assemblies
+
+Use a compiled .NET 8 test assembly with the `nunit` or `xunit` executor. The native load host uses NUnit Engine 3.17 with NUnit 4.1 or xUnit v2 2.7 runner APIs. It builds with the installed .NET SDK and restores its packages against the shipped NuGet lock file. Configure the normal NuGet cache and sources for your environment.
+
+```yaml
+execution:
+  - executor: nunit
+    scenario: checkout
+    concurrency: 2
+    ramp-up: 3s
+    iterations: 3
+scenarios:
+  checkout:
+    script: build/CheckoutTests.dll
+```
+
+Each worker runs the whole assembly three times in this example. All workers share one test assembly process. The one-second gap between worker launches comes from integer division of the three-second ramp by two workers. Worker IDs identify the native runners that received the test callbacks. Parallel methods within an assembly remain subject to the framework’s own settings.
+
+`hold-for` is truncated to whole seconds and measured from the start of the worker group. Each worker finishes an iteration before checking its own count and the shared deadline. The first reached limit stops that worker. A ramp or a positive hold shorter than one second with no iteration limit can leave both native stop limits at zero. Supply an iteration limit for a bounded run.
+
+The saved `case-events.ndjson` records each native terminal verdict, worker admission time, worker ID, measured duration and callback receipt time. The CLI uses the callback time for live statistics. NUnit also supplies the native start time. xUnit supplies no wall-clock start in its terminal callback, and skipped xUnit tests have no reported duration. Skips appear in functional reports. Executed tests contribute once to transaction counts.
+
+A completed scheduled assembly with failed assertions exits 0 unless a configured criterion fails. A failed criterion exits 3. An empty, interrupted or failed native host cannot claim successful completion. A stop request closes worker admission, allows an active iteration up to three seconds to finish, and preserves completed callbacks.
+
+Single-run projects, assemblies and `testFilter` use the existing VSTest/TRX path. Scheduled runs accept compiled assemblies. Build a single target framework first. The qualified fixtures use .NET 8 on Linux with NUnit 4 and xUnit v2. HTTP capture and runtime worker resizing are outside this mode.

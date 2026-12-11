@@ -2,3 +2,6 @@ node_modules/
 dist/
 *.tgz
 artifacts/
+
+native/dotnet/bin/
+native/dotnet/obj/

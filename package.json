@@ -34,6 +34,9 @@
   },
   "files": [
     "dist",
+    "native/dotnet/*.cs",
+    "native/dotnet/*.csproj",
+    "native/dotnet/packages.lock.json",
     "schemas",
     "LICENSE",
     "docs",
