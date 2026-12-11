@@ -38,7 +38,12 @@ test('native browser failing HTTP response emits actual exchange evidence', { sk
     const {createEvidenceStore, readEvidence} = await import('../dist/evidence.js');
     const store = createEvidenceStore({path:join(dir,'evidence.json'),runnerId:'local',enabled:true});
     store.record(evidence[0].evidence); store.flush();
-    assert.ok(!JSON.stringify(readEvidence(join(dir,'evidence.json'))).includes('test-secret'));
+    const stored = readEvidence(join(dir,'evidence.json'));
+    assert.ok(!JSON.stringify(stored).includes('test-secret'));
+    const { stableLabelCatalogId, errorSignature } = await import('../dist/error-identity.js');
+    const matching = stored.filter(item => item.label_id === stableLabelCatalogId('http failure') && item.error_key === errorSignature('503', 'Service Unavailable'));
+    assert.equal(matching.length, 3);
+    assert.equal(matching[0].response.status, 503);
     assert.equal(evidence[0].evidence.request.url, origin);
   } finally { await rm(dir, {recursive:true, force:true}); await new Promise(resolve => server.close(resolve)); }
 });

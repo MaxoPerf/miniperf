@@ -1,0 +1,51 @@
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import type { SampleEvent } from '@maxoperf/miniperf-sdk';
+export type FunctionalCase = { label: string; status: 'passed' | 'failed' | 'skipped' | 'broken'; timestampMs: number; elapsedMs: number; message?: string; responseCode?: string };
+export type FunctionalIdentity = { scenarioId: string; scenarioRef?: string; executor: string };
+const array = (x: any): any[] => x === undefined ? [] : Array.isArray(x) ? x : [x];
+export function readJUnitCases(text: string): FunctionalCase[] {
+  if (XMLValidator.validate(text) !== true) throw new Error('Invalid JUnit XML');
+  const root = new XMLParser({ignoreAttributes:false,attributeNamePrefix:'@_',parseAttributeValue:false}).parse(text);
+  if (!root.testsuites && !root.testsuite) throw new Error('Missing JUnit test suite');
+  const cases: FunctionalCase[] = [];
+  const visit = (suite: any, inherited: number) => {
+    const parsed = Date.parse(suite['@_timestamp'] ?? '');
+    const timestamp = Number.isFinite(parsed) ? parsed : inherited;
+    for (const item of array(suite.testcase)) {
+      const status = item.error !== undefined ? 'broken' : item.failure !== undefined ? 'failed' : item.skipped !== undefined ? 'skipped' : 'passed';
+      const detail = item.error ?? item.failure ?? item.skipped;
+      const seconds = Number(item['@_time'] ?? 0);
+      if (!Number.isFinite(seconds) || seconds < 0 || !item['@_name']) throw new Error('Invalid JUnit case');
+      cases.push({ label: [item['@_classname'], item['@_name']].filter(Boolean).join('::'), status, timestampMs: timestamp, elapsedMs: seconds * 1000, ...(detail && typeof detail === 'object' && detail['@_message'] ? {message:String(detail['@_message'])} : {}) });
+    }
+    for (const child of array(suite.testsuite)) visit(child, timestamp);
+  };
+  for (const suite of array(root.testsuites?.testsuite ?? root.testsuite)) visit(suite, Date.now());
+  return cases;
+}
+export function readPlaywrightCases(text: string): {cases: FunctionalCase[]; traces: {path:string;label:string}[]} {
+  const report = JSON.parse(text), cases: FunctionalCase[] = [], traces: {path:string;label:string}[] = [];
+  if (!Array.isArray(report.suites)) throw new Error('Invalid Playwright result report');
+  const visit = (node: any) => {
+    for (const spec of node.specs ?? []) for (const test of spec.tests ?? []) {
+      const last = test.results?.at(-1), raw = last?.status ?? test.status;
+      const status = raw === 'passed' ? 'passed' : raw === 'skipped' || test.expectedStatus === 'skipped' ? 'skipped' : raw === 'failed' || raw === 'timedOut' ? 'failed' : 'broken';
+      for (const attachment of last?.attachments ?? []) if (attachment.name === 'trace' && typeof attachment.path === 'string') traces.push({path:attachment.path,label:spec.title});
+      const parsed = Date.parse(last?.startTime ?? '');
+      cases.push({label:spec.title,status,timestampMs:Number.isFinite(parsed)?parsed:Date.now(),elapsedMs:last?.duration ?? 0,message:last?.error?.message});
+    }
+    for (const child of node.suites ?? []) visit(child);
+  };
+  for (const suite of report.suites) visit(suite);
+  return {cases,traces};
+}
+export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity): SampleEvent[] {
+  return cases.flatMap(item => {
+    const common = { timestamp:item.timestampMs, timestampMs:item.timestampMs, ...identity, label:item.label };
+    const sample: SampleEvent = {kind:'functional-case',...common,status:item.status,elapsedMs:item.elapsedMs,...(item.message ? {message:item.message} : {})};
+    return item.status === 'skipped' ? [sample] : [sample,{kind:'observation',...common,sampleKind:'transaction',...(item.responseCode === undefined ? {} : {responseCode:item.responseCode}),outcome:item.status === 'passed' ? 'passed' : 'failed_assertion',elapsedMs:item.elapsedMs}];
+  });
+}
+export function parseFunctionalReport(format:'junit-xml'|'playwright-json', text:string, identity:FunctionalIdentity): SampleEvent[] {
+  return caseEvents(format === 'junit-xml' ? readJUnitCases(text) : readPlaywrightCases(text).cases, identity);
+}

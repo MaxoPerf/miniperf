@@ -26,3 +26,11 @@ test('native Newman executes collection against HTTP target and reports assertio
     assert.ok(error); assert.equal(count,1); assert.equal(events.filter(e=>e.kind==='observation').length,1); assert.equal(events.find(e=>e.kind==='functional-case').status,'failed'); assert.equal(events.find(e=>e.kind==='observation').responseCode,'200');
   } finally {await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
 });
+
+test('native Robot suite preserves passing, failed and skipped cases', {skip:!process.env.MINIPERF_TEST_ROBOT && 'Set MINIPERF_TEST_ROBOT to run the native Robot suite'}, async () => {
+  const dir=await mkdtemp(join(tmpdir(),'functional-robot-'));
+  try { await writeFile(join(dir,'cases.robot'), '*** Test Cases ***\nPass case\n    Should Be Equal    a    a\nFail case\n    Should Be Equal    a    b\nSkip case\n    Skip    disabled\n');
+    const {events,error}=await execute('robot',dir,'cases.robot',process.env.MINIPERF_TEST_ROBOT);
+    assert.ok(error); assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed','skipped']); assert.equal(events.filter(e=>e.kind==='observation').length,2);
+  } finally {await rm(dir,{recursive:true,force:true});}
+});

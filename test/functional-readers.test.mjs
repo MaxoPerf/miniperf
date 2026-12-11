@@ -1,0 +1,16 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {parseFunctionalReport} from '../dist/executors/functional/readers.js';
+test('native XML and Playwright JSON share case and observation semantics', () => {
+  const identity = {scenarioId:'s',scenarioRef:'suite',executor:'pytest'};
+  const xml = '<testsuites><testsuite timestamp="2026-01-01T00:00:00Z"><testcase classname="m" name="pass" time="0.125"/><testcase classname="m" name="bad" time="0.1"><failure message="assert"/></testcase><testcase classname="m" name="skip" time="0"><skipped/></testcase></testsuite></testsuites>';
+  const events = parseFunctionalReport('junit-xml',xml,identity);
+  assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status),['passed','failed','skipped']);
+  assert.equal(events.find(e=>e.kind==='observation').elapsedMs,125);
+  assert.equal(events.filter(e=>e.kind==='observation').length,2);
+  const report={suites:[{specs:[{title:'case',tests:[{results:[{status:'failed',duration:12,startTime:'2026-01-01T00:00:00Z'}]}]}]}]};
+  const pw=parseFunctionalReport('playwright-json',JSON.stringify(report),{...identity,executor:'playwright'});
+  assert.equal(pw.find(e=>e.kind==='observation').elapsedMs,12);
+  assert.equal(pw.find(e=>e.kind==='functional-case').status,'failed');
+  assert.throws(()=>parseFunctionalReport('junit-xml','not xml',identity));
+});

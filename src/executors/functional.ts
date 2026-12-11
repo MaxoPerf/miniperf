@@ -1,20 +1,19 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join, relative, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
+import { readJUnitCases, readPlaywrightCases, caseEvents, type FunctionalCase } from './functional/readers.js';
 import { observedFailures } from './functional/trace.js';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 
 type Execution = { scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; moduleSettings?: Record<string, unknown>; captureErrorBodies?: boolean };
-type Case = { label: string; status: 'passed' | 'failed' | 'skipped' | 'broken'; timestampMs: number; elapsedMs: number; message?: string; responseCode?: string };
-const pytestPlugin = `import json, os, time\n\ndef pytest_runtest_logreport(report):\n    if report.when == 'teardown' and report.passed: return\n    if report.when == 'setup' and report.passed: return\n    status = ('skipped' if report.skipped else ('broken' if report.when != 'call' else ('failed' if report.failed else 'passed')))\n    record = dict(label=report.nodeid, status=status, timestampMs=int(time.time()*1000), elapsedMs=report.duration*1000, message=str(report.longrepr) if not report.passed else None)\n    with open(os.environ['MINIPERF_CASES'], 'a', encoding='utf-8') as stream: stream.write(json.dumps(record)+'\\n')\n`;
 function asExecution(config: unknown): Execution {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Functional execution requires a configuration');
   const value = config as Execution;
   if (!value.scenario || typeof value.scenario !== 'object' || typeof value.scenario.script !== 'string' || !value.scenario.script) throw new Error('Functional execution requires scenario.script');
   return value;
 }
-function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman'): LifecycleModule {
+function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'robot'): LifecycleModule {
   return { create(config): LifecycleInstance {
     const execution = asExecution(config);
     const settings = execution.moduleSettings ?? {};
@@ -29,12 +28,11 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman'): Life
     return {
       async prepare() {
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
-        await writeFile(join(dir, 'miniperf_pytest_plugin.py'), pytestPlugin);
       },
       startup(context) {
         if (context.signal.aborted) throw context.signal.reason;
-        const args = executor === 'pytest' ? [script, '-p', 'miniperf_pytest_plugin', '-q'] : executor === 'playwright' ? ['test', script, '--reporter=json', '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json', '--reporter-json-export', join(dir, 'native.json')];
-        child = spawn(command, args, { cwd, env: { ...process.env, PYTHONPATH: [dir, process.env.PYTHONPATH].filter(Boolean).join(delimiter), MINIPERF_CASES: join(dir, 'cases.jsonl'), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json') }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+        const args = executor === 'pytest' ? [script, `--junitxml=${join(dir, 'junit.xml')}`, '-q'] : executor === 'robot' ? ['--outputdir', dir, '--output', 'NONE', '--log', 'NONE', '--report', 'NONE', '--xunit', 'junit.xml', script] : executor === 'playwright' ? ['test', script, '--reporter=json', '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json', '--reporter-json-export', join(dir, 'native.json')];
+        child = spawn(command, args, { cwd, env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json') }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
         child.stdout?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
         child.stderr?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
         close = new Promise((resolveClose) => { child!.once('error', error => { launchError = error; done = true; resolveClose({ code: null, signal: null }); }); child!.once('close', (code, signal) => { done = true; resolveClose({ code, signal }); }); });
@@ -47,30 +45,25 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman'): Life
         if (launchError) throw new Error(`Unable to launch ${executor}: ${launchError.message}`);
         if (!processed) {
           processed = true;
-          let contents = '';
-          try { contents = await readFile(join(dir, 'cases.jsonl'), 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-          const parsed: Case[] = contents.split('\n').filter(Boolean).map(line => JSON.parse(line) as Case);
-          const cases: Case[] = [...new Map(parsed.map(item => [item.label, item])).values()];
+          const cases: FunctionalCase[] = [];
           const traces: { path: string; label: string }[] = [];
-          if (executor === 'playwright') {
+          if (executor === 'pytest' || executor === 'robot' || executor === 'playwright') {
             try {
-              const report = JSON.parse(await readFile(join(dir, 'playwright.json'), 'utf8')) as { suites?: unknown[] };
-              const visit = (node: any): void => {
-                for (const spec of node.specs ?? []) for (const test of spec.tests ?? []) {
-                  const last = test.results?.at(-1);
-                  const raw = last?.status ?? test.status;
-                  const status = raw === 'passed' ? 'passed' : raw === 'skipped' || test.expectedStatus === 'skipped' ? 'skipped' : raw === 'failed' || raw === 'timedOut' ? 'failed' : 'broken';
-                  if (execution.captureErrorBodies !== false) for (const attachment of last?.attachments ?? []) {
-                    if (attachment.name !== 'trace' || typeof attachment.path !== 'string') continue;
-                    const path = resolve(attachment.path), rel = relative(dir, path);
-                    if (rel.startsWith('..') || !rel) throw new Error('Playwright trace outside private artifact directory');
-                    traces.push({ path, label: spec.title });
-                  }
-                  cases.push({ label: spec.title, status, timestampMs: last?.startTime ? Date.parse(last.startTime) : Date.now(), elapsedMs: last?.duration ?? 0, message: last?.error?.message });
+              const path = join(dir, executor === 'playwright' ? 'playwright.json' : 'junit.xml');
+              if ((await stat(path)).size > 16 * 1024 * 1024) throw new Error(`${executor} report exceeds 16 MiB processing budget`);
+              const text = await readFile(path, 'utf8');
+              if (executor !== 'playwright') {
+                const parsed = readJUnitCases(text);
+                cases.push(...new Map(parsed.map(item => [item.label, item])).values());
+              } else {
+                const parsed = readPlaywrightCases(text);
+                cases.push(...parsed.cases);
+                if (execution.captureErrorBodies !== false) for (const attachment of parsed.traces) {
+                  const path = resolve(attachment.path), rel = relative(dir, path);
+                  if (rel.startsWith('..') || !rel) throw new Error('Playwright trace outside private artifact directory');
+                  traces.push({path, label:attachment.label});
                 }
-                for (const nested of node.suites ?? []) visit(nested);
-              };
-              for (const suite of report.suites ?? []) visit(suite);
+              }
             } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
           }
           if (executor === 'mocha' || executor === 'newman') {
@@ -93,11 +86,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman'): Life
             } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
           }
           if (result.code === 0 && cases.length === 0) throw new Error(`${executor} produced no native result report`);
-          for (const item of cases) {
-            const identity = { timestamp: item.timestampMs, timestampMs: item.timestampMs, scenarioId, ...(execution.scenarioName ? { scenarioRef: execution.scenarioName } : {}), executor, label: item.label };
-            await context.emit({ kind: 'functional-case', ...identity, status: item.status, elapsedMs: item.elapsedMs, ...(item.message ? { message: item.message } : {}) });
-            if (item.status !== 'skipped') await context.emit({ kind: 'observation', ...identity, sampleKind: 'transaction', ...(item.responseCode === undefined ? {} : { responseCode: item.responseCode }), outcome: item.status === 'passed' ? 'passed' : 'failed_assertion', elapsedMs: item.elapsedMs });
-          }
+          for (const event of caseEvents(cases, {scenarioId, ...(execution.scenarioName ? {scenarioRef:execution.scenarioName} : {}), executor})) await context.emit(event);
           for (const trace of traces) for (const evidence of await observedFailures(trace.path, trace.label, scenarioId, execution.scenarioName ?? scenarioId)) await context.emit({ kind: 'failed-exchange', timestamp: evidence.timestamp as number, evidence });
         }
         if (result.code !== 0) throw new Error(`${executor} exited ${result.code ?? result.signal}: ${failure.trim() || 'native test run failed'}`);
@@ -115,4 +104,4 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman'): Life
     };
   } };
 }
-export const functionalExecutors: Record<string, LifecycleModule> = { pytest: moduleFor('pytest'), playwright: moduleFor('playwright'), mocha: moduleFor('mocha'), newman: moduleFor('newman') };
+export const functionalExecutors: Record<string, LifecycleModule> = { pytest: moduleFor('pytest'), playwright: moduleFor('playwright'), mocha: moduleFor('mocha'), newman: moduleFor('newman'), robot: moduleFor('robot') };

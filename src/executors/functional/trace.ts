@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { errorSignature, stableLabelCatalogId } from '../../error-identity.js';
 import { open, type Entry } from 'yauzl';
 
 type Header = { name: string; value: string };
@@ -36,9 +36,9 @@ export async function observedFailures(path: string, label: string, scenarioId: 
       const body = (sha?: string): Buffer | null => sha ? files.get(`resources/${sha}`) ?? null : null;
       const requestBody = x.request.postData?.text !== undefined ? Buffer.from(x.request.postData.text) : body(x.request.postData?._sha1);
       const responseBody = body(x.response.content?._sha1);
-      const labelId = createHash('sha256').update(label).digest('hex').slice(0, 20);
+      const labelId = stableLabelCatalogId(label);
       const code = String(status), message = x.response.statusText ?? '';
-      out.push({ timestamp, scenario_id: scenarioId, scenario_ref: scenarioRef, executor: 'playwright', label_id: labelId, sample_label: label, duration_ms: x.time, response_code: code, response_message: message, error_key: `${code} ${message}`.trim(), capture_source: 'playwright-trace', request: { method: x.request.method, url: x.request.url, headers: headers(x.request.headers), body: requestBody, body_content_type: x.request.postData?.mimeType ?? null, body_availability: requestBody ? (requestBody.length ? 'captured' : 'known_empty') : 'unavailable' }, response: { status, headers: headers(x.response.headers), body: responseBody, body_content_type: x.response.content?.mimeType ?? null, body_availability: responseBody ? (responseBody.length ? 'captured' : 'known_empty') : x.response.bodySize === 0 ? 'known_empty' : 'unavailable' } });
+      out.push({ timestamp, scenario_id: scenarioId, scenario_ref: scenarioRef, executor: 'playwright', label_id: labelId, sample_label: label, duration_ms: x.time, response_code: code, response_message: message, error_key: errorSignature(code, message), capture_source: 'playwright-trace', request: { method: x.request.method, url: x.request.url, headers: headers(x.request.headers), body: requestBody, body_content_type: x.request.postData?.mimeType ?? null, body_availability: requestBody ? (requestBody.length ? 'captured' : 'known_empty') : 'unavailable' }, response: { status, headers: headers(x.response.headers), body: responseBody, body_content_type: x.response.content?.mimeType ?? null, body_availability: responseBody ? (responseBody.length ? 'captured' : 'known_empty') : x.response.bodySize === 0 ? 'known_empty' : 'unavailable' } });
     }
   }
   return out;
