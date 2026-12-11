@@ -9,7 +9,7 @@ const profiles = {
     ['classic-siege', '^native siege', 2],
     ['classic-tsung', '^actual Tsung', 1],
     ['classic-vegeta', '^actual vegeta', 1],
-    ['vegeta-evidence', '^native Vegeta CLI', 2],
+    ['vegeta-evidence', '^native Vegeta CLI', 3],
     ['native-load-cli', '^CLI launches native (ab|siege|tsung|vegeta|external) ', 5],
   ],
   python: [

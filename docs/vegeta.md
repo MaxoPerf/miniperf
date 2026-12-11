@@ -6,4 +6,17 @@ Set `settings.captureErrorBodies: true` to retain examples of failed requests. T
 
 With capture enabled, Vegeta reads up to 65,537 response bytes. The extra byte distinguishes an exactly 64 KiB response from a longer prefix. For a larger response with a valid native `Content-Length`, the retained item reports the entity length and truncation. When the prefix fills and the native result lacks the full length, the response body is marked unavailable. An empty HTTP response records `known_empty`. A failed connection has no response body or headers.
 
-To inspect the measured request population, run `miniperf inspect <artifacts-dir> --tier=request --filter=passed`. Add `--show-evidence` to the unfiltered or failed-request query for retained examples. The default pass/fail reporter evaluates transactions. A Vegeta-only run with the default `fail>0` rule can therefore exit successfully even when its request results include HTTP failures. Saved local results remain in the configured artifacts directory until it is removed.
+To inspect the measured request population, run `miniperf inspect <artifacts-dir> --tier=request --filter=passed`. Add `--show-evidence` to the unfiltered or failed-request query for retained examples. The default pass/fail reporter evaluates transactions. A Vegeta-only run with the default `fail>0` rule can therefore exit successfully even when its request results include HTTP failures. To fail a run on request errors, use a pass/fail reporter with an explicit request-tier criterion.
+
+```yaml
+reporting:
+  - module: passfail
+    criteria:
+      - tier: request
+        subject: fail
+        condition: ">"
+        threshold: 0
+        stop: false
+```
+
+With this rule, a measured failed request makes the finished run exit with code 3. Saved local results remain in the configured artifacts directory until it is removed.

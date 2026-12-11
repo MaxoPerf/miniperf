@@ -46,13 +46,13 @@ async function suite(t){
   });
   server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>server.close(r)));
   const origin='http://127.0.0.1:'+server.address().port;
-  async function run(name,capture,{corrupt=false}={}){
+  async function run(name,capture,{corrupt=false,criteria=['fail>0, continue as failed']}={}){
     const out=join(root,name);
     const plan={settings:{'artifacts-dir':out,captureErrorBodies:capture,'check-interval':'25ms'},modules:{vegeta:{path:wrapper}},
       execution:[{executor:'vegeta',scenario:'exchange','scenario-id':'vegeta-local',throughput:labels.length,'hold-for':'1s'}],
       scenarios:{exchange:{requests:labels.map(label=>({label,url:origin+'/'+label+(label==='text'?'?token=query-fixture':''),
         method:'POST',headers:{Authorization:'Bearer synthetic-request'},body:'input-payload'}))}},
-      reporting:[{module:'passfail',criteria:['fail>0, continue as failed']}]};
+      reporting:[{module:'passfail',criteria}]};
     const yaml=join(root,name+'.json');await writeFile(yaml,JSON.stringify(plan));
     let code=0,log='';
     try {({stdout:log}=await exec(process.execPath,[cli,'-n',yaml],{cwd:root,env:{...process.env,TMPDIR:temp,TEMP:temp,TMP:temp,VEGETA_CAP_LOG:join(root,name+'.cap'),VEGETA_CORRUPT_FINAL_ROW:corrupt?'1':'0'}}));}
@@ -151,4 +151,26 @@ test('native Vegeta CLI cleans raw native files after a partially decoded attack
   assert.deepEqual(await readdir(f.temp),[]);
   assert.ok(!(await readdir(out)).some(name=>name.startsWith('vegeta-')||/\.(?:gob|jsonl)$/.test(name)));
   assert.doesNotMatch(log,/input-payload|response-secret-fixture|session=response-cookie-fixture/);
+});
+
+test('native Vegeta CLI request-tier criterion fails the run and retains the measured request population', {skip:!tool}, async t=>{
+  const f=await suite(t);
+  const criteria=[{tier:'request',subject:'fail',condition:'>',threshold:0,stop:false,message:'native request failures'}];
+  const {out,code,log}=await f.run('criteria',true,{criteria});
+  assert.equal(code,3,log);
+  assert.match(log,/native request failures/);
+  const passed=await inspect(out,'--filter=passed');
+  const failed=await inspect(out,'--filter=failed_error_code','--show-evidence');
+  assert.equal(passed.summary.count,1);
+  assert.equal(failed.summary.count,labels.length-1);
+  assert.ok(passed.summary.p95Ms<failed.summary.p95Ms);
+  assert.equal(failed.evidence.length,3*(labels.length-1));
+  assert.ok(failed.evidence.every(row=>row.sample_kind==='request'));
+  assert.deepEqual(await readdir(f.temp),[]);
+  if(process.env.MINIPERF_VEGETA_CRITERIA_RECEIPT){
+    await writeFile(process.env.MINIPERF_VEGETA_CRITERIA_RECEIPT,JSON.stringify({
+      rule:criteria[0],exit:code,requests:f.hits.length,passed:passed.summary.count,failed:failed.summary.count,
+      passedP95Ms:passed.summary.p95Ms,failedP95Ms:failed.summary.p95Ms,errorRoles:failed.evidence.length,
+    },null,2)+'\n');
+  }
 });
