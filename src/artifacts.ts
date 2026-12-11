@@ -1,92 +1,124 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { stringify } from 'yaml';
 
 export type LogLevel = 'debug' | 'info' | 'warning' | 'error';
 export type DumpPhase = 'effective' | 'merged';
-export interface ArtifactOptions {
-  directory?: string;
-  cwd?: string;
-  now?: Date;
-  env?: NodeJS.ProcessEnv;
-  /** Undefined creates a run log, empty disables it; a path transfers an existing log. */
-  logPath?: string;
-  effective: unknown;
-  merged?: unknown;
-  consoleLevel?: LogLevel;
-  verbose?: boolean;
-  console?: (line: string) => void;
-}
-export interface RunArtifacts {
-  directory: string;
-  logPath: string | null;
-  capture(phase: DumpPhase, config: unknown): {dump_phase: DumpPhase; files: string[]};
-  write(level: LogLevel, message: string): void;
-  close(): void;
-}
+type ConsoleOptions = { cwd?: string; logPath?: string; consoleLevel?: LogLevel; verbose?: boolean; console?: (line: string) => void };
+export interface ArtifactOptions extends ConsoleOptions { directory?: string; now?: Date; env?: NodeJS.ProcessEnv; effective: unknown; merged?: unknown; logger?: EarlyLogger }
+export interface EarlyLogger { readonly logPath: string | null; write(level: LogLevel, message: string): void; attach(directory: string, configs: unknown[]): string | null; addSecrets(config: unknown): void; close(): void }
+export interface RunArtifacts { directory: string; readonly logPath: string | null; capture(phase: DumpPhase, config: unknown): {dump_phase: DumpPhase; files: string[]}; write(level: LogLevel, message: string): void; close(): void }
 const levels: Record<LogLevel, number> = {debug: 0, info: 1, warning: 2, error: 3};
 const pad = (value: number, width = 2) => String(value).padStart(width, '0');
 function formatDirectory(pattern: string, date: Date, env: NodeJS.ProcessEnv): string {
   const formats: Record<string, string> = {Y: String(date.getFullYear()), m: pad(date.getMonth() + 1), d: pad(date.getDate()), H: pad(date.getHours()), M: pad(date.getMinutes()), S: pad(date.getSeconds()), f: pad(date.getMilliseconds() * 1000, 6), '%': '%'};
   return pattern.replace(/%([YmdHMSf%])/g, (_, key: string) => formats[key]!).replace(/\$\{([^}]+)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (match, a: string | undefined, b: string | undefined) => env[a ?? b!] ?? match);
 }
-
+const sensitive = /(?:password|passwd|secret|token|authorization|cookie|api[-_]?key|credential)$/i;
+function scrubText(input: string): string {
+  return input.replace(/https?:\/\/[^\s"'<>]+/gi, match => {
+    try {
+      const url = new URL(match);
+      if (url.username || url.password) { url.username = 'redacted'; url.password = ''; }
+      if (url.pathname !== '/') url.pathname = '/********';
+      for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '********');
+      url.hash = '';
+      return url.toString();
+    } catch { return '[redacted URL]'; }
+  }).replace(/\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key)\s*[:=]\s*[^\r\n]*/gi, '$1: ********')
+    .replace(/\b([\w-]*(?:password|passwd|secret|token|api[-_]?key|credential))\s*[:=]\s*([^\s,;]+)/gi, '$1: ********');
+}
+function sanitize(value: unknown, key = '', seen = new WeakSet<object>()): unknown {
+  if (typeof value === 'string') return value && sensitive.test(key) ? '********' : scrubText(value);
+  if (typeof value === 'number' && !Number.isFinite(value)) return String(value);
+  if (value === null || typeof value !== 'object') return value;
+  if (seen.has(value)) throw new TypeError('Configuration contains a circular reference');
+  seen.add(value);
+  const result = Array.isArray(value) ? value.map(item => sanitize(item, '', seen)) : Object.fromEntries(Object.entries(value).map(([k, v]) => [k, sanitize(v, k, seen)]));
+  seen.delete(value);
+  return result;
+}
+function collectSecrets(value: unknown, key = '', out = new Set<string>(), seen = new WeakSet<object>()): Set<string> {
+  if (typeof value === 'string' && value && sensitive.test(key)) out.add(value);
+  if (value && typeof value === 'object' && !seen.has(value)) {
+    seen.add(value);
+    if (Array.isArray(value)) value.forEach(v => collectSecrets(v, '', out, seen));
+    else Object.entries(value).forEach(([k, v]) => collectSecrets(v, k, out, seen));
+  }
+  return out;
+}
+function reserve(directory: string, prefix: string, suffix: string): string {
+  for (let n = 0; ; n++) {
+    const path = join(directory, `${prefix}${n ? `-${n}` : ''}${suffix}`);
+    try { closeSync(openSync(path, 'wx', 0o600)); return path; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  }
+}
+/** Begin logging before configuration is read. Call attach after artifact creation. */
+export function createEarlyLogger(options: ConsoleOptions = {}): EarlyLogger {
+  const tempDir = options.logPath === undefined ? mkdtempSync(join(tmpdir(), 'miniperf-log-')) : null;
+  let path: string | null = options.logPath === '' ? null : tempDir ? join(tempDir, 'early.log') : resolve(options.cwd ?? process.cwd(), options.logPath!);
+  if (path) appendFileSync(path, '', {mode: 0o600});
+  let closed = false;
+  const secrets = new Set<string>();
+  const scrub = (s: string) => [...secrets].sort ( (a, b) => b.length - a.length ).reduce((v, secret) => v.split(secret).join('********'), scrubText(s));
+  return {
+    get logPath() { return path; },
+    write(level, message) {
+      if (closed) throw new Error('Logger is closed');
+      const date = new Date();
+      const safe = scrub(message);
+      if (path) appendFileSync(path, `[${date.toISOString()} ${level.toUpperCase()} miniperf] ${safe}\n`, {mode: 0o600});
+      if (levels[level] >= levels[options.consoleLevel ?? (options.verbose ? 'debug' : 'info')]) {
+        const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+        (options.console ?? (line => process.stdout.write(line)))(options.verbose ? `[${date.toISOString()} ${level.toUpperCase()} miniperf] ${safe}\n` : `${time} ${level.toUpperCase()}: ${safe}\n`);
+      }
+    },
+    addSecrets(config) { collectSecrets(config, '', secrets); },
+    attach(directory, configs) {
+      if (closed) throw new Error('Logger is closed');
+      configs.forEach(config => collectSecrets(config, '', secrets));
+      if (!path) return null;
+      const contents = scrub(readFileSync(path, 'utf8'));
+      const target = reserve(directory, 'miniperf', '.log');
+      try { writeFileSync(target, contents); } catch (error) { unlinkSync(target); throw error; }
+      // Explicit logs may predate this run; keep them intact, even on transfer failure.
+      if (tempDir) rmSync(tempDir, {recursive: true, force: true});
+      path = target;
+      return path;
+    },
+    close() { closed = true; },
+  };
+}
 /** Writes shareable snapshots without copying original configuration files. */
 export function createRunArtifacts(options: ArtifactOptions): RunArtifacts {
   const cwd = options.cwd ?? process.cwd();
-  const now = options.now ?? new Date();
-  const directory = resolve(cwd, formatDirectory(options.directory ?? '%Y-%m-%d_%H-%M-%S.%f', now, options.env ?? process.env));
+  const directory = resolve(cwd, formatDirectory(options.directory ?? '%Y-%m-%d_%H-%M-%S.%f', options.now ?? new Date(), options.env ?? process.env));
   mkdirSync(directory, {recursive: true, mode: 0o700});
-  const secrets = new Set<string>();
-  function sanitize(value: unknown, key = '', seen = new WeakSet<object>()): unknown {
-    if (typeof value === 'string' && value && /(password|secret|token)$/i.test(key)) { secrets.add(value); return '********'; }
-    if (typeof value === 'number' && !Number.isFinite(value)) return String(value);
-    if (value === null || typeof value !== 'object') return value;
-    if (seen.has(value)) throw new TypeError('Configuration contains a circular reference');
-    seen.add(value);
-    const result = Array.isArray(value) ? value.map(item => sanitize(item, '', seen)) : Object.fromEntries(Object.entries(value).map(([k, v]) => [k, sanitize(v, k, seen)]));
-    seen.delete(value);
-    return result;
-  }
-  // Gather secrets from both snapshots before transferring logs.
-  sanitize(options.effective);
-  if (options.merged !== undefined) sanitize(options.merged);
-  const scrub = (text: string) => [...secrets].sort((a, b) => b.length - a.length).reduce((s, secret) => s.split(secret).join('********'), text);
-  const logPath = options.logPath === '' ? null : resolve(directory, 'miniperf.log');
-  if (logPath) {
-    const source = options.logPath === undefined ? null : resolve(cwd, options.logPath);
-    if (source && !existsSync(source)) appendFileSync(source, '', {mode: 0o600});
-    const contents = source ? scrub(readFileSync(source, 'utf8')) : '';
-    if (source && existsSync(source) && existsSync(logPath) && realpathSync(source) === realpathSync(logPath)) {
-      writeFileSync(logPath, contents, {mode: 0o600});
-    } else {
-      writeFileSync(logPath, contents, {mode: 0o600});
-      if (source && existsSync(source)) unlinkSync(source);
-    }
-  }
+  const logger = options.logger ?? createEarlyLogger(options);
   let closed = false;
+  const names = new Map<DumpPhase, string[]>();
   const capture = (phase: DumpPhase, config: unknown) => {
     if (closed) throw new Error('Artifact writer is closed');
+    logger.addSecrets(config);
     const safe = sanitize(config);
-    const files = [resolve(directory, `${phase}.yml`), resolve(directory, `${phase}.json`)];
+    let files = names.get(phase);
+    if (!files) {
+      // Reserve each file atomically; this protects pre-existing and concurrent runs.
+      const yaml = reserve(directory, phase, '.yml');
+      try { files = [yaml, reserve(directory, phase, '.json')]; }
+      catch (error) { unlinkSync(yaml); throw error; }
+      names.set(phase, files);
+    }
     writeFileSync(files[0]!, stringify(safe), {mode: 0o600});
     writeFileSync(files[1]!, `${JSON.stringify(safe, null, 2)}\n`, {mode: 0o600});
     return {dump_phase: phase, files};
   };
-  capture('effective', options.effective);
-  if (options.merged !== undefined) capture('merged', options.merged);
-  return {
-    directory, logPath, capture,
-    write(level, message) {
-      if (closed) throw new Error('Artifact writer is closed');
-      const date = new Date();
-      const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-      const safe = scrub(message);
-      if (logPath) appendFileSync(logPath, `[${date.toISOString()} ${level.toUpperCase()} miniperf] ${safe}\n`, {mode: 0o600});
-      if (levels[level] >= levels[options.consoleLevel ?? (options.verbose ? 'debug' : 'info')]) {
-        (options.console ?? (line => process.stdout.write(line)))(options.verbose ? `[${date.toISOString()} ${level.toUpperCase()} miniperf] ${safe}\n` : `${time} ${level.toUpperCase()}: ${safe}\n`);
-      }
-    },
-    close() { closed = true; },
-  };
+  try {
+    capture('effective', options.effective);
+    if (options.merged !== undefined) capture('merged', options.merged);
+    logger.attach(directory, [options.effective, options.merged]);
+  } catch (error) { if (!options.logger) logger.close(); throw error; }
+  return {directory, get logPath() { return logger.logPath; }, capture, write: logger.write, close() { closed = true; logger.close(); }};
 }

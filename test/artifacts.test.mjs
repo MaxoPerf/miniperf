@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { createRunArtifacts } from '../dist/artifacts.js';
+import { createRunArtifacts, createEarlyLogger } from '../dist/artifacts.js';
 
 function fixture(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'miniperf-artifacts-'));
@@ -35,7 +35,7 @@ test('transfers explicit logs, scrubs secrets and filters console', () => fixtur
   writeFileSync(old, 'before sensitive-value\n');
   const output = [];
   const artifacts = createRunArtifacts({cwd: dir, directory: 'run', logPath: old, effective: {accessToken: 'sensitive-value'}, consoleLevel: 'warning', console: line => output.push(line)});
-  assert.equal(existsSync(old), false);
+  assert.equal(readFileSync(old, 'utf8'), 'before sensitive-value\n');
   artifacts.write('debug', 'secret sensitive-value');
   artifacts.write('warning', 'warning sensitive-value');
   const log = readFileSync(artifacts.logPath, 'utf8');
@@ -62,4 +62,46 @@ test('expands timestamp and environment and fails when directory is a file', () 
   assert.equal(artifacts.directory, join(dir, 'output', '2026-01-02_03-04-05.006000'));
   writeFileSync(join(dir, 'file'), 'x');
   assert.throws(() => createRunArtifacts({cwd: dir, directory: 'file', effective: {}}));
+}));
+
+
+test('collision-safe files and concurrent writers preserve each run', () => fixture(dir => {
+  mkdirSync(join(dir, 'run'));
+  writeFileSync(join(dir, 'run', 'effective.yml'), 'original');
+  writeFileSync(join(dir, 'run', 'miniperf.log'), 'original log');
+  const a = createRunArtifacts({cwd: dir, directory: 'run', effective: {run: 'a'}, console: () => {}});
+  const b = createRunArtifacts({cwd: dir, directory: 'run', effective: {run: 'b'}, console: () => {}});
+  a.write('info', 'a'); b.write('info', 'b');
+  assert.notEqual(a.logPath, b.logPath);
+  assert.equal(readFileSync(join(dir, 'run', 'effective.yml'), 'utf8'), 'original');
+  assert.equal(readFileSync(join(dir, 'run', 'miniperf.log'), 'utf8'), 'original log');
+  assert.equal(JSON.parse(readFileSync(join(dir, 'run', 'effective.json'), 'utf8')).run, 'a');
+  assert.equal(JSON.parse(readFileSync(join(dir, 'run', 'effective-1.json'), 'utf8')).run, 'b');
+  a.close(); b.close();
+}));
+
+test('early logging transfers safely and scrubs resolved headers and URLs', () => fixture(dir => {
+  const original = join(dir, 'explicit.log');
+  writeFileSync(original, 'unrelated preexisting data\n');
+  const logger = createEarlyLogger({cwd: dir, logPath: original, console: () => {}});
+  logger.write('info', 'early authorization: Bearer abc');
+  const config = {headers: {Authorization: 'Bearer abc', 'X-Api-Key': 'keyvalue'}, url: 'https://user:pass@example.com/private-token?custom=secret#frag', secret: 'resolved-secret'};
+  const artifacts = createRunArtifacts({cwd: dir, directory: 'run', effective: config, logger});
+  artifacts.write('info', 'resolved-secret');
+  const log = readFileSync(artifacts.logPath, 'utf8');
+  const dump = readFileSync(join(dir, 'run', 'effective.json'), 'utf8');
+  for (const secret of ['Bearer abc', 'keyvalue', 'user:pass', 'private-token', 'custom=secret', 'resolved-secret']) assert.equal(dump.includes(secret), false);
+  assert.equal(log.includes('Bearer abc'), false);
+  assert.equal(log.includes('resolved-secret'), false);
+  assert.ok(readFileSync(original, 'utf8').startsWith('unrelated preexisting data'));
+  artifacts.close();
+}));
+
+test('failed attach leaves explicit log intact', () => fixture(dir => {
+  const original = join(dir, 'explicit.log');
+  writeFileSync(original, 'keep');
+  const logger = createEarlyLogger({logPath: original, console: () => {}});
+  assert.throws(() => logger.attach(join(dir, 'missing'), []));
+  assert.equal(readFileSync(original, 'utf8'), 'keep');
+  logger.close();
 }));
