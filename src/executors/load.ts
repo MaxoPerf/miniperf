@@ -124,6 +124,11 @@ class NativeLoad implements LifecycleInstance {
   private childError?: Error;
   private signalName: NodeJS.Signals | null = null;
   private drained = false;
+  private evidenceDrained = false;
+  private evidenceOffset = 0;
+  private evidencePending = '';
+  private evidenceDecoder = new StringDecoder('utf8');
+  private evidenceDropLine = false;
   private offset = 0;
   private pending = '';
   private decoder = new StringDecoder('utf8');
@@ -213,8 +218,8 @@ class NativeLoad implements LifecycleInstance {
   }
   async check(context: LifecycleContext): Promise<boolean> {
     if (!this.drained) { await this.drain(context, this.done); if (this.done) this.drained=true; }
+    await this.finishEvidence(context, this.done);
     if (!this.done) return false;
-    if (this.id === 'k6' && !this.native && this.config.captureErrorBodies === true) await this.k6Evidence(context);
     if (this.childError) throw new Error(`Failed to start ${this.id}: ${this.childError.message}`);
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
     return true;
@@ -224,7 +229,10 @@ class NativeLoad implements LifecycleInstance {
     try { if (process.platform !== 'win32') process.kill(-this.child.pid,'SIGTERM'); else this.child.kill('SIGTERM'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e; }
     await new Promise<void>(resolve => { if (this.done) return resolve(); const timer=setTimeout(() => { try { if (process.platform !== 'win32') process.kill(-this.child!.pid!,'SIGKILL'); else this.child!.kill('SIGKILL'); } catch {} },3000); this.child!.once('close',()=>{clearTimeout(timer); resolve();}); });
   }
-  async postProcess(context: LifecycleContext): Promise<void> { if (this.done && !this.drained) { this.drained=true; await this.drain(context, true); } }
+  async postProcess(context: LifecycleContext): Promise<void> { if (this.done && !this.drained) { this.drained=true; await this.drain(context, true); } if (this.done) await this.finishEvidence(context, true); }
+  private async finishEvidence(context:LifecycleContext, final:boolean):Promise<void> {
+    if (!this.evidenceDrained && this.id === 'k6' && !this.native && this.config.captureErrorBodies === true) { await this.k6Evidence(context,final); if (final) this.evidenceDrained=true; }
+  }
   private async drain(context: LifecycleContext, final: boolean): Promise<void> {
     let file;
     try { file=await open(this.samplePath,'r'); }
@@ -323,9 +331,37 @@ class NativeLoad implements LifecycleInstance {
     const opaqueBody=/^(?:application\/octet-stream|image\/|audio\/|video\/)/i.test(responseType);
     await this.evidence(context,{timestamp:sample.timestampMs,duration:sample.elapsedMs,label:sample.label,code:sample.code,message,method:sample.method ?? '',url:sample.url ?? null,requestHeaders:headers(sample.requestHeaders),responseHeaders,requestBody:sample.requestBody === undefined || !sample.method || ['GET','HEAD'].includes(sample.method.toUpperCase()) ? null : sample.requestBody,responseBody:(opaqueBody || sample.responseBody?.startsWith('Non-TEXT response data, cannot record:') || sample.responseBody?.includes('\uFFFD')) ? null : sample.responseBody ?? null,source:'jmeter-xml-jtl',status:Number.isInteger(status)&&status>=100&&status<=599?status:null});
   }
-  private async k6Evidence(context:LifecycleContext):Promise<void> {
-    const text=await readFile(join(this.dir,'stderr.log'),'utf8');
-    for (const line of text.split('\n')) {
+  private async k6Evidence(context:LifecycleContext, final:boolean):Promise<void> {
+    const file=await open(join(this.dir,'stderr.log'),'r');
+    try {
+      const size=(await file.stat()).size;
+      if (size < this.evidenceOffset) throw new Error('k6 diagnostics were truncated');
+      const buffer=Buffer.allocUnsafe(64*1024);
+      while (this.evidenceOffset < size) {
+        const {bytesRead}=await file.read(buffer,0,Math.min(buffer.length,size-this.evidenceOffset),this.evidenceOffset);
+        if (!bytesRead) break;
+        this.evidenceOffset += bytesRead;
+        await this.consumeEvidence(context,this.evidenceDecoder.write(buffer.subarray(0,bytesRead)),false);
+      }
+      if (final) await this.consumeEvidence(context,this.evidenceDecoder.end(),true);
+    } finally { await file.close(); }
+  }
+  private async consumeEvidence(context:LifecycleContext, chunk:string, final:boolean):Promise<void> {
+    this.evidencePending += chunk;
+    for (;;) {
+      const index=this.evidencePending.indexOf('\n');
+      if (index < 0 && !final) {
+        if (this.evidencePending.length > 8*1024*1024) { this.evidencePending=''; this.evidenceDropLine=true; }
+        break;
+      }
+      if (index < 0 && !this.evidencePending) break;
+      const line=index < 0 ? this.evidencePending : this.evidencePending.slice(0,index);
+      this.evidencePending=index < 0 ? '' : this.evidencePending.slice(index+1);
+      if (this.evidenceDropLine || line.length > 8*1024*1024) {
+        this.evidenceDropLine=false;
+        await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'k6',message:'An oversized diagnostics line was omitted from evidence'});
+        continue;
+      }
       if (!line.includes('MP_CAPTURE:')) continue;
       const matched=/\bmsg=("(?:\\.|[^"\\])*")/.exec(line);
       if (!matched) throw new Error('Invalid k6 evidence marker');
@@ -333,7 +369,11 @@ class NativeLoad implements LifecycleInstance {
       if (typeof decoded !== 'string' || !decoded.startsWith('MP_CAPTURE:')) continue;
       const event=JSON.parse(decoded.slice('MP_CAPTURE:'.length));
       const headers=(value:unknown):Record<string,string> => value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k,v])=>[k,Array.isArray(v)?v.join(', '):String(v)])) : {};
-      await this.evidence(context,{timestamp:event.timestamp,duration:event.duration,label:event.label,code:String(event.status),message:String(event.message),method:event.method,url:event.url ?? null,requestHeaders:headers(event.requestHeaders),responseHeaders:headers(event.responseHeaders),requestBody:typeof event.requestBody === 'string'?event.requestBody:null,responseBody:typeof event.responseBody === 'string'?event.responseBody:null,source:'k6-generated-http',status:event.status>=100?event.status:null});
+      const responseHeaders=headers(event.responseHeaders);
+      const contentType=Object.entries(responseHeaders).find(([key])=>key.toLowerCase()==='content-type')?.[1] ?? '';
+      const opaque=/^(?:application\/octet-stream|image\/|audio\/|video\/)/i.test(contentType);
+      const responseBody=typeof event.responseBody === 'string' && !opaque && !event.responseBody.includes('\uFFFD') ? event.responseBody : null;
+      await this.evidence(context,{timestamp:event.timestamp,duration:event.duration,label:event.label,code:String(event.status),message:String(event.message),method:event.method,url:event.url ?? null,requestHeaders:headers(event.requestHeaders),responseHeaders,requestBody:typeof event.requestBody === 'string'?event.requestBody:null,responseBody,source:'k6-generated-http',status:event.status>=100?event.status:null});
     }
   }
 

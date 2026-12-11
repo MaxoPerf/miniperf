@@ -267,3 +267,26 @@ test('CLI process delivers generated k6 observations and sanitized evidence', {s
   const rows=(await readFile(join(artifacts,kpi),'utf8')).trim().split('\n').map(JSON.parse);
   assert.ok(rows.some(row=>row.label==='checkout' && row.outcome==='failed_error_code' && row.count===1));
 });
+
+test('interrupting a generated k6 run preserves already observed failed exchange evidence', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const f=await fixture(t); const controller=new AbortController(), events=[];
+  const context={signal:controller.signal,emit:async e=>events.push(e),reportFailure:()=>{}};
+  const instance=await loadExecutors.k6.create({...common(f),scenario:{requests:[`${f.url}/fail`]},'hold-for':'30s',captureErrorBodies:true},context);
+  const run=runSchedule([{modules:[instance]}],{signal:controller.signal,context,checkIntervalMs:25});
+  const deadline=Date.now()+10000;
+  while ((!events.some(e=>e.kind==='failed-exchange') || !events.some(e=>e.kind==='observation')) && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,25));
+  assert.ok(events.some(e=>e.kind==='observation'));
+  assert.ok(events.some(e=>e.kind==='failed-exchange'));
+  controller.abort(new Error('interrupt fixture'));
+  await assert.rejects(run,/interrupt fixture/);
+  assert.ok(events.some(e=>e.kind==='failed-exchange' && e.evidence.response.body==='failed'));
+});
+
+test('generated k6 marks binary response bytes unavailable instead of treating them as text', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const f=await fixture(t); const result=await execute('k6',{...common(f),scenario:{requests:[`${f.url}/binary`]},iterations:1,captureErrorBodies:true});
+  assert.ifError(result.error);
+  const evidence=result.events.find(e=>e.kind==='failed-exchange')?.evidence;
+  assert.equal(evidence?.response.status,503);
+  assert.equal(evidence.response.body,null);
+  assert.equal(evidence.response.body_availability,'unavailable');
+});
