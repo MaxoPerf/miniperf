@@ -38,3 +38,7 @@ test('enforces 500 distinct groups without changing input and preserves legacy n
  assert.equal(store.stats.accepted,500); store.flush(); const items=readEvidence(path); assert.equal(items.length,1500);
  const legacy=items[0]; delete legacy.request.body_availability; legacy.request.body_text=null; legacy.request.body_bytes=0; writeFileSync(path,JSON.stringify([legacy])); assert.equal(bodyAvailability(readEvidence(path)[0].request),'legacy_unknown');
 });
+
+test('redacts labels and attribution text while retaining canonical group identity',t=>{
+ const path=temp(t),store=createEvidenceStore({path,runnerId:'r',enabled:true});const value=sample();value.label_id='label-identity';value.sample_label='https://user:pass@example.test/?token=topsecret';value.scenario_ref='contact person@example.test';value.response_code='Bearer tokenvalue';value.capture_source='header token=topsecret';store.record(value);store.flush();const raw=readFileSync(path,'utf8'), items=readEvidence(path);for(const secret of ['topsecret','user:pass','person@example.test','tokenvalue'])assert.equal(raw.includes(secret),false);assert.equal(items[0].label_id,'label-identity');assert.equal(items.length,3);
+});

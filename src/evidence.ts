@@ -79,8 +79,9 @@ export function createEvidenceStore(options: EvidenceStoreOptions) {
     stats,
     record(input: EvidenceSample): 'disabled' | 'accepted' | 'dropped_key_cap' | 'dropped_byte_cap' {
       if (!options.enabled) return 'disabled';
-      const sample: Snapshot = { schema_version:1, scenario_id:input.scenario_id, scenario_ref:input.scenario_ref, executor:input.executor, label_id:input.label_id, sample_label:input.sample_label, timestamp:input.timestamp, duration_ms:input.duration_ms, response_code:input.response_code, response_message:input.response_message === null ? null : limit(redact(input.response_message), MESSAGE_CAP), error_key:limit(redact(input.error_key), MESSAGE_CAP), capture_source:input.capture_source,
-        request:{...side(input.request),method:input.request.method,url:input.request.url === null ? null : limit(redact(input.request.url), URL_CAP)}, response:{...side(input.response),status:input.response.status} };
+      for (const [name,value] of [['scenario_id',input.scenario_id],['label_id',input.label_id]] as const) if (redact(value)!==value) throw new Error(`Sensitive data in evidence identity ${name}`);
+      const sample: Snapshot = { schema_version:1, scenario_id:input.scenario_id, scenario_ref:redact(input.scenario_ref), executor:redact(input.executor), label_id:input.label_id, sample_label:input.sample_label === null ? null : redact(input.sample_label), timestamp:input.timestamp, duration_ms:input.duration_ms, response_code:redact(input.response_code), response_message:input.response_message === null ? null : limit(redact(input.response_message), MESSAGE_CAP), error_key:limit(redact(input.error_key), MESSAGE_CAP), capture_source:redact(input.capture_source),
+        request:{...side(input.request),method:redact(input.request.method),url:input.request.url === null ? null : limit(redact(input.request.url), URL_CAP)}, response:{...side(input.response),status:input.response.status} };
       validateItem({...sample,role:'first',role_index:0});
       const key = JSON.stringify([options.runnerId,input.scenario_id,input.label_id,input.error_key]);
       const existing = slots.get(key);
