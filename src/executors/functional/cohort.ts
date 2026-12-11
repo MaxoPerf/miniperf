@@ -17,7 +17,7 @@ export async function createPytestCaseCohort(options: PytestCaseCohortOptions): 
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-collect-'));
   let cases: string[];
   try {
-    await writeFile(join(dir, 'miniperf_discovery.py'), `import json, os\ndef pytest_collection_finish(session):\n    with open(os.environ['MINIPERF_DISCOVERY'], 'w', encoding='utf-8') as stream: json.dump([item.nodeid for item in session.items], stream)\n`);
+    await writeFile(join(dir, 'miniperf_discovery.py'), `import json, os\ndef pytest_collection_finish(session):\n    with open(os.environ['MINIPERF_DISCOVERY'], 'w', encoding='utf-8') as stream: json.dump([str(item.path) + ('::' + item.nodeid.split('::', 1)[1] if '::' in item.nodeid else '') for item in session.items], stream)\n`);
     await new Promise<void>((complete, reject) => {
       const process = spawn(options.command, [resolve(options.projectDir, options.script), '--collect-only', '-q', '-p', 'miniperf_discovery'], {cwd:options.projectDir, env:{...globalThis.process.env,PYTHONPATH:[dir,globalThis.process.env.PYTHONPATH].filter(Boolean).join(delimiter),MINIPERF_DISCOVERY:join(dir,'cases.json')},stdio:'ignore',detached:globalThis.process.platform !== 'win32'});
       let timer: ReturnType<typeof setTimeout> | undefined;

@@ -29,3 +29,10 @@ test('isolated case mode registers live controls through the host lifecycle', {s
  try{await module.prepare(ctx);await module.startup(ctx);assert.ok(control.capabilities.some(x=>x.kind==='pause'));const deadline=Date.now()+10000;while(!release){if(Date.now()>deadline)throw Error('case did not start');await new Promise(r=>setTimeout(r,25));}const pending=control.apply({runId:'r',sessionId:'s',revision:1,previousRevision:0,correlationId:'pause',kind:'pause'},ctx.signal);let settled=false;void pending.then(()=>{settled=true});await new Promise(r=>setTimeout(r,100));assert.equal(settled,false);release();const receipt=await pending;assert.equal(receipt.status,'applied');while(!await module.check(ctx))await new Promise(r=>setTimeout(r,25));assert.equal(events.filter(x=>x.kind==='observation').length,1);} finally{release?.();await module.shutdown(ctx);await module.postProcess?.(ctx);}
  }finally{await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
 });
+
+test('isolated case discovery resolves IDs from a parent pytest root', {skip:!process.env.MINIPERF_TEST_PYTEST && 'Set MINIPERF_TEST_PYTEST'}, async()=>{
+ const {mkdir}=await import('node:fs/promises');const root=await mkdtemp(join(tmpdir(),'functional-root-'));const project=join(root,'project');await mkdir(project);
+ try{await writeFile(join(root,'pytest.ini'),'[pytest]\n');await writeFile(join(project,'test_case.py'),'def test_one(): assert True\n');const events=[],ctx={signal:new AbortController().signal,emit:async e=>events.push(e),reportFailure:()=>{}};
+ const c=await createPytestCaseCohort({script:'test_case.py',projectDir:project,command:process.env.MINIPERF_TEST_PYTEST,isolated:true,runId:'r',sessionId:'s',runnerId:'n',scenarioId:'x',context:ctx});c.start(1);await c.finished;assert.equal(c.failures.length,0);assert.equal(events.filter(x=>x.kind==='observation').length,1);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
