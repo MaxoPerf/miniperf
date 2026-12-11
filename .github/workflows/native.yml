@@ -73,6 +73,26 @@ jobs:
           printf 'MINIPERF_TEST_MOCHA=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/mocha" >> "$GITHUB_ENV"
           printf 'MINIPERF_TEST_NEWMAN=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/newman" >> "$GITHUB_ENV"
           printf 'NODE_PATH=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules" >> "$GITHUB_ENV"
+      - name: Install x64 browser and WebDriver fixtures
+        if: matrix.k6_arch == 'amd64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install 'selenium==4.37.0'
+          npm install --prefix "$GITHUB_WORKSPACE/.native-wdio" --no-save --ignore-scripts --no-audit --no-fund '@wdio/cli@9.32.0' '@wdio/local-runner@9.32.0' '@wdio/mocha-framework@9.32.0' '@wdio/junit-reporter@9.32.0'
+          cd "$GITHUB_WORKSPACE/.native-tools"
+          curl --fail --location --retry 3 https://storage.googleapis.com/chrome-for-testing-public/131.0.6778.204/linux64/chrome-linux64.zip -o chrome.zip
+          curl --fail --location --retry 3 https://storage.googleapis.com/chrome-for-testing-public/131.0.6778.204/linux64/chromedriver-linux64.zip -o chromedriver.zip
+          printf '%s  %s\n' fba7d5e87cdcf0dc974c9ac8a0a9dbcf5686c935455d5e6beed337c6ada88bc2 chrome.zip | sha256sum --check
+          printf '%s  %s\n' 7a444e38b944dee838f6063712382c3dff7ccae395821dbb9dbde28ec5d08468 chromedriver.zip | sha256sum --check
+          unzip -q chrome.zip
+          unzip -q chromedriver.zip
+          printf 'MINIPERF_TEST_SELENIUM_PYTEST=%s\n' "$(command -v pytest)" >> "$GITHUB_ENV"
+          printf 'MINIPERF_TEST_SELENIUM_PYTHON=%s\n' "$(command -v python)" >> "$GITHUB_ENV"
+          printf 'MINIPERF_TEST_WDIO=%s\n' "$GITHUB_WORKSPACE/.native-wdio/node_modules/.bin/wdio" >> "$GITHUB_ENV"
+          printf 'MINIPERF_TEST_WDIO_NODE_MODULES=%s\n' "$GITHUB_WORKSPACE/.native-wdio/node_modules" >> "$GITHUB_ENV"
+          printf 'MINIPERF_TEST_CHROME=%s\n' "$PWD/chrome-linux64/chrome" >> "$GITHUB_ENV"
+          printf 'MINIPERF_TEST_CHROMEDRIVER=%s\n' "$PWD/chromedriver-linux64/chromedriver" >> "$GITHUB_ENV"
       - name: Run selected native suites without skips
         run: node scripts/qualify-native.mjs
       - name: Verify offline bundle and packed CLI workload

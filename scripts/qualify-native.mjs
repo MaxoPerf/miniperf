@@ -7,6 +7,7 @@ import { constants } from 'node:fs';
 
 // This is an explicit Linux qualification lane, not the full adapter or platform matrix.
 const paths = ['MINIPERF_K6_PATH','MINIPERF_JMETER_PATH','MINIPERF_NATIVE_K6_BINARY','MINIPERF_NATIVE_K6_ARCHIVE','MINIPERF_NATIVE_JMETER_ARCHIVE','MINIPERF_NATIVE_JAVA','MINIPERF_TEST_PYTEST','MINIPERF_TEST_PLAYWRIGHT','MINIPERF_TEST_MOCHA','MINIPERF_TEST_NEWMAN','MINIPERF_TEST_ROBOT','MINIPERF_TEST_DOTNET','MINIPERF_TEST_NUGET_PACKAGES'];
+if (process.arch === 'x64') paths.push('MINIPERF_TEST_SELENIUM_PYTEST','MINIPERF_TEST_SELENIUM_PYTHON','MINIPERF_TEST_WDIO','MINIPERF_TEST_WDIO_NODE_MODULES','MINIPERF_TEST_CHROMEDRIVER','MINIPERF_TEST_CHROME');
 const lanes = [
   {file:'test/native-tools.test.mjs',min:3},
   {file:'test/load.test.mjs',pattern:'^(k6 |jmeter |JMeter |aborting a running k6|generated k6|native execution receives configured|captured native failure|concurrent generated k6|native k6 capture|CLI process delivers generated k6|interrupting a generated k6)',min:12},
@@ -15,12 +16,13 @@ const lanes = [
   {file:'test/functional-playwright.test.mjs',min:3},
   {file:'test/functional-native.test.mjs',pattern:'^native (Mocha|Newman|Robot|NUnit|xUnit)',min:5},
 ];
+if (process.arch === 'x64') lanes.push({file:'test/functional-native.test.mjs',pattern:'^native (Selenium|WDIO)',min:2});
 try {
   if (process.platform !== 'linux' || !['x64','arm64'].includes(process.arch)) throw new Error('Native qualification currently supports Linux x64 and arm64 profiles only');
   for(const name of paths) {
     const path=process.env[name]; if(!path) throw new Error(`Required native qualification variable ${name} is missing`);
     await access(path, name.endsWith('_ARCHIVE') || name.endsWith('_PACKAGES') ? constants.R_OK : constants.X_OK);
-    if(name.endsWith('_PACKAGES') && !(await stat(path)).isDirectory()) throw new Error(`${name} must be a directory`);
+    if((name.endsWith('_PACKAGES') || name.endsWith('_NODE_MODULES')) && !(await stat(path)).isDirectory()) throw new Error(`${name} must be a directory`);
   }
   if (!process.env.NODE_PATH) throw new Error('NODE_PATH must point to the installed Playwright dependencies');
   const probes=[
@@ -30,6 +32,10 @@ try {
     ['MINIPERF_TEST_NEWMAN',['--version'],/\b6\.2\.1\b/], ['MINIPERF_TEST_ROBOT',['--version'],/Robot Framework 7\.2\.2\b/],
     ['MINIPERF_TEST_DOTNET',['--version'],/\b8\.0\.406\b/],
   ];
+  if(process.arch==='x64') probes.push(
+    ['MINIPERF_TEST_CHROME',['--version'],/\b131\.0\.6778\.204\b/], ['MINIPERF_TEST_CHROMEDRIVER',['--version'],/\b131\.0\.6778\.204\b/],
+    ['MINIPERF_TEST_WDIO',['--version'],/\b9\.32\.0\b/], ['MINIPERF_TEST_SELENIUM_PYTHON',['-c','import selenium;print(selenium.__version__)'],/^4\.37\.0\s*$/m],
+  );
   for(const [name,args,expected] of probes) {
     const result=spawnSync(process.env[name],args,{env:process.env,encoding:'utf8',timeout:20000,maxBuffer:65536});
     const acceptedExit=result.status===0 || (name==='MINIPERF_TEST_ROBOT' && result.status===251);
