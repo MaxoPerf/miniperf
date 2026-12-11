@@ -1,7 +1,8 @@
+import {displayNames} from '../display-names.js';
 import type { ResultAggregator, SampleKind, SampleOutcome } from '../results.js';
 
 type Population = SampleOutcome | 'all';
-const printable = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
+const printable = (text: string) => displayNames(text).replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
 
 export function plainSummary(aggregate: ResultAggregator, outcome: Population, tier: SampleKind = 'transaction'): string {
   const result = aggregate.snapshot({outcome,sampleKind:tier});

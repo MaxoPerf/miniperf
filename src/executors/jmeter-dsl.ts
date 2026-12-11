@@ -87,6 +87,7 @@ function setVariables(value: unknown): string {
 export function jmeterHandlerNames(value:unknown, inheritDefaults=false):string[] {
   const handlers=mapping(value,'JMeter protocol-handlers');
   for (const [name,handler] of Object.entries(handlers)) {
+    if (name==='rte' && handler==='rte') continue;
     if (!Object.hasOwn(jmeterProtocolHandlers,name) || jmeterProtocolHandlers[name] !== handler) {
       throw new Error(`JMeter requires protocol-handlers.${name} to name the supported native handler`);
     }

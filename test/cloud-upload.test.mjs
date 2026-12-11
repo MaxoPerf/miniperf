@@ -8,6 +8,7 @@ import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {promisify} from 'node:util';
 import {parse,stringify} from 'yaml';
+import {providerWorkloadType} from '../dist/display-names.js';
 import {createCloudProvisioner} from '../dist/services/hosted.js';
 
 const cli=resolve('dist/cli.js');
@@ -24,7 +25,7 @@ async function fixture(t,opts={}) {
     if(path==='/api/v4/tests/7/files' && method==='POST') {
       const parts=await new Response(raw,{headers:{'content-type':req.headers['content-type']}}).formData();
       const names=[];for(const [field,file] of parts) names.push({field,name:file.name,type:file.type,bytes:Buffer.from(await file.arrayBuffer())});uploads.push(names);
-      if(opts.failUpload===uploads.length) {res.writeHead(503);res.end('{"error":"upload rejected"}');return;}
+      if(opts.failUpload===uploads.length) {res.writeHead(503);res.end(JSON.stringify({error:'raw peer error: '+providerWorkloadType}));return;}
       value=opts.rejectUpload ? false : [];
     } else {
       if(raw.length)call.body=JSON.parse(raw);
@@ -82,6 +83,22 @@ test('cloud CLI creates, uploads, validates, starts and finishes a YAML workload
   const out=join(f.root,'results'),aggregate=(await readdir(out)).find(name=>name.startsWith('provider-aggregate'));
   assert.deepEqual(JSON.parse(await readFile(join(out,aggregate),'utf8')),[{label:'load',samples:4}]);
 });
+test('creation uses the same default name as lookup and keeps caller-owned uploaded values intact',async t=>{
+  const f=await fixture(t);
+  delete f.settings.test;
+  const externalText='case '+providerWorkloadType.toUpperCase();
+  f.config.scenarios.load.variables={unchanged:externalText};
+  const scriptBytes=Buffer.from('// '+externalText+'\n'+f.script);
+  await writeFile(join(f.root,'assets','case.js'),scriptBytes);
+  const {stdout,stderr}=await f.run();
+  const name=f.calls.find(c=>c.method==='GET' && c.path==='/api/v4/tests').query.get('name');
+  assert.ok(name.toLowerCase().includes(providerWorkloadType));
+  assert.equal(f.calls.find(c=>c.method==='POST' && c.path==='/api/v4/tests').body.name,name);
+  assert.ok(![stdout,stderr].some(output=>output.toLowerCase().includes(providerWorkloadType)));
+  const [yaml,script]=f.uploads[0];
+  assert.equal(parse(yaml.bytes.toString()).scenarios.load.variables.unchanged,externalText);
+  assert.deepEqual(script.bytes,scriptBytes);
+});
 test('existing generated JMeter upload rewrites literal request resources and respects global location weights',async t=>{
   const f=await fixture(t,{existing:true});f.config.execution=[{executor:'jmeter',scenario:'load'}];
   f.config.scenarios.load={'data-sources':[{path:'assets/data.csv'}],requests:[{url:'http://fixture.invalid','body-file':'assets/case.js'}]};
@@ -95,7 +112,7 @@ test('existing generated JMeter upload rewrites literal request resources and re
 test('failed second multipart chunk cannot start a partially uploaded workload',async t=>{
   const f=await fixture(t,{failUpload:2});
   for(let i=0;i<50;i++) {await writeFile(join(f.root,'assets',i+'.txt'),String(i));f.config.execution[0].files.push('assets/'+i+'.txt');}
-  await assert.rejects(f.run(),e=>e.code===1 && /503/.test(e.stdout+e.stderr));
+  await assert.rejects(f.run(),e=>e.code===1 && /503/.test(e.stdout+e.stderr) && ![e.stdout,e.stderr].some(output=>output.includes(providerWorkloadType) || output.includes('raw peer error')));
   assert.deepEqual(f.uploads.map(x=>x.length),[51,2]);
   assert.deepEqual(f.uploads[1].map(x=>x.field),['files[0]','files[1]']);
   assert.ok(!f.calls.some(c=>c.method==='PATCH' || c.path.endsWith('/start')));

@@ -1,3 +1,4 @@
+import {providerWorkloadType, displayNames} from '../display-names.js';
 type Row=Record<string,unknown>;
 type Reader=(path:string)=>Promise<Row>;
 type Workspace={account:Row; workspace:Row};
@@ -53,7 +54,7 @@ function defaultLocation(locations:Map<string,Row>,configured:unknown) {
   if(!fallback) throw Error('No eligible location available');
   return fallback;
 }
-const visible=(value:unknown)=>String(value??'').replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
+const visible=(value:unknown)=>displayNames(String(value??'')).replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
 
 async function inventory(read:Reader) {
   const accounts=rows((await read('/api/v4/accounts')).result,'account');
@@ -111,11 +112,11 @@ export async function resolveCloudTarget(read:Reader,settings:Row,upload:boolean
   let saved:Row|undefined;
   if(direct!==undefined || typeof test==='number' || typeof test==='string' && /^\d+$/.test(test)) {
     saved=await detail(read,'/api/v4/tests',test);
-    if(upload && (!isRow(saved.configuration) || saved.configuration.type!=='taurus')) throw Error('Selected test does not use a Taurus configuration');
+    if(upload && (!isRow(saved.configuration) || saved.configuration.type!==providerWorkloadType)) throw Error('Selected cloud test requires a performance workload configuration');
   } else {
     if(typeof test!=='string' || !test.trim()) throw Error('Invalid provider test name');
     const matches=(await pages(read,'/api/v4/tests',{projectId:id(proj),name:test})).filter(row=>row.name===test &&
-      (!upload || isRow(row.configuration) && row.configuration.type==='taurus'));
+      (!upload || isRow(row.configuration) && row.configuration.type===providerWorkloadType));
     if(matches.length || !upload) saved=selected(matches,test,'test');
   }
   if(saved && String(saved.projectId)!==id(proj)) throw Error('Provider test is outside the selected project');

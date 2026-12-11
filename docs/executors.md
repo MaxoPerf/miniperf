@@ -71,7 +71,7 @@ Register the RTE handler under the JMeter module. The generated plan stages the 
 modules:
   jmeter:
     protocol-handlers:
-      rte: bzt.jmx.rte.RTEProtocolHandler
+      rte: rte
 execution:
   - executor: jmeter
     scenario: terminal

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {displayNames} from './display-names.js';
 import {consolidatorPercentiles} from './consolidator-percentiles.js';
 import { randomUUID } from 'node:crypto';
 import { ActiveControlRegistry, FileRevisionStore } from './controls/registry.js';
@@ -157,6 +158,6 @@ async function main(argv: string[]): Promise<number> {
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
-  process.stderr.write(`miniperf: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(`miniperf: ${displayNames(error instanceof Error ? error.message : String(error))}\n`);
   process.exitCode = error instanceof CliArgumentError ? 2 : 1;
 }

@@ -20,6 +20,7 @@ test('generated RTE requires its registered handler and supports terminal fields
   assert.throws(()=>jmeterRequestTree(scenario),/requires protocol-handlers.rte/);
   const full = rteProjectionScenario();
   const xml=jmeterRequestTree(full,{},{protocolHandlers:jmeterHandlerNames(registration)});
+  assert.equal(jmeterRequestTree(full,{},{protocolHandlers:jmeterHandlerNames({rte:'rte'})}),xml);
   for(const [name,value] of [['RTEConnectionConfig.server','127.0.0.1'],['RTEConnectionConfig.port','12345'],
     ['RTESampler.waitSyncTimeout',60000],['RTESampler.waitCursorColumn',5],['RTESampler.waitCursorTimeout',3000],
     ['RTESampler.waitSilentTime',65],['RTESampler.waitTextRegex','hello&lt;'],['RTESampler.waitTextAreaRight',4],
@@ -53,7 +54,7 @@ test('native JMeter RTE performs a VT420 loopback session and reports a failed t
   await assert.rejects(checkPlugins(),error=>error.code===1 && /missing or corrupt/i.test(error.stderr+error.stdout));
   const artifacts=join(dir,'artifacts');
   const config={settings:{'artifacts-dir':artifacts,captureErrorBodies:true},modules:{jmeter:{
-    path:process.env.MINIPERF_JMETER_PATH,'cache-dir':cache,'downloads-disabled':true,'protocol-handlers':registration}},
+    path:process.env.MINIPERF_JMETER_PATH,'cache-dir':cache,'downloads-disabled':true,'protocol-handlers':{rte:'rte'}}},
     execution:[{executor:'jmeter',concurrency:1,iterations:1,scenario:'session'}],scenarios:{session:rteScenario(terminal.port)},
     reporting:[{module:'passfail',criteria:['fail>0%']}]};
   await writeFile(join(dir,'run.yml'),stringify(config));

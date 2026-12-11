@@ -1,3 +1,4 @@
+import {displayNames} from './display-names.js';
 import { appendFileSync, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -100,7 +101,7 @@ export function createEarlyLogger(options: ConsoleOptions = {}): EarlyLogger {
     write(level, message) {
       if (closed) throw new Error('Logger is closed');
       const date = new Date();
-      const safe = scrub(message);
+      const safe = displayNames(scrub(message));
       if (path) appendFileSync(earlyFd ?? path, `[${date.toISOString()} ${level.toUpperCase()} miniperf] ${safe}\n`, {mode: 0o600});
       if (levels[level] >= levels[options.consoleLevel ?? (options.verbose ? 'debug' : 'info')]) {
         const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;

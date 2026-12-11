@@ -1,3 +1,4 @@
+import {displayNames} from '../display-names.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { stringify as stringifyYaml } from 'yaml';
 import { text, xml, type Obj } from './xml.js';
@@ -148,7 +149,8 @@ export function runConverter(kind: Kind, argv: string[]): number {
     if (!input) { process.stdout.write(usage); return 0; }
     log = parsed.get('--log');
     const quiet = parsed.has('--quiet'), verbose = parsed.has('--verbose');
-    const report = (message: string) => {
+    const report = (text: string) => {
+      const message = displayNames(text);
       if (!quiet) process.stdout.write(message + '\n');
       if (log) writeFileSync(log, message + '\n', {flag: 'a', mode: 0o600});
     };
@@ -163,7 +165,8 @@ export function runConverter(kind: Kind, argv: string[]): number {
         kind === 'soapui2yaml' ? convertSoap(source, parsed.get('--test-case'), warnings) :
         convertSwagger(source, parsed.get('--parameter-interpolation') ?? 'values', parsed.has('--scenarios-from-paths'), warnings);
     } finally {
-      for (const warning of new Set(warnings)) {
+      for (const text of new Set(warnings)) {
+        const warning = displayNames(text);
         process.stderr.write(`Warning: ${warning}\n`);
         if (log) writeFileSync(log, `Warning: ${warning}\n`, {flag: 'a', mode: 0o600});
       }
@@ -176,7 +179,7 @@ export function runConverter(kind: Kind, argv: string[]): number {
     report(`Converted ${input} to ${target}`);
     return 0;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = displayNames(error instanceof Error ? error.message : String(error));
     if (error instanceof ArgumentError) { process.stderr.write(`${usage}\n${kind}: error: ${message}\n`); return 2; }
     process.stdout.write(`Error: ${message}\n`);
     if (log) try { writeFileSync(log, `Error: ${message}\n`, {flag: 'a', mode: 0o600}); } catch { /* The log itself may be unavailable. */ }

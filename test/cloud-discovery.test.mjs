@@ -69,6 +69,7 @@ test('read-only saved-test CLI discovers default and named scopes including pagi
   const {base,calls,run}=await fixture(t);
   base.modules.cloud={'prepare-only':true};
   const source=await run(base); // loads the pinned built-in default location
+  for(const output of [source.stdout,source.stderr]) assert.ok(!output.toLowerCase().includes(saved.name.toLowerCase()));
   assert.match(source.stdout+source.stderr,/account 1, workspace 3, project 6, test 7 .*default location us-central1-a/);
   assert.ok(calls.some(([,path])=>path==='/api/v4/tests?projectId=6&name=Taurus+Cloud+Test&limit=100&skip=100'));
   base.modules.cloud={...base.modules.cloud,account:'Primary',workspace:'Enabled',project:'Project',test:7,'default-location':'absent'};
@@ -77,6 +78,19 @@ test('read-only saved-test CLI discovers default and named scopes including pagi
   assert.ok(calls.some(([,path])=>path==='/api/v4/projects?workspaceId=3&name=Project&limit=100&skip=0'));
   assert.ok(calls.every(([method])=>method==='GET'));
   assert.ok(!calls.some(([,path])=>/start|terminate/.test(path)));
+});
+test('preflight keeps the exact explicit lookup and renders the returned name on both CLI streams',async t=>{
+  const wanted='Suite '+saved.name.toUpperCase();
+  const {base,calls,run}=await fixture(t,path=>path.startsWith('/api/v4/tests?')
+    ? {result:[{...saved,name:wanted}]} : provider(path));
+  base.modules.cloud={'prepare-only':true,test:wanted};
+  const {stdout,stderr}=await run(base);
+  assert.ok(calls.some(([,path])=>new URL(path,'http://fixture').searchParams.get('name')===wanted));
+  assert.match(stdout,/Suite \[external\] CLOUD TEST/);
+  assert.ok(![stdout,stderr].some(out=>out.includes(wanted)));
+  await assert.rejects(run(base,['--'+wanted]), error=>error.code===2 &&
+    /Unknown option: --Suite \[external\] CLOUD TEST/.test(error.stderr) &&
+    ![error.stdout,error.stderr].some(out=>out.includes(wanted)));
 });
 test('scope mismatches, missing objects and ambiguous names fail read-only preflight',async()=>{
   for(const [settings,pattern] of [[{account:'missing'},/No matching provider account/],

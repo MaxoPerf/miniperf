@@ -1,3 +1,4 @@
+import {nativeModulePrefix} from './display-names.js';
 import {consolidatorPercentiles} from './consolidator-percentiles.js';
 import {builtinClasses} from './builtin-modules.js';
 import { usesDotnetLoad } from './executors/functional/dotnet-load.js';
@@ -41,7 +42,7 @@ export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>):R
     if(cls!==undefined && typeof cls!=='string') throw new Error(`Module ${id} class must be a string`);
     const requested=typeof cls==='string' ? cls : id;
     if(builtinClasses[requested]) return builtinClasses[requested]!;
-    if(typeof cls==='string' || requested.startsWith('bzt.')) throw new Error(`Unsupported legacy module class ${requested}; install a compatible TypeScript plugin and select its namespaced contribution`);
+    if(typeof cls==='string' || requested.startsWith(nativeModulePrefix)) throw new Error(`Unsupported legacy module class ${requested}; install a compatible TypeScript plugin and select its namespaced contribution`);
     return id;
   };
   const sourceProvisioning=(plan as RunPlan & {__sourceProvisioning?:string}).__sourceProvisioning ?? plan.provisioning;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import {providerWorkloadType} from '../dist/display-names.js';
 import { stringify } from 'yaml';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
@@ -136,7 +137,7 @@ test('cloud FinalStatus uses provider totals, report URL and authenticated table
       { labelName: 'unknown', samples: 2 },
     ],
     '/api/v4/masters/9/reports/errorsreport/data?noDataError=false': [
-      { _id: 'cart', errors: [{ m: 'Unavailable', rc: '503', count: 1 }], assertions: [] },
+      { _id: 'cart', errors: [{ m: 'Unavailable '+providerWorkloadType.toUpperCase(), rc: '503', count: 1 }], assertions: [] },
     ],
   };
   const server = createServer((req, res) => {
@@ -161,7 +162,7 @@ test('cloud FinalStatus uses provider totals, report URL and authenticated table
     provisioning: 'cloud',
     modules: { cloud: { address, token: 'fixture', 'test-id': 7 } },
   };
-  const { code, stdout } = await run({
+  const { code, stdout, stderr } = await run({
     ...config,
     reporting: [
       {
@@ -174,6 +175,11 @@ test('cloud FinalStatus uses provider totals, report URL and authenticated table
   });
   assert.equal(code, 0, stdout);
   assert.match(stdout, /Samples count: 4, 25.00% failures/);
+  assert.ok(![stdout,stderr].some(out=>out.toLowerCase().includes(providerWorkloadType)));
+  assert.ok(!(await readFile(join(dir,'out','miniperf.log'),'utf8')).toLowerCase().includes(providerWorkloadType));
+  const retained=(await readdir(join(dir,'out'))).find(file=>file.startsWith('provider-errors'));
+  assert.equal(JSON.parse(await readFile(join(dir,'out',retained),'utf8'))[0].errors[0].m,'Unavailable '+providerWorkloadType.toUpperCase());
+  assert.match(stdout,/Unavailable \[external\]/);
   assert.match(stdout, /ALL \| FAIL \| 75.00% \| 0.200/);
   assert.match(stdout, /cart \| FAIL \| 50.00% \| 0.300 \| Unavailable/);
   assert.match(stdout, /unknown \| UNKNOWN \| unavailable \| unavailable/);

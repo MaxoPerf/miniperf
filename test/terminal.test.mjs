@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {providerWorkloadType} from '../dist/display-names.js';
+import {plainScenarios} from '../dist/terminal/plain.js';
 import { ResultAggregator } from '../dist/results.js';
 import { renderTerminal, attachTerminal } from '../dist/terminal/index.js';
 import { EventEmitter } from 'node:events';
@@ -13,6 +15,17 @@ test('canonical summary, outcome filters and distinct empty states', () => {
   assert.match(renderTerminal({...s,filter:'passed'},80,24),/19/);
   assert.match(renderTerminal({...s,filter:'failed_assertion'},80,24),/No assertion-classified transactions/);
   assert.match(renderTerminal({...s,aggregator:new ResultAggregator()},80,24),/Waiting for samples/);
+});
+
+test('dashboard and plain summaries display external names without changing stored scenario identity',()=>{
+  const source='Suite '+providerWorkloadType.toUpperCase(), a=new ResultAggregator();
+  a.add({...sample(10,'failed_error_code'),scenarioRef:source,error:{code:'503',message:'reported by '+providerWorkloadType}});
+  const frame=renderTerminal({aggregator:a,status:'saved',filter:'all',selectedId:'cart',detail:true},160,48);
+  for(const output of [frame,...plainScenarios(a,'all')]) {
+    assert.match(output,/Suite \[external\]/);
+    assert.ok(!output.toLowerCase().includes(providerWorkloadType));
+  }
+  assert.equal(a.sampleIndex('transaction','all').scenarios.get('cart').scenarioRef,source);
 });
 
 test('keyboard filters and graceful stop; restores raw mode and handles resize', () => {

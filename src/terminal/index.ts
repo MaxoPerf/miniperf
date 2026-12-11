@@ -1,3 +1,4 @@
+import {displayNames} from '../display-names.js';
 import {explainResultScope} from '../assistant/result-explanation.js';
 import type { PanelSelection } from '@maxoperf/miniperf-sdk';
 import type { ReadStream } from 'node:tty';
@@ -27,7 +28,7 @@ function observedText(value: unknown): string {
 }
 export const terminalFilters: readonly TerminalFilter[] = ['all','passed','failed_error_code','failed_assertion'];
 const names: Record<SampleOutcome,string> = {passed:'Passed',failed_error_code:'Failed — by error code',failed_assertion:'Failed — by assertion'};
-const safe = (value: unknown) => String(value ?? '').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
+const safe = (value: unknown) => displayNames(String(value ?? '')).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 const width = (s: string) => [...s].reduce((n,c) => n + (/\p{Mark}/u.test(c) ? 0 : /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff01-\uff60\u{1f300}-\u{1faff}]/u.test(c) ? 2 : 1),0);
 function fit(value: unknown, limit: number): string {
   const s = safe(value); if (limit <= 0) return ''; if(width(s)<=limit) return s;

@@ -18,7 +18,7 @@ scenarios:
     script: test_checkout.py
 ```
 
-The service reads `token` and `address` from its module settings, falling back to `modules.blazemeter`. The default API address is `https://a.blazemeter.com`. Use HTTPS for the API, or HTTP on loopback. Recorder discovery supports existing unauthenticated proxies and requests a new one when discovery returns null. A credential-protected proxy is refused. An alias can use `bzt.modules.proxy2jmx.Proxy2JMX`. The service skips a mismatched `run-at`.
+The service reads `token` and `address` from its module settings, falling back to `modules.blazemeter`. The default API address is `https://a.blazemeter.com`. Use HTTPS for the API, or HTTP on loopback. Recorder discovery supports existing unauthenticated proxies and requests a new one when discovery returns null. A credential-protected proxy is refused. The service skips a mismatched `run-at`.
 
 The recorder address is supplied as `http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY` and in `CHROMIUM_USER_FLAGS` for functional, k6, JMeter, Locust and Molotov workload children. The client must honor these variables or explicitly select that address. Existing `NO_PROXY` exclusions still apply. The session, sibling services, and tool acquisition use their ordinary environments. Other adapters reject recorder selection. Use an owned account and coordinate runs across independent CLI processes because the API exposes an account-wide recorder.
 

@@ -1,4 +1,5 @@
 import {constants} from 'node:fs';
+import {providerWorkloadType} from '../display-names.js';
 import {open,realpath} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,relative,resolve,sep} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -197,15 +198,15 @@ function acknowledge(response:Row) {
     throw Error('Cloud provider did not acknowledge the workload update');
 }
 export async function uploadCloudWorkload(work:CloudWorkload,provider:Row,api:Api,signal?:AbortSignal):Promise<string> {
-  if(provider['launch-existing-test']===true || provider['test-type']!==undefined && provider['test-type']!=='taurus' ||
-     mapping(work.config.settings,'settings').aggregator==='functional-consolidator') throw Error('Cloud upload requires a Taurus performance workload');
+  if(provider['launch-existing-test']===true || provider['test-type']!==undefined && provider['test-type']!==providerWorkloadType ||
+     mapping(work.config.settings,'settings').aggregator==='functional-consolidator') throw Error('Cloud upload requires a supported performance workload');
   for(const key of ['delete-test-files','dedicated-ips','send-report-email']) if(provider[key]!==undefined && typeof provider[key]!=='boolean') throw Error(`Invalid cloud setting ${key}`);
   const {parts,replacements,discovered}=await collect(work);
   const target=await resolveCloudTarget(api.read,provider,true);
   const document=makeDocument(work,target,replacements,provider,discovered);
   let test=target.saved;
   if(!test) {
-    const created=await api.write('/api/v4/tests','POST',{name:target.name,projectId:target.project.id,configuration:{type:'taurus',plugins:{taurus:{filename:''}}}});
+    const created=await api.write('/api/v4/tests','POST',{name:target.name,projectId:target.project.id,configuration:{type:providerWorkloadType,plugins:{[providerWorkloadType]:{filename:''}}}});
     if(!isObject(created.result) || created.result.projectId!==undefined && String(created.result.projectId)!==String(target.project.id)) throw Error('Cloud test creation result is unknown');
     test=created.result;
   }
@@ -227,7 +228,7 @@ export async function uploadCloudWorkload(work:CloudWorkload,provider:Row,api:Ap
     acknowledge(await api.write(path+'/files','POST',form));
   }
   for(const body of [{configuration:{executionType:provider['cloud-mode'] ?? null}},{shouldSendReportEmail:provider['send-report-email'] ?? false},
-    {overrideExecutions:[]},{configuration:{scriptType:'taurus'}}]) acknowledge(await api.write(path,'PATCH',body));
+    {overrideExecutions:[]},{configuration:{scriptType:providerWorkloadType}}]) acknowledge(await api.write(path,'PATCH',body));
   const validation=(await api.write(path+'/validate','POST',{files:[{fileName:'taurus.yml'}],performDataMerge:false})).result;
   if(!isObject(validation) || validation.success!==true) throw Error('Cloud workload validation was rejected');
   for(let poll=0;poll<100;poll++) {

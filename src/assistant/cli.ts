@@ -1,3 +1,4 @@
+import {displayNames} from '../display-names.js';
 import { AssistantService } from './service.js';
 import { previewProviderRequest, sendProviderRequest, type ProviderOptions } from './provider.js';
 
@@ -67,5 +68,5 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       }
     } else if (!values['--results'] && !values['--file']) throw new Error('Provide results, an author preview, or a provider request');
     return 0;
-  } catch (error) { err(`assistant: ${error instanceof Error ? error.message : 'operation failed'}\n`); return 1; }
+  } catch (error) { err(`assistant: ${displayNames(error instanceof Error ? error.message : 'operation failed')}\n`); return 1; }
 }

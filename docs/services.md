@@ -55,7 +55,7 @@ The local qualification covers Appium **1.22.0** server startup, status and shut
 
 ## Android emulator
 
-List `android-emulator` in `services` and supply the name of an installed AVD. A custom alias can use the class `bzt.modules.services.AndroidEmulatorLoader`.
+List `android-emulator` in `services` and supply the name of an installed AVD.
 
 ```yaml
 services:
@@ -102,7 +102,7 @@ The version check reads the binary's reported version and the native server's re
 
 ## JMeter ramp updates
 
-List `jmx-rampup` in `services` and set `enabled: true` in its module settings. A custom alias can use the class `bzt.modules.services.JmeterRampup`. Set `rampup_addr` to a loopback address, `rampup_port` to the controller port and `rampup_pass` to its shared authentication key. The default destination is localhost port 6000. The Python multiprocessing peer sends a protocol 4 or 5 dictionary containing numeric `concurrency`, `ramp_up_duration` in minutes and `ramp_up_steps`. A zero duration requests an immediate target. With positive duration and zero steps, each step changes the target by one user.
+List `jmx-rampup` in `services` and set `enabled: true` in its module settings. Set `rampup_addr` to a loopback address, `rampup_port` to the controller port and `rampup_pass` to its shared authentication key. The default destination is localhost port 6000. The Python multiprocessing peer sends a protocol 4 or 5 dictionary containing numeric `concurrency`, `ramp_up_duration` in minutes and `ramp_up_steps`. A zero duration requests an immediate target. With positive duration and zero steps, each step changes the target by one user.
 
 The service begins from the last observed group thread count for the first registered JMeter executor and sends the same requested property value to each local JMeter process. A run-owned init file sets `BM_CTG_Steps` to 1 and `BM_CTG_TargetLevel` to the selected integer. A Concurrency Thread Group can read the latter as `${__P(BM_CTG_TargetLevel,1)}`. A fixed thread count retains its configured value. The local service polls every half second, coalesces overdue stages, bounds commands at 100,000 users or steps and records delivered goals in `rampup.out`. A rejected peer stops polling and records its error in `rampup.err`. Python transport and authentication plus a real JMeter 5.6.3 property-bound group were exercised on Linux x64. Managed controller interoperability and simultaneous multi-engine load changes remain unqualified.
 
@@ -158,13 +158,13 @@ modules:
     test: Checkout
 ```
 
-Supply the provider token through your configuration. Shared `modules.blazemeter` options apply to discovery, with `modules.cloud` taking precedence. Account, workspace and project accept numeric IDs or names. The test can also be a digit string or a full BlazeMeter test link. Omitted scope resolves through the account’s default project. The default saved-test name is `Taurus Cloud Test`. Missing or ambiguous resources fail the preflight. The result prints the resolved IDs and eligible default location.
+Supply the provider token through your configuration. Shared `modules.blazemeter` options apply to discovery, with `modules.cloud` taking precedence. Account, workspace and project accept numeric IDs or names. The test can also be a digit string or a full BlazeMeter test link. Omitted scope resolves through the account’s default project. Leaving `test` unset selects the provider’s default saved test by name. Missing or ambiguous resources fail the preflight. The result prints the resolved IDs and eligible default location.
 
 The built-in default is `us-central1-a`. Override it with `modules.cloud.default-location`. If it is unavailable in the selected workspace, the CLI chooses the first sorted sandbox usable for load testing, then the first sorted location. This value describes the selection rule for a prospective workload. The saved test keeps its own location plan. The preflight uses read-only requests.
 
 ## Upload a cloud performance workload
 
-Select `provisioning: cloud`, supply a provider token, and run `miniperf run.yml` from the project. This example creates or updates the named Taurus test in the selected project, then starts it. An explicit test ID selects an existing Taurus test in that project.
+Select `provisioning: cloud`, supply a provider token, and run `miniperf run.yml` from the project. This example creates or updates the named performance test in the selected project, then starts it. An explicit test ID selects an existing performance test in that project.
 
 ```yaml
 provisioning: cloud
@@ -184,7 +184,7 @@ execution:
     iterations: 4
 ```
 
-The provider receives the workload as `taurus.yml` and the files as `checkout.js` and `orders.csv`. The client rewrites exact path values in the YAML. Script bytes are preserved, so this script should open `orders.csv` by its uploaded basename. List script dependencies in `execution[].files`. Each execution can set a `locations` map of provider IDs and weights. An execution without locations uses the top-level map, then the selected workspace’s default. For scoped concurrency or throughput, the uploader selects the cloud value.
+The provider receives the workload under its required YAML filename and the files as `checkout.js` and `orders.csv`. The client rewrites exact path values in the YAML. Script bytes are preserved, so this script should open `orders.csv` by its uploaded basename. List script dependencies in `execution[].files`. Each execution can set a `locations` map of provider IDs and weights. An execution without locations uses the top-level map, then the selected workspace’s default. For scoped concurrency or throughput, the uploader selects the cloud value.
 
 Resource discovery covers authored k6 scripts, native JMeter plans and generated HTTP JMeter scenarios, including CSV data sources, request body files, upload files, JSR223 script files and included scenarios. Supply regular files under the entrypoint directory with distinct basenames. File limits are 64 MiB each, 128 MiB total and 10,000 files. Directory packaging and functional cloud uploads are outside this upload mode.
 
