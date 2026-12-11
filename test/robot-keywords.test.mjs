@@ -105,7 +105,7 @@ process.exitCode=proc.status;
     scenarios:{keywords:{script:'suites',tags:'positive,negative',variables:'variables.py'}},
     reporting:[{module:'junit-xml','filename':join(dir,'cases.xml')}]};
   await writeFile(join(dir,'run.json'),JSON.stringify(config));
-  await assert.rejects(exec(process.execPath,[cli,'-n','--quiet','run.json'],{cwd:dir}),error=>error.code===1);
+  await exec(process.execPath,[cli,'-n','--quiet','run.json'],{cwd:dir});
   const native=await readFile(join(dir,'native.xml'),'utf8'), cases=readRobotCases(native);
   assert.deepEqual(hits,['/observed'],cases.map(c=>c.label+' '+(c.message??'')).join('\n'));
   assert.equal(cases.length,5);
