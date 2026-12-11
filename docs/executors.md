@@ -8,6 +8,10 @@ For an ordinary generated JMeter plan, `concurrency: {local: 2}` selects two loc
 
 On an authored JMX, a positive integer `iterations` sets the main loop count of each enabled standard thread group. The runner creates a private temporary JMX beside the source to preserve relative file lookups, and removes it during cleanup. The input directory must permit creation of that temporary file. Setup groups, teardown groups and nested loops retain their authored counts.
 
+In local sessions, each directly launched JMeter, k6, Locust or Molotov workload receives an absolute `GRACEFUL` path in the run's artifact directory. The paths start as absent. At shutdown the runner creates the last workload's marker, keeps it visible to shell shutdown hooks, and removes it before shell post-processing. Multiple concurrent executions therefore receive distinct paths. A hook can check its own workload's path without polling the other paths.
+
+On Linux, interrupting a running JMeter workload requests native shutdown so a held sampler can finish and write its JTL. The runner verifies ownership of the local management socket before sending a command. JMeter has up to five seconds each for `Shutdown` and `StopTestNow`. Process-group termination handles an unavailable listener or an expired wait. An external SIGTERM selects the process termination path.
+
 | Executor | Tested workload | Source of measurements |
 | --- | --- | --- |
 | `jmeter` | Generated HTTP flows and existing JMX, including assertions, loops, includes, variables and [CSV data sources](jmeter-csv.md) | CSV or XML JTL. A successful HTTP status can accompany a failed assertion. XML can supply the failed exchange. |

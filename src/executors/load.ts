@@ -1,4 +1,5 @@
-import {nativeChildEnvironment} from '../graceful-marker.js';
+import {shutdownJmeter} from './load/jmeter-shutdown.js';
+import {nativeChildEnvironment,nativeTerminationSignal} from '../graceful-marker.js';
 import {prepareLocustControl} from './load/locust-control.js';
 import {stopChild} from '../stop-child.js';
 import { pythonChildEnvironment } from '../prerequisites/python-environment.js';
@@ -489,6 +490,7 @@ class NativeLoad implements LifecycleInstance {
     if (!this.child || this.done || !this.child.pid) return;
     const child=this.child;
     const closed=new Promise<void>(resolve=>child.once('close',()=>resolve()));
+    if (this.id==='jmeter' && await shutdownJmeter(child,join(this.dir,'stdout.log'),closed,nativeTerminationSignal()).catch(()=>false)) return;
     await stopChild(child,closed,3000);
   }
   async postProcess(context: LifecycleContext): Promise<void> {

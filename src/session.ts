@@ -125,7 +125,7 @@ export interface SessionOptions {
   onSample?: (sample: SampleEvent) => void | Promise<void>;
 }
 export function runSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {
-  return withPythonPackageScope(options.artifactsDir ?? options.projectDir, () => withGracefulMarkers(options.artifactsDir,()=>executeSession(plan,config,options)));
+  return withPythonPackageScope(options.artifactsDir ?? options.projectDir, () => withGracefulMarkers(options.artifactsDir,()=>executeSession(plan,config,options),options.terminationSignal));
 }
 
 async function executeSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {

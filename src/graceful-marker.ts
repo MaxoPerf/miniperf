@@ -7,12 +7,12 @@ interface Marker {
   lease:string;
   identity?:{dev:number;ino:number};
 }
-interface Scope {dir:string; next:number; reservations:Marker[]; shutdown:boolean}
+interface Scope {dir:string; next:number; reservations:Marker[]; shutdown:boolean;termination?:AbortSignal}
 const scopes=new AsyncLocalStorage<Scope>();
 
-export async function withGracefulMarkers<T>(artifacts:string|undefined,run:()=>Promise<T>):Promise<T> {
+export async function withGracefulMarkers<T>(artifacts:string|undefined,run:()=>Promise<T>,termination?:AbortSignal):Promise<T> {
   if (!artifacts) return run();
-  const scope:Scope={dir:resolve(artifacts),next:0,reservations:[],shutdown:false};
+  const scope:Scope={dir:resolve(artifacts),next:0,reservations:[],shutdown:false,termination};
   return scopes.run(scope,async()=>{
     try {return await run();}
     finally {
@@ -21,6 +21,8 @@ export async function withGracefulMarkers<T>(artifacts:string|undefined,run:()=>
     }
   });
 }
+
+export function nativeTerminationSignal():AbortSignal|undefined {return scopes.getStore()?.termination;}
 
 /** Reserve an absent name for each native launch, even when two CLIs share an artifact directory. */
 export function nativeChildEnvironment(env:NodeJS.ProcessEnv):NodeJS.ProcessEnv {
