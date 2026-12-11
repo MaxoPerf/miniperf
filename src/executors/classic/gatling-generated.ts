@@ -1,6 +1,9 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { validateHeaderName, validateHeaderValue } from 'node:http';
 import { durationMs, isObject, mapping } from '../../plan.js';
 import { sessionKey, type GatlingFeeder } from './gatling-feeders.js';
+import { needsBodyFile, readGatlingBody, type GatlingBodyFiles } from './gatling-body.js';
 import { parseHttpRequest } from '../load/http-requests.js';
 
 type Obj = Record<string, unknown>;
@@ -172,12 +175,15 @@ function* includedRequests(scenario: Obj, catalog: Obj, parentAddress: unknown, 
   }
 }
 
-function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], catalog: Obj) {
+async function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], catalog: Obj, inputs: GatlingBodyFiles) {
   const feederKeys = new Set(feeders.flatMap(feeder=>feeder.columns));
   const keys = new Set(feederKeys);
   const timeout = duration(scenario.timeout, 'timeout');
   if (scenario.timeout !== undefined && timeout === 0) throw new Error('Gatling timeout must be positive');
-  return Array.from(includedRequests(scenario,catalog,undefined,[]), ({request, base, owner}, index) => {
+  const actions: string[] = [];
+  for (const {request, base:address, owner} of includedRequests(scenario,catalog,undefined,[])) {
+    const index = actions.length;
+    let base = address;
     if (typeof base === 'string') {
       requireStatic(base);
       if (!/^[a-z][\w+.-]*:\/\//i.test(base)) base = 'http://' + base;
@@ -194,10 +200,11 @@ function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], catalog:
         keys.add(key);
         feederKeys.delete(key);
       }
-      return `exec(session -> ${session})`;
+      actions.push(`exec(session -> ${session})`);
+      continue;
     }
     const used = new Set<string>();
-    const {assert:assertions, 'think-time':requestPause, 'follow-redirects':followRedirects, body, ...fields} = request;
+    const {assert:assertions, 'think-time':requestPause, 'follow-redirects':followRedirects, body, 'body-file':bodyFile, ...fields} = request;
     // The reference appends relative request paths to the configured default-address path.
     if (typeof fields.url === 'string' && typeof base === 'string' && !/^[a-z][\w+.-]*:/i.test(fields.url)) {
       fields.label ??= fields.url;
@@ -223,13 +230,25 @@ function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], catalog:
       action += `.header(${literal(name)}, ${expression(value,keys,used)})`;
       if (name.toLowerCase() === 'content-type') jsonBody = value.split(';')[0].trim().toLowerCase() === 'application/json';
     }
-    if (body !== undefined && body !== null) {
-      if (typeof body === 'string' || typeof body === 'number' || jsonBody) {
+    // HierarchicHTTPRequest leaves body-file unread on the pinned Gatling path.
+    if (inputs.enabled && needsBodyFile(body,bodyFile)) {
+      // Only rewrite recognized references. A text file can contain unrelated
+      // shell or template syntax that the original leaves as authored.
+      const content = (await readGatlingBody(bodyFile,inputs)).replace(/[$#]\{([A-Za-z_]\w*)\}/g,(match,key:string) => {
+        if (!keys.has(key)) return match;
+        used.add(key);
+        return '#{' + key + '}';
+      });
+      const resource = `miniperf-body-${index}.txt`;
+      await writeFile(join(inputs.resources,resource),content,{mode:0o600,signal:inputs.signal});
+      action += `.body(ElFileBody(${literal(resource)}))`;
+    } else if (body !== undefined && body !== null) {
+      if (!jsonBody && isObject(body) && Object.values(body).every(value => ['string','number','boolean'].includes(typeof value))) {
+        for (const [key,value] of Object.entries(body)) action += `.formParam(${literal(key)}, ${expression(String(value),keys,used)})`;
+      } else {
         const content = typeof body === 'string' ? body : JSON.stringify(body);
         action += `.body(StringBody(${expression(content,keys,used)}))`;
-      } else if (isObject(body) && Object.values(body).every(value => ['string','number','boolean'].includes(typeof value))) {
-        for (const [key,value] of Object.entries(body)) action += `.formParam(${literal(key)}, ${expression(String(value),keys,used)})`;
-      } else throw new Error('Gatling body requires text, simple form fields or JSON content-type');
+      }
     }
     for (const name of captures) keys.add(name);
     const assertionKeys = new Set<string>();
@@ -242,17 +261,18 @@ function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], catalog:
     // Gatling expression failure on the dependent action; later actions still run.
     const required = [...used].filter(key => feederKeys.has(key)).map(key => `crashLoadGeneratorIf(${literal('Gatling row missing session variable ' + key)}, session -> session.getString(${literal(key)}) == null)`);
     for (const name of captures) feederKeys.delete(name);
-    return [...required,`exec(${action})`].join('.') + (think ? `.pause(Duration.ofMillis(${think}L))` : '');
-  }).join('\n      .');
+    actions.push([...required,`exec(${action})`].join('.') + (think ? `.pause(Duration.ofMillis(${think}L))` : ''));
+  }
+  return actions.join('\n      .');
 }
 
-export function generateGatlingSimulation(scenario: Obj, execution: Obj, feeders: readonly GatlingFeeder[] = []): string {
+export async function generateGatlingSimulation(scenario: Obj, execution: Obj, feeders: readonly GatlingFeeder[], inputs: GatlingBodyFiles) {
   const feeds = feeders.map(({resource,delimiter,loop}) =>
     `feed(separatedValues(${literal(resource)}, (char)${delimiter.charCodeAt(0)}).${loop ? 'circular' : 'queue'}())`);
   // A short row must not inherit a previous iteration's value for an absent column.
   const columns = [...new Set(feeders.flatMap(feeder => feeder.columns))];
   const reset = columns.length ? [`exec(session -> session${columns.map(key => `.remove(${literal(key)})`).join('')})`] : [];
-  const chain = [...reset,...feeds,requestChain(scenario,feeders,mapping(execution.scenarioCatalog,'scenario catalog'))].join('\n      .');
+  const chain = [...reset,...feeds,await requestChain(scenario,feeders,mapping(execution.scenarioCatalog,'scenario catalog'),inputs)].join('\n      .');
   const resources = flag(scenario['retrieve-resources'] ?? false, 'retrieve-resources');
   if (resources && scenario['retrieve-resources-regex'])
     throw new Error('Unsupported Gatling retrieve-resources-regex: the pinned Scala generator emits BlackList and WhiteList, absent from Gatling 3.13.5');

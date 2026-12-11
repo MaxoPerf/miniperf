@@ -57,6 +57,31 @@ Each generated run compiles under its own temporary directory, removed after fin
 | `concurrency`, `iterations` | One virtual user and one iteration by default. Each user repeats the full chain. With a time cap and no positive iteration count, users repeat until the cap. |
 | `ramp-up`, `hold-for`, `throughput` | Gatling injects users over the ramp or starts them together. The maximum runtime is ramp plus hold. A positive integer throughput caps requests per second and requires a time cap. |
 
+## Use a UTF-8 body file
+
+The pinned Python Gatling generator accepts `body-file` and uses only the inline `body` value when it builds the HTTP request. With no inline body, it sends an empty request body. Miniperf follows this behavior by default, including when a file is missing or a URL would return 404.
+
+To use file contents as the request payload, enable the miniperf extension in the Gatling module.
+
+```yaml
+modules:
+  gatling:
+    miniperf-read-body-files: true
+scenarios:
+  checkout:
+    default-address: http://127.0.0.1:8080
+    requests:
+      - url: /checkout
+        method: POST
+        headers:
+          Content-Type: application/json
+        body-file: checkout.json
+```
+
+With this option, a nonempty inline body takes precedence. An empty string, zero, false, an empty list or an empty mapping lets `body-file` supply the payload. A local absolute path is used directly. A relative name is searched in the process working directory, the project directory and the directories of the supplied configuration files, in order. `~/` refers to the current user's home directory.
+
+An explicit HTTP or HTTPS URL downloads a text template during preparation. The runner stages the UTF-8 text in its private Maven project and converts CRLF and CR to LF. A byte-order mark is preserved. Gatling applies recognized session references, such as a prior response capture, when it sends a request. Missing files, invalid UTF-8 and HTTP download errors stop preparation. The result stream counts measured Gatling exchanges. Template acquisition happens before the load and contributes no KPI sample.
+
 ## Feed each iteration from CSV
 
 Place a UTF-8 data file next to the scenario, with a header row and one record per set of values. For example, `stock.csv` can contain:
@@ -136,7 +161,7 @@ Each extractor accepts a nonempty string `default` for a missing match. With an 
 | Enabled `retrieve-resources` with a nonempty `retrieve-resources-regex` | Both pinned Python generators emit `BlackList` and `WhiteList`. Gatling 3.13.5 fails to compile those names. Miniperf reports the incompatible option before sending a request. |
 | `assert` with `subject: headers` | The Python generator omits the request's entire assertion list. Miniperf reports that subject as unsupported during preparation. |
 | `if`, `once`, `loop`, `while`, `foreach`, `transaction`, `action`, `setup`, `teardown` | The Python request parser recognizes them. The Gatling generator fails while looking up an included scenario for those blocks. Included `set-variables` blocks also lack an include name. |
-| Request `body-file` | The shared Python HTTP parser can read a text file. The generated Java adapter currently accepts inline bodies. |
+| Request `body-file` | The pinned Gatling compiler leaves the file unread. The explicit `modules.gatling.miniperf-read-body-files` extension stages text files for generated requests. |
 | Scenario or request `keepalive`, per-request `timeout` | The pinned script builder emits no connection or timeout change for these inputs. Miniperf accepts the scenario-wide timeout option. |
 | Session expressions and extractor modifiers | Generated interpolation accepts simple names. Arbitrary Gatling expression functions, feeder transforms, CSS attribute capture, XPath namespace maps and non-first regex captures fall outside the generated grammar. Use an authored native simulation for these cases. |
 

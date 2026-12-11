@@ -21,7 +21,7 @@ class Gatling implements LifecycleInstance {
     const scenario = mapping(this.config.scenario, 'scenario');
     const generated = scenario.script === undefined;
     this.generated = generated;
-    const accepted = ['executor','scenario','scenarioId','scenario-id','scenario-ref','scenarioName','scenarioCatalog','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at'];
+    const accepted = ['executor','scenario','scenarioId','scenario-id','scenario-ref','scenarioName','scenarioCatalog','fileSearchPaths','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at'];
     if (generated) accepted.push('concurrency','iterations','ramp-up','hold-for','throughput');
     const unknown = Object.keys(this.config).filter(key => !accepted.includes(key));
     if (unknown.length) throw new Error(`Unsupported native Gatling load options: ${unknown.join(', ')}`);
@@ -57,8 +57,10 @@ class Gatling implements LifecycleInstance {
     const settings = mapping(this.config.moduleSettings, 'moduleSettings');
     if (!standaloneInput && (scenario['additional-classpath'] !== undefined || settings['additional-classpath'] !== undefined))
       throw new Error('Gatling additional-classpath requires a compiled JAR, Scala source or a source directory');
-    if (Object.keys(settings).some(key => !['path','java-home','maven-repository','additional-classpath'].includes(key)))
+    if (Object.keys(settings).some(key => !['path','java-home','maven-repository','additional-classpath','miniperf-read-body-files'].includes(key)))
       throw new Error('Unsupported Gatling module option');
+    const readBodyFiles = settings['miniperf-read-body-files'] ?? false;
+    if (typeof readBodyFiles !== 'boolean') throw new Error('Gatling miniperf-read-body-files must be a boolean');
     const wrapper = join(project, 'mvnw');
     const staged = generated || standaloneInput !== undefined;
     const binary = settings.path ?? process.env.MINIPERF_GATLING_PATH ?? (staged && !existsSync(wrapper) ? 'mvn' : wrapper);
@@ -86,7 +88,11 @@ class Gatling implements LifecycleInstance {
         await mkdir(resources);
         await writeFile(join(resources,'gatling.conf'), 'gatling.data.enableAnalytics = false\n', {mode:0o600});
         const feeders = await stageGatlingFeeders(scenario['data-sources'], project, resources, context.signal);
-        const source = generateGatlingSimulation(scenario, this.config, feeders);
+        const searchPaths = this.config.fileSearchPaths ?? [];
+        if (!Array.isArray(searchPaths) || searchPaths.some(dir => typeof dir !== 'string')) throw new Error('Invalid Gatling file search paths');
+        const source = await generateGatlingSimulation(scenario, this.config, feeders, {
+          enabled:readBodyFiles, resources, searchPaths:[process.cwd(), project, ...searchPaths], signal:context.signal,
+        });
         await writeFile(join(javaDir,'MiniperfSimulation.java'), source, {mode:0o600});
       }
       await writeFile(join(this.stagedProject,'pom.xml'), pom, {mode:0o600});
