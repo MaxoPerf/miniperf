@@ -68,3 +68,10 @@ test('initializes the personal machine config once and never with suppression', 
     assert.deepEqual(defaultConfigFiles({ homeDir: root, systemDir: join(root, 'absent') }), [path]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('the passed transaction switch applies in order with explicit overrides', () => {
+  assert.deepEqual(parseArguments(['-o','modules.console.filter=all','--exclude-failed-transactions']).overrides,
+    ['modules.console.filter=all','modules.console.filter=passed']);
+  assert.deepEqual(parseArguments(['--','--exclude-failed-transactions']).configFiles,['--exclude-failed-transactions']);
+  assert.throws(()=>parseArguments(['--exclude-failed-transactions=true']), CliArgumentError);
+});

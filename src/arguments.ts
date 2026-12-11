@@ -34,6 +34,7 @@ Run performance tests from configuration files, URLs, scripts, or result files.
 Options:
   -h, --help               Show this help and exit
       --version            Show version and exit
+      --exclude-failed-transactions  Show percentiles for passing transactions
   -l, --log PATH           Log file location
   -o, --option PATH=VALUE  Override a configuration value (repeatable)
   -q, --quiet              Print only warnings and errors
@@ -49,6 +50,10 @@ export function parseArguments(argv: readonly string[]): Arguments {
     const arg = argv[i];
     if (positionalOnly) { result.configFiles.push(arg); continue; }
     if (arg === '--') { positionalOnly = true; continue; }
+    if (arg === '--exclude-failed-transactions') {
+      result.overrides.push('modules.console.filter=passed');
+      continue;
+    }
     if (arg.startsWith('--')) {
       const split = arg.indexOf('=');
       const supplied = split < 0 ? arg : arg.slice(0, split);

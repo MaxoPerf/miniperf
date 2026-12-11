@@ -20,7 +20,7 @@ test('a normal plain YAML run emits append-only results, its real verdict, and n
   assert.equal(run.status,3,run.stderr);
   assert.match(run.stdout,/miniperf failed\. all transactions 2, known failures 1, p95 800 ms/);
   assert.doesNotMatch(run.stdout,/\x1b/);
-  const filtered=spawnSync(process.execPath,[cli,'-n','run.json','-o','modules.console.filter=passed','-o','settings.artifacts-dir=filtered'],{cwd:dir,encoding:'utf8'});
+  const filtered=spawnSync(process.execPath,[cli,'-n','run.json','--exclude-failed-transactions','-o','settings.artifacts-dir=filtered'],{cwd:dir,encoding:'utf8'});
   assert.equal(filtered.status,3,filtered.stderr);
   assert.match(filtered.stdout,/miniperf failed\. passed transactions 1, known failures 0, p95 10 ms/);
   const retained=execFileSync(process.execPath,[cli,'inspect',join(dir,'filtered'),'--plain'],{encoding:'utf8'});
@@ -28,7 +28,7 @@ test('a normal plain YAML run emits append-only results, its real verdict, and n
   const invalid=spawnSync(process.execPath,[cli,'-n','run.json','-o','modules.console.filter=successes','-o','settings.artifacts-dir=invalid'],{cwd:dir,encoding:'utf8'});
   assert.equal(invalid.status,1);
   assert.match(invalid.stdout,/modules\.console\.filter/);
-  const saved=execFileSync(process.execPath,[cli,'inspect',join(dir,'results'),'--plain','--filter=passed'],{encoding:'utf8'});
+  const saved=execFileSync(process.execPath,[cli,'inspect',join(dir,'results'),'--plain','--exclude-failed-transactions'],{encoding:'utf8'});
   assert.match(saved,/passed transactions 1, known failures 0, p95 10 ms/);
   assert.doesNotMatch(saved,/\x1b/);
 });

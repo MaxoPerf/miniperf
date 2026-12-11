@@ -149,11 +149,12 @@ export async function loadInspection(directory:string):Promise<{aggregate:Result
   return {aggregate,evidence,evidenceRetained:evidenceFiles.length>0};
 }
 export async function runInspect(args:string[]):Promise<number> {
-  const path=args[0];if(!path||path.startsWith('-'))throw new Error('Usage: miniperf inspect <artifact-dir> [--plain] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]');
+  const path=args[0];if(!path||path.startsWith('-'))throw new Error('Usage: miniperf inspect <artifact-dir> [--plain] [--exclude-failed-transactions] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]');
   let filter:TerminalFilter='all',showEvidence=false,seenFilter=false,plain=false;
   for(const arg of args.slice(1)){
     if(arg==='--plain'&&!plain){plain=true;continue;}
     if(arg==='--show-evidence'&&!showEvidence){showEvidence=true;continue;}
+    if(arg==='--exclude-failed-transactions'&&!seenFilter){filter='passed';seenFilter=true;continue;}
     if(arg.startsWith('--filter=')&&!seenFilter){const value=arg.slice(9) as TerminalFilter;if(!terminalFilters.includes(value))throw new Error('Invalid inspect filter');filter=value;seenFilter=true;continue;}
     throw new Error(`Unknown inspect option: ${arg}`);
   }
