@@ -4,7 +4,7 @@ import type { ReadStream } from 'node:tty';
 import { ConcurrencySheet } from './controls.js';
 import type { ControlCommand } from '../control.js';
 import type { RegistryReceipt, ControlEvent } from '../controls/registry.js';
-import type { ResultAggregator, ResultFilter, ResultSummary, SampleKind, SampleOutcome } from '../results.js';
+import { sampleKinds, type ResultAggregator, type ResultFilter, type ResultSummary, type SampleKind, type SampleOutcome } from '../results.js';
 import { selectTransactionEvidence } from '../selected-evidence.js';
 import { bodyAvailability } from '../evidence.js';
 import type { ErrorBodyItem } from '../schemas/index.js';
@@ -17,7 +17,7 @@ export interface TerminalPanel { id: string; title: string; render(selection: Pa
 export interface TerminalState { aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; tier?: SampleKind; window?: TerminalWindow; selectedId?: string; evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceNotice?: string; evidenceError?: string; detail?: boolean; explain?:boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number }
 export interface TerminalControlTarget { registrationId?: string; canRefreshObservation?: boolean; actorId: string; runId: string; sessionId: string; runnerId: string; scenarioId: string; revision: number | undefined; observed?: unknown; observationError?: string; capabilities: readonly {kind: string; unit?: string; direction?: 'increase-only'}[] }
 export interface TerminalControls { refreshRevisions?():Promise<void>; refreshSnapshots?(timeoutMs?:number):Promise<void>; targets(): readonly TerminalControlTarget[]; command(actorId: string, command: ControlCommand): Promise<RegistryReceipt>; subscribe?(listener: (event: ControlEvent) => void): () => void }
-export interface TerminalOptions { initialFilter?: TerminalFilter; onExit?: (reason:'quit'|'interrupt') => void; evidenceNotice?: string; controls?: TerminalControls; aggregator: ResultAggregator; input?: NodeJS.ReadStream; output?: NodeJS.WriteStream; onStop?: () => void; evidence?: () => readonly ErrorBodyItem[]; evidenceEnabled?: boolean; panels?: readonly TerminalPanel[] }
+export interface TerminalOptions { initialFilter?: TerminalFilter; initialTier?: SampleKind; onExit?: (reason:'quit'|'interrupt') => void; evidenceNotice?: string; controls?: TerminalControls; aggregator: ResultAggregator; input?: NodeJS.ReadStream; output?: NodeJS.WriteStream; onStop?: () => void; evidence?: () => readonly ErrorBodyItem[]; evidenceEnabled?: boolean; panels?: readonly TerminalPanel[] }
 function observedText(value: unknown): string {
   if (!value || typeof value !== 'object') return value === undefined ? 'unavailable' : safe(value);
   const object=value as Record<string,unknown>; const fields=['target','vus','active','busy','draining','paused','stopped','complete','completed','failed'];
@@ -36,7 +36,6 @@ function fit(value: unknown, limit: number): string {
 }
 const pad = (s: string,n: number) => fit(s,n) + ' '.repeat(Math.max(0,n-width(fit(s,n))));
 const ms = (value: number | null) => value === null ? 'unavailable' : `${value} ms`;
-const tiers: SampleKind[] = ['transaction', 'step', 'request'];
 const tierNames = { transaction:'Transactions', step:'Steps', request:'Requests' } as const;
 
 function windowScope(window: TerminalWindow, latest: number | undefined): {label: string; bounds: ResultFilter} {
@@ -220,7 +219,7 @@ export function attachTerminal(options: TerminalOptions) {
   const tty=Boolean(input.isTTY && output.isTTY); let disposed=false;
   const styled = tty && !process.env.NO_COLOR && process.env.TERM !== 'dumb' && (output.getColorDepth?.() ?? 1) >= 4;
   let status: TerminalStatus='starting', filter: TerminalFilter=options.initialFilter ?? 'all', selectedId: string | undefined, detail=false, explain=false, panelText='';
-  let tier: SampleKind = 'transaction', window: TerminalWindow = 'run';
+  let tier: SampleKind = options.initialTier ?? 'transaction', window: TerminalWindow = 'run';
   let helpOpen = false, helpQuery = '';
   let panelIndex=-1, lastFrame='', confirmStop=false;
   let panelRequest: AbortController | undefined;
@@ -312,7 +311,7 @@ export function attachTerminal(options: TerminalOptions) {
       filter = terminalFilters[(terminalFilters.indexOf(filter)+1) % terminalFilters.length];
       detailScroll = evidenceIndex = 0;
     } else if (value === 't') {
-      tier = tiers[(tiers.indexOf(tier)+1) % tiers.length];
+      tier = sampleKinds[(sampleKinds.indexOf(tier)+1) % sampleKinds.length];
       detailScroll = evidenceIndex = 0;
     } else if (value === 'w') {
       window = window === 'run' ? 'latest' : window === 'latest' ? 'last30s' : 'run';

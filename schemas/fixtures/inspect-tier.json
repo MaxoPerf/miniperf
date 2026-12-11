@@ -1,0 +1,18 @@
+[
+  {
+    "id": "inspect-summary",
+    "version": "1.2.0",
+    "value": {
+      "schema_version": "1.0.0",
+      "filter": "passed",
+      "tier": "request",
+      "summary": {
+        "count": 1,
+        "timingAvailable": true,
+        "p95Ms": 10,
+        "p99Ms": 10
+      },
+      "evidence_retained": false
+    }
+  }
+]

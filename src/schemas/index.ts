@@ -94,6 +94,23 @@ entries.push({
   digest: `sha256:${createHash('sha256').update(JSON.stringify(inspectMatchSchema)).digest('hex')}`,
   changes: 'Add optional evidence_match to inspected exchanges. The wire discriminator remains 1.0.0.',
 });
+const inspectTierSchema = {
+  ...inspectMatchSchema,
+  $id: 'urn:miniperf:inspect-summary:1.2.0',
+  properties: {
+    ...inspectMatchSchema.properties,
+    tier: {
+      type: 'string', enum: ['transaction', 'step', 'request'],
+      description: 'Explicitly selected sample tier. An omitted tier selects transactions.', 'x-since': '1.2.0',
+    },
+  },
+};
+entries.push({
+  id: 'inspect-summary', version: '1.2.0', owner: 'miniperf',
+  producers: ['inspect CLI'], consumers: ['local automation'], schema: inspectTierSchema,
+  digest: `sha256:${createHash('sha256').update(JSON.stringify(inspectTierSchema)).digest('hex')}`,
+  changes: 'Add an optional selected sample tier. The wire discriminator remains 1.0.0.',
+});
 const scenarioBase = { schema_version: { const: 1 }, scenario_id: str, scenario_ref: str, executor: str, timestamp: { type: ['number', 'string'] }, label: str };
 for (const kind of ['kpi', 'error'] as const) {
   const properties: Schema = kind === 'kpi' ? {
@@ -251,6 +268,7 @@ export function minimumVersion(id: string, value: unknown): Version {
       'schema_version' in value && value.schema_version === 1 && 'runner_id' in value) return id === 'scenario-kpi' ? '1.2.0' : '1.1.0';
   if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1 && 'outcome_segments' in value) return '1.1.0';
   if (id === 'inspect-summary') {
+    if (value && typeof value === 'object' && Object.hasOwn(value, 'tier')) return '1.2.0';
     const summary = value as { evidence?: unknown } | null;
     const classified = Array.isArray(summary?.evidence) && summary.evidence.some(
       item => item !== null && typeof item === 'object' && Object.hasOwn(item, 'evidence_match'),

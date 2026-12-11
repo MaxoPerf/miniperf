@@ -1,21 +1,21 @@
-import type { ResultAggregator, SampleOutcome } from '../results.js';
+import type { ResultAggregator, SampleKind, SampleOutcome } from '../results.js';
 
 type Population = SampleOutcome | 'all';
 const printable = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
 
-export function plainSummary(aggregate: ResultAggregator, outcome: Population): string {
-  const result = aggregate.snapshot({outcome});
+export function plainSummary(aggregate: ResultAggregator, outcome: Population, tier: SampleKind = 'transaction'): string {
+  const result = aggregate.snapshot({outcome,sampleKind:tier});
   const count = result.selectionUnavailable ? 'unavailable' : String(result.count);
   const latency = result.p95Ms === null ? 'unavailable' : `${result.p95Ms} ms`;
   const failures = result.selectionUnavailable ? 'unavailable' : result.knownFailures;
-  return `${outcome} transactions ${count}, known failures ${failures}, p95 ${latency}`;
+  return `${outcome} ${tier}s ${count}, known failures ${failures}, p95 ${latency}`;
 }
 
-export function plainScenarios(aggregate: ResultAggregator, outcome: Population): string[] {
-  return [...aggregate.transactionIndex(outcome).scenarios].sort(([a],[b]) => a.localeCompare(b)).map(([id,scenario]) => {
-    const stats = aggregate.snapshot({scenarioId:id,outcome});
+export function plainScenarios(aggregate: ResultAggregator, outcome: Population, tier: SampleKind = 'transaction'): string[] {
+  return [...aggregate.sampleIndex(tier,outcome).scenarios].sort(([a],[b]) => a.localeCompare(b)).map(([id,scenario]) => {
+    const stats = aggregate.snapshot({scenarioId:id,outcome,sampleKind:tier});
     const count = stats.selectionUnavailable ? 'unavailable' : String(stats.count);
-    return `${printable(scenario.scenarioRef ?? id)} (${printable(scenario.executor)}): ${count} transactions, p95 ${stats.p95Ms === null ? 'unavailable' : stats.p95Ms+' ms'}`;
+    return `${printable(scenario.scenarioRef ?? id)} (${printable(scenario.executor)}): ${count} ${tier}s, p95 ${stats.p95Ms === null ? 'unavailable' : stats.p95Ms+' ms'}`;
   });
 }
 

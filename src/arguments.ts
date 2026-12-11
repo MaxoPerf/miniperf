@@ -26,7 +26,7 @@ export const helpText = `Usage: miniperf [options] [configs] [-aliases]
 
 Run performance tests from configuration files, URLs, scripts, or result files.
 
-  miniperf inspect DIR   Inspect a saved run without executing it
+  miniperf inspect DIR   Inspect a saved run. Select samples with --tier=transaction|step|request
   miniperf assistant     Author tests and inspect results
   miniperf tool          Run a command from an installed plugin (see tool --help)
   miniperf mcp           Serve MCP tools over stdio (see mcp --help for workspace and plugin options)

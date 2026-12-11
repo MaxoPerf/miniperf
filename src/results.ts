@@ -5,7 +5,8 @@ import type { UntimedKpiRow } from './untimed.js';
 import { transactionHistogramBin } from './hdr.js';
 import { independentKpiRows, summarizeKpiRows, type HistoricalKpiRow } from './kpi-rows.js';
 /** Canonical observations use epoch milliseconds and measured response time in milliseconds. */
-export type SampleKind = 'transaction' | 'step' | 'request';
+export const sampleKinds = Object.freeze(['transaction', 'step', 'request'] as const);
+export type SampleKind = (typeof sampleKinds)[number];
 export type SampleOutcome = 'passed' | 'failed_error_code' | 'failed_assertion';
 export interface SampleObservation {
   timestampMs: number;
@@ -77,7 +78,6 @@ function independentErrors(rows: readonly HistoricalErrorRow[]): HistoricalError
   return rows.filter(row => row.label !== 'COMBINED' || !named.has(errorDimension(row)));
 }
 const outcomes: readonly SampleOutcome[] = ['passed', 'failed_error_code', 'failed_assertion'];
-const kinds: readonly SampleKind[] = ['transaction', 'step', 'request'];
 const keyOf = (b: Pick<Bucket, 'timestampMs' | 'scenarioId' | 'scenarioRef' | 'executor' | 'label' | 'sampleKind' | 'stepLabel' | 'outcome'>) =>
   JSON.stringify([b.timestampMs, b.scenarioId, b.scenarioRef ?? null, b.executor, b.label, b.sampleKind, b.stepLabel ?? null, b.outcome]);
 // Python's reference producer rounds integer millisecond bins using ties-to-even.
@@ -166,7 +166,11 @@ export class ResultAggregator {
   private historicalErrors: HistoricalErrorRow[] = [];
   /** Metadata for interactive selection, without computing historical percentiles. */
   transactionIndex(outcome: 'all' | SampleOutcome = 'all') {
-    return this.collectIndex('transaction', outcome);
+    return this.sampleIndex('transaction', outcome);
+  }
+
+  sampleIndex(tier: SampleKind, outcome: 'all' | SampleOutcome = 'all') {
+    return this.collectIndex(tier, outcome);
   }
 
   /** Keep scenarios selectable when changing tiers. Observed seconds follow the tier irrespective of outcome. */
@@ -255,7 +259,7 @@ export class ResultAggregator {
     const o = observation;
     if (!Number.isSafeInteger(o.timestampMs) || o.timestampMs < 0) throw new RangeError('timestampMs must be a nonnegative integer');
     if (o.elapsedMs !== null && (!Number.isFinite(o.elapsedMs) || o.elapsedMs < 0)) throw new RangeError('elapsedMs must be nonnegative or null');
-    if (!kinds.includes(o.sampleKind)) throw new TypeError('invalid sampleKind');
+    if (!sampleKinds.includes(o.sampleKind)) throw new TypeError('invalid sampleKind');
     for (const value of [o.scenarioId, o.executor, o.label]) if (typeof value !== 'string' || value.length === 0) throw new TypeError('scenarioId, executor and label are required');
     if (o.scenarioRef !== undefined && typeof o.scenarioRef !== 'string') throw new TypeError('invalid scenarioRef');
     if (o.stepLabel !== undefined && typeof o.stepLabel !== 'string') throw new TypeError('invalid stepLabel');
@@ -317,7 +321,7 @@ export class ResultAggregator {
     }
     if (filter.fromMs !== undefined && filter.toMs !== undefined && filter.fromMs > filter.toMs) throw new RangeError('invalid window');
     if (filter.outcome !== undefined && filter.outcome !== 'all' && !outcomes.includes(filter.outcome)) throw new TypeError('invalid outcome');
-    if (filter.sampleKind !== undefined && !kinds.includes(filter.sampleKind)) throw new TypeError('invalid sampleKind');
+    if (filter.sampleKind !== undefined && !sampleKinds.includes(filter.sampleKind)) throw new TypeError('invalid sampleKind');
     const matches = [...this.data.values()].filter(b =>
       b.sampleKind === (filter.sampleKind ?? 'transaction') &&
       (filter.scenarioId === undefined || b.scenarioId === filter.scenarioId) &&
