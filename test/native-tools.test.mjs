@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, chmod, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { resolveNativeTool } from '../dist/native-tools.js';
+
+test('configured and PATH tools are probed, explicit errors do not fall back',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'native-probe-')); t.after(()=>rm(dir,{recursive:true,force:true}));
+ const file=join(dir,'k6'); await writeFile(file,`#!${process.execPath}\nconsole.log('k6 v0.54.0 (build)')\n`); await chmod(file,0o755);
+ const a=await resolveNativeTool('k6',{cacheDir:dir,pathEnv:dir,downloadsDisabled:true}); assert.equal(a.path,file); assert.equal(a.version,'0.54.0'); assert.equal(a.source,'path');
+ await assert.rejects(resolveNativeTool('k6',{cacheDir:dir,pathEnv:dir,configuredPath:join(dir,'missing'),downloadsDisabled:true}),/configured/i);
+ await assert.rejects(resolveNativeTool('jmeter',{cacheDir:dir,pathEnv:dir,downloadsDisabled:true}),/java/i);
+});
+
+test('cold mirror install, warm offline and checksum failure',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'native-cache-')); t.after(()=>rm(dir,{recursive:true,force:true}));
+ const payload=join(dir,'payload'); await mkdir(payload); await writeFile(join(payload,'k6'),`#!${process.execPath}\nconsole.log('k6 v0.54.0 (build)')\n`); await chmod(join(payload,'k6'),0o755);
+ const archive=join(dir,'k6.tgz'); execFileSync('tar',['-czf',archive,'-C',payload,'k6']); const bytes=await readFile(archive); const sha=createHash('sha256').update(bytes).digest('hex');
+ let requests=0; const server=createServer((_,res)=>{requests++;res.end(bytes)}); server.listen(0,'127.0.0.1'); await once(server,'listening'); t.after(()=>{server.closeAllConnections();server.close()});
+ const manifest={version:'0.54.0',sha256:sha,url:`http://127.0.0.1:${server.address().port}/archive`,format:'tar.gz',executable:'k6'};
+ const opts={cacheDir:join(dir,'cache'),pathEnv:join(dir,'empty'),manifest};
+ await assert.rejects(resolveNativeTool('k6',{...opts,cacheDir:join(dir,'disabled'),downloadsDisabled:true}),/offline/i); assert.equal(requests,0);
+ const cold=await resolveNativeTool('k6',opts); assert.equal(cold.source,'managed'); assert.equal(requests,1);
+ assert.equal((await resolveNativeTool('k6',{...opts,downloadsDisabled:true})).path,cold.path); assert.equal(requests,1);
+ await assert.rejects(resolveNativeTool('k6',{...opts,cacheDir:join(dir,'other'),manifest:{...manifest,sha256:'0'.repeat(64)}}),/acquire/i);
+});
+
+test('real pinned distributions run loopback workloads and work from offline cache', {skip: !(process.env.MINIPERF_NATIVE_K6_ARCHIVE && process.env.MINIPERF_NATIVE_JMETER_ARCHIVE && process.env.MINIPERF_NATIVE_JAVA) && 'Set the three MINIPERF_NATIVE_* fixture paths for real binary qualification'}, async t=>{
+ const {createReadStream}=await import('node:fs'); const {spawn}=await import('node:child_process');
+ const dir=await mkdtemp(join(tmpdir(),'real-native-')); t.after(()=>rm(dir,{recursive:true,force:true})); let requests=0;
+ const server=createServer((req,res)=>{if(req.url.includes('k6-v0.54.0')) createReadStream(process.env.MINIPERF_NATIVE_K6_ARCHIVE).pipe(res); else if(req.url.includes('apache-jmeter-5.6.3')) createReadStream(process.env.MINIPERF_NATIVE_JMETER_ARCHIVE).pipe(res); else {requests++;res.end('ok');}});
+ server.listen(0,'127.0.0.1'); await once(server,'listening'); t.after(()=>{server.closeAllConnections();server.close();}); const origin=`http://127.0.0.1:${server.address().port}`;
+ const run=async(path,args,env)=>{const child=spawn(path,args,{env,stdio:'ignore'}); const [code]=await once(child,'close'); assert.equal(code,0);};
+ const opts={cacheDir:join(dir,'cache'),mirror:origin,javaPath:process.env.MINIPERF_NATIVE_JAVA,pathEnv:'/usr/bin:/bin'};
+ const k6=await resolveNativeTool('k6',opts); const jmeter=await resolveNativeTool('jmeter',opts);
+ const js=join(dir,'test.js'); await writeFile(js,`import http from 'k6/http'; export default function(){ http.get('${origin}/k6-work'); }`);
+ await run(k6.path,['run','--quiet','--vus','1','--iterations','1',js],k6.env);
+ const jmx=join(dir,'test.jmx'); await writeFile(jmx,`<?xml version="1.0"?><jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3"><hashTree><TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Plan" enabled="true"/><hashTree><ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Workers" enabled="true"><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanelGui" testclass="LoopController"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">1</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">1</stringProp><stringProp name="ThreadGroup.ramp_time">0</stringProp></ThreadGroup><hashTree><HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="Request" enabled="true"><stringProp name="HTTPSampler.domain">127.0.0.1</stringProp><stringProp name="HTTPSampler.port">${server.address().port}</stringProp><stringProp name="HTTPSampler.protocol">http</stringProp><stringProp name="HTTPSampler.path">/jmeter-work</stringProp><stringProp name="HTTPSampler.method">GET</stringProp></HTTPSamplerProxy><hashTree/></hashTree></hashTree></hashTree></jmeterTestPlan>`);
+ await run(jmeter.path,['-n','-t',jmx,'-l',join(dir,'samples.jtl'),'-j',join(dir,'jmeter.log')],jmeter.env);
+ assert.equal(requests,2); assert.equal((await resolveNativeTool('k6',{...opts,downloadsDisabled:true})).path,k6.path); assert.equal((await resolveNativeTool('jmeter',{...opts,downloadsDisabled:true})).path,jmeter.path);
+});

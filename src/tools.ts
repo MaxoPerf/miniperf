@@ -26,6 +26,9 @@ export interface ToolInstallOptions {
   cacheDir: string;
   versionArgs: readonly string[];
   expectedVersion: string;
+  /** Optional regex with the version in capture group 1. */
+  versionPattern?: string;
+  probeEnv?: NodeJS.ProcessEnv;
   /** A digest-pinned archive containing an executable and its supporting files. */
   archive?: { format: 'tar.gz' | 'zip'; executable: string; executableSha256?: string };
   offline?: boolean;
@@ -59,10 +62,11 @@ async function verifyRaw(path: string, opts: ToolInstallOptions): Promise<Instal
 async function probe(path: string, opts: ToolInstallOptions): Promise<InstalledTool> {
   checkAbort(opts.signal);
   try {
-    const { stdout, stderr } = await exec(path, [...opts.versionArgs], { timeout: 10_000, maxBuffer: 64 * 1024, signal: opts.signal });
-    const actual = (stdout || stderr).trim();
+    const { stdout, stderr } = await exec(path, [...opts.versionArgs], { timeout: 10_000, maxBuffer: 64 * 1024, signal: opts.signal, env: opts.probeEnv });
+    const banner = `${stdout}\n${stderr}`.trim();
+    const actual = opts.versionPattern ? new RegExp(opts.versionPattern).exec(banner)?.[1] : (stdout || stderr).trim();
     if (actual !== opts.expectedVersion) throw new PrerequisiteError(`Tool ${opts.name} version probe returned ${JSON.stringify(actual)}; expected ${JSON.stringify(opts.expectedVersion)}`);
-    return { path, version: actual };
+    return { path, version: actual! };
   } catch (error) {
     if (error instanceof PrerequisiteError) throw error;
     checkAbort(opts.signal);
@@ -200,6 +204,7 @@ async function verifyArchive(destination: string, opts: ToolInstallOptions, scra
 export async function installTool(opts: ToolInstallOptions): Promise<InstalledTool> {
   if (!validSegment(opts.name) || !validSegment(opts.version) || !/^[a-fA-F0-9]{64}$/.test(opts.sha256) || !opts.expectedVersion || !Number.isInteger(opts.retries ?? 0) || (opts.retries ?? 0) < 0 || (opts.retries ?? 0) > 10)
     throw new PrerequisiteError('Invalid tool name, version, SHA-256, expected version or retry count');
+  if (opts.versionPattern !== undefined) { try { new RegExp(opts.versionPattern); } catch { throw new PrerequisiteError('Invalid version pattern'); } }
   if (opts.archive && (!['tar.gz', 'zip'].includes(opts.archive.format) || !safePath(opts.archive.executable) || opts.archive.executable.endsWith('/') || (opts.archive.executableSha256 !== undefined && !/^[a-fA-F0-9]{64}$/.test(opts.archive.executableSha256)))) throw new PrerequisiteError('Invalid archive configuration');
   const parent = join(opts.cacheDir, opts.name, `${process.platform}-${process.arch}`, opts.version);
   const destination = join(parent, opts.sha256.toLowerCase());

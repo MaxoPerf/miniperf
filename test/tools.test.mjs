@@ -198,3 +198,10 @@ test('zip path traversal and symbolic links are rejected', async t => {
     await assert.rejects(installTool({ ...options(f), sha256: createHash('sha256').update(bytes).digest('hex'), archive: { format: 'zip', executable: 'tool' } }), e => e instanceof PrerequisiteError);
   }
 });
+
+test('version probe extracts a pinned version from a variable banner', async t => {
+  const f=await fixture(t,(_req,res)=>res.end(binary));
+  const opts={...options(f),versionArgs:['-e',`console.log('tool version ${version} (build)')`],versionPattern:'tool version (v[0-9.]+)',expectedVersion:version};
+  assert.equal((await installTool(opts)).version,version);
+  await assert.rejects(installTool({...opts,expectedVersion:'v0.0.0',offline:true}), /version/i);
+});
