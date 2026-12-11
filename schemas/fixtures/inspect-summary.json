@@ -1,0 +1,39 @@
+[
+  {
+    "id": "inspect-summary",
+    "version": "1.0.0",
+    "value": {
+      "schema_version": "1.0.0",
+      "filter": "all",
+      "summary": {
+        "count": 0,
+        "outcomes": {
+          "passed": 0,
+          "failed_error_code": 0,
+          "failed_assertion": 0
+        },
+        "knownFailures": 0,
+        "unclassified": 0,
+        "unknownVerdicts": 0,
+        "timingAvailable": false,
+        "responseCodes": null,
+        "bytes": null,
+        "avgLatencySeconds": null,
+        "avgConnectSeconds": null,
+        "concurrency": null,
+        "sumRtMs": null,
+        "sumsqRtMs": null,
+        "minRtMs": null,
+        "maxRtMs": null,
+        "avgRtSeconds": null,
+        "stddevRtMs": null,
+        "rtHist": null,
+        "p95Ms": null,
+        "p99Ms": null,
+        "errors": [],
+        "runFailures": []
+      },
+      "evidence_retained": false
+    }
+  }
+]
