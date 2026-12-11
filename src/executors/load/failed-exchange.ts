@@ -4,7 +4,7 @@ import { errorSignature, stableLabelCatalogId } from '../../error-identity.js';
 
 export interface CapturedExchange {
   timestamp:number;
-  duration:number;
+  duration:number|null;
   label:string;
   sampleKind?:SampleKind;
   stepLabel?:string;

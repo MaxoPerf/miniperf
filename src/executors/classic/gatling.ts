@@ -8,6 +8,7 @@ import {mapping} from '../../plan.js';
 import {generateGatlingSimulation,generatedFailure,gatlingPom} from './gatling-generated.js';
 import {stageGatlingFeeders} from './gatling-feeders.js';
 import {nativeInputFailure,nativeInputPom,selectedSimulation} from './gatling-classpath.js';
+import {GatlingEvidence,stageKoLogging} from './gatling-evidence.js';
 import {parseGatlingBinary} from './gatling-log.js';
 type Obj=Record<string,unknown>;
 class Gatling implements LifecycleInstance {
@@ -16,12 +17,13 @@ class Gatling implements LifecycleInstance {
   constructor(private readonly config:Obj){}
   private stagedProject?:string;
   private generated = false;
+  private evidence?: GatlingEvidence;
   async prepare(context: LifecycleContext) {
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('Gatling requires scenarioId');
     const scenario = mapping(this.config.scenario, 'scenario');
     const generated = scenario.script === undefined;
     this.generated = generated;
-    const accepted = ['executor','scenario','scenarioId','scenario-id','scenario-ref','scenarioName','scenarioCatalog','fileSearchPaths','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at'];
+    const accepted = ['executor','scenario','scenarioId','scenario-id','scenario-ref','scenarioName','scenarioCatalog','fileSearchPaths','projectDir','artifactsDir','moduleSettings','captureErrorBodies','env','delay','start-at'];
     if (generated) accepted.push('concurrency','iterations','ramp-up','hold-for','throughput');
     const unknown = Object.keys(this.config).filter(key => !accepted.includes(key));
     if (unknown.length) throw new Error(`Unsupported native Gatling load options: ${unknown.join(', ')}`);
@@ -72,6 +74,11 @@ class Gatling implements LifecycleInstance {
       throw new Error('Invalid Gatling Java or Maven path');
     this.repository = repo ? resolve(project, repo) : undefined;
     this.env = {...process.env, ...(java && {JAVA_HOME:resolve(project, java)}), ...(this.repository && {REPO_HOME:this.repository})};
+    for (const [key,value] of Object.entries(mapping(this.config.env,'execution env'))) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || !['string','number','boolean'].includes(typeof value))
+        throw new Error('Invalid execution environment entry');
+      this.env[key] = String(value);
+    }
     const root = resolve(typeof this.config.artifactsDir === 'string' ? this.config.artifactsDir : tmpdir());
     await mkdir(root, {recursive:true});
     this.dir = await mkdtemp(join(root, 'gatling-'));
@@ -87,6 +94,11 @@ class Gatling implements LifecycleInstance {
         await mkdir(javaDir, {recursive:true});
         await mkdir(resources);
         await writeFile(join(resources,'gatling.conf'), 'gatling.data.enableAnalytics = false\n', {mode:0o600});
+        if (this.config.captureErrorBodies === true && await stageKoLogging(project, resources, this.env)) {
+          this.env.MINIPERF_GATLING_CAPTURE_DIR = this.stagedProject;
+          this.evidence = new GatlingEvidence(this.stagedProject,{executor:'gatling',scenarioId:this.config.scenarioId,
+            scenarioRef:typeof this.config.scenarioName === 'string' ? this.config.scenarioName : undefined});
+        }
         const feeders = await stageGatlingFeeders(scenario['data-sources'], project, resources, context.signal);
         const searchPaths = this.config.fileSearchPaths ?? [];
         if (!Array.isArray(searchPaths) || searchPaths.some(dir => typeof dir !== 'string')) throw new Error('Invalid Gatling file search paths');
@@ -100,8 +112,8 @@ class Gatling implements LifecycleInstance {
       // -f always directs Maven to the private POM and its own target directory.
       this.project = basename(this.binary) === 'mvnw' && this.binary.includes(sep) ? dirname(this.binary) : this.stagedProject;
     }
-    if (this.config.captureErrorBodies === true)
-      await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'gatling',message:'Gatling native result logs do not contain failed-exchange bodies'});
+    if (this.config.captureErrorBodies === true && !this.evidence)
+      await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'gatling',message:generated ? 'Gatling failed-exchange capture unavailable with custom JVM logging' : 'Gatling native result logs do not contain failed-exchange bodies for authored simulations'});
   }
   async startup(context: LifecycleContext) {
     if (context.signal.aborted) throw context.signal.reason ?? new Error('Run aborted');
@@ -119,6 +131,7 @@ class Gatling implements LifecycleInstance {
     } finally { closeSync(out); }
   }
   async check(context:LifecycleContext){
+    await this.evidence?.drain(context);
     if(!this.done)return false;if(this.childError)throw new Error(`Failed to start Gatling: ${this.childError.message}`);
     if(!this.drained){this.drained=true;const root=join(this.dir,'results');let children:string[]=[];try{children=(await readdir(root,{withFileTypes:true})).filter(entry=>entry.isDirectory()).map(entry=>entry.name);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
       const logs:string[]=[];for(const child of children){const path=join(root,child,'simulation.log');try{if((await stat(path)).isFile())logs.push(path);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}

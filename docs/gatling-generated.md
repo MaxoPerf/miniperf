@@ -207,3 +207,11 @@ mvn -B -ntp -C "-Dmaven.repo.local=$seed_dir/repository" -f "$seed_dir/seed/pom.
 ```
 
 Set `modules.gatling.maven-repository` or `MINIPERF_GATLING_MAVEN_REPOSITORY` to that repository for normal CLI runs. The dedicated native fixture accepts `MINIPERF_GATLING_SCALA_MAVEN_REPOSITORY` to qualify the extra Scala compiler independently. The simulation launch uses Maven offline.
+
+## Failed HTTP exchanges
+
+With default capture enabled, generated HTTP scenarios install a private Logback appender for Gatling’s failed request dumps. The saved exchange includes the native label, failure message, HTTP status, and headers. A content assertion can fail on a successful HTTP status. Evidence uses the same error key as the measured failure. Request and response text are retained when their encoding and declared byte length can be verified. An unavailable body or duration stays unavailable. KPI counts come from the simulation log.
+
+Set `settings.captureErrorBodies: false` to disable the appender. Authored simulations use their existing logging. For generated scenarios, a nonempty `JAVA_OPTS`, an explicit JVM Logback configuration property, or a Logback XML file in the project root or standard Maven resources directories also suppresses injection. A diagnostic identifies that choice.
+
+The asynchronous appender samples under load. It keeps one 20 MB rollover beside the active log in the private temporary Maven project. The reader skips ambiguous dumps and JSON events over 1 MiB. The runner removes the temporary project during cleanup and applies the ordinary evidence redaction and retention limits to published exchanges.
