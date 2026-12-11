@@ -1,6 +1,8 @@
 /** Settings applied before machine, personal and project configuration. */
 export const defaults = {
   provisioning: 'local',
+  reporting: ['final-stats','console'],
+  services: [{module:'monitoring',local:[{metrics:process.platform === 'linux' ? ['cpu','mem','bytes-sent','bytes-recv','disk-read','disk-write','disk-space','engine-loop','conn-all'] : ['cpu','mem','disk-space','engine-loop']}]}],
   settings: {'default-executor': 'jmeter', aggregator: 'consolidator'},
   cli: {linter: {'warn-on-unfamiliar-fields': false, 'ignored-warnings': []}},
   'cli-aliases': {

@@ -1,18 +1,61 @@
 import type { LifecycleContext, Reporter, SampleEvent } from '@maxoperf/miniperf-sdk';
 import type { ActiveControlRegistry } from './controls/registry.js';
+import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createCloudProvisioner, createExternalReporter } from './services/hosted.js';
+import type { MonitoringSample } from './services/monitoring.js';
 import { provisionerFromSettings } from './services/provider-console.js';
 import { createBuiltinReporter, createBuiltinService, ToolCheckComplete } from './services.js';
 import { classicExecutors } from './executors/classic.js';
 import { remoteExecutors } from './executors/remote.js';
 import { replayExecutors } from './executors/replay.js';
 import { localScenarioId } from './run-criteria.js';
-import { ResultAggregator } from './results.js';
+import { ResultAggregator, type SampleObservation } from './results.js';
 import { loadExecutors } from './executors/load.js';
 import { functionalExecutors } from './executors/functional.js';
 import { loadPlugins } from './plugins.js';
 import { durationMs, mapping, type RunPlan } from './plan.js';
 import { runSchedule, type ScheduleEntry } from './scheduler.js';
+
+// Compatibility aliases identify concrete built-in implementations.
+const builtinClasses:Record<string,string> = {
+  "bzt.modules.ab.ApacheBenchmarkExecutor": "ab",
+  "bzt.modules.gatling.GatlingExecutor": "gatling",
+  "bzt.modules.jmeter.JMeterExecutor": "jmeter",
+  "bzt.modules.jmeter.RemoteJmeterExecutor": "remote-jmeter",
+  "bzt.modules._locustio.LocustIOExecutor": "locust",
+  "bzt.modules._molotov.MolotovExecutor": "molotov",
+  "bzt.modules.siege.SiegeExecutor": "siege",
+  "bzt.modules.tsung.TsungExecutor": "tsung",
+  "bzt.modules.k6.K6Executor": "k6",
+  "bzt.modules._selenium.SeleniumExecutor": "selenium",
+  "bzt.modules._selenium.RemoteSeleniumExecutor": "remote-selenium",
+  "bzt.modules.java.JUnitTester": "junit",
+  "bzt.modules.java.RemoteJUnitTester": "remote-junit",
+  "bzt.modules.java.TestNGTester": "testng",
+  "bzt.modules.javascript.MochaTester": "mocha",
+  "bzt.modules.csharp.NUnitExecutor": "nunit",
+  "bzt.modules.csharp.XUnitExecutor": "xunit",
+  "bzt.modules._pytest.PyTestExecutor": "pytest",
+  "bzt.modules._remote_pytest.RemotePyTestExecutor": "remote-pytest",
+  "bzt.modules.robot.RobotExecutor": "robot",
+  "bzt.modules.javascript.NewmanExecutor": "newman",
+  "bzt.modules._apiritif.ApiritifNoseExecutor": "apiritif",
+  "bzt.modules.javascript.PlaywrightTester": "playwright",
+  "bzt.modules._remote_playwright.RemotePlaywrightExecutor": "remote-playwright",
+  "bzt.modules.monitoring.Monitoring": "monitoring",
+  "bzt.modules.passfail.PassFailStatus": "passfail",
+  "bzt.modules.shellexec.ShellExecutor": "shellexec",
+  "bzt.modules.reporting.JUnitXMLReporter": "junit-xml",
+  "bzt.modules.services.InstallChecker": "install-checker",
+  "bzt.modules.console.ConsoleStatusReporter": "console",
+  "bzt.modules.reporting.FinalStatus": "final-stats",
+  "bzt.modules.influxdb_reporter.InfluxdbStatusReporter": "influxdb-reporter",
+  "bzt.modules.external.ExternalResultsLoader": "external-results-loader",
+  "bzt.modules.blazemeter.BlazeMeterUploader": "blazemeter",
+  "bzt.modules.blazemeter.CloudProvisioning": "cloud",
+  "bzt.modules.provisioning.Local": "local"
+};
 
 function startDelay(startAt: string | undefined, now: Date): number {
   if (startAt === undefined) return 0;
@@ -31,6 +74,10 @@ export interface SessionOptions {
   entrypoint?: string;
   controls?: ActiveControlRegistry;
   runnerId?: string;
+  runId?: string;
+  sessionId?: string;
+  onMonitoring?: (sample:MonitoringSample)=>void|Promise<void>;
+  onRemoteResults?: (result:{aggregate:unknown;errors:unknown})=>void|Promise<void>;
   artifactsDir?: string;
   aggregate?: ResultAggregator;
   captureErrorBodies?: boolean;
@@ -43,16 +90,28 @@ export interface SessionOptions {
   onSample?: (sample: SampleEvent) => void | Promise<void>;
 }
 export async function runSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {
+  if (options.controls && (!options.runId || !options.sessionId || !options.runnerId)) throw new Error('Controls require runId, sessionId and runnerId');
   const settings = mapping(config.settings, 'settings');
   const names = settings.plugins ?? [];
   if (!Array.isArray(names) || names.some(name => typeof name !== 'string')) throw new Error('settings.plugins must list installed package names');
   const {registry, resolved} = await loadPlugins({projectDir: options.projectDir, packages:names, capabilities:['lifecycle','samples']});
   const moduleSettings = mapping(config.modules, 'modules');
   for (const [id, adapter] of Object.entries({...loadExecutors, ...functionalExecutors, ...classicExecutors, ...replayExecutors, ...remoteExecutors})) registry.executors.set(id, adapter);
+  const moduleId=(id:string):string=>{
+    const configEntry=moduleSettings[id];
+    const cls=configEntry && typeof configEntry==='object' && !Array.isArray(configEntry) ? (configEntry as Record<string,unknown>).class : undefined;
+    if(cls!==undefined && typeof cls!=='string') throw new Error(`Module ${id} class must be a string`);
+    const requested=typeof cls==='string' ? cls : id;
+    if(builtinClasses[requested]) return builtinClasses[requested]!;
+    if(typeof cls==='string' || requested.startsWith('bzt.')) throw new Error(`Unsupported legacy module class ${requested}; install a compatible TypeScript plugin and select its namespaced contribution`);
+    return id;
+  };
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
   const reporters: Reporter[] = [];
   let samples = 0, pending = 0;
+  const monitoring:MonitoringSample[]=[];
+  let loop=performance.eventLoopUtilization();
   let delivery = Promise.resolve();
   const context: LifecycleContext = {
     signal,
@@ -62,7 +121,8 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
       if (pending >= 256) return Promise.reject(new Error('Sample backlog exceeded; await emit() before producing more samples'));
       pending++;
       const work = delivery.then(async () => {
-        await options.onSample?.(event);
+        if (options.onSample) await options.onSample(event);
+        else if (event.kind==='observation') sharedResults.add(event as unknown as SampleObservation);
         if (event.kind === 'diagnostic') options.log?.(String(event.message ?? 'Native diagnostic'));
         if (event.kind !== 'failed-exchange' && event.kind !== 'diagnostic') {
           for (const reporter of reporters) await reporter.onSample?.(event, context);
@@ -85,35 +145,44 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   const builtin = (id: string) => ({
     projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,
+    onMonitoring:async (sample:MonitoringSample)=>{monitoring.push(sample);if(monitoring.length>1024) monitoring.shift(); await options.onMonitoring?.(sample);},
+    engineLoop:()=>{const delta=performance.eventLoopUtilization(loop);loop=performance.eventLoopUtilization();return delta.utilization;},
     toolSettings:moduleSettings, criteriaResults:options.criteriaResults, results:sharedResults, output:options.log ?? (()=>{}),
     stopReason:()=>({exitCode:failed ? 1 : 0, message:failure instanceof Error ? failure.message : undefined}),
   });
   options.onPanels?.([...registry.panels].map(([id,panel])=>({id,title:id,render:async()=>await panel.render?.(context) ?? ''})));
   for (const spec of plan.reporting) {
-    if (['passfail','console','maxoperf_aggregate_ldjson'].includes(spec.module)) continue;
-    reporters.push(createBuiltinReporter(spec.module,spec,builtin(spec.module)) ?? requireContribution(registry.reporters, spec.module, 'reporter'));
+    const id=moduleId(spec.module);
+    if (['passfail','console','maxoperf_aggregate_ldjson'].includes(id)) continue;
+    if (id==='blazemeter') {reporters.push(createExternalReporter(spec,mapping(moduleSettings[spec.module],spec.module),{explicitHosted:true,results:sharedResults,output:options.log}));continue;}
+    reporters.push(createBuiltinReporter(id,spec,builtin(spec.module)) ?? requireContribution(registry.reporters, id, 'reporter'));
   }
   const services = [];
   for (const spec of plan.services) {
-    if (spec.module === 'passfail') continue;
-    services.push(createBuiltinService(spec.module,spec,builtin(spec.module)) ?? await requireContribution(registry.services,spec.module,'service').create(spec,context));
+    const id=moduleId(spec.module);
+    if (id === 'passfail') continue;
+    services.push(createBuiltinService(id,spec,builtin(spec.module)) ?? await requireContribution(registry.services,id,'service').create(spec,context));
   }
   const entries: ScheduleEntry[] = [];
-  if (plan.provisioning !== 'local') {
-    if (plan.provisioning === 'maxoperf') {
+  const provisioning=moduleId(plan.provisioning);
+  if (provisioning !== 'local') {
+    if (provisioning === 'maxoperf') {
       if (!options.entrypoint) throw new Error('MaxoPerf provisioning requires a local project entrypoint');
       const module=await provisionerFromSettings({projectDir:options.projectDir,entrypoint:options.entrypoint,moduleSettings:mapping(moduleSettings.maxoperf,'modules.maxoperf')});
       if (!module) throw new Error('MaxoPerf provisioner is unavailable');
       entries.push({module});
+    } else if (provisioning==='cloud') {
+      const module=createCloudProvisioner({hasLocalExecutions:plan.executions.length>0},mapping(moduleSettings[plan.provisioning],'modules.cloud'),{explicitHosted:true,results:sharedResults,onRemoteResults:options.onRemoteResults,output:options.log});
+      entries.push({module});
     } else {
-      const provider = requireContribution(registry.provisioners, plan.provisioning, 'provisioner');
+      const provider = requireContribution(registry.provisioners, provisioning, 'provisioner');
       entries.push({module: await provider.create({plan, config}, context)});
     }
   } else {
     if (!plan.executions.length && !services.length) throw new Error('No executions configured');
     const now = new Date();
     for (const [index, execution] of plan.executions.entries()) {
-      const adapter = requireContribution(registry.executors, execution.executor, 'executor');
+      const adapter = requireContribution(registry.executors, moduleId(execution.executor), 'executor');
       const named = typeof execution.settings.scenario === 'string' ? execution.settings.scenario : undefined;
       const scenarioId = localScenarioId(named,execution.settings,index);
       const actorId = `${execution.executor}:${index+1}`;
@@ -121,14 +190,16 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
         registerControl:options.controls ? registration=>options.controls!.registerNative(actorId,{runnerId:options.runnerId ?? 'local',scenarioId},registration) : undefined};
       const adapterConfig = {...execution.settings, scenario:execution.scenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
         moduleSettings:mapping(moduleSettings[execution.executor], execution.executor),
+        runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId,
         projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir,
         captureErrorBodies:options.captureErrorBodies ?? false};
       const module = await adapter.create(adapterConfig, pluginContext);
       const scopedContext = (ctx:LifecycleContext):LifecycleContext=>({...ctx,provenance:pluginContext.provenance,registerControl:pluginContext.registerControl});
       entries.push({module:{
-        prepare:async ctx=>{await module.prepare?.(scopedContext(ctx)); await options.controls?.refreshRevisions();},
-        startup:async ctx=>{await module.startup?.(scopedContext(ctx)); await options.controls?.refreshRevisions();},
-        check:ctx=>module.check(scopedContext(ctx)), shutdown:ctx=>module.shutdown?.(scopedContext(ctx)),
+        prepare:async ctx=>{try {await module.prepare?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
+        startup:async ctx=>{try {await module.startup?.(scopedContext(ctx)); await options.controls?.refreshRevisions();} catch(error) {options.controls?.unregister(actorId);throw error;}},
+        check:async ctx=>{try {const done=await module.check(scopedContext(ctx));if(done) options.controls?.unregister(actorId);return done;} catch(error) {options.controls?.unregister(actorId);throw error;}},
+        shutdown:async ctx=>{try {await module.shutdown?.(scopedContext(ctx));} finally {options.controls?.unregister(actorId);}},
         postProcess:ctx=>module.postProcess?.(scopedContext(ctx)),
       }, delayMs: execution.delayMs + startDelay(execution.startAt, now)});
     }
@@ -145,8 +216,8 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     if (services.length) {
       checking = (async () => {
         while (!signal.aborted && !monitor.signal.aborted) {
-          for (const service of services) if (await service.check(context)) { controller.abort(serviceComplete); return; }
           await sleep(interval, undefined, {signal: monitor.signal});
+          for (const service of services) if (await service.check(context)) { controller.abort(serviceComplete); return; }
         }
       })().catch(error => { if (!monitor.signal.aborted) controller.abort(error); });
     }
@@ -162,5 +233,5 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     for (const reporter of reporters) try { await reporter.flush?.(context); } catch (error) { remember(error); }
   }
   if (failed) throw failure;
-  return {samples, plugins:resolved};
+  return {samples:sharedResults.snapshot().count || samples, plugins:resolved, monitoring};
 }
