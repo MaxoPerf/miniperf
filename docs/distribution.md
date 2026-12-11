@@ -88,3 +88,9 @@ The classic jobs verify SHA-256 for the Ubuntu packages and the upstream Vegeta 
 From a source checkout, run `npm ci`, configure the native engines, then run `npm run test:qualification`. It builds the CLI and SDK and runs every test file in both packages. The TAP output includes each workload and the final totals. A skipped case, a pending case, a failure or a cancelled run produces an unsuccessful exit. The ordinary `npm test` command remains available for development with a subset of the native tools installed.
 
 The [Linux native workflow](https://github.com/MaxoPerf/miniperf/blob/fa1c12684e868af90189e12b4282c83056f0760e/.github/workflows/native.yml) and [load engine workflow](https://github.com/MaxoPerf/miniperf/blob/fa1c12684e868af90189e12b4282c83056f0760e/.github/workflows/native-load.yml) contain the pinned setup commands for their profiles. Some desktop, hosted and remote environments require separate qualification. The TAP totals describe the tests and fixtures exercised locally.
+
+## Built-in configuration
+
+A normal CLI run loads the bundled module classes and CLI aliases before the machine, personal, and project configuration. The default executor is JMeter. Linux monitoring collects CPU, memory, network, disk, engine-loop and connection metrics. Use `-lint` to inspect the effective configuration in the artifact directory. Use `-n` to start with project inputs alone.
+
+Local JMeter runs load four default properties into the JVM. The values for `jmeter.save.saveservice.autoflush`, `jmeter.save.saveservice.connect_time`, and `jmeterengine.force.system.exit` are `true`. The value for `summariser.name` is an empty string. Set these names as literal keys under `modules.jmeter.properties` to override them. The native adapter stages supported plugins selected by the workload or explicitly listed under `modules.jmeter.plugins`.
