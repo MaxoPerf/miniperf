@@ -38,7 +38,8 @@ The local qualification covers Appium **1.22.0** server startup, status and shut
 | `install-checker` | Checks built-in tools and installers from packages in `settings.plugins`. Select names such as `example:formatter` with `modules.install-checker.include` and `exclude`. Set `modules.install-checker.offline: true` to require local prerequisites. |
 | `screenshoter`, `capturehar` | Emit a warning in local runs. Hosted artifact retrieval is unavailable. |
 | `unpacker` | Extracts ZIP resources during preparation. See [ZIP resources](services-unpacker.md). |
-| `android-emulator`, `jmx-rampup` | No built-in implementation. |
+| `jmx-rampup` | Polls a local authenticated ramp controller when `modules.jmx-rampup.enabled` is true. |
+| `android-emulator` | No built-in implementation. |
 | `proxy2jmx` | Recorder sessions are unavailable. Import a script produced by an external recorder. |
 
 ## Run the native checks
@@ -55,3 +56,9 @@ node --test test/service-appium.test.mjs test/service-virtual-display.test.mjs
 ```
 
 The version check reads the binary's reported version and the native server's response. The Xvfb checks connect two X clients, run a pytest workload, verify that a failed launch releases display ownership, and stop a live display to verify failure propagation.
+
+## JMeter ramp updates
+
+List `jmx-rampup` in `services` and set `enabled: true` in its module settings. A custom alias can use the class `bzt.modules.services.JmeterRampup`. Set `rampup_addr` to a loopback address, `rampup_port` to the controller port and `rampup_pass` to its shared authentication key. The default destination is localhost port 6000. The Python multiprocessing peer sends a protocol 4 or 5 dictionary containing numeric `concurrency`, `ramp_up_duration` in minutes and `ramp_up_steps`. A zero duration requests an immediate target. With positive duration and zero steps, each step changes the target by one user.
+
+The service begins from the last observed group thread count for the first registered JMeter executor and sends the same requested property value to each local JMeter process. A run-owned init file sets `BM_CTG_Steps` to 1 and `BM_CTG_TargetLevel` to the selected integer. A Concurrency Thread Group can read the latter as `${__P(BM_CTG_TargetLevel,1)}`. A fixed thread count retains its configured value. The local service polls every half second, coalesces overdue stages, bounds commands at 100,000 users or steps and records delivered goals in `rampup.out`. A rejected peer stops polling and records its error in `rampup.err`. Python transport and authentication plus a real JMeter 5.6.3 property-bound group were exercised on Linux x64. Managed controller interoperability and simultaneous multi-engine load changes remain unqualified.

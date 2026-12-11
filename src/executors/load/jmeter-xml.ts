@@ -2,7 +2,7 @@ import { SaxesParser } from 'saxes';
 
 export interface JmeterSample {
   timestampMs:number; elapsedMs:number; label:string; success:boolean; code:string; message:string;
-  assertion?:string; method?:string; url?:string; requestHeaders?:string; responseHeaders?:string;
+  groupThreads?:string; assertion?:string; method?:string; url?:string; requestHeaders?:string; responseHeaders?:string;
   requestBody?:string; responseBody?:string;
 }
 type Entry = { attrs:Record<string,string>; fields:Record<string,string>; depth:number };
@@ -38,7 +38,7 @@ export class JmeterXmlReader {
         this.samples.shift();
         const a=current.attrs, f=current.fields, timestampMs=Number(a.ts), elapsedMs=Number(a.t);
         if (!Number.isFinite(timestampMs) || !Number.isFinite(elapsedMs) || !['true','false'].includes(a.s)) throw new Error('Invalid JMeter XML timing or outcome');
-        this.output.push({timestampMs,elapsedMs,label:a.lb ?? '',success:a.s==='true',code:a.rc ?? '',message:a.rm ?? '', assertion:f['assertionResult/failureMessage'],method:f.method,url:f['java.net.URL'],requestHeaders:f.requestHeader,responseHeaders:f.responseHeader,requestBody:f.queryString,responseBody:f.responseData});
+        this.output.push({timestampMs,elapsedMs,...(a.gt===undefined?{}:{groupThreads:a.gt}),label:a.lb ?? '',success:a.s==='true',code:a.rc ?? '',message:a.rm ?? '', assertion:f['assertionResult/failureMessage'],method:f.method,url:f['java.net.URL'],requestHeaders:f.requestHeader,responseHeaders:f.responseHeader,requestBody:f.queryString,responseBody:f.responseData});
       }
       this.path.pop(); this.depth--;
     });

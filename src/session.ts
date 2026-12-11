@@ -57,6 +57,7 @@ const builtinClasses:Record<string,string> = {
   "bzt.modules.services.InstallChecker": "install-checker",
   "bzt.modules.services.VirtualDisplay": "virtual-display",
   "bzt.modules.services.AppiumLoader": "appium",
+  "bzt.modules.services.JmeterRampup": "jmx-rampup",
   "bzt.modules.blazemeter.ServiceStubScreenshoter": "screenshoter",
   "bzt.modules.blazemeter.ServiceStubCaptureHAR": "capturehar",
   "bzt.modules.console.ConsoleStatusReporter": "console",

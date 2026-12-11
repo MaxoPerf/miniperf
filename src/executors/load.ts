@@ -1,3 +1,4 @@
+import { bindRampJmeter } from '../services/jmx-rampup.js';
 import { createHash } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
@@ -155,6 +156,7 @@ class NativeLoad implements LifecycleInstance {
   private scenarioRef?: string;
   private maxControlVUs?: number;
   private controlPort?: number;
+  private rampBinding?: Awaited<ReturnType<typeof bindRampJmeter>>;
   private jmeterControl?: {plugins:string; target:string; ack:string; max:number; initial:number};
   constructor(private readonly id: 'k6'|'jmeter'|'molotov'|'locust', private readonly config: Obj, private readonly owner: LifecycleContext) {}
   async prepare(): Promise<void> {
@@ -183,6 +185,7 @@ class NativeLoad implements LifecycleInstance {
     this.binary = selected;
     const root = typeof this.config.artifactsDir === 'string' ? this.config.artifactsDir : tmpdir();
     await mkdir(root, {recursive:true}); this.dir = await mkdtemp(join(root, `${this.id}-`));
+    if(this.id==='jmeter') this.rampBinding=await bindRampJmeter(this.owner.signal,this.dir);
     this.samplePath = join(this.dir, this.id === 'jmeter' ? 'samples.jtl' : 'samples.jsonl');
     const script = scenario.script;
     if (this.config['live-control'] !== undefined) {
@@ -265,6 +268,7 @@ class NativeLoad implements LifecycleInstance {
       await new Promise<void>((resolve,reject)=>socket.close(error=>error ? reject(error) : resolve()));
     }
     const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterControl ? [`-Jsearch_paths=${this.jmeterControl.plugins}`,`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
+    if (this.rampBinding) args.push(...this.rampBinding.args);
     // Match the native KPI listener: a parent transaction contributes one row in both JTL formats.
     if (this.id === 'jmeter' && !this.native && !this.xmlReader) args.push('-Jjmeter.save.saveservice.subresults=false');
     const out = openSync(join(this.dir,'stdout.log'),'w',0o600), err = openSync(join(this.dir,'stderr.log'),'w',0o600);
@@ -341,6 +345,7 @@ class NativeLoad implements LifecycleInstance {
     await this.finishEvidence(context, final);
     if (!final) return false;
     if (this.childError) throw new Error(`Failed to start ${this.id}: ${this.childError.message}`);
+    if(this.code===0 && this.rampBinding) await this.rampBinding.verify();
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
     if (this.id === 'jmeter' && this.observationCount === 0) {
       const log=await readFile(join(this.dir,'jmeter.log'),'utf8');
@@ -434,6 +439,7 @@ class NativeLoad implements LifecycleInstance {
       for (const fields of rows) {
         if (fields.length !== names.length) throw new Error('Invalid JMeter CSV row');
         const row=Object.fromEntries(names.map((name,i)=>[name,fields[i]]));
+        this.rampBinding?.observe(row.grpThreads);
         const timestampMs=Number(row.timeStamp), elapsedMs=Number(row.elapsed);
         if (!Number.isFinite(timestampMs) || !Number.isFinite(elapsedMs) || !['true','false'].includes(row.success)) throw new Error('Invalid JMeter timing or outcome');
         const failed = row.success === 'false'; const status=Number(row.responseCode);
@@ -449,6 +455,7 @@ class NativeLoad implements LifecycleInstance {
     await context.emit({kind:'failed-exchange',timestamp:data.timestamp,evidence:{scenario_id:this.config.scenarioId,scenario_ref:this.scenarioRef ?? String(this.config.scenarioId),executor:this.id,label_id:stableLabelCatalogId(label || 'ERROR'),sample_label:label,timestamp:data.timestamp,duration_ms:data.duration,response_code:data.code,response_message:data.message,error_key:errorSignature(data.code,data.message),capture_source:data.source,request:{method:data.method,url:data.url,headers:data.requestHeaders,body:data.requestBody,original_bytes:data.requestBodyBytes,body_content_type:contentType(data.requestHeaders),body_availability:data.requestBody===null?'unavailable':data.requestBody.length?'captured':'known_empty'},response:{status:data.status,headers:data.responseHeaders,body:data.responseBody,original_bytes:data.responseBodyBytes,body_content_type:contentType(data.responseHeaders),body_availability:data.responseBody===null?'unavailable':data.responseBody.length?'captured':'known_empty'}}});
   }
   private async jmeterObservation(context:LifecycleContext, sample:JmeterSample):Promise<void> {
+    this.rampBinding?.observe(sample.groupThreads);
     const status=Number(sample.code), failed=!sample.success;
     const message=sample.assertion || sample.message;
     const outcome=!failed?'passed':sample.assertion && !(Number.isFinite(status) && status >= 400)?'failed_assertion':'failed_error_code';
