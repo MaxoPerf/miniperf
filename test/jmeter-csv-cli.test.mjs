@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 import test from 'node:test';
@@ -19,16 +21,16 @@ async function setup(t) {
   const primary=join(witness.config,'plan.yml'), secondary=join(witness.files,'inputs.yml');
   await writeFile(secondary,'{}\n');
   let id=0;
-  async function execute(scenarios,iterations=5,concurrency=1,settings={}) {
+  async function execute(scenarios,iterations=5,concurrency=1,settings={},module={}) {
     const artifacts=join(root,'artifacts-'+id++);
-    const config={settings:{'artifacts-dir':artifacts,...settings},modules:{jmeter:{path:tool ?? 'missing-jmeter'}},
+    const config={settings:{'artifacts-dir':artifacts,...settings},modules:{jmeter:{path:tool ?? 'missing-jmeter',...module}},
       execution:[{scenario:'orders',executor:'jmeter',concurrency,iterations}],scenarios};
     await writeFile(primary,stringify(config));
     try { await run(process.execPath,[cli,'-n',primary,secondary],{cwd:root,timeout:80_000}); }
     catch (error) {return {code:error.code,output:error.stdout+error.stderr,artifacts};}
     return {code:0,artifacts};
   }
-  return {...witness,execute};
+  return {...witness,root,execute};
 }
 
 function transactionPairs(seen) {
@@ -104,4 +106,41 @@ test('generated JMeter CSV rejects missing files, bad sniff input and malformed 
     assert.notEqual(result.code,0,JSON.stringify(spec)); assert.match(result.output,message);
   }
   assert.deepEqual(f.seen,[]);
+});
+
+test('generated JMeter CSV acquires only the selected random plugin, reuses it offline and rejects a corrupt cache', {
+  timeout:120_000, skip:tool && process.env.MINIPERF_JMETER_RANDOM_CSV_JAR && process.env.MINIPERF_JMETER_PLUGINS
+    ? false : 'requires native JMeter and the pinned random/common JARs',
+}, async t=>{
+  const f=await setup(t);
+  const cache=join(f.root,'cache');
+  const log=[];
+  const files=new Map([
+    ['/jmeter-plugins-random-csv-data-set-0.8.jar',await readFile(process.env.MINIPERF_JMETER_RANDOM_CSV_JAR)],
+    ['/jmeter-plugins-cmn-jmeter-0.6.jar',await readFile(join(process.env.MINIPERF_JMETER_PLUGINS,'cmn-0.6.jar'))],
+  ]);
+  const mirror=createServer((req,res)=>{log.push(req.url);const bytes=files.get(req.url);
+    res.writeHead(bytes?200:404);res.end(bytes);});
+  mirror.listen(0,'127.0.0.1');await once(mirror,'listening');
+  t.after(()=>new Promise(resolve=>mirror.close(resolve)));
+  const settings={mirror:'http://127.0.0.1:'+mirror.address().port,'cache-dir':cache};
+  let result=await f.execute(f.scenario('finite'),1,1,{},settings);
+  assert.equal(result.code,0,result.output);assert.deepEqual(log,[]);
+  f.seen.length=0;
+  result=await f.execute(f.scenario('random'),6,1,{}, {...settings,'downloads-disabled':true});
+  assert.notEqual(result.code,0);assert.deepEqual(f.seen,[]);assert.deepEqual(log,[]);
+  const expected=[['blue','two'],['green','three'],['red','one']];
+  for (const offline of [false,true]) {
+    f.seen.length=0;
+    result=await f.execute(f.scenario('random'),6,1,{}, {...settings,'downloads-disabled':offline});
+    assert.equal(result.code,0,result.output);
+    assert.deepEqual(transactionPairs(f.seen).sort(),expected);
+    assert.deepEqual([...log].sort(),[...files.keys()].sort());
+  }
+  const digest='2c0cda90992d19937928b2e763eb989164f7a8045c5da0e99aee0415de8f8b1f';
+  await writeFile(join(cache,'jmeter-plugins',digest,'jmeter-plugins-random-csv-data-set-0.8.jar'),'wrong digest');
+  f.seen.length=0;
+  result=await f.execute(f.scenario('random'),6,1,{}, {...settings,'downloads-disabled':true});
+  assert.notEqual(result.code,0);
+  assert.deepEqual(log.slice().sort(),[...files.keys()].sort());assert.deepEqual(f.seen,[]);
 });

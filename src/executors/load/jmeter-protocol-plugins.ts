@@ -1,10 +1,14 @@
-import { stageJmeterPlugins } from './jmeter-plugins.js';
+import { stageJmeterPlugins, jmeterCommonPlugin, type JmeterPluginFile } from './jmeter-plugins.js';
 
-export interface JmeterProtocolPlugin {
-  id:string; version:string; file:string; sha256:string; url:string; sampler:string | readonly string[];
+export interface JmeterProtocolPlugin extends JmeterPluginFile {
+  id:string; version:string; sampler:string | readonly string[]; dependencies?:readonly JmeterPluginFile[];
 }
 
 const protocolPlugins: JmeterProtocolPlugin[] = [
+  {id:'bzm-random-csv', version:'0.8', file:'jmeter-plugins-random-csv-data-set-0.8.jar',
+    sha256:'2c0cda90992d19937928b2e763eb989164f7a8045c5da0e99aee0415de8f8b1f',
+    url:'https://repo.maven.apache.org/maven2/com/blazemeter/jmeter-plugins-random-csv-data-set/0.8/jmeter-plugins-random-csv-data-set-0.8.jar',
+    sampler:'com.blazemeter.jmeter.RandomCSVDataSetConfig',dependencies:[jmeterCommonPlugin]},
   {id:'jmeter-grpc-request', version:'1.2.6', file:'jmeter-grpc-request.jar',
     sha256:'3bdd71cfb13634d29379e9d73f21912330f0416e02386e853f513ece679aafae',
     url:'https://github.com/zalopay-oss/jmeter-grpc-request/releases/download/v1.2.6/jmeter-grpc-request.jar',
@@ -27,6 +31,14 @@ export async function prepareJmeterProtocolPlugins(destination:string, generated
     if (classes.some(name => generatedTree.includes('<'+name+' '))) selected.add(plugin);
   }
   if (!selected.size) return false;
-  await stageJmeterPlugins([...selected],destination,undefined,settings,env,signal);
+  const files = new Map<string,JmeterPluginFile>();
+  for (const plugin of selected) {
+    for (const file of [plugin,...plugin.dependencies ?? []]) {
+      const previous = files.get(file.file);
+      if (previous && previous.sha256 !== file.sha256) throw new Error(`Conflicting JMeter plugin JAR: ${file.file}`);
+      files.set(file.file,file);
+    }
+  }
+  await stageJmeterPlugins([...files.values()],destination,undefined,settings,env,signal);
   return true;
 }

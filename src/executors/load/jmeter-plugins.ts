@@ -5,20 +5,23 @@ import { homedir } from 'node:os';
 import { cachedPackageFile } from '../../tools.js';
 import { downloadsDisabled } from '../../native-tools.js';
 
-const plugins = [
-  {file:'casutg-3.1.1.jar', artifact:'jmeter-plugins-casutg', version:'3.1.1', sha256:'2a6bace601770a6932c691f7c1c9fd90b0925bfdaa7feb3dffac9cd86730bc4b'},
-  {file:'cmn-0.6.jar', artifact:'jmeter-plugins-cmn-jmeter', version:'0.6', sha256:'1b951538abf489f0f8618ca599110f00283f42ba8c2ae52896b8f6547a3c0efb'},
-] as const;
+export interface JmeterPluginFile {file:string; sha256:string; url:string}
+
+export const jmeterCommonPlugin: JmeterPluginFile = {
+  file:'cmn-0.6.jar',sha256:'1b951538abf489f0f8618ca599110f00283f42ba8c2ae52896b8f6547a3c0efb',
+  url:'https://repo.maven.apache.org/maven2/kg/apc/jmeter-plugins-cmn-jmeter/0.6/jmeter-plugins-cmn-jmeter-0.6.jar',
+};
 
 export async function prepareControlPlugins(destination:string, configuredDir:string | undefined,
   settings:Record<string,unknown>, env:NodeJS.ProcessEnv, signal:AbortSignal) {
-  const files = plugins.map(({file,artifact,version,sha256}) => ({
-    file, sha256, url:`https://repo.maven.apache.org/maven2/kg/apc/${artifact}/${version}/${artifact}-${version}.jar`,
-  }));
+  const files = [{
+    file:'casutg-3.1.1.jar',sha256:'2a6bace601770a6932c691f7c1c9fd90b0925bfdaa7feb3dffac9cd86730bc4b',
+    url:'https://repo.maven.apache.org/maven2/kg/apc/jmeter-plugins-casutg/3.1.1/jmeter-plugins-casutg-3.1.1.jar',
+  },jmeterCommonPlugin];
   await stageJmeterPlugins(files,destination,configuredDir,settings,env,signal);
 }
 
-export async function stageJmeterPlugins(files: readonly {file:string; sha256:string; url:string}[],
+export async function stageJmeterPlugins(files: readonly JmeterPluginFile[],
   destination:string, configuredDir:string | undefined, settings:Record<string,unknown>, env:NodeJS.ProcessEnv, signal:AbortSignal) {
   function stringOption(key:string):string | undefined {
     if (settings[key] === undefined) return;
@@ -44,7 +47,7 @@ export async function stageJmeterPlugins(files: readonly {file:string; sha256:st
         {urls,sha256,signal,proxy,offline:offline === true || downloadsDisabled(env)});
     }
     const bytes = await readFile(source,{signal});
-    if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw new Error(`JMeter control plugin ${file} has an unexpected digest`);
+    if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw new Error(`JMeter plugin ${file} has an unexpected digest`);
     await writeFile(join(destination,file),bytes,{mode:0o600,flag:'wx',signal});
   }
 }

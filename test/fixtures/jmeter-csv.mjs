@@ -11,6 +11,7 @@ export async function csvFixture(root) {
     writeFile(join(files,'orders.csv'),'sku;description\nblue;"two;words"\ngreen;"q""uote"\nred;last\n'),
     writeFile(join(root,'stock.tsv'),'blue\tfirst\ngreen\nred\tthird\n'),
     writeFile(join(config,'stock.tsv'),'wrong\tshadowed\n'),
+    writeFile(join(files,'random.csv'),'sku,description\nred,one\nblue,two\ngreen,three\n'),
     writeFile(join(files,'tags.csv'),'tag\n"first"\nsecond\n'),
     writeFile(join(files,'bad.csv'),'sku,description\nblue,good\ngreen,"unterminated\n'),
     writeFile(join(files,'invalid.csv'),Buffer.from([0xff,0xff])),
@@ -27,6 +28,7 @@ export async function csvFixture(root) {
   const post=phase=>({method:'POST',url:'/'+phase+'/${sku}',label:phase,headers:{'X-Worker':'${__threadNum}'},body:'${description}'});
   function scenario(mode) {
     const source = ['finite','functional','multi'].includes(mode) ? {'path':'orders.csv',quoted:true,...(mode==='finite' && {loop:false})} :
+      mode==='random' ? {path:'random.csv','random-order':true,loop:false} :
       mode==='short' ? {path:'stock.tsv',delimiter:'tab','variable-names':'sku,description'} :
       mode==='malformed' ? {path:'bad.csv',delimiter:',',quoted:true,loop:false} :
       mode==='dynamic' ? {path:'${csv_path}',delimiter:'\\t','variable-names':'sku,description',loop:false} :
