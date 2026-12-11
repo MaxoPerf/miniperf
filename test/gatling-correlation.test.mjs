@@ -68,15 +68,44 @@ test('generated Gatling records a mandatory extractor miss and continues the ind
   assert.equal(errors.filter(row=>row.label === 'unmatched' && row.errorType === 'assertion').reduce((n,row)=>n+row.sample_count,0),1);
 });
 
-test('generated Gatling infers HTML resources when retrieval is enabled', live, async t => {
+test('generated Gatling retrieves embedded images with an empty filter and ignores filters when retrieval is disabled', live, async t => {
+  for (const [retrieve,filter,paths] of [[true,'',['/page','/pencil.png']],[false,'.*pencil.*',['/page']]]) {
+    const server = await witness();
+    t.after(server.close);
+    const {code, output, artifacts} = await execute(t,{journey:{'default-address':server.address,
+      'retrieve-resources':retrieve,'retrieve-resources-regex':filter, headers:{'X-Client':'shop'},
+      requests:[{url:'/page',label:'catalog page'}]}});
+    assert.equal(code,0,output);
+    assert.deepEqual(server.seen.map(hit=>[hit[1],hit[2]]),paths.map(path=>[path,'shop']));
+    const rows = await records(artifacts,'maxoperf-kpis.ldjson');
+    assert.equal(rows.filter(row=>row.sample_kind==='transaction' && row.outcome==='all' && row.label==='COMBINED').reduce((n,row)=>n+row.count,0),paths.length);
+  }
+});
+
+test('generated Gatling substitutes captured JSON fields and checks numeric body text and literal status', live, async t => {
   const server = await witness();
   t.after(server.close);
-  const {code, output, artifacts} = await execute(t,{journey:{'default-address':server.address,
-    'retrieve-resources':true, headers:{'X-Client':'shop'}, requests:[{url:'/page',label:'catalog page'}]}});
-  assert.equal(code,0,output);
-  assert.deepEqual(server.seen.map(hit=>[hit[1],hit[2]]),[['/page','shop'],['/pencil.png','shop']]);
-  const rows = await records(artifacts,'maxoperf-kpis.ldjson');
-  assert.equal(rows.filter(row=>row.sample_kind==='transaction' && row.outcome==='all' && row.label==='COMBINED').reduce((n,row)=>n+row.count,0),2);
+  const post = label => ({url:'/checkout/' + label,label,method:'POST',headers:{'Content-Type':'application/json'},
+    body:{ticket:'${ticket}',items:['${ticket}',2]}, assert:[
+      {subject:'http-code',regexp:true,contains:label === 'wrong-code' ? 202 : 201},
+      {subject:'body',contains:label === 'wrong-body' ? 999 : 123},
+    ]});
+  const result = await execute(t,{journey:{'default-address':server.address,requests:[
+    {url:'/root/ticket', 'extract-jsonpath':{ticket:{jsonpath:'order.id',default:'missing'}}},
+    post('good'), post('wrong-code'), post('wrong-body'),
+  ]}});
+  assert.equal(result.code,3,result.output);
+  assert.deepEqual(server.seen.map(hit=>hit[1]),['/root/ticket','/checkout/good','/checkout/wrong-code','/checkout/wrong-body']);
+  for (const hit of server.seen.slice(1)) assert.deepEqual(JSON.parse(hit[4]),{ticket:'ticket1',items:['ticket1',2]});
+  const kpis = await records(result.artifacts,'maxoperf-kpis.ldjson');
+  for (const label of ['good','wrong-code','wrong-body']) {
+    const rows = kpis.filter(row=>row.sample_kind==='transaction' && row.outcome==='all' && row.label===label);
+    assert.equal(rows.reduce((n,row)=>n+row.count,0),1);
+    assert.equal(rows.reduce((n,row)=>n+row.fail,0),Number(label!=='good'));
+  }
+  const errors = await records(result.artifacts,'maxoperf-errors.ldjson');
+  assert.ok(errors.some(row=>row.label==='wrong-code' && row.errorType==='assertion' && row.responseCode==='201'));
+  assert.ok(errors.some(row=>row.label==='wrong-body' && row.errorType==='assertion'));
 });
 
 test('generated Gatling reports unknown and recursive includes and unsupported controllers and header checks', async t => {
@@ -92,5 +121,9 @@ test('generated Gatling reports unknown and recursive includes and unsupported c
     assert.notEqual(result.code,0);
     assert.match(result.output,message);
   }
+  const filter = await execute(t,{journey:{'default-address':server.address,'retrieve-resources':true,
+    'retrieve-resources-regex':'.*pencil.*', requests:['/page']}});
+  assert.notEqual(filter.code,0);
+  assert.match(filter.output,/Unsupported Gatling retrieve-resources-regex.*BlackList and WhiteList/);
   assert.deepEqual(server.seen,[]);
 });

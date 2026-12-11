@@ -72,6 +72,14 @@ function duration(value: unknown, field: string) {
   return ms;
 }
 
+function thinkTime(value: unknown) {
+  // The reference Gatling builder takes the first duration of a shared timer
+  // expression and emits a whole-second pause for it.
+  const timer = typeof value === 'string' && /^(?:uniform|gaussian|poisson)\(([\w.]+)[,\s]+[\w.]+\)$/i.exec(value);
+  const fixed = timer ? Math.floor(durationMs(timer[1].toLowerCase()) / 1000) : value;
+  return duration(fixed,'think-time');
+}
+
 function flag(value: unknown, field: string) {
   if (typeof value !== 'boolean') throw new Error(`Gatling ${field} must be a boolean`);
   return value;
@@ -92,11 +100,11 @@ function checks(specs: unknown, keys: Set<string>, used: Set<string>) {
     for (const value of values) {
       let check: string;
       if (subject === 'http-code') {
-        if (regexp || !['string','number'].includes(typeof value) || !/^[1-5]\d\d$/.test(String(value)))
+        if (!['string','number'].includes(typeof value) || !/^[1-5]\d\d$/.test(String(value)))
           throw new Error('Gatling http-code assertion requires a literal HTTP status');
         check = `status().${negated ? 'not' : 'is'}(${Number(value)})`;
-      } else if (subject === 'body' && typeof value === 'string') {
-        check = `${regexp ? 'regex' : 'substring'}(${expression(value,keys,used)}).${negated ? 'notExists' : 'exists'}()`;
+      } else if (subject === 'body' && (typeof value === 'string' || typeof value === 'number' && Number.isFinite(value))) {
+        check = `${regexp ? 'regex' : 'substring'}(${expression(String(value),keys,used)}).${negated ? 'notExists' : 'exists'}()`;
       } else throw new Error('Unsupported Gatling assertion subject or value');
       result.push(`${check}.name("${generatedAssertion} ${result.length + 1} (${subject})")`);
     }
@@ -138,7 +146,7 @@ function responseExtractors(fields: Obj, keys: Set<string>) {
   return checks;
 }
 
-const scenarioOptions = ['requests','default-address','headers','think-time','follow-redirects','store-cache','timeout','data-sources','retrieve-resources'];
+const scenarioOptions = ['requests','default-address','headers','think-time','follow-redirects','store-cache','timeout','data-sources','retrieve-resources','retrieve-resources-regex'];
 
 function* includedRequests(scenario: Obj, catalog: Obj, parentAddress: unknown, stack: string[]):
     Generator<{request:Obj, base:unknown, owner:Obj}> {
@@ -176,7 +184,7 @@ function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], catalog:
     }
     const parse = parseHttpRequest({'default-address':base, headers:scenario.headers});
     const redirects = flag(owner['follow-redirects'] ?? true, 'follow-redirects');
-    const pause = duration(owner['think-time'], 'think-time');
+    const pause = thinkTime(owner['think-time']);
     if ('set-variables' in request) {
       onlyKeys(request,['set-variables'],'set-variables block');
       let session = 'session';
@@ -189,7 +197,7 @@ function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], catalog:
       return `exec(session -> ${session})`;
     }
     const used = new Set<string>();
-    const {assert:assertions, 'think-time':thinkTime, 'follow-redirects':followRedirects, body, ...fields} = request;
+    const {assert:assertions, 'think-time':requestPause, 'follow-redirects':followRedirects, body, ...fields} = request;
     // The reference appends relative request paths to the configured default-address path.
     if (typeof fields.url === 'string' && typeof base === 'string' && !/^[a-z][\w+.-]*:/i.test(fields.url)) {
       fields.label ??= fields.url;
@@ -218,7 +226,7 @@ function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], catalog:
     if (body !== undefined && body !== null) {
       if (typeof body === 'string' || typeof body === 'number' || jsonBody) {
         const content = typeof body === 'string' ? body : JSON.stringify(body);
-        action += `.body(StringBody(${typeof body === 'string' ? expression(content,keys,used) : literal(content)}))`;
+        action += `.body(StringBody(${expression(content,keys,used)}))`;
       } else if (isObject(body) && Object.values(body).every(value => ['string','number','boolean'].includes(typeof value))) {
         for (const [key,value] of Object.entries(body)) action += `.formParam(${literal(key)}, ${expression(String(value),keys,used)})`;
       } else throw new Error('Gatling body requires text, simple form fields or JSON content-type');
@@ -229,7 +237,7 @@ function requestChain(scenario: Obj, feeders: readonly GatlingFeeder[], catalog:
     for (const name of assertionKeys) if (!captures.has(name)) used.add(name);
     if (!flag(followRedirects ?? redirects, 'follow-redirects')) action += '.disableFollowRedirect()';
     if (timeout) action += `.requestTimeout(Duration.ofMillis(${timeout}L))`;
-    const think = thinkTime === undefined ? pause : duration(thinkTime, 'think-time');
+    const think = requestPause === undefined ? pause : thinkTime(requestPause);
     // A missing feeder field is an invalid row. A missing capture is a native
     // Gatling expression failure on the dependent action; later actions still run.
     const required = [...used].filter(key => feederKeys.has(key)).map(key => `crashLoadGeneratorIf(${literal('Gatling row missing session variable ' + key)}, session -> session.getString(${literal(key)}) == null)`);
@@ -246,6 +254,8 @@ export function generateGatlingSimulation(scenario: Obj, execution: Obj, feeders
   const reset = columns.length ? [`exec(session -> session${columns.map(key => `.remove(${literal(key)})`).join('')})`] : [];
   const chain = [...reset,...feeds,requestChain(scenario,feeders,mapping(execution.scenarioCatalog,'scenario catalog'))].join('\n      .');
   const resources = flag(scenario['retrieve-resources'] ?? false, 'retrieve-resources');
+  if (resources && scenario['retrieve-resources-regex'])
+    throw new Error('Unsupported Gatling retrieve-resources-regex: the pinned Scala generator emits BlackList and WhiteList, absent from Gatling 3.13.5');
   // Inferred requests inherit protocol headers. An explicit HTTP action may
   // override these with its own headers, without changing sibling resources.
   let protocolHeaders = '';

@@ -59,6 +59,9 @@ export async function witness() {
     } else if (req.url === '/page') {
       res.setHeader('content-type','text/html');
       res.end('<html><body><img src="/pencil.png"></body></html>');
+    } else if (req.url.startsWith('/checkout/')) {
+      res.writeHead(201,{'content-type':'text/plain'});
+      res.end('receipt 123');
     } else res.end('ok');
   });
   server.listen(0,'127.0.0.1');

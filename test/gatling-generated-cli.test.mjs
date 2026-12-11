@@ -132,24 +132,27 @@ test('generated Gatling CLI caps timed repeats at the requested load duration', 
   assert.ok(count>0 && count<=times.length && times.length-count<=1);
 });
 
-test('default Gatling load sends form and JSON bodies once and honors redirect overrides', live, async t => {
+test('default Gatling load sends form and JSON bodies, honors redirects and applies shared timer expressions', live, async t => {
   const seen=[];
   const {code, output}=await execute(t, {}, address => ({
-    'default-address':address+'/shop', 'follow-redirects':true, timeout:'3s',
+    'default-address':address+'/shop', 'follow-redirects':true, timeout:'3s', 'think-time':'uniform(1599.5MS, 90s)',
     requests:[
       {method:'POST', url:'form', body:{term:'ink & pen', count:2}},
-      {method:'POST', url:'/json', body:{catalog:['pen',2]}, headers:{'Content-Type':'application/json'},
+      {method:'POST', url:'/json', 'think-time':'gaussian(2100ms, 90s)', body:{catalog:['pen',2]}, headers:{'Content-Type':'application/json'},
         assert:[{contains:'read.',regexp:true},{contains:'absent',not:true}]},
-      {url:'redirect', 'follow-redirects':false, assert:[{subject:'http-code',contains:302}]},
+      {url:'redirect', 'follow-redirects':false, 'think-time':'poisson(1ms, 90s)', assert:[{subject:'http-code',contains:302}]},
+      {url:'after', 'think-time':0},
     ],
   }), ['fail>0%, continue as failed'], async (req,res)=>{
     const chunks=[];for await(const chunk of req)chunks.push(chunk);
-    seen.push({url:req.url,body:Buffer.concat(chunks).toString()});
+    seen.push({url:req.url,body:Buffer.concat(chunks).toString(),time:performance.now()});
     if(req.url.endsWith('redirect'))res.writeHead(302,{Location:'/unexpected'});
     res.end('ready');
   });
   assert.equal(code,0,output);
-  assert.deepEqual(seen.map(hit=>hit.url),['/shop/form','/shop/json','/shop/redirect']);
+  assert.deepEqual(seen.map(hit=>hit.url),['/shop/form','/shop/json','/shop/redirect','/shop/after']);
+  const gaps = seen.slice(1).map((current,i)=>current.time-seen[i].time);
+  assert.ok(gaps[0]>=900 && gaps[1]>=1900 && gaps.every(ms=>ms<15000),JSON.stringify(gaps));
   assert.deepEqual(Object.fromEntries(new URLSearchParams(seen[0].body)),{term:'ink & pen',count:'2'});
   assert.deepEqual(JSON.parse(seen[1].body),{catalog:['pen',2]});
 });
