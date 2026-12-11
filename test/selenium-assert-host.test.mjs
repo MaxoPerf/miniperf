@@ -1,0 +1,40 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { functionalExecutors } from '../dist/executors/functional.js';
+
+const context = {signal: new AbortController().signal, emit: async () => {}, reportFailure: () => {}};
+
+async function prepare(action) {
+  const instance = await functionalExecutors.selenium.create({scenario: {requests: [{actions: [action]}]}}, context);
+  try {
+    await instance.prepare(context);
+  } finally {
+    await instance.postProcess(context);
+  }
+}
+
+test('generated Selenium assertion actions require explicit host settings and a scoped step identifier', async t => {
+  const keys = ['MINIPERF_SELENIUM_ASSERT_HOST', 'MINIPERF_SELENIUM_ASSERT_ACTION'];
+  for (const key of keys) {
+    const original = process.env[key];
+    t.after(() => {
+      if (original === undefined) delete process.env[key];
+      else process.env[key] = original;
+    });
+    delete process.env[key];
+  }
+  const action = {type: 'reservedAssert', param: 'step-1', value: null};
+  await assert.rejects(prepare(action), /Unsupported Selenium/);
+  process.env.MINIPERF_SELENIUM_ASSERT_HOST = 'trusted_host';
+  await assert.rejects(prepare(action), /Invalid Selenium assertion host/);
+  process.env.MINIPERF_SELENIUM_ASSERT_ACTION = 'reservedAssert';
+  await prepare(action);
+  await assert.rejects(prepare({...action, extra: true}), /Unsupported Selenium/);
+  await assert.rejects(prepare({...action, param: '../bad'}), /Unsupported Selenium/);
+  await assert.rejects(prepare({...action, value: 'write'}), /Unsupported Selenium/);
+  process.env.MINIPERF_SELENIUM_ASSERT_ACTION = 'go';
+  await assert.rejects(prepare(action), /Invalid Selenium assertion host/);
+  process.env.MINIPERF_SELENIUM_ASSERT_ACTION = 'reservedAssert';
+  process.env.MINIPERF_SELENIUM_ASSERT_HOST = '../bad';
+  await assert.rejects(prepare(action), /Invalid Selenium assertion host/);
+});
