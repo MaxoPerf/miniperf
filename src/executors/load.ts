@@ -23,7 +23,7 @@ import { escapeJmx, prepareJmeterRequestTree } from './jmeter-dsl.js';
 import { k6NativeShortcuts } from './load/k6-shortcuts.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
-import { createJmeterFileControl } from './load/jmeter-control.js';
+import { createJmeterFileControl, StaleJmeterObservation } from './load/jmeter-control.js';
 import { jmeterIterationBoundary, jmeterWorkerSetup, jmeterWorkerTarget } from './load/jmeter-workers.js';
 import { validateLiveControlConfig } from '../schemas/control-config.js';
 
@@ -318,7 +318,9 @@ class NativeLoad implements LifecycleInstance {
             !Array.isArray(value.workerIds) || value.workerIds.length !== value.active || new Set(value.workerIds).size !== value.active ||
             !Array.isArray(value.drainingIds) || value.drainingIds.length !== value.draining || new Set(value.drainingIds).size !== value.draining ||
             !value.drainingIds.every((id: unknown) => value.workerIds.includes(id))) throw new Error('Invalid JMeter worker observation');
-        if (!Number.isFinite(value.updatedAt) || Date.now()-value.updatedAt > 2000 || value.updatedAt > Date.now()+1000) throw new Error('JMeter native observation is stale');
+        const now = Date.now();
+        if (!Number.isFinite(value.updatedAt) || value.updatedAt > now + 1000) throw new Error('Invalid JMeter observation timestamp');
+        if (now - value.updatedAt > 2000) throw new StaleJmeterObservation('JMeter native observation is stale');
         return value;
       };
       const deadline=Date.now()+20000; let last:unknown;

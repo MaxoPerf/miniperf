@@ -18,9 +18,10 @@ test('generated JMeter finishes retiring iterations and preserves the surviving 
   const dir = await mkdtemp(join(tmpdir(),'jmeter-cli-drain-'));
   t.after(() => rm(dir,{recursive:true,force:true}));
   const held = new Map(), started = [], finished = [];
-  let interrupted = 0, releaseAll = false;
+  let interrupted = 0, releaseAll = false, nativePid;
   const target = httpServer((req,res) => {
     const id = req.headers['x-worker'];
+    nativePid = Number(req.headers['x-native-pid']);
     if (req.url === '/finish') {
       finished.push(id);
       if (finished.length===1) res.statusCode=503;
@@ -53,7 +54,7 @@ test('generated JMeter finishes retiring iterations and preserves the surviving 
   await writeFile(file,JSON.stringify({settings:{'artifacts-dir':artifacts,captureErrorBodies:false},
     modules:{jmeter:{'cache-dir':join(dir,'native cache'),mirror:'http://127.0.0.1:'+mirror.address().port}},
     execution:[{executor:'jmeter',scenario:'checkout',concurrency:2,'hold-for':'24s','live-control':{'max-vus':4}}],
-    scenarios:{checkout:{headers:{'X-Worker':'${__threadNum}'},requests:[
+    scenarios:{checkout:{headers:{'X-Worker':'${__threadNum}','X-Native-Pid':'${__groovy(java.lang.ProcessHandle.current().pid())}'},requests:[
       {label:'Gate',url:base+'/gate',headers:{'X-Ticket':'${ticket}','X-Last-Ok':'${JMeterThread.last_sample_ok}'}},
       {label:'Finish',url:base+'/finish','extract-jsonpath':{ticket:'$.ticket'}},
     ]}}}));
@@ -100,6 +101,17 @@ test('generated JMeter finishes retiring iterations and preserves the surviving 
   assert.equal(force.status,'rejected'); assert.equal(held.size,1);
   const idle=control(4,0);
   await until(async()=>(await actors()).find(x=>x.actorId===actor.actorId)?.observed?.draining===1);
+  if (process.platform !== 'win32') {
+    // Reproduce a delayed JVM heartbeat while one native user still owns its HTTP operation.
+    assert.ok(Number.isSafeInteger(nativePid) && nativePid > 1);
+    process.kill(nativePid, 'SIGSTOP');
+    try {
+      await until(async()=> (await actors()).find(x=>x.actorId===actor.actorId)?.observationError === 'JMeter native observation is stale');
+      const pending = await Promise.race([idle.then(receipt=>receipt.status),new Promise(resolve=>setTimeout(resolve,250,'pending'))]);
+      assert.equal(pending,'pending');
+      assert.equal(held.size,1);
+    } finally { process.kill(nativePid, 'SIGCONT'); }
+  }
   held.get(survivor)();
   const idleReceipt=await idle;
   assert.equal(idleReceipt.status,'applied',JSON.stringify(idleReceipt)); assert.equal(idleReceipt.observed.nativeActive,0);

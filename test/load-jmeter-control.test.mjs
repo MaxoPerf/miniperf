@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createJmeterFileControl, createJmeterIncreaseOnlyControl, jmeterIncreaseWatcherScript } from '../dist/executors/load/jmeter-control.js';
+import { createJmeterFileControl, createJmeterIncreaseOnlyControl, StaleJmeterObservation, jmeterIncreaseWatcherScript } from '../dist/executors/load/jmeter-control.js';
 
 test('requires a generated, instrumented plan and independently measured drain state',()=>{
  assert.throws(()=>createJmeterFileControl({plan:'authored',targetFile:'/tmp/unused',observe:async()=>({active:1,draining:0,interrupted:0,target:1,revision:0})}),/generated/);
@@ -16,6 +16,31 @@ test('only acknowledges a target after the measured drain and never interrupts a
  state={active:2,draining:1,interrupted:0,target:1,revision:1};await new Promise(r=>setTimeout(r,25));assert.equal(done,false);
  state={active:1,draining:0,interrupted:0,target:1,revision:1};assert.equal((await result).status,'applied');
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+test('a stale heartbeat after a written zero target requires fresh, uninterrupted evidence', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'jmeter-control-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const running = {active:1,nativeActive:1,draining:0,interrupted:0,target:1,revision:0};
+  const idle = {...running,active:0,nativeActive:0,target:0,revision:1};
+  const command = {runId:'r',sessionId:'s',revision:1,previousRevision:0,correlationId:'zero',kind:'concurrency',target:0};
+  for (const outcome of ['idle','interrupted','unavailable','cancelled']) {
+    await t.test(outcome, async () => {
+      const abort = new AbortController();
+      let polls = 0;
+      const control = createJmeterFileControl({plan:'generated-ctg',targetFile:join(dir,outcome),pollMs:1,observe:async()=>{
+        polls++;
+        if (polls === 1) return running;
+        if (polls === 2) throw new StaleJmeterObservation();
+        if (outcome === 'unavailable') throw new Error('child exited');
+        if (outcome === 'cancelled') { abort.abort(); throw new StaleJmeterObservation(); }
+        return {...idle,interrupted:outcome === 'interrupted' ? 1 : 0};
+      }});
+      const result = await control.apply(command,abort.signal);
+      assert.equal(polls,3);
+      assert.equal(result.status,outcome === 'idle' ? 'applied' : 'partial');
+      if (outcome === 'idle') assert.deepEqual(result.observed,idle);
+    });
+  }
 });
 test('failed observation or interruption never yields applied',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'jmeter-control-'));try{let calls=0;const control=createJmeterFileControl({plan:'generated-ctg',targetFile:join(dir,'target'),pollMs:1,observe:async()=>({active:1,draining:0,interrupted:calls++,target:1,revision:0})});
