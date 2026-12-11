@@ -1,3 +1,4 @@
+import {readGauges, type GaugeRow, type GaugeState} from './kpi-gauges.js';
 import {combineNativeMetrics} from './kpi-native-metrics.js';
 import { expandOutcomeRows } from './outcome-segments.js';
 import type { SampleKind, SampleOutcome } from './results.js';
@@ -5,7 +6,8 @@ import type { SampleKind, SampleOutcome } from './results.js';
 /** Historical wire rows are merged as weighted populations, never expanded into observations.
  * Callers must attach runner_id from the source envelope when mixing runner partitions.
  */
-export interface HistoricalKpiRow {
+export interface HistoricalKpiRow extends GaugeRow {
+  Latency?:number|null; Connect?:number|null;
   source_kind: 'kpi'; timestamp: number; scenario_id: string; scenario_ref?: string; executor: string;
   avg_lt?: number|null; avg_ct?: number|null; bytes?: number|null;
   runner_id?: string; label: string; sample_kind?: SampleKind; step_label?: string;
@@ -17,7 +19,8 @@ export interface HistoricalFilter {
   scenarioId?: string; scenarioRef?: string; executor?: string; label?: string; sampleKind?: SampleKind;
   stepLabel?: string; outcome?: SampleOutcome | 'all'; fromMs?: number; toMs?: number;
 }
-export interface HistoricalSummary {
+export interface HistoricalSummary extends GaugeState {
+  concurrency:number|null;
   count: number | null; outcomes: Record<SampleOutcome, number> | null;
   avgLatencySeconds: number|null; avgConnectSeconds: number|null; bytes:number|null;
   segmentation: 'available' | 'unavailable';
@@ -41,7 +44,8 @@ function validate(row: HistoricalKpiRow): void {
   if (row.sample_kind && !['transaction', 'step', 'request'].includes(row.sample_kind)) throw new TypeError('invalid historical sample kind');
   if (normalized(row) !== 'all' && !allowed.includes(normalized(row) as SampleOutcome)) throw new TypeError('invalid historical outcome');
   for (const n of [row.sum_rt_ms, row.sumsq_rt_ms, row.min_rt_ms, row.max_rt_ms]) if (n !== undefined && (!Number.isFinite(n) || n < 0)) throw new TypeError('invalid historical moments');
-  for (const n of [row.avg_lt,row.avg_ct,row.bytes]) if (n != null && (!Number.isFinite(n) || n < 0)) throw new TypeError('Invalid historical native KPI metric');
+  readGauges(row);
+  for (const n of [row.Latency,row.Connect,row.avg_lt,row.avg_ct,row.bytes]) if (n != null && (!Number.isFinite(n) || n < 0)) throw new TypeError('Invalid historical native KPI metric');
   if (row.rt_hist) for (const [ms,n] of Object.entries(row.rt_hist)) if (!/^(0|[1-9]\d*)$/.test(ms) || !Number.isSafeInteger(n) || n <= 0) throw new TypeError('invalid historical histogram');
 }
 const same = (a: number, b: number) => Math.abs(a-b) <= 1e-9 * Math.max(1,Math.abs(a),Math.abs(b));
@@ -151,8 +155,8 @@ export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: His
     let n=0; for (const [ms,weight] of Object.entries(hist).sort(([a],[b]) => Number(a)-Number(b))) { n+=weight; if (n >= count*q) return Number(ms); }
     return null;
   };
-  const metrics = combineNativeMetrics((unavailableSelection ? [] : selected).map(row => ({count:row.count,
-    bytes:row.bytes ?? null, avgLatencySeconds:row.avg_lt ?? null, avgConnectSeconds:row.avg_ct ?? null})));
+  const metrics = combineNativeMetrics((unavailableSelection ? [] : selected).map(row => ({...readGauges(row),count:row.count,
+    bytes:row.bytes ?? null, avgLatencySeconds:row.avg_lt ?? (row.Latency == null ? null : row.Latency/1000), avgConnectSeconds:row.avg_ct ?? (row.Connect == null ? null : row.Connect/1000)})));
   return {...metrics, count, knownOutcomes:totals, knownFailures, unknownVerdicts, outcomes: segmentation ? totals : null, segmentation: segmentation ? 'available' : 'unavailable',
     sumRtMs: sum, sumsqRtMs: sumsq,
     minRtMs: moments ? Math.min(...selected.map(r => r.min_rt_ms!)) : null,

@@ -1,5 +1,6 @@
+import {gaugeReadings, mergeGauges, type GaugeState} from './kpi-gauges.js';
 /** Averages use seconds and sample-count weights. Bytes are a sum over the same population. */
-type Metrics = {
+type Metrics = GaugeState & {
   count: number | null;
   bytes: number | null;
   avgLatencySeconds: number | null;
@@ -15,15 +16,18 @@ export function combineNativeMetrics(parts: readonly Metrics[]) {
   const latency = total('avgLatencySeconds'),
     connect = total('avgConnectSeconds');
   return {
+    ...mergeGauges(parts),
     bytes: total('bytes'),
     avgLatencySeconds: latency === null ? null : latency / count,
     avgConnectSeconds: connect === null ? null : connect / count,
   };
 }
-export function wireNativeMetrics(metrics: Omit<Metrics, 'count'>) {
+export function wireNativeMetrics(metrics: Omit<Metrics, 'count'> & {concurrency:number|null}) {
   return {
+    ...(metrics[gaugeReadings]?.length && {concurrency_partitions:metrics[gaugeReadings],
+      concurrency:metrics.concurrency, allThreads:metrics.concurrency, grpThreads:metrics.concurrency}),
     ...(metrics.bytes !== null && { bytes: metrics.bytes }),
-    ...(metrics.avgLatencySeconds !== null && { avg_lt: metrics.avgLatencySeconds }),
-    ...(metrics.avgConnectSeconds !== null && { avg_ct: metrics.avgConnectSeconds }),
+    ...(metrics.avgLatencySeconds !== null && { avg_lt: metrics.avgLatencySeconds, Latency: metrics.avgLatencySeconds * 1000 }),
+    ...(metrics.avgConnectSeconds !== null && { avg_ct: metrics.avgConnectSeconds, Connect: metrics.avgConnectSeconds * 1000 }),
   };
 }

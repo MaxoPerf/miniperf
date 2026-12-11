@@ -1,3 +1,4 @@
+import {readGauges, type GaugeRow} from '../kpi-gauges.js';
 import { outcomeSegmentErrors } from '../outcome-segments.js';
 import { mcpReadToolSchema } from '@maxoperf/miniperf-sdk';
 import { controlSchemas } from './control-config.js';
@@ -137,6 +138,20 @@ const measuredKpi = {...partitionedKpi.schema,$id:'urn:miniperf:scenario-kpi:1.3
 entries.push({...partitionedKpi,version:'1.3.0',schema:measuredKpi,
   digest:`sha256:${createHash('sha256').update(JSON.stringify(measuredKpi)).digest('hex')}`,
   changes:'Document optional measured avg_ct and avg_lt in seconds and total received bytes on complete populations.'});
+const facetFields = Object.fromEntries(Object.entries({elapsed:'milliseconds',Latency:'milliseconds',Connect:'milliseconds',
+  concurrency:'threads',allThreads:'threads',grpThreads:'threads'}).map(([field,unit]) =>
+  [field,{type:['number','null'],minimum:0,'x-since':'1.4.0','x-unit':unit}]));
+const gaugeFields = {...facetFields,concurrency_partitions:{type:'array',minItems:1,'x-since':'1.4.0',
+  description:'Present only with complete sample coverage. Sum each runner and producer’s latest reading by event time, then sequence. The two thread facets alias the total.',
+  items:{type:'object',properties:{partition_id:{type:'string',minLength:1},runner_id:{type:'string',minLength:1},
+    timestamp_ms:{type:'integer',minimum:0,'x-unit':'epoch milliseconds'},sequence:{type:'integer',minimum:0},value:{type:'number',minimum:0}},
+    required:['partition_id','timestamp_ms','sequence','value'],additionalProperties:true}}};
+const measuredSegments = measuredKpi.properties.outcome_segments;
+const gaugeKpi = {...measuredKpi,$id:'urn:miniperf:scenario-kpi:1.4.0',properties:{...measuredKpi.properties,...gaugeFields,
+  outcome_segments:{...measuredSegments,items:{...measuredSegments.items,properties:{...measuredSegments.items.properties,...gaugeFields}}}}};
+entries.push({...partitionedKpi,version:'1.4.0',schema:gaugeKpi,
+  digest:`sha256:${createHash('sha256').update(JSON.stringify(gaugeKpi)).digest('hex')}`,
+  changes:'Add optional measured millisecond and thread facets and concurrency partitions for lossless rollups.'});
 // The original configuration grammar permits arbitrary user and plugin namespaces.
 const configSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: 'urn:miniperf:config:1.0.0', title: 'Legacy configuration mapping', type: 'object', additionalProperties: true };
 entries.push({ id: 'config', version: '1.0.0', owner: 'miniperf', producers: ['configuration authors'], consumers: ['configuration loader'], schema: configSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(configSchema)).digest('hex')}`, changes: 'Initial legacy configuration grammar' });
@@ -184,7 +199,17 @@ export function validate(id: string, version: string, value: unknown): string[] 
   entryFor(id, version);
   const validator = validators.get(`${id}@${version}`)!;
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
-  if (id === 'scenario-kpi' && version !== '1.0.0') return outcomeSegmentErrors(value as Record<string,unknown>);
+  if (id === 'scenario-kpi' && version !== '1.0.0') {
+    const row = value as GaugeRow & Record<string,unknown>;
+    const errors = outcomeSegmentErrors(row);
+    if (!errors.length && version === '1.4.0') {
+      try {
+        readGauges(row);
+        for (const segment of (row.outcome_segments ?? []) as GaugeRow[]) readGauges({...segment,timestamp:row.timestamp,runner_id:row.runner_id});
+      } catch (error) { errors.push((error as Error).message); }
+    }
+    return errors;
+  }
   if (id === 'scenario-kpi-untimed') {
     const row = value as {count:number;timed_count:number;known_failures:number;outcome:string;timed_rt_hist?:Record<string,number>;timed_min_rt_ms?:number;timed_max_rt_ms?:number};
     const errors: string[] = [];
@@ -216,6 +241,9 @@ export function inferVersion(id: string, value: unknown): Version {
 }
 export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1) {
+    const hasFacets = (r:unknown) => !!r && typeof r === 'object' &&
+      ['concurrency_partitions','Latency','Connect','concurrency','allThreads','grpThreads'].some(key => key in r);
+    if (hasFacets(value) || ('outcome_segments' in value && Array.isArray(value.outcome_segments) && value.outcome_segments.some(hasFacets))) return '1.4.0';
     const hasMetrics = (row:unknown) => !!row && typeof row === 'object' && ['avg_ct','avg_lt','bytes'].some(key => key in row);
     if (hasMetrics(value) || ('outcome_segments' in value && Array.isArray(value.outcome_segments) && value.outcome_segments.some(hasMetrics))) return '1.3.0';
   }

@@ -46,6 +46,7 @@ export class LdjsonWriter {
   private readonly error: FileHandle;
   private readonly max: number;
   private runnerId?: string;
+  private gaugeSequence = 0;
   private readonly replayScopes = new Map<string,number>();
   private allowUntimed = true;
   private managedKpis = false;
@@ -132,7 +133,7 @@ export class LdjsonWriter {
       if (this.buffered >= this.max) throw new Error('LDJSON buffer capacity exceeded; flush before adding more samples');
       const key = JSON.stringify([partition, second]);
       let bucket = this.pending.get(key);
-      if (!bucket) { bucket = {partition, second, combinedSources:new Map(), aggregate:new ResultAggregator(), errors:new Map(), samples:0}; this.pending.set(key, bucket); }
+      if (!bucket) { bucket = {partition, second, combinedSources:new Map(), aggregate:new ResultAggregator(this.runnerId, () => this.gaugeSequence), errors:new Map(), samples:0}; this.pending.set(key, bucket); }
       const literal = observation.label === 'COMBINED';
       const sourceKey=JSON.stringify([observation.scenarioId,observation.scenarioRef,observation.executor,observation.sampleKind,observation.stepLabel??'']);
       const prior=bucket.combinedSources.get(sourceKey);
@@ -141,6 +142,7 @@ export class LdjsonWriter {
       const labels=literal ? ['COMBINED'] : [observation.label,'COMBINED'];
       this.sources?.observe(partition, observation.timestampMs, performance.now());
       this.observeSecond(second * 1000);
+      if (observation.concurrency !== undefined) this.gaugeSequence++;
       for (const label of labels) {
         if (observation.outcome==='unclassified') bucket.aggregate.addHistorical({...observation,label});
         else bucket.aggregate.add({...observation,label});
@@ -217,8 +219,8 @@ export class LdjsonWriter {
       const sumsq=transaction ? bins.reduce((sum,[v,n])=>sum+v*v*n,0) : row.sumsqRtMs;
       const meanMs=row.avgRtSeconds*1000;
       const stdev=transaction ? Math.sqrt(bins.reduce((sum,[v,n])=>sum+(transactionHistogramMedian(v)-meanMs)**2*n,0)/row.count)/1000 : row.stddevRtMs/1000;
-      const base = {...wireNativeMetrics(row), schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef, executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind, step_label:row.stepLabel ?? '', outcome:row.outcome, count:row.count, sum_rt_ms:row.sumRtMs, sumsq_rt_ms:sumsq, min_rt_ms:transaction ? (transactionRecordedValue(row.minRtMs)>1000 && transactionRecordedValue(row.maxRtMs)<=2000 ? 0 : transactionReportedExtreme(row.minRtMs)) : row.minRtMs, max_rt_ms:transaction ? transactionReportedExtreme(row.maxRtMs) : row.maxRtMs, rt_hist:row.rtHist};
-      return row.outcome === 'all' ? {...base, throughput:row.count, ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed, fail:row.knownFailures}), avg_rt:row.avgRtSeconds, stdev_rt:stdev, elapsed:row.avgRtSeconds * 1000} : base;
+      const base = {...wireNativeMetrics(row), elapsed:meanMs, schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef, executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind, step_label:row.stepLabel ?? '', outcome:row.outcome, count:row.count, sum_rt_ms:row.sumRtMs, sumsq_rt_ms:sumsq, min_rt_ms:transaction ? (transactionRecordedValue(row.minRtMs)>1000 && transactionRecordedValue(row.maxRtMs)<=2000 ? 0 : transactionReportedExtreme(row.minRtMs)) : row.minRtMs, max_rt_ms:transaction ? transactionReportedExtreme(row.maxRtMs) : row.maxRtMs, rt_hist:row.rtHist};
+      return row.outcome === 'all' ? {...base, throughput:row.count, ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed, fail:row.knownFailures}), avg_rt:row.avgRtSeconds, stdev_rt:stdev} : base;
     })];
     const errorLines = [...bucket.errors.values()].map(item => ({schema_version:1, source_kind:'error', aggregation:'1s', ...item, success:false, throughput:item.sample_count, fail:item.sample_count, elapsed:0, avg_rt:0}));
     return {kpis:kpiLines,errors:errorLines,untimed:sideRows};

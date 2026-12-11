@@ -1,3 +1,4 @@
+import {gaugeReadings, newerGauge, type GaugeReading, type GaugeState} from './kpi-gauges.js';
 import {combineNativeMetrics} from './kpi-native-metrics.js';
 import { expandOutcomeRows } from './outcome-segments.js';
 import type { UntimedKpiRow } from './untimed.js';
@@ -29,7 +30,7 @@ export interface ResultFilter {
   /** Inclusive/exclusive UTC epoch bounds, aligned to whole seconds. */
   fromMs?: number; toMs?: number;
 }
-export interface ResultSummary {
+export interface ResultSummary extends GaugeState {
   selectionUnavailable?: boolean;
   count: number;
   outcomes: Record<SampleOutcome, number>;
@@ -58,7 +59,7 @@ interface Bucket {
   count: number; measured: number; sum: number; sumsq: number; min: number; max: number;
   codes: Map<string, number>; codesCount: number; bytesCount: number; bytesSum: number;
   latencyCount: number; latencySum: number; connectCount: number; connectSum: number;
-  concurrencyCount: number; gauges: Map<string, { timestampMs: number; value: number }>;
+  concurrencyCount: number; gauges: Map<string, GaugeReading>;
   hist: Map<number, number>; errors: Map<string, { code: string; message: string; count: number }>;
 }
 type BucketScope = Pick<Bucket,'timestampMs'|'scenarioId'|'scenarioRef'|'executor'|'label'|'sampleKind'|'stepLabel'>;
@@ -103,9 +104,9 @@ function accumulate(target: Bucket, source: Bucket): void {
     else target.errors.set(key, { ...error });
   }
 }
-function updateGauge(gauges: Bucket['gauges'], id: string, value: { timestampMs: number; value: number }): void {
+function updateGauge(gauges: Bucket['gauges'], id: string, value: GaugeReading): void {
   const old = gauges.get(id);
-  if (!old || value.timestampMs > old.timestampMs || (value.timestampMs === old.timestampMs && value.value > old.value)) gauges.set(id, { ...value });
+  if (!old || newerGauge(value,old)) gauges.set(id, { ...value });
 }
 function summarize(buckets: readonly Bucket[], failures: readonly string[]): ResultSummary {
   let unclassified=0, unclassifiedFailures=0;
@@ -143,6 +144,7 @@ function summarize(buckets: readonly Bucket[], failures: readonly string[]): Res
     bytes: count > 0 && bytesCount === count ? bytesSum : null,
     avgLatencySeconds: count > 0 && latencyCount === count ? latencySum / count / 1000 : null,
     avgConnectSeconds: count > 0 && connectCount === count ? connectSum / count / 1000 : null,
+    ...(count > 0 && concurrencyCount === count && {[gaugeReadings]:[...gauges.values()]}),
     concurrency: count > 0 && concurrencyCount === count ? [...gauges.values()].reduce((sum, gauge) => sum + gauge.value, 0) : null,
     sumRtMs: available ? sum : null, sumsqRtMs: available ? sumsq : null,
     minRtMs: available ? min : null, maxRtMs: available ? max : null,
@@ -156,6 +158,8 @@ function summarize(buckets: readonly Bucket[], failures: readonly string[]): Res
 
 /** Keeps mergeable per-second populations. Never ingest both blended and outcome rows. */
 export class ResultAggregator {
+  private gaugeSequence = 0;
+  constructor(private readonly runnerId?: string, private readonly nextGaugeSequence = () => ++this.gaugeSequence) {}
   private readonly data = new Map<string, Bucket>();
   private readonly failures: string[] = [];
   private historical: HistoricalKpiRow[] = [];
@@ -277,7 +281,12 @@ export class ResultAggregator {
     if (o.latencyMs !== undefined) { bucket.latencyCount++; bucket.latencySum += o.latencyMs; }
     if (o.connectMs !== undefined) { bucket.connectCount++; bucket.connectSum += o.connectMs; }
     else if (this.countUnmeasuredConnect(o)) bucket.connectCount++;
-    if (o.concurrency !== undefined && o.partitionId) { bucket.concurrencyCount++; updateGauge(bucket.gauges, o.partitionId, { timestampMs: o.timestampMs, value: o.concurrency }); }
+    if (o.concurrency !== undefined && o.partitionId) {
+      bucket.concurrencyCount++;
+      const id = JSON.stringify([this.runnerId ?? null,o.partitionId]);
+      updateGauge(bucket.gauges, id, {partition_id:o.partitionId, ...(this.runnerId && {runner_id:this.runnerId}),
+        timestamp_ms:o.timestampMs, sequence:this.nextGaugeSequence(), value:o.concurrency});
+    }
     if (o.error) {
       const errorKey = JSON.stringify([o.error.code, o.error.message]);
       const existing = bucket.errors.get(errorKey);
@@ -357,7 +366,7 @@ export class ResultAggregator {
     return {...fresh,selectionUnavailable:false, count, outcomes:totals, knownFailures:fresh.knownFailures+historical.knownFailures,
       unclassified:count-totals.passed-totals.failed_error_code-totals.failed_assertion, unknownVerdicts:fresh.unknownVerdicts+historical.unknownVerdicts,
       sumRtMs:sum,sumsqRtMs:sumsq,minRtMs:min,maxRtMs:max,avgRtSeconds:sum!==null&&count?sum/count/1000:null,stddevRtMs:sum!==null&&sumsq!==null&&count?Math.sqrt(Math.max(0,sumsq/count-(sum/count)**2)):null,
-      timingAvailable:sum!==null&&sumsq!==null,rtHist:hist,p95Ms:pct(.95),p99Ms:pct(.99),responseCodes:n?null:fresh.responseCodes,...combineNativeMetrics([fresh,historical]),concurrency:n?null:fresh.concurrency,errors};
+      timingAvailable:sum!==null&&sumsq!==null,rtHist:hist,p95Ms:pct(.95),p99Ms:pct(.99),responseCodes:n?null:fresh.responseCodes,...combineNativeMetrics([fresh,historical]),errors};
   }
 
 

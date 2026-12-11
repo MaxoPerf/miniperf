@@ -17,6 +17,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | scenario-kpi | 1.2.0 | miniperf | `sha256:8ae69109fc819f6c51dd1594731a5d5bd08d187bf24bf5f6561dbb9b0b8117f1` | Document optional runner_id on local mixed-source results. Numeric wire discriminator remains 1. |
 | scenario-error | 1.1.0 | miniperf | `sha256:7e7ca24606aef31e635db8bdd45b197e8a295608502a8fe1b297989b65d7ec3a` | Document optional runner_id on local mixed-source results. Numeric wire discriminator remains 1. |
 | scenario-kpi | 1.3.0 | miniperf | `sha256:664e97b31706daa2d4450eec3c71d2136216211c0ed0d6e42afdbfceb5fc1fc0` | Document optional measured avg_ct and avg_lt in seconds and total received bytes on complete populations. |
+| scenario-kpi | 1.4.0 | miniperf | `sha256:f3c9552d4998a359a703095d72abef5daee689a83477c882e287fba566fbda9a` | Add optional measured millisecond and thread facets and concurrency partitions for lossless rollups. |
 | config | 1.0.0 | miniperf | `sha256:5febc86cac459057e6eeb18ffec88de507d2ef01b4566401e60bee0e22d21b2e` | Initial legacy configuration grammar |
 | compiled-plan | 1.0.0 | miniperf | `sha256:95e59b4282f92841c112439c41b206e456c91be1ec7dda3f7e4f5d66c1ea530d` | Initial compiled plan |
 | native-control-registration | 1.0.0 | miniperf-sdk | `sha256:99b7470eff7c766902645318a20334ad11d9423919299f9d8fd4849c295a85b3` | Initial capability declaration |

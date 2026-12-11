@@ -36,7 +36,7 @@ export function captureEnabled(settings: Record<string, unknown>): boolean {
 
 export async function createRunOutput(directory: string, settings: Record<string, unknown>, criteria?: RunCriteria, runnerId:string=randomUUID(), replay=false, managed=false, sources?: readonly ResultSource[]) {
   const evidenceEnabled = captureEnabled(settings);
-  const aggregate = new ResultAggregator();
+  const aggregate = new ResultAggregator(runnerId);
   const writer = await LdjsonWriter.create({directory, runnerId, sources, allowUntimed:!managed, kpiFormat:managed ? 'managed-v1' : 'saved', flushIntervalMs:replay ? 0 : undefined, onClosedSecond:criteria?.reports().length ? second => criteria.closeSecond(second) : undefined});
   const evidencePath = join(directory, `maxoperf-error-bodies.${randomUUID()}.json`);
   const evidence = createEvidenceStore({path:evidencePath, runnerId, enabled:evidenceEnabled, publishIntervalMs:10000});

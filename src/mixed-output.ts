@@ -18,7 +18,7 @@ function mergeMeasured(parts:Wire[][], label:string):Wire[] {
   const first=parts[0][0];
   const knownFields=new Set(['schema_version','source_kind','run_id','runner_id','timestamp','scenario_id','scenario_ref','executor',
     'sample_kind','step_label','label','outcome','count','rt_hist','sum_rt_ms','sumsq_rt_ms','min_rt_ms','max_rt_ms',
-    'bytes','avg_ct','avg_lt','throughput','elapsed','avg_rt','stdev_rt','succ','fail','maxoperf_ldjson_file']);
+    'concurrency_partitions','concurrency','allThreads','grpThreads','Latency','Connect','bytes','avg_ct','avg_lt','throughput','elapsed','avg_rt','stdev_rt','succ','fail','maxoperf_ldjson_file']);
   if (parts.some(rows=>rows.some(row=>Object.keys(row).some(key=>!knownFields.has(key)))))
     throw Error('Cannot merge overlapping managed KPI rows with additional metrics of unknown aggregation semantics');
   const base={schema_version:1,source_kind:'kpi',timestamp:first.timestamp,scenario_id:first.scenario_id,
@@ -41,14 +41,14 @@ function mergeMeasured(parts:Wire[][], label:string):Wire[] {
     for (const s of measured) for (const [ms,n] of Object.entries(s.rtHist!)) hist[ms]=(hist[ms]??0)+n;
     const count=measured.reduce((n,s)=>n+s.count!,0), sum=measured.reduce((n,s)=>n+s.sumRtMs!,0);
     const squares=measured.reduce((n,s)=>n+s.sumsqRtMs!,0);
-    const row:Wire={...base,...wireNativeMetrics(combineNativeMetrics(measured)),outcome,count,rt_hist:hist,sum_rt_ms:sum,sumsq_rt_ms:squares,
+    const row:Wire={...base,...wireNativeMetrics(combineNativeMetrics(measured)),outcome,count,elapsed:sum/count,rt_hist:hist,sum_rt_ms:sum,sumsq_rt_ms:squares,
       min_rt_ms:Math.min(...measured.map(s=>s.minRtMs!)),max_rt_ms:Math.max(...measured.map(s=>s.maxRtMs!))};
     if (outcome==='all') {
       const mean=sum/count;
       const variance=base.sample_kind==='transaction'
         ? Object.entries(hist).reduce((n,[v,w])=>n+w*(transactionHistogramMedian(Number(v))-mean)**2,0)/count
         : Math.max(0,squares/count-mean**2);
-      Object.assign(row,{throughput:count,elapsed:mean,avg_rt:mean/1000,stdev_rt:Math.sqrt(variance)/1000});
+      Object.assign(row,{throughput:count,avg_rt:mean/1000,stdev_rt:Math.sqrt(variance)/1000});
       if (measured.every(s=>!s.unknownVerdicts)) Object.assign(row,{
         succ:measured.reduce((n,s)=>n+s.knownOutcomes.passed,0), fail:measured.reduce((n,s)=>n+s.knownFailures,0)});
     }
