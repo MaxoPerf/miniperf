@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm, readdir } from 'node:fs/promises';
+import { appendFile, cp, mkdtemp, readFile, rename, stat, truncate, writeFile, rm, readdir } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { loadInspection } from '../dist/inspect.js';
@@ -43,4 +44,107 @@ test('inspect reads actual writer output and requires opt in for retained exchan
  const initial=spawnSync(process.execPath,['dist/cli.js','inspect',dir],{encoding:'utf8'});assert.equal(initial.status,0,initial.stderr);const hidden=JSON.parse(initial.stdout);assert.equal(hidden.summary.count,2);assert.equal(hidden.evidence_retained,true);assert.equal('evidence' in hidden,false);assert.doesNotMatch(initial.stdout,/try later/);
  const explicit=spawnSync(process.execPath,['dist/cli.js','inspect',dir,'--show-evidence'],{encoding:'utf8'});assert.equal(explicit.status,0,explicit.stderr);assert.match(explicit.stdout,/try later/);
  }finally{await rm(dir,{recursive:true,force:true})}
+});
+
+test('manifested same-run reporter streams preserve weighted cohorts and retained browser evidence in the CLI',async()=>{
+ const dir = fileURLToPath(new URL('./fixtures/inspect-manifest/',import.meta.url));
+ const run = (...args) => {
+   const result = spawnSync(process.execPath,['dist/cli.js','inspect',dir,...args],{encoding:'utf8'});
+   assert.equal(result.status,0,result.stderr);
+   return JSON.parse(result.stdout);
+ };
+ const all = run();
+ assert.equal(all.summary.count,20);
+ assert.equal(all.summary.p95Ms,10);
+ assert.equal(all.summary.p99Ms,533);
+ assert.equal(all.summary.knownFailures,1);
+ assert.equal(all.evidence_retained,true);
+ assert.equal(Object.hasOwn(all,'evidence'),false);
+ const passed = run('--filter=passed');
+ assert.equal(passed.summary.count,19);
+ assert.equal(passed.summary.p99Ms,10);
+ const failed = run('--filter=failed_assertion','--show-evidence');
+ assert.equal(failed.summary.count,1);
+ assert.equal(failed.summary.p95Ms,533);
+ assert.equal(failed.evidence.length,3);
+ assert.ok(failed.evidence.every(item=>item.capture_source==='playwright-trace' && item.response.status===503 && item.response.body_text==='catalog unavailable'));
+});
+
+async function managedFixture(t) {
+ const dir = await mkdtemp(join(tmpdir(),'inspect-managed-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ await cp(new URL('./fixtures/inspect-manifest/',import.meta.url),dir,{recursive:true});
+ return dir;
+}
+test('incomplete, retired and conflicting managed artifact sets fail closed',async t=>{
+ const manifest='maxoperf-scenarios.json';
+ const catalog='maxoperf-kpis.00-scn-0000000001.ldjson', checkout='maxoperf-kpis.01-scn-0000000002.ldjson';
+ const evidence='maxoperf-error-bodies.browser.json';
+ const rewrite = async (dir,name,transform) => {
+   const path = join(dir,name);
+   await writeFile(path,transform(await readFile(path,'utf8')));
+ };
+ const mutate = [
+   ['missing manifest',dir=>rm(join(dir,manifest)),/manifest/],
+   ['second manifest',dir=>cp(join(dir,manifest),join(dir,'maxoperf-scenarios.1.json')),/manifest/],
+   ['duplicate execution identity',dir=>rewrite(dir,manifest,text=>text.replace('"executionIndex": 1','"executionIndex": 0')),/manifest/],
+   ['missing declared KPI stream',dir=>rm(join(dir,checkout)),/Missing KPI/],
+   ['local KPI alongside named',dir=>cp(join(dir,catalog),join(dir,'maxoperf-kpis.ldjson')),/conflicting/i],
+   ['retired per-scenario file',dir=>cp(join(dir,catalog),join(dir,catalog.replace('.ldjson','.1.ldjson'))),/undeclared/],
+   ['conflicting KPI identity',dir=>cp(join(dir,catalog),join(dir,checkout)),/conflicts/],
+   ['conflicting evidence identity',dir=>rewrite(dir,evidence,text=>text.replaceAll('"scenario_ref":"checkout"','"scenario_ref":"catalog"')),/conflicts/],
+   ['duplicate population',async dir=>appendFile(join(dir,catalog),await readFile(join(dir,catalog))),/duplicate/i],
+   ['duplicate evidence slot',dir=>rewrite(dir,evidence,text=>{const rows=JSON.parse(text);return JSON.stringify([...rows,rows[0]])}),/duplicate/i],
+   ['mixed explicit run IDs',async dir=>{
+     for (const [file,id] of [[catalog,'one'],[checkout,'two']]) await rewrite(dir,file,text=>text.trimEnd().split('\n').map(line=>JSON.stringify({...JSON.parse(line),run_id:id})).join('\n')+'\n');
+   },/run IDs/],
+ ];
+ for (const [name,change,message] of mutate) await t.test(name,async child=>{
+   const dir=await managedFixture(child);
+   await change(dir);
+   await assert.rejects(loadInspection(dir),message);
+ });
+});
+test('a scoped untimed sidecar preserves absent timing across scenario files',async t=>{
+ const dir=await managedFixture(t);
+ const {LdjsonWriter}=await import('../dist/ldjson.js');
+ const writer=await LdjsonWriter.create({directory:dir,flushIntervalMs:0});
+ await writer.add({timestampMs:1000,scenarioId:'scn-0000000002',scenarioRef:'checkout',executor:'playwright',
+   label:'checkout',sampleKind:'transaction',outcome:'failed_assertion',elapsedMs:null});
+ await writer.finalize();
+ for (const stream of ['maxoperf-kpis','maxoperf-errors','miniperf-untimed']) {
+   await rename(join(dir,stream+'.ldjson'),join(dir,stream+'.01-scn-0000000002.ldjson'));
+ }
+ const {aggregate}=await loadInspection(dir);
+ assert.equal(aggregate.snapshot().count,20);
+ assert.equal(aggregate.snapshot().knownFailures,1);
+ assert.equal(aggregate.snapshot().p95Ms,null);
+ assert.equal(aggregate.snapshot({outcome:'passed'}).p95Ms,10);
+ assert.equal(aggregate.snapshot({scenarioRef:'checkout'}).timingAvailable,false);
+});
+test('a materialized snapshot can exceed the unique-body ring size',async t=>{
+ const {createEvidenceStore}=await import('../dist/evidence.js');
+ const dir=await managedFixture(t), path=join(dir,'maxoperf-error-bodies.browser.json');
+ const store=createEvidenceStore({path,runnerId:'inspection',enabled:true});
+ const body='a'.repeat(65536);
+ for (let i=0;i<350;i++) {
+   assert.equal(store.record({scenario_id:'scn-0000000002',scenario_ref:'checkout',executor:'playwright',
+     label_id:'item-'+i,sample_label:'checkout',timestamp:1000,duration_ms:null,response_code:'503',
+     response_message:'Unavailable',error_key:'503',capture_source:'fixture',request:{method:'GET',url:null},
+     response:{status:503,body}}),'accepted');
+ }
+ await store.finish();
+ assert.ok((await stat(path)).size>64*1024*1024);
+ const saved=await loadInspection(dir);
+ assert.equal(saved.evidence.length,350*3);
+ assert.equal(saved.evidence.at(-1).response.body_text.length,65536);
+ await truncate(path,193*1024*1024+1);
+ await assert.rejects(loadInspection(dir),/size limit/);
+});
+test('a merged local run can retain its original custom manifest IDs and stems',async t=>{
+ const dir=await fixture();t.after(()=>rm(dir,{recursive:true,force:true}));
+ await writeFile(join(dir,'maxoperf-scenarios.json'),JSON.stringify({version:1,scenarios:[
+   {scenarioId:'cart',scenarioRef:'checkout',executor:'jmeter',executionIndex:0,artifactStem:'basket'}]}));
+ const saved=await loadInspection(dir);
+ assert.equal(saved.aggregate.snapshot().count,2);
 });

@@ -1,5 +1,7 @@
-import { isUntimedMarker, readUntimedSidecar, reconcileUntimed, type UntimedMarker } from './untimed.js';
-import { lstat, readFile, readdir } from 'node:fs/promises';
+import { parseScenarioManifest, type ScenarioManifestEntry } from './scenario-manifest.js';
+import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, type UntimedMarker } from './untimed.js';
+import { constants } from 'node:fs';
+import { lstat, open, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ResultAggregator, type HistoricalErrorRow } from './results.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
@@ -7,9 +9,54 @@ import { inferVersion, validate, type ErrorBodyItem } from './schemas/index.js';
 import { attachTerminal, type TerminalFilter } from './terminal/index.js';
 
 const filters: TerminalFilter[]=['all','passed','failed_error_code','failed_assertion'];
-const MAX=64*1024*1024;
-async function readBounded(path:string):Promise<string> {
-  const info=await lstat(path);if(!info.isFile()||info.size>MAX)throw new Error('Artifact must be a regular file no larger than 64 MiB');const bytes=await readFile(path);if(bytes.length>MAX)throw new Error('Artifact exceeds 64 MiB');try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw new Error('Artifact is not valid UTF-8');}
+const MIB = 1024*1024;
+const streamLimit = 64*MIB;
+// A retained sample can occupy first, last and last_n. The extra MiB covers role fields and JSON punctuation.
+const snapshotLimit = 3*64*MIB + MIB;
+type Budget = {remaining:number};
+async function readBounded(path:string, budget:Budget):Promise<string> {
+  const fd = await open(path,constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await fd.stat();
+    if (!stat.isFile() || stat.size > budget.remaining) throw new Error('Artifact exceeds the retained stream size limit or is not a regular file');
+    budget.remaining -= stat.size;
+    const bytes = Buffer.allocUnsafe(stat.size);
+    let offset = 0;
+    while (offset < stat.size) {
+      const {bytesRead} = await fd.read(bytes,offset,bytes.length-offset,offset);
+      if (!bytesRead) throw new Error('Retained artifact changed while reading');
+      offset += bytesRead;
+    }
+    const after = await fd.stat();
+    if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new Error('Retained artifact changed while reading');
+    return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  } finally { await fd.close(); }
+}
+
+type ArtifactSet = {kpi:string; error?:string; sidecar?:string; scenario?:ScenarioManifestEntry};
+function artifactSets(names:string[], scenarios?:Map<string,ScenarioManifestEntry>):ArtifactSet[] {
+  const files = new Set(names.filter(name=>/^(?:maxoperf-(?:kpis|errors)|miniperf-untimed)(?:\..+)?\.ldjson$/.test(name)));
+  const sets:ArtifactSet[] = [];
+  function consume(suffix:string,scenario?:ScenarioManifestEntry) {
+    const kpi = 'maxoperf-kpis'+suffix, error = 'maxoperf-errors'+suffix, sidecar = 'miniperf-untimed'+suffix;
+    if (!files.delete(kpi)) throw new Error(`Missing KPI stream ${kpi}`);
+    sets.push({kpi,scenario,...(files.delete(error) && {error}),...(files.delete(sidecar) && {sidecar})});
+  }
+  const local = [...files].filter(name=>/^maxoperf-kpis(?:\.\d+)?\.ldjson$/.test(name));
+  if (local.length > 1) throw new Error('Multiple retained KPI files; this directory may contain multiple runs');
+  if (local.length) consume(local[0].slice('maxoperf-kpis'.length));
+  else if (scenarios?.size) {
+    for (const scenario of scenarios.values()) {
+      if (!/^scn-[a-f0-9]{10}$/.test(scenario.scenarioId) ||
+          scenario.artifactStem !== String(scenario.executionIndex).padStart(2,'0')+'-'+scenario.scenarioId) {
+        throw new Error('Invalid managed scenario manifest identity');
+      }
+      consume('.'+scenario.artifactStem+'.ldjson',scenario);
+    }
+  }
+  else throw new Error('Expected one local KPI file or a scenario manifest for per-scenario streams');
+  if (files.size) throw new Error(`Conflicting or undeclared retained stream: ${files.values().next().value}`);
+  return sets;
 }
 function records(text:string,kind:'kpi'|'error'):Record<string,unknown>[] {
   if(text && !text.endsWith('\n'))throw new Error('Artifact has an incomplete final line');
@@ -28,22 +75,75 @@ function records(text:string,kind:'kpi'|'error'):Record<string,unknown>[] {
 /** Read a single retained artifact set without creating or changing files. */
 export async function loadInspection(directory:string):Promise<{aggregate:ResultAggregator;evidence:ErrorBodyItem[]; evidenceRetained:boolean}> {
   const root=resolve(directory), info=await lstat(root);if(!info.isDirectory())throw new Error('Artifact path must be a directory');
-  const names=await readdir(root);const find=(pattern:RegExp)=>names.filter(name=>pattern.test(name)).sort();
-  const untimed=find(/^miniperf-untimed(?:\.\d+)?\.ldjson$/);
-  const kpis=find(/^maxoperf-kpis(?:\.\d+)?\.ldjson$/), errors=find(/^maxoperf-errors(?:\.\d+)?\.ldjson$/), evidenceFiles=find(/^maxoperf-error-bodies\.[A-Za-z0-9-]+\.json$/);
-  if(kpis.length!==1||errors.length>1||evidenceFiles.length>1||untimed.length>1)throw new Error('Expected exactly one KPI file and at most one error and evidence file; this directory may contain multiple runs');
-  const kpiRows=records(await readBounded(join(root,kpis[0])),'kpi');
-  const errorRows=errors.length?records(await readBounded(join(root,errors[0])),'error'):[];
-  const rows = kpiRows as unknown as (HistoricalKpiRow|UntimedMarker)[];
-  const sidecar = rows.some(isUntimedMarker) || untimed.length ? await readUntimedSidecar(join(root,kpis[0])) : [];
+  const names = await readdir(root);
+  if (names.some(name=>/^maxoperf-scenarios\..+\.json$/.test(name))) throw new Error('Ambiguous retained scenario manifest');
+  const entries = names.includes('maxoperf-scenarios.json')
+    ? parseScenarioManifest(await readBounded(join(root,'maxoperf-scenarios.json'),{remaining:MIB})) : undefined;
+  if (entries?.length === 0) throw new Error('Empty retained scenario manifest');
+  const manifest = entries && new Map(entries.map(entry=>[entry.scenarioId,entry]));
+  const sets = artifactSets(names,manifest);
+  let runId:string|undefined;
+  function verifyIdentity(row:Record<string,unknown>, scoped?:ScenarioManifestEntry) {
+    if (row.run_id !== undefined) {
+      if (typeof row.run_id !== 'string' || !row.run_id || (runId !== undefined && runId !== row.run_id)) throw new Error('Conflicting retained run IDs');
+      runId = row.run_id;
+    }
+    if (!manifest) return;
+    const scenario = manifest.get(String(row.scenario_id));
+    if (!scenario || (scoped && scoped !== scenario) || row.scenario_ref !== scenario.scenarioRef || row.executor !== scenario.executor) {
+      throw new Error('Retained artifact conflicts with scenario manifest');
+    }
+  }
+  const kpiBudget = {remaining:streamLimit}, errorBudget = {remaining:streamLimit}, sideBudget = {remaining:streamLimit};
+  const timed:HistoricalKpiRow[] = [], errors:HistoricalErrorRow[] = [];
+  const allUntimed:ReturnType<typeof parseUntimedSidecar> = [];
+  const kpiKeys = new Set<string>(), errorKeys = new Set<string>();
+  for (const set of sets) {
+    const kpis = records(await readBounded(join(root,set.kpi),kpiBudget),'kpi');
+    for (const row of kpis) {
+      verifyIdentity(row,set.scenario);
+      const key = JSON.stringify([row.runner_id,row.timestamp,row.scenario_id,row.scenario_ref,row.executor,row.label,
+        row.sample_kind ?? 'transaction',row.step_label || '',row.outcome || 'all']);
+      if (kpiKeys.has(key)) throw new Error('Duplicate retained KPI population');
+      kpiKeys.add(key);
+    }
+    if (kpis.some(isUntimedMarker) && !set.sidecar) throw new Error('Untimed sidecar required for timing-unavailable KPI counts');
+    const untimed = set.sidecar ? parseUntimedSidecar(await readBounded(join(root,set.sidecar),sideBudget)) : [];
+    for (const row of untimed) verifyIdentity(row,set.scenario);
+    for (const row of reconcileUntimed(kpis as unknown as (HistoricalKpiRow|UntimedMarker)[],untimed)) timed.push(row);
+    for (const row of untimed) allUntimed.push(row);
+    if (set.error) for (const row of records(await readBounded(join(root,set.error),errorBudget),'error')) {
+      verifyIdentity(row,set.scenario);
+      const key = JSON.stringify([row.runner_id,row.timestamp,row.scenario_id,row.scenario_ref,row.executor,row.label,
+        row.sample_kind,row.step_label,row.responseCode,row.responseMessage,row.errorType]);
+      if (errorKeys.has(key)) throw new Error('Duplicate retained error population');
+      errorKeys.add(key);
+      errors.push(row as unknown as HistoricalErrorRow);
+    }
+  }
   const aggregate = new ResultAggregator();
-  aggregate.addHistoricalRows(reconcileUntimed(rows,sidecar),errorRows as unknown as HistoricalErrorRow[]);
-  aggregate.addUntimedRows(sidecar);
-  let evidence:ErrorBodyItem[]=[];if(evidenceFiles.length){
-    let value:unknown;try{value=JSON.parse(await readBounded(join(root,evidenceFiles[0])));}catch{throw new Error('Invalid evidence artifact');}
-    if(!Array.isArray(value))throw new Error('Invalid evidence artifact');
-    for(const item of value){const problems=validate('error-body-item',inferVersion('error-body-item',item),item);if(problems.length)throw new Error(`Invalid evidence: ${problems.join('; ')}`);}
-    evidence=value as ErrorBodyItem[];
+  aggregate.addHistoricalRows(timed,errors);
+  aggregate.addUntimedRows(allUntimed);
+  const evidence:ErrorBodyItem[] = [];
+  const evidenceFiles = names.filter(name=>/^maxoperf-error-bodies\..+\.json$/.test(name));
+  const evidenceBudget = {remaining:snapshotLimit};
+  const slots = new Set<string>();
+  const byStem = new Map(entries?.map(entry=>[entry.artifactStem,entry]));
+  for (const name of evidenceFiles) {
+    const stem = name.slice('maxoperf-error-bodies.'.length,-'.json'.length);
+    const scenario = byStem.get(stem);
+    if (!scenario && (evidenceFiles.length > 1 || /^\d+-scn-/.test(stem))) throw new Error('Ambiguous or undeclared retained evidence snapshot');
+    const items:unknown = JSON.parse(await readBounded(join(root,name),evidenceBudget));
+    if (!Array.isArray(items)) throw new Error('Invalid evidence artifact');
+    for (const item of items) {
+      const problems = validate('error-body-item',inferVersion('error-body-item',item),item);
+      if (problems.length) throw new Error(`Invalid evidence: ${problems.join('; ')}`);
+      verifyIdentity(item,scenario);
+      const key = JSON.stringify([item.scenario_id,item.label_id,item.error_key,item.role,item.role_index]);
+      if (slots.has(key)) throw new Error('Duplicate retained evidence slot');
+      slots.add(key);
+      evidence.push(item);
+    }
   }
   return {aggregate,evidence,evidenceRetained:evidenceFiles.length>0};
 }

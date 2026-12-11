@@ -1,0 +1,1 @@
+{"schema_version": 1, "timestamp": 1796955104, "scenario_id": "scn-0000000002", "scenario_ref": "checkout", "executor": "playwright", "source_kind": "error", "aggregation": "1s", "label": "checkout", "responseCode": "503", "responseMessage": "catalog unavailable", "success": false, "sample_count": 1, "throughput": 1, "fail": 1, "elapsed": 0, "avg_rt": 0, "errorType": "error"}

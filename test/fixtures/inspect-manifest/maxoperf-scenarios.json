@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "scenarioId": "scn-0000000001",
+      "scenarioRef": "catalog",
+      "executor": "jmeter",
+      "executionIndex": 0,
+      "artifactStem": "00-scn-0000000001"
+    },
+    {
+      "scenarioId": "scn-0000000002",
+      "scenarioRef": "checkout",
+      "executor": "playwright",
+      "executionIndex": 1,
+      "artifactStem": "01-scn-0000000002"
+    }
+  ]
+}
