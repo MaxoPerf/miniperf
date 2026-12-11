@@ -25,6 +25,8 @@ const lanes = [
   {file:'test/k6-native-shortcuts.test.mjs',min:2},
   {file:'test/k6-results.test.mjs',min:3},
   {file:'test/mixed-final-native.test.mjs',min:2},
+  {file:'test/jmeter-vegeta-tiers.test.mjs',min:1},
+  {file:'test/jmeter-url-profile.test.mjs',min:1},
   {file:'test/newman-evidence.test.mjs',min:2},
   {file:'test/robot-keywords.test.mjs',pattern:'^native Robot',min:1},
   {file:'test/robot-options.test.mjs',pattern:'^native Robot',min:1},
@@ -44,6 +46,7 @@ if (process.arch === 'x64') lanes.push(
   {file:'test/selenium-local-journey.test.mjs',min:3},
   {file:'test/selenium-transactions.test.mjs',min:2},
   {file:'test/selenium-markers.test.mjs',min:2},
+  {file:'test/selenium-feeders.test.mjs',min:2},
 );
 try {
   if (process.platform !== 'linux' || !['x64','arm64'].includes(process.arch)) throw new Error('Native qualification currently supports Linux x64 and arm64 profiles only');

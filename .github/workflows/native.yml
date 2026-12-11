@@ -70,16 +70,20 @@ jobs:
           printf 'MINIPERF_NATIVE_K6_ARCHIVE=%s\n' "$PWD/k6.tar.gz" >> "$GITHUB_ENV"
           printf 'MINIPERF_NATIVE_JMETER_ARCHIVE=%s\n' "$PWD/jmeter.tgz" >> "$GITHUB_ENV"
           printf 'MINIPERF_NATIVE_JAVA=%s\n' "$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
+      - name: Install verified Vegeta for mixed native workloads
+        run: bash scripts/ci/install-vegeta.sh
       - name: Acquire verified native JMeter control plugins
         shell: bash
         run: |
           set -euo pipefail
           node --input-type=module <<'JS'
-          import {prepareControlPlugins} from './dist/executors/load/jmeter-plugins.js';
+          import {stageJmeterPlugins,jmeterConcurrencyPlugin,jmeterCommonPlugin,jmeterThroughputPlugin} from './dist/executors/load/jmeter-plugins.js';
           import {appendFileSync} from 'node:fs';
           import {resolve} from 'node:path';
           const dir=resolve('.native-tools/control-plugins');
-          await prepareControlPlugins(dir,undefined,{'cache-dir':resolve('.native-tools/cache')},process.env,AbortSignal.timeout(60000));
+          const cache=resolve('.native-tools/cache');
+          await stageJmeterPlugins([jmeterConcurrencyPlugin,jmeterCommonPlugin,jmeterThroughputPlugin],dir,undefined,{'cache-dir':cache},process.env,AbortSignal.timeout(60000));
+          appendFileSync(process.env.GITHUB_ENV,'MINIPERF_URL_PLUGIN_CACHE='+cache+'\n');
           appendFileSync(process.env.GITHUB_ENV,'MINIPERF_JMETER_PLUGINS='+dir+'\n');
           JS
       - name: Prepare loopback MQTT broker and verified JMeter protocol plugins
