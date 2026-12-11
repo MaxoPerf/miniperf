@@ -32,8 +32,8 @@ test('native reporter receipts require a matching execution and bounded byte val
 });
 
 test('native Newman CLI and inspect preserve exchange bytes, scenario, final hop and assertion verdicts', {
-  skip:!process.env.MINIPERF_TEST_NEWMAN && 'Set MINIPERF_TEST_NEWMAN to the installed Newman executable',timeout:45000,
-}, async () => {
+  skip:!process.env.MINIPERF_TEST_NEWMAN && 'Set MINIPERF_TEST_NEWMAN to the installed Newman executable',
+}, async t => {
   const dir=await mkdtemp(join(tmpdir(),'newman-evidence-'));
   const traffic=[], bytes=Buffer.from([0,255,1,16]);
   const server=createServer(async (req,res)=>{
@@ -68,7 +68,7 @@ test('native Newman CLI and inspect preserve exchange bytes, scenario, final hop
       item('redirect','/start',200,raw,headers),item('success','/pass',200),item('disconnected','/wire-error'),
     ])));
     const receipts=[];
-    for (const capture of [true,false]) {
+    const qualifyCapture=async(capture,signal)=>{
       const artifacts=join(dir,capture?'on':'off'), config=join(dir,'run.json');
       await writeFile(config,JSON.stringify({settings:{'artifacts-dir':artifacts,captureErrorBodies:capture,'check-interval':'50ms'},
         // Queue the accepted 503 behind the failing collection on one run and admit both concurrently on the other.
@@ -76,13 +76,11 @@ test('native Newman CLI and inspect preserve exchange bytes, scenario, final hop
         execution:[{executor:'newman',scenario:'checked','scenario-id':'checked-id'},{executor:'newman',scenario:'expected','scenario-id':'expected-id'}],
         scenarios:{expected:{script:join(dir,'expected.json')},checked:{script:join(dir,'checked.json')}}}));
       const start=traffic.length;
-      let exit=0;
-      try { await exec(process.execPath,[cli,'--no-system-configs','--quiet',config],{cwd:dir}); } catch(error) {exit=error.code;}
-      assert.equal(exit,0);
+      await exec(process.execPath,[cli,'--no-system-configs','--quiet',config],{cwd:dir,signal});
       const files=await readdir(artifacts);
       const evidenceFile=files.find(f=>f.startsWith('maxoperf-error-bodies.') && f.endsWith('.json'));
       const evidence=evidenceFile ? JSON.parse(await readFile(join(artifacts,evidenceFile),'utf8')) : [];
-      const inspect=async filter=>JSON.parse((await exec(process.execPath,[cli,'inspect',artifacts,'--filter='+filter,'--show-evidence'])).stdout);
+      const inspect=async filter=>JSON.parse((await exec(process.execPath,[cli,'inspect',artifacts,'--filter='+filter,'--show-evidence'],{signal})).stdout);
       const all=await inspect('all'), asserts=await inspect('failed_assertion'), passed=await inspect('passed');
       assert.equal(all.summary.count,8);
       assert.deepEqual(traffic.slice(start).map(request=>request.path).sort(),
@@ -94,8 +92,8 @@ test('native Newman CLI and inspect preserve exchange bytes, scenario, final hop
       if (!capture) {
         assert.deepEqual(evidence,[]);
         assert.deepEqual(all.evidence,[]);
-        receipts.push({capture,exit,requestCount:all.summary.count,retainedRoles:evidence.length});
-        continue;
+        receipts.push({capture,exit:0,requestCount:all.summary.count,retainedRoles:evidence.length});
+        return;
       }
       assert.equal(evidence.length,18);
       assert.equal(asserts.evidence.length,15);
@@ -135,27 +133,33 @@ test('native Newman CLI and inspect preserve exchange bytes, scenario, final hop
       assert.equal(expected.length,3);
       assert.ok(expected.every(r=>r.sample_label==='shared' && r.scenario_ref==='expected' && r.response.status===503));
       for (const secret of ['client-private-value','server-private-value','request-private-value','url-private-value','server-cookie']) assert.ok(!JSON.stringify(evidence).includes(secret));
-      receipts.push({capture,exit,requestCount:all.summary.count,passed:passed.summary.count,knownFailures:all.summary.knownFailures,
+      receipts.push({capture,exit:0,requestCount:all.summary.count,passed:passed.summary.count,knownFailures:all.summary.knownFailures,
         retainedRoles:evidence.length,inspectedAssertionRoles:asserts.evidence.length,inspectedPassedRoles:passed.evidence.length,
         exchanges:rows.map(r=>({label:r.sample_label,path:new URL(r.request.url).pathname,status:r.response.status,method:r.request.method,
           requestAvailability:r.request.body_availability,responseAvailability:r.response.body_availability,responseBytes:r.response.body_bytes,encoding:r.response.body_encoding}))});
+    };
+    for (const capture of [true,false]) {
+      await t.test(`failed exchange capture ${capture ? 'enabled' : 'disabled'}`,{timeout:45000},
+        ({signal})=>qualifyCapture(capture,signal));
     }
-    const config=join(dir,'oracle.json'), artifacts=join(dir,'oracle');
-    const oracle={settings:{'artifacts-dir':artifacts},modules:{local:{capacity:1},newman:{command:process.env.MINIPERF_TEST_NEWMAN}},
-      execution:[{executor:'newman',scenario:'one'}],scenarios:{one:{script:join(dir,'one.json')}}};
-    const runOracle=()=>exec(process.execPath,[cli,'--no-system-configs','--quiet',config],{cwd:dir});
-    await writeFile(join(dir,'one.json'),JSON.stringify(collection([item('status','/pass',201)])));
-    await writeFile(config,JSON.stringify(oracle));
-    await runOracle();
-    const standalone=JSON.parse((await exec(process.execPath,[cli,'inspect',artifacts,'--filter=failed_assertion'])).stdout);
-    assert.equal(standalone.summary.count,1);
-    await writeFile(config,JSON.stringify({...oracle,reporting:[{module:'passfail',criteria:['fail>0']}]}));
-    await assert.rejects(runOracle(),error=>error.code===3);
-    const beforeInvalid=traffic.length;
-    await writeFile(config,JSON.stringify({...oracle,execution:[{executor:'newman',scenario:'invalid'},...oracle.execution],
-      scenarios:{...oracle.scenarios,invalid:{script:join(dir,'missing.json')}}}));
-    await assert.rejects(runOracle(),error=>error.code===1);
-    assert.equal(traffic.length,beforeInvalid,'an unreadable collection must cancel queued work');
+    await t.test('failure criterion and unreadable collection exits',{timeout:45000}, async ({signal})=>{
+      const config=join(dir,'oracle.json'), artifacts=join(dir,'oracle');
+      const oracle={settings:{'artifacts-dir':artifacts},modules:{local:{capacity:1},newman:{command:process.env.MINIPERF_TEST_NEWMAN}},
+        execution:[{executor:'newman',scenario:'one'}],scenarios:{one:{script:join(dir,'one.json')}}};
+      const runOracle=()=>exec(process.execPath,[cli,'--no-system-configs','--quiet',config],{cwd:dir,signal});
+      await writeFile(join(dir,'one.json'),JSON.stringify(collection([item('status','/pass',201)])));
+      await writeFile(config,JSON.stringify(oracle));
+      await runOracle();
+      const standalone=JSON.parse((await exec(process.execPath,[cli,'inspect',artifacts,'--filter=failed_assertion'],{signal})).stdout);
+      assert.equal(standalone.summary.count,1);
+      await writeFile(config,JSON.stringify({...oracle,reporting:[{module:'passfail',criteria:['fail>0']}]}));
+      await assert.rejects(runOracle(),error=>error.code===3);
+      const beforeInvalid=traffic.length;
+      await writeFile(config,JSON.stringify({...oracle,execution:[{executor:'newman',scenario:'invalid'},...oracle.execution],
+        scenarios:{...oracle.scenarios,invalid:{script:join(dir,'missing.json')}}}));
+      await assert.rejects(runOracle(),error=>error.code===1);
+      assert.equal(traffic.length,beforeInvalid,'an unreadable collection must cancel queued work');
+    });
     if (process.env.MINIPERF_QUALIFICATION_RECEIPT) await writeFile(process.env.MINIPERF_QUALIFICATION_RECEIPT,JSON.stringify(receipts,null,2)+'\n');
   } finally { server.closeAllConnections(); await new Promise(resolve=>server.close(resolve)); await rm(dir,{recursive:true,force:true}); }
 });
