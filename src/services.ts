@@ -1,10 +1,10 @@
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { LifecycleInstance, Reporter } from '@maxoperf/miniperf-sdk';
+import type { Installer, LifecycleInstance, Reporter } from '@maxoperf/miniperf-sdk';
 import { tmpdir } from 'node:os';
 import { isFunctionalTool, resolveFunctionalTool } from './prerequisites/functional.js';
 import { ResultAggregator } from './results.js';
-import { resolveNativeTool } from './native-tools.js';
+import { downloadsDisabled, resolveNativeTool } from './native-tools.js';
 import { createVirtualDisplay } from './services/virtual-display.js';
 import { createAppiumService } from './services/appium.js';
 import { createShellService, type ShellOptions } from './services/shell.js';
@@ -17,6 +17,8 @@ export interface BuiltinOptions extends ShellOptions {
   onMonitoring?: (sample:MonitoringSample)=>void|Promise<void>;
   engineLoop?:()=>number;
   toolSettings?: Record<string, unknown>;
+  installers?: ReadonlyMap<string, Installer>;
+  entrypoint?: string;
   installTools?: Record<string, () => Promise<void>>;
   criteriaResults?: () => {name:string; triggered:boolean; fail:boolean; unavailable:boolean; message?:string}[];
 }
@@ -37,26 +39,45 @@ export function createBuiltinService(name:string, spec:Record<string,unknown>, o
   if (name === 'monitoring') return createMonitoringService(spec, options);
   if (name === 'install-checker') {
     const settings = options.moduleSettings ?? {}, include=list(settings.include), exclude=list(settings.exclude);
+    if (settings.offline !== undefined && typeof settings.offline !== 'boolean') throw new TypeError('install-checker offline must be a boolean');
     return {async prepare(context) {
-      const tools = options.installTools ?? Object.fromEntries((['k6','jmeter','java','mocha','newman','pytest','robot'] as const).map(id => [id, async () => {
+      const offline = settings.offline === true || downloadsDisabled(process.env);
+      const builtins = options.installTools ?? Object.fromEntries((['k6','jmeter','java','mocha','newman','pytest','robot'] as const).map(id => [id, async () => {
         const raw=options.toolSettings?.[id]; const cfg=raw && typeof raw==='object' && !Array.isArray(raw) ? raw as Record<string,unknown> : {};
         if (cfg.path !== undefined && typeof cfg.path !== 'string') throw new TypeError(`${id} path must be a string`);
         if (isFunctionalTool(id)) {
           const dir = await mkdtemp(join(tmpdir(), 'miniperf-install-check-'));
           try {
-            const tool = await resolveFunctionalTool(id, {...cfg, ...(settings.offline === true ? {'downloads-disabled':true} : {})}, dir, context.signal, options.projectDir);
+            const tool = await resolveFunctionalTool(id, {...cfg, ...(offline ? {'downloads-disabled':true} : {})}, dir, context.signal, options.projectDir);
             options.output(`${id}: ${tool.version} (${tool.source})`);
           } finally { await rm(dir, {recursive:true, force:true}); }
           return;
         }
-        const resolved=await resolveNativeTool(id,{configuredPath:cfg.path as string|undefined, downloadsDisabled:settings.offline === true, signal:context.signal});
+        const resolved=await resolveNativeTool(id,{configuredPath:cfg.path as string|undefined, downloadsDisabled:offline, signal:context.signal});
         options.output(`${id}: ${resolved.version} (${resolved.source})`);
       }]));
-      const entries=Object.entries(tools).filter(([id]) => (!include.length || include.includes(id)) && !exclude.includes(id));
-      const missing=include.filter(id => !(id in tools) && !exclude.includes(id));
+      const tools = new Map(Object.entries(builtins));
+      for (const [id, installer] of options.installers ?? []) {
+        tools.set(id, async () => {
+          const config = options.toolSettings && Object.hasOwn(options.toolSettings, id) ? options.toolSettings[id] : {};
+          await installer.install(config, {
+            ...context, projectDir:options.projectDir, offline, interactive:false,
+            provenance:{source:options.entrypoint ?? options.projectDir, path:`modules.${id}`},
+          });
+          context.signal.throwIfAborted();
+          options.output(`${id}: ready`);
+        });
+      }
+      const entries=[...tools].filter(([id]) => (!include.length || include.includes(id)) && !exclude.includes(id));
+      const missing=include.filter(id => !tools.has(id) && !exclude.includes(id));
       if (!entries.length && !missing.length) throw new Error('No tool checks selected');
       const failed=[...missing];
-      for (const [id,check] of entries) try {await check();} catch {failed.push(id);}
+      for (const [id,check] of entries) {
+        context.signal.throwIfAborted();
+        try { await check(); }
+        catch (error) { failed.push(`${id} (${error instanceof Error ? error.message : String(error)})`); }
+      }
+      context.signal.throwIfAborted();
       if (failed.length) throw new Error(`Tool checks failed: ${failed.join(', ')}`);
       throw new ToolCheckComplete();
     }, check() {return false;}};

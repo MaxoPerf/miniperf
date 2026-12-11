@@ -185,7 +185,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,
     onMonitoring:async (sample:MonitoringSample)=>{monitoring.push(sample);if(monitoring.length>1024) monitoring.shift(); await options.onMonitoring?.(sample);},
     engineLoop:()=>{const delta=performance.eventLoopUtilization(loop);loop=performance.eventLoopUtilization();return delta.utilization;},
-    toolSettings:moduleSettings, criteriaResults:options.criteriaResults, results:sharedResults, output:options.log ?? (()=>{}),
+    entrypoint:options.entrypoint, installers:registry.installers, toolSettings:moduleSettings, criteriaResults:options.criteriaResults, results:sharedResults, output:options.log ?? (()=>{}),
     stopReason:()=>({exitCode:failed ? 1 : 0, message:failure instanceof Error ? failure.message : undefined}),
   });
   options.onPanels?.([...registry.panels].map(([id,panel])=>({id,title:id,render:async()=>await panel.render?.(context) ?? ''})));

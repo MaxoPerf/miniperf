@@ -29,6 +29,10 @@ function takeControlOptions(): ControlIpcOptions | undefined {
 }
 
 async function main(argv: string[]): Promise<number> {
+  if (argv[0] === 'tool') {
+    const { runPluginTool } = await import('./plugin-tool.js');
+    return runPluginTool(argv.slice(1), process.cwd());
+  }
   if (argv[0] === 'inspect') {
     const {runInspect}=await import('./inspect.js');return runInspect(argv.slice(1));
   }

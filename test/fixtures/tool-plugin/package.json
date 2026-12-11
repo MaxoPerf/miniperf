@@ -1,0 +1,7 @@
+{
+  "name": "fixture-local-tools",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": "./index.js",
+  "peerDependencies": { "@maxoperf/miniperf-sdk": "^0.1.0" }
+}

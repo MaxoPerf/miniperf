@@ -47,10 +47,16 @@ export interface SampleConsumerModule extends LifecycleModule {
   create(config: unknown, context: LifecycleContext): Awaitable<SampleConsumerInstance>;
 }
 export interface Panel { render?(context: LifecycleContext): Awaitable<string> }
-export interface Installer { install(config: unknown, context: LifecycleContext): Awaitable<void> }
+/** Host-supplied settings for installed tools and command contributions. */
+export interface ToolContext extends LifecycleContext {
+  readonly projectDir?: string;
+  readonly offline?: boolean;
+  readonly interactive?: boolean;
+}
+export interface Installer { install(config: unknown, context: ToolContext): Awaitable<void> }
 export interface Provider { create(config: unknown, context: LifecycleContext): Awaitable<LifecycleInstance> }
 export interface ControlCommand { kind: string; revision: number; correlationId: string; payload?: unknown }
-export interface Tool { run(args: readonly string[], context: LifecycleContext): Awaitable<number> }
+export interface Tool { run(args: readonly string[], context: ToolContext): Awaitable<number> }
 export interface PluginManifest {
   id: string;
   packageVersion: string;

@@ -56,7 +56,15 @@ async function check(file, options) {
   } else console.log(`Locked: SDK ${sdk.version}; plugin ${installed.name}@${installed.version}`);
   const executors = Object.values(plugin.contributions.executors ?? {});
   const tools = Object.entries(plugin.contributions.mcpTools ?? {});
-  if (!executors.length && !tools.length) throw new Error('Conformance check requires an executor or MCP read tool');
+  const installers = Object.entries(plugin.contributions.installers ?? {});
+  const commands = Object.entries(plugin.contributions.tools ?? {});
+  if (!executors.length && !tools.length && !installers.length && !commands.length) throw new Error('Conformance check requires an executor, installer, command or MCP read tool');
+  for (const [entries, hook] of [[installers, 'install'], [commands, 'run']]) {
+    for (const [id, contribution] of entries) {
+      if (!/^[a-z0-9][a-z0-9._-]*$/.test(id) || typeof contribution?.[hook] !== 'function') throw new Error(`Invalid ${id} contribution for ${hook}()`);
+      console.log(`${manifest.id}:${id} provides ${hook}()`);
+    }
+  }
   if (tools.length) {
     if (!manifest.capabilities.includes('mcp:read')) throw new Error('MCP tools require the mcp:read capability');
     const {describeMcpReadTool} = await import('../dist/index.js');

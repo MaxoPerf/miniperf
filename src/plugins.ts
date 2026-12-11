@@ -62,15 +62,18 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<{registr
       for (const [id, contribution] of Object.entries(entries)) {
         if (!/^[a-z0-9][a-z0-9._-]*$/.test(id) || !object(contribution)) throw new Error(`Invalid ${kind} contribution ${id} in plugin ${name}`);
         if (['executors', 'readers', 'generators', 'converters', 'provisioners', 'services', 'aggregators', 'listeners', 'providers'].includes(kind) && typeof contribution.create !== 'function') throw new Error(`Plugin ${name} contribution ${id} requires create()`);
+        if (kind === 'installers' && typeof contribution.install !== 'function') throw new Error(`Installer ${m.id}:${id} requires install()`);
+        if (kind === 'tools' && typeof contribution.run !== 'function') throw new Error(`Command tool ${m.id}:${id} requires run()`);
         if (kind === 'mcpTools' && (!(m.capabilities as string[]).includes('mcp:read') || typeof contribution.evaluate !== 'function')) {
           throw new Error(`MCP tool ${m.id}:${id} requires mcp:read and evaluate()`);
         }
         const key = `${m.id}:${id}`;
         const map = registry[kind as Kind] as Map<string, unknown>;
         if (map.has(key)) throw new Error(`Duplicate contribution ${key} in ${kind}`);
-        if (typeof contribution.create === 'function') {
-          const original = contribution.create;
-          map.set(key, { ...contribution, create(config: unknown, context: { provenance?: { source: string; path?: string } }) {
+        const hook = kind === 'installers' ? 'install' : 'create';
+        const original = contribution[hook];
+        if (typeof original === 'function') {
+          map.set(key, { ...contribution, [hook](config: unknown, context: { provenance?: { source: string; path?: string } }) {
             if (!validate(config)) {
               const location = context?.provenance ? ` at ${context.provenance.source}${context.provenance.path ? `:${context.provenance.path}` : ''}` : '';
               throw new Error(`Invalid configuration for ${key}${location}: ${validate.errors?.map(error => `${error.instancePath || '/'} ${error.message}`).join('; ')}`);

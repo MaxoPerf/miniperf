@@ -30,6 +30,32 @@ A manifest declares the installed package version, supported SDK semver range, J
 Select a custom result aggregator with `settings.aggregator` and add listeners with `settings.sample-listeners`. Each entry names an installed contribution such as `example:latency`. Set its options under `modules` using the same name. The host calls `create(config, context)`, manages the returned instance's lifecycle, and awaits its `onSample(event, context)` for each result. A listener can accumulate state and write its report during post-processing. The host keeps captured HTTP bodies in the separate evidence artifact and rejects recursive emission through the callback context.
 
 
+## Installers and command-line tools
+
+Register a prerequisite under `contributions.installers` with an `install(config, context)` method. The method receives the options at `modules["manifest-id:installer-id"]`, validated against the manifest's `configSchema`. The built-in `install-checker` service accepts these names in its `include` and `exclude` lists. For an installed package named `example-tools` whose manifest ID is `example`, a check can look like this.
+
+```yaml
+settings:
+  plugins: [example-tools]
+modules:
+  install-checker:
+    include: ["example:formatter"]
+    offline: true
+  example:formatter:
+    version: "1.2.0"
+services: [install-checker]
+```
+
+The host supplies the project directory, an abort signal, `interactive: false`, and the effective `offline` flag. The installer must respect cancellation, avoid prompting, and use only already available local prerequisites in offline mode. It must verify the installed executable with a real probe before resolving. Throw an error when the requested version, integrity check or probe fails. The checker reports each failed tool and exits unsuccessfully.
+
+Register a command under `contributions.tools` with a `run(args, context)` method. Invoke it from the consumer's project directory with an explicit package and namespaced tool name.
+
+```sh
+miniperf tool --offline --plugin example-tools example:format -- --check "file with spaces.txt"
+```
+
+The command receives the remaining arguments individually. The first `--` after the name is an optional delimiter. The host supplies the working directory in `context.projectDir`, the download policy in `context.offline`, and `context.interactive` based on whether stdin and stdout are terminals. Observe `context.signal` when running child processes. Write command output and diagnostics to stdout and stderr. The host writes events passed to `context.emit` as JSON lines on stderr. Return an integer between 0 and 255 to set the CLI exit code. The SDK conformance check verifies that each declared installer exposes `install()` and each command exposes `run()`. Use the installed package with the CLI to exercise those methods.
+
 ## Read-only MCP tools
 
 Declare `mcp:read` in the manifest's `capabilities` and export a named entry under `contributions.mcpTools`. Its `schemaVersion` is `1.0.0`. Set `source` to `results` or `diagnostics`. Provide a description and a JSON Schema object for the caller's `options`. The host supports up to 32 named string, number, integer or boolean properties, required keys, descriptions, numeric bounds, and string-length bounds. Set `additionalProperties` to `false`. Each tool can add its own typed options without changing the built-in commands.
