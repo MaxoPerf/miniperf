@@ -43,6 +43,7 @@ scenarios:
             locators: [{name: obsolete-button}, {id: send}]
       - label: Confirm
         actions:
+          - waitForByID(result, visible): 4s
           - assertTitle(Booked)
           - type: assertText
             locators: [{id: result}]

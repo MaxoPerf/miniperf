@@ -17,6 +17,7 @@ const skip = !(pytest && chrome && driver) && 'requires matched Chrome and drive
 test('unchanged generated journey waits for the server and submits values from the page', {skip, timeout: 120_000}, async t => {
   const submitted = [];
   let checks = 0;
+  let confirmations = 0;
   let release = true;
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -27,7 +28,19 @@ test('unchanged generated journey waits for the server and submits values from t
       setTimeout(() => res.end(release ? 'approved' : 'held'), 650);
     } else if (url.pathname === '/book') {
       submitted.push(Object.fromEntries(url.searchParams));
-      res.end('<title>Booked</title><div id="result">B-417</div>');
+      // A loaded confirmation URL can still be waiting for its booking record.
+      res.end(`<title>Confirming</title><main></main><script>
+        fetch('/reservation').then(response => response.text()).then(code => {
+          document.title = 'Booked';
+          const result = document.createElement('div');
+          result.id = 'result';
+          result.textContent = code;
+          document.querySelector('main').append(result);
+        });
+      </script>`);
+    } else if (url.pathname === '/reservation') {
+      confirmations++;
+      setTimeout(() => res.end('B-417'), 650);
     } else if (url.pathname === '/') {
       res.end(`<title>Trip</title><span id="traveller">O'Brien</span>
         <form action="/book"><input name="code" value="B-417">
@@ -63,14 +76,31 @@ test('unchanged generated journey waits for the server and submits values from t
       .map(row => [row.label, row.count, row.succ, row.fail]).sort();
     assert.deepEqual(outcomes, ['Book a trip', 'Confirm'].map(label => [label, 1, passed ? 1 : 0, passed ? 0 : 1]));
   }
-  await run('released');
+  async function diagnostic(name, error) {
+    // Limit diagnostics to native exception types, generated script locations and fixture counters.
+    const log = await readFile(join(dir, name, 'miniperf.log'), 'utf8').catch(() => '');
+    const native = new Set(log.match(/test_generated\.py:\d+/g) ?? []);
+    for (const match of log.matchAll(/(?:^E\s+|:\d+:\s+)(?:[\w.]+\.)?([A-Z]\w*(?:Error|Exception))(?:: (Selenium (?:title|element) assertion failed))?/gm)) {
+      native.add(match[2] ?? match[1]);
+      native.add(match[1]);
+    }
+    return `${name} journey exited ${error.code ?? error.signal}, checks=${checks}, submissions=${submitted.length}, confirmations=${confirmations}, native=${[...native].slice(-12).join(', ') || 'unavailable'}`;
+  }
+  try { await run('released'); }
+  catch (error) { assert.fail(await diagnostic('released', error)); }
   await checkKpi('released', true);
   assert.equal(checks, 1);
+  assert.equal(confirmations, 1);
   assert.deepEqual(submitted, [{code: 'B-417', memo: "Trip / O'Brien", destination: 'DUB'}]);
   release = false;
-  await assert.rejects(run('held'), error => error.code === 1);
+  let heldError;
+  try { await run('held'); } catch (error) { heldError = error; }
+  assert.ok(heldError, 'the held journey must fail');
+  const heldDiagnostic = await diagnostic('held', heldError);
+  assert.equal(heldError.code, 1, heldDiagnostic);
+  assert.match(heldDiagnostic, /TimeoutException/, heldDiagnostic);
   await checkKpi('held', false);
-  assert.match(await readFile(join(dir, 'held', 'miniperf.log'), 'utf8'), /TimeoutException/);
+  assert.equal(confirmations, 1);
   assert.equal(checks, 2);
   assert.equal(submitted.length, 1);
 });
