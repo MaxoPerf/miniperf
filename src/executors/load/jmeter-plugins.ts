@@ -12,13 +12,14 @@ export const jmeterCommonPlugin: JmeterPluginFile = {
   url:'https://repo.maven.apache.org/maven2/kg/apc/jmeter-plugins-cmn-jmeter/0.6/jmeter-plugins-cmn-jmeter-0.6.jar',
 };
 
+export const jmeterConcurrencyPlugin: JmeterPluginFile = {
+  file:'casutg-3.1.1.jar',sha256:'2a6bace601770a6932c691f7c1c9fd90b0925bfdaa7feb3dffac9cd86730bc4b',
+  url:'https://repo.maven.apache.org/maven2/kg/apc/jmeter-plugins-casutg/3.1.1/jmeter-plugins-casutg-3.1.1.jar',
+};
+
 export async function prepareControlPlugins(destination:string, configuredDir:string | undefined,
   settings:Record<string,unknown>, env:NodeJS.ProcessEnv, signal:AbortSignal) {
-  const files = [{
-    file:'casutg-3.1.1.jar',sha256:'2a6bace601770a6932c691f7c1c9fd90b0925bfdaa7feb3dffac9cd86730bc4b',
-    url:'https://repo.maven.apache.org/maven2/kg/apc/jmeter-plugins-casutg/3.1.1/jmeter-plugins-casutg-3.1.1.jar',
-  },jmeterCommonPlugin];
-  await stageJmeterPlugins(files,destination,configuredDir,settings,env,signal);
+  await stageJmeterPlugins([jmeterConcurrencyPlugin,jmeterCommonPlugin],destination,configuredDir,settings,env,signal);
 }
 
 export async function stageJmeterPlugins(files: readonly JmeterPluginFile[],

@@ -34,7 +34,7 @@ const protocolPlugins: JmeterProtocolPlugin[] = [
 
 /** Generated plans use their sampler classes. Authored JMX can explicitly request pinned plugins. */
 export async function prepareJmeterProtocolPlugins(destination:string, generatedTree:string, settings:Record<string,unknown>,
-  env:NodeJS.ProcessEnv, signal:AbortSignal):Promise<boolean> {
+  env:NodeJS.ProcessEnv, signal:AbortSignal, required:readonly JmeterPluginFile[]=[]):Promise<boolean> {
   const configured = settings.plugins ?? [];
   if (!Array.isArray(configured)) throw new Error('JMeter plugins must be a list of plugin names');
   const selected = new Set<JmeterProtocolPlugin>();
@@ -47,8 +47,8 @@ export async function prepareJmeterProtocolPlugins(destination:string, generated
     const classes = typeof plugin.sampler === 'string' ? [plugin.sampler] : plugin.sampler;
     if (classes.some(name => generatedTree.includes('<'+name+' '))) selected.add(plugin);
   }
-  if (!selected.size) return false;
-  const files = new Map<string,JmeterPluginFile>();
+  if (!selected.size && !required.length) return false;
+  const files = new Map(required.map(file=>[file.file,file]));
   for (const plugin of selected) {
     for (const file of [plugin,...(plugin.dependencies ?? [])]) {
       const previous = files.get(file.file);

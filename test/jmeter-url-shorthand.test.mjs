@@ -47,11 +47,11 @@ test('native JMeter executes positional URLs in order with fixed rate, fixed wor
 });
 
 test('fixed profiles leave authored actions and property-dependent requests to the regular compiler',async()=>{
-  const {fixedUrlWorkload}=await import('../dist/executors/load/jmeter-url-shorthand.js');
+  const {urlWorkload}=await import('../dist/executors/load/jmeter-url-shorthand.js');
   const {config}=expandShorthands(['http://127.0.0.1/a']).generated[0];
   const scenario=config.scenarios['linear-growth'], execution={...config.execution[0],concurrency:1,throughput:2};
-  assert.throws(()=>fixedUrlWorkload(scenario,config.execution[0],config.modules.jmeter),/adaptive URL profile is unavailable/);
-  assert.throws(()=>fixedUrlWorkload(scenario,{...execution,iterations:2},config.modules.jmeter),/hold-for/);
-  assert.equal(fixedUrlWorkload({...scenario,headers:{'X-RPS':'${__P(throughput)}'}},execution,config.modules.jmeter),undefined);
-  assert.equal(fixedUrlWorkload({...scenario,requests:[{action:'pause','pause-duration':1},...scenario.requests.slice(1)]},execution,config.modules.jmeter),undefined);
+  assert.throws(()=>urlWorkload(scenario,config.execution[0],config.modules.jmeter),/two workers and 10 seconds/);
+  assert.throws(()=>urlWorkload(scenario,{...execution,iterations:2},config.modules.jmeter),/hold-for/);
+  assert.equal(urlWorkload({...scenario,headers:{'X-RPS':'${__P(throughput)}'}},execution,config.modules.jmeter),undefined);
+  assert.equal(urlWorkload({...scenario,requests:[{action:'pause','pause-duration':1},...scenario.requests.slice(1)]},execution,config.modules.jmeter),undefined);
 });
