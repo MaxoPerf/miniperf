@@ -1,0 +1,105 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
+import { installTool, PrerequisiteError } from '../dist/tools.js';
+
+const exec = promisify(execFile);
+const binary = await readFile(process.execPath);
+const sha256 = createHash('sha256').update(binary).digest('hex');
+const version = process.version;
+
+async function fixture(t, handler) {
+  const cacheDir = await mkdtemp(join(tmpdir(), 'tool-cache-'));
+  const server = createServer(handler);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await rm(cacheDir, { recursive: true, force: true }); });
+  return { cacheDir, url: `http://127.0.0.1:${server.address().port}/binary` };
+}
+function options(f) {
+  return { name: 'node-fixture', version, sha256, urls: [f.url], cacheDir: f.cacheDir, versionArgs: ['--version'], expectedVersion: version };
+}
+
+test('cold, concurrent and disconnected warm install execute the native workload; corrupt cache is repaired', async t => {
+  let requests = 0;
+  const f = await fixture(t, (_req, res) => { requests++; res.end(binary); });
+  const opts = options(f);
+  const results = await Promise.all(Array.from({ length: 5 }, () => installTool(opts)));
+  assert.equal(new Set(results.map(r => r.path)).size, 1);
+  assert.equal(requests, 1);
+  assert.equal(results[0].version, version);
+  assert.equal((await exec(results[0].path, ['-e', 'process.stdout.write(String(6 * 7))'])).stdout, '42');
+  const warm = await installTool({ ...opts, offline: true });
+  assert.equal(warm.path, results[0].path);
+  await writeFile(warm.path, 'corrupted');
+  await assert.rejects(installTool({ ...opts, offline: true }), e => e instanceof PrerequisiteError && /offline|corrupt/i.test(e.message));
+  const repaired = await installTool(opts);
+  assert.equal((await exec(repaired.path, ['--version'])).stdout.trim(), version);
+  assert.equal(requests, 2);
+});
+
+test('mirror fallback and retries reject bad bytes and version mismatch as prerequisite failures', async t => {
+  let attempts = 0;
+  const f = await fixture(t, (req, res) => { attempts++; if (req.url === '/bad') res.end('bad'); else res.end(binary); });
+  const opts = { ...options(f), urls: [f.url.replace('/binary', '/bad'), f.url] };
+  const result = await installTool(opts);
+  assert.equal(result.version, version);
+  assert.equal(attempts, 2);
+  await assert.rejects(installTool({ ...opts, expectedVersion: 'wrong', offline: true }), e => e instanceof PrerequisiteError && /version/i.test(e.message));
+});
+
+test('interruption cleans staging and lock; subsequent install succeeds', async t => {
+  let slow = true;
+  const f = await fixture(t, (_req, res) => { if (slow) { res.writeHead(200); res.write(binary.subarray(0, 100)); } else res.end(binary); });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 100);
+  await assert.rejects(installTool({ ...options(f), signal: controller.signal }), e => e instanceof PrerequisiteError && /abort/i.test(e.message));
+  clearTimeout(timer);
+  slow = false;
+  const result = await installTool(options(f));
+  assert.equal((await exec(result.path, ['--version'])).stdout.trim(), version);
+  const entries = await readdir(join(f.cacheDir, 'node-fixture', `${process.platform}-${process.arch}`, version, sha256));
+  assert.deepEqual(entries, ['binary']);
+});
+
+test('an HTTP proxy carries downloads and transient failures are retried', async t => {
+  const { connect } = await import('node:net');
+  let requests = 0;
+  const f = await fixture(t, (_req, res) => { if (++requests === 1) { res.writeHead(503); res.end(); } else res.end(binary); });
+  let tunnels = 0;
+  const proxy = createServer();
+  proxy.on('connect', (req, client, head) => {
+    tunnels++;
+    const [host, port] = req.url.split(':');
+    const upstream = connect(Number(port), host, () => { client.write('HTTP/1.1 200 Connection Established\r\n\r\n'); if (head.length) upstream.write(head); upstream.pipe(client); client.pipe(upstream); });
+    client.on('error', () => upstream.destroy());
+    upstream.on('error', () => client.destroy());
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => proxy.close(resolve)));
+  const result = await installTool({ ...options(f), proxy: `http://127.0.0.1:${proxy.address().port}`, retries: 1 });
+  assert.equal((await exec(result.path, ['--version'])).stdout.trim(), version);
+  assert.equal(requests, 2);
+  assert.ok(tunnels >= 1);
+});
+
+test('the legacy download switch disables cold acquisition for every nonempty value', async t => {
+  let requests = 0;
+  const f = await fixture(t, (_req, res) => { requests++; res.end(binary); });
+  const original = process.env.TAURUS_DISABLE_DOWNLOADS;
+  t.after(() => { if (original === undefined) delete process.env.TAURUS_DISABLE_DOWNLOADS; else process.env.TAURUS_DISABLE_DOWNLOADS = original; });
+  process.env.TAURUS_DISABLE_DOWNLOADS = '0';
+  await assert.rejects(installTool(options(f)), e => e instanceof PrerequisiteError && /offline/i.test(e.message));
+  assert.equal(requests, 0);
+  process.env.TAURUS_DISABLE_DOWNLOADS = '';
+  await installTool(options(f));
+  assert.equal(requests, 1);
+  process.env.TAURUS_DISABLE_DOWNLOADS = '1';
+  await installTool(options(f));
+  assert.equal(requests, 1);
+});

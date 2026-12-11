@@ -39,8 +39,32 @@ test('discovers sorted system files then personal config and honors suppression'
     const systemDir = join(root, 'system'); const homeDir = join(root, 'home');
     mkdirSync(systemDir); mkdirSync(homeDir); mkdirSync(join(systemDir, 'ignored'));
     writeFileSync(join(systemDir, 'z.yml'), ''); writeFileSync(join(systemDir, 'a.yml'), '');
-    writeFileSync(join(homeDir, '.miniperf-rc'), '');
-    assert.deepEqual(defaultConfigFiles({ systemDir, homeDir }), [join(systemDir, 'a.yml'), join(systemDir, 'z.yml'), join(homeDir, '.miniperf-rc')]);
+    writeFileSync(join(homeDir, '.bzt-rc'), '');
+    assert.deepEqual(defaultConfigFiles({ systemDir, homeDir }), [join(systemDir, 'a.yml'), join(systemDir, 'z.yml'), join(homeDir, '.bzt-rc')]);
     assert.deepEqual(defaultConfigFiles({ systemDir, homeDir, noSystemConfigs: true }), []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('matches reference option prefixes and parse error exit status while adding version', () => {
+  assert.equal(parseArguments(['--ver']).verbose, true);
+  assert.equal(parseArguments(['--no']).noSystemConfigs, true);
+  assert.deepEqual(parseArguments(['--o=a=b']).overrides, ['a=b']);
+  assert.equal(parseArguments(['--lo', '--quiet']).logFile, '--quiet');
+  assert.equal(parseArguments(['--version']).version, true);
+  assert.throws(() => parseArguments(['--q=x']), error => error instanceof CliArgumentError && error.exitCode === 2);
+});
+
+test('initializes the personal machine config once and never with suppression', async () => {
+  const { ensurePersonalConfig } = await import('../dist/arguments.js');
+  const root = mkdtempSync(join(tmpdir(), 'miniperf-home-'));
+  try {
+    assert.equal(ensurePersonalConfig({ homeDir: root, noSystemConfigs: true }), null);
+    const path = ensurePersonalConfig({ homeDir: root });
+    assert.equal(path, join(root, '.bzt-rc'));
+    assert.equal((await import('node:fs')).readFileSync(path, 'utf8'), '{}\n');
+    writeFileSync(path, 'settings:\n  verbose: true\n');
+    ensurePersonalConfig({ homeDir: root });
+    assert.equal((await import('node:fs')).readFileSync(path, 'utf8'), 'settings:\n  verbose: true\n');
+    assert.deepEqual(defaultConfigFiles({ homeDir: root, systemDir: join(root, 'absent') }), [path]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

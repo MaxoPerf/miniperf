@@ -1,8 +1,9 @@
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export class CliArgumentError extends Error {
+  readonly exitCode = 2;
   constructor(message: string) {
     super(message);
     this.name = 'CliArgumentError';
@@ -45,7 +46,11 @@ export function parseArguments(argv: readonly string[]): Arguments {
     if (arg === '--') { positionalOnly = true; continue; }
     if (arg.startsWith('--')) {
       const split = arg.indexOf('=');
-      const name = split < 0 ? arg : arg.slice(0, split);
+      const supplied = split < 0 ? arg : arg.slice(0, split);
+      const names = ['--log', '--option', '--quiet', '--verbose', '--no-system-configs', '--help'];
+      const matches = names.filter(candidate => candidate.startsWith(supplied));
+      // Version is an explicit extension; existing abbreviations keep their historical meaning.
+      const name = supplied === '--version' ? supplied : matches.length === 1 ? matches[0] : supplied;
       const attached = split < 0 ? undefined : arg.slice(split + 1);
       if (name === '--log' || name === '--option') {
         const value = attached ?? argv[++i];
@@ -85,7 +90,7 @@ export interface DefaultConfigOptions {
 /** Existing system files, sorted by name, followed by the personal config if present. */
 export function defaultConfigFiles(options: DefaultConfigOptions = {}): string[] {
   if (options.noSystemConfigs) return [];
-  const systemDir = options.systemDir ?? '/etc/miniperf.d';
+  const systemDir = options.systemDir ?? (process.platform === 'darwin' ? '/usr/local/etc/bzt.d' : join(process.platform === 'win32' ? process.execPath.slice(0, 2) + '/' : '/', 'etc', 'bzt.d'));
   const homeDir = options.homeDir ?? homedir();
   let names: string[];
   try { names = readdirSync(systemDir).sort(); }
@@ -94,10 +99,19 @@ export function defaultConfigFiles(options: DefaultConfigOptions = {}): string[]
     names = [];
   }
   const files = names.map(name => join(systemDir, name)).filter(path => statSync(path).isFile());
-  const personal = join(homeDir, '.miniperf-rc');
+  const personal = join(homeDir, '.bzt-rc');
   try { if (statSync(personal).isFile()) files.push(personal); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   return files;
+}
+
+/** Initialize the personal configuration only when absent, preserving concurrent edits. */
+export function ensurePersonalConfig(options: Pick<DefaultConfigOptions, 'homeDir' | 'noSystemConfigs'> = {}): string | null {
+  if (options.noSystemConfigs) return null;
+  const path = join(options.homeDir ?? homedir(), '.bzt-rc');
+  try { writeFileSync(path, '{}\n', { flag: 'wx', mode: 0o600 }); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  return path;
 }
 
 export interface GeneratedConfig {
