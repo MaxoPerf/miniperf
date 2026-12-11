@@ -16,7 +16,7 @@ function asExecution(config: unknown): Execution {
 function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'robot' | 'junit' | 'testng' | 'nunit' | 'xunit' | 'selenium' | 'apiritif' | 'wdio'): LifecycleModule {
   return { create(config): LifecycleInstance {
     const execution = asExecution(config);
-    const load = execution.settings ?? {};
+    const load = execution.settings ?? (execution as unknown as Record<string, unknown>);
     for (const key of ['iterations', 'concurrency', 'throughput', 'ramp-up', 'hold-for', 'steps']) {
       const value = load[key];
       if (value !== undefined && value !== null && value !== 0 && !((key === 'iterations' || key === 'concurrency') && value === 1)) throw new Error(`${executor} unsupported execution setting ${key}`);
