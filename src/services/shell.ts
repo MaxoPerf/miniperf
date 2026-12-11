@@ -29,7 +29,7 @@ export function createShellService(spec:Record<string,unknown>, options:ShellOpt
     const cwdValue = cfg.cwd ?? settings['default-cwd'];
     if (cwdValue !== undefined && typeof cwdValue !== 'string') throw new TypeError('default-cwd must be a path');
     const cwd = cwdValue === 'artifacts-dir' ? options.artifactsDir : resolve(options.projectDir, cwdValue ?? '.');
-    return {config:{command:cfg.command, background:cfg.background === true, ignoreFailure:cfg['ignore-failure'] === true, cwd, env:{...process.env,...environment(settings.env),...environment(cfg.env), TAURUS_ARTIFACTS_DIR:options.artifactsDir}, ...(typeof cfg.out === 'string' && cfg.out ? {out:resolve(options.projectDir,cfg.out)} : {}), ...(typeof cfg.err === 'string' && cfg.err ? {err:resolve(options.projectDir,cfg.err)} : {})}};
+    return {config:{command:cfg.command, background:cfg.background === true, ignoreFailure:cfg['ignore-failure'] === true, cwd, env:{...environment(settings.env),...environment(cfg.env), TAURUS_ARTIFACTS_DIR:options.artifactsDir}, ...(typeof cfg.out === 'string' && cfg.out ? {out:resolve(options.projectDir,cfg.out)} : {}), ...(typeof cfg.err === 'string' && cfg.err ? {err:resolve(options.projectDir,cfg.err)} : {})}};
   })])) as Record<Stage,Task[]>;
   let runSignal:AbortSignal | undefined;
   const fail = (task:Task) => { if (task.failure && !task.config.ignoreFailure && !task.stopping) throw task.failure; };
@@ -43,7 +43,7 @@ export function createShellService(spec:Record<string,unknown>, options:ShellOpt
         return 'pipe' as const;
       };
       const out=output(cfg.out,'.out'), err=output(cfg.err,'.err');
-      const child = spawn(cfg.command, {shell:true, cwd:cfg.cwd, env:cfg.env, detached:process.platform !== 'win32', stdio:['ignore',out,err]});
+      const child = spawn(cfg.command, {shell:true, cwd:cfg.cwd, env:{...process.env,...cfg.env}, detached:process.platform !== 'win32', stdio:['ignore',out,err]});
       task.process=child;
       child.stdout?.on('data', chunk => options.output(String(chunk)));
       child.stderr?.on('data', chunk => options.output(String(chunk)));
