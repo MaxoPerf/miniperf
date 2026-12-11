@@ -182,6 +182,17 @@ class NativeLoad implements LifecycleInstance {
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('scenarioId is required');
     const settings = mapping(this.config.moduleSettings, 'moduleSettings');
     const allowedSettings = ['path','java-path','cache-dir','mirror','proxy','downloads-disabled'];
+    if (this.id === 'jmeter' && settings.class === 'bzt.modules.jmeter.JMeterExecutor') {
+      allowedSettings.push('class');
+      const handlers = settings['protocol-handlers'];
+      const alias = this.config.executor !== 'jmeter';
+      if (handlers !== undefined || (alias && scenario.script === undefined)) {
+        const protocols = mapping(handlers, 'JMeter protocol-handlers');
+        if (protocols.http !== 'bzt.jmx.http.HTTPProtocolHandler' || Object.keys(protocols).length !== 1)
+          throw new Error('An inline HTTP JMeter alias requires protocol-handlers.http: bzt.jmx.http.HTTPProtocolHandler as its only handler');
+        allowedSettings.push('protocol-handlers');
+      }
+    }
     if (this.id === 'locust' || this.id === 'molotov') allowedSettings.push('version','python-path','auto-install');
     const unsupportedSettings=Object.keys(settings).filter(key => !allowedSettings.includes(key));
     if (unsupportedSettings.length) throw new Error(`Unsupported ${this.id} module options: ${unsupportedSettings.join(', ')}`);
