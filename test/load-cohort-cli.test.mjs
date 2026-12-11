@@ -55,12 +55,16 @@ test('force stop interrupts a held cohort iteration and reports the distinction'
 test('cohort emits actual native failure when target drops the connection', {skip:!process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to real k6',timeout:20000}, async t=>{
  const dir=await mkdtemp(join(tmpdir(),'cohort-k6-error-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  const target=httpServer(req=>req.socket.destroy());target.listen(0,'127.0.0.1');await once(target,'listening');t.after(()=>{target.closeAllConnections();target.close();});
- const config=join(dir,'config.json');await writeFile(config,JSON.stringify({settings:{'artifacts-dir':join(dir,'artifacts'),captureErrorBodies:false},execution:{executor:'k6',scenario:'x',concurrency:1,iterations:1,'cohort-control':{'max-vus':1}},scenarios:{x:{requests:[{url:`http://127.0.0.1:${target.address().port}/drop`,label:'drop'}]}}}));
+ const config=join(dir,'config.json');await writeFile(config,JSON.stringify({settings:{'artifacts-dir':join(dir,'artifacts'),captureErrorBodies:true},execution:{executor:'k6',scenario:'x',concurrency:1,iterations:1,'cohort-control':{'max-vus':1}},scenarios:{x:{requests:[{url:`http://127.0.0.1:${target.address().port}/drop`,label:'drop'}]}}}));
  const child=spawn(process.execPath,['dist/cli.js','--no-system-configs','--quiet',config],{env:{...process.env,HOME:dir},stdio:['ignore','pipe','pipe']});let logs='';child.stdout.on('data',x=>logs+=x);child.stderr.on('data',x=>logs+=x);t.after(async()=>{if(child.exitCode===null&&child.signalCode===null){child.kill('SIGINT');await once(child,'close');}});
  const [code]=await once(child,'close');assert.equal(code,0,logs);
  const files=await readdir(join(dir,'artifacts')); const kpi=files.find(x=>x.startsWith('maxoperf-kpi')&&x.endsWith('.ldjson'));assert.ok(kpi);
  const rows=(await readFile(join(dir,'artifacts',kpi),'utf8')).trim().split('\n').map(JSON.parse);
  assert.equal(rows.filter(x=>x.label==='drop'&&x.outcome==='failed_error_code').reduce((n,x)=>n+x.count,0),1);
+ const evidence=JSON.parse(await readFile(join(dir,'artifacts',files.find(x=>x.startsWith('maxoperf-error-bodies.'))),'utf8'));
+ const retained=evidence.filter(x=>x.role==='last_n');assert.equal(retained.length,1);
+ assert.equal(retained[0].sample_label,'drop');assert.equal(retained[0].scenario_ref,'x');
+ assert.equal(retained[0].response.status,null);assert.equal(retained[0].response.body_availability,'unavailable');
 });
 
 test('cohort emits redirect-chain native samples once per iteration', {skip:!process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to real k6'}, async t=>{
