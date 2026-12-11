@@ -100,3 +100,15 @@ test('native WDIO drives Chrome and exports JUnit results', {skip:(!process.env.
     const {events,error}=await execute('wdio',dir,'wdio.conf.mjs',process.env.MINIPERF_TEST_WDIO);assert.equal(error,undefined);assert.equal(events.filter(e=>e.kind==='observation').length,1);assert.equal(events.find(e=>e.kind==='observation').outcome,'passed');
   } finally {driver.kill('SIGTERM');await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
 });
+
+test('generated Apiritif requests issue configured method, headers and body', {skip:!process.env.MINIPERF_TEST_APIRITIF_PYTEST && 'Set MINIPERF_TEST_APIRITIF_PYTEST'}, async()=>{
+ let observed;const server=createServer((req,res)=>{const chunks=[];req.on('data',x=>chunks.push(x));req.on('end',()=>{observed={method:req.method,header:req.headers['x-fixture'],body:Buffer.concat(chunks).toString()};res.writeHead(200);res.end('ok')})});await new Promise(r=>server.listen(0,'127.0.0.1',r));const dir=await mkdtemp(join(tmpdir(),'generated-apiritif-'));
+ try { const events=[],ctx={signal:new AbortController().signal,emit:async e=>events.push(e),reportFailure:()=>{}};const instance=await functionalExecutors.apiritif.create({scenario:{requests:[{url:`http://127.0.0.1:${server.address().port}/`,method:'POST',headers:{'X-Fixture':'yes'},body:'fixture body'}]},projectDir:dir,moduleSettings:{command:process.env.MINIPERF_TEST_APIRITIF_PYTEST}},ctx);try{await instance.prepare(ctx);await instance.startup(ctx);while(!await instance.check(ctx))await new Promise(r=>setTimeout(r,20));}finally{await instance.shutdown(ctx);await instance.postProcess(ctx);}assert.deepEqual(observed,{method:'POST',header:'yes',body:'fixture body'});assert.equal(events.filter(x=>x.kind==='observation').length,1);
+ }finally{await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
+});
+
+test('generated Apiritif HTTP errors fail the test', {skip:!process.env.MINIPERF_TEST_APIRITIF_PYTEST && 'Set MINIPERF_TEST_APIRITIF_PYTEST'}, async()=>{
+ const server=createServer((req,res)=>{res.writeHead(503);res.end('down')});await new Promise(r=>server.listen(0,'127.0.0.1',r));const dir=await mkdtemp(join(tmpdir(),'generated-apiritif-error-'));
+ try { const events=[],ctx={signal:new AbortController().signal,emit:async e=>events.push(e),reportFailure:()=>{}};const instance=await functionalExecutors.apiritif.create({scenario:{requests:[`http://127.0.0.1:${server.address().port}/`]},projectDir:dir,moduleSettings:{command:process.env.MINIPERF_TEST_APIRITIF_PYTEST}},ctx);let error;try{await instance.prepare(ctx);await instance.startup(ctx);while(!await instance.check(ctx))await new Promise(r=>setTimeout(r,20));}catch(e){error=e}finally{await instance.shutdown(ctx);await instance.postProcess(ctx);}assert.ok(error);assert.equal(events.find(x=>x.kind==='observation').outcome,'failed_assertion');
+ }finally{await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
+});

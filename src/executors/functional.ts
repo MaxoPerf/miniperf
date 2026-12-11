@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, resolve } from 'node:path';
 import { readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
@@ -7,30 +7,32 @@ import { observedFailures } from './functional/trace.js';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 
 type Execution = { scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; moduleSettings?: Record<string, unknown>; settings?: Record<string, unknown>; captureErrorBodies?: boolean; runId?: string; sessionId?: string; runnerId?: string };
-function asExecution(config: unknown): Execution {
+function asExecution(config: unknown, executor: string): Execution {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Functional execution requires a configuration');
   const value = config as Execution;
-  if (!value.scenario || typeof value.scenario !== 'object' || typeof value.scenario.script !== 'string' || !value.scenario.script) throw new Error('Functional execution requires scenario.script');
+  if (!value.scenario || typeof value.scenario !== 'object' || (!(typeof value.scenario.script === 'string' && value.scenario.script) && !(executor === 'apiritif' && Array.isArray(value.scenario.requests) && value.scenario.requests.length))) throw new Error('Functional execution requires scenario.script or supported Apiritif requests');
   return value;
 }
 function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'robot' | 'junit' | 'testng' | 'nunit' | 'xunit' | 'selenium' | 'apiritif' | 'wdio'): LifecycleModule {
   return { create(config): LifecycleInstance | Promise<LifecycleInstance> {
-    const execution = asExecution(config);
+    const execution = asExecution(config, executor);
+    const generated = executor === 'apiritif' && !execution.scenario.script;
     const isolated = executor === 'pytest' && execution.moduleSettings?.caseIsolation === true;
+    if (generated && isolated) throw new Error('Generated requests cannot use isolated case dispatch');
     if (isolated && (!execution.runId || !execution.sessionId || !execution.runnerId || !execution.scenarioId)) throw new Error('Isolated case dispatch requires run, session, runner and scenario scope');
     const load = execution.settings ?? (execution as unknown as Record<string, unknown>);
     for (const key of ['iterations', 'concurrency', 'throughput', 'ramp-up', 'hold-for', 'steps']) {
       const value = load[key];
       if (value !== undefined && value !== null && !((key === 'iterations' || key === 'concurrency') ? (key === 'concurrency' && isolated ? Number.isSafeInteger(value) && (value as number) > 0 : value === 1) : value === 0)) throw new Error(`${executor} unsupported execution setting ${key}`);
     }
-    if ((executor === 'selenium' || executor === 'apiritif') && !(execution.scenario.script as string).endsWith('.py')) throw new Error(`${executor} currently supports Python pytest scripts only`);
+    if ((executor === 'selenium' || executor === 'apiritif') && !generated && !(execution.scenario.script as string).endsWith('.py')) throw new Error(`${executor} currently supports Python pytest scripts only`);
     const settings = execution.moduleSettings ?? {};
     if (settings.command !== undefined && typeof settings.command !== 'string') throw new Error('command must be a string');
     const command = (settings.command as string | undefined) ?? (['junit', 'testng'].includes(executor) ? 'java' : ['nunit', 'xunit'].includes(executor) ? 'dotnet' : ['selenium', 'apiritif'].includes(executor) ? 'pytest' : executor);
     if (executor === 'junit' && typeof settings.consoleJar !== 'string') throw new Error('JUnit requires moduleSettings.consoleJar');
     if (executor === 'testng' && (typeof settings.testngClasspath !== 'string' || typeof settings.testClass !== 'string')) throw new Error('TestNG requires moduleSettings.testngClasspath and testClass');
     const cwd = resolve(execution.projectDir ?? process.cwd());
-    const script = resolve(cwd, execution.scenario.script as string);
+    let script = generated ? '' : resolve(cwd, execution.scenario.script as string);
     const scenarioId = execution.scenarioId ?? execution.scenarioName ?? 'local';
     if (isolated) return import('./functional/cohort.js').then(({isolatedPytestModule}) => isolatedPytestModule({script,projectDir:cwd,command,isolated:true,runId:execution.runId!,sessionId:execution.sessionId!,runnerId:execution.runnerId!,scenarioId,scenarioRef:execution.scenarioName,initialConcurrency:typeof load.concurrency === 'number' ? load.concurrency : 1}));
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
@@ -39,10 +41,23 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     return {
       async prepare() {
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
+        if (generated) {
+          const requests = (execution.scenario.requests as unknown[]).map((value, index) => {
+            const item = typeof value === 'string' ? {url:value} : value;
+            if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`Invalid request ${index}`);
+            const req = item as Record<string, unknown>;
+            if (Object.keys(req).some(key => !['url','method','headers','body'].includes(key))) throw new Error(`Unsupported generated request option at ${index}`);
+            if (typeof req.url !== 'string' || !/^https?:\/\//i.test(req.url) || (req.method !== undefined && typeof req.method !== 'string') || (req.body !== undefined && typeof req.body !== 'string') || (req.headers !== undefined && (!req.headers || typeof req.headers !== 'object' || Array.isArray(req.headers) || Object.values(req.headers).some(value => typeof value !== 'string')))) throw new Error(`Invalid generated request ${index}`);
+            return {url:req.url,method:req.method ?? 'GET',headers:req.headers ?? {},body:req.body ?? null};
+          });
+          script = join(dir, 'test_generated.py');
+          const encoded = JSON.stringify(JSON.stringify(requests));
+          await writeFile(script, `import apiritif, json\ndef test_requests():\n    requests = json.loads(${encoded})\n    for request in requests:\n        apiritif.http.request(request['method'], request['url'], headers=request['headers'], data=request['body']).assert_ok()\n`);
+        }
       },
       startup(context) {
         if (context.signal.aborted) throw context.signal.reason;
-        const args = (executor === 'pytest' || executor === 'selenium' || executor === 'apiritif') ? [script, `--junitxml=${join(dir, 'junit.xml')}`, '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : executor === 'robot' ? ['--outputdir', dir, '--output', 'NONE', '--log', 'NONE', '--report', 'NONE', '--xunit', 'junit.xml', script] : executor === 'playwright' ? ['test', script, '--reporter=json', '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json', '--reporter-json-export', join(dir, 'native.json')];
+        const args = (executor === 'pytest' || executor === 'selenium' || executor === 'apiritif') ? [script, `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : executor === 'robot' ? ['--outputdir', dir, '--output', 'NONE', '--log', 'NONE', '--report', 'NONE', '--xunit', 'junit.xml', script] : executor === 'playwright' ? ['test', script, '--reporter=json', '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json', '--reporter-json-export', join(dir, 'native.json')];
         child = spawn(command, args, { cwd, env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
         child.stdout?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
         child.stderr?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
