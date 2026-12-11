@@ -1,0 +1,57 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createPipInstallService } from '../dist/services/pip-install.js';
+
+const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+const fixtures = fileURLToPath(new URL('./fixtures/pip-install', import.meta.url));
+const python = process.platform === 'win32' ? 'python' : 'python3';
+const hasPip = spawnSync(python, ['-m', 'pip', '--version']).status === 0;
+
+test('requires explicit configuration and validates pip service options', () => {
+  assert.throws(() => createPipInstallService({}, { explicitUserConfig: false }), /explicitly authored/);
+  for (const spec of [{ packages: [{}] }, { packages: 'one' }, { temp: 'false' }]) {
+    assert.throws(() => createPipInstallService(spec, { explicitUserConfig: true }), /pip-install/);
+  }
+});
+
+test('CLI installs a real local wheel, reuses named pins, and continues after pip rejects a requirement', { skip: !hasPip, timeout: 90000 }, async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'miniperf-pip-test-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const home = join(cwd, 'home'), wheels = join(cwd, 'wheels $(literal)');
+  await mkdir(home);
+  await cp(join(fixtures, 'probe.py'), join(cwd, 'probe.py'));
+  await writeFile(join(cwd, 'input.jtl'), 'timeStamp,elapsed,label,responseCode,responseMessage,threadName,success,bytes,grpThreads,allThreads,Latency,Connect\n1700000000000,14,local,200,OK,t,true,10,1,1,5,1\n');
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PIP_NO_INDEX: '1', PIP_FIND_LINKS: pathToFileURL(wheels).href, PIP_CONFIG_FILE: process.platform === 'win32' ? 'nul' : '/dev/null', PIP_DISABLE_PIP_VERSION_CHECK: '1', PYTHONPATH: '', TAURUS_DISABLE_DOWNLOADS: '1' };
+  const built = spawnSync(python, [join(fixtures, 'make_wheel.py'), wheels, '1.0'], { cwd, env });
+  assert.equal(built.status, 0, built.stderr?.toString());
+  const alias = 'project-packages';
+  async function run(label, service, settings = {}) {
+    await writeFile(join(cwd, 'plan.json'), JSON.stringify({
+      settings: { 'artifacts-dir': label, 'check-interval': '50ms' },
+      modules: { [alias]: { class: 'bzt.modules.services.PipInstaller', ...settings } },
+      services: [service, { module: 'shellexec', startup: `${python} probe.py` }],
+      execution: [{ executor: 'external-results-loader', 'data-file': 'input.jtl' }],
+    }));
+    await rm(join(cwd, 'probe.json'), { force: true });
+    const child = spawnSync(process.execPath, [cli, 'plan.json'], { cwd, env, encoding: 'utf8', timeout: 30000 });
+    assert.equal(child.status, 0, child.stderr + child.stdout);
+    return JSON.parse(await readFile(join(cwd, 'probe.json'), 'utf8'));
+  }
+  const wheel = join(wheels, 'miniperf_pip_fixture-1.0-py3-none-any.whl');
+  const temporary = await run('temporary', { module: alias, packages: [wheel], temp: true }, { temp: false });
+  assert.equal(temporary.version, '1.0');
+  assert.ok(temporary.module.startsWith(join(cwd, 'temporary', 'python-packages')));
+  if (process.platform !== 'win32') await assert.rejects(stat(temporary.module), { code: 'ENOENT' });
+  const persistent = await run('persistent', { module: alias, packages: ['miniperf-pip-fixture==1.0'] }, { temp: false });
+  assert.equal(persistent.version, '1.0');
+  assert.ok(persistent.module.startsWith(join(home, '.bzt', 'python-packages')));
+  await rm(wheels, { recursive: true });
+  const warm = await run('warm', { module: alias, packages: [{ name: 'miniperf-pip-fixture', version: '1.0' }] }, { temp: false });
+  assert.deepEqual(warm, persistent);
+  assert.deepEqual(await run('missing', { module: 'pip-install', packages: ['miniperf-never-published-fixture'] }), persistent);
+});

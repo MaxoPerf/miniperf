@@ -6,6 +6,7 @@ import { isFunctionalTool, resolveFunctionalTool } from './prerequisites/functio
 import { ResultAggregator } from './results.js';
 import { downloadsDisabled, resolveNativeTool } from './native-tools.js';
 import { createUnpackerService } from './services/unpacker.js';
+import { createPipInstallService } from './services/pip-install.js';
 import { createVirtualDisplay } from './services/virtual-display.js';
 import { createAppiumService } from './services/appium.js';
 import { createShellService, type ShellOptions } from './services/shell.js';
@@ -30,6 +31,7 @@ export class ToolCheckComplete extends Error { constructor() {super('Tool checks
 const list = (v:unknown):string[] => typeof v === 'string' ? v.split(',').map(s=>s.trim()).filter(Boolean) : Array.isArray(v) && v.every(x=>typeof x==='string') ? v : v === undefined ? [] : (()=>{throw new TypeError('Expected list of tool names');})();
 export function createBuiltinService(name:string, spec:Record<string,unknown>, options:BuiltinOptions):LifecycleInstance|undefined {
   if (name === 'unpacker') return createUnpackerService(spec, options);
+  if (name === 'pip-install') return createPipInstallService(spec, options);
   if (name === 'virtual-display') return createVirtualDisplay(spec,options.moduleSettings ?? {},options.output);
   if (name === 'appium') return createAppiumService(spec,options.moduleSettings ?? {});
   if (name === 'screenshoter' || name === 'capturehar') {
