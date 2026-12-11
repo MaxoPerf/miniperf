@@ -2,6 +2,10 @@
 
 Set `execution[].executor` to the name in the first column. Use `scenario` to name a scenario or supply it inline. The registered adapters share the CLI, terminal and reporting pipeline. The native tool determines which observations are available. The following workloads have run on Linux.
 
+A local execution can also reference an existing script filename. A matching name in `scenarios` takes precedence. The CLI records inline workloads as named entries in `effective.json`. Existing managed scenario IDs and references still identify their measurements.
+
+For a generated JMeter plan, `concurrency: {local: 2}` selects two local workers. On an authored JMX, a positive integer `iterations` sets the main loop count of each enabled standard thread group. The runner creates a private temporary JMX beside the source to preserve relative file lookups, and removes it during cleanup. The input directory must permit creation of that temporary file. Setup groups, teardown groups and nested loops retain their authored counts.
+
 | Executor | Tested workload | Source of measurements |
 | --- | --- | --- |
 | `jmeter` | Generated HTTP flows and existing JMX, including assertions, loops, includes, variables and [CSV data sources](jmeter-csv.md) | CSV or XML JTL. A successful HTTP status can accompany a failed assertion. XML can supply the failed exchange. |

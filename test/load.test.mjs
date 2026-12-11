@@ -63,6 +63,14 @@ test('jmeter generated and native JMX execute actual success and error requests'
   assert.ifError(native.error);
   assert.equal(native.events.filter(e => e.kind === 'observation').length,2);
   assert.deepEqual(f.requests.sort(), ['/fail','/ok']);
+
+  f.requests.length = 0;
+  const repeated = await execute('jmeter', {...common(f),scenario:{script:nativePath},iterations:2});
+  assert.ifError(repeated.error);
+  assert.deepEqual(f.requests.sort(), ['/fail','/fail','/ok','/ok']);
+  assert.equal(await readFile(nativePath,'utf8'),jmx);
+  const siblings=await import('node:fs/promises').then(fs=>fs.readdir(f.dir));
+  assert.equal(siblings.some(name=>name.startsWith('.miniperf-') && name.endsWith('.jmx')),false);
 });
 
 test('generated unsupported request fields fail explicitly before launching tools', async t => {

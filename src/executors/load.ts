@@ -5,6 +5,7 @@ import { recordingEnvironment } from '../services/proxy-recorder.js';
 import { bindRampJmeter } from '../services/jmx-rampup.js';
 import { MqttCheckResults } from './load/jmeter-mqtt.js';
 import { prepareJmeterProtocolPlugins } from './load/jmeter-protocol-plugins.js';
+import {jmeterIterations} from './load/jmeter-iterations.js';
 import { urlWorkload, type LocalUrlFeedback } from './load/jmeter-url-shorthand.js';
 import { jmeterCommonPlugin, jmeterConcurrencyPlugin, type JmeterPluginFile } from './load/jmeter-plugins.js';
 import { randomUUID } from 'node:crypto';
@@ -15,7 +16,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 import { durationMs, mapping } from '../plan.js';
 import { JmeterXmlReader, jmeterFailedExchange, jmeterObservationMetrics, type JmeterSample } from './load/jmeter-xml.js';
@@ -155,6 +156,7 @@ class NativeLoad implements LifecycleInstance {
   private dir = '';
   private samplePath = '';
   private script = '';
+  private iterationPlan?:string;
   private native = false;
   private readonly k6Results = new K6Results();
   private k6Args: string[] = [];
@@ -257,12 +259,25 @@ class NativeLoad implements LifecycleInstance {
       if (typeof script !== 'string' || !script) throw new Error('Native script must be a nonempty path');
       const extra = Object.keys(scenario).filter(key => key !== 'script');
       if (extra.length) throw new Error(`Unsupported native scenario fields: ${extra.join(', ')}`);
-      if (this.id === 'jmeter' && ['concurrency','iterations','hold-for','ramp-up','throughput'].some(k => this.config[k] !== undefined)) throw new Error('Native script load overrides are unsupported; configure the native script directly');
+      if (this.id === 'jmeter' && ['concurrency','hold-for','ramp-up','throughput'].some(k => this.config[k] !== undefined)) throw new Error('Native script load overrides are unsupported; configure the native script directly');
       const projectDir = typeof this.config.projectDir === 'string' ? this.config.projectDir : (this.owner.provenance?.source ?? process.cwd());
       this.script = isAbsolute(script) ? script : resolve(projectDir, script); this.native = true;
       const source = await readFile(this.script);
       if (this.id === 'k6') this.k6Args.unshift(...k6NativeShortcuts(source.toString('utf8'), this.config));
-      if (this.id === 'jmeter') await this.prepareJmeterPlugins('',settings,[],source.toString('utf8'));
+      if (this.id === 'jmeter') {
+        await this.prepareJmeterPlugins('',settings,[],source.toString('utf8'));
+        if(this.config.iterations!==undefined) {
+          const count=integer(this.config.iterations,1,'iterations');
+          const xml=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(source);
+          const modified=jmeterIterations(xml,count);
+          // The native engine resolves CSV, includes and script-defined paths against its JMX directory.
+          const path=join(dirname(this.script),`.miniperf-${randomUUID()}.jmx`);
+          const file=await open(path,'wx',0o600);
+          this.iterationPlan=path;
+          try { await file.writeFile(modified); } finally { await file.close(); }
+          this.script=path;
+        }
+      }
       if ((this.id === 'molotov' || this.id === 'locust') && this.config.captureErrorBodies === true) {
         await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
       }
@@ -452,6 +467,7 @@ class NativeLoad implements LifecycleInstance {
       if (this.done && !this.drained) { this.drained=true; await this.drain(context, true); }
       if (this.done) await this.finishEvidence(context, true);
     } finally {
+      if(this.iterationPlan) await rm(this.iterationPlan,{force:true});
       if (this.pythonWorkDir) await rm(this.pythonWorkDir, {recursive:true, force:true});
     }
   }

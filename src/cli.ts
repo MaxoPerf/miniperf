@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { ActiveControlRegistry, FileRevisionStore } from './controls/registry.js';
 import { serveControlIpc, type ControlIpcOptions } from './controls/ipc.js';
 import { bindScenarioManifest } from './scenario-manifest.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { CliArgumentError, defaultConfigFiles, ensurePersonalConfig, expandShorthands, helpText, parseArguments } from './arguments.js';
@@ -96,7 +96,17 @@ async function main(argv: string[]): Promise<number> {
       return exitCode;
     }
     const projectFile = input.files.find(path => !/^https?:\/\//i.test(path));
-    let plan = resolveBuiltinPlan(compilePlan(config),config);
+    const scriptRoots=[process.cwd(),...compiled.sources.filter(source=>['file','include'].includes(source.kind) && !source.id.startsWith('remote:')).map(source=>dirname(source.id))];
+    const findScript=(name:string) => {
+      if(!name || /^https?:\/\//i.test(name)) return undefined;
+      const path=name.startsWith('~/') ? resolve(homedir(),name.slice(2)) : name;
+      for(const root of scriptRoots) {
+        const candidate=resolve(root,path);
+        if(statSync(candidate,{throwIfNoEntry:false})?.isFile()) return candidate;
+      }
+    };
+    let plan = resolveBuiltinPlan(compilePlan(config,findScript),config);
+    artifacts.capture('effective',config);
     if (process.env.MAXOPERF_SCENARIO_MANIFEST) plan = await bindScenarioManifest(plan, process.env.MAXOPERF_SCENARIO_MANIFEST);
     const runId = ipcOptions?.runId ?? process.env.MAXOPERF_RUN_ID ?? randomUUID();
     const runnerId = process.env.MAXOPERF_RUNNER_ID ?? runId;
