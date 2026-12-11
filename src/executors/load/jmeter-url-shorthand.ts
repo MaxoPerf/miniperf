@@ -1,3 +1,4 @@
+import {defaultJmeterProperties} from '../../builtin-modules.js';
 import {isDeepStrictEqual} from 'node:util';
 import {urlRampAction} from '../../arguments.js';
 import {durationMs, mapping} from '../../plan.js';
@@ -30,7 +31,7 @@ export function urlWorkload(scenario:Config,execution:Config,settings:Config) {
   if (Object.keys(scenario).some(key=>!['requests','timeout','keepalive','retrieve-resources'].includes(key))) return;
   if (!requests.slice(1).every(url=>typeof url==='string' && /^https?:\/\//i.test(url) && !url.includes('${'))) return;
   const properties=mapping(settings.properties,'JMeter properties');
-  if (Object.keys(properties).some(key=>key!=='throughput' && key!=='concurrencyCap')) throw new Error('Unsupported JMeter property for a URL workload');
+  if (Object.keys(properties).some(key=>key!=='throughput' && key!=='concurrencyCap' && !Object.hasOwn(defaultJmeterProperties,key))) throw new Error('Unsupported JMeter property for a URL workload');
   const rate=execution.throughput;
   if (execution['ramp-up']!==undefined || execution['live-control']!==undefined || execution.iterations!==undefined) throw new Error('URL workload requires hold-for without iterations, ramp-up or live control');
   const duration=durationMs(execution['hold-for'])/1000;

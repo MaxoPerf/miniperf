@@ -1,3 +1,4 @@
+import {builtinClasses} from './builtin-modules.js';
 import { usesDotnetLoad } from './executors/functional/dotnet-load.js';
 import { callExtensionWorker } from './extension-worker.js';
 import type { TerminalPanel } from './terminal/index.js';
@@ -26,55 +27,6 @@ import { functionalExecutors } from './executors/functional.js';
 import { loadPlugins } from './plugins.js';
 import { durationMs, mapping, type RunPlan } from './plan.js';
 import { runSchedule, type ScheduleEntry } from './scheduler.js';
-
-// Compatibility aliases identify concrete built-in implementations.
-const builtinClasses:Record<string,string> = {
-  "bzt.modules.ab.ApacheBenchmarkExecutor": "ab",
-  "bzt.modules.gatling.GatlingExecutor": "gatling",
-  "bzt.modules.jmeter.JMeterExecutor": "jmeter",
-  "bzt.modules.jmeter.RemoteJmeterExecutor": "remote-jmeter",
-  "bzt.modules._locustio.LocustIOExecutor": "locust",
-  "bzt.modules._molotov.MolotovExecutor": "molotov",
-  "bzt.modules.siege.SiegeExecutor": "siege",
-  "bzt.modules.tsung.TsungExecutor": "tsung",
-  "bzt.modules.k6.K6Executor": "k6",
-  "bzt.modules._selenium.SeleniumExecutor": "selenium",
-  "bzt.modules._selenium.RemoteSeleniumExecutor": "remote-selenium",
-  "bzt.modules.java.JUnitTester": "junit",
-  "bzt.modules.java.RemoteJUnitTester": "remote-junit",
-  "bzt.modules.java.TestNGTester": "testng",
-  "bzt.modules.javascript.MochaTester": "mocha",
-  "bzt.modules.csharp.NUnitExecutor": "nunit",
-  "bzt.modules.csharp.XUnitExecutor": "xunit",
-  "bzt.modules._pytest.PyTestExecutor": "pytest",
-  "bzt.modules._remote_pytest.RemotePyTestExecutor": "remote-pytest",
-  "bzt.modules.robot.RobotExecutor": "robot",
-  "bzt.modules.javascript.NewmanExecutor": "newman",
-  "bzt.modules._apiritif.ApiritifNoseExecutor": "apiritif",
-  "bzt.modules.javascript.PlaywrightTester": "playwright",
-  "bzt.modules._remote_playwright.RemotePlaywrightExecutor": "remote-playwright",
-  "bzt.modules.monitoring.Monitoring": "monitoring",
-  "bzt.modules.passfail.PassFailStatus": "passfail",
-  "bzt.modules.shellexec.ShellExecutor": "shellexec",
-  "bzt.modules.reporting.JUnitXMLReporter": "junit-xml",
-  "bzt.modules.services.Unpacker": "unpacker",
-  "bzt.modules.services.PipInstaller": "pip-install",
-  "bzt.modules.services.InstallChecker": "install-checker",
-  "bzt.modules.services.VirtualDisplay": "virtual-display",
-  "bzt.modules.services.AndroidEmulatorLoader": "android-emulator",
-  "bzt.modules.services.AppiumLoader": "appium",
-  "bzt.modules.services.JmeterRampup": "jmx-rampup",
-  "bzt.modules.blazemeter.ServiceStubScreenshoter": "screenshoter",
-  "bzt.modules.blazemeter.ServiceStubCaptureHAR": "capturehar",
-  "bzt.modules.console.ConsoleStatusReporter": "console",
-  "bzt.modules.reporting.FinalStatus": "final-stats",
-  "bzt.modules.influxdb_reporter.InfluxdbStatusReporter": "influxdb-reporter",
-  "bzt.modules.external.ExternalResultsLoader": "external-results-loader",
-  "bzt.modules.blazemeter.BlazeMeterUploader": "blazemeter",
-  "bzt.modules.blazemeter.CloudProvisioning": "cloud",
-  "bzt.modules.provisioning.Local": "local",
-  "bzt.modules.proxy2jmx.Proxy2JMX": "proxy2jmx"
-};
 
 const resolvedPlans = new WeakSet<RunPlan>();
 /** Resolve configured class aliases before every plan consumer. Safe to call again with the same plan. */
@@ -168,7 +120,16 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   const names = settings.plugins ?? [];
   if (!Array.isArray(names) || names.some(name => typeof name !== 'string')) throw new Error('settings.plugins must list installed package names');
   const {registry, resolved} = await loadPlugins({projectDir: options.projectDir, packages:names, capabilities:['lifecycle','samples']});
-  const moduleSettings = mapping(config.modules, 'modules');
+  const moduleSettings = {...mapping(config.modules, 'modules')};
+  // Canonical built-ins already consumed their class during plan resolution. Native
+  // option validators receive only settings. Custom aliases retain their class identity.
+  for (const [id,entry] of Object.entries(moduleSettings)) {
+    if (entry && typeof entry === 'object' && !Array.isArray(entry) && 'class' in entry &&
+        typeof entry.class === 'string' && builtinClasses[entry.class] === id) {
+      const {class: _class, ...settings} = entry;
+      moduleSettings[id] = settings;
+    }
+  }
   for (const [id, adapter] of Object.entries({...loadExecutors, ...functionalExecutors, ...classicExecutors, ...replayExecutors, ...remoteExecutors})) registry.executors.set(id, adapter);
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;

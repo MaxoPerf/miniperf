@@ -1,3 +1,4 @@
+import {defaultJmeterProperties} from '../builtin-modules.js';
 import {parseCsvRows} from '../csv.js';
 import { recordingEnvironment } from '../services/proxy-recorder.js';
 import { bindRampJmeter } from '../services/jmx-rampup.js';
@@ -130,6 +131,7 @@ del _value
 `;
 class NativeLoad implements LifecycleInstance {
   private child?: ChildProcess;
+  private readonly jmeterPropertyArgs:string[] = [];
   private done = false;
   private code: number | null = null;
   private childError?: Error;
@@ -194,8 +196,15 @@ class NativeLoad implements LifecycleInstance {
       if (settings.cmdline !== undefined && typeof settings.cmdline !== 'string') throw new Error('k6 cmdline must be a string');
       if (settings.cmdline) this.k6Args = settings.cmdline.split(' ');
     }
-    if (this.id === 'jmeter') allowedSettings.push('plugins');
-    if (urlProfile) allowedSettings.push('properties');
+    if (this.id === 'jmeter') {
+      allowedSettings.push('plugins','properties');
+      for (const [key,value] of Object.entries(mapping(settings.properties,'JMeter properties'))) {
+        if (urlProfile && (key === 'concurrencyCap' || key === 'throughput')) continue;
+        if (!Object.hasOwn(defaultJmeterProperties,key)) throw new Error(`Unsupported JMeter property: ${key}`);
+        if (typeof value !== 'string' && typeof value !== 'boolean') throw new Error(`JMeter property ${key} requires a string or boolean`);
+        this.jmeterPropertyArgs.push(`-J${key}=${value}`);
+      }
+    }
     let protocolHandlers: string[] | undefined;
     if (this.id === 'jmeter') {
       if (settings.class === 'bzt.modules.jmeter.JMeterExecutor') allowedSettings.push('class');
@@ -321,6 +330,7 @@ class NativeLoad implements LifecycleInstance {
       await new Promise<void>((resolve,reject)=>socket.close(error=>error ? reject(error) : resolve()));
     }
     const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,'--no-usage-report',...this.k6Args,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterPluginDir ? [`-Jsearch_paths=${this.jmeterPluginDir}`] : []),...(this.jmeterControl ? [`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
+    args.push(...this.jmeterPropertyArgs);
     if (this.rampBinding) args.push(...this.rampBinding.args);
     // Match the native KPI listener: a parent transaction contributes one row in both JTL formats.
     if (this.urlFeedback) args.push(`-JconcurrencyCap=${this.urlFeedback.cap}`,`-Jthroughput=${this.urlFeedback.initial}`);

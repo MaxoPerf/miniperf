@@ -1,3 +1,4 @@
+import {jmeterProtocolHandlers} from '../builtin-modules.js';
 import { mqttSampler, type MqttCheckResults } from './load/jmeter-mqtt.js';
 import { rteSampler, rteServer } from './load/jmeter-rte.js';
 import { grpcDefaults, grpcSampler } from './load/jmeter-grpc.js';
@@ -82,13 +83,6 @@ function setVariables(value: unknown): string {
   const processor = element('JSR223PreProcessor','TestBeanGUI','Set variables',prop('scriptLanguage','groovy') + prop('script',update));
   return element('TestAction','TestActionGui','Set variables',action + args,processor);
 }
-
-const jmeterProtocolHandlers: Record<string,string> = {
-  http:'bzt.jmx.http.HTTPProtocolHandler',
-  rte:'bzt.jmx.rte.RTEProtocolHandler',
-  grpc:'bzt.jmx.grpc.GRPCProtocolHandler',
-  mqtt:'bzt.jmx.mqtt.MQTTProtocolHandler',
-};
 
 export function jmeterHandlerNames(value:unknown, inheritDefaults=false):string[] {
   const handlers=mapping(value,'JMeter protocol-handlers');
