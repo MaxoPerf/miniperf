@@ -17,9 +17,10 @@ type Obj = Record<string,unknown>;
 export type ReplayEvent = SampleEvent & { evidenceAvailability: 'available'|'unavailable'; [key:string]: unknown };
 type Format = 'k6-csv'|'csv'|'xml'|'ab'|'gatling'|'ldjson';
 const MAX_PENDING = 8 * 1024 * 1024;
-function numeric(value: string | undefined, field: string): number {
-  if (value === undefined || value.trim() === '' || !Number.isFinite(Number(value)) || Number(value) < 0) throw new Error(`Invalid replay ${field}`);
-  return Number(value);
+function numeric(value: string | undefined, field: string, clampNegative = false): number {
+  const number=Number(value);
+  if (value === undefined || value.trim() === '' || !Number.isFinite(number) || (!clampNegative && number < 0)) throw new Error(`Invalid replay ${field}`);
+  return clampNegative ? Math.max(number,0) : number;
 }
 function splitCsv(s:string):string[] {
   const fields:string[]=[]; let value='',quoted=false;
@@ -73,13 +74,13 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
           ['timeStamp','elapsed','label','allThreads','Latency','responseCode','responseMessage','success'].every(key => fields.includes(key));
         return;}
       if(fields.length!==header.length)throw new Error('Invalid JTL column count');const r=Object.fromEntries(header.map((h,i)=>[h,fields[i]]));
-      const timestamp=numeric(r.timestamp,'timestamp'), elapsed=numeric(r.elapsed,'elapsed'); const code=r.responsecode??''; const marker=r.success?.toLowerCase(); const failed=marker==='false';
+      const timestamp=numeric(r.timestamp,'timestamp'), elapsed=numeric(r.elapsed,'elapsed',true); const code=r.responsecode??''; const marker=r.success?.toLowerCase(); const failed=marker==='false';
       if(marker !== undefined && marker !== '' && !['true','false'].includes(marker))throw new Error('Invalid JTL success');
       const assertion=failed && !!r.failuremessage; const message=r.failuremessage||r.responsemessage||'unknown error';
       const host=r.hostname?.trim();
       const partition=host ? createHash('sha256').update(jtlSource).update(host).digest('hex') : jtlSource;
       const gauge=r.hostname!==undefined && !host ? {} : jmeterObservationMetrics({allThreads:r.allthreads},undefined,partition);
-      const sample = event(timestamp,r.label,elapsed,failed?(assertion?'failed_assertion':'unknown'):(marker==='true'?'passed':'unknown'), {...gauge,...(failed?{failureObserved:true}:{}), ...(code?{responseCode:code}:{}), ...(failed?{error:{code,message}}:{}), ...(r.bytes?{bytes:numeric(r.bytes,'bytes')}:{}), ...(r.latency?{latencyMs:numeric(r.latency,'latency')}:{}), ...(r.connect?{connectMs:numeric(r.connect,'connect')}:{})});
+      const sample = event(timestamp,r.label || '[empty]',elapsed,failed?(assertion?'failed_assertion':'unknown'):(marker==='true'?'passed':'unknown'), {...gauge,...(failed?{failureObserved:true}:{}), ...(code?{responseCode:code}:{}), ...(failed?{error:{code,message}}:{}), ...(r.bytes?{bytes:numeric(r.bytes,'bytes')}:{}), ...(r.latency?{latencyMs:numeric(r.latency,'latency')}:{}), ...(r.connect?{connectMs:numeric(r.connect,'connect')}:{})});
       if (countOmittedConnect && [r.timestamp,r.elapsed,r.latency,r.allthreads,r.bytes ?? '0'].every(value => /^\d+$/.test(value))) {
         replayedWithoutConnect.add(sample);
       }
