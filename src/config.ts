@@ -4,12 +4,23 @@ import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { parse, parseAllDocuments, type SchemaOptions, type DocumentOptions } from 'yaml';
 
-// The reference YAML resolver accepts yes/no and on/off, but not single-letter y/n.
+// Implicit CLI and document scalars follow the reference YAML 1.1 resolver.
 const yamlOptions: SchemaOptions & DocumentOptions = {
   version: '1.1',
   customTags: tags => tags.map(tag => {
-    if (typeof tag === 'string' || tag.tag !== 'tag:yaml.org,2002:bool' || !('test' in tag) || !tag.test) return tag;
-    return { ...tag, test: tag.test.test('yes') ? /^(?:yes|true|on)$/i : /^(?:no|false|off)$/i };
+    if (typeof tag === 'string' || !('test' in tag) || !tag.test) return tag;
+    if (tag.tag === 'tag:yaml.org,2002:bool') {
+      const test = tag.test.test('yes')
+        ? /^(?:yes|Yes|YES|true|True|TRUE|on|On|ON)$/
+        : /^(?:no|No|NO|false|False|FALSE|off|Off|OFF)$/;
+      return { ...tag, test };
+    }
+    if (tag.tag === 'tag:yaml.org,2002:int' && !tag.format) return { ...tag, test: /^[-+]?(?:0|[1-9][0-9_]*)$/ };
+    if (tag.tag === 'tag:yaml.org,2002:float') {
+      if (tag.format === 'EXP') return { ...tag, test: /^(?:[-+]?[0-9][0-9_]*\.[0-9_]*|\.[0-9][0-9_]*)[eE][-+][0-9]+$/ };
+      if (tag.test.test('1.0')) return { ...tag, test: /^(?:[-+]?[0-9][0-9_]*\.[0-9_]*|\.[0-9][0-9_]*)$/ };
+    }
+    return tag;
   }),
 };
 
@@ -38,8 +49,10 @@ function merge(target: Mapping, source: Mapping): void {
     if (modifier === '^') { delete target[key]; continue; }
     if (modifier === '~') delete target[key];
     if (isMapping(value)) {
-      if (!isMapping(target[key])) target[key] = {};
-      merge(target[key] as Mapping, value);
+      if (!Object.hasOwn(target, key)) target[key] = {};
+      const previous = target[key];
+      if (isMapping(previous)) merge(previous, value);
+      else target[key] = structuredClone(value);
     } else if (Array.isArray(value)) {
       if (!Array.isArray(target[key])) target[key] = [];
       const list = target[key] as unknown[];
@@ -65,7 +78,7 @@ function replaceRecursive(value: unknown, key: string, replacement: string): voi
   }
 }
 
-function applyOverride(config: Mapping, expression: string): void {
+function applyOverride(config: Mapping, expression: string, literalMappings: WeakSet<Mapping>): void {
   const equals = expression.indexOf('=');
   if (equals < 1) throw new Error('Invalid override');
   const path = expression.slice(0, equals).split('.');
@@ -88,10 +101,18 @@ function applyOverride(config: Mapping, expression: string): void {
       }
     } else {
       const key = String(part); safeKey(key);
+      if (literalMappings.has(current)) throw new Error('Invalid override path');
+      if (typeof part === 'number' && (part < 0 || !Object.hasOwn(current, key))) throw new Error('Invalid override index');
       if (!Object.hasOwn(current, key)) current[key] = fresh();
       child = current[key];
     }
-    if (!isMapping(child) && !Array.isArray(child)) throw new Error('Invalid override path');
+    if (!isMapping(child) && !Array.isArray(child)) {
+      if (i === parts.length - 2 && typeof next === 'string' && next.startsWith('*')) {
+        safeKey(next.slice(1));
+        return;
+      }
+      throw new Error('Invalid override path');
+    }
     current = child;
   }
   const last = parts[parts.length - 1];
@@ -101,7 +122,7 @@ function applyOverride(config: Mapping, expression: string): void {
   if (typeof last === 'string' && last.startsWith('^')) {
     const key = last.slice(1); safeKey(key);
     if (Array.isArray(current)) {
-      if (!/^-?\d+$/.test(key)) throw new Error('Invalid override path');
+      if (!/^[+-]?\d+$/.test(key.trim())) throw new Error('Invalid override path');
       let index = Number(key); if (index < 0) index += current.length;
       if (index >= 0 && index < current.length) current.splice(index, 1);
     } else delete current[key];
@@ -109,7 +130,9 @@ function applyOverride(config: Mapping, expression: string): void {
   }
   let value: unknown;
   try { value = parse(rhs, yamlOptions); } catch { value = rhs; }
-  validateValue(value);
+  // In a list-valued override, nested maps accept leaf assignments but do not
+  // support the mapping traversal operation used by subsequent dotted overrides.
+  validateValue(value, Array.isArray(value) ? literalMappings : undefined);
   if (Array.isArray(current)) {
     if (typeof last !== 'number' || !Number.isSafeInteger(last)) throw new Error('Invalid override path');
     if (last < 0) current.push(value);
@@ -160,14 +183,17 @@ export interface CompiledConfig {
 
 // YAML aliases may create graphs. Reject cycles and unsafe property names before
 // merging, including inside arrays and override values.
-function validateValue(value: unknown, ancestors = new Set<object>()): void {
+function validateValue(value: unknown, literalMappings?: WeakSet<Mapping>, ancestors = new Set<object>()): void {
   if (value === null || typeof value !== 'object') return;
   if (ancestors.has(value)) throw new Error('Cyclic configuration value');
   ancestors.add(value);
-  if (Array.isArray(value)) for (const child of value) validateValue(child, ancestors);
-  else for (const [key, child] of Object.entries(value)) {
-    safeKey(['^', '~', '$'].includes(key[0] ?? '') ? key.slice(1) : key);
-    validateValue(child, ancestors);
+  if (Array.isArray(value)) for (const child of value) validateValue(child, literalMappings, ancestors);
+  else {
+    literalMappings?.add(value as Mapping);
+    for (const [key, child] of Object.entries(value)) {
+      safeKey(['^', '~', '$'].includes(key[0] ?? '') ? key.slice(1) : key);
+      validateValue(child, literalMappings, ancestors);
+    }
   }
   ancestors.delete(value);
 }
@@ -189,7 +215,7 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
     const file = expandHome(input);
     if (isHttp(file)) return new URL(file).href;
     if (origin && isHttp(origin)) return new URL(file, origin).href;
-    const candidates = isAbsolute(file) ? [file] : [resolve(cwd, file), ...searchPaths.map(dir => resolve(dir, file)), ...(origin ? [resolve(dirname(origin), file)] : [])];
+    const candidates = isAbsolute(file) ? [file] : [resolve(cwd, file), ...searchPaths.map(dir => resolve(dir, file))];
     for (const candidate of candidates) {
       try { await access(candidate); return await realpath(candidate); } catch { /* try next candidate */ }
     }
@@ -263,8 +289,9 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
     if (!isMapping(value)) throw new Error(`Alias ${safeLabel(alias)} must be a mapping`);
     merge(config, structuredClone(value)); sources.push({kind: 'alias', id: safeLabel(alias)});
   }
+  const literalMappings = new WeakSet<Mapping>();
   for (const [index, override] of (options.overrides ?? []).entries()) {
-    applyOverride(config, override); sources.push({kind: 'override', id: String(index)});
+    applyOverride(config, override, literalMappings); sources.push({kind: 'override', id: String(index)});
   }
   let environmentApplied = false;
   return { config, merged, sources, applyEnvironment(env, artifactsDir) {

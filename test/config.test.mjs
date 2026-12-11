@@ -91,12 +91,12 @@ test('detailed compilation retains sources, user-only merge and defers environme
   assert.equal('DELETE' in inputEnv, false);
 });
 
-test('resolves home, nested parent and loopback HTTP includes without repeating cyclic aliases', async t => {
+test('resolves home, input-directory and loopback HTTP includes without repeating cyclic aliases', async t => {
   const { createServer } = await import('node:http');
   const { compileConfig } = await import('../dist/config.js');
   const cwd = await fixtures(t, {
     'home/start.yml': 'order: [home]\nincluded-configs: [nested/child.yml]\n',
-    'home/nested/child.yml': 'order: [child]\nincluded-configs: [../start.yml]\n',
+    'home/nested/child.yml': 'order: [child]\nincluded-configs: [./start.yml]\n',
   });
   const server = createServer((req, res) => {
     if (req.url === '/remote.yml') { res.end('order: [remote]\nincluded-configs: [nested.yml]\n'); return; }
@@ -188,4 +188,37 @@ test('override and alias errors do not echo embedded URL credentials', async () 
   await assert.rejects(loadConfig([], { aliases: [secret] }), error => {
     assert.doesNotMatch(error.message, /user|password|private/); return true;
   });
+});
+
+test('removes explicitly signed list indexes and leaves scalars unchanged for recursive replacement', async () => {
+  const c = await loadConfig([], { defaults: { rows: ['a', 'b', 'c'], scalar: 'original' }, overrides: ['rows.^+1=', 'scalar.*missing=ignored'] });
+  assert.deepEqual(c.rows, ['a', 'c']);
+  assert.equal(c.scalar, 'original');
+});
+
+test('resolves case-sensitive booleans and signed scientific notation in CLI values', async () => {
+  const c = await loadConfig([], { overrides: ['values=[fAlSe, oN, OFF, True, 010, 008, 1e3, 1.2e3, 1.2e+3, .2e-2, -.5]'] });
+  assert.deepEqual(c.values, ['fAlSe', 'oN', false, true, 8, '008', '1e3', '1.2e3', 1200, 0.002, '-.5']);
+});
+
+test('preserves modifier keys when a mapping replaces a scalar or list', async t => {
+  const cwd = await fixtures(t, { 'one.yml': 'a: 7\nb: [1]\nc: {}\n', 'two.yml': 'a: {"~value": 4, "^old": 8}\nb: {"$list": [1]}\nc: {"~value": 4, "^old": 8}\n' });
+  const c = await loadConfig(['one.yml', 'two.yml'], { cwd });
+  assert.deepEqual(c.a, { '~value': 4, '^old': 8 });
+  assert.deepEqual(c.b, { '$list': [1] });
+  assert.deepEqual(c.c, { value: 4 });
+});
+
+test('rejects invalid mapping indexes and intermediate keys inside lists assigned by an override', async () => {
+  for (const overrides of [['map.2.name=x'], ['map.-1.name=x'], ['rows=[{site: {count: 1}}]', 'rows.0.site.count=4']]) {
+    await assert.rejects(loadConfig([], { defaults: { map: {} }, overrides }), /override/i);
+  }
+  const c = await loadConfig([], { overrides: ['rows=[{site: old}]', 'rows.0.site=new', 'map={rows: [{site: {count: 1}}]}', 'map.rows.0.site.count=4'] });
+  assert.equal(c.rows[0].site, 'new');
+  assert.equal(c.map.rows[0].site.count, 4);
+});
+
+test('only searches the working directory and original input directories for local nested includes', async t => {
+  const cwd = await fixtures(t, { 'input/main.yml': 'included-configs: [layers/first.yml]\n', 'input/layers/first.yml': 'included-configs: [choice.yml]\n', 'input/layers/choice.yml': 'value: wrong\n' });
+  await assert.rejects(loadConfig(['input/main.yml'], { cwd }), /choice\.yml/);
 });
