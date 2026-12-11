@@ -37,3 +37,13 @@ test -s "$repo/io/gatling/gatling-maven-plugin/4.16.1/gatling-maven-plugin-4.16.
 java -version
 printf 'MINIPERF_GATLING_PROJECT=%s\nMINIPERF_GATLING_MAVEN_REPOSITORY=%s\nMINIPERF_GATLING_JAVA_HOME=%s\nMINIPERF_GRINDER_HOME=%s/grinder-3.11\n' \
   "$project" "$repo" "$JAVA_HOME" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+# Compile the fixture once online. All workload tests then run against the prepared repository offline.
+scala_project="$RUNNER_TEMP/scala-fixture-cache"
+scala_repo="$RUNNER_TEMP/scala-repository"
+cp -R "$GITHUB_WORKSPACE/test/fixtures/gatling-scala-seed" "$scala_project"
+cp -R "$repo" "$scala_repo"
+unzip -qo "$project/.mvn/wrapper/dists/apache-maven-3.9.9-bin/33b4b2b4/apache-maven-3.9.9-bin.zip" -d "$RUNNER_TEMP/scala-maven"
+"$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" --batch-mode --strict-checksums --no-transfer-progress \
+  "-Dmaven.repo.local=$scala_repo" --file "$scala_project/pom.xml" test-compile
+printf 'MINIPERF_GATLING_SCALA_MAVEN_REPOSITORY=%s\n' "$scala_repo" >> "$GITHUB_ENV"
