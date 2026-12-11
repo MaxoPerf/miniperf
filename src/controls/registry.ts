@@ -38,8 +38,8 @@ export interface NativeReceipt {
 }
 export type RegistryReceipt = ControlReceipt | NativeReceipt;
 export interface ControlEvent { actorId: string; receipt: RegistryReceipt }
-interface NativeActor { kind: 'native'; scope: {runnerId:string; scenarioId:string}; registration: NativeControlRegistration; revision?: number; observed?: Record<string,unknown>; observedAt?:number; observationError?:string; epoch:number; snapshotSequence:number; snapshotPending?:Promise<unknown>; queue: Promise<void>; cache: Map<string,{fingerprint:string; promise:Promise<RegistryReceipt>}> }
-interface CohortActor { kind: 'cohort'; ready:boolean; capabilities: readonly string[]; controller: CohortController<unknown>; cache: Map<string,{fingerprint:string; promise:Promise<RegistryReceipt>}> }
+interface NativeActor { registrationId:string; kind: 'native'; scope: {runnerId:string; scenarioId:string}; registration: NativeControlRegistration; revision?: number; observed?: Record<string,unknown>; observedAt?:number; observationError?:string; epoch:number; snapshotSequence:number; snapshotPending?:Promise<unknown>; queue: Promise<void>; cache: Map<string,{fingerprint:string; promise:Promise<RegistryReceipt>}> }
+interface CohortActor { registrationId:string; kind: 'cohort'; ready:boolean; capabilities: readonly string[]; controller: CohortController<unknown>; cache: Map<string,{fingerprint:string; promise:Promise<RegistryReceipt>}> }
 type Actor = NativeActor | CohortActor;
 export class ActiveControlRegistry {
   private actors = new Map<string, Actor>();
@@ -50,23 +50,23 @@ export class ActiveControlRegistry {
   }
   registerNative(actorId:string, scope:{runnerId:string; scenarioId:string}, registration:NativeControlRegistration): void {
     if (!actorId || !scope.runnerId || !scope.scenarioId || this.actors.has(actorId) || !Array.isArray(registration.capabilities) || typeof registration.apply !== 'function') throw new Error('Invalid or duplicate control actor');
-    this.actors.set(actorId,{kind:'native',scope,registration,epoch:0,snapshotSequence:0,queue:Promise.resolve(),cache:new Map()});
+    this.actors.set(actorId,{registrationId:randomUUID(),kind:'native',scope,registration,epoch:0,snapshotSequence:0,queue:Promise.resolve(),cache:new Map()});
   }
   registerCohort<T>(actorId:string, controller:CohortController<T>, capabilities:readonly string[] = ['concurrency','pause','resume','stop','properties','config-file','throughput']): void {
     if (!actorId || this.actors.has(actorId) || !Array.isArray(capabilities) || new Set(capabilities).size !== capabilities.length || capabilities.some(kind => !['concurrency','pause','resume','stop','properties','config-file','throughput'].includes(kind))) throw new Error('Invalid or duplicate control actor');
     const snapshot = controller.snapshot();
     if (snapshot.runId !== this.options.runId || snapshot.sessionId !== this.options.sessionId) throw new Error('Cohort run or session mismatch');
-    this.actors.set(actorId,{kind:'cohort',ready:!this.options.store,capabilities:[...capabilities],controller:controller as CohortController<unknown>,cache:new Map()});
+    this.actors.set(actorId,{registrationId:randomUUID(),kind:'cohort',ready:!this.options.store,capabilities:[...capabilities],controller:controller as CohortController<unknown>,cache:new Map()});
   }
-  targets(): {actorId:string; runId:string; sessionId:string; runnerId:string; scenarioId:string; revision:number | undefined; capabilities:readonly {kind:string; unit?:string; direction?:'increase-only'}[]; observed?:Record<string,unknown>; observationError?:string}[] {
+  targets(): {actorId:string; registrationId:string; canRefreshObservation:boolean; runId:string; sessionId:string; runnerId:string; scenarioId:string; revision:number | undefined; capabilities:readonly {kind:string; unit?:string; direction?:'increase-only'}[]; observed?:Record<string,unknown>; observationError?:string}[] {
     return [...this.actors.entries()].map(([actorId,actor]) => {
       if (actor.kind === 'cohort') {
         const snapshot=actor.controller.snapshot();
         const capabilities = !actor.ready || snapshot.complete || snapshot.finishing ? [] : actor.capabilities.map(kind => kind === 'throughput' ? {kind,unit:snapshot.throughputUnit} : {kind});
-        return {actorId,runId:snapshot.runId,sessionId:snapshot.sessionId,runnerId:snapshot.runnerId,scenarioId:snapshot.scenarioId,revision:actor.ready ? snapshot.revision : undefined,capabilities,observed:{...snapshot}};
+        return {actorId,registrationId:actor.registrationId,canRefreshObservation:true,runId:snapshot.runId,sessionId:snapshot.sessionId,runnerId:snapshot.runnerId,scenarioId:snapshot.scenarioId,revision:actor.ready ? snapshot.revision : undefined,capabilities,observed:{...snapshot}};
       }
       const stale=actor.observedAt !== undefined && performance.now()-actor.observedAt>5000;
-      return {actorId,runId:this.options.runId,sessionId:this.options.sessionId,...actor.scope,revision:actor.revision,capabilities:actor.registration.capabilities.map(capability=>({...capability})),observed:stale?undefined:actor.observed,observationError:stale?'Native observation is stale':actor.observationError};
+      return {actorId,registrationId:actor.registrationId,canRefreshObservation:!!actor.registration.snapshot,runId:this.options.runId,sessionId:this.options.sessionId,...actor.scope,revision:actor.revision,capabilities:actor.registration.capabilities.map(capability=>({...capability})),observed:stale?undefined:actor.observed,observationError:stale?'Native observation is stale':actor.observationError};
     });
   }
   async refreshRevisions(): Promise<void> {

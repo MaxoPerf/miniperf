@@ -96,7 +96,7 @@ test('control scope change clears draft; confirmation sends a scoped, revisioned
  class Output extends EventEmitter {isTTY=true;columns=100;rows=30;text='';write(v){this.text+=v;return true}}
  const input=new Input(),output=new Output(),sent=[];
  const targets=['one','two'].map((runnerId)=>({actorId:runnerId,runId:'run',sessionId:'session',runnerId,scenarioId:'cart',revision:4,observed:{workers:2},capabilities:[{kind:'concurrency'}]}));
- const controls={targets:()=>targets,command:async(id,command)=>{sent.push({id,command});return {status:'applied',revision:command.revision,observed:{workers:command.target}}}};
+ const controls={targets:()=>targets,command:async(id,command)=>{sent.push({id,command});return {...command,status:'applied',mechanism:'native',observed:{workers:command.target}}}};
  const ui=attachTerminal({aggregator:aggregate(),input,output,controls});ui.refresh();
  const key=s=>input.emit('data',Buffer.from(s));
  key('c');key('4');key('t');key('\r');assert.equal(sent.length,0);assert.match(output.text,/enter a concurrency value/i);

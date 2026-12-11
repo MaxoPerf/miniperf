@@ -1,5 +1,5 @@
 import type { ReadStream } from 'node:tty';
-import { randomUUID } from 'node:crypto';
+import { ConcurrencySheet } from './controls.js';
 import type { ControlCommand } from '../control.js';
 import type { RegistryReceipt, ControlEvent } from '../controls/registry.js';
 import type { ResultAggregator, ResultFilter, ResultSummary, SampleKind, SampleOutcome } from '../results.js';
@@ -13,13 +13,15 @@ export type TerminalWindow = 'run' | 'latest' | 'last30s' | number;
 export type TerminalStatus = 'starting' | 'running' | 'stopping' | 'completed' | 'failed' | 'saved';
 export interface TerminalPanel { id: string; title: string; render(): string | Promise<string>; dispose?(): void | Promise<void> }
 export interface TerminalState { aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; tier?: SampleKind; window?: TerminalWindow; selectedId?: string; evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceNotice?: string; evidenceError?: string; detail?: boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number }
-export interface TerminalControlTarget { actorId: string; runId: string; sessionId: string; runnerId: string; scenarioId: string; revision: number | undefined; observed?: unknown; observationError?: string; capabilities: readonly {kind: string; unit?: string; direction?: 'increase-only'}[] }
+export interface TerminalControlTarget { registrationId?: string; canRefreshObservation?: boolean; actorId: string; runId: string; sessionId: string; runnerId: string; scenarioId: string; revision: number | undefined; observed?: unknown; observationError?: string; capabilities: readonly {kind: string; unit?: string; direction?: 'increase-only'}[] }
 export interface TerminalControls { refreshRevisions?():Promise<void>; refreshSnapshots?(timeoutMs?:number):Promise<void>; targets(): readonly TerminalControlTarget[]; command(actorId: string, command: ControlCommand): Promise<RegistryReceipt>; subscribe?(listener: (event: ControlEvent) => void): () => void }
 export interface TerminalOptions { initialFilter?: TerminalFilter; onExit?: (reason:'quit'|'interrupt') => void; evidenceNotice?: string; controls?: TerminalControls; aggregator: ResultAggregator; input?: NodeJS.ReadStream; output?: NodeJS.WriteStream; onStop?: () => void; evidence?: () => readonly ErrorBodyItem[]; evidenceEnabled?: boolean; panels?: readonly TerminalPanel[] }
 function observedText(value: unknown): string {
   if (!value || typeof value !== 'object') return value === undefined ? 'unavailable' : safe(value);
-  const object=value as Record<string,unknown>; const fields=['target','vus','busy','draining','paused','stopped','complete','completed','failed'];
-  const items=fields.filter(key=>object[key]!==undefined).map(key=>`${key} ${safe(object[key])}`); return items.length ? items.join(' · ') : safe(JSON.stringify(value));
+  const object=value as Record<string,unknown>; const fields=['target','vus','active','busy','draining','paused','stopped','complete','completed','failed'];
+  const items=fields.filter(key=>object[key]!==undefined).map(key=>`${key} ${safe(object[key])}`);
+  if(Array.isArray(object.workers))items.unshift(`workers ${object.workers.length}`);
+  return items.length ? items.join(' · ') : safe(JSON.stringify(value));
 }
 export const terminalFilters: readonly TerminalFilter[] = ['all','passed','failed_error_code','failed_assertion'];
 const names: Record<SampleOutcome,string> = {passed:'Passed',failed_error_code:'Failed — by error code',failed_assertion:'Failed — by assertion'};
@@ -191,11 +193,10 @@ export function attachTerminal(options: TerminalOptions) {
   let helpOpen = false, helpQuery = '';
   let panelIndex=-1, lastFrame='', confirmStop=false, panelGeneration=0;
   let detailScroll=0, evidenceIndex=0;
-  let controlOpen=false, targetIndex=0, draft='', preview=false, receiptText='', pending=false, previewTarget: TerminalControlTarget | undefined;
   const render=() => {
     if(!tty || disposed)return;
     let base = '';
-    if (!controlOpen && !helpOpen) {
+    if (!controls.open && !helpOpen) {
       const index = options.aggregator.scopeIndex(tier,filter);
       selectedId ??= [...index.scenarios.keys()].sort()[0];
       let evidence: readonly ErrorBodyItem[] | undefined, evidenceError: string | undefined;
@@ -207,10 +208,7 @@ export function attachTerminal(options: TerminalOptions) {
         evidenceEnabled:options.evidenceEnabled,evidenceNotice:options.evidenceNotice,detail,detailScroll,evidenceIndex,panelText},
         index,output.columns || 80,output.rows || 24);
     }
-    const target = controlOpen ? options.controls?.targets()[targetIndex] : undefined;
-    const controlLines = !target ? ['Controls','No active control targets.'] : ['Controls',`Target: ${safe(target.actorId)} · runner ${safe(target.runnerId)} · scenario ${safe(target.scenarioId)}`,`Revision: ${target.revision ?? 'unavailable'} · observed: ${target.observationError ?? observedText(target.observed)}`,`Requested concurrency: ${draft || '(enter a number)'}${target.capabilities.some(c=>c.kind==='concurrency' && c.direction==='increase-only')?' · increase only':''}`, preview ? 'Confirm this change? y apply · n cancel' : 'Type target · Enter preview · t next target · Esc close', receiptText];
-    const controlFrame=controlLines.map(line=>fit(line,output.columns || 80)).join('\n');
-    let view = controlOpen ? controlFrame : base;
+    let view = controls.open ? controls.lines(output.rows || 24).map(line=>fit(line,output.columns || 80)).join('\n') : base;
     if (helpOpen) view = keyboardHelp(helpQuery,status,output.columns || 80,output.rows || 24);
     const frame=confirmStop ? view.split('\n').slice(0,-1).concat('Stop the running test? y confirm · n cancel').join('\n') : view;
     if(frame!==lastFrame){
@@ -227,11 +225,7 @@ export function attachTerminal(options: TerminalOptions) {
       lastFrame=frame;
     }
   };
-  let refreshTask:Promise<void>|undefined;
-  const refreshControls=():Promise<void> => {
-    if(!refreshTask)refreshTask=(async()=>{await options.controls?.refreshRevisions?.();await options.controls?.refreshSnapshots?.(1000);})().finally(()=>{refreshTask=undefined;});
-    return refreshTask;
-  };
+  const controls = new ConcurrencySheet(options.controls,()=>!disposed && status==='running',render,observedText);
   const stop=() => { if(status==='stopping'||status==='completed'||status==='failed'||status==='saved')return;status='stopping';render();options.onStop?.(); };
   const handleKey=(value: string) => {
     if(value==='\x03'){if(status==='completed'||status==='failed'||status==='saved')options.onExit?.('interrupt');else stop();return;}
@@ -243,35 +237,8 @@ export function attachTerminal(options: TerminalOptions) {
       render();
       return;
     }
-    if(controlOpen){
-      const targets=options.controls?.targets() ?? [];const target=targets[targetIndex];
-      if(value==='\x1b'){controlOpen=false;draft='';preview=false;render();return;}
-      if(value==='t'){targetIndex=targets.length?(targetIndex+1)%targets.length:0;draft='';preview=false;receiptText='';render();return;}
-      if(preview && (value==='n')){preview=false;draft='';render();return;}
-      if(preview && value==='y' && target && !pending){
-        const amount=Number(draft), original=previewTarget, selectedIndex=targetIndex;
-        pending=true;preview=false;receiptText='Checking current target';render();
-        void (async()=>{
-          await refreshControls();
-          const latest=options.controls?.targets()[selectedIndex];
-          if(disposed||!controlOpen||targetIndex!==selectedIndex||status!=='running'||!latest||!original||latest.actorId!==original.actorId||latest.runId!==original.runId||latest.sessionId!==original.sessionId||latest.runnerId!==original.runnerId||latest.scenarioId!==original.scenarioId||latest.revision!==original.revision||latest.revision===undefined||!Number.isSafeInteger(amount)||amount<0)throw new Error('Target changed or concurrency is unavailable. Refresh and retry.');
-          const capability=latest.capabilities.find(c=>c.kind==='concurrency');if(!capability)throw new Error('Concurrency is unavailable.');
-          if(capability.direction==='increase-only'){
-            const observed=latest.observed as Record<string,unknown> | undefined;const current=observed?.target ?? observed?.vus;
-            if(typeof current!=='number'||amount<current)throw new Error('This target supports increases only; current capacity must be observed.');
-          }
-          const command:ControlCommand={runId:latest.runId,sessionId:latest.sessionId,previousRevision:latest.revision,revision:latest.revision+1,correlationId:randomUUID(),kind:'concurrency',target:amount,selector:{runnerId:latest.runnerId,scenarioId:latest.scenarioId},...(capability.unit?{unit:capability.unit}:{})};
-          receiptText='Pending';render();const receipt=await options.controls!.command(latest.actorId,command);
-          receiptText=`${latest.actorId}: ${receipt.status} · revision ${receipt.revision} · observed ${observedText(receipt.observed)}${receipt.reason?' · '+receipt.reason:''}`;
-        })().catch(error=>{receiptText=`Control failed: ${error instanceof Error?error.message:String(error)}`;}).finally(()=>{pending=false;draft='';render();});return;
-      }
-      if(!preview && value==='\r'){if(target && target.revision!==undefined && draft && status==='running' && target.capabilities.some(c=>c.kind==='concurrency')){preview=true;previewTarget={...target};}else receiptText='Select an active target and enter a concurrency value.';render();return;}
-      if(!preview && /^\d+$/.test(value)){draft=(draft+value).slice(0,9);render();return;}
-      if(!preview && (value==='\x7f'||value==='\b')){draft=draft.slice(0,-1);render();return;}
-      return;
-    }
-    if(value==='c' && status!=='saved'){controlOpen=true;targetIndex=0;draft='';preview=false;receiptText='';render();
-      void refreshControls().then(()=>render(),error=>{receiptText=`Control refresh failed: ${error instanceof Error?error.message:String(error)}`;render();});return;}
+    if(controls.open){controls.key(value);return;}
+    if(value==='c' && status!=='saved'){controls.show();return;}
     if(value==='q'){if(status==='completed'||status==='failed'||status==='saved'){options.onExit?.('quit');}else if(status==='running'||status==='starting'){confirmStop=true;render();}return;}
     if (value === '?') { helpOpen = true; helpQuery = ''; render(); return; }
     if (['\x1b[A','k','\x1b[B','j'].includes(value)) {
@@ -327,7 +294,7 @@ export function attachTerminal(options: TerminalOptions) {
   let nextSampleFrame = 0;
   const originalRaw=Boolean((input as ReadStream).isRaw);
   let ticker: NodeJS.Timeout | undefined;
-  if(tty){ticker=setInterval(()=>{if(controlOpen && !pending)void refreshControls().then(()=>render(),error=>{receiptText=`Control refresh failed: ${error instanceof Error?error.message:String(error)}`;render();});else render();},1000);ticker.unref();(input as ReadStream).setRawMode(true);input.resume();input.on('data',key);output.on('resize',resize);output.write('\x1b[?1049h\x1b[?25l');render();}
+  if(tty){ticker=setInterval(()=>{if(controls.open)controls.tick();else render();},1000);ticker.unref();(input as ReadStream).setRawMode(true);input.resume();input.on('data',key);output.on('resize',resize);output.write('\x1b[?1049h\x1b[?25l');render();}
   return {
     refresh(){
       if(status==='starting')status='running';
