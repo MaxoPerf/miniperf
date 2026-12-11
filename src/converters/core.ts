@@ -40,15 +40,51 @@ export function convertJmx(source:string):Obj {
 }
 export function convertSoap(source:string,selector?:string):Obj {
   const doc=xml(source);const root=doc['soapui-project'];if(!root || typeof root!=='object')throw new Error('Expected SoapUI project');
-  if(list(root.testSuite).length||selector)throw new Error('SoapUI test case conversion is not yet supported');
-  const requests:Obj[]=[];
-  for(const iface of list(root.interface)) for(const resource of list(iface.resource)) for(const method of list(resource.method)) for(const req of list(method.request)) {
+  const interfaces=list(root.interface), requests:Obj[]=[];
+  for(const iface of interfaces) for(const resource of list(iface.resource)) for(const method of list(resource.method)) for(const req of list(method.request)) {
     const endpoint=text(req.endpoint)||text(list(iface.endpoints?.endpoint)[0]);const path=String(resource['@_path']??'');
-    if(!endpoint)throw new Error('Missing SoapUI endpoint'); const body=text(req.request); if(body)throw new Error('SoapUI request bodies are not yet supported');
+    if(!endpoint)throw new Error('Missing SoapUI endpoint'); const body=text(req.request); if(body)throw new Error('SoapUI interface request bodies are not yet supported');
     requests.push({body:null,method:String(method['@_method']??'GET'),url:endpoint.replace(/\/$/,'')+'/'+path.replace(/^\//,'')});
   }
-  if(!requests.length)throw new Error('No supported SOAP or REST requests found');const name=String(root['@_name']??'project');return {execution:[{concurrency:1,iterations:1,'hold-for':'10s',scenario:name}],scenarios:{[name]:{requests}}};
+  const name=String(root['@_name']??'project'), execution:Obj[]=[{concurrency:1,iterations:1,'hold-for':'10s',scenario:name}], scenarios:Obj={[name]:{requests}};
+  const props=(node:Obj,prefix=''):Obj=>Object.fromEntries(list(node.properties?.property).map((p:Obj)=>[prefix+text(p.name),text(p.value)]));
+  const shared=props(root,'#Project#');
+  for(const suite of list(root.testSuite)) for(const testcase of list(suite.testCase)) {
+    const caseName=String(testcase['@_name']??'');if(selector!==undefined && selector!==caseName)continue;
+    const caseRequests:Obj[]=[], variables:Obj={...shared,...props(suite,'#TestSuite#'),...props(testcase,'#TestCase#')};
+    for(const step of list(testcase.testStep)) {
+      const type=String(step['@_type']??''), label=String(step['@_name']??''), config=step.config??{};
+      if(type==='properties'){Object.assign(variables,props(config));continue;}
+      if(type==='httprequest'||type==='restrequest'||type==='request') {
+        let request:Obj;
+        if(type==='httprequest') {
+          request={label,url:text(config.endpoint)}; const method=String(config['@_method']??'GET');if(method!=='GET')request.method=method;
+          if(config.request!==undefined)request.body=text(config.request);
+          const params=list(config.parameters?.parameter);if(params.length)request.body=Object.fromEntries(params.map((p:Obj)=>[text(p.name),text(p.value)]));
+        } else if(type==='restrequest') {
+          const iface=interfaces.find(x=>x['@_name']===config['@_service']);const base=text(list(iface?.endpoints?.endpoint)[0])||String(config['@_service']??'');
+          request={url:base+String(config['@_resourcePath']??''),label};const method=String(config['@_method']??'GET');if(method!=='GET')request.method=method;
+          const params=Object.fromEntries(list(config.restRequest?.parameters?.entry).map((x:Obj)=>[String(x['@_key']),String(x['@_value']??'')]));
+          for(const [key,value] of Object.entries(params))if(request.url.includes(`{${key}}`)){request.url=request.url.replace(`{${key}}`,value);delete params[key];}if(Object.keys(params).length)request.body=params;
+        } else {
+          const iface=interfaces.find(x=>x['@_name']===text(config.interface));const operation=list(iface?.operation).find(x=>x['@_name']===text(config.operation));
+          const endpoint=text(list(operation?.call?.endpoint)[0])||text(list(iface?.endpoints?.endpoint)[0]);if(!endpoint)throw new Error('SOAP operation endpoint unavailable');
+          request={url:endpoint,label,method:'POST',headers:{'Content-Type':'text/xml; charset=utf-8'}};const body=text(config.request?.request);if(body)request.body=body;
+        }
+        if(!request.url)throw new Error('SoapUI request endpoint unavailable');
+        const detail=type==='restrequest'?config.restRequest??{}:config;
+        const assertions=list(detail.assertion).map((a:Obj)=>{const kind=String(a['@_type']??'');if(!['Simple Contains','Simple NotContains'].includes(kind))throw new Error(`Unsupported SoapUI assertion: ${kind}`);return {contains:[text(a.configuration?.token)],subject:'body',regexp:text(a.configuration?.useRegEx)==='true',not:kind==='Simple NotContains'};});if(assertions.length)request.assert=assertions;
+        const settings=list(detail.settings?.setting);for(const setting of settings)if(String(setting['@_id']??'').endsWith('@request-headers')) {const headerDoc=xml(text(setting));const entries=headerDoc.entry?list(headerDoc.entry):list(headerDoc['xml-fragment']?.entry);const headers=Object.fromEntries(entries.map((e:Obj)=>[String(e['@_key']),String(e['@_value']??'')]));if(Object.keys(headers).length)request.headers={...request.headers,...headers};}
+        caseRequests.push(request);continue;
+      }
+      if(type==='groovy'||type==='transfer')throw new Error(`Unsupported SoapUI test step: ${type}`);
+      throw new Error(`Unsupported SoapUI test step: ${type}`);
+    }
+    if(!caseRequests.length)continue;const scenario=`${String(suite['@_name']??'suite')}-${caseName}`;scenarios[scenario]={requests:caseRequests,...(Object.keys(variables).length?{variables}:{})};execution.push({concurrency:1,scenario});
+  }
+  return {execution,scenarios};
 }
+
 function object(v:unknown,what:string):Obj {if(!v||typeof v!=='object'||Array.isArray(v))throw new Error(`${what} must be an object`);return v as Obj;}
 export function convertSwagger(source:string, mode:string, perPath:boolean):Obj {
   const doc=object(parseYaml(source,{maxAliasCount:50}),'Swagger document');if(doc.swagger!=='2.0')throw new Error('Only Swagger 2.0 documents are supported');
