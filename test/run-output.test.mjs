@@ -84,3 +84,20 @@ test('fresh sample labels and error details redact credentials across measured p
   assert.doesNotMatch(JSON.stringify(output.aggregate.buckets()),/secret-in-/);
   assert.equal(output.aggregate.snapshot().knownFailures,1);
 });
+
+test('invalid capture settings stop the CLI before any native work or evidence file',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-capture-config-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  // A quoted false and a misspelled value both previously fell through to capture-on.
+  for (const [index,value] of ['false','disabled',null].entries()) {
+    const artifacts='artifacts-'+index;
+    await writeFile(join(dir,'run.json'),JSON.stringify({
+      settings:{'artifacts-dir':artifacts,captureErrorBodies:value},
+      execution:{executor:'external-results-loader','data-file':'missing.jtl',scenario:{}},
+    }));
+    await assert.rejects(execute(process.execPath,[cli,'-n','run.json'],{cwd:dir}),
+      error=>error.code===1 && error.stdout.includes('captureErrorBodies must be a YAML boolean'));
+    const files=await readdir(join(dir,artifacts));
+    assert.ok(files.every(name=>!/^maxoperf-(error-bodies|kpis|errors)/.test(name)),JSON.stringify(files));
+  }
+});

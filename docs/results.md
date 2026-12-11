@@ -40,6 +40,8 @@ Selecting **Passed** in the terminal gives 19 transactions and p99 of 10 ms. The
 
 ## Failure evidence
 
+Supported local adapters capture and redact failed HTTP exchanges by default. To turn this off, set `settings.captureErrorBodies: false` as a YAML boolean, or pass `-o settings.captureErrorBodies=false`. The managed supervisor resolves the rendered capture flag before launching the runner. Retained exchanges appear in a saved inspection only when you request `--show-evidence`.
+
 The error stream groups failures by second and identity and records how many samples they represent. The separate evidence snapshot can contain the status, headers and bounded body text of a representative exchange. An error count of 100 does not imply 100 retained bodies. A missing body can mean the format never recorded it, capture was disabled, or the payload was unsuitable for text display. Use the error counts for rates and use the captured exchange to investigate a particular failure.
 
 ## Run the aggregation example

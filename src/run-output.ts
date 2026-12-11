@@ -25,17 +25,21 @@ function shareableObservation<T extends SampleObservation | HistoricalObservatio
 }
 
 export function captureEnabled(settings: Record<string, unknown>): boolean {
-  if (typeof settings.captureErrorBodies === 'boolean') return settings.captureErrorBodies;
+  if (settings.captureErrorBodies !== undefined) {
+    if (typeof settings.captureErrorBodies !== 'boolean') throw new TypeError('settings.captureErrorBodies must be a YAML boolean (true or false)');
+    return settings.captureErrorBodies;
+  }
   const env = isObject(settings.env) ? settings.env : {};
   const configured = env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE;
   return configured === undefined || String(configured) === '1';
 }
 
 export async function createRunOutput(directory: string, settings: Record<string, unknown>, criteria?: RunCriteria, runnerId:string=randomUUID(), replay=false, managed=false, sources?: readonly ResultSource[]) {
+  const evidenceEnabled = captureEnabled(settings);
   const aggregate = new ResultAggregator();
   const writer = await LdjsonWriter.create({directory, sources, allowUntimed:!managed, flushIntervalMs:replay ? 0 : undefined, onClosedSecond:criteria?.reports().length ? second => criteria.closeSecond(second) : undefined});
   const evidencePath = join(directory, `maxoperf-error-bodies.${randomUUID()}.json`);
-  const evidence = createEvidenceStore({path:evidencePath, runnerId, enabled:captureEnabled(settings), publishIntervalMs:10000});
+  const evidence = createEvidenceStore({path:evidencePath, runnerId, enabled:evidenceEnabled, publishIntervalMs:10000});
   let done: Promise<void> | undefined;
   const replayKpis=new Map<string,HistoricalKpiRow | UntimedMarker>(), replayErrors=new Map<string,HistoricalErrorRow & Record<string,unknown>>();let replayBytes=0;
   const replayUntimed = new Map<string,UntimedKpiRow>();
