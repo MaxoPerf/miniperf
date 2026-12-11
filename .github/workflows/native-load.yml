@@ -107,18 +107,12 @@ jobs:
           echo "JAVA_HOME=$RUNNER_TEMP/jdk21" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/jdk21/bin" >> "$GITHUB_PATH"
       - run: npm ci && npm run build
+      - name: Cache pinned JVM load archives
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/miniperf-jvm-load
+          key: native-load-jvm-${{ hashFiles('scripts/ci/install-jvm-load.sh') }}
       - name: Verify native JVM tool distributions
         shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          base=https://repo.maven.apache.org/maven2
-          curl --fail --location --retry 3 "$base/io/gatling/highcharts/gatling-charts-highcharts-bundle/3.13.5/gatling-charts-highcharts-bundle-3.13.5.zip" -o gatling.zip
-          curl --fail --location --retry 3 "$base/net/sf/grinder/grinder/3.11/grinder-3.11-binary.zip" -o grinder.zip
-          printf '%s  %s\n' fdd75671381cac8919f94fca835f2fb08607e88ee2d72fee91a4108c1f10cb19 gatling.zip fa71e8e47d6ab7f3401b91f0087c20d6964e08712e303faeb1f12ea6e5d25ccd grinder.zip | sha256sum --check
-          unzip -q gatling.zip
-          unzip -q grinder.zip
-          java -version
-          project="$RUNNER_TEMP/gatling-charts-highcharts-bundle-3.13.5"
-          printf 'MINIPERF_GATLING_PROJECT=%s\nMINIPERF_GATLING_MAVEN_REPOSITORY=%s/.m2/repository\nMINIPERF_GATLING_JAVA_HOME=%s\nMINIPERF_GRINDER_HOME=%s/grinder-3.11\n' "$project" "$project" "$JAVA_HOME" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+        run: bash scripts/ci/install-jvm-load.sh
       - run: node scripts/ci/qualify-load.mjs jvm
