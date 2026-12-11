@@ -17,7 +17,7 @@ test('CLI IPC increases real generated k6 workers and target observes additional
  const target=httpServer((_req,res)=>{active++;let ended=false;pending.push(()=>{if(!ended){ended=true;active--;res.end('ok');}});res.on('close',()=>{if(!ended){ended=true;active--;interrupted++;}});});
  target.listen(0,'127.0.0.1');await once(target,'listening');t.after(()=>{pending.forEach(fn=>fn());target.closeAllConnections();target.close();});
  const config=join(dir,'config.json'),socket=join(dir,'control.sock'),token='local-control-secret-fixture';
- await writeFile(config,JSON.stringify({settings:{'artifacts-dir':join(dir,'artifacts'),captureErrorBodies:false},execution:{executor:'k6',scenario:'checkout',concurrency:1,'hold-for':'20s','live-control':{'max-vus':2}},scenarios:{checkout:{requests:[`http://127.0.0.1:${target.address().port}/held`]}}}));
+ await writeFile(config,JSON.stringify({settings:{'artifacts-dir':join(dir,'artifacts'),captureErrorBodies:false},execution:{executor:'k6',scenario:'checkout',concurrency:1,'hold-for':'20s','live-control':{'max-vus':3}},scenarios:{checkout:{requests:[`http://127.0.0.1:${target.address().port}/held`]}}}));
  const child=spawn(process.execPath,['dist/cli.js','--no-system-configs','--quiet',config],{cwd:process.cwd(),env:{...process.env,HOME:dir,MINIPERF_CONTROL_SOCKET:socket,MINIPERF_CONTROL_TOKEN:token,MINIPERF_CONTROL_RUN_ID:'run-fixture',MAXOPERF_RUNNER_ID:'runner-fixture'},stdio:['ignore','pipe','pipe']});
  let logs='';child.stdout.on('data',x=>logs+=x);child.stderr.on('data',x=>logs+=x);t.after(async()=>{if(child.exitCode===null && child.signalCode===null){child.kill('SIGINT');await once(child,'close');}});
  const actor=await until(async()=>{if(child.exitCode!==null)throw new Error(`CLI ended: ${logs}`);try{return (await call(socket,{id:'targets',token,op:'targets'})).targets?.find(x=>x.actorId==='k6:1' && x.revision===0);}catch{return undefined;}});
@@ -32,5 +32,7 @@ test('CLI IPC increases real generated k6 workers and target observes additional
  assert.equal(interrupted,0);
  const shrink=await call(socket,{id:'shrink',token,op:'command',actorId:actor.actorId,command:{...cmd,revision:2,previousRevision:1,correlationId:'scale-2',target:1}});
  assert.equal(shrink.receipt.status,'rejected');assert.equal(interrupted,0);
+ const second=await call(socket,{id:'grow-again',token,op:'command',actorId:actor.actorId,command:{...cmd,revision:3,previousRevision:2,correlationId:'scale-3',target:3}});
+ assert.equal(second.receipt.status,'applied');await until(()=>active===3);assert.equal(interrupted,0);
  pending.forEach(fn=>fn());child.kill('SIGINT');await once(child,'close');
 });
