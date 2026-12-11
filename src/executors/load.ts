@@ -5,7 +5,7 @@ import { bindRampJmeter } from '../services/jmx-rampup.js';
 import { MqttCheckResults } from './load/jmeter-mqtt.js';
 import { prepareJmeterProtocolPlugins } from './load/jmeter-protocol-plugins.js';
 import { urlWorkload, type LocalUrlFeedback } from './load/jmeter-url-shorthand.js';
-import { prepareControlPlugins, type JmeterPluginFile } from './load/jmeter-plugins.js';
+import { jmeterCommonPlugin, jmeterConcurrencyPlugin, type JmeterPluginFile } from './load/jmeter-plugins.js';
 import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
@@ -167,7 +167,7 @@ class NativeLoad implements LifecycleInstance {
   private rampBinding?: Awaited<ReturnType<typeof bindRampJmeter>>;
   private jmeterPluginDir?: string;
   private urlFeedback?: LocalUrlFeedback;
-  private jmeterControl?: {plugins:string; target:string; ack:string; max:number; initial:number};
+  private jmeterControl?: {plugins:string; sourceDir?:string; target:string; ack:string; max:number; initial:number};
   constructor(private readonly id: 'k6'|'jmeter'|'molotov'|'locust', private readonly config: Obj, private readonly owner: LifecycleContext) {}
   async prepare(): Promise<void> {
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','scenario-ref','scenarioRef','artifactStem','env','runId','sessionId','runnerId','live-control','delay','start-at','concurrency','iterations','hold-for','ramp-up','throughput'];
@@ -245,10 +245,8 @@ class NativeLoad implements LifecycleInstance {
       if (this.id === 'jmeter') {
         if (this.maxControlVUs > 1000) throw new Error('JMeter control maximum is 1000 virtual users');
         const plugins=join(this.dir,'control-plugins');
-        await prepareControlPlugins(plugins,control['plugins-dir'] as string|undefined,settings,
-          {...process.env,...this.executionEnv},this.owner.signal);
         this.jmeterPluginDir=plugins;
-        this.jmeterControl={plugins,target:join(this.dir,'control-target.json'),ack:join(this.dir,'control-ack.json'),max:this.maxControlVUs,initial};
+        this.jmeterControl={plugins,sourceDir:control['plugins-dir'] as string|undefined,target:join(this.dir,'control-target.json'),ack:join(this.dir,'control-ack.json'),max:this.maxControlVUs,initial};
         await writeFile(this.jmeterControl.target,JSON.stringify({target:initial,revision:0}),{mode:0o600});
       }
     }
@@ -263,7 +261,7 @@ class NativeLoad implements LifecycleInstance {
       this.script = isAbsolute(script) ? script : resolve(projectDir, script); this.native = true;
       const source = await readFile(this.script);
       if (this.id === 'k6') this.k6Args.unshift(...k6NativeShortcuts(source.toString('utf8'), this.config));
-      if (this.id === 'jmeter') await this.prepareJmeterPlugins('', settings);
+      if (this.id === 'jmeter') await this.prepareJmeterPlugins('',settings,[],source.toString('utf8'));
       if ((this.id === 'molotov' || this.id === 'locust') && this.config.captureErrorBodies === true) {
         await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
       }
@@ -308,9 +306,11 @@ class NativeLoad implements LifecycleInstance {
       await writeFile(this.script,plan);
     }
   }
-  private async prepareJmeterPlugins(generatedTree:string, settings:Obj, required?:readonly JmeterPluginFile[]) {
+  private async prepareJmeterPlugins(generatedTree:string, settings:Obj, required:readonly JmeterPluginFile[]=[], plan=generatedTree) {
     const destination = this.jmeterPluginDir ?? join(this.dir,'protocol-plugins');
-    if (await prepareJmeterProtocolPlugins(destination,generatedTree,settings,{...process.env,...this.executionEnv},this.owner.signal,required)) {
+    const needed=this.jmeterControl ? [jmeterConcurrencyPlugin,jmeterCommonPlugin,...required] : required;
+    if (await prepareJmeterProtocolPlugins(destination,generatedTree,settings,{...process.env,...this.executionEnv},this.owner.signal,needed,
+      {plan,controlDir:this.jmeterControl?.sourceDir})) {
       this.jmeterPluginDir=destination;
     }
   }

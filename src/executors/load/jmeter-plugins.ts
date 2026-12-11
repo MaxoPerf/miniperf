@@ -17,6 +17,11 @@ export const jmeterConcurrencyPlugin: JmeterPluginFile = {
   url:'https://repo.maven.apache.org/maven2/kg/apc/jmeter-plugins-casutg/3.1.1/jmeter-plugins-casutg-3.1.1.jar',
 };
 
+export const jmeterThroughputPlugin: JmeterPluginFile = {
+  file:'tst-2.6.jar',sha256:'7ddcf371020fb7a4edaf9ed1f2a85a33ded8d388852fab859dfe99db89b13c1c',
+  url:'https://repo.maven.apache.org/maven2/kg/apc/jmeter-plugins-tst/2.6/jmeter-plugins-tst-2.6.jar',
+};
+
 export async function prepareControlPlugins(destination:string, configuredDir:string | undefined,
   settings:Record<string,unknown>, env:NodeJS.ProcessEnv, signal:AbortSignal) {
   await stageJmeterPlugins([jmeterConcurrencyPlugin,jmeterCommonPlugin],destination,configuredDir,settings,env,signal);

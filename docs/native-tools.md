@@ -14,6 +14,20 @@ On Windows, the resolver searches each directory in `Path` for `k6.exe`, `java.e
 
 The cache defaults to `$XDG_CACHE_HOME/miniperf/tools`, or `~/.cache/miniperf/tools` when `XDG_CACHE_HOME` is absent. The resolver accepts an alternate cache, HTTP(S) proxy, mirror base URL and cancellation signal. A mirror is tried first; the pinned upstream URL is a fallback. Archive SHA-256, extracted contents and version are checked before use, including on warm cache reads. Downloads-disabled and offline operation permit verified cache hits and fail when no usable executable or cache is available.
 
+## JMeter plugins
+
+The packaged `modules.jmeter.plugins` list contains nine entries in this order.
+
+| Plugin | Version | Plugin | Version | Plugin | Version |
+| --- | --- | --- | --- | --- | --- |
+| `jpgc-casutg` | 3.1.1 | `jpgc-dummy` | 0.4 | `jpgc-ffw` | 2.0 |
+| `jpgc-fifo` | 0.2 | `jpgc-functions` | 2.2 | `jpgc-json` | 2.7 |
+| `jpgc-perfmon` | 2.1 | `jpgc-prmctl` | 0.4 | `jpgc-tst` | 2.6 |
+
+A generated or authored plan loads baseline components referenced by their JMX class or function. For a component referenced indirectly by a script, explicitly add the pinned ID, for example `modules.jmeter.plugins: [jpgc-functions=2.2]`. The JMeter install checker verifies all nine default plugins and their five supplementary JARs. It uses the same SHA-256 cache as execution. Configure `modules.jmeter.mirror` for a mirror serving the original Maven filenames, or set `downloads-disabled: true` to require verified cache hits. Plugin JARs load from a private per-run directory. A missing or corrupt offline JAR stops preparation before JMeter starts.
+
+The nine IDs use the common plugin library 0.7. When a plan combines a baseline component with a generated control or Random CSV Data Set, the JVM loads a single common library. The JMeter 5.6.3 qualification exercised a Dummy Sampler response, a JSONPath extraction and the uppercase function in one plan. A separate HTTP server received the extracted value. [Dummy Sampler](https://jmeter-plugins.org/wiki/DummySampler/)
+
 ## Functional runners
 
 On Linux x64 and arm64, a YAML execution that selects `mocha`, `newman`, `pytest` or `robot` can acquire its runner on first use. Supply the test script in the scenario. The JavaScript runners need Node.js and npm on `PATH`. The Python runners need Python 3.8 or newer at `python3`.

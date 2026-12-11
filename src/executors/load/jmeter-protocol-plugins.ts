@@ -1,4 +1,5 @@
-import { stageJmeterPlugins, jmeterCommonPlugin, type JmeterPluginFile } from './jmeter-plugins.js';
+import {baselineCommon, defaultJmeterPluginIds, jmeterBaselinePlugins} from './jmeter-baseline.js';
+import { stageJmeterPlugins, jmeterCommonPlugin, jmeterConcurrencyPlugin, type JmeterPluginFile } from './jmeter-plugins.js';
 
 export interface JmeterProtocolPlugin extends JmeterPluginFile {
   id:string; version:string; sampler:string | readonly string[]; dependencies?:readonly JmeterPluginFile[];
@@ -32,30 +33,54 @@ const protocolPlugins: JmeterProtocolPlugin[] = [
     sampler:'vn.zalopay.benchmark.GRPCSampler'},
 ];
 
-/** Generated plans use their sampler classes. Authored JMX can explicitly request pinned plugins. */
+interface PluginSelection {plan?:string; controlDir?:string}
+
+/** The install checker verifies every configured ID. Installed engines load the baseline needed by a plan. */
 export async function prepareJmeterProtocolPlugins(destination:string, generatedTree:string, settings:Record<string,unknown>,
-  env:NodeJS.ProcessEnv, signal:AbortSignal, required:readonly JmeterPluginFile[]=[]):Promise<boolean> {
+  env:NodeJS.ProcessEnv, signal:AbortSignal, required:readonly JmeterPluginFile[]=[], selection:PluginSelection={}):Promise<boolean> {
   const configured = settings.plugins ?? [];
   if (!Array.isArray(configured)) throw new Error('JMeter plugins must be a list of plugin names');
-  const selected = new Set<JmeterProtocolPlugin>();
-  for (const name of configured) {
-    const plugin = protocolPlugins.find(p => name === p.id || name === p.id+'='+p.version);
-    if (!plugin) throw new Error(`Unsupported JMeter plugin or version: ${String(name)}`);
-    selected.add(plugin);
+  const files = new Map<string,JmeterPluginFile>();
+  const add = (file:JmeterPluginFile) => {
+    const previous=files.get(file.file);
+    if (previous && previous.sha256!==file.sha256) throw new Error('Conflicting JMeter plugin JAR: '+file.file);
+    files.set(file.file,file);
+  };
+  required.forEach(add);
+  const hasDefaults = defaultJmeterPluginIds.every((id,i)=>configured[i]===id);
+  for (const [i,name] of configured.entries()) {
+    const matches = (plugin:{id:string;version:string})=>name===plugin.id || name===plugin.id+'='+plugin.version;
+    const baseline = jmeterBaselinePlugins.find(matches);
+    if (baseline) {
+      if (hasDefaults && i<defaultJmeterPluginIds.length && selection.plan!==undefined) {
+        // Generated controls and URL timers already carry their verified dependency set.
+        if (required.some(file=>file.sha256===baseline.jar.sha256) || !baseline.matches.test(selection.plan)) continue;
+      }
+      add(baseline.jar);
+      baseline.dependencies.forEach(add);
+      continue;
+    }
+    const plugin=protocolPlugins.find(matches);
+    if (!plugin) throw new Error('Unsupported JMeter plugin or version: '+String(name));
+    add(plugin);
+    plugin.dependencies?.forEach(add);
   }
   for (const plugin of protocolPlugins) {
     const classes = typeof plugin.sampler === 'string' ? [plugin.sampler] : plugin.sampler;
-    if (classes.some(name => generatedTree.includes('<'+name+' '))) selected.add(plugin);
-  }
-  if (!selected.size && !required.length) return false;
-  const files = new Map(required.map(file=>[file.file,file]));
-  for (const plugin of selected) {
-    for (const file of [plugin,...(plugin.dependencies ?? [])]) {
-      const previous = files.get(file.file);
-      if (previous && previous.sha256 !== file.sha256) throw new Error(`Conflicting JMeter plugin JAR: ${file.file}`);
-      files.set(file.file,file);
+    if (classes.some(name=>generatedTree.includes('<'+name+' '))) {
+      add(plugin);
+      plugin.dependencies?.forEach(add);
     }
   }
-  await stageJmeterPlugins([...files.values()],destination,undefined,settings,env,signal);
+  // The baseline resolves the common library at 0.7. A single JVM must not see both versions.
+  if (files.has(baselineCommon.file)) files.delete(jmeterCommonPlugin.file);
+  if (!files.size) return false;
+  const local:JmeterPluginFile[]=[], cached:JmeterPluginFile[]=[];
+  for (const file of files.values()) {
+    if (selection.controlDir && [jmeterCommonPlugin.file,jmeterConcurrencyPlugin.file].includes(file.file)) local.push(file);
+    else cached.push(file);
+  }
+  if (local.length) await stageJmeterPlugins(local,destination,selection.controlDir,settings,env,signal);
+  if (cached.length) await stageJmeterPlugins(cached,destination,undefined,settings,env,signal);
   return true;
 }

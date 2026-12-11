@@ -1,3 +1,4 @@
+import {defaultJmeterPluginIds} from './executors/load/jmeter-baseline.js';
 import {builtinClasses, defaultJmeterProperties, jmeterProtocolHandlers} from './builtin-modules.js';
 
 const modules:Record<string,Record<string,unknown>> = Object.fromEntries(
@@ -8,6 +9,7 @@ modules.jmeter['protocol-handlers'] = {http,mqtt,grpc};
 modules['remote-jmeter']['protocol-handlers'] = {http,mqtt,grpc};
 modules.jmeter.properties = defaultJmeterProperties;
 modules.gatling.properties = {'gatling.data.file.bufferSize':256};
+modules.jmeter.plugins = defaultJmeterPluginIds;
 modules['jmx-rampup'].enabled = false;
 modules.cloud['default-location'] = 'us-central1-a';
 

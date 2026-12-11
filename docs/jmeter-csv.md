@@ -46,6 +46,6 @@ A path containing a JMeter variable or function is passed to the native engine f
 
 ## Random order and offline runs
 
-The random option selects `bzm-random-csv` 0.8 and the verified common JAR 0.6. A generated sequential plan uses the CSV Data Set bundled with JMeter. The random plugin reads its native fields for delimiter, variable names and recycling. The standard dataset's `quoted` flag is specific to sequential mode.
+The random option selects `bzm-random-csv` 0.8 and the verified common JAR 0.6. A plan that also uses a baseline plugin shares its common JAR 0.7. A generated sequential plan uses the CSV Data Set bundled with JMeter. The random plugin reads its native fields for delimiter, variable names and recycling. The standard dataset's `quoted` flag is specific to sequential mode.
 
 The first random run retrieves the selected JARs from the configured mirror or Maven Central, verifies SHA-256, and stages them for this run. Set `modules.jmeter.cache-dir` to choose their persistent cache. With `modules.jmeter.downloads-disabled: true`, a warm verified cache runs offline. Missing or corrupt artifacts stop preparation. Authored JMX can select the same plugin through `modules.jmeter.plugins: [bzm-random-csv=0.8]`.
