@@ -14,7 +14,7 @@ const cache = resolve('managed tools');
 const env = { ...process.env, K6_NO_USAGE_REPORT: 'true' };
 // Exclude preinstalled engines. JMeter still receives the configured Java home and system utilities.
 for (const key of Object.keys(env)) {
-  if (/^(path|miniperf_(k6|jmeter)_path|taurus_disable_downloads)$/i.test(key)) delete env[key];
+  if (/^(path|miniperf_(k6|jmeter)_path)$/i.test(key)) delete env[key];
 }
 env.PATH = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin';
 assert.ok(env.JAVA_HOME, 'Set JAVA_HOME to the supported JMeter prerequisite');
