@@ -290,3 +290,26 @@ test('generated k6 marks binary response bytes unavailable instead of treating t
   assert.equal(evidence.response.body,null);
   assert.equal(evidence.response.body_availability,'unavailable');
 });
+
+test('JMeter non-HTTP sampler failures do not invent failed HTTP exchanges', {skip: !process.env.MINIPERF_JMETER_PATH && 'set MINIPERF_JMETER_PATH to real JMeter'}, async t => {
+  const f=await fixture(t); const initial=await execute('jmeter',{...common(f),scenario:{requests:[`${f.url}/ok`]},iterations:1}); assert.ifError(initial.error);
+  const files=await import('node:fs/promises').then(fs=>fs.readdir(f.dir,{recursive:true}));
+  const jmx=await readFile(join(f.dir,files.find(name=>String(name).endsWith('generated.jmx'))),'utf8');
+  const nonhttp='<BeanShellSampler guiclass="BeanShellSamplerGui" testclass="BeanShellSampler" testname="failed script" enabled="true"><stringProp name="BeanShellSampler.query">throw new Exception(&quot;fixture failure&quot;);</stringProp></BeanShellSampler>';
+  const path=join(f.dir,'nonhttp.jmx'); await writeFile(path,jmx.replace(/<HTTPSamplerProxy[\s\S]*?<\/HTTPSamplerProxy>/,nonhttp));
+  const result=await execute('jmeter',{...common(f),scenario:{script:path},captureErrorBodies:true});
+  assert.ifError(result.error);
+  const rows=result.events.filter(e=>e.kind==='observation'); assert.equal(rows.length,1); assert.equal(rows[0].outcome,'failed_error_code');
+  assert.equal(result.events.filter(e=>e.kind==='failed-exchange').length,0);
+});
+
+test('JMeter thread fatal with no samples is a failed run even when native exit is zero', {skip: (!process.env.MINIPERF_JMETER_PATH || !process.env.MINIPERF_INCOMPATIBLE_JAVA_PATH) && 'set JMeter and the incompatible Java fixture'}, async t => {
+  const f=await fixture(t); const initial=await execute('jmeter',{...common(f),scenario:{requests:[`${f.url}/ok`]},iterations:1}); assert.ifError(initial.error);
+  const files=await import('node:fs/promises').then(fs=>fs.readdir(f.dir,{recursive:true}));
+  const jmx=await readFile(join(f.dir,files.find(name=>String(name).endsWith('generated.jmx'))),'utf8');
+  const sampler='<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="failed script" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="script">throw new RuntimeException("fixture failure")</stringProp></JSR223Sampler>';
+  const path=join(f.dir,'fatal.jmx'); await writeFile(path,jmx.replace(/<HTTPSamplerProxy[\s\S]*?<\/HTTPSamplerProxy>/,sampler));
+  const result=await execute('jmeter',{...common(f),scenario:{script:path},moduleSettings:{'java-path':process.env.MINIPERF_INCOMPATIBLE_JAVA_PATH},captureErrorBodies:true});
+  assert.match(result.error?.message ?? '',/fatal thread error.*no samples/i);
+  assert.equal(result.events.filter(e=>e.kind==='observation').length,0);
+});

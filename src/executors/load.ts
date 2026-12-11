@@ -124,6 +124,7 @@ class NativeLoad implements LifecycleInstance {
   private childError?: Error;
   private signalName: NodeJS.Signals | null = null;
   private drained = false;
+  private observationCount = 0;
   private evidenceDrained = false;
   private evidenceOffset = 0;
   private evidencePending = '';
@@ -222,6 +223,10 @@ class NativeLoad implements LifecycleInstance {
     if (!this.done) return false;
     if (this.childError) throw new Error(`Failed to start ${this.id}: ${this.childError.message}`);
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
+    if (this.id === 'jmeter' && this.observationCount === 0) {
+      const log=await readFile(join(this.dir,'jmeter.log'),'utf8');
+      if (/\b(?:FATAL|ERROR)\b[^\n]*Uncaught exception in thread|\bFATAL\b/.test(log)) throw new Error(`JMeter reported a fatal thread error and emitted no samples; see ${this.dir}`);
+    }
     return true;
   }
   async shutdown(): Promise<void> {
@@ -307,7 +312,7 @@ class NativeLoad implements LifecycleInstance {
         records.push({timestampMs,elapsedMs,label:row.label ?? '',outcome:!failed?'passed':row.failureMessage && !(Number.isFinite(status) && status >= 400) ? 'failed_assertion':'failed_error_code',...(failed && {code:row.responseCode,message:row.failureMessage || row.responseMessage})});
       }
     }
-    for (const record of records) await context.emit({kind:'observation',timestamp:record.timestampMs, timestampMs:record.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:record.label,sampleKind:record.kind ?? 'transaction',...(record.workerId && {workerId:record.workerId}),outcome:record.outcome,elapsedMs:record.elapsedMs,...(record.outcome !== 'passed' && {error:{code:record.code,message:record.message}})});
+    for (const record of records) { this.observationCount++; await context.emit({kind:'observation',timestamp:record.timestampMs, timestampMs:record.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:record.label,sampleKind:record.kind ?? 'transaction',...(record.workerId && {workerId:record.workerId}),outcome:record.outcome,elapsedMs:record.elapsedMs,...(record.outcome !== 'passed' && {error:{code:record.code,message:record.message}})}); }
   }
 
   private async evidence(context:LifecycleContext, data:{ timestamp:number; duration:number; label:string; code:string; message:string; method:string; url:string|null; requestHeaders:Record<string,string>; responseHeaders:Record<string,string>; requestBody:string|null; responseBody:string|null; source:string; status:number|null }):Promise<void> {
@@ -319,8 +324,10 @@ class NativeLoad implements LifecycleInstance {
     const status=Number(sample.code), failed=!sample.success;
     const message=sample.assertion || sample.message;
     const outcome=!failed?'passed':sample.assertion && !(Number.isFinite(status) && status >= 400)?'failed_assertion':'failed_error_code';
+    this.observationCount++;
     await context.emit({kind:'observation',timestamp:sample.timestampMs,timestampMs:sample.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:sample.label,sampleKind:'transaction',outcome,elapsedMs:sample.elapsedMs,...(failed && {error:{code:sample.code,message}})});
     if (!failed) return;
+    if (!sample.method || !sample.url) { await context.emit({kind:'diagnostic',timestamp:sample.timestampMs,executor:this.id,message:'Failed sampler has no observed HTTP exchange; body evidence unavailable'}); return; }
     const headers=(raw:string|undefined):Record<string,string> => {
       const result:Record<string,string>={};
       for (const line of (raw ?? '').split(/\r?\n/)) { const at=line.indexOf(':'); if (at>0) result[line.slice(0,at).trim()]=line.slice(at+1).trim(); }
