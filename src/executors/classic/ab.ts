@@ -1,0 +1,70 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { closeSync, openSync } from 'node:fs';
+import { access, mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { LifecycleContext, LifecycleInstance, LifecycleModule, SampleEvent } from '@maxoperf/miniperf-sdk';
+import { durationMs, mapping } from '../../plan.js';
+import { createReplayReader } from '../replay.js';
+
+type Obj = Record<string,unknown>;
+const positive=(v:unknown, fallback:number, label:string) => {const n=v ?? fallback; if(typeof n!=='number'||!Number.isSafeInteger(n)||n<1||n>10_000_000)throw new Error(`${label} must be a positive integer`);return n;};
+function request(config:Obj) {
+  const scenario=mapping(config.scenario,'scenario');
+  const extra=Object.keys(scenario).filter(k=>!['requests','headers','keepalive','timeout'].includes(k));
+  if(extra.length)throw new Error(`Unsupported ab scenario fields: ${extra.join(', ')}`);
+  if(!Array.isArray(scenario.requests)||!scenario.requests.length)throw new Error('ab requires one GET request');
+  const first=scenario.requests[0]; const item=typeof first==='string'?{url:first}:mapping(first,'request');
+  const unknown=Object.keys(item).filter(k=>!['url','method','headers','label'].includes(k));
+  if(unknown.length)throw new Error(`Unsupported ab request fields: ${unknown.join(', ')}`);
+  if(typeof item.url!=='string')throw new Error('ab URL is required');
+  const url=new URL(item.url);if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.hash)throw new Error('ab requires an HTTP URL without credentials or fragment');
+  if(item.method!==undefined && (typeof item.method!=='string'||item.method.toUpperCase()!=='GET'))throw new Error('ab supports GET only');
+  if(item.label!==undefined && (typeof item.label!=='string'||!item.label))throw new Error('Invalid ab label');
+  const headers={...mapping(scenario.headers,'scenario headers'),...mapping(item.headers,'request headers')};
+  for(const [name,value] of Object.entries(headers))if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)||typeof value!=='string'||/[\r\n]/.test(value))throw new Error('Invalid ab header');
+  if(scenario.keepalive!==undefined && typeof scenario.keepalive!=='boolean')throw new Error('ab keepalive must be boolean');
+  return {url:url.href, label:typeof item.label==='string'?item.label:url.href, headers:headers as Record<string,string>, keepalive:scenario.keepalive===true, timeout:scenario.timeout, count:scenario.requests.length};
+}
+class ApacheBench implements LifecycleInstance {
+  private child?:ChildProcess; private done=false; private code:number|null=null; private childError?:Error; private signalName:NodeJS.Signals|null=null;
+  private dir=''; private output=''; private binary=''; private args:string[]=[]; private drained=false; private label='';
+  constructor(private readonly config:Obj) {}
+  async prepare(context:LifecycleContext) {
+    const accepted=['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at','concurrency','iterations','hold-for'];
+    const unknown=Object.keys(this.config).filter(k=>!accepted.includes(k));if(unknown.length)throw new Error(`Unsupported ab execution options: ${unknown.join(', ')}`);
+    if(typeof this.config.scenarioId!=='string'||!this.config.scenarioId)throw new Error('ab requires scenarioId');
+    if(this.config.captureErrorBodies===true) await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:'ab cannot capture failed-exchange bodies; outcome classification is unavailable'});
+    const req=request(this.config); this.label=req.label;
+    if(req.count>1)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:'ab uses only the first request'});
+    const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>k!=='path'))throw new Error('Unsupported ab module option');
+    const binary=settings.path??process.env.MINIPERF_AB_PATH??'ab';if(typeof binary!=='string'||!binary)throw new Error('Invalid ab executable path');this.binary=binary;
+    const concurrency=positive(this.config.concurrency,1,'concurrency');const iterations=positive(this.config.iterations,1,'iterations');
+    const count=concurrency*iterations;if(!Number.isSafeInteger(count)||count>10_000_000)throw new Error('ab request count exceeds limit');
+    const root=typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir();await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'ab-'));this.output=join(this.dir,'samples.tsv');
+    this.args=['-c',String(concurrency),...(this.config['hold-for']!==undefined?['-t',String(Math.ceil(durationMs(this.config['hold-for'])/1000))]:['-n',String(count)]),'-g',this.output,...(req.keepalive?['-k']:[]),...(req.timeout!==undefined?['-s',String(Math.ceil(durationMs(req.timeout)/1000))]:[]),...Object.entries(req.headers).flatMap(([k,v])=>['-H',`${k}: ${v}`]),req.url];
+    if(this.config['hold-for']!==undefined && durationMs(this.config['hold-for'])<=0)throw new Error('ab hold-for must be positive');
+  }
+  async startup(context:LifecycleContext) {
+    if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');
+    const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);
+    try {this.child=spawn(this.binary,this.args,{cwd:this.dir,stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',error=>{this.childError=error;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}
+    finally{closeSync(out);closeSync(err);}
+  }
+  async check(context:LifecycleContext) {
+    if(!this.done)return false;
+    if(this.childError)throw new Error(`Failed to start ab: ${this.childError.message}`);
+    if(!this.drained){this.drained=true;const reader=createReplayReader({'data-file':this.output,scenarioId:this.config.scenarioId,scenarioName:this.config.scenarioName});const routed:LifecycleContext={...context,emit:async(event:SampleEvent)=>context.emit({...event,executor:'ab',label:this.label})};
+      let exists=true; try{await access(this.output);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')exists=false;else throw e;}
+      if(exists){await reader.poll(routed,true);if(this.code===0&&!reader.seen)throw new Error('ab completed without result samples');}
+      else if(this.code===0)throw new Error('ab completed without a native result file');
+      const output=await readFile(join(this.dir,'stdout.log'),'utf8');const fields=['Complete requests','Failed requests','Non-2xx responses'].flatMap(name=>{const match=new RegExp(`^${name}:\\s*(\\d+)`,'m').exec(output);return match?[`${name}: ${match[1]}`]:[];});
+      await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:`ab per-request outcomes unavailable; ${fields.join('; ')}`});
+    }
+    if(this.code!==0)throw new Error(`ab exited ${this.code??`on ${this.signalName}`}; see ${this.dir}`);
+    return true;
+  }
+  async postProcess(context:LifecycleContext){if(this.done && !this.drained && !context.signal.aborted)await this.check(context);}
+  async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGTERM');else child.kill('SIGTERM');}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGKILL');else child.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
+}
+export const abExecutor:LifecycleModule={create(config){return new ApacheBench(mapping(config,'ab execution'));}};
