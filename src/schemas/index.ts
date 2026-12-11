@@ -92,6 +92,8 @@ for (const version of ['1.0.0', '1.1.0'] as const) {
   entries.push({ id: 'native-control-registration', version, owner: 'miniperf-sdk', producers: ['native adapters'], consumers: ['control registry'], schema: registrationSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(registrationSchema)).digest('hex')}`, changes: version === '1.0.0' ? 'Initial capability declaration' : 'Add optional direction restriction' });
 }
 for (const item of controlSchemas) entries.push({ ...item, owner:'miniperf', producers:['configuration authors'], consumers:['load adapter'], digest:`sha256:${createHash('sha256').update(JSON.stringify(item.schema)).digest('hex')}`, changes:'Initial explicit control configuration' });
+const untimedSchema: Schema = { $schema:'https://json-schema.org/draft/2020-12/schema', $id:'urn:miniperf:scenario-kpi-untimed:1.0.0', title:'Scenario result with unavailable timing', type:'object', properties:{schema_version:{const:1},source_kind:{const:'kpi_timing_unavailable'},timestamp:{type:'integer',minimum:0,'x-unit':'epoch seconds'},scenario_id:str,scenario_ref:str,executor:str,label:str,sample_kind:{enum:['transaction','step','request']},step_label:str,outcome:{enum:['passed','failed_error_code','failed_assertion','unclassified']},count:{type:'integer',minimum:1},timed_count:{type:'integer',minimum:0},known_failures:{type:'integer',minimum:0},timed_sum_rt_ms:{type:'number','x-unit':'milliseconds'},timed_sumsq_rt_ms:{type:'number','x-unit':'milliseconds squared'},timed_min_rt_ms:{type:'number','x-unit':'milliseconds'},timed_max_rt_ms:{type:'number','x-unit':'milliseconds'},timed_rt_hist:{type:'object',additionalProperties:{type:'integer',minimum:1}}},required:['schema_version','source_kind','timestamp','scenario_id','scenario_ref','executor','label','sample_kind','step_label','outcome','count','timed_count','known_failures'],allOf:[{if:{properties:{timed_count:{minimum:1}}},then:{required:['timed_sum_rt_ms','timed_sumsq_rt_ms','timed_min_rt_ms','timed_max_rt_ms','timed_rt_hist']}}],additionalProperties:true};
+entries.push({id:'scenario-kpi-untimed',version:'1.0.0',owner:'miniperf',producers:['local result writer'],consumers:['local result readers'],schema:untimedSchema,digest:`sha256:${createHash('sha256').update(JSON.stringify(untimedSchema)).digest('hex')}`,changes:'Initial separate sidecar for outcomes with unavailable duration'});
 export const catalog = freeze(entries);
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const validators = new Map(catalog.map(entry => [`${entry.id}@${entry.version}`, ajv.compile(entry.schema)]));
@@ -104,6 +106,14 @@ export function validate(id: string, version: string, value: unknown): string[] 
   entryFor(id, version);
   const validator = validators.get(`${id}@${version}`)!;
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
+  if (id === 'scenario-kpi-untimed') {
+    const row = value as {count:number;timed_count:number;known_failures:number;outcome:string;timed_rt_hist?:Record<string,number>;timed_min_rt_ms?:number;timed_max_rt_ms?:number};
+    const errors: string[] = [];
+    if (!Number.isSafeInteger(row.count) || !Number.isSafeInteger(row.timed_count) || !Number.isSafeInteger(row.known_failures) || row.timed_count > row.count || row.known_failures > row.count) errors.push('Invalid untimed population counts');
+    if (row.outcome !== 'unclassified' && row.known_failures !== 0) errors.push('known_failures is only used for unclassified outcomes');
+    if (row.timed_count > 0 && (Object.values(row.timed_rt_hist ?? {}).reduce((a,b)=>a+b,0) !== row.timed_count || (row.timed_min_rt_ms ?? 0) > (row.timed_max_rt_ms ?? 0))) errors.push('Invalid timed subset histogram or bounds');
+    return errors;
+  }
   if (id !== 'error-body-item') return [];
   const item = value as ErrorBodyItem;
   const errors: string[] = [];

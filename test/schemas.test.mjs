@@ -152,3 +152,13 @@ test('cohort control is restricted to finite generated workloads', async () => {
  assert.ok(validateCohortControlConfig({...value,scenario:{script:'test.js'}}).length);
  assert.ok(validateCohortControlConfig({...value,concurrency:5}).length);
 });
+
+test('untimed sidecar preserves measured subset without changing v1 KPI shape',()=>{
+ const row={schema_version:1,source_kind:'kpi_timing_unavailable',timestamp:100,scenario_id:'s',scenario_ref:'suite',executor:'pytest',label:'case',sample_kind:'transaction',step_label:'',outcome:'failed_assertion',count:2,timed_count:1,known_failures:0,timed_sum_rt_ms:0,timed_sumsq_rt_ms:0,timed_min_rt_ms:0,timed_max_rt_ms:0,timed_rt_hist:{'0':1}};
+ assert.deepEqual(validate('scenario-kpi-untimed','1.0.0',row),[]);
+ assert.ok(validate('scenario-kpi-untimed','1.0.0',{...row,timed_count:3}).length);
+ assert.deepEqual(validate('scenario-kpi-untimed','1.0.0',{...row,count:1,timed_count:1}),[]);
+ assert.ok(validate('scenario-kpi-untimed','1.0.0',{...row,timed_rt_hist:{'0':2}}).length);
+ const missing={...row};delete missing.timed_rt_hist;assert.ok(validate('scenario-kpi-untimed','1.0.0',missing).length);
+ assert.deepEqual(validate('scenario-kpi-untimed','1.0.0',{schema_version:1,source_kind:'kpi_timing_unavailable',timestamp:100,scenario_id:'s',scenario_ref:'suite',executor:'pytest',label:'case',sample_kind:'transaction',step_label:'',outcome:'unclassified',count:1,timed_count:0,known_failures:1}),[]);
+});
