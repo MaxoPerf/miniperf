@@ -298,16 +298,20 @@ export class ResultAggregator {
       (filter.scenarioId === undefined || b.scenarioId === filter.scenarioId) &&
       (filter.scenarioRef === undefined || b.scenarioRef === filter.scenarioRef) &&
       (filter.executor === undefined || b.executor === filter.executor) &&
-      (filter.label === undefined ? !b.rollupAlias : b.label === filter.label) &&
+      (filter.label === undefined ? !b.rollupAlias : b.label === filter.label || (filter.label === 'COMBINED' && b.rollupAlias === undefined)) &&
       (filter.stepLabel === undefined || b.stepLabel === filter.stepLabel) &&
-      (filter.outcome === undefined || filter.outcome === 'all' || b.outcome === filter.outcome) &&
       (filter.fromMs === undefined || b.timestampMs >= filter.fromMs) &&
       (filter.toMs === undefined || b.timestampMs < filter.toMs));
-    const fresh=summarize(matches, this.failures);
+    const requested=filter.outcome && filter.outcome!=='all' ? filter.outcome : undefined;
+    // Reason about unknown members before removing them from the selected population.
+    const unavailable=()=>({...summarize([],this.failures),selectionUnavailable:true});
+    if (requested && matches.some(b=>b.outcome==='unclassified' && (requested!=='passed' || b.unclassifiedFailures!==b.count)))
+      return unavailable();
+    const fresh=summarize(requested ? matches.filter(b=>b.outcome===requested) : matches, this.failures);
     if (!this.historical.length && !this.historicalErrors.length) return fresh;
     const historical=summarizeKpiRows(this.historical,filter);
-    const unknown=historical.count===null;
-    const n=historical.count??0, count=fresh.count+n;
+    if (historical.count===null) return unavailable();
+    const n=historical.count, count=fresh.count+n;
     const sum=fresh.count===0?historical.sumRtMs:n===0?fresh.sumRtMs:fresh.sumRtMs!==null && historical.sumRtMs!==null?fresh.sumRtMs+historical.sumRtMs:null;
     const sumsq=fresh.count===0?historical.sumsqRtMs:n===0?fresh.sumsqRtMs:fresh.sumsqRtMs!==null && historical.sumsqRtMs!==null?fresh.sumsqRtMs+historical.sumsqRtMs:null;
     const min=fresh.count===0?historical.minRtMs:n===0?fresh.minRtMs:fresh.minRtMs!==null && historical.minRtMs!==null?Math.min(fresh.minRtMs,historical.minRtMs):null;
@@ -315,11 +319,12 @@ export class ResultAggregator {
     const hist=fresh.count===0?historical.rtHist:n===0?fresh.rtHist:fresh.rtHist && historical.rtHist?{...fresh.rtHist}:null;
     if (hist && fresh.count && n && historical.rtHist) for(const [key,value] of Object.entries(historical.rtHist)) hist[key]=(hist[key]??0)+value;
     const pct=(q:number)=>{if(!hist||!count)return null;let total=0;for(const [ms,weight] of Object.entries(hist).sort(([a],[b])=>Number(a)-Number(b))){total+=weight;if(total>=count*q)return Number(ms);}return null;};
-    const totals={...fresh.outcomes};if(historical.outcomes)for(const kind of outcomes)totals[kind]+=historical.outcomes[kind];
+    const totals={...fresh.outcomes};for(const kind of outcomes)totals[kind]+=historical.knownOutcomes[kind];
     const errorDimension=(e:HistoricalErrorRow)=>JSON.stringify([e.timestamp,e.scenario_id,e.scenario_ref,e.executor,e.runner_id??null,e.responseCode,e.responseMessage,e.errorType]);const namedErrors=new Set(this.historicalErrors.filter(e=>e.label!=='COMBINED').map(errorDimension));
     const selectedErrors=this.historicalErrors.filter(e=> (filter.scenarioId===undefined||e.scenario_id===filter.scenarioId) && (filter.scenarioRef===undefined||e.scenario_ref===filter.scenarioRef) && (filter.executor===undefined||e.executor===filter.executor) && (filter.label===undefined?(e.label!=='COMBINED'||!namedErrors.has(errorDimension(e))):e.label===filter.label) && (filter.fromMs===undefined||e.timestamp*1000>=filter.fromMs) && (filter.toMs===undefined||e.timestamp*1000<filter.toMs) && (!filter.outcome||filter.outcome==='all'||(filter.outcome==='failed_assertion' && e.errorType==='assertion')||(filter.outcome==='failed_error_code' && e.errorType==='error')));
     const errors=[...fresh.errors];for(const e of selectedErrors){const found=errors.find(v=>v.code===e.responseCode&&v.message===e.responseMessage);if(found)found.count+=e.sample_count;else errors.push({code:e.responseCode,message:e.responseMessage,count:e.sample_count});}
-    return {...fresh,selectionUnavailable:unknown, count, outcomes:totals, knownFailures:fresh.knownFailures+(historical.outcomes?historical.outcomes.failed_assertion+historical.outcomes.failed_error_code:0), unclassified:fresh.unclassified+(historical.outcomes?0:n), unknownVerdicts:fresh.unknownVerdicts+(historical.outcomes?0:n),
+    return {...fresh,selectionUnavailable:false, count, outcomes:totals, knownFailures:fresh.knownFailures+historical.knownFailures,
+      unclassified:count-totals.passed-totals.failed_error_code-totals.failed_assertion, unknownVerdicts:fresh.unknownVerdicts+historical.unknownVerdicts,
       sumRtMs:sum,sumsqRtMs:sumsq,minRtMs:min,maxRtMs:max,avgRtSeconds:sum!==null&&count?sum/count/1000:null,stddevRtMs:sum!==null&&sumsq!==null&&count?Math.sqrt(Math.max(0,sumsq/count-(sum/count)**2)):null,
       timingAvailable:sum!==null&&sumsq!==null,rtHist:hist,p95Ms:pct(.95),p99Ms:pct(.99),responseCodes:n?null:fresh.responseCodes,bytes:n?null:fresh.bytes,avgLatencySeconds:n?null:fresh.avgLatencySeconds,avgConnectSeconds:n?null:fresh.avgConnectSeconds,concurrency:n?null:fresh.concurrency,errors};
   }

@@ -16,7 +16,7 @@ export interface LdjsonOptions {
   allowedLatenessMs?: number;
 }
 type ErrorBucket = { timestamp: number; scenario_id: string; scenario_ref: string; executor: string; label: string; responseCode: string; responseMessage: string; errorType: 'assertion' | 'error'; sample_count: number };
-interface Bucket { aggregate: ResultAggregator; errors: Map<string, ErrorBucket>; samples: number }
+interface Bucket { combinedSources:Map<string,boolean>; aggregate: ResultAggregator; errors: Map<string, ErrorBucket>; samples: number }
 
 async function reserve(directory: string, prefix: string): Promise<{path: string; handle: FileHandle}> {
   for (let n = 0; ; n++) {
@@ -106,7 +106,7 @@ export class LdjsonWriter {
 
   add(observation: MeasuredObservation, detail?: ErrorDetail): Promise<number> {
     return this.enqueue(() => {
-      if (!observation.label || observation.label === 'COMBINED') throw new Error('A nonempty non-reserved sample label is required');
+      if (!observation.label) throw new Error('A nonempty sample label is required');
       if (observation.elapsedMs == null && !this.allowUntimed) throw new Error('Managed v1 output does not support untimed observations');
       if (Math.floor(observation.timestampMs / 1000) * 1000 < this.watermark) throw new Error('Sample arrived before flushed watermark');
       const partition = this.sources ? resultPartition(observation.executor, observation.scenarioId) : '';
@@ -120,15 +120,21 @@ export class LdjsonWriter {
       if (this.buffered >= this.max) throw new Error('LDJSON buffer capacity exceeded; flush before adding more samples');
       const key = JSON.stringify([partition, second]);
       let bucket = this.pending.get(key);
-      if (!bucket) { bucket = {partition, second, aggregate:new ResultAggregator(), errors:new Map(), samples:0}; this.pending.set(key, bucket); }
+      if (!bucket) { bucket = {partition, second, combinedSources:new Map(), aggregate:new ResultAggregator(), errors:new Map(), samples:0}; this.pending.set(key, bucket); }
+      const literal = observation.label === 'COMBINED';
+      const sourceKey=JSON.stringify([observation.scenarioId,observation.scenarioRef,observation.executor,observation.sampleKind,observation.stepLabel??'']);
+      const prior=bucket.combinedSources.get(sourceKey);
+      if (prior!==undefined && prior!==literal) throw Error('A literal COMBINED label overlaps a named rollup in this population');
+      bucket.combinedSources.set(sourceKey,literal);
+      const labels=literal ? ['COMBINED'] : [observation.label,'COMBINED'];
       this.sources?.observe(partition, observation.timestampMs, performance.now());
       this.observeSecond(second * 1000);
-      for (const label of [observation.label,'COMBINED']) {
+      for (const label of labels) {
         if (observation.outcome==='unclassified') bucket.aggregate.addHistorical({...observation,label});
         else bucket.aggregate.add({...observation,label});
       }
       const errorDetail = detail ?? (observation.error && {responseCode: observation.error.code, responseMessage: observation.error.message});
-      if (errorDetail && observation.outcome !== 'passed' && observation.outcome !== 'unclassified') for (const label of [observation.label, 'COMBINED']) {
+      if (errorDetail && observation.outcome !== 'passed' && observation.outcome !== 'unclassified') for (const label of labels) {
         const e: ErrorBucket = {timestamp:second, scenario_id:observation.scenarioId, scenario_ref:observation.scenarioRef, executor:observation.executor, label, responseCode:redactResultText(errorDetail.responseCode ?? ''), responseMessage:redactResultText(errorDetail.responseMessage ?? ''), errorType:observation.outcome === 'failed_assertion' ? 'assertion' : 'error', sample_count:1};
         const key = JSON.stringify([e.scenario_id,e.scenario_ref,e.executor,e.label,e.responseCode,e.responseMessage,e.errorType]);
         const existing = bucket.errors.get(key); if (existing) existing.sample_count++; else bucket.errors.set(key,e);
@@ -151,8 +157,11 @@ export class LdjsonWriter {
       const dimension=(r:typeof blended[number])=>JSON.stringify([r.scenarioId,r.scenarioRef,r.executor,r.label,r.sampleKind,r.stepLabel ?? '']);
       const missingTiming = blended.filter(row => !row.timingAvailable);
       const untimed = new Set(missingTiming.map(dimension));
-      const incomplete = new Set(blended.filter(row => row.unclassified).map(dimension));
-      const segmented = bucket.aggregate.buckets().filter(row => !incomplete.has(dimension(row)) && !untimed.has(dimension(row)));
+      const populations = new Map(blended.map(row=>[dimension(row),row]));
+      const segmented = bucket.aggregate.buckets().filter(row => {
+        const population = populations.get(dimension(row))!;
+        return population.timingAvailable && (row.outcome==='passed' ? !population.unknownVerdicts : !population.unclassified);
+      });
       const rows = [...blended.filter(row => row.timingAvailable), ...segmented];
       if (untimed.size) {
         const sideRows = bucket.aggregate.untimedBuckets().filter(row => untimed.has(

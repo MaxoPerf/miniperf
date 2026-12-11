@@ -6,7 +6,7 @@ import type { SampleKind, SampleOutcome } from './results.js';
 export interface HistoricalKpiRow {
   source_kind: 'kpi'; timestamp: number; scenario_id: string; scenario_ref?: string; executor: string;
   runner_id?: string; label: string; sample_kind?: SampleKind; step_label?: string;
-  outcome?: SampleOutcome | 'all' | null; count: number;
+  outcome?: SampleOutcome | 'all' | null; count: number; succ?: number; fail?: number;
   sum_rt_ms?: number; sumsq_rt_ms?: number; min_rt_ms?: number; max_rt_ms?: number;
   rt_hist?: Record<string, number>;
 }
@@ -17,6 +17,7 @@ export interface HistoricalFilter {
 export interface HistoricalSummary {
   count: number | null; outcomes: Record<SampleOutcome, number> | null;
   segmentation: 'available' | 'unavailable';
+  knownOutcomes: Record<SampleOutcome, number>; knownFailures: number; unknownVerdicts: number;
   sumRtMs: number | null; sumsqRtMs: number | null; minRtMs: number | null; maxRtMs: number | null;
   avgRtSeconds: number | null; stddevRtMs: number | null;
   rtHist: Record<string, number> | null; p95Ms: number | null; p99Ms: number | null;
@@ -35,11 +36,44 @@ function validate(row: HistoricalKpiRow): void {
   if (row.rt_hist) for (const [ms,n] of Object.entries(row.rt_hist)) if (!/^(0|[1-9]\d*)$/.test(ms) || !Number.isSafeInteger(n) || n <= 0) throw new TypeError('invalid historical histogram');
 }
 const same = (a: number, b: number) => Math.abs(a-b) <= 1e-9 * Math.max(1,Math.abs(a),Math.abs(b));
-function equalHist(a: Record<string,number>, rows: HistoricalKpiRow[]): boolean {
+function verifySubsets(all: HistoricalKpiRow, subsets: HistoricalKpiRow[], complete: boolean): void {
+  for (const field of ['sum_rt_ms','sumsq_rt_ms'] as const) {
+    if (all[field] === undefined) continue;
+    const measured = subsets.filter(row => row[field] !== undefined);
+    const sum = measured.reduce((n, row) => n + row[field]!, 0);
+    if (!same(all[field]!, sum) && (sum > all[field]! || (complete && measured.length === subsets.length)))
+      throw Error('inconsistent blended and segmented moments');
+  }
+  if (!all.rt_hist) return;
   const merged: Record<string,number> = {};
-  for (const row of rows) for (const [key,n] of Object.entries(row.rt_hist!)) merged[key] = (merged[key] ?? 0) + n;
-  const keys = new Set([...Object.keys(a),...Object.keys(merged)]);
-  return [...keys].every(k => (a[k] ?? 0) === (merged[k] ?? 0));
+  for (const row of subsets) for (const [ms,n] of Object.entries(row.rt_hist ?? {})) merged[ms]=(merged[ms]??0)+n;
+  const compareAll = complete && subsets.every(row => row.rt_hist);
+  for (const ms of new Set([...Object.keys(all.rt_hist),...Object.keys(merged)])) {
+    const total=all.rt_hist[ms]??0, part=merged[ms]??0;
+    if (part>total || (compareAll && part!==total)) throw Error('inconsistent blended and segmented histogram');
+  }
+}
+function hasFullHistogram(row: HistoricalKpiRow): row is HistoricalKpiRow & {rt_hist: Record<string, number>} {
+  return !!row.rt_hist && Object.values(row.rt_hist).reduce((sum, weight) => sum + weight, 0) === row.count;
+}
+// A mixed bucket's passed distribution can also be proven by removing every classified failure.
+function passedPopulation(all: HistoricalKpiRow, passed: HistoricalKpiRow | undefined, failures: HistoricalKpiRow[]): HistoricalKpiRow {
+  const count = all.succ!;
+  const exact = passed?.count === count ? passed : undefined;
+  if (count === all.count) {
+    if (!exact) return all;
+    return {...all, ...exact, rt_hist:hasFullHistogram(exact) ? exact.rt_hist : all.rt_hist};
+  }
+  if (exact && hasFullHistogram(exact)) return exact;
+  const result = exact ?? {source_kind:all.source_kind, timestamp:all.timestamp, scenario_id:all.scenario_id,
+    executor:all.executor, label:all.label, outcome:'passed', count};
+  if (!hasFullHistogram(all) || failures.reduce((n,row) => n + row.count, 0) !== all.fail || !failures.every(hasFullHistogram)) return result;
+  const hist = {...all.rt_hist};
+  for (const row of failures) for (const [ms,weight] of Object.entries(row.rt_hist)) {
+    hist[ms] -= weight;
+    if (!hist[ms]) delete hist[ms];
+  }
+  return {...result, rt_hist:hist};
 }
 export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: HistoricalFilter = {}): HistoricalSummary {
   for (const bound of [filter.fromMs,filter.toMs]) if (bound !== undefined && (!Number.isSafeInteger(bound) || bound < 0 || bound % 1000)) throw new RangeError('window bounds must be whole seconds');
@@ -57,7 +91,8 @@ export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: His
   }
   const groups = new Map<string, HistoricalKpiRow[]>();
   for (const row of rows) { const key = groupKey(row); const group = groups.get(key) ?? []; group.push(row); groups.set(key,group); }
-  let segmentation = true;
+  let segmentation = true, knownFailures=0, unknownVerdicts=0;
+  const requested = filter.outcome && filter.outcome !== 'all' ? filter.outcome : undefined;
   const selected: HistoricalKpiRow[] = [];
   const totals: Record<SampleOutcome,number> = {passed:0, failed_error_code:0, failed_assertion:0};
   for (const group of groups.values()) {
@@ -65,27 +100,43 @@ export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: His
     for (const r of group) { const key = normalized(r); if (byOutcome.has(key)) throw new Error('duplicate or ambiguous historical KPI row'); byOutcome.set(key,r); }
     const all = byOutcome.get('all');
     const segmented = allowed.map(o => byOutcome.get(o)).filter((r): r is HistoricalKpiRow => !!r);
-    const hasProof = !!all && segmented.length > 0 && segmented.reduce((n,r) => n+r.count,0) === all.count;
-    if (all && segmented.length && !hasProof) throw new Error('inconsistent blended and segmented counts');
-    if (hasProof && all) {
-      for (const field of ['sum_rt_ms','sumsq_rt_ms'] as const) {
-        if (all[field] !== undefined && segmented.every(r => r[field] !== undefined) && !same(all[field]!, segmented.reduce((n,r)=>n+r[field]!,0))) throw new Error('inconsistent blended and segmented moments');
-      }
-      if (all.rt_hist && segmented.every(r => r.rt_hist) && !equalHist(all.rt_hist,segmented)) throw new Error('inconsistent blended and segmented histogram');
+    const classifiedCount = segmented.reduce((n,r)=>n+r.count,0);
+    const passed = byOutcome.get('passed'), failed = classifiedCount-(passed?.count??0);
+    const complete = !!all && classifiedCount === all.count;
+    // The pinned producer's succ and fail are counts, even when the JSON values use decimal notation.
+    const verdicts = !!all && Number.isSafeInteger(all.succ) && Number.isSafeInteger(all.fail) &&
+      all.succ! >= 0 && all.fail! >= 0 && all.succ! + all.fail! === all.count;
+    if (all && segmented.length) {
+      if (classifiedCount > all.count || (!complete && !verdicts) ||
+          (verdicts && ((passed?.count??0)>all.succ! || failed>all.fail!)))
+        throw Error('inconsistent blended and segmented counts');
+      verifySubsets(all,segmented,complete);
     }
-    if (!hasProof) segmentation = false;
-    if (hasProof) for (const r of segmented) if (!filter.outcome || filter.outcome === 'all' || normalized(r) === filter.outcome) totals[normalized(r) as SampleOutcome] += r.count;
-    if (filter.outcome && filter.outcome !== 'all') {
-      if (hasProof) { const r = byOutcome.get(filter.outcome); if (r) selected.push(r); }
-    } else if (all) selected.push(all);
-    else if (segmented.length) selected.push(...segmented);
+    const classesKnown = complete || (verdicts && failed===all!.fail);
+    if (!requested) {
+      if (all) selected.push(all); else selected.push(...segmented);
+      if (!classesKnown) segmentation=false;
+      for (const row of segmented) totals[normalized(row) as SampleOutcome]+=row.count;
+      if (verdicts) totals.passed+=all!.succ!-(passed?.count??0);
+      knownFailures+=verdicts ? all!.fail! : failed;
+      unknownVerdicts+=all && !verdicts ? all.count-classifiedCount : 0;
+      continue;
+    }
+    if (requested === 'passed' && verdicts) {
+      const expected=all!.succ!;
+      totals.passed+=expected;
+      if (expected) selected.push(passedPopulation(all!, passed, segmented.filter(row => row.outcome !== 'passed')));
+    } else if (classesKnown) {
+      const row=byOutcome.get(requested);
+      if (row) { selected.push(row); totals[requested]+=row.count; if(requested!=='passed')knownFailures+=row.count; }
+    } else segmentation=false;
   }
-  const unavailableSelection = !!filter.outcome && filter.outcome !== 'all' && !segmentation;
-  const count = unavailableSelection ? null : selected.reduce((n,r) => n+r.count,0);
+  const unavailableSelection = !!requested && !segmentation;
+  const count = unavailableSelection ? null : selected.reduce((n,r)=>n+r.count,0);
   const moments = count !== null && count > 0 && selected.every(r => r.sum_rt_ms !== undefined && r.sumsq_rt_ms !== undefined && r.min_rt_ms !== undefined && r.max_rt_ms !== undefined);
   const sum = moments ? selected.reduce((n,r) => n+r.sum_rt_ms!,0) : null;
   const sumsq = moments ? selected.reduce((n,r) => n+r.sumsq_rt_ms!,0) : null;
-  const histogramAvailable = count !== null && count > 0 && selected.every(r => r.rt_hist && Object.values(r.rt_hist).reduce((n,v)=>n+v,0) === r.count);
+  const histogramAvailable = count !== null && count > 0 && selected.every(hasFullHistogram);
   const hist: Record<string,number> = {};
   if (histogramAvailable) for (const row of selected) for (const [ms,n] of Object.entries(row.rt_hist!)) hist[ms] = (hist[ms] ?? 0) + n;
   const percentile = (q:number): number | null => {
@@ -93,7 +144,7 @@ export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: His
     let n=0; for (const [ms,weight] of Object.entries(hist).sort(([a],[b]) => Number(a)-Number(b))) { n+=weight; if (n >= count*q) return Number(ms); }
     return null;
   };
-  return {count, outcomes: segmentation ? totals : null, segmentation: segmentation ? 'available' : 'unavailable',
+  return {count, knownOutcomes:totals, knownFailures, unknownVerdicts, outcomes: segmentation ? totals : null, segmentation: segmentation ? 'available' : 'unavailable',
     sumRtMs: sum, sumsqRtMs: sumsq,
     minRtMs: moments ? Math.min(...selected.map(r => r.min_rt_ms!)) : null,
     maxRtMs: moments ? Math.max(...selected.map(r => r.max_rt_ms!)) : null,

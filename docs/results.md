@@ -14,6 +14,12 @@ For example, consider 19 successful transactions at 10 ms and one HTTP 503 at 80
 
 The same population also has an outcome-specific row with `outcome: "failed_error_code"`. The writer produces a `COMBINED` label for consumers that need scenario totals. Adding blended rows to outcome rows, or `COMBINED` to its request labels, would count the same work twice. Transaction, request and step populations are independently selectable.
 
+A failed operation can have a measured duration and a known verdict even when its cause is unknown. The blended row includes that failure in `fail`. When every verdict in the bucket is known, the writer can emit the complete `passed` histogram. Individual failure-class histograms require a complete classification in that bucket. A sample with an unknown verdict makes the passed-only selection unavailable for its scope.
+
+During inspection, matching blended `succ` and `fail` counts can prove an empty passed population or identify a wholly passed bucket. Inspection can also recover a mixed bucket’s passed histogram by subtracting complete failure histograms when they account for every failure. An exact success count can survive without any retained distribution for those successes. Inspection then shows the count and an unavailable percentile. Runner, label, scenario, tier and time boundaries are kept separate during this check.
+
+A native input that uses the literal label `COMBINED` can represent a standalone population. A named label and a literal `COMBINED` in the same one-second scope collide with the rollup key. The writer rejects that collision.
+
 ## When results appear
 
 A streaming reader such as k6 publishes completed seconds while the run is active. It keeps two seconds of event time open for out-of-order results. After five seconds without new samples, it can publish its last observed second. If that reader later receives a sample for a second it already published, it counts the sample in the next open second.
@@ -36,7 +42,7 @@ Percentiles from the serialized histogram use the stored upper-equivalent keys. 
 
 The run aggregator keeps counts, sums, squared sums, bounds and millisecond histogram counts. To combine several seconds, executors or runners, merge the frequencies for corresponding latency buckets. Select the first bucket whose cumulative count reaches the desired fraction of the population. For the example above, the merged frequencies are 19 at 10 ms and one at 800 ms. Rank 19 gives p95 of 10 ms. Rank 20 gives p99 of 800 ms. Averaging the two executors’ p95 values would give 405 ms.
 
-Selecting **Passed** in the terminal gives 19 transactions and p99 of 10 ms. The unfiltered run still contains the HTTP 503. With the criterion `fail>0, continue as failed`, the runner completes the work and exits with code 3. Historical results which lack segmented histograms cannot establish a passed-only percentile.
+Selecting **Passed** in the terminal gives 19 transactions and p99 of 10 ms. The unfiltered run still contains the HTTP 503. With the criterion `fail>0, continue as failed`, the runner completes the work and exits with code 3. A mixed historical result needs enough retained histogram data to establish which timing buckets contain successful samples.
 
 ## Failure evidence
 
