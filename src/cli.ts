@@ -21,15 +21,17 @@ import { attachPlainTerminal } from './terminal/plain.js';
 import { RunCriteria, CriteriaExit } from './run-criteria.js';
 import { KeyboardInterrupt, runSession, resolveBuiltinPlan, resultSources } from './session.js';
 
-function takeControlOptions(): ControlIpcOptions | undefined {
-  const {MINIPERF_CONTROL_SOCKET:path, MINIPERF_CONTROL_TOKEN:token, MINIPERF_CONTROL_RUN_ID:expected,
+function takeControlOptions(): (ControlIpcOptions & {sessionId?:string}) | undefined {
+  const {MINIPERF_CONTROL_SOCKET:path, MINIPERF_CONTROL_TOKEN:token, MINIPERF_CONTROL_RUN_ID:expected, MINIPERF_CONTROL_SESSION_ID:sessionId,
     MAXOPERF_RUN_ID:managedRun, MAXOPERF_RUNNER_ID:runnerId} = process.env;
   delete process.env.MINIPERF_CONTROL_TOKEN;
   delete process.env.MINIPERF_CONTROL_SOCKET;
+  delete process.env.MINIPERF_CONTROL_SESSION_ID;
   if (path === undefined && token === undefined) return undefined;
   const runId=expected ?? managedRun;
   if (!path || !token || !runnerId || !runId || (managedRun && managedRun !== runId)) throw new Error('Incomplete or conflicting managed control configuration');
-  return {path, token, runId,runnerId};
+  if (sessionId!==undefined && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(sessionId)) throw Error('Invalid control session identifier');
+  return {path, token, runId,runnerId,sessionId};
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -66,6 +68,10 @@ async function main(argv: string[]): Promise<number> {
   };
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', interrupt);
+  if (ipcOptions?.sessionId && process.send) {
+    const {watchLocalRunOwner}=await import('./assistant/local-run.js');
+    await watchLocalRunOwner(ipcOptions.path,ipcOptions.token);
+  }
   let artifacts: RunArtifacts | undefined;
   let exitCode = 1;
   let ipc: Awaited<ReturnType<typeof serveControlIpc>> | undefined;
@@ -113,7 +119,7 @@ async function main(argv: string[]): Promise<number> {
     if (process.env.MAXOPERF_SCENARIO_MANIFEST) plan = await bindScenarioManifest(plan, process.env.MAXOPERF_SCENARIO_MANIFEST);
     const runId = ipcOptions?.runId ?? process.env.MAXOPERF_RUN_ID ?? randomUUID();
     const runnerId = process.env.MAXOPERF_RUNNER_ID ?? runId;
-    const sessionId = randomUUID();
+    const sessionId = ipcOptions?.sessionId ?? randomUUID();
     const controls = new ActiveControlRegistry({runId, sessionId, store:new FileRevisionStore(resolve(artifacts.directory,`control-${runId}`))});
     if (ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
     // The provider evaluates criteria in the uploaded workload.

@@ -77,6 +77,7 @@ export class CohortK6 implements LifecycleInstance {
   private server?:Server;
   private workers=new Map<string,Worker>();
   private dir='';private origin='';private token=randomBytes(32).toString('hex');private binary='';private env:NodeJS.ProcessEnv={};private context?:LifecycleContext;
+  private disableNativeApi=false;
   private requests:CohortRequest[]=[];private iterations=0;private initial=0;private maximum=0;private script='';private stopped=false;private started=false;
   constructor(private readonly config:Obj,private readonly owner:LifecycleContext,private readonly parse:(value:Obj)=>CohortRequest[]){}
   async prepare(context:LifecycleContext):Promise<void>{
@@ -89,7 +90,9 @@ export class CohortK6 implements LifecycleInstance {
     this.maximum=positive(opts['max-vus'],'max-vus',1000);this.initial=positive(this.config.concurrency??1,'concurrency',this.maximum);this.iterations=positive(this.config.iterations,'iterations');
     this.requests=this.parse(mapping(this.config.scenario,'scenario'));if(this.requests.some(r=>['miniperf-internal','miniperf-boundary'].includes(r.label)))throw Error('Reserved cohort sample label');
     const childEnv:NodeJS.ProcessEnv={...process.env};for(const [key,value] of Object.entries(mapping(this.config.env,'execution env'))){if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)||!['string','number','boolean'].includes(typeof value))throw Error('Invalid execution environment entry');childEnv[key]=String(value);}
-    const settings=mapping(this.config.moduleSettings,'moduleSettings');const unknownSettings=Object.keys(settings).filter(k=>!['path','cache-dir','mirror','proxy','downloads-disabled'].includes(k));if(unknownSettings.length)throw Error(`Unsupported k6 module options: ${unknownSettings.join(', ')}`);
+    const settings=mapping(this.config.moduleSettings,'moduleSettings');const unknownSettings=Object.keys(settings).filter(k=>!['path','cache-dir','mirror','proxy','downloads-disabled','disable-native-api'].includes(k));if(unknownSettings.length)throw Error(`Unsupported k6 module options: ${unknownSettings.join(', ')}`);
+    if (settings['disable-native-api']!==undefined && typeof settings['disable-native-api']!=='boolean') throw Error('disable-native-api must be boolean');
+    this.disableNativeApi=settings['disable-native-api']===true;
     const str=(key:string)=>{const value=settings[key];if(value!==undefined&&typeof value!=='string')throw Error(`${key} must be a string`);return value as string|undefined;};
     const tool=await resolveNativeTool('k6',{configuredPath:str('path'),cacheDir:str('cache-dir'),mirror:str('mirror'),proxy:str('proxy'),downloadsDisabled:settings['downloads-disabled']===true,env:childEnv,signal:context.signal});this.binary=tool.path;this.env=recordingEnvironment(context,tool.env);
     const root=typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir();await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'k6-cohort-'));
@@ -103,7 +106,7 @@ export class CohortK6 implements LifecycleInstance {
     await writeFile(this.script,`import http from 'k6/http'; import exec from 'k6/execution';
 ${capture ? captureScript : ''}
 export const options={vus:1,duration:'24h',noCookiesReset:true};
-const call=(path)=>http.post(__ENV.MINIPERF_COHORT_ORIGIN+path,JSON.stringify({id:__ENV.MINIPERF_COHORT_ID,token:__ENV.MINIPERF_COHORT_TOKEN}),{tags:{name:path==='/barrier'?'miniperf-boundary':'miniperf-internal'},timeout:'1h'});
+const call=(path)=>http.post(__ENV.MINIPERF_COHORT_ORIGIN+path,JSON.stringify({id:__ENV.MINIPERF_COHORT_ID,token:__ENV.MINIPERF_COHORT_TOKEN}),{tags:{name:path==='/barrier'?'miniperf-boundary':'miniperf-internal'},responseType:'text',timeout:'1h'});
 export default function(){
   const work=call('/work');
   if(work.status!==200)throw Error('Cohort admission failed');
@@ -148,7 +151,7 @@ export default function(){
       // k6 gives K6_CONSOLE_OUTPUT precedence even over an empty command-line value.
       // Capture must bind console markers to the private pipe before the script executes.
       const capture=this.config.captureErrorBodies===true;
-      let child:ChildProcess;try{child=spawn(this.binary,['run','--quiet',...(capture?['--console-output','','--log-output','stdout','--log-format','raw']:[]),'--out',`json=${file}`,this.script],{cwd:typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd(),env:{...this.env,...(capture&&{K6_CONSOLE_OUTPUT:''}),MINIPERF_COHORT_ID:id,MINIPERF_COHORT_TOKEN:this.token,MINIPERF_COHORT_ORIGIN:this.origin},stdio:['ignore',capture?'pipe':stdout,stderr]});}finally{closeSync(stdout);closeSync(stderr);}
+      let child:ChildProcess;try{child=spawn(this.binary,['run','--quiet',...(this.disableNativeApi?['--address','']:[]),...(this.env.K6_NO_USAGE_REPORT==='true'?['--no-usage-report']:[]),...(capture?['--console-output','','--log-output','stdout','--log-format','raw']:[]),'--out',`json=${file}`,this.script],{cwd:typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd(),env:{...this.env,...(capture&&{K6_CONSOLE_OUTPUT:''}),MINIPERF_COHORT_ID:id,MINIPERF_COHORT_TOKEN:this.token,MINIPERF_COHORT_ORIGIN:this.origin},stdio:['ignore',capture?'pipe':stdout,stderr]});}finally{closeSync(stdout);closeSync(stderr);}
       let launchError:Error|undefined;child.once('error',error=>{launchError=error;});
       const close=new Promise<{code:number|null;signal:NodeJS.Signals|null}>(resolve=>child.once('close',(code,signal)=>resolve({code,signal})));
       worker={id,partitionId:randomUUID(),iteration,child,close,file,offset:0,pending:'',decoder:new StringDecoder('utf8'),retired:false};this.workers.set(id,worker);ctx.state.worker=worker;
