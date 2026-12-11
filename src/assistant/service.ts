@@ -1,9 +1,8 @@
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, sidecarPath, type UntimedMarker } from '../untimed.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, realpath, rename, unlink, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { parseAllDocuments } from 'yaml';
+import { lstat, open, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { compileConfig } from '../config.js';
 import { compilePlan } from '../plan.js';
 import { lintConfig } from '../lint.js';
@@ -29,6 +28,10 @@ function displayDiff(before: string, after: string): string {
   return `--- current\n+++ proposed\n${clean(before).split('\n').map(s=>`- ${s}`).join('\n')}\n${clean(after).split('\n').map(s=>`+ ${s}`).join('\n')}`;
 }
 
+class WorkspaceSourceError extends Error {}
+type Validation = {valid: boolean; diagnostics: unknown[]; plan?: unknown};
+type WorkspaceFile = {path: string; text: string};
+
 export class AssistantService {
   private previews = new Map<string,{path:string;base:string;content:string}>();
   private root: string;
@@ -36,48 +39,101 @@ export class AssistantService {
   static async create(workspace: string, options: {allowWrites?:boolean;allowEvidenceDetails?:boolean} = {}): Promise<AssistantService> {
     return new AssistantService(await realpath(workspace), options.allowWrites === true, options.allowEvidenceDetails === true);
   }
-  private async path(path: string): Promise<string> {
+  private async path(path: string, rejectLinks = false): Promise<string> {
     if (!path || isAbsolute(path)) throw new Error('A workspace-relative path is required');
     const lexical = resolve(this.root,path);
     const rel = relative(this.root,lexical);
     if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error('Path is outside workspace');
+    if (rejectLinks) {
+      let component = this.root;
+      for (const part of rel.split(sep)) {
+        component = join(component, part);
+        if ((await lstat(component)).isSymbolicLink()) throw new WorkspaceSourceError('Configuration symlinks are not permitted');
+      }
+    }
     const actual = await realpath(lexical);
+    if (rejectLinks && actual !== lexical) throw new WorkspaceSourceError('Configuration symlinks are not permitted');
     const physical = relative(this.root,actual);
     if (physical === '..' || physical.startsWith(`..${sep}`) || isAbsolute(physical)) throw new Error('Path is outside workspace');
     return actual;
   }
-  private async read(path: string): Promise<{path:string;text:string}> {
-    const actual = await this.path(path);
-    const fd = await open(actual, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  private async read(path: string, rejectLinks = false): Promise<WorkspaceFile> {
+    const actual = await this.path(path, rejectLinks);
+    const fd = await open(actual, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
       const stat = await fd.stat();
       if (!stat.isFile() || stat.size > MAX_BYTES) throw new Error('File is not a bounded regular file');
-      return {path:actual,text:await fd.readFile('utf8')};
+      const bytes = await fd.readFile();
+      if (bytes.length > MAX_BYTES) throw new Error('File is not a bounded regular file');
+      const text = rejectLinks ? new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(bytes) : bytes.toString('utf8');
+      return {path:actual, text};
     } finally { await fd.close(); }
   }
-  async validateContent(content: string): Promise<{valid:boolean;diagnostics:unknown[];plan?:unknown}> {
-    if (Buffer.byteLength(content) > MAX_BYTES) throw new Error('Configuration exceeds size limit');
-    try {
-      const documents = parseAllDocuments(content);
-      if (documents.some(doc=>doc.errors.length)) return {valid:false,diagnostics:[{message:'Invalid YAML'}]};
-      const parsed = documents.map(doc=>doc.toJS()).filter(value=>value !== null);
-      if (parsed.some(value => !value || typeof value !== 'object' || Array.isArray(value))) return {valid:false,diagnostics:[{message:'Configuration must be a mapping'}]};
-      if (parsed.some(value => Object.keys(value).some(key => key.replace(/^[~$^]/,'') === 'included-configs'))) return {valid:false,diagnostics:[{message:'Included configurations are not permitted during assistant inspection'}]};
-      const {config} = await compileConfig([], {generated:parsed});
-      const lint = lintConfig(config);
-      const diagnostics = lint.problems;
-      if (diagnostics.length) return {valid:false,diagnostics:redact(diagnostics) as unknown[]};
-      const plan = compilePlan(config);
-      if (!plan.executions.length) return {valid:false,diagnostics:[{message:'At least one execution is required'}]};
-      return {valid:true,diagnostics:[],plan:redact(plan)};
-    } catch { return {valid:false,diagnostics:[{message:'Configuration could not be validated'}]}; }
+  private async readInclude(input: string, dirs: readonly string[], primary: WorkspaceFile): Promise<WorkspaceFile> {
+    const absolute = isAbsolute(input);
+    if (!input || /^(?:[/\\]{2}|~(?:$|[/\\]))/.test(input) ||
+        (!absolute && (/^[a-z][a-z0-9+.-]*:/i.test(input) || win32.isAbsolute(input)))) {
+      throw new WorkspaceSourceError('Network, URL and home-directory includes are not permitted');
+    }
+    for (const dir of new Set(dirs)) {
+      const candidate = resolve(dir, input);
+      const key = relative(this.root, candidate);
+      if (key === '..' || key.startsWith(`..${sep}`) || isAbsolute(key)) {
+        throw new WorkspaceSourceError('Configuration includes outside the workspace are not permitted');
+      }
+      if (candidate === primary.path) return primary;
+      try { return await this.read(key, true); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+    throw new WorkspaceSourceError('Included configuration was not found inside the workspace');
   }
-  async validate(path: string) { const file = await this.read(path); return this.validateContent(file.text); }
+  private async inspect(file: WorkspaceFile, proposed: string): Promise<{validation: Validation; baseDigest?: string}> {
+    const proposedBytes = Buffer.byteLength(proposed);
+    if (proposedBytes > MAX_BYTES) throw new Error('Configuration exceeds size limit');
+    const main = relative(this.root, file.path);
+    const primary = {path:file.path, text:proposed};
+    const inputs = new Map<string, string>();
+    let totalBytes = proposedBytes;
+    try {
+      const {config} = await compileConfig([main], {cwd: this.root, readSource: async (input, dirs, kind) => {
+        const source = kind === 'file' ? primary : await this.readInclude(input, dirs, primary);
+        const key = relative(this.root, source.path);
+        if (key !== main && !inputs.has(key)) {
+          totalBytes += Buffer.byteLength(source.text);
+          if (inputs.size >= 128 || totalBytes > 8 * MAX_BYTES) throw new WorkspaceSourceError('Configuration include limit exceeded');
+          inputs.set(key, digest(source.text));
+        }
+        return {path:source.path, content:source.text};
+      }});
+      const {problems} = lintConfig(config);
+      if (problems.length) return {validation: {valid:false, diagnostics:redact(problems) as unknown[]}};
+      const plan = compilePlan(config);
+      if (!plan.executions.length) return {validation:{valid:false, diagnostics:[{message:'At least one execution is required'}]}};
+      const baseDigest = digest(JSON.stringify([file.path, digest(file.text), digest(proposed), [...inputs]]));
+      return {baseDigest, validation:{valid:true, diagnostics:[], plan:redact(plan)}};
+    } catch (error) {
+      const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined;
+      let message = 'Configuration could not be validated';
+      if (error instanceof WorkspaceSourceError) message = error.message;
+      else if (cause === 'Invalid YAML configuration') message = 'Invalid YAML';
+      else if (cause === 'Configuration document must be a mapping') message = 'Configuration must be a mapping';
+      return {validation:{valid:false, diagnostics:[{message}]}};
+    }
+  }
+  async validateContent(content: string): Promise<Validation> {
+    return (await this.inspect({path:join(this.root, '<input>'), text:content}, content)).validation;
+  }
+  async validate(path: string) {
+    const file = await this.read(path, true);
+    return (await this.inspect(file, file.text)).validation;
+  }
   async preview(path: string, content: string) {
-    const file = await this.read(path);
-    const validation = await this.validateContent(content);
-    if (!validation.valid) return validation;
-    const baseDigest = digest(file.text), previewId = randomUUID();
+    const file = await this.read(path, true);
+    const {validation, baseDigest} = await this.inspect(file, content);
+    if (!baseDigest) return validation;
+    const previewId = randomUUID();
     if (this.previews.size >= 100) this.previews.delete(this.previews.keys().next().value!);
     this.previews.set(previewId,{path:file.path,base:baseDigest,content:digest(content)});
     return {...validation,baseDigest,previewId,diff:displayDiff(file.text,content)};
@@ -86,16 +142,15 @@ export class AssistantService {
     if (!this.allowWrites || !confirmed) throw new Error('Write requires enabled workspace access and explicit confirmation');
     const preview = this.previews.get(previewId);
     this.previews.delete(previewId);
-    const file = await this.read(path);
-    if (!preview || preview.path !== file.path || preview.base !== baseDigest || preview.content !== digest(content) || digest(file.text) !== baseDigest) throw new Error('Preview is missing or base content has changed');
-    const validation = await this.validateContent(content);
-    if (!validation.valid) throw new Error('Proposed configuration is invalid');
-    const temp = resolve(dirname(file.path), `.miniperf-${randomUUID()}.tmp`);
+    const actual = await this.path(path, true);
+    if (!preview || preview.path !== actual || preview.base !== baseDigest || preview.content !== digest(content)) throw new Error('Preview is missing or content has changed');
+    const temp = resolve(dirname(actual), `.miniperf-${randomUUID()}.tmp`);
     try {
       await writeFile(temp,content,{flag:'wx',mode:0o600});
-      const check = await this.read(path);
-      if (check.path !== file.path || digest(check.text) !== baseDigest) throw new Error('Base content has changed');
-      await rename(temp,file.path);
+      const current = await this.read(path, true);
+      const review = await this.inspect(current, content);
+      if (current.path !== actual || review.baseDigest !== baseDigest) throw new Error('Reviewed input has changed or is no longer valid');
+      await rename(temp,actual);
     } finally { await unlink(temp).catch(() => {}); }
     return {applied:true,digest:digest(content)};
   }

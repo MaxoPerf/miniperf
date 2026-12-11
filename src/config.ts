@@ -26,7 +26,10 @@ const yamlOptions: SchemaOptions & DocumentOptions = {
 
 type Mapping = Record<string, unknown>;
 type Container = Mapping | unknown[];
+type SourceKind = 'file' | 'base-file' | 'include';
 export interface ConfigOptions {
+  /** Supply all source bytes in inspection mode, including the proposed primary document. */
+  readSource?: (input: string, searchDirs: readonly string[], kind: SourceKind) => Promise<{path: string; content: string}>;
   cwd?: string;
   overrides?: string[];
   aliases?: string[];
@@ -221,16 +224,23 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
     }
     return candidates[0];
   };
-  const load = async (input: string, kind: 'file' | 'base-file' | 'include', origin?: string): Promise<void> => {
+  const load = async (input: string, kind: SourceKind, origin?: string): Promise<void> => {
+    let supplied: {path: string; content: string} | undefined;
     let path: string;
-    try { path = await discover(input, origin); }
-    catch { throw new Error('Invalid configuration location'); }
+    if (options.readSource) {
+      supplied = await options.readSource(input, [cwd, ...searchPaths], kind);
+      path = supplied.path;
+    } else {
+      try { path = await discover(input, origin); }
+      catch { throw new Error('Invalid configuration location'); }
+    }
     if (kind === 'include' && visited.has(path)) return;
     visited.add(path);
     try {
       let content: string;
       let actualPath = path;
-      if (isHttp(path)) {
+      if (supplied) content = supplied.content;
+      else if (isHttp(path)) {
         let response: Response;
         try { response = await fetch(path, { signal: AbortSignal.timeout(30_000) }); }
         catch { throw new Error('Remote request failed'); }
@@ -260,7 +270,7 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
       sources.push({ kind, id: sourceId(actualPath) });
     } catch (error) {
       const description = isHttp(path) ? sourceId(path) : input;
-      throw new Error(`Error reading configuration ${description}: ${error instanceof Error ? error.message : 'unknown error'}`);
+      throw new Error(`Error reading configuration ${description}: ${error instanceof Error ? error.message : 'unknown error'}`, {cause:error});
     }
   };
   if (options.defaults) {

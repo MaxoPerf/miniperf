@@ -9,7 +9,7 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
   try {
     const [operation,...args] = argv;
     if (!operation || operation === '--help') {
-      out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH] [--file PATH --content YAML] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
+      out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
       return 0;
     }
     if (!['author','diagnose','explain'].includes(operation)) throw new Error('Unknown assistant operation');
@@ -27,7 +27,12 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       const result = await service.results(values['--results']);
       out(`${JSON.stringify({operation,results:result})}\n`);
     }
-    if (values['--file'] || values['--content']) {
+    if (values['--file'] && values['--content'] === undefined && operation === 'author') {
+      if (values['--apply'] || values['--confirm'] || values['--base-digest']) throw new Error('Apply requires a file and proposed content');
+      const validation = await service.validate(values['--file']);
+      out(`${JSON.stringify({operation,validation})}\n`);
+      if (!validation.valid) return 1;
+    } else if (values['--file'] || values['--content'] !== undefined) {
       if (operation !== 'author' || !values['--file'] || values['--content'] === undefined) throw new Error('Author preview requires --file and --content');
       const preview = await service.preview(values['--file'],values['--content']);
       if (!preview.valid || !('baseDigest' in preview)) { out(`${JSON.stringify({operation,preview})}\n`); return 1; }
