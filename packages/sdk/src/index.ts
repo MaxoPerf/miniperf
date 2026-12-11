@@ -46,7 +46,26 @@ export interface SampleConsumerInstance extends LifecycleInstance {
 export interface SampleConsumerModule extends LifecycleModule {
   create(config: unknown, context: LifecycleContext): Awaitable<SampleConsumerInstance>;
 }
-export interface Panel { render?(context: LifecycleContext): Awaitable<string> }
+/** Scalar evidence from the same selected population as the terminal detail pane. */
+export interface PanelSelection {
+  readonly schemaVersion: '1.0.0';
+  readonly scenarioId?: string;
+  readonly sampleKind: 'transaction' | 'step' | 'request';
+  readonly outcome: 'all' | 'passed' | 'failed_error_code' | 'failed_assertion';
+  readonly window: 'run' | 'latest' | 'last30s' | number;
+  readonly fromMs?: number;
+  readonly toMs?: number;
+  readonly count: number | null;
+  readonly knownFailures: number | null;
+  readonly p95Ms: number | null;
+  readonly p99Ms: number | null;
+}
+export interface Panel {
+  /** Render a snapshot in a worker. Cancellation closes the view. */
+  renderView?(selection: PanelSelection, signal: AbortSignal): Awaitable<string>;
+  /** Stateful lifecycle hook supported by earlier SDKs. */
+  render?(context: LifecycleContext): Awaitable<string>;
+}
 /** Host-supplied settings for installed tools and command contributions. */
 export interface ToolContext extends LifecycleContext {
   readonly projectDir?: string;

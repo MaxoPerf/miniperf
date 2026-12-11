@@ -118,3 +118,9 @@ npx miniperf mcp --workspace . --plugin example-miniperf-latency
 A client lists `plugin.latency.budget`, including its input schema. Names use `plugin.<manifest-id>.<contribution-id>`. Repeated or ambiguous names fail registration. Launching the server explicitly enables the named installed package for that session. Install trusted packages. The host calls their code in disposable Node workers, which retain the local account's operating-system permissions.
 
 The host accepts four concurrent extension calls per session and rejects additional calls while those slots are occupied. Each call has a five-second deadline and accepts up to 16 KiB of arguments. The selected data and returned JSON object each have a 64 KiB limit. Discovery accepts up to 16 packages and 64 tools within ten seconds. Discovery and evaluation use separate workers, so each evaluation must initialize its own state.
+
+### Terminal panels
+
+Press `p` to open the next installed panel. Implement `renderView(selection, signal)` to show the selected scenario's sample count, known failures, p95 and p99. The `panel-selection@1.0.0` schema includes the sample tier, outcome filter, window and inclusive/exclusive UTC millisecond bounds. A null count means that the outcome breakdown is unavailable. A null percentile means timing is unavailable. The percentiles come from the same merged histogram as the terminal detail pane.
+
+Each invocation loads the installed package in a fresh worker. Return up to 16 KiB of plain text within five seconds. Escape, changing selection or closing the terminal cancels the view. A panel can await the supplied signal during an expensive operation. A worker that stalls is terminated and the workload continues. Earlier extensions using `render(context)` retain their in-process lifecycle context and should return promptly.

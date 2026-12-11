@@ -1954,5 +1954,110 @@
     },
     "digest": "sha256:0e2eaf439b2123b335389dfe115abd7e992c1d4e8d4d5f89d6ad7f9689806238",
     "changes": "Initial read-only tool metadata and scalar option schemas"
+  },
+  {
+    "id": "panel-selection",
+    "version": "1.0.0",
+    "owner": "miniperf-sdk",
+    "producers": [
+      "terminal"
+    ],
+    "consumers": [
+      "terminal view plugins"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:panel-selection:1.0.0",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0.0"
+        },
+        "scenarioId": {
+          "type": "string"
+        },
+        "sampleKind": {
+          "enum": [
+            "transaction",
+            "step",
+            "request"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "all",
+            "passed",
+            "failed_error_code",
+            "failed_assertion"
+          ]
+        },
+        "window": {
+          "anyOf": [
+            {
+              "enum": [
+                "run",
+                "latest",
+                "last30s"
+              ]
+            },
+            {
+              "type": "integer",
+              "x-unit": "epoch milliseconds"
+            }
+          ]
+        },
+        "fromMs": {
+          "type": "integer",
+          "x-unit": "epoch milliseconds"
+        },
+        "toMs": {
+          "type": "integer",
+          "x-unit": "epoch milliseconds"
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "knownFailures": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "p95Ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "x-unit": "milliseconds"
+        },
+        "p99Ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "x-unit": "milliseconds"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sampleKind",
+        "outcome",
+        "window",
+        "count",
+        "knownFailures",
+        "p95Ms",
+        "p99Ms"
+      ]
+    },
+    "digest": "sha256:8f4d46f95b12af5400a09e60f32bb1c8eb5e2679da66297983da9334160597d4",
+    "changes": "Initial versioned terminal selection with filtered counts and HDR percentiles"
   }
 ]

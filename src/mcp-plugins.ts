@@ -1,37 +1,13 @@
-import { setTimeout as delay } from 'node:timers/promises';
-import { Worker } from 'node:worker_threads';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AssistantService } from './assistant/service.js';
 import type { ResultFilter } from './results.js';
 import type { ToolListing, WorkerRequest } from './mcp-plugin-worker.js';
 
-async function inWorker(request:WorkerRequest, signal:AbortSignal):Promise<unknown> {
-  signal.throwIfAborted();
-  const worker = new Worker(new URL('./mcp-plugin-worker.js',import.meta.url), {
-    workerData:request,stdout:true,stderr:true,env:{},execArgv:[],resourceLimits:{maxOldGenerationSizeMb:64},
-  });
-  worker.stdout.resume();
-  worker.stderr.resume();
-  let abort!:()=>void;
-  try {
-    const raw = await new Promise<string>((resolve,reject) => {
-      abort = () => {worker.postMessage('abort'); reject(signal.reason);};
-      signal.addEventListener('abort',abort,{once:true});
-      worker.once('message',reply => {
-        if (typeof reply?.result === 'string' && Buffer.byteLength(reply.result) <= 64*1024) resolve(reply.result);
-        else reject(new Error(typeof reply?.error === 'string' ? reply.error.slice(0,512) : 'Invalid plugin reply'));
-      });
-      worker.once('error',reject);
-      worker.once('exit',code => reject(new Error(`MCP extension exited before replying (status ${code})`)));
-      if (signal.aborted) abort();
-    });
-    return JSON.parse(raw);
-  } finally {
-    signal.removeEventListener('abort',abort);
-    if (signal.aborted) await delay(50); // Let cooperative handlers observe cancellation before terminating.
-    await worker.terminate();
-  }
+import { callExtensionWorker } from './extension-worker.js';
+
+function inWorker(request:WorkerRequest, signal:AbortSignal) {
+  return callExtensionWorker(new URL('./mcp-plugin-worker.js',import.meta.url), request, signal);
 }
 
 export async function registerPluginTools(server:McpServer, service:AssistantService, workspace:string,

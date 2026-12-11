@@ -148,6 +148,21 @@ entries.push({id:'scenario-kpi-untimed',version:'1.0.0',owner:'miniperf',produce
 entries.push({id:'mcp-read-tool',version:'1.0.0',owner:'miniperf-sdk',producers:['MCP plugins'],consumers:['local MCP server'],
   schema:mcpReadToolSchema,digest:`sha256:${createHash('sha256').update(JSON.stringify(mcpReadToolSchema)).digest('hex')}`,
   changes:'Initial read-only tool metadata and scalar option schemas'});
+const panelCount = {type:['integer','null'], minimum:0};
+const panelTime = {type:['number','null'], minimum:0, 'x-unit':'milliseconds'};
+const panelSelectionSchema = {
+  $schema:'https://json-schema.org/draft/2020-12/schema', $id:'urn:miniperf:panel-selection:1.0.0',
+  type:'object', additionalProperties:false, properties:{
+    schemaVersion:{const:'1.0.0'}, scenarioId:str, sampleKind:{enum:['transaction','step','request']},
+    outcome:{enum:['all','passed','failed_error_code','failed_assertion']},
+    window:{anyOf:[{enum:['run','latest','last30s']},{type:'integer','x-unit':'epoch milliseconds'}]},
+    fromMs:{type:'integer','x-unit':'epoch milliseconds'}, toMs:{type:'integer','x-unit':'epoch milliseconds'},
+    count:panelCount, knownFailures:panelCount, p95Ms:panelTime, p99Ms:panelTime,
+  }, required:['schemaVersion','sampleKind','outcome','window','count','knownFailures','p95Ms','p99Ms'],
+};
+entries.push({id:'panel-selection',version:'1.0.0',owner:'miniperf-sdk',producers:['terminal'],consumers:['terminal view plugins'],
+  schema:panelSelectionSchema,digest:`sha256:${createHash('sha256').update(JSON.stringify(panelSelectionSchema)).digest('hex')}`,
+  changes:'Initial versioned terminal selection with filtered counts and HDR percentiles'});
 export const catalog = freeze(entries);
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const validators = new Map(catalog.map(entry => [`${entry.id}@${entry.version}`, ajv.compile(entry.schema)]));

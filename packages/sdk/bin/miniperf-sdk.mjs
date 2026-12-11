@@ -27,7 +27,7 @@ async function scaffold(destination, typescript) {
     await writeFile(join(dir, 'tsconfig.json'), `${JSON.stringify(tsconfig, null, 2)}\n`, {flag:'wx'});
   }
   await writeFile(join(dir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`, {flag:'wx'});
-  if (!typescript) await writeFile(join(dir, 'index.js'), `/** @type {import('@maxoperf/miniperf-sdk').Plugin} */\nexport default {\n  manifest: { id: ${JSON.stringify(name)}, packageVersion: '0.1.0', sdkVersion: '^0.1.0', configSchema: { type: 'object' }, hooks: ['check'], sampleKinds: ['request'], controls: [], capabilities: [] },\n  contributions: {\n    executors: { hello: { create() { return { async check(context) { await context.emit({ kind: 'request', timestamp: Date.now() }); return true; } }; } } },\n    reporters: { output: { onSample(sample) { console.log(sample.kind); } } },\n    panels: { overview: { render() { return 'Hello from the extension'; } } }\n  }\n};\n`, {flag:'wx'});
+  if (!typescript) await writeFile(join(dir, 'index.js'), `/** @type {import('@maxoperf/miniperf-sdk').Plugin} */\nexport default {\n  manifest: { id: ${JSON.stringify(name)}, packageVersion: '0.1.0', sdkVersion: '^0.1.0', configSchema: { type: 'object' }, hooks: ['check'], sampleKinds: ['request'], controls: [], capabilities: [] },\n  contributions: {\n    executors: { hello: { create() { return { async check(context) { await context.emit({ kind: 'request', timestamp: Date.now() }); return true; } }; } } },\n    reporters: { output: { onSample(sample) { console.log(sample.kind); } } },\n    panels: { overview: { renderView() { return 'Hello from the extension'; } } }\n  }\n};\n`, {flag:'wx'});
   console.log(`Created ${dir}`);
 }
 const json = async file => JSON.parse(await readFile(resolve(file), 'utf8'));
@@ -153,6 +153,11 @@ async function check(file, options) {
     if (primary || failure) throw primary ?? failure;
   }
   for (const reporter of reporters) if (reporter.flush) await bounded('reporter flush', () => reporter.flush(context));
+  for (const panel of Object.values(plugin.contributions.panels ?? {})) {
+    if (!panel.renderView) continue;
+    const view = {schemaVersion:'1.0.0', sampleKind:'transaction', outcome:'all', window:'run', count:0, knownFailures:0, p95Ms:null, p99Ms:null};
+    if (typeof await bounded('panel renderView', () => panel.renderView(view, controller.signal)) !== 'string') throw new Error('Panel renderView() must return a string');
+  }
   for (const panel of Object.values(plugin.contributions.panels ?? {})) if (panel.render && typeof await bounded('panel render', () => panel.render(context)) !== 'string') throw new Error('Panel render() must return a string');
   if (failure) throw failure;
   console.log('Conformance passed');

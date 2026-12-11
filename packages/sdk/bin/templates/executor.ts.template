@@ -53,7 +53,7 @@ const plugin: Plugin = {
         },
       },
     },
-    panels: { overview: { render() { return 'Timing local package reads'; } } },
+    panels: { overview: { renderView(view) { return `Local package reads: ${view.count ?? 'unavailable'}`; } } },
   },
 };
 

@@ -1,3 +1,4 @@
+import type { PanelSelection } from '@maxoperf/miniperf-sdk';
 import type { ReadStream } from 'node:tty';
 import { ConcurrencySheet } from './controls.js';
 import type { ControlCommand } from '../control.js';
@@ -11,7 +12,7 @@ export type TerminalFilter = 'all' | SampleOutcome;
 /** A numeric window pins one observed epoch second (in milliseconds). */
 export type TerminalWindow = 'run' | 'latest' | 'last30s' | number;
 export type TerminalStatus = 'starting' | 'running' | 'stopping' | 'completed' | 'failed' | 'saved';
-export interface TerminalPanel { id: string; title: string; render(): string | Promise<string>; dispose?(): void | Promise<void> }
+export interface TerminalPanel { id: string; title: string; render(selection: PanelSelection, signal: AbortSignal): string | Promise<string>; dispose?(): void | Promise<void> }
 export interface TerminalState { aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; tier?: SampleKind; window?: TerminalWindow; selectedId?: string; evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceNotice?: string; evidenceError?: string; detail?: boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number }
 export interface TerminalControlTarget { registrationId?: string; canRefreshObservation?: boolean; actorId: string; runId: string; sessionId: string; runnerId: string; scenarioId: string; revision: number | undefined; observed?: unknown; observationError?: string; capabilities: readonly {kind: string; unit?: string; direction?: 'increase-only'}[] }
 export interface TerminalControls { refreshRevisions?():Promise<void>; refreshSnapshots?(timeoutMs?:number):Promise<void>; targets(): readonly TerminalControlTarget[]; command(actorId: string, command: ControlCommand): Promise<RegistryReceipt>; subscribe?(listener: (event: ControlEvent) => void): () => void }
@@ -191,7 +192,8 @@ export function attachTerminal(options: TerminalOptions) {
   let status: TerminalStatus='starting', filter: TerminalFilter=options.initialFilter ?? 'all', selectedId: string | undefined, detail=false, panelText='';
   let tier: SampleKind = 'transaction', window: TerminalWindow = 'run';
   let helpOpen = false, helpQuery = '';
-  let panelIndex=-1, lastFrame='', confirmStop=false, panelGeneration=0;
+  let panelIndex=-1, lastFrame='', confirmStop=false;
+  let panelRequest: AbortController | undefined;
   let detailScroll=0, evidenceIndex=0;
   const render=() => {
     if(!tty || disposed)return;
@@ -227,6 +229,35 @@ export function attachTerminal(options: TerminalOptions) {
   };
   const controls = new ConcurrencySheet(options.controls,()=>!disposed && status==='running',render,observedText);
   const stop=() => { if(status==='stopping'||status==='completed'||status==='failed'||status==='saved')return;status='stopping';render();options.onStop?.(); };
+  const closePanel = () => {
+    panelRequest?.abort();
+    panelRequest = undefined;
+    panelText = '';
+  };
+  const showPanel = async (panel: TerminalPanel) => {
+    closePanel();
+    const request = new AbortController();
+    panelRequest = request;
+    const index = options.aggregator.scopeIndex(tier, filter);
+    const scenarioId = selectedId && index.scenarios.has(selectedId) ? selectedId : [...index.scenarios.keys()].sort()[0];
+    const bounds = windowScope(window, index.latestMs).bounds;
+    const stats = scenarioId ? options.aggregator.snapshot({sampleKind:tier, outcome:filter, scenarioId, ...bounds}) : undefined;
+    const selection: PanelSelection = {
+      schemaVersion:'1.0.0', sampleKind:tier, outcome:filter, window, scenarioId, fromMs:bounds.fromMs, toMs:bounds.toMs,
+      count:stats?.selectionUnavailable ? null : stats?.count ?? 0,
+      knownFailures:stats?.selectionUnavailable ? null : stats?.knownFailures ?? 0,
+      p95Ms:stats?.p95Ms ?? null, p99Ms:stats?.p99Ms ?? null,
+    };
+    panelText = `${safe(panel.title)}: loading`;
+    render();
+    try {
+      const result = await panel.render(selection, request.signal);
+      if (!request.signal.aborted) panelText = `${safe(panel.title)}\n${result.slice(0,16384)}`;
+    } catch (error) {
+      if (!request.signal.aborted) panelText = `${safe(panel.title)}: ${safe(error instanceof Error ? error.message : error)}`;
+    }
+    if (!request.signal.aborted) render();
+  };
   const handleKey=(value: string) => {
     if(value==='\x03'){if(status==='completed'||status==='failed'||status==='saved')options.onExit?.('interrupt');else stop();return;}
     if(confirmStop){if(value==='y'){confirmStop=false;stop();}else if(value==='n'||value==='\x1b'){confirmStop=false;render();}return;}
@@ -269,11 +300,11 @@ export function attachTerminal(options: TerminalOptions) {
     else if(value==='r' && detail){evidenceIndex++;detailScroll=0;}
     else if(value===']' && detail)detailScroll++;
     else if(value==='[' && detail)detailScroll=Math.max(0,detailScroll-1);
-    else if(value==='\x1b'){detail=false;panelText='';}
+    else if(value==='\x1b'){detail=false;closePanel();}
     else if(value==='p' && options.panels?.length){
-      const panel=options.panels[++panelIndex%options.panels.length];const generation=++panelGeneration;panelText=`${safe(panel.title)}: loading`;render();
-      Promise.resolve().then(()=>panel.render()).then(text=>{if(!disposed && generation===panelGeneration){panelText=`${safe(panel.title)}\n${text}`;render();}},error=>{if(!disposed && generation===panelGeneration){panelText=`${safe(panel.title)}: ${safe(error instanceof Error?error.message:error)}`;render();}});
+      void showPanel(options.panels[++panelIndex % options.panels.length]);
     }
+    if (panelRequest && ['k','j','\x1b[A','\x1b[B','t','f','w',',','.'].includes(value)) closePanel();
     render();
   };
   let keyBuffer='', escapeTimer: NodeJS.Timeout | undefined;
@@ -305,6 +336,6 @@ export function attachTerminal(options: TerminalOptions) {
       render();
     },
     finish(next: 'completed'|'failed'|'saved'){status=next;render();},
-    dispose(){if(disposed)return;disposed=true;unsubscribe?.();if(escapeTimer)clearTimeout(escapeTimer);if(ticker)clearInterval(ticker);if(tty){input.off('data',key);output.off('resize',resize);(input as ReadStream).setRawMode(originalRaw);input.pause();output.write('\x1b[?25h\x1b[?1049l');}for(const panel of options.panels??[])Promise.resolve().then(()=>panel.dispose?.()).catch(()=>{});},
+    dispose(){if(disposed)return;disposed=true;closePanel();unsubscribe?.();if(escapeTimer)clearTimeout(escapeTimer);if(ticker)clearInterval(ticker);if(tty){input.off('data',key);output.off('resize',resize);(input as ReadStream).setRawMode(originalRaw);input.pause();output.write('\x1b[?25h\x1b[?1049l');}for(const panel of options.panels??[])Promise.resolve().then(()=>panel.dispose?.()).catch(()=>{});},
   };
 }

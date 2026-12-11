@@ -1,3 +1,5 @@
+import { callExtensionWorker } from './extension-worker.js';
+import type { TerminalPanel } from './terminal/index.js';
 import { recordingProxy, type RecorderScope } from './services/proxy-recorder.js';
 import { basename } from 'node:path';
 import { replaceArchiveReferences, unpackedInputs } from './services/unpacker.js';
@@ -144,7 +146,7 @@ export interface SessionOptions {
   criteriaResults?: ()=>{name:string;triggered:boolean;fail:boolean;unavailable:boolean;message?:string}[];
   onSourceComplete?: (index: number) => void;
   beforeReportFlush?: ()=>Promise<void>;
-  onPanels?: (panels: {id:string; title:string; render:()=>Promise<string>}[])=>void;
+  onPanels?: (panels: TerminalPanel[])=>void;
   onSample?: (sample: SampleEvent) => void | Promise<void>;
 }
 export async function runSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {
@@ -211,7 +213,17 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     entrypoint:options.entrypoint, installers:registry.installers, toolSettings:moduleSettings, criteriaResults:options.criteriaResults, results:sharedResults, output:options.log ?? (()=>{}),
     stopReason:()=>({exitCode:failed ? 1 : 0, message:failure instanceof Error ? failure.message : undefined}),
   });
-  options.onPanels?.([...registry.panels].map(([id,panel])=>({id,title:id,render:async()=>await panel.render?.(context) ?? ''})));
+  options.onPanels?.([...registry.panels].map(([id, panel]): TerminalPanel => {
+    if (!panel.renderView) return {id, title:id, render:async () => await panel.render?.(context) ?? ''};
+    const owner = resolved.find(plugin => id.startsWith(plugin.id + ':'))!;
+    return {id, title:id, async render(selection, dismissed) {
+      const signal = AbortSignal.any([dismissed, context.signal, AbortSignal.timeout(5000)]);
+      const output = await callExtensionWorker(new URL('./terminal/panel-worker.js', import.meta.url),
+        {projectDir:options.projectDir, packageName:owner.package, id, selection}, signal);
+      if (typeof output !== 'string') throw new Error('Panel must return text');
+      return output;
+    }};
+  }));
   const prepareInOrder = plan.services.some(service => service.module === 'unpacker' && (service['run-at'] ?? 'local') === plan.provisioning);
   const started:LifecycleInstance[] = [];
   const monitor = new AbortController();
