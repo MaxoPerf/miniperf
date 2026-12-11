@@ -112,11 +112,12 @@ test('native k6 cohort handles binary, empty, lost connections and redirects ind
 });
 
 test('force stopping a second held iteration retains the completed failure once and omits the unfinished exchange', native, async t=>{
-  let hits=0,interrupted=0;
+  let hits=0;
+  const closedResponses=[];
   const f=await fixture(t,(_req,res)=>{
     hits++;
     if(hits%2){res.writeHead(503,{'Content-Type':'text/plain'});res.end('first response');}
-    else res.once('close',()=>interrupted++);
+    else closedResponses.push(once(res,'close'));
   });
   for(const enabled of [false,true]){
     const before=hits;
@@ -124,6 +125,8 @@ test('force stopping a second held iteration retains the completed failure once 
     await until(()=>hits===before+2);
     const stop=await run.controller().command({runId:'run',sessionId:'session',revision:1,previousRevision:0,correlationId:'stop',kind:'stop',mode:'force',deadlineMs:10000});
     assert.equal(stop.status,'applied');await run.done;
+    // The target observes the TCP close independently of the child process exit.
+    await closedResponses.at(-1);
     const samples=run.events.filter(x=>x.kind==='observation');
     assert.equal(samples.length,1);assert.equal(samples[0].outcome,'failed_error_code');
     const captured=run.events.filter(x=>x.kind==='failed-exchange');
@@ -133,7 +136,7 @@ test('force stopping a second held iteration retains the completed failure once 
       assert.equal(readEvidence(run.path).filter(x=>x.role==='last_n').length,1);
     }
   }
-  assert.equal(interrupted,2);
+  assert.equal(closedResponses.length,2);
 });
 
 test('cohort capture keeps its raw exchange marker out of a configured k6 console log',native,async t=>{
