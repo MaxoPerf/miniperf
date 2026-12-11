@@ -1,0 +1,60 @@
+import { readFile } from 'node:fs/promises';
+import type { Plugin } from '@maxoperf/miniperf-sdk';
+
+const id = __PLUGIN_ID__;
+const plugin: Plugin = {
+  manifest: {
+    id,
+    packageVersion: '0.1.0',
+    sdkVersion: '^0.1.0',
+    configSchema: {
+      type: 'object',
+      properties: { scenarioId: { type: 'string', minLength: 1 }, scenarioName: { type: 'string' } },
+      required: ['scenarioId'],
+      examples: [{ scenarioId: 'example', scenarioName: 'package-read' }],
+    },
+    hooks: ['check'],
+    sampleKinds: ['transaction'],
+    controls: [],
+    capabilities: [],
+  },
+  contributions: {
+    executors: {
+      hello: {
+        create(config) {
+          if (typeof config !== 'object' || config === null || !('scenarioId' in config) || typeof config.scenarioId !== 'string' || !config.scenarioId) {
+            throw new Error('Expected the execution scenarioId');
+          }
+          const scenarioId = config.scenarioId;
+          const scenarioRef = 'scenarioName' in config && typeof config.scenarioName === 'string' ? config.scenarioName : scenarioId;
+          return {
+            async check(context) {
+              const timestamp = Date.now();
+              const started = performance.now();
+              const data = await readFile(new URL('../package.json', import.meta.url), { signal: context.signal });
+              const elapsedMs = performance.now() - started;
+              await context.emit({
+                kind: 'observation', timestamp, timestampMs: timestamp,
+                scenarioId, scenarioRef, executor: `${id}:hello`, label: 'Read package.json',
+                sampleKind: 'transaction', outcome: 'passed', elapsedMs, bytes: data.byteLength,
+              });
+              return true;
+            },
+          };
+        },
+      },
+    },
+    reporters: {
+      output: {
+        onSample(sample) {
+          if (sample.kind === 'observation' && sample.executor === `${id}:hello`) {
+            console.log(`${sample.scenarioRef}: ${sample.label} (${sample.bytes} bytes, ${sample.elapsedMs} ms)`);
+          }
+        },
+      },
+    },
+    panels: { overview: { render() { return 'Timing local package reads'; } } },
+  },
+};
+
+export default plugin;

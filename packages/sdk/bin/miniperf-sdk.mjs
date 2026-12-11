@@ -5,14 +5,29 @@ import { satisfies, valid, gte } from 'semver';
 import { basename, dirname, resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-async function scaffold(destination) {
+async function scaffold(destination, typescript) {
   const dir = resolve(destination);
   const name = basename(dir);
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(name)) throw new Error('Directory name must be a lowercase npm package name');
   await mkdir(dir); // Refuse to overwrite an existing project.
   const pkg = {name, version:'0.1.0', type:'module', exports:'./index.js', files:['index.js'], peerDependencies:{'@maxoperf/miniperf-sdk':'^0.1.0'}};
+  if (typescript) {
+    pkg.exports = { '.': { types: './dist/index.d.ts', import: './dist/index.js' } };
+    pkg.files = ['dist'];
+    pkg.scripts = { build: 'tsc -p tsconfig.json', prepack: 'npm run build' };
+    pkg.devDependencies = { '@types/node': '^22.15.0', typescript: '~5.9.3' };
+    const tsconfig = { compilerOptions: {
+      target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', lib: ['ES2022'], types: ['node'],
+      strict: true, noEmitOnError: true, declaration: true, sourceMap: true, inlineSources: true,
+      rootDir: 'src', outDir: 'dist',
+    }, include: ['src/**/*.ts'] };
+    await mkdir(join(dir, 'src'));
+    const template = await readFile(new URL('./templates/executor.ts.template', import.meta.url), 'utf8');
+    await writeFile(join(dir, 'src/index.ts'), template.replace('__PLUGIN_ID__', JSON.stringify(name)), {flag:'wx'});
+    await writeFile(join(dir, 'tsconfig.json'), `${JSON.stringify(tsconfig, null, 2)}\n`, {flag:'wx'});
+  }
   await writeFile(join(dir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`, {flag:'wx'});
-  await writeFile(join(dir, 'index.js'), `/** @type {import('@maxoperf/miniperf-sdk').Plugin} */\nexport default {\n  manifest: { id: ${JSON.stringify(name)}, packageVersion: '0.1.0', sdkVersion: '^0.1.0', configSchema: { type: 'object' }, hooks: ['check'], sampleKinds: ['request'], controls: [], capabilities: [] },\n  contributions: {\n    executors: { hello: { create() { return { async check(context) { await context.emit({ kind: 'request', timestamp: Date.now() }); return true; } }; } } },\n    reporters: { output: { onSample(sample) { console.log(sample.kind); } } },\n    panels: { overview: { render() { return 'Hello from the extension'; } } }\n  }\n};\n`, {flag:'wx'});
+  if (!typescript) await writeFile(join(dir, 'index.js'), `/** @type {import('@maxoperf/miniperf-sdk').Plugin} */\nexport default {\n  manifest: { id: ${JSON.stringify(name)}, packageVersion: '0.1.0', sdkVersion: '^0.1.0', configSchema: { type: 'object' }, hooks: ['check'], sampleKinds: ['request'], controls: [], capabilities: [] },\n  contributions: {\n    executors: { hello: { create() { return { async check(context) { await context.emit({ kind: 'request', timestamp: Date.now() }); return true; } }; } } },\n    reporters: { output: { onSample(sample) { console.log(sample.kind); } } },\n    panels: { overview: { render() { return 'Hello from the extension'; } } }\n  }\n};\n`, {flag:'wx'});
   console.log(`Created ${dir}`);
 }
 const json = async file => JSON.parse(await readFile(resolve(file), 'utf8'));
@@ -30,6 +45,19 @@ async function bounded(name, callback, timeout = 2000) {
   catch (error) { throw new Error(`${name}: ${error instanceof Error ? error.message : String(error)}`); }
   finally { clearTimeout(timer); }
 }
+function validSample(event, declared) {
+  if (!event || !Number.isFinite(event.timestamp)) return false;
+  if (event.kind !== 'observation') return declared.includes(event.kind);
+  const nonnegative = value => Number.isFinite(value) && value >= 0;
+  if (!declared.includes('observation') && !declared.includes(event.sampleKind)) return false;
+  if (!['transaction', 'request', 'step'].includes(event.sampleKind) || !['passed', 'failed_assertion', 'failed_error_code'].includes(event.outcome)) return false;
+  if (![event.scenarioId, event.executor, event.label].every(value => typeof value === 'string' && value.length)) return false;
+  if (!Number.isSafeInteger(event.timestampMs) || event.timestampMs < 0 || (event.elapsedMs !== null && !nonnegative(event.elapsedMs))) return false;
+  if ([event.scenarioRef, event.stepLabel, event.responseCode].some(value => value !== undefined && typeof value !== 'string')) return false;
+  if ([event.bytes, event.latencyMs, event.connectMs, event.concurrency].some(value => value !== undefined && !nonnegative(value))) return false;
+  if (event.concurrency !== undefined && (typeof event.partitionId !== 'string' || !event.partitionId)) return false;
+  return !event.error || (typeof event.error.code === 'string' && typeof event.error.message === 'string' && event.outcome !== 'passed');
+}
 async function check(file, options) {
   const plugin = (await import(pathToFileURL(resolve(file)).href)).default;
   const manifest = plugin?.manifest;
@@ -41,12 +69,16 @@ async function check(file, options) {
   const missing = manifest.capabilities.filter(cap => !(options['--capabilities']?.split(',') ?? []).includes(cap));
   if (missing.length) throw new Error(`Unavailable capabilities: ${missing.join(', ')}`);
   const validate = new Ajv2020({allErrors:true, strict:false}).compile(manifest.configSchema);
-  const config = options['--valid'] ? await json(options['--valid']) : {};
+  let config = options['--valid'] ? await json(options['--valid']) : {};
+  if (!options['--valid'] && !validate(config) && Array.isArray(manifest.configSchema.examples) && manifest.configSchema.examples.length) {
+    config = manifest.configSchema.examples[0];
+  }
   if (!validate(config)) throw new Error(`Valid config rejected: ${JSON.stringify(validate.errors)}`);
   if (options['--invalid'] && validate(await json(options['--invalid']))) throw new Error('Invalid config was accepted by manifest schema');
-  const lock = await json(options['--lock'] ?? 'package-lock.json');
+  const lockPath = resolve(options['--lock'] ?? 'package-lock.json');
+  const lock = await json(lockPath);
   const sdkKey = 'node_modules/@maxoperf/miniperf-sdk';
-  const pluginKey = `node_modules/${installed.name}`;
+  const pluginKey = dirname(lockPath) === installed.directory && lock.packages?.['']?.name === installed.name ? '' : `node_modules/${installed.name}`;
   if (lock.packages?.[sdkKey]?.version !== sdk.version || lock.packages?.[pluginKey]?.version !== installed.version) throw new Error('Lockfile versions differ from installed packages');
   if (options['--previous-lock']) {
     const previous = await json(options['--previous-lock']);
@@ -80,7 +112,7 @@ async function check(file, options) {
   const context = {
     signal: controller.signal,
     emit(event) {
-      if (!event || !manifest.sampleKinds.includes(event.kind) || typeof event.timestamp !== 'number' || !Number.isFinite(event.timestamp)) return Promise.reject(new Error('Invalid sample'));
+      if (!validSample(event, manifest.sampleKinds)) return Promise.reject(new Error('Invalid sample'));
       if (pending >= 8) return Promise.reject(new Error('Observer queue exceeded 8 events; await emit()'));
       pending++;
       const work = queue.then(async () => {
@@ -128,7 +160,7 @@ async function check(file, options) {
 async function packageForEntry(file) {
   let dir = dirname(file);
   while (true) {
-    try { return await json(join(dir, 'package.json')); }
+    try { return { ...await json(join(dir, 'package.json')), directory: dir }; }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const parent = dirname(dir);
     if (parent === dir) throw new Error('Cannot find package.json for plugin');
@@ -137,6 +169,9 @@ async function packageForEntry(file) {
 }
 try {
   const [command, argument, ...rest] = process.argv.slice(2);
-  if (!argument || !['scaffold','check'].includes(command)) throw new Error('Usage: miniperf-sdk scaffold <new-directory> | check <plugin-entry.js> [--valid file] [--invalid file] [--capabilities names] [--previous-lock file] [--lock file]');
-  if (command === 'scaffold') { if (rest.length) throw new Error('Scaffold takes one directory'); await scaffold(argument); } else await check(argument, flags(rest));
+  if (!argument || !['scaffold','check'].includes(command)) throw new Error('Usage: miniperf-sdk scaffold <new-directory> [--typescript] | check <plugin-entry.js> [--valid file] [--invalid file] [--capabilities names] [--previous-lock file] [--lock file]');
+  if (command === 'scaffold') {
+    if (rest.length > 1 || (rest.length === 1 && rest[0] !== '--typescript')) throw new Error('Scaffold takes a new directory and an optional --typescript flag');
+    await scaffold(argument, rest[0] === '--typescript');
+  } else await check(argument, flags(rest));
 } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }

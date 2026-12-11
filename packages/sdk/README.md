@@ -11,15 +11,58 @@ npm install
 npx miniperf-sdk check ./index.js
 ```
 
-The scaffold contains a JSDoc-typed executor that emits a sample, a reporter and a panel. It is an npm package and can be packed with `npm pack`. Install the packed plugin and SDK in a separate project, then run its check from that project:
+The default JavaScript scaffold emits a raw `request` event for its reporter. To build a TypeScript plugin that contributes a measured transaction to the CLI's KPI stream, generate the TypeScript template.
 
 ```sh
-npx miniperf-sdk check node_modules/hello-extension/index.js \
-  --valid valid-config.json --invalid invalid-config.json \
-  --capabilities network --previous-lock previous-package-lock.json
+npx --package @maxoperf/miniperf-sdk miniperf-sdk scaffold measured-plugin --typescript
+cd measured-plugin
+npm install
+npm run build
+npx miniperf-sdk check dist/index.js
+npm pack
 ```
 
-`--valid` and `--invalid` point to JSON configurations; the check verifies each against the manifest schema. `--capabilities` lists available capabilities separated by commas. Omit it if none are available. `--lock` selects a package-lock file (default `package-lock.json`). The check compares installed versions with that lock. When `--previous-lock` is supplied, it checks that the prior SDK version satisfies the plugin's range and is no newer than the installed SDK; this is version evidence, not proof the plugin ran with the earlier SDK.
+The template uses strict TypeScript and packages the compiled ESM entry, declarations and source map. The compiler and Node types are development dependencies. The `hello` executor reads its own installed `package.json`, times that read, and emits one `observation` with the execution's `scenarioId`, display name and measured bytes. Its `output` reporter prints the measurement, and its `overview` panel provides a terminal view.
+
+In a separate project, install the resulting tarball alongside the runner and SDK.
+
+```sh
+npm install @maxoperf/miniperf @maxoperf/miniperf-sdk ../measured-plugin/measured-plugin-0.1.0.tgz
+npx miniperf-sdk check node_modules/measured-plugin/dist/index.js
+```
+
+Save this configuration as `run.yml` in that project.
+
+```yaml
+settings:
+  plugins: [measured-plugin]
+  artifacts-dir: artifacts
+execution:
+  - executor: measured-plugin:hello
+    scenario: package-read
+    scenario-id: file-scope
+scenarios:
+  package-read: {}
+reporting:
+  - module: measured-plugin:output
+```
+
+```sh
+npx miniperf run.yml
+npx miniperf inspect artifacts --filter=passed
+```
+
+The inspection reports one passed transaction. The reporter's byte count comes from the actual installed file, and the retained KPI gives its measured duration in milliseconds. A measured event uses `kind: 'observation'` and declares `transaction`, `step` or `request` in both the event's `sampleKind` and the manifest's `sampleKinds`. Raw event kinds also remain available to reporters.
+
+To check configuration fixtures and a previous lockfile, run the checker from the installed project.
+
+```sh
+npx miniperf-sdk check node_modules/measured-plugin/dist/index.js \
+  --valid valid-config.json --invalid invalid-config.json \
+  --previous-lock previous-package-lock.json
+```
+
+`--valid` and `--invalid` point to JSON configurations that the checker verifies against the manifest schema. Without `--valid`, the checker uses `{}` when the schema accepts it, then tries the first `configSchema.examples` entry if the empty configuration is invalid. `--capabilities` lists available capabilities separated by commas. Omit it if none are available. `--lock` selects a package-lock file (default `package-lock.json`). The check compares installed versions with that lock. When `--previous-lock` is supplied, it checks that the prior SDK version satisfies the plugin's range and is no newer than the installed SDK; this is version evidence, not proof the plugin ran with the earlier SDK.
 
 The check runs each executor until it completes, up to 100 checks, and gives each callback two seconds. It awaits emitted samples through an observer delayed by five milliseconds, with a maximum of eight pending samples. It invokes reporters and panels, reports callback failures, and invokes shutdown and post-processing after a created instance fails. Run the check in a separate process: it executes plugin code and a timeout cannot forcibly stop arbitrary JavaScript. Schema inputs and previous-lock evidence are optional for exploratory checks; supply them for those assertions.
 
