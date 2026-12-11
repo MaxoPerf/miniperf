@@ -9,7 +9,11 @@ function isElementCommand(value:string): value is ElementCommand {
 }
 type BrowserAction =
   | PublishAction
-  | {kind: 'go' | 'assertTitle' | 'hostAssertion'; value: string}
+  | {kind: 'go' | 'openWindow' | 'assertTitle' | 'hostAssertion' | 'scriptEval' | 'assertEval'; value: string}
+  | {kind:'storeEval'; value:string;variable:string}
+  | {kind:'editContent'; value:string;locators:Locator[]}
+  | {kind:'storeUrl'; variable:string;queryParam?:string}
+  | {kind:'reset'; names:string[]}
   | {kind: 'storeTitle'; variable: string}
   | {kind: 'storeString'; variable: string; value: string}
   | {kind: 'storeText' | 'storeValue'; locators: Locator[]; variable: string}
@@ -47,19 +51,42 @@ function parseLocators(value: unknown): Locator[] {
     return {by: by === 'shadow' ? key : by, selector};
   });
 }
-function navigation(value: unknown): BrowserAction {
+function navigation(value: unknown): {kind: 'go'; value: string} {
   const url = stringArgument(value);
   if (!/^https?:\/\//i.test(url) && !/^\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(url)) throw new Error('Invalid Selenium URL');
   return {kind: 'go', value: url};
 }
+function structuredVariable(action: Record<string, unknown>): BrowserAction {
+  const param = action.param;
+  if (Object.keys(action).length !== 3 || action.value !== null || !isObject(param)) return unsupported();
+  if (param.op === 'reset' && Object.keys(param).length === 2 && Array.isArray(param.names)
+    && param.names.every(name => typeof name === 'string' && variableName.test(name))) {
+    return {kind: 'reset', names: param.names};
+  }
+  if (param.op === 'storeUrl' && Object.keys(param).every(key => ['op', 'queryParam', 'variable'].includes(key))
+    && (param.queryParam === undefined || typeof param.queryParam === 'string')) {
+    return {kind: 'storeUrl', variable: destination(param.variable), ...(typeof param.queryParam === 'string' && {queryParam: param.queryParam})};
+  }
+  return unsupported();
+}
 function fromFields(action: Record<string, unknown>, hostAction?: string): BrowserAction {
   const {type, param, value} = action;
   if (typeof type !== 'string') return unsupported();
-  if (hostAction && type === hostAction) {
+  if (type === 'maxoperfVar') return structuredVariable(action);
+  if (type === (hostAction ?? 'maxoperfRuntimeAi')) {
     if (Object.keys(action).length !== 3 || value !== null || typeof param !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(param)) return unsupported();
     return {kind: 'hostAssertion', value: param};
   }
   const kind = type.toLowerCase();
+  if (['scripteval', 'asserteval', 'storeeval', 'editcontent', 'openwindow'].includes(kind)) {
+    if (hostAction || Object.keys(action).some(key => !['type', 'param', 'value'].includes(key) && !(kind === 'editcontent' && key === 'locators'))) return unsupported();
+    if (kind === 'storeeval') return {kind: 'storeEval', variable: destination(param), value: stringArgument(value)};
+    if (value != null) return unsupported();
+    const text = stringArgument(param);
+    if (kind === 'editcontent') return {kind: 'editContent', value: text, locators: parseLocators(action.locators)};
+    if (kind === 'openwindow') return {kind: 'openWindow', value: navigation(text).value};
+    return {kind: kind === 'scripteval' ? 'scriptEval' : 'assertEval', value: text};
+  }
   if (kind === 'rawcode') {
     if (Object.keys(action).some(k => k!=='type' && k!=='param' && !(k==='value' && value==null))) return unsupported();
     return parsePublishAction(param);
@@ -68,7 +95,7 @@ function fromFields(action: Record<string, unknown>, hostAction?: string): Brows
   if (Object.keys(action).some(key => {
     if (key === 'type') return false;
     if (key === 'locators' || key === 'shadow') return !locatorAction;
-    if (key === 'value' && locatorAction && value == null) return false;
+    if (key === 'value' && value == null) return false;
     if (key === 'param') return isElementCommand(kind) && param != null;
     return !(key === 'value' && ['storestring', 'waitfor'].includes(kind));
   })) return unsupported();
@@ -118,16 +145,19 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
 }
 
 export function seleniumScenario(scenario: Record<string, unknown>, hostAction?: string, moduleMarkers?: unknown) {
-  const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'data-sources', 'skip-on-failure', 'generate-flow-markers'].includes(key));
+  const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'data-sources', 'skip-on-failure', 'generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime'].includes(key));
   if (unknown.length) throw new Error(`Unsupported generated scenario option: ${unknown.join(', ')}`);
   if (scenario.browser !== undefined && String(scenario.browser).toLowerCase() !== 'chrome') {
     throw new Error('Generated Selenium journeys require Chrome');
   }
   const variables = scenario.variables ?? {};
   if (!isObject(variables) || Object.entries(variables).some(([name, value]) =>
-    !variableName.test(name) || typeof value !== 'string' || value.includes('${'))) {
+    !variableName.test(name) || typeof value !== 'string' || value.replace(/\$\{MAXOPERF_RUNTIME__[A-Za-z0-9_]+\}/g,'').includes('${'))) {
     throw new Error('Generated Selenium variables require names and literal strings');
   }
+  const names = scenario['maxoperf-start-variable-names'] ?? [];
+  if (!Array.isArray(names) || !names.every(name => typeof name === 'string' && variableName.test(name))) throw new Error('Invalid Selenium start variable names');
+  if (scenario['maxoperf-variables-lifetime'] !== undefined && scenario['maxoperf-variables-lifetime'] !== 'iteration') throw new Error('Unsupported Selenium variable lifetime');
   const timeout = durationMs(scenario.timeout ?? 30) / 1000;
   const stop = scenario['skip-on-failure'];
   if (stop !== undefined && typeof stop !== 'boolean' && typeof stop !== 'string') throw new Error('Invalid Selenium skip-on-failure option');
@@ -148,5 +178,5 @@ export function seleniumScenario(scenario: Record<string, unknown>, hostAction?:
   });
   const markers = scenario['generate-flow-markers'] ?? moduleMarkers ?? false;
   if (typeof markers !== 'boolean') throw new Error('Selenium generate-flow-markers must be a boolean');
-  return {variables, timeout, stopAfterFailure, transactions, markers};
+  return {variables, startNames:names, timeout, stopAfterFailure, transactions, markers};
 }

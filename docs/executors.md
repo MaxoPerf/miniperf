@@ -151,3 +151,7 @@ Use `tab` or `\t` for a tab delimiter. Automatic delimiter detection covers comm
 A missing CSV fails native setup once for each scheduled worker iteration, before Chrome opens. In load mode these are failed transaction samples. With the default reporting policy the run exits 0. A triggered `fail>0` criterion exits 3. In functional mode the same setup errors appear as failed functional cases and contribute zero performance samples.
 
 If a source has a header and zero data records, the run opens no browser. An initially exhausted source produces zero observations.
+
+Generated Chrome journeys can read a reserved `${MAXOPERF_RUNTIME__NAME}` from the worker environment in action text or a scenario variable. A missing name fails execution. The worker withholds failed HTTP exchange details for journeys that reference these values.
+
+In structured browser actions, `scriptEval`, `assertEval` and `storeEval` preserve an authored expression and encode its substituted data. `editContent` preserves literal markup and inserts substituted values as text. `openWindow` opens an HTTP(S) URL and selects the new window. These actions require a locally trusted journey and are unavailable with a managed assertion host. The `maxoperfVar` operations `storeUrl` and `reset` read the current URL (or a named query parameter) and restore iteration-start variables named in `maxoperf-start-variable-names`. A reset removes newly assigned variables and preserves dataset variables.

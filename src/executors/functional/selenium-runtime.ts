@@ -1,6 +1,7 @@
 import {publisherBridge} from './selenium-publisher-bridge.js';
 // Fixed Selenium operations. All scenario strings enter this module as JSON data.
 const seleniumRuntime = String.raw`
+from urllib.parse import parse_qs, urlsplit
 import re
 import time
 from selenium.common.exceptions import NoSuchElementException, TimeoutException
@@ -13,11 +14,25 @@ from selenium.webdriver.support.ui import Select, WebDriverWait
 STRATEGIES = {'id': By.ID, 'xpath': By.XPATH, 'css': By.CSS_SELECTOR,
               'linktext': By.LINK_TEXT, 'name': By.NAME}
 
-def resolve_variables(text, variables):
+def js_value(value):
+    text = str(value)
+    if re.fullmatch(r'[ \t]*-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t]*', text):
+        return text
+    def encode(match):
+        units = match[0].encode('utf-16-be', 'surrogatepass')
+        return ''.join('\\u' + units[i:i+2].hex() for i in range(0, len(units), 2))
+    return re.sub(r'[^A-Za-z0-9_]', encode, text)
+
+def html_value(value):
+    return re.sub(r'[^A-Za-z0-9_]', lambda match: '&#x%x;' % ord(match[0]), str(value))
+
+def resolve_variables(text, variables, encode=str):
     def lookup(match):
+        if match[1].startswith('MAXOPERF_RUNTIME__'):
+            return encode(os.environ[match[1]])
         if match[1] not in variables:
             raise ValueError('Undefined Selenium journey variable')
-        return variables[match[1]]
+        return encode(variables[match[1]])
     return re.sub(r'\$\{([^{}]+)\}', lookup, text)
 
 def native_locators(locators):
@@ -108,22 +123,51 @@ POINTER_COMMANDS = {'doubleclick': 'double_click', 'contextclick': 'context_clic
                     'mousemove': 'move_to_element', 'mouseover': 'move_to_element',
                     'mouseout': 'move_to_element_with_offset'}
 
-def run_actions(driver, actions, variables, timeout, host_assert):
+def run_actions(driver, actions, variables, timeout, host_assert, start_values, initial_names):
     for action in actions:
         kind = action['kind']
         if kind == 'testData':
             driver._miniperf_publisher.perform(action)
             continue
         if kind == 'hostAssertion':
+            if host_assert is None:
+                raise RuntimeError('runtime AI evaluation channel is not configured')
             host_assert(driver, action['value'])
             continue
-        value = resolve_variables(action['value'], variables) if 'value' in action else None
+        encode = js_value if kind in ('scriptEval','storeEval','assertEval') else html_value if kind == 'editContent' else str
+        value = resolve_variables(action['value'], variables, encode) if 'value' in action else None
         if kind == 'pauseFor':
             time.sleep(action['seconds'])
-        elif kind == 'go':
+        elif kind == 'reset':
+            for name in action['names']:
+                if name in start_values:
+                    variables[name] = start_values[name]
+                elif name not in initial_names:
+                    variables.pop(name, None)
+        elif kind == 'storeUrl':
+            url = driver.current_url
+            if 'queryParam' in action:
+                values = parse_qs(urlsplit(url).query, keep_blank_values=True).get(action['queryParam'])
+                if values is None:
+                    raise ValueError('Selenium query parameter was not found')
+                url = values[0]
+            variables[action['variable']] = url
+        elif kind == 'scriptEval':
+            driver.execute_script(value)
+        elif kind in ('assertEval', 'storeEval'):
+            result = driver.execute_script('return ' + value + ';')
+            if kind == 'storeEval':
+                variables[action['variable']] = result
+            elif not result:
+                raise AssertionError('Selenium expression assertion failed')
+        elif kind in ('go','openWindow'):
             if not re.match(r'^https?://', value, re.I):
                 raise ValueError('Invalid Selenium URL')
-            driver.get(value)
+            if kind == 'openWindow':
+                driver.execute_script('window.open(arguments[0]);', value)
+                driver.switch_to.window(driver.window_handles[-1])
+            else:
+                driver.get(value)
         elif kind == 'storeTitle':
             variables[action['variable']] = driver.title
         elif kind == 'storeString':
@@ -154,6 +198,8 @@ def run_actions(driver, actions, variables, timeout, host_assert):
                     driver.execute_script('arguments[0].click()', element)
                 else:
                     element.click()
+            elif kind == 'editContent':
+                driver.execute_script('arguments[0].innerHTML = arguments[1];', element, value)
             elif kind == 'submit':
                 element.submit()
             elif kind in POINTER_COMMANDS:
@@ -225,7 +271,11 @@ class FlowMarkers:
                     logging.getLogger(__name__).warning('Selenium skipped-step handler failed')
 
 def run_journey(driver, config, host_assert, capture):
-    variables = dict(config['variables'])
+    variables = {name:resolve_variables(value,{}) if name in config.get('templateVariables',[]) else value for name,value in config['variables'].items()}
+    start_values = {name:variables[name] for name in config.get('startNames',[]) if name in variables}
+    initial_names = set(variables)
+    private = has_runtime_values(config)
+    mask_values = [value for key,value in os.environ.items() if key.startswith('MAXOPERF_RUNTIME__') and value] if private else []
     first_error = None
     markers = FlowMarkers(driver, config['scenarioName']) if config.get('markers') else None
     if markers and config.get('feederIteration') is not None:
@@ -233,14 +283,18 @@ def run_journey(driver, config, host_assert, capture):
     with open(config['transactionPath'], 'w', encoding='utf-8') as report:
         for index, transaction in enumerate(config['transactions']):
             label = resolve_variables(transaction['label'], variables)
+            for secret in sorted(mask_values,key=len,reverse=True):
+                label = label.replace(secret,'[REDACTED]')
             started = time.time_ns() / 1e6
             clock = time.perf_counter_ns()
             error = None
             try:
                 if markers:
                     markers.send('start', markers.start_fields(label))
-                run_actions(driver, transaction['actions'], variables, config['timeout'], host_assert)
+                run_actions(driver, transaction['actions'], variables, config['timeout'], host_assert, start_values, initial_names)
             except Exception as failure:
+                if private and not (isinstance(failure,KeyError) and str(failure.args[0]).startswith('MAXOPERF_RUNTIME__')):
+                    failure = AssertionError('Selenium assertion failed') if isinstance(failure,AssertionError) else RuntimeError('Selenium action failed')
                 error = failure
                 if first_error is None:
                     first_error = failure
@@ -263,8 +317,12 @@ def run_journey(driver, config, host_assert, capture):
     if first_error is not None:
         raise first_error
 
+def has_runtime_values(config):
+    return 'MAXOPERF_RUNTIME__' in json.dumps([config['variables'],config['transactions']])
+
 class FailedResponses:
-    def __init__(self):
+    def __init__(self, private=False):
+        self.private = private
         self.requests = {}
         self.failed = {}
         self.captures = []
@@ -288,6 +346,11 @@ class FailedResponses:
         request = self.requests.pop(key, None)
         response = self.failed.pop(key, None)
         if not request or not response:
+            return
+        if self.private:
+            self.captures.append({'request':{'wallTime':request['wallTime'],'timestamp':request['timestamp'],'request':{'url':'[REDACTED]','method':request['request']['method']}},
+                                  'response':{'timestamp':response['timestamp'],'response':{'status':response['response']['status']}},
+                                  'body64':None,'bodyError':'Exchange details withheld for runtime-private Selenium data'})
             return
         try:
             body = driver.execute_cdp_cmd('Network.getResponseBody', {'requestId': key})
@@ -324,7 +387,7 @@ def test_browser():
         options.add_argument('--disable-gpu')
     if config['noSandbox']:
         options.add_argument('--no-sandbox')
-    capture = FailedResponses() if config['capture'] else None
+    capture = FailedResponses(has_runtime_values(config)) if config['capture'] else None
     if capture:
         options.set_capability('goog:loggingPrefs', {'performance':'ALL'})
     driver = webdriver.Chrome(options=options, service=Service(config['driverPath']) if config['driverPath'] else Service())
