@@ -1,0 +1,148 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadExecutors } from '../dist/executors/load.js';
+import { runSchedule } from '../dist/scheduler.js';
+
+async function fixture(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'load-adapter-'));
+  const requests = [];
+  const server = createServer((req, res) => { requests.push(req.url); res.writeHead(req.url === '/fail' ? 503 : 200); res.end(req.url === '/fail' ? 'failed' : 'ok'); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await rm(dir, {recursive:true, force:true}); });
+  return {dir, requests, url: `http://127.0.0.1:${server.address().port}`};
+}
+async function execute(id, config) {
+  const events = [];
+  const context = {signal: new AbortController().signal, emit: async e => events.push(e), reportFailure: () => {}};
+  const instance = await loadExecutors[id].create(config, context);
+  let error;
+  try { await runSchedule([{modules:[instance]}], {context, checkIntervalMs:25}); } catch (e) { error = e; }
+  return {events, error};
+}
+const common = f => ({scenarioId:'fixture-id', scenarioName:'checkout', artifactsDir:f.dir});
+
+test('k6 generated HTTP requests produce individually classified observations', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const f = await fixture(t);
+  const result = await execute('k6', {...common(f), scenario:{requests:[`${f.url}/ok`, `${f.url}/fail`]}, iterations:1, concurrency:1});
+  assert.ifError(result.error);
+  assert.deepEqual(f.requests.sort(), ['/fail','/ok']);
+  const rows = result.events.filter(e => e.kind === 'observation');
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map(e => e.outcome).sort(), ['failed_error_code','passed']);
+  for (const row of rows) { assert.equal(row.scenarioId,'fixture-id'); assert.equal(row.scenarioRef,'checkout'); assert.equal(row.executor,'k6'); assert.ok(row.elapsedMs >= 0); }
+});
+
+test('k6 preserves native script and failing native threshold exit after draining observations', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const f = await fixture(t); const script = join(f.dir,'native.js');
+  await writeFile(script, `import http from 'k6/http';\nexport const options = { thresholds: {http_req_duration:['p(95)<0']} };\nexport default function(){http.get(${JSON.stringify(f.url+'/ok')});}\n`);
+  const result = await execute('k6', {...common(f), scenario:{script}});
+  assert.match(result.error?.message ?? '', /99/);
+  assert.deepEqual(f.requests, ['/ok']);
+  assert.equal(result.events.filter(e => e.kind === 'observation').length,1);
+});
+
+test('jmeter generated and native JMX execute actual success and error requests', {skip: !process.env.MINIPERF_JMETER_PATH && 'set MINIPERF_JMETER_PATH to real JMeter'}, async t => {
+  const f = await fixture(t);
+  const generated = await execute('jmeter', {...common(f), scenario:{requests:[`${f.url}/ok`,`${f.url}/fail`]}, iterations:1, concurrency:1});
+  assert.ifError(generated.error);
+  const rows = generated.events.filter(e => e.kind === 'observation');
+  assert.equal(rows.length,2);
+  assert.deepEqual(rows.map(e => e.outcome).sort(), ['failed_error_code','passed']);
+  assert.deepEqual(f.requests.sort(), ['/fail','/ok']);
+  const files = await import('node:fs/promises').then(fs => fs.readdir(f.dir, {recursive:true}));
+  const generatedPath = files.find(name => String(name).endsWith('generated.jmx'));
+  assert.ok(generatedPath);
+  const jmx = await readFile(join(f.dir,generatedPath), 'utf8');
+  const nativePath = join(f.dir, 'native.jmx'); await writeFile(nativePath,jmx);
+  f.requests.length = 0;
+  const native = await execute('jmeter', {...common(f), scenario:{script:nativePath}});
+  assert.ifError(native.error);
+  assert.equal(native.events.filter(e => e.kind === 'observation').length,2);
+  assert.deepEqual(f.requests.sort(), ['/fail','/ok']);
+});
+
+test('generated unsupported request fields fail explicitly before launching tools', async t => {
+  const f = await fixture(t);
+  const result = await execute('k6', {...common(f),scenario:{requests:[{url:f.url, unsupported:true}]}});
+  assert.match(result.error?.message ?? '',/unsupported/i);
+  assert.equal(f.requests.length,0);
+});
+
+test('k6 emits an observation while the native process is still running', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const f = await fixture(t); const script = join(f.dir,'long.js');
+  await writeFile(script, `import http from 'k6/http'; import {sleep} from 'k6'; export default function(){ http.get(${JSON.stringify(f.url+'/ok')}); sleep(2); }`);
+  const events = [], context = {signal:new AbortController().signal, emit:async e => events.push(e), reportFailure:()=>{}};
+  const instance = await loadExecutors.k6.create({...common(f),scenario:{script}}, context);
+  let done = false;
+  const run = runSchedule([{modules:[instance]}], {context,checkIntervalMs:25}).finally(() => {done=true;});
+  const deadline=Date.now()+10000;
+  while (!events.some(e=>e.kind==='observation') && !done && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,25));
+  assert.ok(events.some(e=>e.kind==='observation'));
+  assert.equal(done,false);
+  await run;
+});
+
+test('JMeter reports an actual successful HTTP response with failed assertion distinctly', {skip: !process.env.MINIPERF_JMETER_PATH && 'set MINIPERF_JMETER_PATH to real JMeter'}, async t => {
+  const f = await fixture(t);
+  const generated = await execute('jmeter', {...common(f),scenario:{requests:[`${f.url}/ok`]},iterations:1});
+  assert.ifError(generated.error);
+  const files = await import('node:fs/promises').then(fs => fs.readdir(f.dir,{recursive:true}));
+  const jmx = await readFile(join(f.dir, files.find(name=>String(name).endsWith('generated.jmx'))),'utf8');
+  const assertion = `<ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="body assertion" enabled="true"><collectionProp name="Asserion.test_strings"><stringProp name="1">missing-text</stringProp></collectionProp><stringProp name="Assertion.test_field">Assertion.response_data</stringProp><boolProp name="Assertion.assume_success">false</boolProp><intProp name="Assertion.test_type">2</intProp></ResponseAssertion><hashTree/>`;
+  const path = join(f.dir,'assert.jmx'); await writeFile(path,jmx.replace('</HTTPSamplerProxy><hashTree>', `</HTTPSamplerProxy><hashTree>${assertion}`));
+  const result = await execute('jmeter', {...common(f),scenario:{script:path}});
+  assert.ifError(result.error);
+  const rows = result.events.filter(e=>e.kind==='observation');
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].outcome,'failed_assertion');
+  assert.equal(rows[0].error.code,'200');
+  assert.match(rows[0].error.message,/missing-text/);
+});
+
+test('molotov native scenario records two request samples and the failed transaction', {skip: !process.env.MINIPERF_MOLOTOV_PATH && 'set MINIPERF_MOLOTOV_PATH to real Molotov'}, async t => {
+  const f=await fixture(t); const script=join(f.dir,'scenario.py');
+  await writeFile(script, `from molotov import scenario\n@scenario()\nasync def journey(session):\n    async with session.get(${JSON.stringify(f.url+'/ok')}) as r:\n        assert r.status == 200\n    async with session.get(${JSON.stringify(f.url+'/fail')}) as r:\n        assert r.status == 200\n`);
+  const result=await execute('molotov',{...common(f),scenario:{script},iterations:1,concurrency:1, 'fail-on-error':true});
+  assert.ok(result.error, 'native process failure must propagate');
+  assert.deepEqual(f.requests.sort(), ['/fail','/ok']);
+  const rows=result.events.filter(e=>e.kind==='observation');
+  const requests=rows.filter(e=>e.sampleKind==='request');
+  const transactions=rows.filter(e=>e.sampleKind==='transaction');
+  assert.deepEqual(requests.map(e=>e.outcome).sort(), ['failed_error_code','passed']);
+  assert.equal(transactions.length,1);
+  assert.equal(transactions[0].outcome,'failed_assertion');
+  assert.equal(transactions[0].label,'journey');
+});
+
+test('aborting a running k6 workload stops its native process and retains observed samples', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const f=await fixture(t); const script=join(f.dir,'cancel.js');
+  await writeFile(script, `import http from 'k6/http'; import {sleep} from 'k6'; export default function(){ http.get(${JSON.stringify(f.url+'/ok')}); sleep(30); }`);
+  const controller=new AbortController(), events=[];
+  const context={signal:controller.signal, emit:async e=>events.push(e), reportFailure:()=>{}};
+  const instance=await loadExecutors.k6.create({...common(f),scenario:{script}},context);
+  const run=runSchedule([{modules:[instance]}],{signal:controller.signal,context,checkIntervalMs:25});
+  const deadline=Date.now()+10000;
+  while (!events.length && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,25));
+  assert.ok(events.length);
+  const start=Date.now(); controller.abort(new Error('cancel fixture'));
+  await assert.rejects(run,/cancel fixture/);
+  assert.ok(Date.now()-start < 5000);
+  assert.equal(events.filter(e=>e.kind==='observation').length,1);
+});
+
+test('locust native script emits request events and preserves native error exit', {skip: !process.env.MINIPERF_LOCUST_PATH && 'set MINIPERF_LOCUST_PATH to real Locust'}, async t => {
+  const f=await fixture(t); const script=join(f.dir,'locustfile.py');
+  await writeFile(script, `from locust import HttpUser, task, constant\nclass User(HttpUser):\n    host = ${JSON.stringify(f.url)}\n    wait_time = constant(0.05)\n    @task\n    def work(self):\n        self.client.get('/ok', name='ok')\n        self.client.get('/fail', name='fail')\n`);
+  const result=await execute('locust',{...common(f),scenario:{script},concurrency:1,'hold-for':'2s'});
+  assert.ok(result.error, 'native Locust error exit must propagate');
+  assert.ok(f.requests.includes('/ok') && f.requests.includes('/fail'), `${result.error?.message} ${await Promise.all((await import('node:fs/promises').then(fs => fs.readdir(f.dir))).filter(x => x.startsWith('locust-')).map(x => readFile(join(f.dir,x,'stderr.log'),'utf8')))}`);
+  const rows=result.events.filter(e=>e.kind==='observation');
+  assert.ok(rows.some(e=>e.outcome==='passed' && e.label==='ok'));
+  assert.ok(rows.some(e=>e.outcome==='failed_error_code' && e.label==='fail'));
+  assert.ok(rows.every(e=>e.sampleKind==='request' && e.elapsedMs>=0));
+});
+
