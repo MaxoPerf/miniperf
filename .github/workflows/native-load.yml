@@ -122,3 +122,28 @@ jobs:
         shell: bash
         run: bash scripts/ci/install-jvm-load.sh
       - run: node scripts/ci/qualify-load.mjs jvm
+
+  phantom-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+      - run: npm ci && npm run build
+      - name: Cache pinned Phantom distribution and historical template
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/miniperf-phantom
+          key: native-phantom-amd64-${{ hashFiles('scripts/ci/qualify-phantom.sh') }}
+      - name: Execute Phantom on loopback and verify saved HTTP results
+        run: bash scripts/ci/qualify-phantom.sh "$HOME/.cache/miniperf-phantom" "$RUNNER_TEMP/phantom-receipt"
+      - name: Preserve Phantom provenance and native witness
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phantom-replay-linux-amd64
+          path: ${{ runner.temp }}/phantom-receipt
+          if-no-files-found: warn
