@@ -299,8 +299,12 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
           const {criteria, ...optionsForExecutor} = input;
           return unpackedInputs(optionsForExecutor,assetRoots,options.projectDir,options.artifactsDir ?? options.projectDir);
         };
-        const adapterConfig = {...fileInputs(execution.settings), scenario:fileInputs(execution.scenario), scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
-          ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog:config.scenarios} : {}),
+        const nativeScenario = fileInputs(execution.scenario);
+        const scenarioCatalog = adapter === loadExecutors.jmeter && named !== undefined
+          ? {...mapping(config.scenarios,'scenarios'), [named]:nativeScenario}
+          : config.scenarios;
+        const adapterConfig = {...fileInputs(execution.settings), scenario:nativeScenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
+          ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog} : {}),
           ...(adapter === loadExecutors.jmeter ? {functionalMode} : {}),
           ...(Object.hasOwn(remoteExecutors,execution.executor) && execution.settings['bridge-url']===undefined && settings['bridge-url']!==undefined ? {'bridge-url':settings['bridge-url']} : {}),
           ...(execution.executor==='pytest' && {functionalMode}),

@@ -121,7 +121,7 @@ test('the CLI rejects an indirect include cycle before starting native JMeter', 
   t.after(() => rm(dir,{recursive:true,force:true}));
   const config=join(dir,'cycle.yml'), artifacts=join(dir,'out');
   await writeFile(config, JSON.stringify({
-    execution:[{executor:'jmeter',scenario:'a',iterations:1}],
+    execution:[{executor:'jmeter',scenario:'a','scenario-ref':'reporting-label',iterations:1}],
     scenarios:{a:{requests:[{'include-scenario':'b'}]},b:{requests:[{'include-scenario':'a'}]}},
   }));
   await assert.rejects(run(process.execPath,[cli,'-n',config,'-o','settings.artifacts-dir='+artifacts],
