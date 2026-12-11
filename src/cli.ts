@@ -44,7 +44,12 @@ async function main(argv: string[]): Promise<number> {
   }
   if (argv[0] === 'assistant') {
     const {runAssistantCommand} = await import('./assistant/cli.js');
-    return runAssistantCommand(argv.slice(1),process.cwd());
+    const controller = new AbortController();
+    const interrupt = () => controller.abort();
+    process.on('SIGINT', interrupt);
+    process.on('SIGTERM', interrupt);
+    try { return await runAssistantCommand(argv.slice(1),process.cwd(),{signal:controller.signal}); }
+    finally { process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt); }
   }
   if (argv[0] === 'mcp') {
     const {parseMcpOptions,runMcpServer,mcpUsage} = await import('./mcp.js');

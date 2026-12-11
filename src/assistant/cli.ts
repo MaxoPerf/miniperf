@@ -1,3 +1,4 @@
+import { hostedUsage, runHostedCommand } from './hosted-cli.js';
 import {displayNames} from '../display-names.js';
 import { AssistantService } from './service.js';
 import { previewProviderRequest, sendProviderRequest, type ProviderOptions } from './provider.js';
@@ -9,8 +10,10 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
   const err = io.stderr ?? (text => { process.stderr.write(text); });
   try {
     const [operation,...args] = argv;
+    if (operation === 'hosted') return await runHostedCommand(args,out,io.env ?? process.env,io.signal);
     if (!operation || operation === '--help') {
       out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH [--include-result-summary]] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
+      out(hostedUsage);
       return 0;
     }
     if (!['author','diagnose','explain'].includes(operation)) throw new Error('Unknown assistant operation');

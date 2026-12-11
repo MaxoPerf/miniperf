@@ -71,7 +71,31 @@ miniperf assistant diagnose --results artifacts/maxoperf-kpis.ldjson --include-r
   --prompt 'Which failure category was observed? Reply only with the category in the report.'
 ```
 
-The optional authenticated hosted intent-conversion client is an isolated contract implementation for a scoped test or project, with explicit request approval. It is not wired into the CLI and has only been exercised against a local test server. It is not a generic hosted chat endpoint. Hosted model qualification, hosted authorization and quota, runtime browser AI, and complete raw evidence export remain open.
+### MaxoPerf hosted authoring and diagnosis
+
+Use `miniperf assistant hosted` to call a specific MaxoPerf v1 API. Each command first prints the HTTPS origin, operation, scoped resource, redacted request and SHA-256 digest. Review it, then repeat the command with `--send --approve-digest DIGEST`. The client sends one request and returns JSON. It reads the bearer token from `MAXOPERF_API_KEY` or the environment variable named by `--token-env`. A changed request requires another review.
+
+For authoring, choose a UUID for the editing session and keep it across both commands. The service uses the account and a test or project to authorize the operation and supply server-side context. Conversion uses the account’s AI allowance. The response includes the proposed object, source text, warnings, token usage and latency. Review the object before applying it through your usual workflow.
+
+```sh
+miniperf assistant hosted author --origin "$MAXOPERF_API_ORIGIN" \
+  --account-id "$MAXOPERF_ACCOUNT_ID" --surface load-profile.section \
+  --session-id "$AI_SESSION_UUID" --project-id "$MAXOPERF_PROJECT_ID" \
+  --prompt 'Ramp to two users in 30 seconds'
+```
+
+The HTTP request, HTTP request list, load profile, failure criteria and browser step classification surfaces accept a test or project. The schedule and browser line resolution surfaces require an existing test. Run `miniperf assistant hosted --help` for their exact IDs. Only the prompt and selected anchor are included with the surface and session ID.
+
+For diagnosis, choose how to access the run.
+
+```sh
+miniperf assistant hosted diagnose --origin "$MAXOPERF_API_ORIGIN" --run-id "$MAXOPERF_RUN_ID"
+miniperf assistant hosted diagnose --origin "$MAXOPERF_API_ORIGIN" --share-token-env RUN_SHARE_TOKEN
+```
+
+The first command requires run-viewer permission. Opening a finished run can queue background analysis under the run account’s AI settings. The second reads an existing shared report and preserves its current analysis state. Set `RUN_SHARE_TOKEN` to the share token; the CLI binds it to the digest and displays only the share ID. A revoked or expired share returns HTTP 404. Diagnosis returns the reported AI state, verdict, timestamps, totals, bucket counts and per-entry analysis. Results can be pending or unavailable. The CLI omits raw evidence and log lines from its output.
+
+Interrupting a request closes the client connection. A dispatched conversion may still complete or incur usage. The CLI surfaces refusals and performs no automatic retries. Loopback TLS tests cover the v1 request and response contracts. Live account authorization, metering and model quality still require a separately credentialed run.
 
 If a client cannot launch the server, check that `miniperf` is on its PATH and the workspace exists and is accessible. If initialization fails, update the client for a protocol version supported by the installed MCP SDK. If an apply is refused, check that writes were enabled, the client supports elicitation, and the file still matches the preview. See the [MCP TypeScript SDK](https://ts.sdk.modelcontextprotocol.io/) and [OpenAI chat-completions streaming reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events/) for their respective protocol contracts.
 
