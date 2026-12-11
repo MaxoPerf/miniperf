@@ -2,6 +2,8 @@
 const seleniumRuntime = String.raw`
 import re
 import time
+from selenium.common.exceptions import NoSuchElementException, TimeoutException
+from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as conditions
@@ -17,8 +19,63 @@ def resolve_variables(text, variables):
         return variables[match[1]]
     return re.sub(r'\$\{([^{}]+)\}', lookup, text)
 
+def native_locators(locators):
+    for strategy, selector in locators:
+        yield (STRATEGIES[strategy], selector)
+
 def first_locator(driver, locators):
-    return next((locator for locator in locators if driver.find_elements(*locator)), None)
+    return next((locator for locator in native_locators(locators) if driver.find_elements(*locator)), None)
+
+def shadow_child(driver, parent, selector):
+    root = parent.get_property('shadowRoot')
+    if root:
+        if isinstance(root, dict):
+            root = WebElement(driver, next(iter(root.values())))
+        try:
+            return root.find_element(By.CSS_SELECTOR, selector)
+        except NoSuchElementException:
+            pass
+    return parent.find_element(By.CSS_SELECTOR, selector)
+
+def find_shadow_element(driver, path):
+    first, *steps = (part.strip() for part in path.split(','))
+    element = driver.find_element(By.CSS_SELECTOR, first)
+    for selector in steps:
+        try:
+            element = shadow_child(driver, element, selector)
+        except NoSuchElementException:
+            parent = element.find_element(By.XPATH, '..')
+            try:
+                element = shadow_child(driver, parent, selector)
+            except NoSuchElementException:
+                if parent.tag_name == 'slot':
+                    raise ValueError('Shadow DOM slots are unsupported')
+                raise
+    return element
+
+def wait_for_shadow(driver, condition, path, timeout):
+    wait = WebDriverWait(driver, timeout)
+    def predicate(element):
+        if condition.endswith('present'):
+            return lambda browser: find_shadow_element(browser, path)
+        if condition.endswith('visible'):
+            return conditions.visibility_of(element)
+        return conditions.element_to_be_clickable(element)
+    if condition.startswith('not'):
+        try:
+            element = find_shadow_element(driver, path)
+        except NoSuchElementException:
+            return
+        wait.until_not(predicate(element))
+        return
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            wait.until(predicate(find_shadow_element(driver, path)))
+            return
+        except (NoSuchElementException, TimeoutException):
+            if time.monotonic() >= deadline:
+                raise NoSuchElementException('Timed out waiting for shadow element')
 
 def wait_for(driver, condition, locators, timeout):
     negative = condition.startswith('not')
@@ -28,7 +85,7 @@ def wait_for(driver, condition, locators, timeout):
                  'clickable': conditions.element_to_be_clickable}[name]
     deadline = time.monotonic() + timeout
     if negative:
-        present = [locator for locator in locators if driver.find_elements(*locator)]
+        present = [locator for locator in native_locators(locators) if driver.find_elements(*locator)]
         for locator in present:
             WebDriverWait(driver, max(0, deadline - time.monotonic())).until_not(predicate(locator))
     else:
@@ -41,7 +98,7 @@ def find_element(driver, locators, timeout):
         return driver.find_element(*locator)
     driver.implicitly_wait(timeout)
     try:
-        return driver.find_element(*locators[0])
+        return driver.find_element(*next(native_locators(locators)))
     finally:
         driver.implicitly_wait(0)
 
@@ -71,14 +128,28 @@ def run_actions(driver, actions, variables, timeout, host_assert):
             if driver.title != value:
                 raise AssertionError('Selenium title assertion failed')
         else:
-            locators = [(STRATEGIES[entry['by']], resolve_variables(entry['selector'], variables))
+            locators = [(entry['by'], resolve_variables(entry['selector'], variables))
                         for entry in action['locators']]
-            if kind == 'waitFor':
-                wait_for(driver, action['condition'], locators, action['timeout'])
-                continue
-            element = find_element(driver, locators, timeout)
+            shadow = len(locators) == 1 and locators[0][0] == 'shadow'
+            if shadow:
+                driver.implicitly_wait(timeout)
+                try:
+                    if kind == 'waitFor':
+                        wait_for_shadow(driver, action['condition'], locators[0][1], action['timeout'])
+                        continue
+                    element = find_shadow_element(driver, locators[0][1])
+                finally:
+                    driver.implicitly_wait(0)
+            else:
+                if kind == 'waitFor':
+                    wait_for(driver, action['condition'], locators, action['timeout'])
+                    continue
+                element = find_element(driver, locators, timeout)
             if kind == 'click':
-                element.click()
+                if shadow:
+                    driver.execute_script('arguments[0].click()', element)
+                else:
+                    element.click()
             elif kind == 'submit':
                 element.submit()
             elif kind in POINTER_COMMANDS:

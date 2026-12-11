@@ -16,7 +16,7 @@ type BrowserAction =
   | {kind: 'type' | 'keys' | 'assertText' | 'assertValue' | 'select'; locators: Locator[]; value: string}
   | {kind: 'waitFor'; locators: Locator[]; condition: string; timeout: number};
 
-const locatorTypes = new Set(['id', 'css', 'xpath', 'name', 'linktext']);
+const locatorTypes = new Set(['id', 'css', 'xpath', 'name', 'linktext', 'shadow']);
 const conditions = new Set(['present', 'visible', 'clickable', 'notpresent', 'notvisible', 'notclickable']);
 const variableName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -42,7 +42,7 @@ function parseLocators(value: unknown): Locator[] {
     if (!isObject(locator) || Object.keys(locator).length !== 1) return unsupported();
     const [key, selector] = Object.entries(locator)[0], by = key.toLowerCase();
     if (!locatorTypes.has(by) || typeof selector !== 'string' || !selector) return unsupported();
-    return {by, selector};
+    return {by: by === 'shadow' ? key : by, selector};
   });
 }
 function navigation(value: unknown): BrowserAction {
@@ -61,28 +61,30 @@ function fromFields(action: Record<string, unknown>, hostAction?: string): Brows
   const locatorAction = isElementCommand(kind) || ['type','keys','asserttext','assertvalue','select','storetext','storevalue','waitfor'].includes(kind);
   if (Object.keys(action).some(key => {
     if (key === 'type') return false;
-    if (key === 'locators') return !locatorAction;
+    if (key === 'locators' || key === 'shadow') return !locatorAction;
+    if (key === 'value' && locatorAction && value == null) return false;
     if (key === 'param') return isElementCommand(kind) && param != null;
     return !(key === 'value' && ['storestring', 'waitfor'].includes(kind));
   })) return unsupported();
-  if (isElementCommand(kind)) return {kind, locators:parseLocators(action.locators)};
+  const locators = action.shadow ? [{shadow: action.shadow}] : action.locators;
+  if (isElementCommand(kind)) return {kind, locators: parseLocators(locators)};
   switch (kind) {
     case 'go': return navigation(param);
     case 'asserttitle': return {kind: 'assertTitle', value: stringArgument(param)};
     case 'storetitle': return {kind: 'storeTitle', variable: destination(param)};
     case 'storestring': return {kind: 'storeString', variable: destination(param), value: stringArgument(value).trim()};
     case 'storetext': case 'storevalue':
-      return {kind: kind === 'storetext' ? 'storeText' : 'storeValue', locators: parseLocators(action.locators), variable: destination(param)};
+      return {kind: kind === 'storetext' ? 'storeText' : 'storeValue', locators: parseLocators(locators), variable: destination(param)};
     case 'pausefor': return {kind:'pauseFor', seconds:durationMs(param)/1000};
     case 'keys': case 'type': case 'select': case 'asserttext': case 'assertvalue': {
       const canonical = kind === 'asserttext' ? 'assertText' : kind === 'assertvalue' ? 'assertValue' : kind;
-      return {kind: canonical, locators: parseLocators(action.locators), value: stringArgument(param)};
+      return {kind: canonical, locators: parseLocators(locators), value: stringArgument(param)};
     }
     case 'waitfor': {
       const condition = stringArgument(param).toLowerCase();
       if (!conditions.has(condition)) throw new Error('Invalid Selenium wait condition');
       const timeout = value ? durationMs(value) / 1000 : 10;
-      return {kind: 'waitFor', condition, timeout, locators: parseLocators(action.locators)};
+      return {kind: 'waitFor', condition, timeout, locators: parseLocators(locators)};
     }
     default: return unsupported();
   }
@@ -92,7 +94,7 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
   if (isObject(raw) && Object.hasOwn(raw, 'type')) return fromFields(raw, hostAction);
   const pair = typeof raw === 'string' ? [raw, undefined] : isObject(raw) && Object.keys(raw).length === 1 ? Object.entries(raw)[0] : [];
   if (typeof pair[0] !== 'string') return unsupported();
-  const match = /^(go|assertTitle|storeTitle|storeString|click|submit|doubleClick|contextClick|mouseDown|mouseUp|mouseMove|mouseOver|mouseOut|pauseFor|keys|type|assertText|assertValue|storeText|storeValue|select|waitFor)(?:By(ID|Name|CSS|XPath|LinkText))?(?:\(([\s\S]*)\))?$/i.exec(pair[0]);
+  const match = /^(go|assertTitle|storeTitle|storeString|click|submit|doubleClick|contextClick|mouseDown|mouseUp|mouseMove|mouseOver|mouseOut|pauseFor|keys|type|assertText|assertValue|storeText|storeValue|select|waitFor)(?:By(ID|Name|CSS|XPath|LinkText|Shadow))?(?:\(([\s\S]*)\))?$/i.exec(pair[0]);
   if (!match) return unsupported();
   const [, type, by, inner = ''] = match;
   const argument = unquote(inner);
@@ -101,9 +103,9 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
     if (type.toLowerCase() === 'waitfor') {
       const split = argument.lastIndexOf(',');
       if (split < 0) throw new Error('Selenium waitFor requires a selector and condition');
-      return fromFields({type, locators: [{[by]: unquote(argument.slice(0, split).trim())}], param: argument.slice(split + 1).trim(), value: pair[1]});
+      return fromFields({type, locators: [{[by.toLowerCase()]: unquote(argument.slice(0, split).trim())}], param: argument.slice(split + 1).trim(), value: pair[1]});
     }
-    return fromFields({type, locators: [{[by]: argument}], ...(pair[1] !== undefined && !isElementCommand(type.toLowerCase()) && {param: pair[1]})});
+    return fromFields({type, locators: [{[by.toLowerCase()]: argument}], ...(pair[1] !== undefined && !isElementCommand(type.toLowerCase()) && {param: pair[1]})});
   }
   if (type.toLowerCase() === 'storestring') return fromFields({type, param: pair[1], value: argument});
   return fromFields({type, param: pair[1] ?? argument});
