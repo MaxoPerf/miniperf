@@ -35,6 +35,7 @@ export interface ToolInstallOptions {
   offline?: boolean;
   /** Explicit HTTP(S) proxy URL, including credentials if needed. */
   proxy?: string;
+  /** Additional transient GET attempts per URL. Defaults to two. */
   retries?: number;
   signal?: AbortSignal;
 }
@@ -148,17 +149,61 @@ async function lock(path: string, signal?: AbortSignal): Promise<void> {
     }
   }
 }
-async function download(url: string, target: string, opts: Pick<ToolInstallOptions, 'sha256' | 'signal' | 'proxy'>): Promise<void> {
-  const proxy = opts.proxy ? new ProxyAgent(opts.proxy) : undefined;
+type DownloadOptions = Pick<ToolInstallOptions, 'sha256' | 'signal' | 'proxy'>;
+const transientHttpStatuses = new Set([408, 429, 500, 502, 503, 504]);
+const transientNetworkCodes = new Set(['EAI_AGAIN', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE',
+  'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']);
+const maxRetryDelayMs = 5000;
+
+class DownloadHttpError extends Error {
+  constructor(readonly status: number, readonly retryAfter: string | null) { super(`HTTP ${status}`); }
+}
+
+function downloadRetryDelay(error: unknown, attempt: number): number | undefined {
+  if (error instanceof DownloadHttpError) {
+    if (!transientHttpStatuses.has(error.status)) return;
+    const value = error.retryAfter?.trim();
+    if (value && /^\d+$/.test(value)) return Math.min(Number(value) * 1000, maxRetryDelayMs);
+    if (value && /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)/i.test(value)) {
+      const date = Date.parse(value);
+      if (Number.isFinite(date)) return Math.min(Math.max(0, date - Date.now()), maxRetryDelayMs);
+    }
+  } else {
+    // Fetch and response stream failures can wrap the transport error as their cause.
+    const causes = [error, error instanceof Error ? error.cause : undefined];
+    if (!causes.some(cause => transientNetworkCodes.has((cause as NodeJS.ErrnoException | undefined)?.code ?? ''))) return;
+  }
+  return Math.min(250 * 2 ** attempt, maxRetryDelayMs);
+}
+
+async function downloadOnce(url: string, target: string, opts: DownloadOptions, proxy?: ProxyAgent): Promise<void> {
+  const response = await undiciFetch(url, { signal: opts.signal, dispatcher: proxy });
   try {
-    const response = await undiciFetch(url, { signal: opts.signal, dispatcher: proxy });
-    if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) throw new DownloadHttpError(response.status, response.headers.get('retry-after'));
+    if (!response.body) throw new Error('Empty download response');
     const file = await open(target, 'wx', 0o700);
     try {
       const hash = createHash('sha256');
       for await (const chunk of response.body) { checkAbort(opts.signal); hash.update(chunk); await file.writeFile(chunk); }
       if (hash.digest('hex') !== opts.sha256.toLowerCase()) throw new Error('SHA-256 mismatch');
     } finally { await file.close(); }
+  } finally { await response.body?.cancel().catch(() => {}); }
+}
+
+async function download(url: string, target: string, opts: DownloadOptions, retries = 2): Promise<void> {
+  const proxy = opts.proxy ? new ProxyAgent(opts.proxy) : undefined;
+  try {
+    for (let attempt = 0;; attempt++) {
+      checkAbort(opts.signal);
+      try { await downloadOnce(url, target, opts, proxy); return; }
+      catch (error) {
+        checkAbort(opts.signal);
+        const wait = downloadRetryDelay(error, attempt);
+        if (wait === undefined || attempt >= retries) throw error;
+        await rm(target, {force:true});
+        await delay(wait, undefined, {signal:opts.signal});
+      }
+    }
   } finally { if (proxy) await proxy.close(); }
 }
 
@@ -318,31 +363,29 @@ export async function installTool(opts: ToolInstallOptions): Promise<InstalledTo
     await rm(destination, { recursive: true, force: true });
     const failures: string[] = [];
     for (const url of opts.urls) {
-      for (let attempt = 0; attempt <= (opts.retries ?? 0); attempt++) {
-        checkAbort(opts.signal);
-        staging = join(parent, `${stagingPrefix}${randomUUID()}`);
-        await mkdir(staging);
-        try {
-          const target = join(staging, opts.archive ? 'archive' : 'binary');
-          await download(url, target, opts);
-          if (opts.archive) {
-            await extractArchive(target, join(staging, 'files'), opts.archive.format, opts.signal);
-            const executable = join(staging, 'files', ...opts.archive.executable.split('/'));
-            if (opts.archive.executableSha256 && await digest(executable) !== opts.archive.executableSha256.toLowerCase()) throw new Error('Executable SHA-256 mismatch');
-            await probe(executable, opts);
-          } else {
-            await chmod(target, constants.S_IRWXU);
-            await verifyRaw(target, opts);
-          }
-          checkAbort(opts.signal);
-          await rename(staging, destination);
-          staging = undefined;
-          return { path: binary, version: opts.expectedVersion };
-        } catch (error) {
-          await rm(staging!, { recursive: true, force: true }); staging = undefined;
-          checkAbort(opts.signal);
-          failures.push(error instanceof Error ? error.message.replace(/https?:\/\/\S+/g, '[URL]') : 'unknown failure');
+      checkAbort(opts.signal);
+      staging = join(parent, `${stagingPrefix}${randomUUID()}`);
+      await mkdir(staging);
+      try {
+        const target = join(staging, opts.archive ? 'archive' : 'binary');
+        await download(url, target, opts, opts.retries);
+        if (opts.archive) {
+          await extractArchive(target, join(staging, 'files'), opts.archive.format, opts.signal);
+          const executable = join(staging, 'files', ...opts.archive.executable.split('/'));
+          if (opts.archive.executableSha256 && await digest(executable) !== opts.archive.executableSha256.toLowerCase()) throw new Error('Executable SHA-256 mismatch');
+          await probe(executable, opts);
+        } else {
+          await chmod(target, constants.S_IRWXU);
+          await verifyRaw(target, opts);
         }
+        checkAbort(opts.signal);
+        await rename(staging, destination);
+        staging = undefined;
+        return { path: binary, version: opts.expectedVersion };
+      } catch (error) {
+        await rm(staging!, { recursive: true, force: true }); staging = undefined;
+        checkAbort(opts.signal);
+        failures.push(error instanceof Error ? error.message.replace(/https?:\/\/\S+/g, '[URL]') : 'unknown failure');
       }
     }
     throw new PrerequisiteError(`Failed to acquire tool ${opts.name}: ${failures.join('; ')}`);
