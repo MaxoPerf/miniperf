@@ -7,6 +7,7 @@ const {http,mqtt,grpc} = jmeterProtocolHandlers;
 modules.jmeter['protocol-handlers'] = {http,mqtt,grpc};
 modules['remote-jmeter']['protocol-handlers'] = {http,mqtt,grpc};
 modules.jmeter.properties = defaultJmeterProperties;
+modules.gatling.properties = {'gatling.data.file.bufferSize':256};
 modules['jmx-rampup'].enabled = false;
 
 /** Settings applied before machine, personal and project configuration. */

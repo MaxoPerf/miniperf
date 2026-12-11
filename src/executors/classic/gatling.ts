@@ -18,6 +18,7 @@ class Gatling implements LifecycleInstance {
   private stagedProject?:string;
   private generated = false;
   private evidence?: GatlingEvidence;
+  private bufferSize?:number;
   async prepare(context: LifecycleContext) {
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('Gatling requires scenarioId');
     const scenario = mapping(this.config.scenario, 'scenario');
@@ -33,7 +34,7 @@ class Gatling implements LifecycleInstance {
     if (generated) {
       this.className = 'MiniperfSimulation';
     } else {
-      const unknown = Object.keys(scenario).filter(key => !['script','simulation','additional-classpath'].includes(key));
+      const unknown = Object.keys(scenario).filter(key => !['script','simulation','additional-classpath','properties'].includes(key));
       if (unknown.length) throw new Error(`Unsupported native Gatling scenario options: ${unknown.join(', ')}`);
       if (typeof scenario.script !== 'string' || !scenario.script) throw new Error('Gatling script requires a file or directory path');
       const source = resolve(project, scenario.script);
@@ -59,8 +60,18 @@ class Gatling implements LifecycleInstance {
     const settings = mapping(this.config.moduleSettings, 'moduleSettings');
     if (!standaloneInput && (scenario['additional-classpath'] !== undefined || settings['additional-classpath'] !== undefined))
       throw new Error('Gatling additional-classpath requires a compiled JAR, Scala source or a source directory');
-    if (Object.keys(settings).some(key => !['path','java-home','maven-repository','additional-classpath','miniperf-read-body-files'].includes(key)))
+    if (Object.keys(settings).some(key => !['path','java-home','maven-repository','additional-classpath','miniperf-read-body-files','properties'].includes(key)))
       throw new Error('Unsupported Gatling module option');
+    for (const source of [settings.properties,scenario.properties]) {
+      const properties=mapping(source,'Gatling properties');
+      for (const [key,value] of Object.entries(properties)) {
+        if (key !== 'gatling.data.file.bufferSize') throw new Error(`Unsupported Gatling property: ${key}`);
+        const bytes=typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+        if (typeof bytes !== 'number' || !Number.isInteger(bytes) || bytes<=0 || bytes>2147483647)
+          throw new TypeError('gatling.data.file.bufferSize must be a positive 32-bit integer');
+        this.bufferSize=bytes;
+      }
+    }
     const readBodyFiles = settings['miniperf-read-body-files'] ?? false;
     if (typeof readBodyFiles !== 'boolean') throw new Error('Gatling miniperf-read-body-files must be a boolean');
     const wrapper = join(project, 'mvnw');
@@ -102,7 +113,8 @@ class Gatling implements LifecycleInstance {
         const feeders = await stageGatlingFeeders(scenario['data-sources'], project, resources, context.signal);
         const searchPaths = this.config.fileSearchPaths ?? [];
         if (!Array.isArray(searchPaths) || searchPaths.some(dir => typeof dir !== 'string')) throw new Error('Invalid Gatling file search paths');
-        const source = await generateGatlingSimulation(scenario, this.config, feeders, {
+        const {properties: _properties,...workload} = scenario;
+        const source = await generateGatlingSimulation(workload, this.config, feeders, {
           enabled:readBodyFiles, resources, searchPaths:[process.cwd(), project, ...searchPaths], signal:context.signal,
         });
         await writeFile(join(javaDir,'MiniperfSimulation.java'), source, {mode:0o600});
@@ -119,6 +131,7 @@ class Gatling implements LifecycleInstance {
     if (context.signal.aborted) throw context.signal.reason ?? new Error('Run aborted');
     const args = ['-o', ...(this.stagedProject ? ['-B', '-f', join(this.stagedProject,'pom.xml')] : []),
       ...(this.repository ? [`-Dmaven.repo.local=${this.repository}`] : []), 'gatling:test',
+      ...(this.bufferSize !== undefined ? [`-Dgatling.data.file.bufferSize=${this.bufferSize}`] : []),
       ...(this.className ? [`-Dgatling.simulationClass=${this.className}`] : []), `-Dgatling.resultsFolder=${join(this.dir,'results')}`, '-Dgatling.noReports=true'];
     const out = openSync(join(this.dir,'stdout.log'), 'w', 0o600);
     try {

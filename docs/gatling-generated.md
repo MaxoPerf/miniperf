@@ -215,3 +215,6 @@ With default capture enabled, generated HTTP scenarios install a private Logback
 Set `settings.captureErrorBodies: false` to disable the appender. Authored simulations use their existing logging. For generated scenarios, a nonempty `JAVA_OPTS`, an explicit JVM Logback configuration property, or a Logback XML file in the project root or standard Maven resources directories also suppresses injection. A diagnostic identifies that choice.
 
 The asynchronous appender samples under load. It keeps one 20 MB rollover beside the active log in the private temporary Maven project. The reader skips ambiguous dumps and JSON events over 1 MiB. The runner removes the temporary project during cleanup and applies the ordinary evidence redaction and retention limits to published exchanges.
+
+
+The bundled configuration supplies `gatling.data.file.bufferSize` as 256 bytes. The executor passes this property on the Maven launcher command line. The selected scenario’s `properties` mapping can override the module value. With Gatling 3.13.5 and Maven plugin 4.16.1, the forked JVM observed the native FileDataWriter setting of 8192 bytes for both a 256-byte declaration and a 1024-byte override.
