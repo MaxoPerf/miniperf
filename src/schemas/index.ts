@@ -1,3 +1,5 @@
+import { controlSchemas } from './control-config.js';
+export { validateLiveControlConfig, validateCohortControlConfig } from './control-config.js';
 import { createHash } from 'node:crypto';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 
@@ -89,6 +91,7 @@ for (const version of ['1.0.0', '1.1.0'] as const) {
   const registrationSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:native-control-registration:${version}`, title: 'Native control capability declaration', type: 'object', properties: { capabilities: { type: 'array', items: { type: 'object', properties: {kind: str, unit: str, ...(version === '1.1.0' ? {direction: { enum: ['increase-only'], 'x-since': '1.1.0' }} : {})}, required: ['kind'], additionalProperties: true } } }, required: ['capabilities'], additionalProperties: true };
   entries.push({ id: 'native-control-registration', version, owner: 'miniperf-sdk', producers: ['native adapters'], consumers: ['control registry'], schema: registrationSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(registrationSchema)).digest('hex')}`, changes: version === '1.0.0' ? 'Initial capability declaration' : 'Add optional direction restriction' });
 }
+for (const item of controlSchemas) entries.push({ ...item, owner:'miniperf', producers:['configuration authors'], consumers:['load adapter'], digest:`sha256:${createHash('sha256').update(JSON.stringify(item.schema)).digest('hex')}`, changes:'Initial explicit control configuration' });
 export const catalog = freeze(entries);
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const validators = new Map(catalog.map(entry => [`${entry.id}@${entry.version}`, ajv.compile(entry.schema)]));

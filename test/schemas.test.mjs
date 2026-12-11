@@ -127,3 +127,26 @@ test('native control capability direction is optional and constrained', () => {
   assert.equal(minimumVersion('native-control-registration',{capabilities:[{kind:'target-vus',direction:'increase-only'}]}),'1.1.0');
   assert.ok(validate('native-control-registration','1.1.0',{capabilities:[{kind:'target-vus',direction:'unknown'}]}).length);
 });
+
+test('live control config validates generated workload boundaries', async () => {
+  const {validateLiveControlConfig} = await import('../dist/schemas/index.js');
+  const base={executor:'jmeter',scenario:{requests:['https://example.test/']},concurrency:2,'hold-for':'30s','live-control':{'max-vus':4,'plugins-dir':'/opt/plugins'}};
+  assert.deepEqual(validateLiveControlConfig(base,'linux'),[]);
+  assert.ok(validateLiveControlConfig({...base,scenario:{script:'test.jmx'}},'linux').length);
+  assert.ok(validateLiveControlConfig({...base,'live-control':{'max-vus':1,'plugins-dir':'/opt/plugins'}},'linux').length);
+  assert.ok(validateLiveControlConfig({...base,'live-control':{'max-vus':4,'plugins-dir':'relative'}},'linux').length);
+  assert.ok(validateLiveControlConfig({...base,iterations:1},'linux').length);
+  assert.ok(validateLiveControlConfig({...base,'hold-for':'0s'},'linux').length);
+  assert.deepEqual(validateLiveControlConfig({...base,executor:'k6','live-control':{'max-vus':4}},'linux'),[]);
+  assert.ok(validateLiveControlConfig({...base,executor:'k6','live-control':{'max-vus':4}},'darwin').length);
+});
+
+test('cohort control is restricted to finite generated workloads', async () => {
+ const {validateCohortControlConfig}=await import('../dist/schemas/index.js');
+ const value={executor:'k6',scenario:{requests:['https://example.test/']},iterations:3,concurrency:2,'cohort-control':{'max-vus':4}};
+ assert.deepEqual(validateCohortControlConfig(value),[]);
+ assert.ok(validateCohortControlConfig({...value,'hold-for':'30s'}).length);
+ assert.ok(validateCohortControlConfig({...value,'live-control':{'max-vus':4}}).length);
+ assert.ok(validateCohortControlConfig({...value,scenario:{script:'test.js'}}).length);
+ assert.ok(validateCohortControlConfig({...value,concurrency:5}).length);
+});

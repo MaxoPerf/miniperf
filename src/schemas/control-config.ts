@@ -1,0 +1,43 @@
+import { isAbsolute } from 'node:path';
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import { durationMs } from '../plan.js';
+type Obj = Record<string,unknown>;
+const positive = {type:'integer', minimum:1};
+const base = { type:'object', properties:{executor:{enum:['k6','jmeter']},scenario:{type:'object',properties:{requests:{type:'array',minItems:1}},required:['requests']},concurrency:positive,'hold-for':{type:['string','number']},iterations:positive},required:['executor','scenario'],additionalProperties:true };
+/** Standalone discovery schemas keep legacy arbitrary configuration keys untouched. */
+export const controlSchemas = [
+  {id:'live-control-config',version:'1.0.0',schema:{...base,$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:live-control-config:1.0.0',properties:{...base.properties,'live-control':{type:'object',properties:{'max-vus':positive,'plugins-dir':{type:'string'}},additionalProperties:false}},required:[...base.required,'hold-for','live-control']}},
+  {id:'cohort-control-config',version:'1.0.0',schema:{...base,$schema:'https://json-schema.org/draft/2020-12/schema',$id:'urn:miniperf:cohort-control-config:1.0.0',properties:{...base.properties,executor:{const:'k6'},'cohort-control':{type:'object',properties:{'max-vus':{type:'integer',minimum:1,maximum:1000}},additionalProperties:false}},required:[...base.required,'iterations','cohort-control']}},
+] as const;
+const ajv = new Ajv2020({strict:false,allErrors:true});
+const validators = controlSchemas.map(entry => ajv.compile(entry.schema));
+function shape(index:number, input:unknown):string[] {
+ const validator=validators[index];return validator(input) ? [] : (validator.errors ?? []).map(error=>`${error.instancePath || '/'} ${error.message}`);
+}
+function record(value:unknown):Obj {return value && typeof value === 'object' && !Array.isArray(value) ? value as Obj : {};}
+/** Validate pure configuration semantics; runtime verifies plugins and control registry separately. */
+export function validateLiveControlConfig(input:unknown, platform:NodeJS.Platform=process.platform):string[] {
+ const errors=shape(0,input); if(errors.length)return errors;
+ const exec=record(input), scenario=record(exec.scenario), control=record(exec['live-control']);
+ const max=Number(control['max-vus'] ?? 1), concurrency=Number(exec.concurrency ?? 1);
+ if (scenario.script !== undefined) errors.push('Live control requires a generated workload');
+ if (max < concurrency) errors.push('max-vus must be at least concurrency');
+ if (exec.iterations !== undefined) errors.push('Live control does not support iterations');
+ try { if(durationMs(exec['hold-for']) <= 0) errors.push('Live control requires positive hold-for'); } catch {errors.push('Invalid hold-for');}
+ if (exec.executor === 'k6') {
+   if (platform !== 'linux') errors.push('k6 live control requires Linux');
+   if (control['plugins-dir'] !== undefined) errors.push('k6 does not support plugins-dir');
+ } else {
+   if (max > 1000) errors.push('JMeter max-vus cannot exceed 1000');
+   if (typeof control['plugins-dir'] !== 'string' || !isAbsolute(control['plugins-dir'])) errors.push('JMeter requires an absolute plugins-dir');
+ }
+ return errors;
+}
+export function validateCohortControlConfig(input:unknown):string[] {
+ const errors=shape(1,input); if(errors.length)return errors;
+ const exec=record(input), scenario=record(exec.scenario), control=record(exec['cohort-control']);
+ if(scenario.script !== undefined) errors.push('Cohort control requires a generated workload');
+ if(exec['hold-for'] !== undefined || exec['live-control'] !== undefined) errors.push('Cohort control cannot be combined with hold-for or live-control');
+ if(Number(control['max-vus'] ?? 1) < Number(exec.concurrency ?? 1)) errors.push('max-vus must be at least concurrency');
+ return errors;
+}
