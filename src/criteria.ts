@@ -1,3 +1,4 @@
+import {defaultPercentiles, histogramPercentiles} from './consolidator-percentiles.js';
 import { ResultAggregator, type ResultSummary } from './results.js';
 
 export interface Criterion {
@@ -9,7 +10,7 @@ export interface CriterionConfig { subject: string; condition: Criterion['condit
 export interface CriteriaState { triggered: Criterion[]; shouldStop: boolean; failed: boolean; unavailable: Criterion[] }
 interface Entry { criterion: Criterion; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
 
-const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0)?|\d{1,2}(?:\.\d)?))$/.test(subject);
+const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?))$/.test(subject);
 function duration(text: string): number {
   const units: Record<string, number> = { ms: 0.001, s: 1, m: 60, h: 3600, d: 86400 };
   const parser = /(\d+(?:\.\d+)?)(ms|s|m|h|d)?/gy;
@@ -64,14 +65,6 @@ export function parseCriterion(input: string | CriterionConfig): Criterion {
   return normalizeCriterion({ subject: match[1]!, label: match[2], condition: match[3] as Criterion['condition'],
     threshold: match[4]!, logic: match[5] as Criterion['logic'], timeframe: match[6], stop, fail, message });
 }
-function percentile(hist: Record<string, number> | null, level: number): number | null {
-  if (!hist) return null;
-  const bins = Object.entries(hist).map(([v,n]) => [Number(v),n] as const).sort(([a],[b]) => a-b);
-  const target = bins.reduce((n,[,count]) => n+count,0)*level/100;
-  let seen = 0;
-  for (const [ms,n] of bins) { seen += n; if (seen >= target) return ms / 1000; }
-  return null;
-}
 // Match a response code as a whole string. Only *, ?, and bracket classes are special in fnmatch.
 function responseCodeMatcher(glob: string): (code: string) => boolean {
   const pattern = Array.from(glob);
@@ -116,7 +109,7 @@ function responseCodeMatcher(glob: string): (code: string) => boolean {
     return at === tokens.length;
   };
 }
-function valueFor(entry: Entry, s: ResultSummary): number | null {
+function valueFor(entry: Entry, s: ResultSummary, tracked:readonly number[]): number | null {
   if (s.selectionUnavailable || s.count === 0) return null;
   const c = entry.criterion;
   const subject = c.subject;
@@ -134,7 +127,12 @@ function valueFor(entry: Entry, s: ResultSummary): number | null {
   else if (subject.startsWith('rc')) {
     if (!s.responseCodes) return null;
     count = Object.entries(s.responseCodes).reduce((n,[code,num]) => n + (entry.matchesCode!(code) ? num : 0), 0);
-  } else return percentile(s.rtHist, Number(subject.slice(1)));
+  } else {
+    if (!s.rtHist) return null;
+    const level=Number(subject.slice(1));
+    // The native criterion compares an untracked level with zero.
+    return tracked.includes(level) ? histogramPercentiles(s.rtHist,[level])[level] : 0;
+  }
   return c.percentage ? 100 * count / s.count : count;
 }
 function matches(value: number, condition: Criterion['condition'], threshold: number): boolean {
@@ -147,7 +145,7 @@ export class CriteriaEvaluator {
   private readonly entries: Entry[];
   private lastSecond = -1;
   private finished = false;
-  constructor(criteria: readonly (string | CriterionConfig)[]) {
+  constructor(criteria: readonly (string | CriterionConfig)[], private readonly trackedPercentiles:readonly number[]=defaultPercentiles) {
     this.entries = criteria.map(value => {
       const criterion = parseCriterion(value);
       const matchesCode = criterion.subject.startsWith('rc') ? responseCodeMatcher(criterion.subject.slice(2)) : undefined;
@@ -162,7 +160,7 @@ export class CriteriaEvaluator {
       const c = entry.criterion;
       if (!c.timeframeSeconds) continue;
       const summary = data.snapshot({ label: c.label || undefined, fromMs: timestampMs, toMs: timestampMs + 1000 });
-      const value = valueFor(entry, summary);
+      const value = valueFor(entry, summary,this.trackedPercentiles);
       if (value === null) {
         entry.unavailable = true;
         // An absent label supplies no new point. An unmeasured value for an observed population breaks its streak.
@@ -192,7 +190,7 @@ export class CriteriaEvaluator {
     for (const entry of this.entries) {
       const c = entry.criterion;
       if (c.timeframeSeconds) continue;
-      const value = valueFor(entry, data.snapshot({ label: c.label || undefined }));
+      const value = valueFor(entry, data.snapshot({ label: c.label || undefined }),this.trackedPercentiles);
       entry.unavailable = value === null;
       if (value !== null && matches(value,c.condition,c.threshold)) entry.triggered = true;
     }

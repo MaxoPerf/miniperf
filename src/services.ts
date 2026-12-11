@@ -26,6 +26,7 @@ export interface BuiltinOptions extends ShellOptions {
   results: ResultAggregator;
   provisioning?: string;
   functionalMode?: boolean;
+  percentiles?: readonly number[];
   warning?: (message:string)=>void;
   cloudReport?: ()=>CloudFinalReport|undefined;
   durationSeconds?: () => number;

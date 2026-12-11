@@ -1,3 +1,4 @@
+import {consolidatorPercentiles} from './consolidator-percentiles.js';
 import {builtinClasses} from './builtin-modules.js';
 import { usesDotnetLoad } from './executors/functional/dotnet-load.js';
 import { callExtensionWorker } from './extension-worker.js';
@@ -120,6 +121,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   const names = settings.plugins ?? [];
   if (!Array.isArray(names) || names.some(name => typeof name !== 'string')) throw new Error('settings.plugins must list installed package names');
   const {registry, resolved} = await loadPlugins({projectDir: options.projectDir, packages:names, capabilities:['lifecycle','samples']});
+  const percentiles = consolidatorPercentiles(config,true);
   const moduleSettings = {...mapping(config.modules, 'modules')};
   // Canonical built-ins already consumed their class during plan resolution. Native
   // option validators receive only settings. Custom aliases retain their class identity.
@@ -137,8 +139,8 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   // reporter declarations it initialized in the effective configuration.
   if (Array.isArray(config.reporting) && config.reporting.some(item => typeof item === 'string')) {
     config.reporting = config.reporting.map(item => typeof item === 'string' ? {module:item} : item);
-    options.onConfigChange?.();
   }
+  options.onConfigChange?.();
   const reporters: Reporter[] = [];
   const monitoringListeners: Array<(sample:MonitoringSample)=>void>=[];
   const metricsChecks: LifecycleInstance[]=[];
@@ -185,7 +187,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   const functionalMode=aggregatorClass==='functional-consolidator' || aggregatorClass==='bzt.modules.functional.FunctionalAggregator';
   let cloudReport:CloudFinalReport|undefined;
   const builtin = (id: string) => ({
-    functionalMode, cloudReport:()=>cloudReport, warning:options.warning,
+    percentiles, functionalMode, cloudReport:()=>cloudReport, warning:options.warning,
     durationSeconds:()=>Math.max(0,endedSecond-startedSecond), recorder, keyboardInterrupt:()=>failure instanceof KeyboardInterrupt,
     projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir, provisioning:plan.provisioning,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,

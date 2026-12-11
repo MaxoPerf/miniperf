@@ -50,6 +50,11 @@ Percentiles from the serialized histogram use the stored upper-equivalent keys. 
 
 ## Percentiles and verdicts
 
+The local consolidator tracks 0, 50, 90, 95, 99, 99.9 and 100 percent by default. Set `modules.consolidator.percentiles` to a list to choose the levels, including fractional values such as 37.51. The running consolidator sorts the levels and removes duplicates. The local final-stats log, CSV and XML reports use this list for both the overall population and each request label.
+
+For transaction reports and pass/fail criteria, each level selects the first HDR bucket whose cumulative count reaches that percentage. These surfaces report the bucket’s lower equivalent in seconds. A measured 2048 ms transaction therefore reports 2.048 s at p100, while its saved histogram key is 2049 ms. A percentile criterion for an untracked level uses the native criterion value of zero when the population has timing data. An unavailable distribution leaves the criterion unavailable.
+
+
 The run aggregator keeps counts, sums, squared sums, bounds and millisecond histogram counts. To combine several seconds, executors or runners, merge the frequencies for corresponding latency buckets. Select the first bucket whose cumulative count reaches the desired fraction of the population. For the example above, the merged frequencies are 19 at 10 ms and one at 800 ms. Rank 19 gives p95 of 10 ms. Rank 20 gives p99 of 800 ms. Averaging the two executors’ p95 values would give 405 ms.
 
 Selecting **Passed** in the terminal gives 19 transactions and p99 of 10 ms. The unfiltered run still contains the HTTP 503. With the criterion `fail>0, continue as failed`, the runner completes the work and exits with code 3. A mixed historical result needs enough retained histogram data to establish which timing buckets contain successful samples.

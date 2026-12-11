@@ -1,3 +1,4 @@
+import {defaultPercentiles, histogramPercentiles, percentileKey} from '../consolidator-percentiles.js';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Reporter, SampleEvent } from '@maxoperf/miniperf-sdk';
@@ -14,24 +15,11 @@ export const xml = (value: unknown) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
-function percentile(hist: Record<string, number> | null, p: number): number | null {
-  if (!hist) return null;
-  const values = Object.entries(hist)
-    .map(([v, n]) => [Number(v), n] as const)
-    .sort((a, b) => a[0] - b[0]);
-  const total = values.reduce((sum, [, n]) => sum + n, 0);
-  let count = 0;
-  for (const [v, n] of values) {
-    count += n;
-    if (count >= total * p) return v / 1000;
-  }
-  return null;
-}
 const csvCell = (value: unknown) => {
   const text = value === null || value === undefined ? '' : String(value);
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
-const levels = [0, 50, 90, 95, 99, 100];
+const hostedLevels = [0,50,90,95,99,100];
 type Row = Pick<
   ResultSummary,
   | 'count'
@@ -57,17 +45,17 @@ interface Stats {
   cloud?: CloudFinalReport;
 }
 
-function localRow(label: string, data: ResultSummary): Row {
+function localRow(label: string, data: ResultSummary, levels:readonly number[]): Row {
   return {
     ...data,
     label,
     passed: data.outcomes.passed,
     messages: [...new Set(data.errors.map((e) => e.message))],
-    percentiles: Object.fromEntries(levels.map((p) => [p, percentile(data.rtHist, p / 100)])),
+    percentiles: histogramPercentiles(data.rtHist,levels),
   };
 }
 
-function summaries(results: ResultAggregator): Stats {
+function summaries(results: ResultAggregator, levels:readonly number[]): Stats {
   const { scenarios, observedSeconds } = results.scopeIndex('transaction');
   const labels = new Set<string>();
   for (const scenario of scenarios.values())
@@ -76,10 +64,10 @@ function summaries(results: ResultAggregator): Stats {
     }
   const named = [...labels]
     .sort()
-    .map((label) => localRow(label, results.snapshot({ label })))
+    .map((label) => localRow(label, results.snapshot({ label }),levels))
     .filter((row) => row.count);
   const duration = observedSeconds.length ? (observedSeconds.at(-1)! - observedSeconds[0]!) / 1000 : null;
-  return { summary: localRow('', results.snapshot()), labels: named, duration };
+  return { summary: localRow('', results.snapshot(),levels), labels: named, duration };
 }
 const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
@@ -172,6 +160,7 @@ async function dumpStats(
     if (spec[key] !== undefined && typeof spec[key] !== 'string')
       throw new TypeError(`${key} must be a path`);
   if (!spec['dump-xml'] && !spec['dump-csv']) return;
+  const levels = cloud ? hostedLevels : options.percentiles ?? defaultPercentiles;
   const rows = summary ? [summary, ...labels] : labels;
   const codes = [...new Set(rows.flatMap((r) => Object.keys(r.responseCodes ?? {})))].sort();
   const fields = [
@@ -185,12 +174,7 @@ async function dumpStats(
     'avg_ct',
     'bytes',
     'concurrency',
-    'perc_0.0',
-    'perc_50.0',
-    'perc_90.0',
-    'perc_95.0',
-    'perc_99.0',
-    'perc_100.0',
+    ...levels.map(p => 'perc_'+percentileKey(p)),
     ...codes.map((c) => `rc_${c}`),
   ];
   const values = rows.map(
@@ -206,7 +190,7 @@ async function dumpStats(
         avg_ct: r.avgConnectSeconds,
         bytes: r.bytes,
         concurrency: r.concurrency,
-        ...Object.fromEntries(levels.map((p) => ['perc_' + p.toFixed(1), r.percentiles[p]])),
+        ...Object.fromEntries(levels.map((p) => ['perc_' + percentileKey(p), r.percentiles[p]])),
         ...Object.fromEntries(codes.map((c) => [`rc_${c}`, r.responseCodes?.[c] ?? ''])),
       }) as Record<string, unknown>,
   );
@@ -311,7 +295,7 @@ export function createFinalStats(spec: Record<string, unknown>, options: Builtin
         options.output('Cloud final report unavailable');
         return;
       }
-      const stats = cloud ? cloudStats(cloud) : summaries(options.results);
+      const stats = cloud ? cloudStats(cloud) : summaries(options.results,options.percentiles ?? defaultPercentiles);
       const { summary, labels } = stats;
       if (!cloud && !summary?.count) {
         options.output('No samples recorded');
@@ -328,7 +312,7 @@ export function createFinalStats(spec: Record<string, unknown>, options: Builtin
       if (spec.percentiles !== false && summary) {
         if (summary.avgRtSeconds !== null)
           options.output(`Average response time: ${summary.avgRtSeconds.toFixed(3)}s`);
-        for (const p of [95, 99]) {
+        for (const p of cloud ? [95,99] : options.percentiles ?? defaultPercentiles) {
           const value = summary.percentiles[p];
           if (value != null) options.output(`Percentile ${p}%: ${value.toFixed(3)}s`);
         }

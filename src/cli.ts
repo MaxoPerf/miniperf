@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {consolidatorPercentiles} from './consolidator-percentiles.js';
 import { randomUUID } from 'node:crypto';
 import { ActiveControlRegistry, FileRevisionStore } from './controls/registry.js';
 import { serveControlIpc, type ControlIpcOptions } from './controls/ipc.js';
@@ -97,7 +98,7 @@ async function main(argv: string[]): Promise<number> {
     const sessionId = randomUUID();
     const controls = new ActiveControlRegistry({runId, sessionId, store:new FileRevisionStore(resolve(artifacts.directory,`control-${runId}`))});
     if (ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-    const criteria = new RunCriteria(plan, verdict => controller.abort(verdict));
+    const criteria = new RunCriteria(plan, verdict => controller.abort(verdict), consolidatorPercentiles(config));
     const replay = plan.executions.every(entry => entry.executor === 'external-results-loader');
     const sources = plan.provisioning === 'local' ? resultSources(plan) : undefined;
     output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, replay, Boolean(process.env.MAXOPERF_RUN_ID), sources);

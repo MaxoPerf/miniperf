@@ -31,12 +31,12 @@ class CriterionPopulation extends ResultAggregator {
 export class RunCriteria {
   private readonly countedWithoutConnect = new WeakSet<MeasuredObservation>();
   private readonly scopes: { id?:string; evaluator:CriteriaEvaluator; data: ResultAggregator }[] = [];
-  constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void) {
+  constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void, percentiles?:readonly number[]) {
     const global = [...plan.services,...plan.reporting].filter(item=>item.module==='passfail').flatMap(item=>rules(item.criteria));
-    if (global.length) this.scopes.push({evaluator:new CriteriaEvaluator(global),data:new CriterionPopulation(this.countedWithoutConnect)});
+    if (global.length) this.scopes.push({evaluator:new CriteriaEvaluator(global,percentiles),data:new CriterionPopulation(this.countedWithoutConnect)});
     plan.executions.forEach((exec,index)=>{
       const scoped = [...rules(exec.settings.criteria),...rules(exec.scenario.criteria)];
-      if (scoped.length) this.scopes.push({id:localScenarioId(exec.settings.scenario,exec.settings,index),evaluator:new CriteriaEvaluator(scoped),data:new CriterionPopulation(this.countedWithoutConnect)});
+      if (scoped.length) this.scopes.push({id:localScenarioId(exec.settings.scenario,exec.settings,index),evaluator:new CriteriaEvaluator(scoped,percentiles),data:new CriterionPopulation(this.countedWithoutConnect)});
     });
   }
   add(sample: MeasuredObservation, countWithoutConnect = false) {
