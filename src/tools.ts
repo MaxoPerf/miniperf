@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { constants, createWriteStream } from 'node:fs';
 import { chmod, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -9,10 +9,7 @@ import { crc32 } from 'node:zlib';
 import * as tar from 'tar';
 import * as yauzl from 'yauzl';
 import { setTimeout as delay } from 'node:timers/promises';
-import { promisify } from 'node:util';
 import { fetch as undiciFetch, ProxyAgent } from 'undici';
-
-const exec = promisify(execFile);
 
 /** A tool acquisition or verification failure, distinct from a workload failure. */
 export class PrerequisiteError extends Error {
@@ -63,12 +60,59 @@ async function verifyRaw(path: string, opts: ToolInstallOptions): Promise<Instal
   }
   return probe(path, opts);
 }
+/** JMeter initializes the JVM and its plugin classpath even for --version. */
+export async function probeToolVersion(name: string, path: string, args: readonly string[], env?: NodeJS.ProcessEnv,
+  signal?: AbortSignal, timeoutMs = name === 'jmeter' ? 90_000 : name === 'java' ? 30_000 : 10_000) {
+  checkAbort(signal);
+  const child = spawn(path, args, {env, detached:process.platform !== 'win32', windowsHide:true, stdio:['ignore','pipe','pipe']});
+  let failure: PrerequisiteError | undefined;
+  function stop(message: string) {
+    if (failure) return;
+    failure = new PrerequisiteError(message);
+    if (!child.pid) return;
+    try {
+      if (process.platform === 'win32') child.kill('SIGKILL');
+      else process.kill(-child.pid,'SIGKILL');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') child.kill('SIGKILL');
+    }
+  }
+  const abort = () => stop('Tool installation aborted');
+  const timer = setTimeout(()=>stop(`Tool ${name} version probe timed out after ${timeoutMs} ms`),timeoutMs);
+  signal?.addEventListener('abort',abort,{once:true});
+  const stdout:Buffer[] = [], stderr:Buffer[] = [];
+  for (const [stream, chunks] of [[child.stdout,stdout],[child.stderr,stderr]] as const) {
+    let size = 0;
+    stream.on('data',(chunk:Buffer)=>{
+      size += chunk.length;
+      if (size > 64*1024) stop(`Tool ${name} version probe output exceeded 64 KiB`);
+      else chunks.push(chunk);
+    });
+  }
+  try {
+    await new Promise<void>((complete,reject)=>{
+      child.once('error',(error:NodeJS.ErrnoException)=>{
+        reject(new PrerequisiteError(`Tool ${name} version probe could not start (${error.code ?? 'unknown error'})`,{cause:error}));
+      });
+      child.once('close',(code,termSignal)=>{
+        if (failure) reject(failure);
+        else if (code !== 0) reject(new PrerequisiteError(`Tool ${name} version probe failed (${termSignal ?? ('exit '+code)})`));
+        else complete();
+      });
+      if (signal?.aborted) abort();
+    });
+    return {stdout:Buffer.concat(stdout).toString('utf8'),stderr:Buffer.concat(stderr).toString('utf8')};
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort',abort);
+  }
+}
 async function probe(path: string, opts: ToolInstallOptions): Promise<InstalledTool> {
   checkAbort(opts.signal);
   try {
     const runtime = opts.probeRuntime;
     const args = runtime ? [...runtime.args, path, ...opts.versionArgs] : [...opts.versionArgs];
-    const { stdout, stderr } = await exec(runtime?.path ?? path, args, { timeout: 10_000, maxBuffer: 64 * 1024, signal: opts.signal, env: opts.probeEnv });
+    const { stdout, stderr } = await probeToolVersion(opts.name,runtime?.path ?? path,args,opts.probeEnv,opts.signal);
     const banner = `${stdout}\n${stderr}`.trim();
     const actual = opts.versionPattern ? new RegExp(opts.versionPattern).exec(banner)?.[1] : (stdout || stderr).trim();
     if (actual !== opts.expectedVersion) throw new PrerequisiteError(`Tool ${opts.name} version probe returned ${JSON.stringify(actual)}; expected ${JSON.stringify(opts.expectedVersion)}`);

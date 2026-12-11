@@ -1,13 +1,10 @@
-import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, realpath, stat } from 'node:fs/promises';
 import { devNull, homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
-import { promisify } from 'node:util';
 import { gte, valid } from 'semver';
-import { installTool, PrerequisiteError } from './tools.js';
+import { installTool, PrerequisiteError, probeToolVersion } from './tools.js';
 
-const exec = promisify(execFile);
 export type NativeToolName = 'k6' | 'jmeter' | 'java';
 export interface NativeManifest { version:string; sha256:string; url:string; format:'tar.gz'|'zip'; executable:string }
 function k6Release(target:string, sha256:string): Readonly<NativeManifest> {
@@ -46,7 +43,7 @@ function supported(name:NativeToolName,version:string):boolean {
 }
 async function probe(name:NativeToolName,path:string,env:NodeJS.ProcessEnv,signal?:AbortSignal,prefixArgs:readonly string[]=[]):Promise<string> {
   try {
-    const output=await exec(path,[...prefixArgs,...args[name]],{env,signal,timeout:10000,maxBuffer:64*1024});
+    const output=await probeToolVersion(name,path,[...prefixArgs,...args[name]],env,signal);
     const version=new RegExp(patterns[name],'i').exec(`${output.stdout}\n${output.stderr}`)?.[1];
     if (!version || !supported(name,version)) throw new PrerequisiteError(`${name} version is missing or unsupported`);
     return version;
@@ -116,7 +113,7 @@ export async function resolveNativeTool(name:NativeToolName,options:NativeToolOp
       const version = await probe(name,path,env,options.signal,prefixArgs);
       return {path,prefixArgs,version,source:configured ? 'configured' : 'path',env};
     } catch (error) {
-      if (configured) throw new PrerequisiteError(`Configured ${name} executable failed version verification`,{cause:error});
+      if (configured) throw new PrerequisiteError(`Configured ${name} executable failed version verification${error instanceof PrerequisiteError ? ': '+error.message : ''}`,{cause:error});
       throw error;
     }
   }

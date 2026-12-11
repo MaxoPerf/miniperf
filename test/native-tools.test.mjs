@@ -89,8 +89,21 @@ test('real pinned distributions run loopback workloads and work from offline cac
  await run(jmeter.path,[...jmeter.prefixArgs,'-n','-t',jmx,'-l',join(dir,'samples.jtl'),'-j',join(dir,'jmeter.log')],jmeter.env);
  assert.equal(requests,2);
  const jarOptions = {...opts, cacheDir:join(dir,'JMeter cache & files'), manifest:nativeToolManifests['jmeter:win32:x64']};
- const launcher = await resolveNativeTool('jmeter',jarOptions);
- assert.equal(launcher.path, opts.javaPath);
+ // Simulate cold-start latency in the desktop Java -jar path, then run the real pinned JVM and JMeter.
+ const delayedJava = join(dir,'delayed-java');
+ const ready = join(dir,'cold-probe-started');
+ await writeFile(delayedJava, `#!/bin/sh
+if [ "$1" != "-version" ] && [ ! -f "$PROBE_READY" ]; then
+  touch "$PROBE_READY" || exit 1
+  sleep 11
+fi
+exec "$PROBE_JAVA" "$@"
+`, {mode:0o700});
+ const slowOptions = {...jarOptions,javaPath:delayedJava,env:{PROBE_READY:ready,PROBE_JAVA:opts.javaPath}};
+ const launcher = await resolveNativeTool('jmeter',slowOptions);
+ assert.equal(launcher.path, delayedJava);
+ assert.equal(launcher.version,'5.6.3');
+ assert.equal(await readFile(ready,'utf8'),'');
  const jar = launcher.prefixArgs.at(-1);
  assert.equal(launcher.prefixArgs.at(-2), '-jar');
  assert.match(jar,/ApacheJMeter\.jar$/);
