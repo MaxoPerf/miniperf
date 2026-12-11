@@ -1,6 +1,7 @@
 import { element, bool, prop, escapeJmx } from './load/jmeter-elements.js';
 export { escapeJmx } from './load/jmeter-elements.js';
 import { durationMs, mapping } from '../plan.js';
+import { prepareJmeterCsv, type JmeterCsvInputs } from './load/jmeter-csv.js';
 import { parseHttpRequest } from './load/http-requests.js';
 
 type Obj = Record<string, unknown>;
@@ -82,6 +83,7 @@ function setVariables(value: unknown): string {
 export interface JmeterTreeOptions {
   projectDir?: string;
   fileSearchPaths?: readonly string[];
+  csvSource?: (source: unknown) => string;
 }
 
 export function jmeterRequestTree(scenario: Obj, catalog: Obj = {}, options: JmeterTreeOptions = {}): string {
@@ -90,8 +92,29 @@ export function jmeterRequestTree(scenario: Obj, catalog: Obj = {}, options: Jme
   return initial + scenarioTree(scenario, catalog, name ? [name] : [], scenario.headers, undefined, options);
 }
 
+export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inputs: JmeterCsvInputs) {
+  const sources: unknown[] = [];
+  // Only visited scenarios contribute inputs. Authored fields are XML escaped,
+  // so they cannot introduce one of these temporary processing instructions.
+  const xml = jmeterRequestTree(scenario,catalog,{...inputs,csvSource:source=>`<?miniperf-csv ${sources.push(source)-1}?>`});
+  const dataSets: string[] = [];
+  for (const raw of sources) {
+    const csv = await prepareJmeterCsv(raw,inputs);
+    const file = prop('filename',csv.path) + prop('delimiter',csv.delimiter) + prop('variableNames',csv.variables);
+    if (csv.random) {
+      dataSets.push(element('com.blazemeter.jmeter.RandomCSVDataSetConfig','com.blazemeter.jmeter.RandomCSVDataSetConfigGui',
+        'bzm - Random CSV Data Set Config',file + prop('fileEncoding','UTF-8') + bool('randomOrder',true)
+        + bool('ignoreFirstLine',!csv.variables) + bool('rewindOnTheEndOfList',csv.loop) + bool('independentListPerThread',false)));
+    } else {
+      dataSets.push(element('CSVDataSet','TestBeanGUI','CSV '+csv.label,
+        file + bool('quotedData',csv.quoted) + bool('recycle',csv.loop) + bool('stopThread',!csv.loop)));
+    }
+  }
+  return sources.length ? xml.replace(/<\?miniperf-csv (\d+)\?>/g,(_,i:string)=>dataSets[Number(i)]!) : xml;
+}
+
 function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown, options: JmeterTreeOptions): string {
-  only(scenario,['requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects'],'generated scenario');
+  only(scenario,['requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
   // The selected scenario initializes variables and global headers for this thread group.
   // Includes have their own sampler defaults and share the thread's current variables.
@@ -180,5 +203,8 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
       return sampler(request,index);
     }).join('');
   }
-  return compile(scenario.requests,'requests');
+  const sources = scenario['data-sources'] ?? [];
+  if (!Array.isArray(sources)) throw new Error('JMeter data-sources must be a list');
+  if (sources.length && !options.csvSource) throw new Error('JMeter CSV data sources require preparation');
+  return sources.map(source => options.csvSource!(source)).join('') + compile(scenario.requests,'requests');
 }

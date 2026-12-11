@@ -308,6 +308,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
           unpackedInputs(input,assetRoots,options.projectDir,options.artifactsDir ?? options.projectDir);
         const adapterConfig = {...fileInputs(execution.settings), scenario:fileInputs(execution.scenario), scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog:config.scenarios} : {}),
+          ...(adapter === loadExecutors.jmeter ? {functionalMode} : {}),
           ...(Object.hasOwn(remoteExecutors,execution.executor) && execution.settings['bridge-url']===undefined && settings['bridge-url']!==undefined ? {'bridge-url':settings['bridge-url']} : {}),
           ...(execution.executor==='pytest' && {functionalMode}),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {fileSearchPaths:options.fileSearchPaths ?? []} : {}),

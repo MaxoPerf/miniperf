@@ -19,7 +19,7 @@ import { resolveLoadPython } from '../prerequisites/load-python.js';
 import { resolveNativeTool } from '../native-tools.js';
 import { pythonEvidence } from './load/python-evidence.js';
 import { parseRequests as requests, type HttpRequest as Request } from './load/http-requests.js';
-import { escapeJmx, jmeterRequestTree } from './jmeter-dsl.js';
+import { escapeJmx, prepareJmeterRequestTree } from './jmeter-dsl.js';
 import { k6NativeShortcuts } from './load/k6-shortcuts.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
@@ -158,7 +158,7 @@ class NativeLoad implements LifecycleInstance {
   constructor(private readonly id: 'k6'|'jmeter'|'molotov'|'locust', private readonly config: Obj, private readonly owner: LifecycleContext) {}
   async prepare(): Promise<void> {
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','scenario-ref','scenarioRef','artifactStem','env','runId','sessionId','runnerId','live-control','delay','start-at','concurrency','iterations','hold-for','ramp-up','throughput'];
-    if (this.id === 'jmeter') accepted.push('scenarioCatalog','fileSearchPaths');
+    if (this.id === 'jmeter') accepted.push('scenarioCatalog','fileSearchPaths','functionalMode');
     if (this.id === 'k6') accepted.push('steps');
     if (this.id === 'molotov') accepted.push('processes','fail-on-error');
     const unknown=Object.keys(this.config).filter(key => !accepted.includes(key));
@@ -261,8 +261,9 @@ class NativeLoad implements LifecycleInstance {
     } else {
       const searchPaths = this.config.fileSearchPaths ?? [];
       if (!Array.isArray(searchPaths) || searchPaths.some(dir => typeof dir !== 'string')) throw new Error('Invalid JMeter file search paths');
-      const samplers = jmeterRequestTree(scenario,mapping(this.config.scenarioCatalog,'scenarios'),{
+      const samplers = await prepareJmeterRequestTree(scenario,mapping(this.config.scenarioCatalog,'scenarios'),{
         projectDir:typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), fileSearchPaths:searchPaths,
+        artifactsDir:this.dir, signal:this.owner.signal, functionalMode:this.config.functionalMode === true,
       });
       await this.prepareJmeterPlugins(samplers, settings);
       const hold = this.config['hold-for'];
