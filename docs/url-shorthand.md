@@ -29,4 +29,6 @@ JMeter runs its native Concurrency Thread Group and Throughput Shaping Timer. A 
 
 A two-minute loopback qualification with the ceiling set to eight observed the native controller increase and decrease worker demand. A worker completed a held HTTP request across a decrease and went on to its next URL. The published target leveled off at 590 samples per second after the last first-minute update. Each received request had a matching successful JTL row.
 
+A separate run used the default two minutes and 500-worker ceiling against an immediate loopback responder. JMeter used at most five active workers and saved 26,038 successful native samples, one per completed request. The peak worker count depends on response time and requested throughput.
+
 The feedback timer owns worker admission in this profile. Manual live-control commands, an explicit execution ramp and an iteration count require a different execution mode. In the pinned reference runtime used for comparison, the generated JavaScript preprocessor logged a missing engine and left the rate unchanged. The standalone preprocessor uses Groovy from the JMeter distribution.
