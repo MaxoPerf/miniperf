@@ -1,3 +1,4 @@
+import {seleniumFeederRun, type FeederRow} from './functional/selenium-feeders.js';
 import {fileURLToPath} from 'node:url';
 import { recordingEnvironment } from '../services/proxy-recorder.js';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
@@ -24,7 +25,8 @@ import { functionalCommand, isFunctionalTool, resolveFunctionalTool } from '../p
 import { stableLabelCatalogId, errorSignature } from '../error-identity.js';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 
-type Execution = { publishUrl?:unknown; scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; artifactsDir?: string; moduleSettings?: Record<string, unknown>; settings?: Record<string, unknown>; captureErrorBodies?: boolean; functionalMode?: boolean; runId?: string; sessionId?: string; runnerId?: string };
+const seleniumRow = Symbol('Selenium feeder row');
+type Execution = { [seleniumRow]?:FeederRow; fileSearchPaths?:readonly string[]; publishUrl?:unknown; scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; artifactsDir?: string; moduleSettings?: Record<string, unknown>; settings?: Record<string, unknown>; captureErrorBodies?: boolean; functionalMode?: boolean; runId?: string; sessionId?: string; runnerId?: string };
 function asExecution(config: unknown, executor: string): Execution {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Functional execution requires a configuration');
   const value = config as Execution;
@@ -40,15 +42,23 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     if (isolated && (generated || ((executor === 'selenium' || executor === 'apiritif') && execution.scenario.requests !== undefined))) throw new Error('Generated requests cannot use isolated case dispatch');
     if (isolated && (!execution.runId || !execution.sessionId || !execution.runnerId || !execution.scenarioId)) throw new Error('Isolated case dispatch requires run, session, runner and scenario scope');
     const load = execution.settings ?? (execution as unknown as Record<string, unknown>);
+    const sources = execution.scenario['data-sources'];
+    const feedsSelenium = generated && executor === 'selenium' && sources !== undefined && !(Array.isArray(sources) && !sources.length);
     const robot = executor === 'robot' ? robotLoad(load) : undefined;
     const scheduledDotnet=usesDotnetLoad(executor,load);
     for (const key of ['iterations', 'concurrency', 'throughput', 'ramp-up', 'hold-for', 'steps']) {
       if (scheduledDotnet && ['iterations','concurrency','ramp-up','hold-for'].includes(key)) continue;
       if (robot && (key === 'iterations' || key === 'hold-for')) continue;
       const value = load[key];
-      if (generated && executor === 'apiritif' && ['concurrency','iterations'].includes(key) && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) continue;
+      if ((feedsSelenium || (generated && executor === 'apiritif')) && ['concurrency','iterations'].includes(key) && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) continue;
       if (robot && key === 'concurrency' && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) continue;
       if (value !== undefined && value !== null && !((key === 'iterations' || key === 'concurrency') ? (key === 'concurrency' && isolated ? Number.isSafeInteger(value) && (value as number) > 0 : value === 1) : value === 0)) throw new Error(`${executor} unsupported execution setting ${key}`);
+    }
+    if (feedsSelenium) {
+      const {'data-sources':_sources, ...scenario} = execution.scenario;
+      const options = {projectDir:execution.projectDir ?? process.cwd(), searchPaths:execution.fileSearchPaths ?? [], functionalMode:execution.functionalMode === true};
+      return seleniumFeederRun(sources, options, Number(load.concurrency ?? 1), Number(load.iterations ?? 1),
+        async (feederRow,ctx) => functionalExecutors.selenium.create({...execution, scenario, [seleniumRow]:feederRow, settings:{...load,concurrency:1,iterations:1}},ctx));
     }
     if ((executor === 'selenium' || executor === 'apiritif') && !generated && !(execution.scenario.script as string).endsWith('.py')) throw new Error(`${executor} currently supports Python pytest scripts only`);
     const settings = execution.moduleSettings ?? {};
@@ -137,7 +147,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
             const usesPublisher = journey.transactions.some(tx => tx.actions.some(action => action.kind === 'testData'));
             if (usesPublisher) publishEnvironment = {MINIPERF_SELENIUM_PUBLISH_ENDPOINT:typeof execution.publishUrl === 'string' ? execution.publishUrl : ''};
             const publisherCommand=usesPublisher ? [process.execPath,fileURLToPath(new URL('./functional/selenium-publisher-worker.js',import.meta.url))] : undefined;
-            const payload = JSON.stringify(JSON.stringify({...journey, publisherCommand, scenarioName:execution.scenarioName ?? scenarioId, transactionPath:seleniumTransactions.path, chromeBinary:settings.chromeBinary ?? null, driverPath:driverPath ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
+            const payload = JSON.stringify(JSON.stringify({...journey, variables:{...journey.variables,...execution[seleniumRow]?.variables}, feederIteration:execution[seleniumRow]?.iteration, publisherCommand, scenarioName:execution.scenarioName ?? scenarioId, transactionPath:seleniumTransactions.path, chromeBinary:settings.chromeBinary ?? null, driverPath:driverPath ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
             await writeFile(script, seleniumScript(payload));
           } else {
             apiritifRun = await prepareApiritif(dir, execution.scenario, Number(load.concurrency ?? 1), Number(load.iterations ?? 1));

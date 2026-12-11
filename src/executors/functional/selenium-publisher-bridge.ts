@@ -1,7 +1,8 @@
 /** The browser thread owns its native data row. The TypeScript peer owns sessions and HTTP. */
 export const publisherBridge = String.raw`
 class TestDataBridge:
-    def __init__(self, command, endpoint):
+    def __init__(self, command, endpoint, iteration=None):
+        self.iteration = iteration
         self.command, self.endpoint, self.child = command, endpoint, None
 
     def send(self, message):
@@ -20,7 +21,9 @@ class TestDataBridge:
             self.child = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8')
             self.send({'endpoint': self.endpoint})
         row = None
-        if action['passRowIndex']:
+        if action['passRowIndex'] and self.iteration is not None:
+            row = self.iteration
+        elif action['passRowIndex']:
             try:
                 from apiritif import get_from_thread_store
             except ModuleNotFoundError as error:

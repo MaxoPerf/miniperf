@@ -112,3 +112,28 @@ actions:
 ```
 
 Each publish creates a session UUID. Un-publish uses the most recent session for the same entity and target in that journey. The target defaults to the empty string and is then omitted from the POST. The optional fourth argument requests the browser thread’s current data row, including zero. A standalone generated journey starts at iteration zero. A missing endpoint, an unpaired un-publish, a transport error or an HTTP error fails the transaction. Supply any signed endpoint through the run configuration. Only literal strings and booleans are accepted in this helper call.
+
+### Selenium CSV data sources
+
+For generated Selenium journeys, `data-sources` accepts local CSV filenames and mappings. A mapping accepts `path`, `delimiter`, `variable-names`, `encoding`, `quoted` and `loop`. A header supplies names by default. Setting `variable-names: 'id,name'` makes the first record data. Later sources override same-named fields from earlier sources and the scenario's initial variables.
+
+```yaml
+execution:
+  - executor: selenium
+    scenario: checkout
+    concurrency: 2
+    iterations: 3
+scenarios:
+  checkout:
+    data-sources:
+      - path: accounts.csv
+        delimiter: ','
+        loop: false
+    requests:
+      - label: Account
+        url: 'http://127.0.0.1:8080/accounts/${id}'
+```
+
+With two workers, the first reads records 0, 2 and 4 and the second reads records 1, 3 and 5. Each worker stops before opening its next browser when any finite source runs out. Each executed row gets a fresh browser journey. Markers and publication use the worker's zero-based iteration, so both first journeys have iteration 0. Load mode loops by default. Functional mode stops on exhaustion by default.
+
+Use `tab` or `\t` for a tab delimiter. Automatic delimiter detection covers comma, semicolon and tab. Explicitly configure other single-character separators and the encoding for legacy files. The reader accepts UTF-8 by default and BOM-identified UTF-16. Write `quoted: true` for quoted data with unquoted column names. Files must be regular local files of at most 16 MiB each, with unique names and a consistent column count. Feeder scheduling supports fixed concurrency and iteration counts.

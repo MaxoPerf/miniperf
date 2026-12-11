@@ -118,7 +118,7 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
 }
 
 export function seleniumScenario(scenario: Record<string, unknown>, hostAction?: string, moduleMarkers?: unknown) {
-  const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'skip-on-failure', 'generate-flow-markers'].includes(key));
+  const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'data-sources', 'skip-on-failure', 'generate-flow-markers'].includes(key));
   if (unknown.length) throw new Error(`Unsupported generated scenario option: ${unknown.join(', ')}`);
   if (scenario.browser !== undefined && String(scenario.browser).toLowerCase() !== 'chrome') {
     throw new Error('Generated Selenium journeys require Chrome');

@@ -228,6 +228,8 @@ def run_journey(driver, config, host_assert, capture):
     variables = dict(config['variables'])
     first_error = None
     markers = FlowMarkers(driver, config['scenarioName']) if config.get('markers') else None
+    if markers and config.get('feederIteration') is not None:
+        markers.iteration = config['feederIteration']
     with open(config['transactionPath'], 'w', encoding='utf-8') as report:
         for index, transaction in enumerate(config['transactions']):
             label = resolve_variables(transaction['label'], variables)
@@ -311,7 +313,7 @@ CONFIG = json.loads(${payload})
 
 def test_browser():
     config = CONFIG
-    publisher = TestDataBridge(config['publisherCommand'], os.environ.pop('MINIPERF_SELENIUM_PUBLISH_ENDPOINT', '')) if config.get('publisherCommand') else None
+    publisher = TestDataBridge(config['publisherCommand'], os.environ.pop('MINIPERF_SELENIUM_PUBLISH_ENDPOINT', ''), config.get('feederIteration')) if config.get('publisherCommand') else None
     host_assert = importlib.import_module(config['hostModule']).create_assert_only_host() if config['hostModule'] else None
     options = webdriver.ChromeOptions()
     if config['chromeBinary']:

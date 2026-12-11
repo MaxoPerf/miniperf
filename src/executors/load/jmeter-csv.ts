@@ -9,7 +9,7 @@ const candidates = [',','\t',';'];
 
 // Inspect up to 4096 characters for comma, semicolon or tab. Prefer quoted
 // field boundaries, then consistent per-line frequencies.
-function sniff(sample: string): string {
+export function sniffCsvDelimiter(sample: string): string {
   const quotePatterns = [
     /(?<delimiter>[^\w\n"']) ?(?<quote>["']).*?\k<quote>\k<delimiter>/gs,
     /(?:^|\n)(?<quote>["']).*?\k<quote>(?<delimiter>[^\w\n"']) ?/gs,
@@ -110,7 +110,7 @@ async function guessDelimiter(path: string) {
       }
     }
     const sample = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(buffer.subarray(0,end));
-    return sniff(sample.replace(/\r\n?/g,'\n'));
+    return sniffCsvDelimiter(sample.replace(/\r\n?/g,'\n'));
   } finally { await file.close(); }
 }
 

@@ -308,7 +308,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
           ...(adapter === loadExecutors.jmeter ? {functionalMode} : {}),
           ...(Object.hasOwn(remoteExecutors,execution.executor) && execution.settings['bridge-url']===undefined && settings['bridge-url']!==undefined ? {'bridge-url':settings['bridge-url']} : {}),
           ...(execution.executor==='pytest' && {functionalMode}),
-          ...(adapter===functionalExecutors.selenium && {publishUrl:settings.master_publish_url}),
+          ...(adapter===functionalExecutors.selenium && {publishUrl:settings.master_publish_url,functionalMode,fileSearchPaths:options.fileSearchPaths ?? []}),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {fileSearchPaths:options.fileSearchPaths ?? []} : {}),
           moduleSettings:mapping(moduleSettings[typeof execution.settings.executor==='string' ? execution.settings.executor : execution.executor], execution.executor),
           // Classic process adapters validate the authored options and do not consume live-control scope.
