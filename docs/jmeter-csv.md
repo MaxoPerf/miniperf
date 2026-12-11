@@ -1,0 +1,51 @@
+# Feed generated JMeter requests from CSV
+
+Put `data-sources` on a named HTTP scenario. JMeter assigns a row to the virtual user at the beginning of each iteration. All samplers in that iteration can use its columns in request paths, headers and bodies. An included scenario can declare its own data source.
+
+```csv
+sku,department
+blue,writing
+green,drawing
+```
+
+```yaml
+execution:
+  - executor: jmeter
+    scenario: stock
+    concurrency: 2
+    iterations: 3
+scenarios:
+  stock:
+    default-address: http://127.0.0.1:8080
+    data-sources:
+      - path: inventory.csv
+        loop: false
+    requests:
+      - url: /stock/${sku}
+        headers:
+          X-Department: ${department}
+      - url: /reserve
+        method: POST
+        body: ${sku}
+```
+
+Run `miniperf -n stock.yml` from your project. The two users share the file cursor. With the two data records above, the example sends two stock requests and two reservations. The user that receives each row depends on thread scheduling.
+
+| Data-source field | Native behavior |
+| --- | --- |
+| `path` | Required. A string entry such as `- inventory.csv` is shorthand. Relative files are searched in the process working directory, the project directory and the supplied config directories. An HTTP(S) URL is downloaded during preparation. |
+| `delimiter` | With a static path, the runner inspects a sample of up to 4096 characters for comma, semicolon or tab and falls back to comma. An explicit separator bypasses detection. Use `tab` or `'\t'` for a tab. |
+| `variable-names` | By default the first line supplies the column names. A comma-separated string such as `sku,department` declares names and uses the first record as data. The list of names uses commas even when the file uses tabs. |
+| `quoted` | Defaults to `false`. Set `true` for quoted separators, doubled quotes and multiline fields in the standard CSV Data Set. |
+| `loop` | Defaults to `true` in load mode and `false` with the functional consolidator. Set `false` to stop the consuming thread at end of file. Set `true` to recycle rows. |
+| `random-order` | Defaults to `false`. Set `true` to use the native Random CSV Data Set plugin. With a finite input, scheduling and randomization affect order. |
+
+JMeter owns its CSV parsing and thread variables. A short row only replaces columns it supplies, so an omitted trailing value can retain its previous value in that virtual user. With `loop: false`, complete records before an unterminated quoted row can produce results before JMeter stops the thread. When a header-only finite file stops every thread before its first request, the runner reports that the workload produced no samples.
+
+A path containing a JMeter variable or function is passed to the native engine for evaluation. Supply an absolute path through that variable when it points outside the generated JMX directory. Without an explicit delimiter, dynamic paths use comma. The runner can verify static file existence and the UTF-8 sample used for dialect detection before launching the load.
+
+## Random order and offline runs
+
+The random option selects `bzm-random-csv` 0.8 and the verified common JAR 0.6. A generated sequential plan uses the CSV Data Set bundled with JMeter. The random plugin reads its native fields for delimiter, variable names and recycling. The standard dataset's `quoted` flag is specific to sequential mode.
+
+The first random run retrieves the selected JARs from the configured mirror or Maven Central, verifies SHA-256, and stages them for this run. Set `modules.jmeter.cache-dir` to choose their persistent cache. With `modules.jmeter.downloads-disabled: true`, a warm verified cache runs offline. Missing or corrupt artifacts stop preparation. Authored JMX can select the same plugin through `modules.jmeter.plugins: [bzm-random-csv=0.8]`.

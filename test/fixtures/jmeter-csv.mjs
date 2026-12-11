@@ -14,6 +14,7 @@ export async function csvFixture(root) {
     writeFile(join(files,'random.csv'),'sku,description\nred,one\nblue,two\ngreen,three\n'),
     writeFile(join(files,'tags.csv'),'tag\n"first"\nsecond\n'),
     writeFile(join(files,'bad.csv'),'sku,description\nblue,good\ngreen,"unterminated\n'),
+    writeFile(join(files,'header-only.csv'),'sku,description\n'),
     writeFile(join(files,'invalid.csv'),Buffer.from([0xff,0xff])),
   ]);
   const seen = [];

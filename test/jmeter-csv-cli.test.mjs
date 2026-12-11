@@ -93,6 +93,11 @@ test('generated JMeter CSV resolves an included URL source and preserves records
   result=await f.execute(f.scenario('functional'),6,1,{aggregator:'functional-consolidator'});
   assert.equal(result.code,0,result.output);
   assert.deepEqual(transactionPairs(f.seen),[['blue','two;words'],['green','q"uote'],['red','last']]);
+  f.seen.length=0;
+  const empty=f.scenario('finite');empty.orders['data-sources']=[{path:'header-only.csv',loop:false}];
+  result=await f.execute(empty);
+  assert.notEqual(result.code,0);assert.match(result.output,/CSV workload produced no samples/);
+  assert.deepEqual(f.seen,[]);
 });
 
 test('generated JMeter CSV rejects missing files, bad sniff input and malformed configuration before load',async t=>{
@@ -128,7 +133,8 @@ test('generated JMeter CSV acquires only the selected random plugin, reuses it o
   assert.equal(result.code,0,result.output);assert.deepEqual(log,[]);
   f.seen.length=0;
   result=await f.execute(f.scenario('random'),6,1,{}, {...settings,'downloads-disabled':true});
-  assert.notEqual(result.code,0);assert.deepEqual(f.seen,[]);assert.deepEqual(log,[]);
+  assert.notEqual(result.code,0);assert.match(result.output,/missing or corrupt in offline cache/);
+  assert.deepEqual(f.seen,[]);assert.deepEqual(log,[]);
   const expected=[['blue','two'],['green','three'],['red','one']];
   for (const offline of [false,true]) {
     f.seen.length=0;
@@ -141,6 +147,6 @@ test('generated JMeter CSV acquires only the selected random plugin, reuses it o
   await writeFile(join(cache,'jmeter-plugins',digest,'jmeter-plugins-random-csv-data-set-0.8.jar'),'wrong digest');
   f.seen.length=0;
   result=await f.execute(f.scenario('random'),6,1,{}, {...settings,'downloads-disabled':true});
-  assert.notEqual(result.code,0);
+  assert.notEqual(result.code,0);assert.match(result.output,/missing or corrupt in offline cache/);
   assert.deepEqual(log.slice().sort(),[...files.keys()].sort());assert.deepEqual(f.seen,[]);
 });

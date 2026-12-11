@@ -37,7 +37,7 @@ export async function prepareJmeterProtocolPlugins(destination:string, generated
   if (!selected.size) return false;
   const files = new Map<string,JmeterPluginFile>();
   for (const plugin of selected) {
-    for (const file of [plugin,...plugin.dependencies ?? []]) {
+    for (const file of [plugin,...(plugin.dependencies ?? [])]) {
       const previous = files.get(file.file);
       if (previous && previous.sha256 !== file.sha256) throw new Error(`Conflicting JMeter plugin JAR: ${file.file}`);
       files.set(file.file,file);

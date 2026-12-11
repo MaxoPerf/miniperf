@@ -134,6 +134,7 @@ class NativeLoad implements LifecycleInstance {
   private drained = false;
   private observationCount = 0;
   private readonly mqttChecks = new MqttCheckResults();
+  private generatedCsv = false;
   private evidenceDrained = false;
   private evidenceOffset = 0;
   private evidencePending = '';
@@ -272,6 +273,7 @@ class NativeLoad implements LifecycleInstance {
         artifactsDir:this.dir, protocolArtifactsDir:root, protocolHandlers, signal:this.owner.signal, functionalMode:this.config.functionalMode === true,
         requireGrpcDescriptor:!grpcCompilerBundled() && (settings['downloads-disabled']===true || downloadsDisabled({...process.env,...this.executionEnv})),
       });
+      this.generatedCsv = samplers.includes('<CSVDataSet ') || samplers.includes('<com.blazemeter.jmeter.RandomCSVDataSetConfig ');
       await this.prepareJmeterPlugins(samplers, settings);
       const hold = this.config['hold-for'];
       await writeFile(this.script, this.jmeterControl ? jmeterControlScript(samplers,concurrency,hold)
@@ -395,6 +397,7 @@ class NativeLoad implements LifecycleInstance {
     if (this.id === 'jmeter' && this.observationCount === 0) {
       const log=await readFile(join(this.dir,'jmeter.log'),'utf8');
       if (/\b(?:FATAL|ERROR)\b[^\n]*Uncaught exception in thread|\bFATAL\b/.test(log)) throw new Error(`JMeter reported a fatal thread error and emitted no samples; see ${this.dir}`);
+      if (this.generatedCsv) throw new Error('Generated JMeter CSV workload produced no samples');
     }
     return true;
   }

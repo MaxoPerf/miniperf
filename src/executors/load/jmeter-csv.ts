@@ -7,8 +7,8 @@ import { mapping } from '../../plan.js';
 
 const candidates = [',','\t',';'];
 
-// Taurus asks Python's CSV sniffer for these three delimiters in a 4096-character
-// sample. Prefer quoted field boundaries, then consistent per-line frequencies.
+// Inspect up to 4096 characters for comma, semicolon or tab. Prefer quoted
+// field boundaries, then consistent per-line frequencies.
 function sniff(sample: string): string {
   const quotePatterns = [
     /(?<delimiter>[^\w\n"']) ?(?<quote>["']).*?\k<quote>\k<delimiter>/gs,
@@ -80,7 +80,7 @@ async function resolveCsvPath(name: string, inputs: JmeterCsvInputs) {
   }
   const expanded = name === '~' || name.startsWith('~/') ? resolve(homedir(),name.slice(2)) : name;
   const paths = isAbsolute(expanded) ? [expanded] :
-    [process.cwd(),inputs.projectDir ?? process.cwd(),...inputs.fileSearchPaths ?? []].map(dir=>resolve(dir,expanded));
+    [process.cwd(),inputs.projectDir ?? process.cwd(),...(inputs.fileSearchPaths ?? [])].map(dir=>resolve(dir,expanded));
   for (const path of new Set(paths)) {
     const file = await open(path,constants.O_RDONLY | constants.O_NONBLOCK).catch(error=>{
       if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
