@@ -1,0 +1,88 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { EvidenceSample } from '../../evidence.js';
+import { errorSignature, stableLabelCatalogId } from '../../error-identity.js';
+import type { FunctionalCase, FunctionalIdentity } from './readers.js';
+
+// Keep only the prefix the shared redactor can examine, while retaining the measured length.
+const bodyPrefixBytes = 262144;
+export const newmanReporter = 'miniperf-exchange';
+
+// Newman's JSON includes the resolved originating request and final response, but drops
+// the request callback's final-hop metadata and epoch. Preserve those on its own row.
+export async function prepareNewmanReporter(dir:string, capture:boolean):Promise<void> {
+  const pkg = join(dir,'newman-reporter-'+newmanReporter);
+  await mkdir(pkg);
+  await writeFile(join(pkg,'package.json'),JSON.stringify({main:'reporter.cjs'}));
+  await writeFile(join(pkg,'reporter.cjs'), `module.exports = class ExchangeReporter {
+    constructor(newman) {
+      newman.on('request', (error, event) => {
+        const row = newman.summary.run.executions.at(-1);
+        const id = event.cursor?.httpRequestId;
+        if (!row || !id || row.cursor.httpRequestId !== id) return;
+        const receipt = row.miniperfRequest = {id, timestamp:Date.now()};
+        const hops = event.history?.execution?.data;
+        const final = hops?.at(-1);
+        if (!${capture} || error || !final || final.response?.statusCode !== event.response?.code) return;
+        receipt.hops = hops.length;
+        receipt.method = final.request.method;
+        receipt.url = final.request.href;
+        if (hops.length > 1) receipt.headers = final.request.headers;
+      });
+    }
+  };\n`,{mode:0o600});
+}
+
+function headerMap(list:unknown):Record<string,string> {
+  const result:Record<string,string> = Object.create(null);
+  if (!Array.isArray(list)) return result;
+  for (const header of list) {
+    if (header?.disabled || typeof header?.key !== 'string' || typeof header?.value !== 'string') continue;
+    const key = header.key.toLowerCase();
+    result[key] = result[key] === undefined ? header.value : result[key] + ', ' + header.value;
+  }
+  return result;
+}
+
+/** Preserve native Buffer JSON. Entries in forms and file names do not prove wire bytes. */
+export function newmanExchange(item:any, sample:FunctionalCase, identity:FunctionalIdentity):EvidenceSample | undefined {
+  const response = item.response, receipt = item.miniperfRequest;
+  if (!Number.isInteger(response?.code) || response.code < 100 || response.code > 599 ||
+      (response.code < 400 && sample.failureKind !== 'assertion')) return;
+  if (!receipt || !item.cursor?.httpRequestId || receipt.id !== item.cursor.httpRequestId ||
+      !Number.isSafeInteger(receipt.timestamp) || receipt.timestamp < 0 ||
+      !Number.isSafeInteger(receipt.hops) || receipt.hops < 1 ||
+      typeof receipt.method !== 'string' || !receipt.method || typeof receipt.url !== 'string' || !/^https?:\/\//i.test(receipt.url)) return;
+
+  const requestHeaders = headerMap(receipt.hops === 1 ? item.request?.header : receipt.headers);
+  const responseHeaders = headerMap(response.header);
+  const raw = item.request?.body;
+  let requestBody:Buffer|null = null, requestBytes:number | undefined;
+  if (receipt.hops === 1 && raw?.mode === 'raw' && !raw.disabled && typeof raw.raw === 'string') {
+    const length = Buffer.byteLength(raw.raw);
+    if (requestHeaders['content-length'] === String(length)) {
+      requestBytes = length;
+      requestBody = Buffer.from(raw.raw.slice(0,bodyPrefixBytes)).subarray(0,bodyPrefixBytes);
+    }
+  } else if (requestHeaders['content-length'] === '0') requestBody = Buffer.alloc(0);
+
+  const stream = response.stream;
+  let responseBody:Buffer|null = null, responseBytes:number | undefined;
+  if (stream?.type === 'Buffer' && Array.isArray(stream.data) &&
+      stream.data.every((byte:unknown) => typeof byte === 'number' && Number.isInteger(byte) && byte >= 0 && byte <= 255)) {
+    if (response.responseSize === undefined || response.responseSize === stream.data.length) {
+      responseBytes = stream.data.length;
+      responseBody = Buffer.from(stream.data.slice(0,bodyPrefixBytes));
+    }
+  } else if (stream == null && response.responseSize === 0) responseBody = Buffer.alloc(0);
+  const code = String(response.code);
+  const message = (sample.failureKind === 'assertion' && sample.message) || (typeof response.status === 'string' ? response.status : '');
+  return {scenario_id:identity.scenarioId,scenario_ref:identity.scenarioRef ?? identity.scenarioId,
+    executor:identity.executor,label_id:stableLabelCatalogId(sample.label),sample_label:sample.label,
+    timestamp:receipt.timestamp,duration_ms:sample.elapsedMs,response_code:code,response_message:message,
+    error_key:errorSignature(code,message),capture_source:'newman-json',
+    request:{method:receipt.method,url:receipt.url,headers:requestHeaders,body:requestBody,original_bytes:requestBytes,
+      body_content_type:requestHeaders['content-type'] ?? null,body_availability:requestBody===null ? 'unavailable' : requestBody.length ? 'captured' : 'known_empty'},
+    response:{status:response.code,headers:responseHeaders,body:responseBody,original_bytes:responseBytes,
+      body_content_type:responseHeaders['content-type'] ?? null,body_availability:responseBody===null ? 'unavailable' : responseBody.length ? 'captured' : 'known_empty'}};
+}

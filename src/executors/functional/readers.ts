@@ -51,6 +51,18 @@ export function readPlaywrightCases(text: string): {cases: FunctionalCase[]; tra
   for (const suite of report.suites) visit(suite);
   return {cases,traces};
 }
+export function readNewmanCase(item:any, runStarted:number):FunctionalCase {
+  const failures = (item.assertions ?? []).filter((entry:any) => entry.error);
+  const runtime = item.requestError ?? item.error ?? item.prerequestScript?.[0]?.error ?? item.testScript?.[0]?.error;
+  const receipt = item.miniperfRequest;
+  const timestampMs = receipt && receipt.id === item.cursor?.httpRequestId && Number.isSafeInteger(receipt.timestamp)
+    ? receipt.timestamp : runStarted;
+  const status = runtime ? 'broken' : failures.length ? 'failed' : 'passed';
+  return {label:item.item?.name ?? 'request',status,timestampMs,
+    elapsedMs:item.response?.responseTime ?? null,responseCode:item.response?.code === undefined ? undefined : String(item.response.code),
+    ...(status !== 'passed' && {failureKind:!runtime && failures.every((entry:any) => entry.error?.name === 'AssertionError') ? 'assertion' : 'unknown'}),
+    message:runtime?.message ?? failures[0]?.error?.message};
+}
 export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity): SampleEvent[] {
   return cases.flatMap(item => {
     if (item.failureKind === 'error-code' && (!item.responseCode || item.status !== 'failed')) throw new Error('Error-code outcome requires an observed response code');
