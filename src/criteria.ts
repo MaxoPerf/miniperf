@@ -144,6 +144,9 @@ export class CriteriaEvaluator {
     }
     return this.state();
   }
+  reports(): { name: string; triggered: boolean; fail: boolean; unavailable: boolean; message?: string }[] {
+    return this.entries.map(({criterion: c, triggered, unavailable}) => ({ name: c.message || `${c.subject}${c.condition}${c.threshold}${c.percentage ? '%' : ''}`, triggered, fail: c.fail, unavailable, message: c.message }));
+  }
   state(): CriteriaState {
     const triggered = this.entries.filter(e => e.triggered).map(e => e.criterion);
     return { triggered, shouldStop: triggered.some(c => c.stop), failed: triggered.some(c => c.fail),

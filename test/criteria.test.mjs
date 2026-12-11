@@ -48,3 +48,11 @@ test('supports compound durations, byte units, and object configuration',()=>{
  const state=c.observeSecond(2000,population(['failed_error_code'],2000));
  assert.equal(state.failed,true); assert.equal(state.shouldStop,false);
 });
+
+test('reports passing, triggered and unavailable criteria separately',()=>{
+ const c=new CriteriaEvaluator(['failure-rate: fail>4%','avg-rt>1s','avg-lt>1ms']);
+ c.finish(population(['failed_error_code']));
+ assert.deepEqual(c.reports().map(r=>[r.name,r.triggered,r.fail,r.unavailable]),[
+  ['failure-rate',true,true,false], ['avg-rt>1',false,true,false], ['avg-lt>0.001',false,true,true],
+ ]);
+});
