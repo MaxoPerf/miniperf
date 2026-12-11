@@ -1,0 +1,76 @@
+execution:
+  - executor: jmeter
+    scenario: markup
+    iterations: 1
+scenarios:
+  markup:
+    default-address: http://127.0.0.1:1
+    variables:
+      storedHtml: '<i data-key="cached-css">offline</i>'
+      storedXml: '<cache><id>cached-xml</id></cache>'
+      position: 2
+      prior: retained
+    requests:
+      - url: /html
+        label: html
+        extract-css-jquery:
+          title: h1
+          attr: {expression: 'li[data-key]', attribute: data-key, match-no: '${position}'}
+          none: {expression: '.absent'}
+          blank: {expression: '.absent', default: ''}
+          prior: {expression: '.absent', default: ''}
+          noSelector: {attribute: data-key, default: no-selector}
+          noVariable: {expression: h1, scope: variable, default: no-variable}
+          fromHtml: {expression: i, attribute: data-key, scope: variable, from-variable: storedHtml}
+          childrenOnly: {expression: h1, scope: children, default: no-child}
+          unscoped: {expression: h1, from-variable: storedHtml}
+        extract-xpath:
+          tidy: {xpath: '//h1/text()', use-tolerant-parser: true, match-no: 1}
+      - url: /xml
+        label: xml
+        extract-xpath:
+          items: /doc/id/text()
+          second: {xpath: /doc/id/text(), match-no: '${position}', scope: parent}
+          empty: {xpath: /doc/empty/text(), default: no-text}
+          namespaced: {xpath: "//*[namespace-uri()='urn:sample']/text()", use-namespaces: true, match-no: 1}
+          fromXml: {xpath: /cache/id/text(), scope: variable, from-variable: storedXml, match-no: 1}
+          noQuery: {default: no-query, match-no: 1}
+      - url: /valid
+        label: dtd
+        extract-xpath:
+          validated: {xpath: /doc/id/text(), validate-xml: true, ignore-whitespace: false, match-no: 1, scope: all}
+      - url: /xml
+        label: invalid-xpath
+        extract-xpath:
+          broken: {xpath: '//*[', match-no: 1, default: invalid-expression}
+      - url: /html
+        label: invalid-css
+        extract-css-jquery:
+          badCss: {expression: 'li[', default: invalid-css}
+      - url: /observe
+        label: observe
+        method: POST
+        body: |-
+          title=${title}
+          attr=${attr}
+          none=${none}
+          blank=${blank}
+          prior=${prior}
+          noSelector=${noSelector}
+          noVariable=${noVariable}
+          fromHtml=${fromHtml}
+          childrenOnly=${childrenOnly}
+          unscoped=${unscoped}
+          tidy=${tidy}
+          items=${items}
+          count=${items_matchNr}
+          one=${items_1}
+          two=${items_2}
+          second=${second}
+          empty=${empty}
+          namespaced=${namespaced}
+          fromXml=${fromXml}
+          validated=${validated}
+          noQuery=${noQuery}
+          badCss=${badCss}
+          broken=${broken}

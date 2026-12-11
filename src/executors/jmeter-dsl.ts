@@ -1,4 +1,5 @@
 import {jmeterProtocolHandlers} from '../builtin-modules.js';
+import { markupExtractors } from './load/jmeter-markup.js';
 import { mqttSampler, type MqttCheckResults } from './load/jmeter-mqtt.js';
 import { rteSampler, rteServer } from './load/jmeter-rte.js';
 import { grpcDefaults, grpcSampler } from './load/jmeter-grpc.js';
@@ -148,10 +149,12 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
     if (protocol==='rte' && !options.protocolHandlers?.includes(protocol)) throw new Error('RTE requires protocol-handlers.rte registration');
     if (options.protocolHandlers && !options.protocolHandlers.includes(protocol)) throw new Error(`An inline JMeter alias requires protocol-handlers.${protocol}`);
 
-    const {['extract-regexp']:regex, ['extract-jsonpath']:json, ['follow-redirects']:redirects, ['think-time']:think, ...leaf} = input;
+    const {['extract-regexp']:regex, ['extract-jsonpath']:json, ['extract-css-jquery']:css, ['extract-xpath']:xpath,
+      ['follow-redirects']:redirects, ['think-time']:think, ...leaf} = input;
     const delay = Math.floor(durationMs(think ?? scenario['think-time']));
     const children = (delay ? element('ConstantTimer','ConstantTimerGui','Think-Time',prop('ConstantTimer.delay',delay)) : '')
-      + extractors(regex,'regexp') + extractors(json,'jsonpath');
+      + extractors(regex,'regexp') + extractors(json,'jsonpath')
+      + markupExtractors('extract-css-jquery',css) + markupExtractors('extract-xpath',xpath);
     if (protocol==='mqtt') {
       if (redirects!==undefined) throw new Error('follow-redirects is unsupported for MQTT');
       return mqttSampler(leaf,children,options.mqttMinimumChecks);
