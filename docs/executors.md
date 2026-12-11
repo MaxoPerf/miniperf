@@ -27,7 +27,7 @@ On an authored JMX, a positive integer `iterations` sets the main loop count of 
 | `junit`, `testng` | JVM test classes | Native XML reports. The reader distinguishes recognizable assertion evidence from generic runtime errors. |
 | `mocha` | Node test suite, including a delayed final report | Mocha JSON records the native verdict and case duration. A runtime exception can remain unclassified. |
 | `nunit`, `xunit` | .NET project or compiled test assembly | TRX results preserve case identity, verdict and recorded duration. |
-| `robot` | Robot suite with variables and tags | xUnit XML supplies case verdicts. The present reader has no keyword-level timeline. |
+| `robot` | Robot suite with variables, tags and repeated iterations | Native output XML supplies case verdicts and nested keyword timings. The transaction view counts cases. Select the step tier to inspect executed keywords. |
 | `newman` | Postman collection | Newman JSON records HTTP response time and status separately from script assertions. |
 | `wdio` | WebdriverIO and ChromeDriver | The configured JUnit reporter supplies native cases. A real Chrome fixture exercised a passing case. |
 | `external` | An explicit executable with an argument list | The runner preserves native process exit and output. A process that emits no measured test results produces an empty KPI stream. |
