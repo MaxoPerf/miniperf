@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, realpath } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { devNull, homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { gte, valid } from 'semver';
@@ -25,7 +25,7 @@ export interface NativeToolOptions {
 }
 export interface ResolvedNativeTool {path:string; version:string; source:'configured'|'path'|'managed'; env:NodeJS.ProcessEnv}
 const patterns:Record<NativeToolName,string> = {k6:'k6 v([0-9]+\\.[0-9]+\\.[0-9]+)',jmeter:'(?:Version\\s+|Apache JMeter \\(|\\s)([0-9]+\\.[0-9]+\\.[0-9]+)(?=\\s|\\)|$)',java:'(?:openjdk|java)(?: version)?\\s+"?([0-9][0-9._]*)'};
-const args:Record<NativeToolName,string[]> = {k6:['version'],jmeter:['--version'],java:['-version']};
+const args:Record<NativeToolName,string[]> = {k6:['version'],jmeter:['--version','-j',devNull],java:['-version']};
 function supported(name:NativeToolName,version:string):boolean {
   if (name==='java') {const parts=version.split(/[._]/).map(Number); return (parts[0]===1 ? parts[1] : parts[0]) >= 8;}
   return !!valid(version) && gte(version,name==='k6'?'0.54.0':'5.6.3');

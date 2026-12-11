@@ -36,7 +36,7 @@ Declare `mcp:read` in the manifest's `capabilities` and export a named entry und
 
 Implement `evaluate(options, {data, signal})` and return a JSON object. With `source: 'results'`, `data` contains the host's redacted KPI summary for the requested file and cohort. With `source: 'diagnostics'`, it contains `valid` and `diagnostics`. The host owns the workspace-relative `path` and the optional result `filter`. Put developer parameters under `options`. Treat received strings as data. Use `signal` to cancel pending work.
 
-The [latency budget package](../../examples/mcp-result-tools/index.js) is a complete example. From a checkout, pack it, install the tarball in a project that has miniperf installed, then start the server in that project.
+The [latency budget package](https://github.com/MaxoPerf/miniperf/blob/6823af4d55c0ddd892aa48fcb38ae7267a59d706/examples/mcp-result-tools/index.js) is a complete example. From a checkout, pack it, install the tarball in a project that has miniperf installed, then start the server in that project.
 
 ```sh
 npm pack ./examples/mcp-result-tools --pack-destination /tmp

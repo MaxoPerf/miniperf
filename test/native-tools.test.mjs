@@ -11,6 +11,16 @@ import { resolveNativeTool } from '../dist/native-tools.js';
 
 function isolateNativeOverrides(t) { for(const key of ['MINIPERF_K6_PATH','MINIPERF_JMETER_PATH','JAVA_HOME']) { const value=process.env[key]; delete process.env[key]; t.after(()=>{if(value === undefined) delete process.env[key]; else process.env[key]=value;}); } }
 
+test("a configured JMeter version probe leaves the caller's project directory empty", {skip: !process.env.MINIPERF_JMETER_PATH}, async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'jmeter-project-')); t.after(()=>rm(dir,{recursive:true,force:true}));
+ const {pathToFileURL}=await import('node:url');
+ const {readdir}=await import('node:fs/promises');
+ const module=pathToFileURL(join(import.meta.dirname,'../dist/native-tools.js')).href;
+ const check=`import {resolveNativeTool} from ${JSON.stringify(module)}; await resolveNativeTool('jmeter',{configuredPath:process.env.MINIPERF_JMETER_PATH,javaPath:process.env.MINIPERF_NATIVE_JAVA});`;
+ execFileSync(process.execPath,['--input-type=module','-e',check],{cwd:dir});
+ assert.deepEqual(await readdir(dir),[]);
+});
+
 test('configured and PATH tools are probed, explicit errors do not fall back',async t=>{
  isolateNativeOverrides(t);
  const dir=await mkdtemp(join(tmpdir(),'native-probe-')); t.after(()=>rm(dir,{recursive:true,force:true}));
