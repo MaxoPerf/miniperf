@@ -1,8 +1,18 @@
 # Native tool discovery
 
-The native resolver checks an explicitly configured absolute executable first, then `PATH`, and finally its pinned managed cache or download when a distribution is available. It runs each candidate's version command before use. An invalid configured executable fails with a prerequisite error. k6 must be at least 0.54.0, JMeter at least 5.6.3, and Java at least 8. JMeter requires Java; miniperf never installs system packages or escalates privileges. `MINIPERF_K6_PATH` and `MINIPERF_JMETER_PATH` select explicit executables. Java can be selected with `javaPath` or `JAVA_HOME`.
+The native resolver checks an explicitly configured absolute executable first, then `PATH`, and finally its pinned managed cache or download when a distribution is available. It runs each candidate's version command before use. An invalid configured executable fails with a prerequisite error. k6 must be at least 0.54.0, JMeter at least 5.6.3, and Java at least 8. JMeter requires Java; miniperf never installs system packages or escalates privileges. `MINIPERF_K6_PATH` and `MINIPERF_JMETER_PATH` select explicit executables. Select Java with `modules.jmeter.java-path` in YAML or with `JAVA_HOME`.
 
-Managed downloads are currently offered for Linux x64 and arm64 only. k6 uses the platform-specific 0.54.0 archive; JMeter uses its 5.6.3 binary archive for both architectures. Other platforms require an installed executable. The cache defaults to `$XDG_CACHE_HOME/miniperf/tools`, or `~/.cache/miniperf/tools` when `XDG_CACHE_HOME` is absent. The resolver accepts an alternate cache, HTTP(S) proxy, mirror base URL and cancellation signal. A mirror is tried first; the pinned upstream URL is a fallback. Archive SHA-256, extracted contents and version are checked before use, including on warm cache reads. Downloads-disabled and offline operation permit verified cache hits and fail when no usable executable or cache is available.
+| Platform | k6 0.54.0 | JMeter 5.6.3 |
+| --- | --- | --- |
+| Linux x64 and arm64 | CPU-specific release tarball | `bin/jmeter` from the Apache binary tarball |
+| macOS x64 and arm64 | CPU-specific release ZIP | `bin/jmeter` from the same Apache tarball |
+| Windows x64 | `k6.exe` from the Windows x64 release ZIP | Java runs `bin/ApacheJMeter.jar` from the same Apache tarball |
+
+The resolver pins SHA-256 for each downloaded archive. The k6 values come from the release checksum list. The Apache tarball was also checked against its published SHA-512. Linux native CI exercises both engines. For macOS and Windows the archive contents, digests and launcher selection have been checked. Native workload execution on those operating systems still awaits qualification. [k6 release checksums](https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-checksums.txt) · [Apache distribution checksum](https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz.sha512)
+
+On Windows, the resolver searches each directory in `Path` for `k6.exe`, `java.exe`, or JMeter's `jmeter.exe` and `jmeter.bat`. A configured Apache `bin/jmeter.bat` selects the adjacent `ApacheJMeter.jar`. You can also configure that JAR directly. miniperf launches it through the verified Java executable with individual arguments, including paths containing spaces. For JVM settings, use `JAVA_TOOL_OPTIONS` with the direct JAR launcher. Customizations in `setenv.bat` apply only when running the batch script itself. On other OS and architecture pairs, configure an installed native executable.
+
+The cache defaults to `$XDG_CACHE_HOME/miniperf/tools`, or `~/.cache/miniperf/tools` when `XDG_CACHE_HOME` is absent. The resolver accepts an alternate cache, HTTP(S) proxy, mirror base URL and cancellation signal. A mirror is tried first; the pinned upstream URL is a fallback. Archive SHA-256, extracted contents and version are checked before use, including on warm cache reads. Downloads-disabled and offline operation permit verified cache hits and fail when no usable executable or cache is available.
 
 ## Functional runners
 

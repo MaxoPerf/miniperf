@@ -53,7 +53,14 @@ export function createBuiltinService(name:string, spec:Record<string,unknown>, o
           } finally { await rm(dir, {recursive:true, force:true}); }
           return;
         }
-        const resolved=await resolveNativeTool(id,{configuredPath:cfg.path as string|undefined, downloadsDisabled:offline, signal:context.signal});
+        const opt = (key:string):string|undefined => {
+          const value = cfg[key];
+          if (value !== undefined && typeof value !== 'string') throw new TypeError(`${id} ${key} must be a string`);
+          return value;
+        };
+        if (cfg['downloads-disabled'] !== undefined && typeof cfg['downloads-disabled'] !== 'boolean') throw new TypeError(`${id} downloads-disabled must be a boolean`);
+        const resolved=await resolveNativeTool(id,{configuredPath:opt('path'), javaPath:opt('java-path'), cacheDir:opt('cache-dir'),
+          mirror:opt('mirror'), proxy:opt('proxy'), downloadsDisabled:offline || cfg['downloads-disabled'] === true, signal:context.signal});
         options.output(`${id}: ${resolved.version} (${resolved.source})`);
       }]));
       const tools = new Map(Object.entries(builtins));

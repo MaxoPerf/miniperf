@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, realpath } from 'node:fs/promises';
+import { access, realpath, stat } from 'node:fs/promises';
 import { devNull, homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -10,12 +10,25 @@ import { installTool, PrerequisiteError } from './tools.js';
 const exec = promisify(execFile);
 export type NativeToolName = 'k6' | 'jmeter' | 'java';
 export interface NativeManifest { version:string; sha256:string; url:string; format:'tar.gz'|'zip'; executable:string }
+function k6Release(target:string, sha256:string): Readonly<NativeManifest> {
+  const format = target.startsWith('linux-') ? 'tar.gz' : 'zip';
+  const base = `k6-v0.54.0-${target}`;
+  return Object.freeze({version:'0.54.0', sha256, format,
+    url:`https://github.com/grafana/k6/releases/download/v0.54.0/${base}.${format}`,
+    executable:`${base}/${target.startsWith('windows-') ? 'k6.exe' : 'k6'}`});
+}
+const jmeter = Object.freeze({version:'5.6.3', sha256:'f68efc17fe060f698c48a6abe2599a933927486bda2924dbe14c74895318ddde',
+  url:'https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz', format:'tar.gz', executable:'apache-jmeter-5.6.3/bin/jmeter'} as const);
 /** Release artifacts are separate third-party downloads, retaining their own licenses. */
 export const nativeToolManifests: Readonly<Record<string, Readonly<NativeManifest>>> = Object.freeze({
-  'k6:linux:x64': Object.freeze({version:'0.54.0',sha256:'c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589',url:'https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz',format:'tar.gz',executable:'k6-v0.54.0-linux-amd64/k6'}),
-  'k6:linux:arm64': Object.freeze({version:'0.54.0',sha256:'6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe246655b1f',url:'https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-arm64.tar.gz',format:'tar.gz',executable:'k6-v0.54.0-linux-arm64/k6'}),
-  'jmeter:linux:x64': Object.freeze({version:'5.6.3',sha256:'f68efc17fe060f698c48a6abe2599a933927486bda2924dbe14c74895318ddde',url:'https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz',format:'tar.gz',executable:'apache-jmeter-5.6.3/bin/jmeter'}),
-  'jmeter:linux:arm64': Object.freeze({version:'5.6.3',sha256:'f68efc17fe060f698c48a6abe2599a933927486bda2924dbe14c74895318ddde',url:'https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz',format:'tar.gz',executable:'apache-jmeter-5.6.3/bin/jmeter'}),
+  'k6:linux:x64': k6Release('linux-amd64', 'c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589'),
+  'k6:linux:arm64': k6Release('linux-arm64', '6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe246655b1f'),
+  'k6:darwin:x64': k6Release('macos-amd64', '244ce603e3e1f0081b5b0b444de5631c22d0204ffbfa8b7f13ea6316da1f4376'),
+  'k6:darwin:arm64': k6Release('macos-arm64', '9fb42e1343d28fc26e6efa1269283edf39ddc20767249869c84aa333741fc3ae'),
+  'k6:win32:x64': k6Release('windows-amd64', 'b1b1221c31b82f81b95f67c0041c8067c9cf49017b0eb05ecaafd05f330a2dac'),
+  'jmeter:linux:x64': jmeter, 'jmeter:linux:arm64': jmeter,
+  'jmeter:darwin:x64': jmeter, 'jmeter:darwin:arm64': jmeter,
+  'jmeter:win32:x64': Object.freeze({...jmeter, executable:'apache-jmeter-5.6.3/bin/ApacheJMeter.jar'}),
 });
 export interface NativeToolOptions {
   cacheDir?:string; configuredPath?:string; javaPath?:string; downloadsDisabled?:boolean;
@@ -23,47 +36,89 @@ export interface NativeToolOptions {
   /** Explicitly trusted, digest-pinned alternate distribution. */
   manifest?:NativeManifest;
 }
-export interface ResolvedNativeTool {path:string; version:string; source:'configured'|'path'|'managed'; env:NodeJS.ProcessEnv}
+export interface ResolvedNativeTool {path:string; prefixArgs:readonly string[]; version:string; source:'configured'|'path'|'managed'; env:NodeJS.ProcessEnv}
 const patterns:Record<NativeToolName,string> = {k6:'k6 v([0-9]+\\.[0-9]+\\.[0-9]+)',jmeter:'(?:Version\\s+|Apache JMeter \\(|\\s)([0-9]+\\.[0-9]+\\.[0-9]+)(?=\\s|\\)|$)',java:'(?:openjdk|java)(?: version)?\\s+"?([0-9][0-9._]*)'};
 const args:Record<NativeToolName,string[]> = {k6:['version'],jmeter:['--version','-j',devNull],java:['-version']};
 function supported(name:NativeToolName,version:string):boolean {
   if (name==='java') {const parts=version.split(/[._]/).map(Number); return (parts[0]===1 ? parts[1] : parts[0]) >= 8;}
   return !!valid(version) && gte(version,name==='k6'?'0.54.0':'5.6.3');
 }
-async function probe(name:NativeToolName,path:string,env:NodeJS.ProcessEnv,signal?:AbortSignal):Promise<string> {
+async function probe(name:NativeToolName,path:string,env:NodeJS.ProcessEnv,signal?:AbortSignal,prefixArgs:readonly string[]=[]):Promise<string> {
   try {
-    const output=await exec(path,args[name],{env,signal,timeout:10000,maxBuffer:64*1024});
+    const output=await exec(path,[...prefixArgs,...args[name]],{env,signal,timeout:10000,maxBuffer:64*1024});
     const version=new RegExp(patterns[name],'i').exec(`${output.stdout}\n${output.stderr}`)?.[1];
     if (!version || !supported(name,version)) throw new PrerequisiteError(`${name} version is missing or unsupported`);
     return version;
   } catch (error) {if (error instanceof PrerequisiteError) throw error; throw new PrerequisiteError(`Could not probe ${name}`,{cause:error});}
 }
 export function downloadsDisabled(env: NodeJS.ProcessEnv): boolean { return Boolean(env.TAURUS_DISABLE_DOWNLOADS); }
-export async function pathExecutable(name:string,pathEnv:string):Promise<string|undefined> {
-  for (const dir of pathEnv.split(delimiter)) {
-    const path=resolve(dir || '.',name);
-    try { await access(path,constants.X_OK); return path; } catch { /* search the next directory */ }
+export async function pathExecutable(name:string, pathEnv:string, platform:NodeJS.Platform=process.platform):Promise<string|undefined> {
+  const windows = platform === 'win32';
+  let names = [name];
+  if (windows && !name.toLowerCase().endsWith('.exe')) names = name === 'jmeter' ? ['jmeter.exe', 'jmeter.bat'] : [name + '.exe'];
+  for (const entry of pathEnv.split(windows ? ';' : delimiter)) {
+    const dir = windows ? entry.replace(/^"(.*)"$/, '$1') : entry;
+    for (const candidate of names) {
+      const file = resolve(dir || '.', candidate);
+      try { await access(file, constants.X_OK); if ((await stat(file)).isFile()) return file; }
+      catch { /* search the next candidate */ }
+    }
   }
   return undefined;
 }
+// The JVM 9+ module access enabled by Apache's Windows launcher.
+const jmeterOpens = ['java.desktop/sun.awt', 'java.desktop/sun.swing', 'java.desktop/javax.swing.text.html',
+  'java.desktop/java.awt', 'java.desktop/java.awt.font', 'java.base/java.lang', 'java.base/java.lang.invoke',
+  'java.base/java.lang.reflect', 'java.base/java.util', 'java.base/java.text', 'java.desktop/sun.awt.shell'];
+
+function jarRuntime(java:ResolvedNativeTool) {
+  const opens = Number(java.version.split('.')[0]) >= 9 ? jmeterOpens.map(pkg => `--add-opens=${pkg}=ALL-UNNAMED`) : [];
+  return {path:java.path, args:[...opens, '-jar']};
+}
+
 /** Resolve only installed, executable tools or the explicitly pinned managed distribution. */
 export async function resolveNativeTool(name:NativeToolName,options:NativeToolOptions={}):Promise<ResolvedNativeTool> {
   if (!['k6','jmeter','java'].includes(name)) throw new PrerequisiteError(`Unsupported native tool ${name}`);
-  const env:NodeJS.ProcessEnv={...process.env,...options.env};
+  const env:NodeJS.ProcessEnv = {...process.env, ...options.env};
+  if (process.platform === 'win32') {
+    // A copy of process.env is case-sensitive even on Windows, where PATH is commonly named Path.
+    for (const [key, value] of [...Object.entries(process.env), ...Object.entries(options.env ?? {})]) {
+      if (key !== key.toUpperCase()) delete env[key];
+      env[key.toUpperCase()] = value;
+    }
+  }
   const pathEnv=options.pathEnv ?? env.PATH ?? '';
   env.PATH=pathEnv;
+  let java:ResolvedNativeTool|undefined;
   if (name==='jmeter') {
-    const java=await resolveNativeTool('java',{...options,configuredPath:options.javaPath,manifest:undefined});
-    env.JAVA_HOME=dirname(dirname(await realpath(java.path)));
+    java=await resolveNativeTool('java',{...options,configuredPath:options.javaPath,manifest:undefined});
+    // Let Apache use /usr/libexec/java_home when PATH resolves to the macOS system shim.
+    if (!(process.platform === 'darwin' && java.path === '/usr/bin/java' && !env.JAVA_HOME)) {
+      env.JAVA_HOME=dirname(dirname(await realpath(java.path)));
+    }
   }
   const configured=options.configuredPath ?? (name==='k6'?env.MINIPERF_K6_PATH:name==='jmeter'?env.MINIPERF_JMETER_PATH:undefined);
-  if (configured !== undefined) {
-    if (!configured || !isAbsolute(configured)) throw new PrerequisiteError(`Configured ${name} path must be absolute`);
-    try { const version=await probe(name,configured,env,options.signal); return {path:configured,version,source:'configured',env}; }
-    catch (error) { throw new PrerequisiteError(`Configured ${name} executable failed version verification`,{cause:error}); }
+  if (configured !== undefined && (!configured || !isAbsolute(configured))) throw new PrerequisiteError(`Configured ${name} path must be absolute`);
+  const existing = configured ?? (name==='java' && env.JAVA_HOME
+    ? join(env.JAVA_HOME,'bin',process.platform === 'win32' ? 'java.exe' : 'java') : await pathExecutable(name,pathEnv));
+  if (existing) {
+    try {
+      let path = existing;
+      let prefixArgs:string[] = [];
+      if (java && ['apachejmeter.jar','jmeter.bat'].includes(basename(existing).toLowerCase())) {
+        await access(existing, constants.R_OK);
+        const jar = basename(existing).toLowerCase() === 'jmeter.bat' ? join(dirname(existing), 'ApacheJMeter.jar') : existing;
+        const runtime = jarRuntime(java);
+        path = runtime.path;
+        prefixArgs = [...runtime.args, jar];
+      }
+      const version = await probe(name,path,env,options.signal,prefixArgs);
+      return {path,prefixArgs,version,source:configured ? 'configured' : 'path',env};
+    } catch (error) {
+      if (configured) throw new PrerequisiteError(`Configured ${name} executable failed version verification`,{cause:error});
+      throw error;
+    }
   }
-  const existing = name==='java' && env.JAVA_HOME ? join(env.JAVA_HOME,'bin','java') : await pathExecutable(name,pathEnv);
-  if (existing) { const version=await probe(name,existing,env,options.signal); return {path:existing,version,source:'path',env}; }
   if (name==='java') throw new PrerequisiteError('Java 8 or newer is required; install it or configure javaPath');
   const manifest=options.manifest ?? nativeToolManifests[`${name}:${process.platform}:${process.arch}`];
   if (!manifest) throw new PrerequisiteError(`No managed ${name} distribution for ${process.platform}/${process.arch}; configure an installed executable`);
@@ -71,6 +126,7 @@ export async function resolveNativeTool(name:NativeToolName,options:NativeToolOp
   const cacheDir=options.cacheDir ?? join(env.XDG_CACHE_HOME || join(homedir(),'.cache'),'miniperf','tools');
   let urls=[manifest.url];
   if (options.mirror) { try { urls=[new URL(basename(new URL(manifest.url).pathname),options.mirror.endsWith('/')?options.mirror:`${options.mirror}/`).href,manifest.url]; } catch { throw new PrerequisiteError('Invalid native tool mirror'); } }
-  const result=await installTool({name,version:manifest.version,sha256:manifest.sha256,urls,cacheDir,versionArgs:args[name],expectedVersion:manifest.version,versionPattern:patterns[name],archive:{format:manifest.format,executable:manifest.executable},offline:options.downloadsDisabled || downloadsDisabled(env),proxy:options.proxy,signal:options.signal,probeEnv:env});
-  return {...result,source:'managed',env};
+  const runtime = java && manifest.executable.toLowerCase().endsWith('.jar') ? jarRuntime(java) : undefined;
+  const result=await installTool({name,version:manifest.version,sha256:manifest.sha256,urls,cacheDir,versionArgs:args[name],expectedVersion:manifest.version,versionPattern:patterns[name],archive:{format:manifest.format,executable:manifest.executable},offline:options.downloadsDisabled || downloadsDisabled(env),proxy:options.proxy,signal:options.signal,probeEnv:env,probeRuntime:runtime});
+  return {path:runtime?.path ?? result.path, prefixArgs:runtime ? [...runtime.args,result.path] : [], version:result.version,source:'managed',env};
 }

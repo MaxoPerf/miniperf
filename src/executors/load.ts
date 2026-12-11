@@ -248,13 +248,14 @@ class NativeLoad implements LifecycleInstance {
     }
   }
   async startup(context: LifecycleContext): Promise<void> {
+    let prefixArgs:readonly string[] = [];
     if (context.signal.aborted) throw context.signal.reason ?? new Error('Run aborted');
     if (this.id === 'k6' || this.id === 'jmeter') {
       const settings = mapping(this.config.moduleSettings, 'moduleSettings');
       const stringOption = (key:string) => { const value=settings[key]; if (value !== undefined && typeof value !== 'string') throw new Error(`${key} must be a string`); return value as string|undefined; };
       if (settings['downloads-disabled'] !== undefined && typeof settings['downloads-disabled'] !== 'boolean') throw new Error('downloads-disabled must be boolean');
       const tool=await resolveNativeTool(this.id,{configuredPath:stringOption('path'),javaPath:stringOption('java-path'),cacheDir:stringOption('cache-dir'),mirror:stringOption('mirror'),proxy:stringOption('proxy'),downloadsDisabled:settings['downloads-disabled'] as boolean|undefined,env:{...process.env,...this.executionEnv},signal:context.signal});
-      this.binary=tool.path; this.nativeEnv=tool.env;
+      this.binary=tool.path; this.nativeEnv=tool.env; prefixArgs=tool.prefixArgs;
     }
     if (this.id === 'k6' && this.maxControlVUs !== undefined) {
       const socket=createServer();
@@ -268,7 +269,7 @@ class NativeLoad implements LifecycleInstance {
     if (this.id === 'jmeter' && !this.native && !this.xmlReader) args.push('-Jjmeter.save.saveservice.subresults=false');
     const out = openSync(join(this.dir,'stdout.log'),'w',0o600), err = openSync(join(this.dir,'stderr.log'),'w',0o600);
     try {
-      this.child = spawn(this.binary,args,{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', env:this.nativeEnv, ...((this.id === 'molotov' || this.id === 'locust') && {env:{...process.env,...this.executionEnv, MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0', MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,this.executionEnv.PYTHONPATH ?? process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
+      this.child = spawn(this.binary,[...prefixArgs,...args],{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', env:this.nativeEnv, ...((this.id === 'molotov' || this.id === 'locust') && {env:{...process.env,...this.executionEnv, MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0', MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,this.executionEnv.PYTHONPATH ?? process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
       this.child.once('error', error => { this.childError = error; });
       this.child.once('close', (code, signal) => { this.code=code; this.signalName=signal; this.done=true; });
     } finally { closeSync(out); closeSync(err); }

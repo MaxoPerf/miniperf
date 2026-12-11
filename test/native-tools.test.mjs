@@ -2,14 +2,44 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, chmod, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { resolveNativeTool } from '../dist/native-tools.js';
+import { nativeToolManifests, pathExecutable, resolveNativeTool } from '../dist/native-tools.js';
 
 function isolateNativeOverrides(t) { for(const key of ['MINIPERF_K6_PATH','MINIPERF_JMETER_PATH','JAVA_HOME']) { const value=process.env[key]; delete process.env[key]; t.after(()=>{if(value === undefined) delete process.env[key]; else process.env[key]=value;}); } }
+
+test('desktop release manifests pin upstream ZIP members and the JMeter platform launcher', () => {
+  for (const [platform, target, sha256, binary] of [
+    ['darwin:x64','macos-amd64','244ce603e3e1f0081b5b0b444de5631c22d0204ffbfa8b7f13ea6316da1f4376','k6'],
+    ['darwin:arm64','macos-arm64','9fb42e1343d28fc26e6efa1269283edf39ddc20767249869c84aa333741fc3ae','k6'],
+    ['win32:x64','windows-amd64','b1b1221c31b82f81b95f67c0041c8067c9cf49017b0eb05ecaafd05f330a2dac','k6.exe'],
+  ]) {
+    const base = `k6-v0.54.0-${target}`;
+    assert.deepEqual(nativeToolManifests['k6:'+platform], {version:'0.54.0',sha256,format:'zip',executable:base+'/'+binary,
+      url:`https://github.com/grafana/k6/releases/download/v0.54.0/${base}.zip`});
+    const manifest = nativeToolManifests['jmeter:'+platform];
+    assert.equal(manifest.sha256,nativeToolManifests['jmeter:linux:x64'].sha256);
+    assert.equal(manifest.executable, 'apache-jmeter-5.6.3/bin/' + (platform === 'win32:x64' ? 'ApacheJMeter.jar' : 'jmeter'));
+  }
+  assert.equal(nativeToolManifests['k6:win32:arm64'], undefined);
+});
+
+test('Windows PATH resolves executable suffixes and the Apache batch location in directory order', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'native path '));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const first = join(dir, 'first'), second = join(dir, 'second');
+  await mkdir(first); await mkdir(second);
+  for (const file of [join(first,'jmeter.bat'),join(second,'jmeter.exe'),join(second,'k6.exe'),join(second,'java.exe')]) {
+    await writeFile(file, 'fixture', {mode:0o700});
+  }
+  const path = `"${first}";${second}`;
+  assert.equal(await pathExecutable('jmeter', path, 'win32'), join(first,'jmeter.bat'));
+  assert.equal(await pathExecutable('k6', path, 'win32'), join(second,'k6.exe'));
+  assert.equal(await pathExecutable('java', path, 'win32'), join(second,'java.exe'));
+});
 
 test("a configured JMeter version probe leaves the caller's project directory empty", {skip: !process.env.MINIPERF_JMETER_PATH}, async t=>{
  const dir=await mkdtemp(join(tmpdir(),'jmeter-project-')); t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -56,6 +86,29 @@ test('real pinned distributions run loopback workloads and work from offline cac
  const js=join(dir,'test.js'); await writeFile(js,`import http from 'k6/http'; export default function(){ http.get('${origin}/k6-work'); }`);
  await run(k6.path,['run','--quiet','--vus','1','--iterations','1',js],k6.env);
  const jmx=join(dir,'test.jmx'); await writeFile(jmx,`<?xml version="1.0"?><jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3"><hashTree><TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Plan" enabled="true"/><hashTree><ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Workers" enabled="true"><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanelGui" testclass="LoopController"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">1</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">1</stringProp><stringProp name="ThreadGroup.ramp_time">0</stringProp></ThreadGroup><hashTree><HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="Request" enabled="true"><stringProp name="HTTPSampler.domain">127.0.0.1</stringProp><stringProp name="HTTPSampler.port">${server.address().port}</stringProp><stringProp name="HTTPSampler.protocol">http</stringProp><stringProp name="HTTPSampler.path">/jmeter-work</stringProp><stringProp name="HTTPSampler.method">GET</stringProp></HTTPSamplerProxy><hashTree/></hashTree></hashTree></hashTree></jmeterTestPlan>`);
- await run(jmeter.path,['-n','-t',jmx,'-l',join(dir,'samples.jtl'),'-j',join(dir,'jmeter.log')],jmeter.env);
- assert.equal(requests,2); assert.equal((await resolveNativeTool('k6',{...opts,downloadsDisabled:true})).path,k6.path); assert.equal((await resolveNativeTool('jmeter',{...opts,downloadsDisabled:true})).path,jmeter.path);
+ await run(jmeter.path,[...jmeter.prefixArgs,'-n','-t',jmx,'-l',join(dir,'samples.jtl'),'-j',join(dir,'jmeter.log')],jmeter.env);
+ assert.equal(requests,2);
+ const jarOptions = {...opts, cacheDir:join(dir,'JMeter cache & files'), manifest:nativeToolManifests['jmeter:win32:x64']};
+ const launcher = await resolveNativeTool('jmeter',jarOptions);
+ assert.equal(launcher.path, opts.javaPath);
+ const jar = launcher.prefixArgs.at(-1);
+ assert.equal(launcher.prefixArgs.at(-2), '-jar');
+ assert.match(jar,/ApacheJMeter\.jar$/);
+ const batch = join(dirname(jar), 'jmeter.bat');
+ const project = join(dir,'batch launch & project');
+ await mkdir(project);
+ const configFile = join(project, 'suite.json');
+ await writeFile(configFile, JSON.stringify({
+   settings:{'artifacts-dir':join(project,'reports & artifacts')},
+   modules:{jmeter:{path:batch,'java-path':opts.javaPath,'downloads-disabled':true}},
+   execution:[{executor:'jmeter',scenario:'smoke',iterations:1}],
+   scenarios:{smoke:{requests:[origin+'/jar-cli']}},
+ }));
+ await run(process.execPath,[join(import.meta.dirname,'../dist/cli.js'),'-n',configFile],process.env);
+ assert.equal(requests,3);
+ const warm = await resolveNativeTool('jmeter',{...jarOptions,downloadsDisabled:true});
+ assert.deepEqual(warm.prefixArgs,launcher.prefixArgs);
+ await writeFile(jar,'corrupt');
+ await assert.rejects(resolveNativeTool('jmeter',{...jarOptions,downloadsDisabled:true}), /offline cache/);
+ assert.equal((await resolveNativeTool('k6',{...opts,downloadsDisabled:true})).path,k6.path); assert.equal((await resolveNativeTool('jmeter',{...opts,downloadsDisabled:true})).path,jmeter.path);
 });

@@ -29,6 +29,8 @@ export interface ToolInstallOptions {
   /** Optional regex with the version in capture group 1. */
   versionPattern?: string;
   probeEnv?: NodeJS.ProcessEnv;
+  /** A verified interpreter for a packaged entrypoint, e.g. java -jar ApacheJMeter.jar. */
+  probeRuntime?: {path:string; args:readonly string[]};
   /** A digest-pinned archive containing an executable and its supporting files. */
   archive?: { format: 'tar.gz' | 'zip'; executable: string; executableSha256?: string };
   offline?: boolean;
@@ -62,7 +64,9 @@ async function verifyRaw(path: string, opts: ToolInstallOptions): Promise<Instal
 async function probe(path: string, opts: ToolInstallOptions): Promise<InstalledTool> {
   checkAbort(opts.signal);
   try {
-    const { stdout, stderr } = await exec(path, [...opts.versionArgs], { timeout: 10_000, maxBuffer: 64 * 1024, signal: opts.signal, env: opts.probeEnv });
+    const runtime = opts.probeRuntime;
+    const args = runtime ? [...runtime.args, path, ...opts.versionArgs] : [...opts.versionArgs];
+    const { stdout, stderr } = await exec(runtime?.path ?? path, args, { timeout: 10_000, maxBuffer: 64 * 1024, signal: opts.signal, env: opts.probeEnv });
     const banner = `${stdout}\n${stderr}`.trim();
     const actual = opts.versionPattern ? new RegExp(opts.versionPattern).exec(banner)?.[1] : (stdout || stderr).trim();
     if (actual !== opts.expectedVersion) throw new PrerequisiteError(`Tool ${opts.name} version probe returned ${JSON.stringify(actual)}; expected ${JSON.stringify(opts.expectedVersion)}`);
