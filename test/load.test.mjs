@@ -252,3 +252,18 @@ test('JMeter binary response is unavailable without corrupting sample counts', {
   assert.equal(empty?.response.body,'');
   assert.equal(empty.response.body_availability,'known_empty');
 });
+
+test('CLI process delivers generated k6 observations and sanitized evidence', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
+  const {execFile} = await import('node:child_process'); const {promisify}=await import('node:util');
+  const f=await fixture(t); const artifacts=join(f.dir,'artifacts'); const config=join(f.dir,'test.json');
+  await writeFile(config,JSON.stringify({settings:{'artifacts-dir':artifacts,captureErrorBodies:true},execution:{executor:'k6',scenario:'checkout',iterations:1},scenarios:{checkout:{requests:[{url:`${f.url}/fail`,label:'checkout'}]}}}));
+  const child=await promisify(execFile)(process.execPath,['dist/cli.js','--no-system-configs','--quiet',config],{cwd:process.cwd(),env:{...process.env,HOME:f.dir},timeout:30000});
+  assert.equal(child.stderr,''); assert.deepEqual(f.requests,['/fail']);
+  const files=await import('node:fs/promises').then(fs=>fs.readdir(artifacts));
+  const path=files.find(name=>name.startsWith('maxoperf-error-bodies.') && name.endsWith('.json')); assert.ok(path);
+  const entries=JSON.parse(await readFile(join(artifacts,path),'utf8'));
+  assert.ok(entries.some(row=>row.scenario_ref==='checkout' && row.response.status===503 && row.response.body_text==='failed'));
+  const kpi=files.find(name=>name.startsWith('maxoperf-kpi') && name.endsWith('.ldjson')); assert.ok(kpi);
+  const rows=(await readFile(join(artifacts,kpi),'utf8')).trim().split('\n').map(JSON.parse);
+  assert.ok(rows.some(row=>row.label==='checkout' && row.outcome==='failed_error_code' && row.count===1));
+});
