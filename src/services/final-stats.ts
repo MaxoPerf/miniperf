@@ -45,9 +45,11 @@ interface Stats {
   cloud?: CloudFinalReport;
 }
 
-function localRow(label: string, data: ResultSummary, levels:readonly number[]): Row {
+function localRow(label: string, results: ResultAggregator, levels:readonly number[]): Row {
+  const data = results.snapshot(label ? {label} : {});
   return {
     ...data,
+    concurrency: results.reportConcurrency(data,label),
     label,
     passed: data.outcomes.passed,
     messages: [...new Set(data.errors.map((e) => e.message))],
@@ -64,10 +66,10 @@ function summaries(results: ResultAggregator, levels:readonly number[]): Stats {
     }
   const named = [...labels]
     .sort()
-    .map((label) => localRow(label, results.snapshot({ label }),levels))
+    .map((label) => localRow(label,results,levels))
     .filter((row) => row.count);
   const duration = observedSeconds.length ? (observedSeconds.at(-1)! - observedSeconds[0]!) / 1000 : null;
-  return { summary: localRow('', results.snapshot(),levels), labels: named, duration };
+  return { summary: localRow('',results,levels), labels: named, duration };
 }
 const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);

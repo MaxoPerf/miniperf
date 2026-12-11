@@ -1,3 +1,4 @@
+import { ReplayConcurrency, replayGauge, type ReplayGauge } from './replay-concurrency.js';
 import {gaugeReadings, newerGauge, type GaugeReading, type GaugeState} from './kpi-gauges.js';
 import {combineNativeMetrics} from './kpi-native-metrics.js';
 import { expandOutcomeRows } from './outcome-segments.js';
@@ -22,6 +23,7 @@ export interface SampleObservation {
   error?: { code: string; message: string };
   responseCode?: string; bytes?: number; latencyMs?: number; connectMs?: number;
   concurrency?: number; partitionId?: string;
+  [replayGauge]?: ReplayGauge;
 }
 export type HistoricalObservation = Omit<SampleObservation, 'outcome'> & { outcome: 'unclassified'; failureObserved?: boolean };
 export type MeasuredObservation = SampleObservation | HistoricalObservation;
@@ -158,6 +160,7 @@ function summarize(buckets: readonly Bucket[], failures: readonly string[]): Res
 
 /** Keeps mergeable per-second populations. Never ingest both blended and outcome rows. */
 export class ResultAggregator {
+  private readonly replayConcurrency = new ReplayConcurrency();
   private gaugeSequence = 0;
   constructor(private readonly runnerId?: string, private readonly nextGaugeSequence = () => ++this.gaugeSequence) {}
   private readonly data = new Map<string, Bucket>();
@@ -270,6 +273,10 @@ export class ResultAggregator {
     const identity = { timestampMs: Math.floor(o.timestampMs / 1000) * 1000, scenarioId: o.scenarioId,
       scenarioRef: o.scenarioRef, executor: o.executor, label: o.label, sampleKind: o.sampleKind,
       stepLabel: o.stepLabel, outcome: o.outcome };
+    const replay = o[replayGauge];
+    if (replay && o.sampleKind === 'transaction') {
+      this.replayConcurrency.add(identity.timestampMs, JSON.stringify([this.runnerId, replay.source]), o.label, replay.value);
+    }
     const key = keyOf(identity);
     let bucket = this.data.get(key);
     if (!bucket) { bucket = blank(identity); this.data.set(key, bucket); }
@@ -312,7 +319,13 @@ export class ResultAggregator {
       if (!dest) { dest = blank(source); this.data.set(key, dest); }
       accumulate(dest, source);
     }
+    this.replayConcurrency.merge(other.replayConcurrency);
     this.failures.push(...other.failures);
+  }
+
+  /** Cumulative or one closed second for stock report and criterion consumers. */
+  reportConcurrency(summary: ResultSummary, label = '', second?: number): number | null {
+    return this.replayConcurrency.value(label, second, summary);
   }
 
   snapshot(filter: ResultFilter = {}): ResultSummary {

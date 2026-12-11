@@ -113,7 +113,7 @@ function responseCodeMatcher(glob: string): (code: string) => boolean {
     return at === tokens.length;
   };
 }
-function valueFor(entry: Entry, s: ResultSummary, tracked:readonly number[]): number | null {
+function valueFor(entry: Entry, s: ResultSummary, tracked:readonly number[], data:ResultAggregator, second?:number): number | null {
   if (s.selectionUnavailable || s.count === 0) return null;
   const c = entry.criterion;
   const subject = c.subject;
@@ -121,7 +121,7 @@ function valueFor(entry: Entry, s: ResultSummary, tracked:readonly number[]): nu
   if (subject === 'avg-lt') return s.avgLatencySeconds;
   if (subject === 'avg-ct') return s.avgConnectSeconds;
   if (subject === 'stdev-rt') return s.stddevRtMs === null ? null : s.stddevRtMs / 1000;
-  if (subject.startsWith('concurr')) return s.concurrency;
+  if (subject.startsWith('concurr')) return c.tier === 'transaction' ? data.reportConcurrency(s, c.label, second) : s.concurrency;
   if (subject === 'hits') return s.count;
   if (subject === 'bytes') return s.bytes;
   let count: number;
@@ -168,7 +168,7 @@ export class CriteriaEvaluator {
       const c = entry.criterion;
       if (!c.timeframeSeconds) continue;
       const summary = data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs: timestampMs, toMs: timestampMs + 1000 });
-      const value = valueFor(entry, summary,this.trackedPercentiles);
+      const value = valueFor(entry, summary,this.trackedPercentiles,data,timestampMs);
       if (value === null) {
         entry.unavailable = true;
         // An absent label supplies no new point. An unmeasured value for an observed population breaks its streak.
@@ -203,7 +203,7 @@ export class CriteriaEvaluator {
         if (this.lastSecond < 0) entry.unavailable = true;
         continue;
       }
-      const value = valueFor(entry, data.snapshot({ sampleKind:c.tier, label: c.label || undefined }),this.trackedPercentiles);
+      const value = valueFor(entry, data.snapshot({ sampleKind:c.tier, label: c.label || undefined }),this.trackedPercentiles,data);
       entry.unavailable = value === null;
       if (value !== null && matches(value,c.condition,c.threshold)) {
         entry.triggered = true;

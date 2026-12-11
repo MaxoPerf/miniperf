@@ -1,3 +1,4 @@
+import { replayGauge } from '../replay-concurrency.js';
 import { redactEvidenceText } from '../evidence.js';
 import { K6Results } from './load/k6-results.js';
 import { createPhantomReplay } from './phantom-replay.js';
@@ -79,8 +80,9 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       const assertion=failed && !!r.failuremessage; const message=r.failuremessage||r.responsemessage||'unknown error';
       const host=r.hostname?.trim();
       const partition=host ? createHash('sha256').update(jtlSource).update(host).digest('hex') : jtlSource;
-      const gauge=r.hostname!==undefined && !host ? {} : jmeterObservationMetrics({allThreads:r.allthreads},undefined,partition);
-      const sample = event(timestamp,r.label || '[empty]',elapsed,failed?(assertion?'failed_assertion':'unknown'):(marker==='true'?'passed':'unknown'), {...gauge,...(failed?{failureObserved:true}:{}), ...(code?{responseCode:code}:{}), ...(failed?{error:{code,message}}:{}), ...(r.bytes?{bytes:numeric(r.bytes,'bytes')}:{}), ...(r.latency?{latencyMs:numeric(r.latency,'latency')}:{}), ...(r.connect?{connectMs:numeric(r.connect,'connect')}:{})});
+      const measured=jmeterObservationMetrics({allThreads:r.allthreads},undefined,partition);
+      const gauge=r.hostname!==undefined && !host ? {} : measured;
+      const sample = event(timestamp,r.label || '[empty]',elapsed,failed?(assertion?'failed_assertion':'unknown'):(marker==='true'?'passed':'unknown'), {...(externalReplayCriteria && {[replayGauge]:{source:jtlSource,value:measured.concurrency ?? null}}),...gauge,...(failed?{failureObserved:true}:{}), ...(code?{responseCode:code}:{}), ...(failed?{error:{code,message}}:{}), ...(r.bytes?{bytes:numeric(r.bytes,'bytes')}:{}), ...(r.latency?{latencyMs:numeric(r.latency,'latency')}:{}), ...(r.connect?{connectMs:numeric(r.connect,'connect')}:{})});
       if (countOmittedConnect && [r.timestamp,r.elapsed,r.latency,r.allthreads,r.bytes ?? '0'].every(value => /^\d+$/.test(value))) {
         replayedWithoutConnect.add(sample);
       }
