@@ -3,6 +3,7 @@ const name = (id, version) => id.split('-').map(x => x[0].toUpperCase() + x.slic
 function ts(s) {
   if (!s || typeof s !== 'object') return 'unknown';
   if ('const' in s) return JSON.stringify(s.const);
+  if (!s.type && s.anyOf?.length === 2 && s.anyOf.some(branch => branch.type === 'null')) return s.anyOf.map(ts).join(' | ');
   if (s.enum) return s.enum.map(JSON.stringify).join(' | ');
   if (Array.isArray(s.type)) return s.type.map(type => ts({ ...s, type })).join(' | ');
   if (s.type === 'string') return 'string';

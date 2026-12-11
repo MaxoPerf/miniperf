@@ -71,10 +71,41 @@ miniperf assistant diagnose --results artifacts/maxoperf-kpis.ldjson --include-r
   --prompt 'Which failure category was observed? Reply only with the category in the report.'
 ```
 
-The optional authenticated hosted intent-conversion client is an isolated contract implementation for a scoped test or project, with explicit request approval. It is not wired into the CLI and has only been exercised against a local test server. It is not a generic hosted chat endpoint. Hosted model qualification, hosted authorization and quota, runtime browser AI, complete raw evidence export, and run/control tools remain open.
+The optional authenticated hosted intent-conversion client is an isolated contract implementation for a scoped test or project, with explicit request approval. It is not wired into the CLI and has only been exercised against a local test server. It is not a generic hosted chat endpoint. Hosted model qualification, hosted authorization and quota, runtime browser AI, and complete raw evidence export remain open.
 
 If a client cannot launch the server, check that `miniperf` is on its PATH and the workspace exists and is accessible. If initialization fails, update the client for a protocol version supported by the installed MCP SDK. If an apply is refused, check that writes were enabled, the client supports elicitation, and the file still matches the preview. See the [MCP TypeScript SDK](https://ts.sdk.modelcontextprotocol.io/) and [OpenAI chat-completions streaming reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events/) for their respective protocol contracts.
 
 A separate runtime action gate is available for future adapters. It requires an injected scope authorizer and executor, an allowed action kind and a finite action budget; mutating actions also require confirmation. A timeout or interruption after dispatch produces an uncertain receipt, and repeating the same action ID returns that receipt rather than executing again. This gate has only fixture tests: it is not connected to a browser, a model, or the managed runtime receipt system.
 
 The native-model integration test starts a loopback `llama-server` with greedy decoding and a fixed seed. Set `MINIPERF_LLAMA_SERVER` and `MINIPERF_LLAMA_MODEL`, build, then run `node --test test/assistant-local-model.test.mjs`. With llama.cpp b13146 and SmolLM2-135M-Instruct Q4_K_M, the CLI produced a three-iteration JSON edit, validated and explicitly applied it, distinguished assertion failures from error-code failures in two KPI fixtures, and reported the computed p95 of 80 ms. The model file SHA-256 was `2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d`. These checks cover one constrained edit and two seeded populations. [Model revision](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/09816acd5d99df7be770d85ea30822623dab342c).
+
+## Operate a local k6 fixture
+
+On Linux or macOS, add `"--allow-local-run", "http://127.0.0.1:8080"` to the stdio server arguments to enable five operator tools for that origin. Supply the port of a fixture you own. Install k6 locally and set the server’s `MINIPERF_K6_PATH` to its absolute executable path if it is outside the trusted search path. Existing read-only clients can continue using their current configuration.
+
+```yaml
+execution:
+  - executor: k6
+    scenario: smoke
+    concurrency: 1
+    iterations: 6
+    cohort-control: {max-vus: 2}
+scenarios:
+  smoke:
+    requests:
+      - http://127.0.0.1:8080/work
+```
+
+All five tools take `schemaVersion: "1.0.0"`. Their input and output contracts are available through MCP tool discovery and the schema catalog. [Schema catalog](schemas.md)
+
+| Tool | Inputs after the version | Result |
+| --- | --- | --- |
+| `run_review` | Workspace-relative YAML path | Target URLs, plan digest, limits and a five-minute review ID. Review generates zero traffic. |
+| `run_start` | Review ID and plan digest | After a form approval, the server rechecks the project and starts the CLI. Keep the returned run ID. Repeating the same successful start during the session returns the same run while its receipt is retained. |
+| `run_status` | Run ID and plan digest | Poll for process state and the native actor’s registration ID, revision, target, assigned, busy, completed, failed and draining counts. The actor is null during startup and after exit. |
+| `run_control` | Run ID, plan digest, actor ID, registration ID, expected revision and new worker target | The approver sees the plan, target URLs, limits and exact worker change. The tool returns the scheduler receipt. Poll status for the measured effect. |
+| `run_cancel` | Same actor and revision binding as control | After approval, the scheduler stops admitting new work and drains in-flight requests. Poll for the final process exit. |
+
+This profile runs one generated k6 finite cohort at a time. It accepts literal GETs to paths at the configured origin, with a plan maximum of eight workers, 100 requests in total and 60 seconds of wall time. It permits up to sixteen concurrency change submissions per run. A subsequent increase waits until workers from any previous decrease have drained. A stop remains available after the change budget is exhausted. Query strings, executable scripts, includes, services, custom environment, plugins and redirects are outside this launch profile.
+
+The stdio session owns the child and its private control socket. Closing the connection stops the child and removes its temporary state. A newly connected client may review the workspace again. A new review and approval are required to start a new run. Prior session IDs, review tokens and control revisions cannot be reused after reconnect.

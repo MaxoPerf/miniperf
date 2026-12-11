@@ -26,6 +26,16 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | compiled-plan | 1.0.0 | miniperf | `sha256:95e59b4282f92841c112439c41b206e456c91be1ec7dda3f7e4f5d66c1ea530d` | Initial compiled plan |
 | native-control-registration | 1.0.0 | miniperf-sdk | `sha256:99b7470eff7c766902645318a20334ad11d9423919299f9d8fd4849c295a85b3` | Initial capability declaration |
 | native-control-registration | 1.1.0 | miniperf-sdk | `sha256:521b49622832f2862495bbfbe1c6b49d7bf592e2bfac703fad1ad0c100394943` | Add optional direction restriction |
+| mcp-run-review-input | 1.0.0 | miniperf | `sha256:339a51f0b70f8d7a0e0ed80fad98747c4067bf5450cf439c3dedf9fbcf821c39` | Initial version of the opt-in local operator tool input. |
+| mcp-run-review-output | 1.0.0 | miniperf | `sha256:975aeb2a4a1d4ed60419904231326f20468833e2ea3edb9c10d98c1892c15082` | Initial version of the opt-in local operator tool output. |
+| mcp-run-start-input | 1.0.0 | miniperf | `sha256:5c775fe5ba5ec291ae188b69efdc95be98503a9aaf1ac49b3f4f2e5d44bfa59f` | Initial version of the opt-in local operator tool input. |
+| mcp-run-start-output | 1.0.0 | miniperf | `sha256:2b4e4a7e4938657e237150392e44777f6db4574a71c7c45ae424d18ceae6e241` | Initial version of the opt-in local operator tool output. |
+| mcp-run-status-input | 1.0.0 | miniperf | `sha256:6920fdb8ee985a879f1abbaca4b9f8046d3e6170a4c5134c4b672ddf2f0b7095` | Initial version of the opt-in local operator tool input. |
+| mcp-run-status-output | 1.0.0 | miniperf | `sha256:c33a50a19c52666ee08669b7069ebf3f3ca7246e7caf7c6bd9ec4b2626e5d11b` | Initial version of the opt-in local operator tool output. |
+| mcp-run-control-input | 1.0.0 | miniperf | `sha256:fd9311943df9720eb7daa1d775fbdd08f01f3c6297eadcd5749549a3853e4a19` | Initial version of the opt-in local operator tool input. |
+| mcp-run-control-output | 1.0.0 | miniperf | `sha256:9cc8dd50a478d5ace516769d84622da7d339d912d02afb1dbe24566dac0cb43c` | Initial version of the opt-in local operator tool output. |
+| mcp-run-cancel-input | 1.0.0 | miniperf | `sha256:9d9f16e25de828875cad12d0d5fa347be4271fb1bdb28b8487ccb1fcabd92b0a` | Initial version of the opt-in local operator tool input. |
+| mcp-run-cancel-output | 1.0.0 | miniperf | `sha256:ee9321c0d558e758cbfaf7843219e740f501904d16916302bfc67ad236f2567f` | Initial version of the opt-in local operator tool output. |
 | live-control-config | 1.0.0 | miniperf | `sha256:2cdb95e49b9ef17002baf6711b41d6ba05448c73fbdaba75c6bc32a13a267776` | Initial explicit control configuration |
 | cohort-control-config | 1.0.0 | miniperf | `sha256:d3868763294017d98d5ced8a94316bd3d04e10cd539a7f04ecb1623abd0ee9b4` | Initial explicit control configuration |
 | vegeta-cohort-control-config | 1.0.0 | miniperf | `sha256:c32436ff36e0c24bbb563d77773b1e279153160e54687ba4173a12ea077e2531` | Initial explicit control configuration |

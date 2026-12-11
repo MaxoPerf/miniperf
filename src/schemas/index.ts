@@ -3,6 +3,8 @@ import type { SampleKind } from '../results.js';
 import {readGauges, type GaugeRow} from '../kpi-gauges.js';
 import { outcomeSegmentErrors } from '../outcome-segments.js';
 import { mcpReadToolSchema } from '@maxoperf/miniperf-sdk';
+import {operatorSchemas} from './mcp-operator.js';
+import {z} from 'zod';
 import { controlSchemas } from './control-config.js';
 export { validateLiveControlConfig, validateCohortControlConfig } from './control-config.js';
 import { createHash } from 'node:crypto';
@@ -206,6 +208,16 @@ entries.push({ id: 'compiled-plan', version: '1.0.0', owner: 'miniperf', produce
 for (const version of ['1.0.0', '1.1.0'] as const) {
   const registrationSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:native-control-registration:${version}`, title: 'Native control capability declaration', type: 'object', properties: { capabilities: { type: 'array', items: { type: 'object', properties: {kind: str, unit: str, ...(version === '1.1.0' ? {direction: { enum: ['increase-only'], 'x-since': '1.1.0' }} : {})}, required: ['kind'], additionalProperties: true } } }, required: ['capabilities'], additionalProperties: true };
   entries.push({ id: 'native-control-registration', version, owner: 'miniperf-sdk', producers: ['native adapters'], consumers: ['control registry'], schema: registrationSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(registrationSchema)).digest('hex')}`, changes: version === '1.0.0' ? 'Initial capability declaration' : 'Add optional direction restriction' });
+}
+for (const [tool, shapes] of Object.entries(operatorSchemas)) {
+  for (const [direction, shape] of Object.entries(shapes)) {
+    const id = 'mcp-'+tool.replaceAll('_','-')+'-'+direction;
+    const schema = {...z.toJSONSchema(shape), $id:'urn:miniperf:'+id+':1.0.0'};
+    entries.push({id,version:'1.0.0',owner:'miniperf',producers:[direction==='input'?'MCP client':'local MCP server'],
+      consumers:[direction==='input'?'local MCP server':'MCP client'],schema,
+      digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
+      changes:'Initial version of the opt-in local operator tool '+direction+'.'});
+  }
 }
 for (const item of controlSchemas) entries.push({ ...item, owner:'miniperf', producers:['configuration authors'], consumers:['load adapter'], digest:`sha256:${createHash('sha256').update(JSON.stringify(item.schema)).digest('hex')}`, changes:'Initial explicit control configuration' });
 const untimedSchema: Schema = { $schema:'https://json-schema.org/draft/2020-12/schema', $id:'urn:miniperf:scenario-kpi-untimed:1.0.0', title:'Scenario result with unavailable timing', type:'object', properties:{schema_version:{const:1},source_kind:{const:'kpi_timing_unavailable'},timestamp:{type:'integer',minimum:0,'x-unit':'epoch seconds'},scenario_id:str,scenario_ref:str,executor:str,label:str,sample_kind:{enum:['transaction','step','request']},step_label:str,outcome:{enum:['passed','failed_error_code','failed_assertion','unclassified']},count:{type:'integer',minimum:1},timed_count:{type:'integer',minimum:0},known_failures:{type:'integer',minimum:0},timed_sum_rt_ms:{type:'number','x-unit':'milliseconds'},timed_sumsq_rt_ms:{type:'number','x-unit':'milliseconds squared'},timed_min_rt_ms:{type:'number','x-unit':'milliseconds'},timed_max_rt_ms:{type:'number','x-unit':'milliseconds'},timed_rt_hist:{type:'object',additionalProperties:{type:'integer',minimum:1}}},required:['schema_version','source_kind','timestamp','scenario_id','scenario_ref','executor','label','sample_kind','step_label','outcome','count','timed_count','known_failures'],allOf:[{if:{properties:{timed_count:{minimum:1}}},then:{required:['timed_sum_rt_ms','timed_sumsq_rt_ms','timed_min_rt_ms','timed_max_rt_ms','timed_rt_hist']}}],additionalProperties:true};

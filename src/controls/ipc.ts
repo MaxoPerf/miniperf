@@ -50,7 +50,7 @@ export async function serveControlIpc(registry:ActiveControlRegistry, options:Co
         if(request.op!=='command' || typeof request.actorId!=='string' || !request.command || typeof request.command!=='object' || Array.isArray(request.command)){send({id,error:'Invalid operation'});return;}
         const target=registry.targets().find(item=>item.actorId===request.actorId && item.runId===options.runId && item.runnerId===options.runnerId);
         const command=request.command as ControlCommand;
-        if(!target || command.runId!==options.runId || command.sessionId!==target.sessionId || command.selector?.runnerId && command.selector.runnerId!==options.runnerId){send({id,error:'Control scope does not match'});return;}
+        if(!target || (request.registrationId!==undefined && request.registrationId!==target.registrationId) || command.runId!==options.runId || command.sessionId!==target.sessionId || command.selector?.runnerId && command.selector.runnerId!==options.runnerId){send({id,error:'Control scope does not match'});return;}
         if(typeof command.kind!=='string' || !['concurrency','pause','resume','stop','throughput','properties','config-file'].includes(command.kind)){send({id,error:'Unsupported control operation'});return;}
         if(command.deadlineMs!==undefined && (!Number.isFinite(command.deadlineMs) || command.deadlineMs<0 || command.deadlineMs>timeout)){send({id,error:'Invalid command deadline'});return;}
         const bounded={...command,deadlineMs:command.deadlineMs ?? timeout};

@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {ReadBuffer,serializeMessage} from '@modelcontextprotocol/sdk/shared/stdio.js';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {mkdtemp,readFile,readdir,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ElicitRequestSchema} from '@modelcontextprotocol/sdk/types.js';
+import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+
+const cli=resolve('dist/cli.js'), schemaVersion='1.0.0';
+const posixGroup=process.platform==='linux'||process.platform==='darwin';
+async function until(get,test) {
+  const end=Date.now()+15000;
+  while(Date.now()<end){const value=await get();if(test(value))return value;await delay(60);}
+  throw Error('Timed out waiting for observed state');
+}
+// The SDK's default transport can escalate to signals on close. This client also exposes pure stdin EOF.
+function eofTransport(options) {
+  let child;
+  const reader=new ReadBuffer();
+  return {
+    get pid(){return child.pid;},
+    async start(){
+      child=spawn(options.command,options.args,{cwd:options.cwd,env:options.env,stdio:['pipe','pipe','ignore']});
+      child.on('error',error=>this.onerror?.(error));
+      child.once('close',()=>this.onclose?.());
+      child.stdout.on('data',bytes=>{
+        reader.append(bytes);let message;
+        while((message=reader.readMessage())!==null)this.onmessage?.(message);
+      });
+      await once(child,'spawn');
+    },
+    async send(message){child.stdin.write(serializeMessage(message));},
+    endInput(){child.stdin.end();},
+    async close(){if(child.exitCode===null&&child.signalCode===null)child.kill('SIGTERM');},
+  };
+}
+async function connect(t,workspace,origin,decide,tmp) {
+  const client=new Client({name:'operator-test-client',version:'1'},{capabilities:{elicitation:{form:{}}}});
+  client.setRequestHandler(ElicitRequestSchema,async prompt=>await decide(prompt.params.message)?{action:'accept',content:{confirm:true}}:{action:'decline'});
+  const options={command:process.execPath,args:[cli,'mcp','--workspace',workspace,...(origin?['--allow-local-run',origin]:[])],cwd:workspace,stderr:'pipe',
+    env:{PATH:process.env.PATH,...(process.env.MINIPERF_K6_PATH&&{MINIPERF_K6_PATH:process.env.MINIPERF_K6_PATH}),...(tmp&&{TMPDIR:tmp})}};
+  const transport=tmp?eofTransport(options):new StdioClientTransport(options);
+  await client.connect(transport);
+  t.after(()=>client.close());
+  function call(name,args){return client.callTool({name,arguments:{schemaVersion,...args}});}
+  return {client,endInput:()=>transport.endInput(),pid:transport.pid,call,async ok(name,args){const reply=await call(name,args);assert.ok(!reply.isError,JSON.stringify(reply.content));assert.deepEqual(reply.structuredContent,JSON.parse(reply.content[0].text));return reply.structuredContent;},
+    async denied(name,args){const reply=await call(name,args);assert.equal(reply.isError,true,JSON.stringify(reply));return reply.content[0].text;}};
+}
+
+test('operator tools require explicit stdio opt-in and publish versioned tool inputs and outputs',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mcp-opt-in-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const plain=await connect(t,dir,null,()=>false);
+  assert.ok(!(await plain.client.listTools()).tools.some(tool=>tool.name==='run_start'));
+  const {parseMcpOptions}=await import('../dist/mcp.js');
+  assert.throws(()=>parseMcpOptions(['--allow-local-run','http://127.0.0.1:49123']),/explicit --workspace/);
+  if(!posixGroup)return;
+  const {client}=await connect(t,dir,'http://127.0.0.1:49123',()=>false);
+  const caps=JSON.parse((await client.readResource({uri:'miniperf://capabilities'})).contents[0].text);
+  assert.equal(caps.trafficControl,true);
+  const names=(await client.listTools()).tools.filter(tool=>tool.name.startsWith('run_'));
+  assert.deepEqual(names.map(k=>k.name).sort(),['run_cancel','run_control','run_review','run_start','run_status']);
+  for(const tool of names){assert.ok(tool.inputSchema.required.includes('schemaVersion'));assert.ok(tool.outputSchema.required.includes('schemaVersion'));}
+});
+
+test('operator drives a finite native cohort only after exact approval and observes independently held requests', {skip:!process.env.MINIPERF_K6_PATH||!posixGroup,timeout:85000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mcp-operator-')), other=await mkdtemp(join(tmpdir(),'mcp-other-'));
+  t.after(()=>Promise.all([dir,other].map(d=>rm(d,{recursive:true,force:true}))));
+  let count=0;const held=[];
+  const target=createServer((req,res)=>{assert.equal(req.url,'/work');count++;held.push(res);});
+  target.listen(0,'127.0.0.1');await once(target,'listening');
+  t.after(()=>{target.closeAllConnections();return new Promise(r=>target.close(r));});
+  const origin='http://127.0.0.1:'+target.address().port;
+  const path='run.yml',config='execution:\n  - executor: k6\n    scenario: smoke\n    iterations: 6\n    concurrency: 1\n    cohort-control: {max-vus: 2}\nscenarios:\n  smoke:\n    requests: ["'+origin+'/work"]\n';
+  await writeFile(join(dir,path),config);
+  let approval=false, action=()=>{};
+  const prompts=[];
+  const peer=await connect(t,dir,origin,async text=>{prompts.push(text);await action();return approval;});
+  const foreign=await connect(t,other,origin,()=>{throw Error('foreign session received elicitation');});
+  const review=async()=>{const p=await peer.ok('run_review',{path});assert.deepEqual(p.plan.targets,[origin+'/work']);return {reviewId:p.reviewId,planDigest:p.plan.planDigest};};
+  const first=await review();await peer.denied('run_start',first);await peer.denied('run_start',first);
+  let start=await review();await foreign.denied('run_start',start);
+  approval=true;action=()=>writeFile(join(dir,path),config+'# edited after review\n');await peer.denied('run_start',start);action=()=>{};
+  assert.equal(count,0);
+  start=await review();const run=await peer.ok('run_start',start);
+  const scope={runId:run.runId,planDigest:start.planDigest};
+  assert.equal((await peer.ok('run_start',start)).runId,run.runId);
+  const status=()=>peer.ok('run_status',scope);
+  await foreign.denied('run_status',scope);await peer.denied('run_status',{...scope,planDigest:'sha256:'+'0'.repeat(64)});
+  const firstStatus=await until(status,s=>s.actor?.busy===1&&count===1);
+  assert.equal(firstStatus.actor.target,1);assert.equal(firstStatus.actor.revision,0);
+  const binding=s=>({...scope,actorId:s.actor.actorId,registrationId:s.actor.registrationId,expectedRevision:s.actor.revision});
+  let widget=binding(firstStatus);const before=prompts.length;
+  await peer.denied('run_control',{...widget,target:3});await foreign.denied('run_control',{...widget,target:2});
+  await peer.denied('run_control',{...widget,registrationId:'wrong',target:2});assert.equal(prompts.length,before);
+  approval=false;await peer.denied('run_control',{...widget,target:2});assert.equal((await status()).actor.revision,0);assert.equal(count,1);
+  approval=true;
+  const waiting=Promise.withResolvers(),release=Promise.withResolvers();let firstForm=true;
+  action=async()=>{if(firstForm){firstForm=false;waiting.resolve();await release.promise;}};
+  const pending=peer.denied('run_control',{...widget,target:2});
+  await waiting.promise;
+  let changed;
+  try {changed=await peer.ok('run_control',{...widget,target:2});}
+  finally {release.resolve();action=()=>{};}
+  assert.match(await pending,/revision/);
+  assert.equal(changed.receipt.status,'applied');assert.equal(changed.receipt.revision,1);
+  const next=await until(status,s=>s.actor?.busy===2&&count===2);assert.equal(next.actor.target,2);
+  await peer.denied('run_control',{...widget,target:1});await peer.denied('run_cancel',widget);
+  widget=binding(next);approval=false;await peer.denied('run_cancel',widget);
+  assert.equal((await status()).actor.revision,1);assert.equal(count,2);
+  approval=true;const stopping=peer.ok('run_cancel',widget);
+  await until(status,s=>s.actor?.target===0&&s.actor?.revision===2);
+  for(const res of held)res.end('ok');
+  const stopped=await stopping;assert.equal(stopped.receipt.status,'applied');
+  const finished=await until(status,s=>s.state==='exited');assert.equal(finished.exitCode,0);assert.equal(count,2);
+  assert.ok(prompts.every(msg=>msg.includes(origin+'/work')&&msg.includes('sha256:')&&msg.includes(dir)));
+});
+
+test('stdio EOF stops a held native run, removes IPC state and leaves reconnect without its authority',
+    {skip:!process.env.MINIPERF_K6_PATH||process.platform!=='linux',timeout:45000}, async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mcp-eof-')),tmp=await mkdtemp('/tmp/mp-t-');
+  t.after(()=>rm(tmp,{recursive:true,force:true}));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  let hits=0,closed=false;
+  const target=createServer((_req,res)=>{hits++;res.on('close',()=>{closed=true;});});
+  target.listen(0,'127.0.0.1');await once(target,'listening');
+  t.after(()=>{target.closeAllConnections();return new Promise(r=>target.close(r));});
+  const origin='http://127.0.0.1:'+target.address().port;
+  const path='run.yml';
+  await writeFile(join(dir,path),JSON.stringify({execution:[{executor:'k6',scenario:'smoke',iterations:5,concurrency:1,'cohort-control':{'max-vus':2}}],
+    scenarios:{smoke:{requests:[origin+'/held']}}}));
+  const peer=await connect(t,dir,origin,()=>true,tmp);
+  const review=await peer.ok('run_review',{path});
+  const start={reviewId:review.reviewId,planDigest:review.plan.planDigest};
+  const run=await peer.ok('run_start',start);const scope={runId:run.runId,planDigest:start.planDigest};
+  const active=await until(()=>peer.ok('run_status',scope),s=>s.actor?.busy===1&&hits===1);
+  const childPids=async pid=>(await readFile('/proc/'+pid+'/task/'+pid+'/children','utf8')).trim().split(/\s+/).filter(Boolean).map(Number);
+  const [runner]=await childPids(peer.pid);assert.ok(runner);
+  const descendants=await childPids(runner);assert.ok(descendants.length);
+  const state=(await readdir(tmp)).filter(name=>name.startsWith('mp-run-'));assert.equal(state.length,1);
+  peer.endInput();
+  await until(async()=>{for(const pid of [peer.pid,runner,...descendants]){try{process.kill(pid,0);return false;}catch(e){if(e.code!=='ESRCH')throw e;}}return closed;},v=>v);
+  assert.deepEqual((await readdir(tmp)).filter(name=>name.startsWith('mp-run-')),[]);
+  const newPeer=await connect(t,dir,origin,()=>{throw Error('reconnect elicitation for a previous run');},tmp);
+  assert.ok((await newPeer.client.listTools()).tools.some(tool=>tool.name==='run_status'));
+  await newPeer.denied('run_start',start);await newPeer.denied('run_status',scope);
+  await newPeer.denied('run_cancel',{...scope,actorId:active.actor.actorId,registrationId:active.actor.registrationId,expectedRevision:active.actor.revision});
+  assert.equal((await newPeer.ok('run_review',{path})).plan.planDigest,start.planDigest);
+  assert.equal(hits,1);
+});
