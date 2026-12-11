@@ -1,7 +1,7 @@
 import { createWriteStream, existsSync } from 'node:fs';
 import { link, lstat, mkdir, mkdtemp, readdir, realpath, rm, rmdir, stat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { LifecycleInstance } from '@maxoperf/miniperf-sdk';
@@ -32,7 +32,12 @@ async function archivePath(name:string, options:Options, temporary:string, budge
       } finally { await reader.cancel(); reader.releaseLock(); }
     }
     await pipeline(chunks(), limit, createWriteStream(temporary, {flags:'wx', mode:0o600}), {signal:fetchSignal});
-    return temporary;
+    const url = new URL(name);
+    const disposition = response.headers.get('content-disposition') ?? '';
+    const match = /(?:^|;)\s*filename=(?:"([^"]+)"|([^;]+))/i.exec(disposition);
+    const filename = match?.[1] ?? match?.[2]?.trim() ?? (basename(url.pathname) || url.hostname.replaceAll('.','_'));
+    if (!filename || /[\\/:<>|?*"\x00-\x1f]|[. ]$/.test(filename) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(filename)) throw new Error('Invalid ZIP download filename');
+    return {path:temporary, filename};
   }
   const expanded = name.startsWith('~/') ? join(homedir(), name.slice(2)) : name;
   const paths = isAbsolute(expanded) ? [expanded] :
@@ -45,7 +50,7 @@ async function archivePath(name:string, options:Options, temporary:string, budge
     if (info) {
       if (!info.isFile()) throw new Error(`Expected a ZIP file at ${path}`);
       if ((budget.bytes += info.size) > maxInput) throw new Error('ZIP input size limit exceeded');
-      return path;
+      return {path};
     }
   }
   throw new Error(`ZIP file not found: ${name}`);
@@ -72,22 +77,34 @@ async function publish(source:string, target:string, files:string[], dirs:string
 export function createUnpackerService(spec:Record<string,unknown>, options:Options):LifecycleInstance {
   return {async prepare({signal}) {
     if ((spec['run-at'] ?? 'local') !== (options.provisioning ?? 'local')) return;
-    const names = spec.files ?? [];
+    const names = spec.files === undefined ? [] : spec.files;
     if (!Array.isArray(names) || names.length > 256 || !names.every(name => typeof name === 'string' && name.length)) throw new TypeError('unpacker files must be a list of up to 256 ZIP paths');
     if (!names.length) return;
     signal.throwIfAborted();
     const root = await realpath(options.artifactsDir), stage = await mkdtemp(join(root,'.unpacker-'));
     const tree = join(stage,'files'), files:string[] = [], dirs:string[] = [];
+    const downloads:{path:string; filename:string}[] = [];
     const readBudget = {bytes:0}, expanded = {count:0, size:0}, replacements = new Map<string,string>();
     try {
       for (const [i,name] of names.entries()) {
         const archive = await archivePath(name,options,join(stage,`archive-${i}`),readBudget,signal);
-        await extractArchive(archive,tree,'zip',signal,expanded,false);
+        await extractArchive(archive.path,tree,'zip',signal,expanded,false);
+        if (archive.filename) downloads.push({path:archive.path,filename:archive.filename});
         replacements.set(name,basename(name).slice(0,-4));
+      }
+      const roots = await readdir(tree);
+      for (const {path,filename} of downloads) {
+        const ext = extname(filename), stem = basename(filename,ext);
+        let target = filename, n = 0;
+        while (existsSync(join(tree,target)) || existsSync(join(root,target))) {
+          if (++n > 10000) throw new Error('Too many ZIP download filename collisions');
+          target = `${stem}-${n}${ext}`;
+        }
+        await link(path,join(tree,target));
       }
       await publish(tree,root,files,dirs,signal);
       signal.throwIfAborted();
-      options.onUnpacked?.(replacements,await readdir(tree));
+      options.onUnpacked?.(replacements,roots);
     } catch (error) {
       for (const path of files.reverse()) await unlink(path);
       for (const path of dirs.reverse()) await rmdir(path);

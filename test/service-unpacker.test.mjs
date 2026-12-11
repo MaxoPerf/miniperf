@@ -34,7 +34,7 @@ with zipfile.ZipFile(sys.argv[1],'w') as archive:
 test('CLI searches project files, invokes a class alias, rewrites exact references and consumes extracted results',async t=>{
   const {project,artifacts,run} = await setup(t);
   const csv = 'timeStamp,elapsed,label,responseCode,success\n1700000000000,20,one,200,true\n';
-  zip(join(project,'samples.jtl.zip'),[['samples.jtl',csv,0o100600],['suite/nested/data.txt','original',0o100600]]);
+  zip(join(project,'samples.jtl.zip'),[['samples.jtl',csv,0o100600],['./suite/nested/data.txt','original',0o100600]]);
   const {stdout} = await run({modules:{expand:{class:'bzt.modules.services.Unpacker'}},settings:{refs:['samples.jtl.zip',{exact:'samples.jtl.zip',partial:'prefix samples.jtl.zip'}]},
     services:[{module:'expand',files:['samples.jtl.zip']}],execution:[{executor:'external-results-loader','data-file':'samples.jtl.zip'}]});
   assert.match(stdout,/Completed .*1 samples/);
@@ -76,14 +76,16 @@ test('local HTTP ZIPs stream before execution and a failed download leaves no pa
   const {project,artifacts,run} = await setup(t);
   const path = join(project,'local.zip'); zip(path,[['payload','ready',0o100600]]);
   const bytes = await readFile(path);
-  const server = createServer((req,res)=>{if(req.url==='/ok.zip')res.end(bytes);else {res.writeHead(404);res.end();}});
+  const server = createServer((req,res)=>{if(req.url==='/ok.zip'){res.setHeader('content-disposition','attachment; filename="resource.zip"');res.end(bytes);}else {res.writeHead(404);res.end();}});
   server.listen(0,'127.0.0.1'); await once(server,'listening');
   t.after(()=>server.close());
   const url = 'http://127.0.0.1:'+server.address().port;
   await assert.rejects(run({services:[{module:'unpacker',files:[url+'/ok.zip',url+'/miss.zip']}]}), e=>e.code===1 && /HTTP 404/.test(e.stdout+e.stderr));
   await assert.rejects(stat(join(artifacts,'payload')),{code:'ENOENT'});
+  await assert.rejects(stat(join(artifacts,'resource.zip')),{code:'ENOENT'});
   await run({services:[{module:'unpacker','run-at':'cloud',files:['missing.zip']},{module:'unpacker',files:[url+'/ok.zip']}]});
   assert.equal(await readFile(join(artifacts,'payload'),'utf8'),'ready');
+  assert.deepEqual(await readFile(join(artifacts,'resource.zip')),bytes);
 });
 
 test('aggregate entry and byte limits apply before the next ZIP member is created',async t=>{
@@ -109,4 +111,17 @@ test('cancellation during an unfinished ZIP download removes the staging directo
   await request; controller.abort();
   await assert.rejects(prepared,/abort/i);
   assert.deepEqual(await readdir(artifacts),[]);
+});
+
+test('earlier prepare hooks can supply a ZIP and later hooks receive its rewritten reference',async t=>{
+  const {project,artifacts,run} = await setup(t);
+  zip(join(project,'staged.zip'),[['generated/ready','payload ready',0o100600]]);
+  await writeFile(join(project,'produce.cjs'),"require('node:fs').copyFileSync('staged.zip','generated.zip');");
+  await writeFile(join(project,'observe.cjs'),"console.log(require('node:fs').readFileSync(require('node:path').join(process.env.ROOT,process.env.RESOURCE,'ready'),'utf8'));");
+  const {stdout} = await run({services:[
+    {module:'shellexec',prepare:'node produce.cjs'},
+    {module:'unpacker',files:['generated.zip']},
+    {module:'shellexec',prepare:{command:'node observe.cjs',env:{ROOT:artifacts,RESOURCE:'generated.zip'}}},
+  ]});
+  assert.match(stdout,/payload ready/);
 });

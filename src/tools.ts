@@ -195,9 +195,14 @@ export async function extractArchive(source:string, target:string, format:'zip'|
         const mode = entry.externalFileAttributes >>> 16;
         const kind = mode & 0o170000;
         if (kind && kind !== 0o100000 && kind !== 0o040000) throw new Error('Unsafe archive link or special entry');
-        if (entry.fileName.split('/').filter(Boolean).some(part => /[:\x00-\x1f]|[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) throw new Error('Invalid ZIP entry name');
-        validate(entry.fileName, isDir ? 'directory' : 'file', entry.uncompressedSize);
-        const out = join(target, entry.fileName);
+        const name = entry.fileName.replace(/^(?:\.\/)+/, '');
+        if (!name && isDir) {
+          if (++budget.count > MAX_ARCHIVE_ENTRIES || entry.uncompressedSize !== 0) throw new Error('Invalid ZIP root directory');
+          continue;
+        }
+        if (name.split('/').filter(Boolean).some(part => /[:\x00-\x1f]|[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) throw new Error('Invalid ZIP entry name');
+        validate(name, isDir ? 'directory' : 'file', entry.uncompressedSize);
+        const out = join(target, name);
         if (isDir) { await mkdir(out, { recursive: true }); continue; }
         await mkdir(dirname(out), { recursive: true });
         const stream = await new Promise<NodeJS.ReadableStream>((resolve, reject) => zip.openReadStream(entry, (err, stream) => err ? reject(err) : resolve(stream!)));
