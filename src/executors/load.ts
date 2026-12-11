@@ -41,6 +41,22 @@ function integer(value: unknown, fallback: number, name: string): number {
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) throw new Error(`${name} must be a positive integer`);
   return number;
 }
+function generatedJmeterConcurrency(value: unknown): number {
+  if (value == null) return 1;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (!/^[+-]?[0-9](?:_?[0-9])*$/.test(text)) throw new Error('JMeter concurrency text must contain a decimal integer');
+    value = Number(text.replaceAll('_', ''));
+  } else if (typeof value === 'boolean') {
+    value = Number(value);
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('JMeter concurrency must be finite');
+  const workers = Math.trunc(value);
+  if (workers < 0) throw new Error('JMeter concurrency would disable the workload thread group');
+  if (workers > 2_147_483_647) throw new Error('JMeter concurrency exceeds the native integer range');
+  // The generated standard thread group assigns one worker when truncation produces zero.
+  return Math.max(1, workers);
+}
 function k6Script(reqs: Request[], concurrency: number, iterations: number, hold: unknown, capture: boolean, maxVUs?: number): string {
   const options = maxVUs !== undefined ? {scenarios:{miniperf:{executor:'externally-controlled',vus:concurrency,maxVUs,duration:`${durationMs(hold)}ms`}}} : hold === undefined ? {vus:concurrency,iterations} : {vus:concurrency,duration:`${durationMs(hold)}ms`};
   return `import http from 'k6/http';\nexport const options = ${JSON.stringify(options)};\nexport default function(){\n${reqs.map(r => `{ const result = http.request(${JSON.stringify(r.method)},${JSON.stringify(r.url)},${JSON.stringify(r.body ?? null)},{headers:${JSON.stringify(r.headers)},tags:{name:${JSON.stringify(r.label)}}}); ${capture ? `if (result.status === 0 || result.status >= 400) console.log('MP_CAPTURE:' + JSON.stringify({timestamp: Date.now(), duration:result.timings.duration,label:${JSON.stringify(r.label)},method:result.request.method,url:result.request.url,requestHeaders:result.request.headers,requestBody:result.request.body,responseHeaders:result.headers,responseBody:result.body,status:result.status,message:result.error || ('Response code: ' + result.status)}));` : ''} }`).join('\n')}\n}\n`;
@@ -296,7 +312,10 @@ class NativeLoad implements LifecycleInstance {
     if (this.id === 'molotov' || this.id === 'locust') throw new Error(`${this.id} requires a native scenario script`);
     if (this.config['ramp-up'] !== undefined || (this.config.throughput !== undefined && !urlProfile)) throw new Error('Unsupported generated load setting');
     if (this.id === 'k6' && this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported for k6');
-    const concurrency = urlProfile?.feedback ? 1 : integer(this.config.concurrency,1,'concurrency'), iterations = integer(this.config.iterations,1,'iterations');
+    const ordinaryJmeter = this.id === 'jmeter' && !urlProfile && !this.jmeterControl;
+    const concurrency = ordinaryJmeter ? generatedJmeterConcurrency(this.config.concurrency)
+      : urlProfile?.feedback ? 1 : integer(this.config.concurrency,1,'concurrency');
+    const iterations = integer(this.config.iterations,1,'iterations');
     this.script = join(this.dir, this.id === 'k6' ? 'generated.js' : 'generated.jmx');
     if (this.id === 'k6') {
       await writeFile(this.script, k6Script(requests(scenario),concurrency,iterations,this.config['hold-for'],this.config.captureErrorBodies === true,this.maxControlVUs));

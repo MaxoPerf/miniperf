@@ -336,3 +336,28 @@ test('JMeter probes and launches the Java home supplied per execution', {skip: !
   assert.ifError(result.error);
   assert.equal(result.events.filter(e=>e.kind==='observation' && e.outcome==='passed').length,1);
 });
+
+test('ordinary local JMeter runs truncated and provider-selected worker counts through the CLI', {skip:!process.env.MINIPERF_JMETER_PATH}, async t=>{
+  const f=await fixture(t);
+  const values={zero:0,negativeFraction:-0.5,fraction:1.5,provider:{local:'2',cloud:3}};
+  const file=join(f.dir,'bounds.json');
+  await writeFile(file,JSON.stringify({settings:{'artifacts-dir':join(f.dir,'out')},modules:{local:{capacity:2},jmeter:{path:process.env.MINIPERF_JMETER_PATH,'~plugins':[]}},
+    execution:Object.entries(values).map(([name,concurrency])=>({executor:'jmeter',concurrency,iterations:1,scenario:{requests:[f.url+'/'+name]}}))}));
+  const {execFile}=await import('node:child_process'), {promisify}=await import('node:util');
+  try {
+    await promisify(execFile)(process.execPath,['dist/cli.js',file],{cwd:process.cwd(),env:{...process.env,HOME:f.dir},timeout:60000});
+  } catch(error) {
+    throw new Error(error.stdout+error.stderr,{cause:error});
+  }
+  assert.deepEqual(f.requests.sort(),['/fraction','/negativeFraction','/provider','/provider','/zero']);
+});
+
+test('invalid ordinary JMeter counts and fractional k6 counts stop before native startup',async t=>{
+  const f=await fixture(t);
+  for(const [id,value,diagnostic] of [['jmeter',-1,/disable the workload/],['jmeter','1.5',/decimal integer/],
+    ['jmeter',Infinity,/finite/],['jmeter',2147483648,/native integer range/],['k6',1.5,/positive integer/]]) {
+    const result=await execute(id,{...common(f),concurrency:value,iterations:1,scenario:{requests:[f.url+'/unexpected']}});
+    assert.match(result.error?.message ?? '',diagnostic);
+  }
+  assert.deepEqual(f.requests,[]);
+});

@@ -4,7 +4,9 @@ Set `execution[].executor` to the name in the first column. Use `scenario` to na
 
 A local execution can also reference an existing script filename. A matching name in `scenarios` takes precedence. The CLI records inline workloads as named entries in `effective.json`. Existing managed scenario IDs and references still identify their measurements.
 
-For a generated JMeter plan, `concurrency: {local: 2}` selects two local workers. On an authored JMX, a positive integer `iterations` sets the main loop count of each enabled standard thread group. The runner creates a private temporary JMX beside the source to preserve relative file lookups, and removes it during cleanup. The input directory must permit creation of that temporary file. Setup groups, teardown groups and nested loops retain their authored counts.
+For an ordinary generated JMeter plan, `concurrency: {local: 2}` selects two local workers. JMeter truncates numeric fractions toward zero and assigns one worker when the truncated value is zero. For example, `0`, `0.5`, `-0.5` and `1.5` each select one worker, while `2.9` selects two. A value of `-1` stops before the first request. Decimal integer text such as `"2"` is accepted. Blank text and `"1.5"` fail validation. Both YAML booleans select one worker. These rules select worker count. Set `iterations: 1` to run the scenario once per worker. Live control and URL throughput profiles use their own concurrency settings.
+
+On an authored JMX, a positive integer `iterations` sets the main loop count of each enabled standard thread group. The runner creates a private temporary JMX beside the source to preserve relative file lookups, and removes it during cleanup. The input directory must permit creation of that temporary file. Setup groups, teardown groups and nested loops retain their authored counts.
 
 | Executor | Tested workload | Source of measurements |
 | --- | --- | --- |
