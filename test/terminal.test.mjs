@@ -26,6 +26,26 @@ test('keyboard filters and graceful stop; restores raw mode and handles resize',
   ui.finish('completed'); ui.dispose();assert.deepEqual(input.raw,[true,false]);
 });
 
+test('a long scenario list keeps the selected row, its evidence, the active panel and keyboard footer visible', () => {
+  const aggregator = new ResultAggregator();
+  for (let i=0; i<80; i++) {
+    const name='checkout-'+String(i).padStart(2,'0');
+    aggregator.add({...sample(i,'failed_error_code'),scenarioId:name,scenarioRef:name});
+  }
+  for (const columns of [80,160]) {
+    for (const selectedId of ['checkout-00','checkout-40','checkout-79']) {
+      const frame=renderTerminal({aggregator,selectedId,status:'saved',filter:'all',detail:true,
+        evidenceEnabled:false,panelText:'Client extension'},columns,24);
+      assert.match(frame,new RegExp('> '+selectedId));
+      assert.match(frame,new RegExp('Selected scenario / '+selectedId));
+      assert.match(frame,/Error 503/);
+      assert.match(frame,/Client extension/);
+      assert.match(frame,/q exit/);
+      assert.ok(frame.split('\n').length<=24);
+    }
+  }
+});
+
 test('non-tty emits no control sequences or raw mode',()=>{
  const input=new EventEmitter();const output={isTTY:false,text:'',write(v){this.text+=v;return true}};
  const ui=attachTerminal({aggregator:aggregate(),input,output});ui.refresh();ui.finish('completed');ui.dispose();assert.equal(output.text,'');

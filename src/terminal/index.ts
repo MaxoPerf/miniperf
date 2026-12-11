@@ -34,7 +34,12 @@ function ids(aggregate: ResultAggregator): string[] { return [...new Set(aggrega
 /** Render the current population from the canonical aggregator; no metrics are synthesized. */
 export function renderTerminal(state: TerminalState, columns = 80, rows = 24): string {
   columns = Math.max(20,Math.floor(columns)); rows = Math.max(5,Math.floor(rows));
-  const aggregate=state.aggregator, buckets=aggregate.buckets(), scenarioIds=ids(aggregate);
+  const aggregate=state.aggregator, buckets=aggregate.buckets();
+  const scenarios = new Map<string, (typeof buckets)[number]>();
+  for (const bucket of buckets) {
+    if (bucket.sampleKind === 'transaction' && !scenarios.has(bucket.scenarioId)) scenarios.set(bucket.scenarioId, bucket);
+  }
+  const scenarioIds = [...scenarios.keys()].sort();
   const selected=scenarioIds.includes(state.selectedId ?? '') ? state.selectedId! : scenarioIds[0];
   const latest=buckets.reduce((n,b)=>Math.max(n,b.timestampMs),0);
   const now=state.now ?? Date.now();
@@ -42,11 +47,7 @@ export function renderTerminal(state: TerminalState, columns = 80, rows = 24): s
   const summary=aggregate.snapshot({outcome:state.filter});
   const current=latest ? aggregate.snapshot({outcome:state.filter,fromMs:latest,toMs:latest+1000}) : undefined;
   const detail=selected ? aggregate.snapshot({scenarioId:selected,outcome:state.filter}) : undefined;
-  const first=buckets.find(b=>b.scenarioId===selected);
-  const table=[`Scenario                 Executor     Count     p95`, ...scenarioIds.map(id=>{
-    const b=buckets.find(row=>row.scenarioId===id)!;const stats=aggregate.snapshot({scenarioId:id,outcome:state.filter});
-    return `${id===selected?'>':' '} ${pad(b.scenarioRef ?? id,22)} ${pad(b.executor,12)} ${pad(String(stats.count),8)} ${ms(stats.p95Ms)}`;
-  })];
+  const first=selected ? scenarios.get(selected) : undefined;
   const lines=[`miniperf  |  ${state.status.toUpperCase()}${stale?' · STALE':''}`,`Transactions: ${names[state.filter]}  |  ${summary.selectionUnavailable?'unavailable':summary.count+' samples'}`,`Total p95 ${ms(summary.p95Ms)}  |  p99 ${ms(summary.p99Ms)}  |  Latest second p95 ${ms(current?.p95Ms ?? null)}`,''];
   if (!scenarioIds.length) lines.push('Waiting for samples.');
   else if (summary.selectionUnavailable) lines.push('Outcome breakdown is unavailable for this selection.');
@@ -75,9 +76,29 @@ export function renderTerminal(state: TerminalState, columns = 80, rows = 24): s
     }
   }
   if(state.detail && state.detailScroll) details.splice(1,Math.min(state.detailScroll,Math.max(0,details.length-2)));
-  if(columns>=120){const left=Math.floor(columns*.56),right=columns-left-3;for(let i=0;i<Math.max(table.length,details.length);i++)lines.push(`${pad(table[i]??'',left)} | ${fit(details[i]??'',right)}`);}
-  else {lines.push(...table,'',...details);}
-  if(state.panelText)lines.push('',...state.panelText.split('\n'));
+  const wide = columns >= 120;
+  const available = Math.max(0,rows - lines.length - 1);
+  const panel = state.panelText?.split('\n').slice(0,Math.floor(available / 3)) ?? [];
+  const contentRows = Math.max(0,available - (panel.length ? panel.length + 1 : 0));
+  // Keep the selected row on screen even when the scenario list fills the terminal.
+  // A compact layout gives the selected evidence its own space below the table.
+  const tableCapacity = wide ? contentRows : Math.max(1,Math.floor(contentRows / 2));
+  const visibleCount = Math.max(0,tableCapacity - 1);
+  const selectedIndex = selected === undefined ? 0 : scenarioIds.indexOf(selected);
+  const start = Math.min(Math.max(0,scenarioIds.length - visibleCount),Math.max(0,selectedIndex - Math.floor(visibleCount / 2)));
+  const table = ['Scenario                 Executor     Count     p95'];
+  for (const id of scenarioIds.slice(start,start + visibleCount)) {
+    const bucket = scenarios.get(id)!;
+    const stats = id === selected ? detail! : aggregate.snapshot({scenarioId:id,outcome:state.filter});
+    table.push(`${id===selected?'>':' '} ${pad(bucket.scenarioRef ?? id,22)} ${pad(bucket.executor,12)} ${pad(String(stats.count),8)} ${ms(stats.p95Ms)}`);
+  }
+  if (wide) {
+    const left=Math.floor(columns*.56), right=columns-left-3;
+    for(let i=0;i<Math.min(contentRows,Math.max(table.length,details.length));i++) lines.push(`${pad(table[i]??'',left)} | ${fit(details[i]??'',right)}`);
+  } else {
+    lines.push(...table,'',...details.slice(0,Math.max(0,contentRows-table.length-1)));
+  }
+  if(panel.length)lines.push('',...panel);
   lines.push('', state.status==='saved' ? '↑/↓ select  f filter  e exchange  r sample  [/] scroll  q exit' : '↑/↓ select  f filter  e exchange  r sample  [/] scroll  c controls  p panel  q stop');
   const footer=lines.pop()!; return [...lines.slice(0,rows-1),footer].map(line=>fit(line,columns)).join('\n');
 }
