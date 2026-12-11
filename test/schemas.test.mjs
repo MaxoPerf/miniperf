@@ -162,3 +162,29 @@ test('untimed sidecar preserves measured subset without changing v1 KPI shape',(
  const missing={...row};delete missing.timed_rt_hist;assert.ok(validate('scenario-kpi-untimed','1.0.0',missing).length);
  assert.deepEqual(validate('scenario-kpi-untimed','1.0.0',{schema_version:1,source_kind:'kpi_timing_unavailable',timestamp:100,scenario_id:'s',scenario_ref:'suite',executor:'pytest',label:'case',sample_kind:'transaction',step_label:'',outcome:'unclassified',count:1,timed_count:0,known_failures:1}),[]);
 });
+
+test('inspection evidence attribution is an additive reader revision with a stable wire discriminator', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const {execFileSync} = await import('node:child_process');
+  const fixture = async name => JSON.parse(await readFile(new URL('../schemas/fixtures/'+name+'.json',import.meta.url),'utf8'))[0].value;
+  const legacy = await fixture('inspect-summary');
+  const classified = await fixture('inspect-evidence-match');
+  const real = JSON.parse(execFileSync(process.execPath,['dist/cli.js','inspect','test/fixtures/inspect-manifest',
+    '--filter=failed_assertion','--show-evidence'],{encoding:'utf8'}));
+  assert.deepEqual(real.evidence.map(item => item.evidence_match),['related_sample','related_sample','related_sample']);
+  for (const [payload,minimum] of [[legacy,'1.0.0'],[{...legacy,evidence:[{role:'first'}]},'1.0.0'],
+    [classified,'1.1.0'],[real,'1.1.0']]) {
+    assert.equal(payload.schema_version,'1.0.0');
+    assert.equal(inferVersion('inspect-summary',payload),minimum);
+    assert.equal(minimumVersion('inspect-summary',payload),minimum);
+    for (const reader of ['1.0.0','1.1.0']) assert.deepEqual(validate('inspect-summary',reader,payload),[]);
+  }
+  assert.equal(inferVersion('inspect-summary',{}),'1.0.0');
+  for (const invalid of ['unconfirmed',null,1]) {
+    const payload = {...legacy,evidence:[{},{evidence_match:invalid}]};
+    assert.equal(inferVersion('inspect-summary',payload),'1.1.0');
+    assert.ok(validate('inspect-summary','1.1.0',payload).some(error=>error.includes('/evidence/1/evidence_match')));
+    assert.deepEqual(validate('inspect-summary','1.0.0',payload),[]);
+  }
+  assert.ok(validate('inspect-summary','1.1.0',{...classified,schema_version:'1.1.0'}).length);
+});

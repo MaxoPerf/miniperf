@@ -63,8 +63,35 @@ for (const [id, properties] of Object.entries(sdkSchemas)) {
   const schema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:${id}:1.0.0`, type: 'object', properties, required: Object.keys(properties).filter(key => key !== 'payload'), additionalProperties: true };
   entries.push({ id, version: '1.0.0', owner: 'miniperf-sdk', producers: ['SDK plugins', 'host'], consumers: ['SDK plugins', 'host'], schema, digest: `sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`, changes: 'Initial SDK contract' });
 }
-const inspectSchema: Schema = { $schema:'https://json-schema.org/draft/2020-12/schema', $id:'urn:miniperf:inspect-summary:1.0.0', title:'Saved run inspection', type:'object', properties:{ schema_version:{const:'1.0.0'}, filter:{enum:['all','passed','failed_error_code','failed_assertion']}, summary:{type:'object',properties:{count:{type:'integer',minimum:0},selectionUnavailable:{type:'boolean'},timingAvailable:{type:'boolean'},p95Ms:{type:['number','null']},p99Ms:{type:['number','null']}},required:['count','timingAvailable','p95Ms','p99Ms'],additionalProperties:true}, evidence_retained:{type:'boolean'}, evidence:{type:'array',items:{type:'object'}} }, required:['schema_version','filter','summary','evidence_retained'], additionalProperties:true };
+const inspectSchema = { $schema:'https://json-schema.org/draft/2020-12/schema', $id:'urn:miniperf:inspect-summary:1.0.0', title:'Saved run inspection', type:'object', properties:{ schema_version:{const:'1.0.0'}, filter:{enum:['all','passed','failed_error_code','failed_assertion']}, summary:{type:'object',properties:{count:{type:'integer',minimum:0},selectionUnavailable:{type:'boolean'},timingAvailable:{type:'boolean'},p95Ms:{type:['number','null']},p99Ms:{type:['number','null']}},required:['count','timingAvailable','p95Ms','p99Ms'],additionalProperties:true}, evidence_retained:{type:'boolean'}, evidence:{type:'array',items:{type:'object'}} }, required:['schema_version','filter','summary','evidence_retained'], additionalProperties:true };
 entries.push({id:'inspect-summary',version:'1.0.0',owner:'miniperf',producers:['inspect CLI'],consumers:['local automation'],schema:inspectSchema,digest:`sha256:${createHash('sha256').update(JSON.stringify(inspectSchema)).digest('hex')}`,changes:'Initial saved run inspection output'});
+const inspectMatchSchema = {
+  ...inspectSchema,
+  $id: 'urn:miniperf:inspect-summary:1.1.0',
+  properties: {
+    ...inspectSchema.properties,
+    evidence: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          evidence_match: {
+            type: 'string',
+            enum: ['error_group', 'related_sample'],
+            description: 'error_group matches the captured error to the selected error group. related_sample associates the capture with the only observed failure class for its label.',
+            'x-since': '1.1.0',
+          },
+        },
+      },
+    },
+  },
+};
+entries.push({
+  id: 'inspect-summary', version: '1.1.0', owner: 'miniperf',
+  producers: ['inspect CLI'], consumers: ['local automation'], schema: inspectMatchSchema,
+  digest: `sha256:${createHash('sha256').update(JSON.stringify(inspectMatchSchema)).digest('hex')}`,
+  changes: 'Add optional evidence_match to inspected exchanges. The wire discriminator remains 1.0.0.',
+});
 const scenarioBase = { schema_version: { const: 1 }, scenario_id: str, scenario_ref: str, executor: str, timestamp: { type: ['number', 'string'] }, label: str };
 for (const kind of ['kpi', 'error'] as const) {
   const properties: Schema = kind === 'kpi' ? {
@@ -133,13 +160,20 @@ export function validate(id: string, version: string, value: unknown): string[] 
   return errors;
 }
 export function inferVersion(id: string, value: unknown): Version {
-  if (id === 'native-control-registration') return minimumVersion(id, value);
+  if (id === 'native-control-registration' || id === 'inspect-summary') return minimumVersion(id, value);
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
   return minimumVersion(id, value);
 }
 export function minimumVersion(id: string, value: unknown): Version {
+  if (id === 'inspect-summary') {
+    const summary = value as { evidence?: unknown } | null;
+    const classified = Array.isArray(summary?.evidence) && summary.evidence.some(
+      item => item !== null && typeof item === 'object' && Object.hasOwn(item, 'evidence_match'),
+    );
+    return classified ? '1.1.0' : '1.0.0';
+  }
   if (id === 'native-control-registration') { const registration = value as {capabilities?: {direction?: unknown}[]} | null; return Array.isArray(registration?.capabilities) && registration.capabilities.some(item => item && item.direction !== undefined) ? '1.1.0' : '1.0.0'; }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }

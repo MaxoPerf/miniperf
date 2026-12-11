@@ -10,6 +10,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | control-command | 1.0.0 | miniperf-sdk | `sha256:1dd46856ab54660fd4b15688f003df82fa4715d8383d8c47e7000f37119c1619` | Initial SDK contract |
 | plugin-manifest | 1.0.0 | miniperf-sdk | `sha256:1daf0cd5ba95fd99268cf2b8f2b2b67395a4e58f854d09aad8f87029fad58639` | Initial SDK contract |
 | inspect-summary | 1.0.0 | miniperf | `sha256:696545e695c64196be84608eb62e8c24b5a0165d85ad45c6203fa1cd27d9d453` | Initial saved run inspection output |
+| inspect-summary | 1.1.0 | miniperf | `sha256:31d28f961480463d41d2aeb23c290261fd2d9206dc98c64a22e60b7f61c5dd64` | Add optional evidence_match to inspected exchanges. The wire discriminator remains 1.0.0. |
 | scenario-kpi | 1.0.0 | miniperf | `sha256:4e2df198d92d42f803be780fd13fff65c3d391ebaad17f92eab0554b1f91b4cb` | Initial numeric v1 scenario result |
 | scenario-error | 1.0.0 | miniperf | `sha256:53f1a57393e8b7bd7676d6ee2be536f1342d5860fc49dda96157908ef2883021` | Initial numeric v1 scenario result |
 | config | 1.0.0 | miniperf | `sha256:5febc86cac459057e6eeb18ffec88de507d2ef01b4566401e60bee0e22d21b2e` | Initial legacy configuration grammar |
