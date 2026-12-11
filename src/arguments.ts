@@ -1,0 +1,131 @@
+import { readdirSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+export class CliArgumentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CliArgumentError';
+  }
+}
+
+export interface Arguments {
+  configFiles: string[];
+  aliases: string[];
+  overrides: string[];
+  logFile: string | null;
+  quiet: boolean;
+  verbose: boolean;
+  noSystemConfigs: boolean;
+  help: boolean;
+  version: boolean;
+}
+
+export const helpText = `Usage: miniperf [options] [configs] [-aliases]
+
+Run performance tests from configuration files, URLs, scripts, or result files.
+
+Options:
+  -h, --help               Show this help and exit
+      --version            Show version and exit
+  -l, --log PATH           Log file location
+  -o, --option PATH=VALUE  Override a configuration value (repeatable)
+  -q, --quiet              Print only warnings and errors
+  -v, --verbose            Print detailed messages
+  -n, --no-system-configs  Skip system and user config files
+`;
+
+/** Parse argv excluding the executable and script names. */
+export function parseArguments(argv: readonly string[]): Arguments {
+  const result: Arguments = { configFiles: [], aliases: [], overrides: [], logFile: null, quiet: false, verbose: false, noSystemConfigs: false, help: false, version: false };
+  let positionalOnly = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (positionalOnly) { result.configFiles.push(arg); continue; }
+    if (arg === '--') { positionalOnly = true; continue; }
+    if (arg.startsWith('--')) {
+      const split = arg.indexOf('=');
+      const name = split < 0 ? arg : arg.slice(0, split);
+      const attached = split < 0 ? undefined : arg.slice(split + 1);
+      if (name === '--log' || name === '--option') {
+        const value = attached ?? argv[++i];
+        if (value === undefined) throw new CliArgumentError(`${name} requires a value`);
+        if (name === '--log') result.logFile = value; else result.overrides.push(value);
+      } else {
+        const flags: Record<string, 'quiet' | 'verbose' | 'noSystemConfigs' | 'help' | 'version'> = {
+          '--quiet': 'quiet', '--verbose': 'verbose', '--no-system-configs': 'noSystemConfigs', '--help': 'help', '--version': 'version',
+        };
+        const flag = flags[name];
+        if (!flag) throw new CliArgumentError(`Unknown option: ${name}`);
+        if (attached !== undefined) throw new CliArgumentError(`${name} does not take a value`);
+        result[flag] = true;
+      }
+    } else if (arg.startsWith('-') && arg.length > 2) {
+      result.aliases.push(arg.slice(1));
+    } else if (arg === '-l' || arg === '-o') {
+      const value = argv[++i];
+      if (value === undefined) throw new CliArgumentError(`${arg} requires a value`);
+      if (arg === '-l') result.logFile = value; else result.overrides.push(value);
+    } else if (arg === '-q') result.quiet = true;
+    else if (arg === '-v') result.verbose = true;
+    else if (arg === '-n') result.noSystemConfigs = true;
+    else if (arg === '-h') result.help = true;
+    else if (arg.startsWith('-') && arg !== '-') throw new CliArgumentError(`Unknown option: ${arg}`);
+    else result.configFiles.push(arg);
+  }
+  return result;
+}
+
+export interface DefaultConfigOptions {
+  homeDir?: string;
+  systemDir?: string;
+  noSystemConfigs?: boolean;
+}
+
+/** Existing system files, sorted by name, followed by the personal config if present. */
+export function defaultConfigFiles(options: DefaultConfigOptions = {}): string[] {
+  if (options.noSystemConfigs) return [];
+  const systemDir = options.systemDir ?? '/etc/miniperf.d';
+  const homeDir = options.homeDir ?? homedir();
+  let names: string[];
+  try { names = readdirSync(systemDir).sort(); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    names = [];
+  }
+  const files = names.map(name => join(systemDir, name)).filter(path => statSync(path).isFile());
+  const personal = join(homeDir, '.miniperf-rc');
+  try { if (statSync(personal).isFile()) files.push(personal); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  return files;
+}
+
+export interface GeneratedConfig {
+  kind: 'url' | 'jmx' | 'jtl';
+  config: Record<string, unknown>;
+}
+
+/** Return ordinary inputs and generated configurations in their merge order. */
+export function expandShorthands(inputs: readonly string[]): { files: string[]; generated: GeneratedConfig[] } {
+  const files: string[] = [], urls: string[] = [], jmx: string[] = [], jtl: string[] = [];
+  for (const input of inputs) {
+    if (/^https?:/i.test(input)) urls.push(input);
+    else if (/\.jmx$/i.test(input)) jmx.push(input);
+    else if (/\.jtl$/i.test(input)) jtl.push(input);
+    else files.push(input);
+  }
+  const generated: GeneratedConfig[] = [];
+  if (urls.length) generated.push({ kind: 'url', config: {
+    execution: [{ concurrency: '${__tstFeedback(Throughput_Limiter,1,${__P(concurrencyCap,1)},2)}', 'hold-for': '2m', throughput: '${__P(throughput,600)}', scenario: 'linear-growth' }],
+    scenarios: { 'linear-growth': { 'retrieve-resources': false, timeout: '5s', keepalive: false, requests: [
+      { action: 'pause', 'pause-duration': 0, jsr223: [{ language: 'javascript', execute: 'before', 'script-text': `const now = Math.floor(Date.now() / 1000);
+const started = Number(props.get('startTime'));
+if (!started) props.put('startTime', String(now));
+else if (now - started < 60) props.put('throughput', String(Math.max((now - started) * 10, 10)));` }] }, ...urls,
+    ] } },
+    modules: { jmeter: { properties: { throughput: 1, concurrencyCap: 500 } } },
+  } });
+  if (jmx.length) generated.push({ kind: 'jmx', config: { execution: jmx.map(script => ({ executor: 'jmeter', scenario: { script } })) } });
+  if (jtl.length) generated.push({ kind: 'jtl', config: { execution: jtl.map(file => ({ executor: 'external-results-loader', 'data-file': file })) } });
+  return { files, generated };
+}

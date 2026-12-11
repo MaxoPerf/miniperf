@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseArguments, expandShorthands, defaultConfigFiles, helpText, CliArgumentError } from '../dist/arguments.js';
+
+test('parses options, aliases and the terminator without splitting single-dash aliases', () => {
+  assert.deepEqual(parseArguments(['a.yml', '-vq', '-v', '-q', '-o', 'a=b=c', '--option=x=2', '--log=', '-n', '--', '-file']), {
+    configFiles: ['a.yml', '-file'], aliases: ['vq'], overrides: ['a=b=c', 'x=2'], logFile: '', quiet: true, verbose: true, noSystemConfigs: true, help: false, version: false,
+  });
+  assert.equal(parseArguments(['--help']).help, true);
+  assert.equal(parseArguments(['--version']).version, true);
+  assert.match(helpText, /miniperf/);
+});
+
+test('reports invalid flags and missing option values', () => {
+  for (const argv of [['--missing'], ['-x'], ['-o'], ['--log'], ['--quiet=1']]) {
+    assert.throws(() => parseArguments(argv), CliArgumentError);
+  }
+});
+
+test('groups shorthand inputs after ordinary files in URL, script, results order', () => {
+  const { files, generated } = expandShorthands(['one.yml', 'https://example.test/a', 'r.JTL', 't.JMX', 'http://example.test/b', 'two.json']);
+  assert.deepEqual(files, ['one.yml', 'two.json']);
+  assert.deepEqual(generated.map(item => item.kind), ['url', 'jmx', 'jtl']);
+  assert.deepEqual(generated[1].config, { execution: [{ executor: 'jmeter', scenario: { script: 't.JMX' } }] });
+  assert.deepEqual(generated[2].config, { execution: [{ executor: 'external-results-loader', 'data-file': 'r.JTL' }] });
+  const config = generated[0].config;
+  assert.equal(config.execution[0]['hold-for'], '2m');
+  assert.equal(config.scenarios['linear-growth'].timeout, '5s');
+  assert.deepEqual(config.scenarios['linear-growth'].requests.slice(1), ['https://example.test/a', 'http://example.test/b']);
+  assert.equal(config.modules.jmeter.properties.concurrencyCap, 500);
+});
+
+test('discovers sorted system files then personal config and honors suppression', () => {
+  const root = mkdtempSync(join(tmpdir(), 'miniperf-args-'));
+  try {
+    const systemDir = join(root, 'system'); const homeDir = join(root, 'home');
+    mkdirSync(systemDir); mkdirSync(homeDir); mkdirSync(join(systemDir, 'ignored'));
+    writeFileSync(join(systemDir, 'z.yml'), ''); writeFileSync(join(systemDir, 'a.yml'), '');
+    writeFileSync(join(homeDir, '.miniperf-rc'), '');
+    assert.deepEqual(defaultConfigFiles({ systemDir, homeDir }), [join(systemDir, 'a.yml'), join(systemDir, 'z.yml'), join(homeDir, '.miniperf-rc')]);
+    assert.deepEqual(defaultConfigFiles({ systemDir, homeDir, noSystemConfigs: true }), []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
