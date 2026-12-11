@@ -20,7 +20,9 @@ test('accepted feedback configuration confines the HTTP source and validates dur
   const cfg=bounded('http://127.0.0.1:8080/a');
   assert.equal(prepare(cfg).feedback.cap,2);
   assert.throws(()=>prepare(bounded('http://example.test/a')),/literal loopback/);
-  assert.throws(()=>prepare(bounded('http://127.0.0.1:8080/a',500,'2m')),/two workers|10 seconds/);
+  assert.equal(prepare(bounded('http://127.0.0.1:8080/a',500,'2m')).feedback.cap,500);
+  for (const invalid of [0,2.5,501,'2']) assert.throws(()=>prepare(bounded('http://127.0.0.1:8080/a',invalid)),/concurrencyCap/);
+  assert.throws(()=>prepare(bounded('http://127.0.0.1:8080/a',4,'1500ms')),/whole-second/);
   assert.throws(()=>prepare({...cfg,settings:{properties:{throughput:600,concurrencyCap:1}}}),/initial throughput/);
   assert.throws(()=>prepare({...cfg,scenario:{...cfg.scenario,'retrieve-resources':true}}),/embedded resources/);
   assert.throws(()=>prepare({...cfg,execution:{...cfg.execution,concurrency:'${unknown}'}}),/supported feedback expressions/);
@@ -67,7 +69,7 @@ test('native JMeter feedback changes measured timer state inside a bounded loopb
   server.listen(0,'127.0.0.1');await once(server,'listening');
   t.after(()=>{server.closeAllConnections();server.close();});
   const base='http://127.0.0.1:'+server.address().port;
-  const args=[resolve('dist/cli.js'),base+'/one',base+'/two','-o','settings.captureErrorBodies=false','-o','settings.artifacts-dir='+out,
+  const args=[resolve('dist/cli.js'),base+'/one',base+'/two','-o','services.0.local.0.metrics=["cpu"]','-o','settings.captureErrorBodies=false','-o','settings.artifacts-dir='+out,
     '-o','modules.jmeter.properties.concurrencyCap=2','-o','execution.0.hold-for=8s','-o','modules.jmeter.downloads-disabled=true','-o','modules.jmeter.cache-dir='+process.env.MINIPERF_URL_PLUGIN_CACHE];
   const result=await run(process.execPath,args,{cwd:dir,timeout:45000,env:{...process.env,HOME:dir}}).catch(e=>{throw new Error(e.stdout+e.stderr,{cause:e});});
   assert.match(result.stdout+result.stderr,/Completed/);
@@ -80,12 +82,17 @@ test('native JMeter feedback changes measured timer state inside a bounded loopb
   const samples=(await readFile(join(adapter,'samples.jtl'),'utf8')).trim().split('\n');
   const workers=samples[0].trim().split(',').indexOf('allThreads');
   assert(workers>=0);assert.equal(samples.length-1,arrivals.length);
-  assert.deepEqual([...new Set(samples.slice(1).map(row=>Number(row.split(',')[workers])))].sort(),[1,2]);
+  // A slow first sample can finish after the second thread has already started.
+  const observed=samples.slice(1).map(row=>Number(row.split(',')[workers]));
+  assert.ok(observed.every(n=>n===1 || n===2));assert.equal(Math.max(...observed),2);
+  const lifecycle=await readFile(join(adapter,'jmeter.log'),'utf8');
+  const starts=[...lifecycle.matchAll(/Thread started: (Load-ThreadStarter \d+-\d+)/g)].map(match=>match[1]);
+  assert.deepEqual(starts,['Load-ThreadStarter 1-1','Load-ThreadStarter 1-2']);
   // The second native process observes state published by TST itself, independent of the ramp writer.
   const sink='<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="observe plugin"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="script">log.info("NATIVE_TIMER target={} rps={} sent={}", props.get("throughput"), props.get("Throughput_Limiter_rps"), props.get("Throughput_Limiter_cntSent"))</stringProp></JSR223PostProcessor><hashTree/>';
   const probe=join(dir,'observer.jmx'),log=join(dir,'observer.log');
-  const observed=xml.replace(/(<\/HTTPSamplerProxy><hashTree>)/,'$1'+sink);
-  assert.notEqual(observed,xml);await writeFile(probe,observed);
+  const observedPlan=xml.replace(/(<\/HTTPSamplerProxy><hashTree>)/,'$1'+sink);
+  assert.notEqual(observedPlan,xml);await writeFile(probe,observedPlan);
   await run(process.env.MINIPERF_JMETER_PATH,['-n','-t',probe,'-j',log,'-Lkg.apc.jmeter.timers.VariableThroughputTimer=DEBUG','-JconcurrencyCap=2','-Jthroughput=1','-Jsearch_paths='+join(adapter,'protocol-plugins')],{cwd:dir,timeout:40000});
   const report=await readFile(log,'utf8');
   const rows=[...report.matchAll(/NATIVE_TIMER target=([\d.]+) rps=([\d.]+) sent=([\d.]+)/g)].map(m=>m.slice(1).map(Number));

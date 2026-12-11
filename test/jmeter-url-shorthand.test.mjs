@@ -50,7 +50,7 @@ test('fixed profiles leave authored actions and property-dependent requests to t
   const {urlWorkload}=await import('../dist/executors/load/jmeter-url-shorthand.js');
   const {config}=expandShorthands(['http://127.0.0.1/a']).generated[0];
   const scenario=config.scenarios['linear-growth'], execution={...config.execution[0],concurrency:1,throughput:2};
-  assert.throws(()=>urlWorkload(scenario,config.execution[0],config.modules.jmeter),/two workers and 10 seconds/);
+  assert.deepEqual(urlWorkload(scenario,config.execution[0],config.modules.jmeter).feedback,{cap:500,initial:1});
   assert.throws(()=>urlWorkload(scenario,{...execution,iterations:2},config.modules.jmeter),/hold-for/);
   assert.equal(urlWorkload({...scenario,headers:{'X-RPS':'${__P(throughput)}'}},execution,config.modules.jmeter),undefined);
   assert.equal(urlWorkload({...scenario,requests:[{action:'pause','pause-duration':1},...scenario.requests.slice(1)]},execution,config.modules.jmeter),undefined);

@@ -40,8 +40,8 @@ export function urlWorkload(scenario:Config,execution:Config,settings:Config) {
     if (!requests.slice(1).every(url=>local.test(url))) throw new Error('Adaptive URL workloads require literal loopback URLs');
     if (scenario['retrieve-resources']!==false) throw new Error('Adaptive loopback runs require embedded resources to be disabled');
     const cap=properties.concurrencyCap, initial=properties.throughput;
-    if ((cap!==1 && cap!==2) || duration>10) {
-      throw new Error('Adaptive loopback runs support up to two workers and 10 seconds. Set modules.jmeter.properties.concurrencyCap and execution.0.hold-for.');
+    if (typeof cap!=='number' || !Number.isSafeInteger(cap) || cap<1 || cap>500) {
+      throw new Error('Adaptive loopback concurrencyCap must be an integer from 1 to 500');
     }
     if (typeof initial!=='number' || !Number.isInteger(initial) || initial<1 || initial>10) throw new Error('Adaptive loopback initial throughput must be 1 to 10 samples per second');
     feedback={cap,initial};

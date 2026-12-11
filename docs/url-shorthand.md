@@ -15,7 +15,7 @@ The fixed profile accepts literal HTTP(S) URLs and a positive whole-second durat
 
 ## Local feedback
 
-For a short adaptive test of a local development service, set the worker cap and duration. Leave the shorthand’s feedback expressions in place.
+The adaptive profile runs for two minutes by default and lets JMeter vary the active worker count up to 500. To run a smaller local test, lower the cap and duration. Leave the shorthand’s feedback expressions in place.
 
 ```sh
 miniperf http://127.0.0.1:8080/health \
@@ -23,8 +23,10 @@ miniperf http://127.0.0.1:8080/health \
   --option execution.0.hold-for=8s
 ```
 
-This profile accepts literal loopback addresses (`127.0.0.1` and `[::1]`), one or two workers, and a whole-second duration up to ten seconds. It starts at the configured `modules.jmeter.properties.throughput`, which defaults to 1 and accepts values from 1 to 10. Redirect responses remain visible as responses. The client skips redirect destinations and embedded resources.
+This profile accepts literal loopback addresses (`127.0.0.1` and `[::1]`), an integer worker ceiling from 1 to 500, and a positive whole-second duration. It starts at the configured `modules.jmeter.properties.throughput`, which defaults to 1 and accepts values from 1 to 10. Redirect responses remain visible as responses. The client skips redirect destinations and embedded resources.
 
 JMeter runs its native Concurrency Thread Group and Throughput Shaping Timer. A Groovy preprocessor starts the clock on the first iteration, then sets the requested samples per second to ten times elapsed whole seconds, with a minimum of ten, while the elapsed time is below one minute. The timer publishes its observed target and sent sample count. Workload latency and the worker cap can limit the delivered rate.
 
-The source profile still declares two minutes and a 500-worker cap. The executor checks the local bounds before it starts a native process. The two-minute profile was verified by configuration inspection. In the reference runtime used for comparison, the generated JavaScript preprocessor logged a missing engine and left the rate unchanged. Groovy ships with the qualified JMeter distribution.
+A two-minute loopback qualification with the ceiling set to eight observed the native controller increase and decrease worker demand. A worker completed a held HTTP request across a decrease and went on to its next URL. The published target leveled off at 590 samples per second after the last first-minute update. Each received request had a matching successful JTL row.
+
+The feedback timer owns worker admission in this profile. Manual live-control commands, an explicit execution ramp and an iteration count require a different execution mode. In the pinned reference runtime used for comparison, the generated JavaScript preprocessor logged a missing engine and left the rate unchanged. The standalone preprocessor uses Groovy from the JMeter distribution.
