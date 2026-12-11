@@ -13,76 +13,31 @@ import { JmeterXmlReader, type JmeterSample } from './load/jmeter-xml.js';
 import { stableLabelCatalogId, errorSignature } from '../error-identity.js';
 import { resolveNativeTool } from '../native-tools.js';
 import { pythonEvidence } from './load/python-evidence.js';
+import { parseRequests as requests, type HttpRequest as Request } from './load/http-requests.js';
+import { escapeJmx, jmeterRequestTree } from './jmeter-dsl.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
 import { createJmeterIncreaseOnlyControl, jmeterIncreaseWatcherScript } from './load/jmeter-control.js';
 import { validateLiveControlConfig } from '../schemas/control-config.js';
 
 type Obj = Record<string, unknown>;
-type Request = { url: string; method: string; body?: string; headers: Record<string,string>; label: string };
-const xml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 function integer(value: unknown, fallback: number, name: string): number {
   const number = value ?? fallback;
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) throw new Error(`${name} must be a positive integer`);
   return number;
 }
-function mergeRequestHeaders(defaults: Obj, overrides: Obj): Record<string, string> {
-  const headers = new Map<string, [string, string]>();
-  for (const [name, value] of [...Object.entries(defaults), ...Object.entries(overrides)]) {
-    if (typeof value !== 'string') throw new Error('Request header values must be strings');
-    headers.set(name.toLowerCase(), [name, value]);
-  }
-  return Object.fromEntries(headers.values());
-}
-
-function requests(scenario: Obj): Request[] {
-  const unsupportedScenario = Object.keys(scenario).filter(k => !['requests', 'default-address', 'headers'].includes(k));
-  if (unsupportedScenario.length) throw new Error(`Unsupported generated scenario fields: ${unsupportedScenario.join(', ')}`);
-  if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
-  const defaultAddress = scenario['default-address'];
-  if (defaultAddress !== undefined && (typeof defaultAddress !== 'string' || !URL.canParse(defaultAddress) ||
-      !['http:', 'https:'].includes(new URL(defaultAddress).protocol))) {
-    throw new Error('Scenario default-address must be an absolute HTTP or HTTPS URL');
-  }
-  const defaultHeaders = mapping(scenario.headers, 'scenario headers');
-  return scenario.requests.map((item, index) => {
-    const request = typeof item === 'string' ? {url:item} : mapping(item, `request ${index}`);
-    const unsupported = Object.keys(request).filter(k => !['url','method','body','headers','label'].includes(k));
-    if (unsupported.length) throw new Error(`Unsupported generated request fields: ${unsupported.join(', ')}`);
-    if (typeof request.url !== 'string') throw new Error('Request URL must be a string');
-    const parsed = new URL(request.url, defaultAddress);
-    if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Request URL must use HTTP or HTTPS');
-    const method = request.method ?? 'GET';
-    if (typeof method !== 'string' || !/^[A-Za-z]+$/.test(method)) throw new Error('Invalid request method');
-    if (request.body != null && typeof request.body !== 'string') throw new Error('Only string request bodies are supported');
-    if (request.label !== undefined && typeof request.label !== 'string') throw new Error('Request label must be a string');
-    return {
-      url: defaultAddress === undefined ? request.url : parsed.href,
-      method: method.toUpperCase(),
-      headers: mergeRequestHeaders(defaultHeaders, mapping(request.headers, 'request headers')),
-      label: request.label ?? request.url,
-      ...(typeof request.body === 'string' && {body:request.body}),
-    };
-  });
-}
 function k6Script(reqs: Request[], concurrency: number, iterations: number, hold: unknown, capture: boolean, maxVUs?: number): string {
   const options = maxVUs !== undefined ? {scenarios:{miniperf:{executor:'externally-controlled',vus:concurrency,maxVUs,duration:`${durationMs(hold)}ms`}}} : hold === undefined ? {vus:concurrency,iterations} : {vus:concurrency,duration:`${durationMs(hold)}ms`};
   return `import http from 'k6/http';\nexport const options = ${JSON.stringify(options)};\nexport default function(){\n${reqs.map(r => `{ const result = http.request(${JSON.stringify(r.method)},${JSON.stringify(r.url)},${JSON.stringify(r.body ?? null)},{headers:${JSON.stringify(r.headers)},tags:{name:${JSON.stringify(r.label)}}}); ${capture ? `if (result.status === 0 || result.status >= 400) console.log('MP_CAPTURE:' + JSON.stringify({timestamp: Date.now(), duration:result.timings.duration,label:${JSON.stringify(r.label)},method:result.request.method,url:result.request.url,requestHeaders:result.request.headers,requestBody:result.request.body,responseHeaders:result.headers,responseBody:result.body,status:result.status,message:result.error || ('Response code: ' + result.status)}));` : ''} }`).join('\n')}\n}\n`;
 }
-function jmeterScript(reqs: Request[], concurrency: number, iterations: number | undefined, hold: unknown): string {
-  const samplers = reqs.map(r => {
-    const u = new URL(r.url);
-    const headers = Object.entries(r.headers).map(([k,v]) => `<elementProp name="" elementType="Header"><stringProp name="Header.name">${xml(k)}</stringProp><stringProp name="Header.value">${xml(v)}</stringProp></elementProp>`).join('');
-    const body = r.body === undefined ? '' : `<elementProp name="" elementType="HTTPArgument"><boolProp name="HTTPArgument.always_encode">false</boolProp><stringProp name="Argument.value">${xml(r.body)}</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp>`;
-    return `<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${xml(r.label)}" enabled="true"><elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments">${body}</collectionProp></elementProp>${r.body === undefined ? '' : '<boolProp name="HTTPSampler.postBodyRaw">true</boolProp>'}<stringProp name="HTTPSampler.domain">${xml(u.hostname)}</stringProp><stringProp name="HTTPSampler.port">${xml(u.port)}</stringProp><stringProp name="HTTPSampler.protocol">${xml(u.protocol.slice(0,-1))}</stringProp><stringProp name="HTTPSampler.path">${xml(u.pathname + u.search)}</stringProp><stringProp name="HTTPSampler.method">${xml(r.method)}</stringProp><boolProp name="HTTPSampler.follow_redirects">true</boolProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp></HTTPSamplerProxy><hashTree>${headers ? `<HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Headers" enabled="true"><collectionProp name="HeaderManager.headers">${headers}</collectionProp></HeaderManager><hashTree/>` : ''}</hashTree>`;
-  }).join('');
+function jmeterScript(samplers: string, concurrency: number, iterations: number | undefined, hold: unknown): string {
   const duration = hold === undefined ? '' : `<boolProp name="ThreadGroup.scheduler">true</boolProp><stringProp name="ThreadGroup.duration">${durationMs(hold)/1000}</stringProp>`;
   const loops = String(iterations ?? (hold === undefined ? 1 : -1));
   return `<?xml version="1.0" encoding="UTF-8"?><jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3"><hashTree><TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Plan" enabled="true"><boolProp name="TestPlan.functional_mode">false</boolProp><boolProp name="TestPlan.serialize_threadgroups">false</boolProp><elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="Variables" enabled="true"><collectionProp name="Arguments.arguments"/></elementProp></TestPlan><hashTree><ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Load" enabled="true"><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop" enabled="true"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">${loops}</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">${concurrency}</stringProp><stringProp name="ThreadGroup.ramp_time">0</stringProp>${duration}</ThreadGroup><hashTree>${samplers}</hashTree></hashTree></hashTree></jmeterTestPlan>`;
 }
-function jmeterControlScript(reqs:Request[], concurrency:number, hold:unknown):string {
-  const base=jmeterScript(reqs,concurrency,undefined,hold);
-  const setup=`<SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="miniperf-control-setup" enabled="true"><elementProp name="ThreadGroup.main_controller" elementType="LoopController"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">1</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">1</stringProp><stringProp name="ThreadGroup.ramp_time">0</stringProp></SetupThreadGroup><hashTree><JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="control watcher" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="script">${xml(jmeterIncreaseWatcherScript + '\nSampleResult.setIgnore()')}</stringProp></JSR223Sampler><hashTree/></hashTree>`;
+function jmeterControlScript(samplers:string, concurrency:number, hold:unknown):string {
+  const base=jmeterScript(samplers,concurrency,undefined,hold);
+  const setup=`<SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="miniperf-control-setup" enabled="true"><elementProp name="ThreadGroup.main_controller" elementType="LoopController"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">1</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">1</stringProp><stringProp name="ThreadGroup.ramp_time">0</stringProp></SetupThreadGroup><hashTree><JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="control watcher" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="script">${escapeJmx(jmeterIncreaseWatcherScript + '\nSampleResult.setIgnore()')}</stringProp></JSR223Sampler><hashTree/></hashTree>`;
   const group=`<com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup guiclass="com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroupGui" testclass="com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup" testname="Load" enabled="true"><elementProp name="ThreadGroup.main_controller" elementType="com.blazemeter.jmeter.control.VirtualUserController"/><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><stringProp name="TargetLevel">\${__P(miniperf_vus_target,${concurrency})}</stringProp><stringProp name="RampUp">0</stringProp><stringProp name="Steps">0</stringProp><stringProp name="Hold">${durationMs(hold)/1000}</stringProp><stringProp name="LogFilename"></stringProp><stringProp name="Iterations"></stringProp><stringProp name="Unit">S</stringProp></com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup>`;
   const out=base.replace(/<ThreadGroup\b[\s\S]*?<\/ThreadGroup>/,setup+group);
   if (out === base) throw new Error('Cannot build controlled JMeter plan');
@@ -280,9 +235,16 @@ class NativeLoad implements LifecycleInstance {
     if (this.id === 'molotov' || this.id === 'locust') throw new Error(`${this.id} requires a native scenario script`);
     if (this.config['ramp-up'] !== undefined || this.config.throughput !== undefined) throw new Error('Unsupported generated load setting');
     if (this.id === 'k6' && this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported for k6');
-    const list = requests(scenario), concurrency = integer(this.config.concurrency,1,'concurrency'), iterations = integer(this.config.iterations,1,'iterations');
+    const concurrency = integer(this.config.concurrency,1,'concurrency'), iterations = integer(this.config.iterations,1,'iterations');
     this.script = join(this.dir, this.id === 'k6' ? 'generated.js' : 'generated.jmx');
-    await writeFile(this.script, this.id === 'k6' ? k6Script(list,concurrency,iterations,this.config['hold-for'],this.config.captureErrorBodies === true,this.maxControlVUs) : this.jmeterControl ? jmeterControlScript(list,concurrency,this.config['hold-for']) : jmeterScript(list,concurrency,this.config.iterations === undefined ? undefined : iterations,this.config['hold-for']));
+    if (this.id === 'k6') {
+      await writeFile(this.script, k6Script(requests(scenario),concurrency,iterations,this.config['hold-for'],this.config.captureErrorBodies === true,this.maxControlVUs));
+    } else {
+      const samplers = jmeterRequestTree(scenario);
+      const hold = this.config['hold-for'];
+      await writeFile(this.script, this.jmeterControl ? jmeterControlScript(samplers,concurrency,hold)
+        : jmeterScript(samplers,concurrency,this.config.iterations === undefined ? undefined : iterations,hold));
+    }
   }
   async startup(context: LifecycleContext): Promise<void> {
     if (context.signal.aborted) throw context.signal.reason ?? new Error('Run aborted');
@@ -301,6 +263,8 @@ class NativeLoad implements LifecycleInstance {
       await new Promise<void>((resolve,reject)=>socket.close(error=>error ? reject(error) : resolve()));
     }
     const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterControl ? [`-Jsearch_paths=${this.jmeterControl.plugins}`,`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
+    // Match the native KPI listener: a parent transaction contributes one row in both JTL formats.
+    if (this.id === 'jmeter' && !this.native && !this.xmlReader) args.push('-Jjmeter.save.saveservice.subresults=false');
     const out = openSync(join(this.dir,'stdout.log'),'w',0o600), err = openSync(join(this.dir,'stderr.log'),'w',0o600);
     try {
       this.child = spawn(this.binary,args,{cwd: this.native ? (typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd()) : this.dir, stdio:['ignore',out,err], detached:process.platform !== 'win32', env:this.nativeEnv, ...((this.id === 'molotov' || this.id === 'locust') && {env:{...process.env,...this.executionEnv, MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0', MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script, PYTHONPATH:[this.dir,this.executionEnv.PYTHONPATH ?? process.env.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')}})});
