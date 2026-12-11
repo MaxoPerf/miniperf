@@ -72,7 +72,7 @@ function percentile(hist: Record<string, number> | null, level: number): number 
   return null;
 }
 function valueFor(c: Criterion, s: ResultSummary): number | null {
-  if (s.count === 0) return null;
+  if (s.selectionUnavailable || s.count === 0) return null;
   const subject = c.subject;
   if (subject === 'avg-rt') return s.avgRtSeconds;
   if (subject === 'avg-lt') return s.avgLatencySeconds;
@@ -82,6 +82,7 @@ function valueFor(c: Criterion, s: ResultSummary): number | null {
   if (subject === 'hits') return s.count;
   if (subject === 'bytes') return s.bytes;
   let count: number;
+  if ((subject.startsWith('succ') || subject.startsWith('fail')) && s.unknownVerdicts) return null;
   if (subject.startsWith('succ')) count = s.outcomes.passed;
   else if (subject.startsWith('fail')) count = s.knownFailures;
   else if (subject.startsWith('rc')) {

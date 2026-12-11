@@ -94,7 +94,26 @@ export function createReplayReader(config: Obj) {
 }
 export const replayExecutors: Record<string,LifecycleModule> = {
   'external-results-loader': {create(config) {
-    const settings=mapping(config,'replay execution'), reader=createReplayReader(settings);const tail=settings.tail===true; const timeout=durationMs(settings['results-timeout']??'1s');const start=Date.now();const wait=durationMs(settings['wait-for-file']??'1s');let finished=false;
-    return { pause(){reader.pause();}, resume(){reader.resume();}, setPace(ms:number){reader.setPace(ms);}, async check(ctx) {if(reader.paused)return false;await reader.poll(ctx);if(!tail){await reader.poll(ctx,true);finished=true;return true;}if(!reader.seen&&Date.now()-start>wait)throw new Error('Replay has no observed data before wait-for-file timeout');if(reader.seen&&Date.now()-reader.lastChange>=timeout){await reader.poll(ctx,true);finished=true;return true;}return false;}, async postProcess(ctx){if(!finished&&!ctx.signal.aborted)await reader.poll(ctx,true);} };
+    const settings=mapping(config,'replay execution'), scenario=mapping(settings.scenario,'scenario'), reader=createReplayReader(settings);
+    const errorFile=settings['errors-file']??scenario['errors-file'];if(errorFile!==undefined && (typeof errorFile!=='string'||!errorFile))throw new Error('errors-file must be a nonempty path');
+    const mainFile=settings['data-file']??scenario['data-file'];if(typeof errorFile==='string' && typeof mainFile==='string' && resolve(String(settings.projectDir??process.cwd()),errorFile)===resolve(String(settings.projectDir??process.cwd()),mainFile))throw new Error('errors-file must differ from data-file');
+    const side=typeof errorFile==='string'?createReplayReader({...settings,'data-file':errorFile,'data-file-pattern':undefined,scenario:{}}):undefined;
+    const groups=new Map<string,Record<string,unknown>>();let groupBytes=0;
+    const tail=settings.tail===true, timeout=durationMs(settings['results-timeout']??'1s'), start=Date.now(), wait=durationMs(settings['wait-for-file']??'1s');let finished=false;
+    const sideContext=(ctx:LifecycleContext):LifecycleContext=>({...ctx,async emit(event){
+      if(event.kind==='replay-error'){await ctx.emit(event);return;}
+      if(event.kind==='replay-aggregate')throw new Error('errors-file contains KPI rows');
+      if(event.kind==='observation' && event.outcome==='passed')return;
+      if(event.kind!=='observation' && event.kind!=='replay-unclassified')throw new Error('Unsupported errors-file event');
+      if(event.kind==='replay-unclassified' && event.failureObserved!==true)return;
+      const error=mapping(event.error,'sidecar error'), timestamp=Math.floor(event.timestamp/1000), label=String(event.label??''), code=String(error.code??''),message=String(error.message??'');
+      const row={schema_version:1,source_kind:'error',aggregation:'1s',timestamp,scenario_id:String(event.scenarioId),scenario_ref:String(event.scenarioRef??event.scenarioId),executor:String(event.executor),label,responseCode:code,responseMessage:message,errorType:event.outcome==='failed_assertion'?'assertion':'unknown',sample_count:1};
+      const key=JSON.stringify([timestamp,row.scenario_id,row.scenario_ref,row.executor,label,code,message,row.errorType]);const old=groups.get(key);
+      if(old){old.sample_count=Number(old.sample_count)+1;return;}
+      const bytes=Buffer.byteLength(JSON.stringify(row));if(groups.size>=100000 || groupBytes+bytes>64*1024*1024)throw new Error('Replay error sidecar capacity exceeded');groupBytes+=bytes;groups.set(key,row);
+    }});
+    async function poll(ctx:LifecycleContext,final=false){await reader.poll(ctx,final);if(side)await side.poll(sideContext(ctx),final);}
+    async function finish(ctx:LifecycleContext){await poll(ctx,true);for(const row of groups.values())await ctx.emit({kind:'replay-error',timestamp:Number(row.timestamp)*1000,evidenceAvailability:'unavailable',row});groups.clear();finished=true;}
+    return { pause(){reader.pause();side?.pause();}, resume(){reader.resume();side?.resume();}, setPace(ms:number){reader.setPace(ms);side?.setPace(ms);}, async check(ctx) {if(reader.paused)return false;await poll(ctx);if(!tail){await finish(ctx);return true;}if(!reader.seen&&Date.now()-start>wait)throw new Error('Replay has no observed data before wait-for-file timeout');if(reader.seen&&Date.now()-Math.max(reader.lastChange,side?.lastChange??0)>=timeout){await finish(ctx);return true;}return false;}, async postProcess(ctx){if(!finished&&!ctx.signal.aborted)await finish(ctx);} };
   }},
 };

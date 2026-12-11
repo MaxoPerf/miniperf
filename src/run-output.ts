@@ -1,10 +1,12 @@
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
-import { ResultAggregator, type SampleObservation, type HistoricalObservation } from './results.js';
-import { LdjsonWriter } from './ldjson.js';
+import { ResultAggregator, type SampleObservation, type HistoricalObservation, type HistoricalErrorRow } from './results.js';
+import { LdjsonWriter, redactResultText } from './ldjson.js';
 import { createEvidenceStore, type EvidenceSample } from './evidence.js';
 import type { RunCriteria } from './run-criteria.js';
+import type { HistoricalKpiRow } from './kpi-rows.js';
+import { inferVersion, validate } from './schemas/index.js';
 import { isObject } from './plan.js';
 
 export function captureEnabled(settings: Record<string, unknown>): boolean {
@@ -20,6 +22,20 @@ export async function createRunOutput(directory: string, settings: Record<string
   const evidencePath = join(directory, `maxoperf-error-bodies.${randomUUID()}.json`);
   const evidence = createEvidenceStore({path:evidencePath, runnerId, enabled:captureEnabled(settings)});
   let done: Promise<void> | undefined;
+  const replayKpis=new Map<string,HistoricalKpiRow>(), replayErrors=new Map<string,HistoricalErrorRow & Record<string,unknown>>();let replayBytes=0;
+  function reserveReplay(row:unknown) {const bytes=Buffer.byteLength(JSON.stringify(row));if(replayKpis.size+replayErrors.size>=100000 || replayBytes+bytes>64*1024*1024)throw new Error('Replay row capacity exceeded');replayBytes+=bytes;}
+  function canonical(value:unknown):string {if(Array.isArray(value))return `[${value.map(canonical).join(',')}]`;if(isObject(value))return `{${Object.keys(value).sort().map(key=>`${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;return JSON.stringify(value)??'null';}
+  function captureRow(value:unknown,kind:'kpi'|'error') {
+    if(!isObject(value))throw new Error('Invalid replay row');const id=kind==='kpi'?'scenario-kpi':'scenario-error';const problems=validate(id,inferVersion(id,value),value);if(problems.length)throw new Error(`Invalid replay row: ${problems.join('; ')}`);
+    const timestamp=typeof value.timestamp==='number'?value.timestamp:Date.parse(String(value.timestamp))/1000;if(!Number.isSafeInteger(timestamp)||timestamp<0)throw new Error('Replay timestamp must be whole epoch seconds');
+    const row={...value,timestamp};if(kind==='kpi'){
+      const typed=row as unknown as HistoricalKpiRow;const key=JSON.stringify([typed.runner_id??null,typed.timestamp,typed.scenario_id,typed.scenario_ref??null,typed.executor,typed.label,typed.sample_kind??'transaction',typed.step_label??'',typed.outcome??'all']);const old=replayKpis.get(key);if(old&&canonical(old)!==canonical(typed))throw new Error('Conflicting replay KPI rows');if(!old){reserveReplay(typed);replayKpis.set(key,typed);}
+    } else {
+      const typed=row as unknown as HistoricalErrorRow & Record<string,unknown>;
+      if(typeof typed.scenario_id!=='string'||typeof typed.executor!=='string'||typeof typed.label!=='string'||typeof typed.responseCode!=='string'||typeof typed.responseMessage!=='string'||!['assertion','error','unknown'].includes(typed.errorType)||!Number.isSafeInteger(typed.sample_count)||typed.sample_count<1)throw new Error('Invalid replay error row');
+      const key=JSON.stringify([typed.timestamp,typed.scenario_id,typed.scenario_ref??null,typed.executor,typed.label,typed.responseCode,typed.responseMessage,typed.errorType]);const safe={...typed,responseCode:redactResultText(typed.responseCode),responseMessage:redactResultText(typed.responseMessage)};const old=replayErrors.get(key);if(old&&canonical(old)!==canonical(safe))throw new Error('Conflicting replay error rows');if(!old){reserveReplay(safe);replayErrors.set(key,safe);}
+    }
+  }
   return {
     aggregate, evidence, evidencePath, writer,
     async accept(event: SampleEvent) {
@@ -34,6 +50,8 @@ export async function createRunOutput(directory: string, settings: Record<string
         const sample=event as unknown as HistoricalObservation;
         const observed: HistoricalObservation={...sample, scenarioRef:sample.scenarioRef ?? sample.scenarioId, outcome:'unclassified'};
         aggregate.addHistorical(observed); criteria?.add(observed); await writer.add(observed);
+      } else if (event.kind === 'replay-aggregate' || event.kind === 'replay-error') {
+        captureRow(event.row,event.kind==='replay-aggregate'?'kpi':'error');
       } else if (event.kind === 'failed-exchange') {
         if (!isObject(event.evidence)) throw new Error('Failed exchange event requires evidence');
         evidence.record(event.evidence as unknown as EvidenceSample);
@@ -41,8 +59,10 @@ export async function createRunOutput(directory: string, settings: Record<string
     },
     finish(): Promise<void> {
       done ??= (async () => {
-        try { await writer.finalize(); }
-        finally { evidence.flush(); }
+        try {
+          const rows=[...replayKpis.values()], errors=[...replayErrors.values()];
+          if(rows.length || errors.length){aggregate.addHistoricalRows(rows,errors);criteria?.addHistoricalRows(rows,errors);await writer.addReplayRows(rows as unknown as Record<string,unknown>[], errors);for(const sec of [...new Set(rows.map(row=>row.timestamp))].sort((a,b)=>a-b))criteria?.closeSecond(sec*1000);replayKpis.clear();replayErrors.clear();replayBytes=0;}
+        } finally { try { await writer.finalize(); } finally { evidence.flush(); } }
       })();
       return done;
     },

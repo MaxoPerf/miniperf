@@ -14,7 +14,7 @@ async function reserve(directory: string, prefix: string): Promise<{path: string
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
   }
 }
-function redact(text: string): string {
+export function redactResultText(text: string): string {
   return text.replace(/https?:\/\/[^\s"'<>]+/gi, value => {
     try { const url = new URL(value); if (url.username || url.password) { url.username = 'redacted'; url.password = ''; } if (url.pathname !== '/') url.pathname = '/********'; for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '********'); url.hash = ''; return url.toString(); }
     catch { return '[redacted URL]'; }
@@ -85,7 +85,7 @@ export class LdjsonWriter {
       }
       const errorDetail = detail ?? (observation.error && {responseCode: observation.error.code, responseMessage: observation.error.message});
       if (errorDetail && observation.outcome !== 'passed' && observation.outcome !== 'unclassified') for (const label of [observation.label, 'COMBINED']) {
-        const e: ErrorBucket = {timestamp:second, scenario_id:observation.scenarioId, scenario_ref:observation.scenarioRef, executor:observation.executor, label, responseCode:redact(errorDetail.responseCode ?? ''), responseMessage:redact(errorDetail.responseMessage ?? ''), errorType:observation.outcome === 'failed_assertion' ? 'assertion' : 'error', sample_count:1};
+        const e: ErrorBucket = {timestamp:second, scenario_id:observation.scenarioId, scenario_ref:observation.scenarioRef, executor:observation.executor, label, responseCode:redactResultText(errorDetail.responseCode ?? ''), responseMessage:redactResultText(errorDetail.responseMessage ?? ''), errorType:observation.outcome === 'failed_assertion' ? 'assertion' : 'error', sample_count:1};
         const key = JSON.stringify([e.scenario_id,e.scenario_ref,e.executor,e.label,e.responseCode,e.responseMessage,e.errorType]);
         const existing = bucket.errors.get(key); if (existing) existing.sample_count++; else bucket.errors.set(key,e);
       }
@@ -116,6 +116,12 @@ export class LdjsonWriter {
       this.pending.delete(second); this.buffered -= bucket.samples;
       this.onClosedSecond?.(second * 1000);
     }
+  }
+  addReplayRows(kpis:readonly Record<string,unknown>[], errors:readonly Record<string,unknown>[]): Promise<void> {
+    return this.enqueue(async () => {
+      if(kpis.length)await this.kpi.writeFile(kpis.map(row=>JSON.stringify(row)).join('\n')+'\n');
+      if(errors.length)await this.error.writeFile(errors.map(row=>JSON.stringify({...row,responseCode:redactResultText(String(row.responseCode??'')),responseMessage:redactResultText(String(row.responseMessage??''))})).join('\n')+'\n');
+    });
   }
   finalize(): Promise<void> {
     if (this.finalPromise) return this.finalPromise;
