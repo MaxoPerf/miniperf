@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {createServer} from 'node:http';
+import {ResultAggregator} from '../dist/results.js';
+
+const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+const run=promisify(execFile);
+const record=(label,runner_id,count,ms,changes={})=>({schema_version:1,source_kind:'kpi',scenario_id:'cart',
+  scenario_ref:'cart',executor:'external-results-loader',timestamp:1,label,runner_id,sample_kind:'transaction',
+  step_label:'',outcome:'all',count,succ:count,fail:0,sum_rt_ms:count*ms,sumsq_rt_ms:count*ms*ms,
+  min_rt_ms:ms,max_rt_ms:ms,rt_hist:{[ms]:count},...changes});
+const native=(label,ms,changes={})=>({timestampMs:1000,scenarioId:'cart',scenarioRef:'cart',executor:'external-results-loader',
+  label,sampleKind:'transaction',outcome:'passed',elapsedMs:ms,...changes});
+
+test('public CLI reports the same independent mixed samples to saved inspection, CSV and Influx',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mixed-bucket-export-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  let payload='';
+  const server=createServer(async(req,res)=>{for await(const data of req)payload+=data;res.writeHead(204);res.end();});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const rows=[record('pay','one',3,20),record('COMBINED','one',3,20),record('COMBINED','two',2,80)];
+  await writeFile(join(dir,'prior.ldjson'),rows.map(JSON.stringify).join('\n')+'\n');
+  await writeFile(join(dir,'live.jtl'),'timeStamp,elapsed,label,responseCode,success\n1000,10,pay,200,true\n');
+  const out=join(dir,'out'), csv=join(dir,'summary.csv');
+  await writeFile(join(dir,'run.json'),JSON.stringify({
+    settings:{'artifacts-dir':out},scenarios:{cart:{}},execution:['live.jtl','prior.ldjson'].map(path=>({executor:'external-results-loader',scenario:'cart','data-file':path})),
+    reporting:[{module:'final-stats','dump-csv':csv},{module:'influxdb-reporter'}],
+    modules:{'influxdb-reporter':{host:'127.0.0.1',port:server.address().port,database:'results',measurement:'fixture'}}
+  }));
+  await run(process.execPath,[cli,'-n','run.json'],{cwd:dir,timeout:20000});
+  const saved=JSON.parse((await run(process.execPath,[cli,'inspect',out],{cwd:dir,timeout:10000})).stdout);
+  const csvRows=(await readFile(csv,'utf8')).trim().split('\n').slice(1).map(s=>s.split(',').slice(0,2));
+  assert.deepEqual(csvRows,[['','6'],['pay','4']]);
+  assert.deepEqual(saved.summary.rtHist,{'10':1,'20':3,'80':2});
+  const points=payload.trim().split('\n').filter(line=>line.includes('status=all '));
+  assert.equal(points.length,2,JSON.stringify(points));
+  assert.match(points.find(line=>line.includes('transaction=pay,')),/ count=4,avg=0\.0175,.*pct95\.0=0\.02,/);
+  assert.match(points.find(line=>line.includes('transaction=COMBINED,')),/ count=2,avg=0\.08,/);
+});
+
+test('buckets match exact scope across mixed tiers, labels, runners and independent historical outcomes',()=>{
+  const results=new ResultAggregator();
+  results.add(native('pay',10));results.add(native('COMBINED',7,{timestampMs:2000}));
+  results.addHistoricalRows([record('pay','one',3,20),record('COMBINED','one',3,20),record('COMBINED','two',2,80),
+    record('pay','one',1,30,{sample_kind:'step',step_label:'pay step'}),record('pay','one',1,40,{sample_kind:'request'}),
+    record('COMBINED','three',1,9,{timestamp:2})]);
+  for(const rows of [results.buckets(),results.buckets({outcome:'all'})]) {
+    const tx=rows.filter(r=>r.sampleKind==='transaction');
+    assert.equal(tx.reduce((n,r)=>n+r.count,0),results.snapshot().count);
+    assert.deepEqual(tx.find(r=>r.timestampMs===1000 && r.label==='pay').rtHist,{'10':1,'20':3});
+    assert.deepEqual(tx.find(r=>r.timestampMs===1000 && r.label==='COMBINED').rtHist,{'80':2});
+    assert.deepEqual(tx.find(r=>r.timestampMs===2000).rtHist,{'7':1,'9':1});
+    assert.deepEqual(rows.find(r=>r.sampleKind==='step').rtHist,{'30':1});
+    assert.deepEqual(rows.find(r=>r.sampleKind==='request').rtHist,{'40':1});
+  }
+});
+
+test('report intervals combine equal wire keys across scenarios and keep recorded errors and native gauges',()=>{
+  const results=new ResultAggregator();
+  results.add(native('pay',9,{bytes:2,latencyMs:1,responseCode:'200',concurrency:1,partitionId:'worker-a'}));
+  results.add(native('pay',19,{scenarioId:'other',scenarioRef:'other',bytes:3,latencyMs:4,responseCode:'200',concurrency:2,partitionId:'worker-b'}));
+  results.add(native('COMBINED',29,{scenarioId:'third',scenarioRef:'third',bytes:1,latencyMs:1,responseCode:'200',concurrency:3,partitionId:'worker-c'}));
+  const named=results.reportingIntervals().find(row=>row.label==='pay');
+  assert.equal(named.count,2);assert.equal(named.concurrency,3);assert.equal(named.bytes,5);
+  assert.deepEqual(named.rtHist,{'9':1,'19':1});
+  assert.equal(results.reportingIntervals(true)[0].count,3);
+  assert.equal(results.reportingIntervals(true)[0].concurrency,6);
+  assert.equal(results.buckets({outcome:'all'}).length,3);
+
+  results.addHistoricalRows([record('pay','one',1,27,{succ:0,fail:1})],[
+    {timestamp:1,scenario_id:'cart',scenario_ref:'cart',executor:'external-results-loader',runner_id:'one',
+      label:'pay',responseCode:'503',responseMessage:'fixture',errorType:'unknown',sample_count:1}]);
+  const mixed=results.reportingIntervals().find(row=>row.label==='pay');
+  assert.equal(mixed.count,3);assert.equal(mixed.bytes,null);assert.equal(mixed.concurrency,null);
+  assert.deepEqual(mixed.errors,[{code:'503',message:'fixture',count:1}]);
+  assert.equal(results.snapshot({sampleKind:'request'}).errors.length,0);
+});
+
+test('saved writer separates unpartitioned input from the actual local runner and managed output merges the measured bins',async t=>{
+  const {createRunOutput}=await import('../dist/run-output.js');
+  const {loadInspection}=await import('../dist/inspect.js');
+  async function create(managed) {
+    const dir=await mkdtemp(join(tmpdir(),'mixed-writer-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    return [dir,await createRunOutput(dir,{},undefined,'runner-0000000001',true,managed)];
+  }
+  for(const managed of [false,true]) {
+    const [dir,out]=await create(managed);
+    await out.accept({...native('pay',9),kind:'observation',timestamp:1000});
+    await out.accept({...native('pay',31),kind:'replay-unclassified',failureObserved:true,timestamp:1000});
+    await out.accept({kind:'replay-aggregate',timestamp:1000,row:record('pay',undefined,2,20)});
+    await out.finish();
+    const wire=(await readFile(out.writer.kpiPath,'utf8')).trim().split('\n').map(JSON.parse);
+    const saved=(await loadInspection(dir)).aggregate;
+    assert.deepEqual(saved.snapshot().rtHist,{'9':1,'20':2,'31':1});
+    assert.deepEqual(saved.snapshot({label:'COMBINED'}).rtHist,{'9':1,'20':2,'31':1});
+    assert.deepEqual(saved.snapshot({outcome:'passed'}).rtHist,{'9':1,'20':2});
+    assert.equal(saved.snapshot({outcome:'failed_assertion'}).selectionUnavailable,true);
+    if (managed) {
+      for (const label of ['pay','COMBINED']) {
+        const rows=wire.filter(row=>row.label===label);
+        assert.deepEqual(rows.map(row=>[row.outcome,row.count]),[['all',4],['passed',3]]);
+        assert.equal(rows[0].succ,3);assert.equal(rows[0].fail,1);assert.equal(rows[0].sum_rt_ms,80);
+        assert.deepEqual(rows[1].rt_hist,{'9':1,'20':2});
+      }
+    } else assert.deepEqual(new Set(wire.filter(row=>row.label==='pay').map(row=>row.runner_id)),new Set([undefined,'runner-0000000001']));
+  }
+
+  for (const [managed,elapsedMs,row,message] of [
+    [false,10,record('pay','runner-0000000001',1,20),/same runner/],
+    [false,null,record('pay',undefined,1,20),/timing-unavailable/],
+    [true,10,record('pay',undefined,1,20,{custom_gauge:123}),/unknown aggregation/],
+    [true,10,record('COMBINED','two',1,20),/combined-only/],
+  ]) {
+    const [,out]=await create(managed);
+    await out.accept({...native('pay',elapsedMs),kind:'observation',timestamp:1000});
+    await out.accept({kind:'replay-aggregate',timestamp:1000,row});
+    await assert.rejects(out.finish(),message);
+    assert.equal(await readFile(out.writer.kpiPath,'utf8'),'');
+  }
+});

@@ -121,6 +121,13 @@ const retainedKpi = {...priorKpi.schema, $id:'urn:miniperf:scenario-kpi:1.1.0',
   properties:{...priorKpi.schema.properties as Schema, outcome_segments:outcomeSegments}};
 entries.push({...priorKpi, version:'1.1.0', schema:retainedKpi, digest:`sha256:${createHash('sha256').update(JSON.stringify(retainedKpi)).digest('hex')}`,
   changes:'Add optional measured outcome_segments on the saved blended row. Managed transport keeps its v1 outcome rows.'});
+for (const [id,version,previous] of [['scenario-kpi','1.2.0','1.1.0'],['scenario-error','1.1.0','1.0.0']] as const) {
+  const prior=entries.find(entry => entry.id === id && entry.version === previous)!;
+  const schema={...prior.schema,$id:`urn:miniperf:${id}:${version}`,properties:{...prior.schema.properties as Schema,
+    runner_id:{type:['string','null'],'x-since':version,description:'Recorded source runner identity. Absent or null denotes unpartitioned history.'}}};
+  entries.push({...prior,version,schema,digest:`sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`,
+    changes:'Document optional runner_id on local mixed-source results. Numeric wire discriminator remains 1.'});
+}
 // The original configuration grammar permits arbitrary user and plugin namespaces.
 const configSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: 'urn:miniperf:config:1.0.0', title: 'Legacy configuration mapping', type: 'object', additionalProperties: true };
 entries.push({ id: 'config', version: '1.0.0', owner: 'miniperf', producers: ['configuration authors'], consumers: ['configuration loader'], schema: configSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(configSchema)).digest('hex')}`, changes: 'Initial legacy configuration grammar' });
@@ -153,7 +160,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
   entryFor(id, version);
   const validator = validators.get(`${id}@${version}`)!;
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
-  if (id === 'scenario-kpi' && version === '1.1.0') return outcomeSegmentErrors(value as Record<string,unknown>);
+  if (id === 'scenario-kpi' && version !== '1.0.0') return outcomeSegmentErrors(value as Record<string,unknown>);
   if (id === 'scenario-kpi-untimed') {
     const row = value as {count:number;timed_count:number;known_failures:number;outcome:string;timed_rt_hist?:Record<string,number>;timed_min_rt_ms?:number;timed_max_rt_ms?:number};
     const errors: string[] = [];
@@ -177,13 +184,15 @@ export function validate(id: string, version: string, value: unknown): string[] 
   return errors;
 }
 export function inferVersion(id: string, value: unknown): Version {
-  if (id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi') return minimumVersion(id, value);
+  if (id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
   return minimumVersion(id, value);
 }
 export function minimumVersion(id: string, value: unknown): Version {
+  if ((id === 'scenario-kpi' || id === 'scenario-error') && value && typeof value === 'object' &&
+      'schema_version' in value && value.schema_version === 1 && 'runner_id' in value) return id === 'scenario-kpi' ? '1.2.0' : '1.1.0';
   if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1 && 'outcome_segments' in value) return '1.1.0';
   if (id === 'inspect-summary') {
     const summary = value as { evidence?: unknown } | null;

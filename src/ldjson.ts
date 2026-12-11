@@ -1,3 +1,4 @@
+import {combineOutput, type OutputRows} from './mixed-output.js';
 import { materializeOutcomeRows } from './outcome-segments.js';
 import { ResultWatermarks, resultPartition, type ResultSource } from './result-watermarks.js';
 import { isUntimedMarker, sidecarPath, type UntimedKpiRow } from './untimed.js';
@@ -9,6 +10,7 @@ import { ResultAggregator, type MeasuredObservation } from './results.js';
 export interface ErrorDetail { responseCode?: string; responseMessage?: string }
 export interface LdjsonOptions {
   directory: string;
+  runnerId?: string;
   sources?: readonly ResultSource[];
   allowUntimed?: boolean;
   kpiFormat?: 'saved' | 'managed-v1';
@@ -42,6 +44,8 @@ export class LdjsonWriter {
   private readonly kpi: FileHandle;
   private readonly error: FileHandle;
   private readonly max: number;
+  private runnerId?: string;
+  private readonly replaySeconds = new Set<number>();
   private allowUntimed = true;
   private managedKpis = false;
   private untimed?: FileHandle;
@@ -69,6 +73,7 @@ export class LdjsonWriter {
     const kpi = await reserve(options.directory, 'maxoperf-kpis');
     try {
       const writer = new LdjsonWriter(kpi, await reserve(options.directory, 'maxoperf-errors'), max);
+      writer.runnerId = options.runnerId;
       writer.onClosedSecond = options.onClosedSecond;
       if (options.sources) writer.sources = new ResultWatermarks(options.sources);
       writer.managedKpis = options.kpiFormat === 'managed-v1';
@@ -147,6 +152,13 @@ export class LdjsonWriter {
       return observation.timestampMs;
     });
   }
+  holdReplaySecond(timestamp: number, executor: string, scenarioId: string): void {
+    if (this.closing || timestamp*1000 < this.watermark || timestamp*1000 < this.criteriaBefore ||
+        timestamp*1000 < (this.sealed.get(resultPartition(executor,scenarioId)) ?? -Infinity))
+      throw Error('Cannot reconcile replay with a previously published second');
+    this.replaySeconds.add(timestamp);
+  }
+
   flushBefore(timestampMs: number): Promise<void> {
     return this.enqueue(async () => {
       if (!Number.isFinite(timestampMs) || timestampMs % 1000 !== 0 || timestampMs < this.watermark) throw new Error('Flush watermark must be a nondecreasing whole second in milliseconds');
@@ -157,50 +169,56 @@ export class LdjsonWriter {
     for (const [key, bucket] of [...this.pending].sort((a,b) => a[1].second-b[1].second)) {
       const {second, partition} = bucket;
       if (second * 1000 >= (partitionCutoff ? partitionCutoff(partition) : before)) continue;
-      const blended=bucket.aggregate.buckets({outcome:'all'});
-      const dimension=(r:typeof blended[number])=>JSON.stringify([r.scenarioId,r.scenarioRef,r.executor,r.label,r.sampleKind,r.stepLabel ?? '']);
-      const missingTiming = blended.filter(row => !row.timingAvailable);
-      const untimed = new Set(missingTiming.map(dimension));
-      const populations = new Map(blended.map(row=>[dimension(row),row]));
-      const segmented = bucket.aggregate.buckets().filter(row => {
-        const population = populations.get(dimension(row))!;
-        return population.timingAvailable && (row.outcome==='passed' ? !population.unknownVerdicts : !population.unclassified);
-      });
-      const rows = [...blended.filter(row => row.timingAvailable), ...segmented];
-      if (untimed.size) {
-        const sideRows = bucket.aggregate.untimedBuckets().filter(row => untimed.has(
-          JSON.stringify([row.scenario_id,row.scenario_ref,row.executor,row.label,row.sample_kind,row.step_label])));
-        await this.writeSidecar(sideRows);
-      }
-      const countOnly = missingTiming.map(row => ({
-        schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef,
-        executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind,
-        step_label:row.stepLabel ?? '', outcome:'all', throughput:row.count, timing_unavailable:true,
-        ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed,fail:row.knownFailures}),
-      }));
-      const kpiLines = [...countOnly, ...rows.map(row => {
-        if (!row.rtHist || row.minRtMs === null || row.maxRtMs === null || row.avgRtSeconds === null || row.stddevRtMs === null) throw new Error('Missing segmented response-time histogram');
-        // Transaction wire moments use histogram equivalents; sidecar tiers retain measured moments.
-        const transaction=row.sampleKind==='transaction';
-        const bins=Object.entries(row.rtHist).map(([v,n])=>[Number(v),n] as const);
-        const sumsq=transaction ? bins.reduce((sum,[v,n])=>sum+v*v*n,0) : row.sumsqRtMs;
-        const meanMs=row.avgRtSeconds*1000;
-        const stdev=transaction ? Math.sqrt(bins.reduce((sum,[v,n])=>sum+(transactionHistogramMedian(v)-meanMs)**2*n,0)/row.count)/1000 : row.stddevRtMs/1000;
-        const base = {schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef, executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind, step_label:row.stepLabel ?? '', outcome:row.outcome, count:row.count, sum_rt_ms:row.sumRtMs, sumsq_rt_ms:sumsq, min_rt_ms:transaction ? (transactionRecordedValue(row.minRtMs)>1000 && transactionRecordedValue(row.maxRtMs)<=2000 ? 0 : transactionReportedExtreme(row.minRtMs)) : row.minRtMs, max_rt_ms:transaction ? transactionReportedExtreme(row.maxRtMs) : row.maxRtMs, rt_hist:row.rtHist};
-        return row.outcome === 'all' ? {...base, throughput:row.count, ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed, fail:row.knownFailures}), avg_rt:row.avgRtSeconds, stdev_rt:stdev, elapsed:row.avgRtSeconds * 1000} : base;
-      })];
-      const errorLines = [...bucket.errors.values()].map(item => ({schema_version:1, source_kind:'error', aggregation:'1s', ...item, success:false, throughput:item.sample_count, fail:item.sample_count, elapsed:0, avg_rt:0}));
-      if (kpiLines.length) await this.kpi.writeFile(materializeOutcomeRows(kpiLines,this.managedKpis).map(row => JSON.stringify(row)).join('\n') + '\n');
-      if (errorLines.length) await this.error.writeFile(errorLines.map(row => JSON.stringify(row)).join('\n') + '\n');
+      if (this.replaySeconds.has(second)) continue;
+      await this.writeRows(this.serializeBucket(second,bucket));
       this.pending.delete(key); this.buffered -= bucket.samples;
       if (this.sources) this.sealed.set(partition, (second + 1) * 1000);
     }
     for (const time of [...this.criteriaSeconds].sort((a,b) => a-b)) {
-      if (time >= before) break;
+      if (time >= before || this.replaySeconds.has(time/1000)) break;
       this.criteriaSeconds.delete(time);
       this.criteriaBefore = time + 1000;
       this.onClosedSecond?.(time);
     }
+  }
+  private serializeBucket(second:number,bucket:Bucket):OutputRows {
+    const blended=bucket.aggregate.buckets({outcome:'all'});
+    const dimension=(r:typeof blended[number])=>JSON.stringify([r.scenarioId,r.scenarioRef,r.executor,r.label,r.sampleKind,r.stepLabel ?? '']);
+    const missingTiming = blended.filter(row => !row.timingAvailable);
+    const untimed = new Set(missingTiming.map(dimension));
+    const populations = new Map(blended.map(row=>[dimension(row),row]));
+    const segmented = bucket.aggregate.buckets().filter(row => {
+      const population = populations.get(dimension(row))!;
+      return population.timingAvailable && (row.outcome==='passed' ? !population.unknownVerdicts : !population.unclassified);
+    });
+    const rows = [...blended.filter(row => row.timingAvailable), ...segmented];
+    const sideRows = untimed.size ? bucket.aggregate.untimedBuckets().filter(row => untimed.has(
+        JSON.stringify([row.scenario_id,row.scenario_ref,row.executor,row.label,row.sample_kind,row.step_label]))) : [];
+    const countOnly = missingTiming.map(row => ({
+      schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef,
+      executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind,
+      step_label:row.stepLabel ?? '', outcome:'all', throughput:row.count, timing_unavailable:true,
+      ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed,fail:row.knownFailures}),
+    }));
+    const kpiLines = [...countOnly, ...rows.map(row => {
+      if (!row.rtHist || row.minRtMs === null || row.maxRtMs === null || row.avgRtSeconds === null || row.stddevRtMs === null) throw new Error('Missing segmented response-time histogram');
+      // Transaction wire moments use histogram equivalents; sidecar tiers retain measured moments.
+      const transaction=row.sampleKind==='transaction';
+      const bins=Object.entries(row.rtHist).map(([v,n])=>[Number(v),n] as const);
+      const sumsq=transaction ? bins.reduce((sum,[v,n])=>sum+v*v*n,0) : row.sumsqRtMs;
+      const meanMs=row.avgRtSeconds*1000;
+      const stdev=transaction ? Math.sqrt(bins.reduce((sum,[v,n])=>sum+(transactionHistogramMedian(v)-meanMs)**2*n,0)/row.count)/1000 : row.stddevRtMs/1000;
+      const base = {schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef, executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind, step_label:row.stepLabel ?? '', outcome:row.outcome, count:row.count, sum_rt_ms:row.sumRtMs, sumsq_rt_ms:sumsq, min_rt_ms:transaction ? (transactionRecordedValue(row.minRtMs)>1000 && transactionRecordedValue(row.maxRtMs)<=2000 ? 0 : transactionReportedExtreme(row.minRtMs)) : row.minRtMs, max_rt_ms:transaction ? transactionReportedExtreme(row.maxRtMs) : row.maxRtMs, rt_hist:row.rtHist};
+      return row.outcome === 'all' ? {...base, throughput:row.count, ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed, fail:row.knownFailures}), avg_rt:row.avgRtSeconds, stdev_rt:stdev, elapsed:row.avgRtSeconds * 1000} : base;
+    })];
+    const errorLines = [...bucket.errors.values()].map(item => ({schema_version:1, source_kind:'error', aggregation:'1s', ...item, success:false, throughput:item.sample_count, fail:item.sample_count, elapsed:0, avg_rt:0}));
+    return {kpis:kpiLines,errors:errorLines,untimed:sideRows};
+  }
+  private async writeRows({kpis,errors,untimed}:OutputRows):Promise<void> {
+    const output=materializeOutcomeRows(kpis,this.managedKpis);
+    await this.writeSidecar(untimed);
+    if (output.length) await this.kpi.writeFile(output.map(row=>JSON.stringify(row)).join('\n')+'\n');
+    if (errors.length) await this.error.writeFile(errors.map(row=>JSON.stringify(row)).join('\n')+'\n');
   }
   private async writeSidecar(rows: readonly UntimedKpiRow[]): Promise<void> {
     if (!rows.length) return;
@@ -212,10 +230,19 @@ export class LdjsonWriter {
     return this.enqueue(async () => {
       if (kpis.some(isUntimedMarker) && !untimed.length) throw new Error('Untimed sidecar required for timing-unavailable KPI counts');
       for (const row of kpis) this.observeSecond(Number(row.timestamp) * 1000);
-      const output = materializeOutcomeRows(kpis,this.managedKpis);
-      await this.writeSidecar(untimed);
-      if(output.length)await this.kpi.writeFile(output.map(row=>JSON.stringify(row)).join('\n')+'\n');
-      if(errors.length)await this.error.writeFile(errors.map(row=>JSON.stringify({...row,responseCode:redactResultText(String(row.responseCode??'')),responseMessage:redactResultText(String(row.responseMessage??''))})).join('\n')+'\n');
+      const seconds=new Set([...kpis,...errors].map(row=>Number(row.timestamp)));
+      const fresh:OutputRows={kpis:[],errors:[],untimed:[]};
+      for (const [key,bucket] of this.pending) {
+        if (!seconds.has(bucket.second)) continue;
+        const rows=this.serializeBucket(bucket.second,bucket);
+        for (const row of rows.kpis) fresh.kpis.push(row);
+        for (const row of rows.errors) fresh.errors.push(row);
+        for (const row of rows.untimed) fresh.untimed.push(row);
+        this.pending.delete(key);this.buffered-=bucket.samples;
+      }
+      const safeErrors=errors.map(row=>({...row,responseCode:redactResultText(String(row.responseCode??'')),responseMessage:redactResultText(String(row.responseMessage??''))}));
+      await this.writeRows(combineOutput(fresh,{kpis:[...kpis],errors:safeErrors,untimed:[...untimed]},this.runnerId,this.managedKpis));
+      for (const second of seconds) this.replaySeconds.delete(second);
     });
   }
   finalize(): Promise<void> {

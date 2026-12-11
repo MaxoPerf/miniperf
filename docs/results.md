@@ -24,6 +24,12 @@ During inspection, matching blended `succ` and `fail` counts can prove an empty 
 
 A native input that uses the literal label `COMBINED` can represent a standalone population. A named label and a literal `COMBINED` in the same one-second scope collide with the rollup key. The writer rejects that collision.
 
+## Mixed native and replayed samples
+
+A reporter counts each live sample and each independent retained population once. Influx points identify a transaction by label and second, so matching observations from different executors share one weighted point. An independent retained `COMBINED`-only partition contributes its own interval.
+
+When newly measured and replayed KPI rows share a second and scope, the local writer records the current runner's existing identity on its measurements and preserves the replayed identity. The optional `runner_id` is cataloged in `scenario-kpi@1.2.0` and `scenario-error@1.1.0`. Absent or null means unpartitioned history. The numeric wire discriminator stays 1. A supervised managed run has one outer runner identity, so complete compatible histograms, counts and moments are merged before forwarding. The writer reports an explicit error for overlapping rows that claim the same runner, ambiguous combined-only and named managed partitions, or managed metrics whose aggregation is unknown. The version 1 timing-unavailable sidecar cannot distinguish independent runners at the same marker identity, so the writer rejects that collision before writing the affected population.
+
 ## When results appear
 
 A streaming reader such as k6 publishes completed seconds while the run is active. It keeps two seconds of event time open for out-of-order results. After five seconds without new samples, it can publish its last observed second. If that reader later receives a sample for a second it already published, it counts the sample in the next open second.

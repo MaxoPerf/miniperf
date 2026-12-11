@@ -27,8 +27,12 @@ const allowed = ['passed', 'failed_error_code', 'failed_assertion'] as const;
 const normalized = (row: HistoricalKpiRow) => row.outcome || 'all';
 const groupKey = (row: HistoricalKpiRow, includeLabel = true) => JSON.stringify([
   row.runner_id ?? null, row.timestamp, row.scenario_id, row.scenario_ref ?? null, row.executor,
-  row.sample_kind ?? 'transaction', row.step_label ?? null, ...(includeLabel ? [row.label] : []),
+  row.sample_kind ?? 'transaction', row.step_label || null, ...(includeLabel ? [row.label] : []),
 ]);
+export function independentKpiRows(rows: readonly HistoricalKpiRow[]): HistoricalKpiRow[] {
+  const named = new Set(rows.filter(row => row.label !== 'COMBINED').map(row => groupKey(row,false)));
+  return rows.filter(row => row.label !== 'COMBINED' || !named.has(groupKey(row,false)));
+}
 function validate(row: HistoricalKpiRow): void {
   if (row.source_kind !== 'kpi' || !Number.isSafeInteger(row.timestamp) || row.timestamp < 0 || !Number.isSafeInteger(row.count) || row.count <= 0 || !row.scenario_id || !row.executor || !row.label) throw new TypeError('invalid historical KPI row');
   if (row.sample_kind && !['transaction', 'step', 'request'].includes(row.sample_kind)) throw new TypeError('invalid historical sample kind');
@@ -87,10 +91,7 @@ export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: His
     (filter.stepLabel === undefined || r.step_label === filter.stepLabel) && (filter.fromMs === undefined || r.timestamp*1000 >= filter.fromMs) &&
     (filter.toMs === undefined || r.timestamp*1000 < filter.toMs));
   // When specific labels exist, the corresponding aggregate label is redundant.
-  if (filter.label === undefined) {
-    const hasLabels = new Set(rows.filter(r => r.label !== 'COMBINED').map(r => groupKey(r,false)));
-    rows = rows.filter(r => r.label !== 'COMBINED' || !hasLabels.has(groupKey(r,false)));
-  }
+  if (filter.label === undefined) rows = independentKpiRows(rows);
   const groups = new Map<string, HistoricalKpiRow[]>();
   for (const row of rows) { const key = groupKey(row); const group = groups.get(key) ?? []; group.push(row); groups.set(key,group); }
   let segmentation = true, knownFailures=0, unknownVerdicts=0;

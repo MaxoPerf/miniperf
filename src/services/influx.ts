@@ -15,7 +15,7 @@ export function createInfluxReporter(spec:Dict,settings:Dict,results:ResultAggre
   let done:Promise<void>|undefined;
   return {flush(){return done ??= (async()=>{
     if(spec['send-data']===false)return;
-    const buckets=results.buckets({outcome:'all'}).filter(b=>b.sampleKind==='transaction' && b.label!=='COMBINED');
+    const buckets=results.reportingIntervals();
     if(!buckets.length)throw new Error('No samples available for Influx reporting');
     const points:string[]=[];
     const add=(tags:Record<string,string>,fields:Record<string,number>,ts:number)=>{

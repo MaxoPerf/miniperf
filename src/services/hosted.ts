@@ -80,14 +80,14 @@ export function createExternalReporter(spec:Dict,settings:Dict,options:ExternalO
   if(settings.token && !testId) throw new Error('Authenticated external reporting requires test-id');
   let final:Promise<void>|undefined;
   return {flush(){return final ??= (async()=>{
-    const buckets=options.results.buckets({outcome:'all'}).filter(b=>b.sampleKind==='transaction' && b.label!=='COMBINED');
+    const buckets=options.results.reportingIntervals();
     if(!buckets.length) throw new Error('No samples available for external reporting');
-    const labels=[...new Set(buckets.map(b=>b.label))].sort(), first=Math.min(...buckets.map(b=>b.timestampMs/1000)),last=Math.max(...buckets.map(b=>b.timestampMs/1000));
-    const allTimes=[...new Set(buckets.map(b=>b.timestampMs))].sort((a,b)=>a-b);
+    const labels=[...new Set(buckets.filter(b=>b.label!=='COMBINED').map(b=>b.label))].sort(), first=Math.min(...buckets.map(b=>b.timestampMs/1000)),last=Math.max(...buckets.map(b=>b.timestampMs/1000));
+    const allIntervals=options.results.reportingIntervals(true).sort((a,b)=>a.timestampMs-b.timestampMs);
     const payloadLabels=['ALL',...labels].map(label=>{
       const all=label==='ALL';
       const s=options.results.snapshot(all?{}:{label});
-      const groups=all ? allTimes.map(timestampMs=>({timestampMs,...options.results.snapshot({fromMs:timestampMs,toMs:timestampMs+1000})})) : buckets.filter(b=>b.label===label);
+      const groups=all ? allIntervals : buckets.filter(b=>b.label===label);
       const intervals=groups.map(b=>{
         if(!b.timingAvailable || b.avgLatencySeconds===null || b.bytes===null || b.concurrency===null || b.responseCodes===null) throw new Error('External report requires complete interval metrics');
         return {ec:b.outcomes.failed_assertion+b.outcomes.failed_error_code,ts:b.timestampMs/1000,na:b.concurrency,n:b.count,failed:b.outcomes.failed_assertion+b.outcomes.failed_error_code,rc:Object.entries(b.responseCodes).map(([rc,n])=>({rc,n,f:[]})),t:{min:b.minRtMs,max:b.maxRtMs,sum:b.sumRtMs,n:b.count,std:b.stddevRtMs,avg:b.avgRtSeconds!*1000},lt:{min:0,max:0,sum:b.avgLatencySeconds*1000*b.count,n:b.count,std:0,avg:b.avgLatencySeconds*1000},by:{min:0,max:0,sum:b.bytes,n:b.count,std:0,avg:b.bytes/b.count}};

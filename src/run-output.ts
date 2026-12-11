@@ -37,7 +37,7 @@ export function captureEnabled(settings: Record<string, unknown>): boolean {
 export async function createRunOutput(directory: string, settings: Record<string, unknown>, criteria?: RunCriteria, runnerId:string=randomUUID(), replay=false, managed=false, sources?: readonly ResultSource[]) {
   const evidenceEnabled = captureEnabled(settings);
   const aggregate = new ResultAggregator();
-  const writer = await LdjsonWriter.create({directory, sources, allowUntimed:!managed, kpiFormat:managed ? 'managed-v1' : 'saved', flushIntervalMs:replay ? 0 : undefined, onClosedSecond:criteria?.reports().length ? second => criteria.closeSecond(second) : undefined});
+  const writer = await LdjsonWriter.create({directory, runnerId, sources, allowUntimed:!managed, kpiFormat:managed ? 'managed-v1' : 'saved', flushIntervalMs:replay ? 0 : undefined, onClosedSecond:criteria?.reports().length ? second => criteria.closeSecond(second) : undefined});
   const evidencePath = join(directory, `maxoperf-error-bodies.${randomUUID()}.json`);
   const evidence = createEvidenceStore({path:evidencePath, runnerId, enabled:evidenceEnabled, publishIntervalMs:10000});
   let done: Promise<void> | undefined;
@@ -50,11 +50,11 @@ export async function createRunOutput(directory: string, settings: Record<string
     const timestamp=typeof value.timestamp==='number'?value.timestamp:Date.parse(String(value.timestamp))/1000;if(!Number.isSafeInteger(timestamp)||timestamp<0)throw new Error('Replay timestamp must be whole epoch seconds');
     const row={...value,timestamp};if(kind==='kpi'){
       if (managed && isUntimedMarker(row)) throw new Error('Managed v1 output does not support untimed observations');
-      const typed=row as unknown as HistoricalKpiRow;const key=JSON.stringify([typed.runner_id??null,typed.timestamp,typed.scenario_id,typed.scenario_ref??null,typed.executor,typed.label,typed.sample_kind??'transaction',typed.step_label??'',typed.outcome??'all']);const old=replayKpis.get(key);if(old&&canonical(old)!==canonical(typed))throw new Error('Conflicting replay KPI rows');if(!old){reserveReplay(typed);replayKpis.set(key,typed);}
+      const typed=row as unknown as HistoricalKpiRow;const key=JSON.stringify([typed.runner_id??null,typed.timestamp,typed.scenario_id,typed.scenario_ref??null,typed.executor,typed.label,typed.sample_kind??'transaction',typed.step_label??'',typed.outcome??'all']);const old=replayKpis.get(key);if(old&&canonical(old)!==canonical(typed))throw new Error('Conflicting replay KPI rows');if(!old){reserveReplay(typed);writer.holdReplaySecond(timestamp,typed.executor,typed.scenario_id);replayKpis.set(key,typed);}
     } else {
       const typed=row as unknown as HistoricalErrorRow & Record<string,unknown>;
       if(typeof typed.scenario_id!=='string'||typeof typed.executor!=='string'||typeof typed.label!=='string'||typeof typed.responseCode!=='string'||typeof typed.responseMessage!=='string'||!['assertion','error','unknown'].includes(typed.errorType)||!Number.isSafeInteger(typed.sample_count)||typed.sample_count<1)throw new Error('Invalid replay error row');
-      const key=JSON.stringify([typed.runner_id??null,typed.timestamp,typed.scenario_id,typed.scenario_ref??null,typed.executor,typed.label,typed.responseCode,typed.responseMessage,typed.errorType]);const safe={...typed,responseCode:redactResultText(typed.responseCode),responseMessage:redactResultText(typed.responseMessage)};const old=replayErrors.get(key);if(old&&canonical(old)!==canonical(safe))throw new Error('Conflicting replay error rows');if(!old){reserveReplay(safe);replayErrors.set(key,safe);}
+      const key=JSON.stringify([typed.runner_id??null,typed.timestamp,typed.scenario_id,typed.scenario_ref??null,typed.executor,typed.label,typed.responseCode,typed.responseMessage,typed.errorType]);const safe={...typed,responseCode:redactResultText(typed.responseCode),responseMessage:redactResultText(typed.responseMessage)};const old=replayErrors.get(key);if(old&&canonical(old)!==canonical(safe))throw new Error('Conflicting replay error rows');if(!old){reserveReplay(safe);writer.holdReplaySecond(timestamp,typed.executor,typed.scenario_id);replayErrors.set(key,safe);}
     }
   }
   return {
