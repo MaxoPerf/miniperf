@@ -7,6 +7,7 @@ import { ResultAggregator, type HistoricalErrorRow } from './results.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { inferVersion, validate, type ErrorBodyItem } from './schemas/index.js';
 import { attachTerminal, type TerminalFilter } from './terminal/index.js';
+import { plainScenarios, plainSummary } from './terminal/plain.js';
 
 const filters: TerminalFilter[]=['all','passed','failed_error_code','failed_assertion'];
 const MIB = 1024*1024;
@@ -148,16 +149,31 @@ export async function loadInspection(directory:string):Promise<{aggregate:Result
   return {aggregate,evidence,evidenceRetained:evidenceFiles.length>0};
 }
 export async function runInspect(args:string[]):Promise<number> {
-  const path=args[0];if(!path||path.startsWith('-'))throw new Error('Usage: miniperf inspect <artifact-dir> [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]');
-  let filter:TerminalFilter='all',showEvidence=false,seenFilter=false;
+  const path=args[0];if(!path||path.startsWith('-'))throw new Error('Usage: miniperf inspect <artifact-dir> [--plain] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]');
+  let filter:TerminalFilter='all',showEvidence=false,seenFilter=false,plain=false;
   for(const arg of args.slice(1)){
+    if(arg==='--plain'&&!plain){plain=true;continue;}
     if(arg==='--show-evidence'&&!showEvidence){showEvidence=true;continue;}
     if(arg.startsWith('--filter=')&&!seenFilter){const value=arg.slice(9) as TerminalFilter;if(!filters.includes(value))throw new Error('Invalid inspect filter');filter=value;seenFilter=true;continue;}
     throw new Error(`Unknown inspect option: ${arg}`);
   }
   const saved=await loadInspection(path);
+  const selectedEvidence = () => {
+    if(filter === 'all') return saved.evidence;
+    if(filter === 'passed') return [];
+    const {scenarios} = saved.aggregate.transactionIndex(filter);
+    return saved.evidence.filter(item => {
+      const scenario = scenarios.get(item.scenario_id);
+      return scenario?.executor === item.executor && item.sample_label !== null && scenario.labels.has(item.sample_label);
+    });
+  };
+  if(plain){
+    process.stdout.write([plainSummary(saved.aggregate,filter),...plainScenarios(saved.aggregate,filter)].join('\n')+'\n');
+    if(showEvidence) for(const item of selectedEvidence()) process.stdout.write(JSON.stringify(item)+'\n');
+    return 0;
+  }
   if(!process.stdin.isTTY||!process.stdout.isTTY){
-    process.stdout.write(JSON.stringify({schema_version:'1.0.0',filter,summary:saved.aggregate.snapshot({outcome:filter}),evidence_retained:saved.evidenceRetained,...(showEvidence?{evidence:saved.evidence}:{})})+'\n');return 0;
+    process.stdout.write(JSON.stringify({schema_version:'1.0.0',filter,summary:saved.aggregate.snapshot({outcome:filter}),evidence_retained:saved.evidenceRetained,...(showEvidence?{evidence:selectedEvidence()}:{})})+'\n');return 0;
   }
   let exitCode=0;let exit!:()=>void;const finished=new Promise<void>(resolveExit=>{exit=resolveExit;});
   const terminal=attachTerminal({aggregator:saved.aggregate,initialFilter:filter,evidence:()=>saved.evidence,evidenceEnabled:showEvidence&&saved.evidenceRetained,evidenceNotice:!showEvidence?'Exchange details hidden; reopen with --show-evidence.':!saved.evidenceRetained?'No captured exchange artifact retained.':undefined,onExit:reason=>{if(reason==='interrupt')exitCode=130;exit();}});

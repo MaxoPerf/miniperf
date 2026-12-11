@@ -201,11 +201,19 @@ export function attachTerminal(options: TerminalOptions) {
   };
   const resize=()=>render();
   const unsubscribe=options.controls?.subscribe?.(()=>render());
+  let nextSampleFrame = 0;
   const originalRaw=Boolean((input as ReadStream).isRaw);
   let ticker: NodeJS.Timeout | undefined;
   if(tty){ticker=setInterval(()=>{if(controlOpen && !pending)void refreshControls().then(()=>render(),error=>{receiptText=`Control refresh failed: ${error instanceof Error?error.message:String(error)}`;render();});else render();},1000);ticker.unref();(input as ReadStream).setRawMode(true);input.resume();input.on('data',key);output.on('resize',resize);output.write('\x1b[?1049h\x1b[?25l');render();}
   return {
-    refresh(){if(status==='starting')status='running';render();},
+    refresh(){
+      if(status==='starting')status='running';
+      if(!tty)return;
+      const now=performance.now();
+      if(now<nextSampleFrame)return;
+      nextSampleFrame=now+100;
+      render();
+    },
     finish(next: 'completed'|'failed'|'saved'){status=next;render();},
     dispose(){if(disposed)return;disposed=true;unsubscribe?.();if(escapeTimer)clearTimeout(escapeTimer);if(ticker)clearInterval(ticker);if(tty){input.off('data',key);output.off('resize',resize);(input as ReadStream).setRawMode(originalRaw);input.pause();output.write('\x1b[?25h\x1b[?1049l');}for(const panel of options.panels??[])Promise.resolve().then(()=>panel.dispose?.()).catch(()=>{});},
   };

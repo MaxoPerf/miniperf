@@ -23,11 +23,30 @@ def read(t):
   if ready:
    try:data+=os.read(master,65536)
    except OSError:break
-read(0.7);os.write(master,b'f');read(0.3);fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',48,160,0,0));os.kill(p.pid,28);read(0.2);os.write(master,b'c');read(0.1);os.write(master,b'4');read(0.1);os.write(master,b't');read(0.1);os.write(master,bytes([13]));read(0.1);os.write(master,b'3');read(0.1);os.write(master,bytes([13]));read(0.1);os.write(master,b'y');read(0.3);os.write(master,bytes([27]));read(0.1);os.write(master,b'q');read(0.2);os.write(master,b'y');read(0.4)
+def wait_for(needle, start=0):
+ deadline=time.monotonic()+8
+ while needle not in data[start:] and p.poll() is None and time.monotonic()<deadline:read(0.1)
+ if needle not in data[start:]:
+  p.kill();p.wait();raise RuntimeError('missing terminal state '+repr(needle))
+def key(raw, expected):
+ start=len(data);os.write(master,raw);wait_for(expected,start)
+wait_for(b'RUNNING')
+key(b'f',b'19 samples')
+fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',48,160,0,0));os.kill(p.pid,28)
+key(b'c',b'Requested concurrency')
+key(b'4',b'Requested concurrency: 4')
+key(b't',b'Requested concurrency: (enter a number)')
+key(bytes([13]),b'enter a concurrency value')
+key(b'3',b'Requested concurrency: 3')
+key(bytes([13]),b'Confirm this change')
+key(b'y',b'applied')
+key(bytes([27]),b'19 samples')
+key(b'q',b'Stop the running test')
+os.write(master,b'y');read(0.3)
 try:code=p.wait(timeout=5)
 except subprocess.TimeoutExpired:p.kill();code=p.wait()
 os.close(master);sys.stdout.buffer.write(data);sys.exit(code)`;
 for (const [columns,rows] of [[80,24],[160,48]]) test(`real PTY ${columns}x${rows} handles filter, resize and stop`,()=>{
- const result=spawnSync('python3',['-c',runner,String(rows),String(columns),process.execPath,nodeScript],{encoding:'utf8',timeout:12000});
+ const result=spawnSync('python3',['-c',runner,String(rows),String(columns),process.execPath,nodeScript],{encoding:'utf8',timeout:30000});
  assert.equal(result.status,0,result.stderr); assert.match(result.stdout,/checkout/);assert.match(result.stdout,/503/);assert.match(result.stdout,/Passed/);assert.match(result.stdout,/Stop the running test/);assert.match(result.stdout,/enter a concurrency value/i);assert.match(result.stdout,/Confirm this change/);assert.match(result.stdout,/applied.*revision 1/);assert.match(result.stdout,/19 samples/);assert.match(result.stdout,/Selected scenario/);assert.match(result.stdout,/\x1b\[\?1049l/);
 });

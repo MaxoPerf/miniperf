@@ -62,12 +62,24 @@ test('manifested same-run reporter streams preserve weighted cohorts and retaine
  assert.equal(Object.hasOwn(all,'evidence'),false);
  const passed = run('--filter=passed');
  assert.equal(passed.summary.count,19);
+ assert.deepEqual(run('--filter=passed','--show-evidence').evidence,[]);
  assert.equal(passed.summary.p99Ms,10);
  const failed = run('--filter=failed_assertion','--show-evidence');
  assert.equal(failed.summary.count,1);
  assert.equal(failed.summary.p95Ms,533);
  assert.equal(failed.evidence.length,3);
  assert.ok(failed.evidence.every(item=>item.capture_source==='playwright-trace' && item.response.status===503 && item.response.body_text==='catalog unavailable'));
+});
+
+test('plain inspection emits stable screen-reader text without controls or captured bodies by default',()=>{
+ const folder='test/fixtures/inspect-manifest';
+ const inspect=(...args)=>spawnSync(process.execPath,['dist/cli.js','inspect',folder,'--plain',...args],{encoding:'utf8'});
+ const all=inspect();assert.equal(all.status,0,all.stderr);
+ assert.match(all.stdout,/all transactions 20, known failures 1, p95 10 ms/);
+ assert.doesNotMatch(all.stdout,/\x1b|catalog unavailable/);
+ const failed=inspect('--filter=failed_assertion','--show-evidence');
+ assert.equal(failed.status,0,failed.stderr);assert.match(failed.stdout,/failed_assertion transactions 1/);
+ assert.match(failed.stdout,/catalog unavailable/);
 });
 
 async function managedFixture(t) {

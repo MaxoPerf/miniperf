@@ -14,6 +14,7 @@ import { lintConfig } from './lint.js';
 import { compilePlan, mapping } from './plan.js';
 import { createRunOutput, captureEnabled } from './run-output.js';
 import { attachTerminal, type TerminalPanel } from './terminal/index.js';
+import { attachPlainTerminal } from './terminal/plain.js';
 import { RunCriteria, CriteriaExit } from './run-criteria.js';
 import { runSession, resolveBuiltinPlan, resultSources } from './session.js';
 
@@ -97,8 +98,9 @@ async function main(argv: string[]): Promise<number> {
       throw new Error('Local criteria require per-second observations. Configure criteria on the saved hosted test.');
     }
     const panels: TerminalPanel[] = [];
-    if (plan.provisioning==='local' && !options.quiet && mapping(mapping(config.modules,'modules').console,'console').disable !== true) {
-      terminal=attachTerminal({aggregator:output.aggregate,panels,controls, evidence:()=>output!.evidence.items(),
+    const terminalSettings = mapping(mapping(config.modules,'modules').console,'console');
+    if (plan.provisioning==='local' && !options.quiet && terminalSettings.disable !== true) {
+      terminal=terminalSettings.mode === 'plain' ? attachPlainTerminal(output.aggregate) : attachTerminal({aggregator:output.aggregate,panels,controls, evidence:()=>output!.evidence.items(),
         evidenceEnabled:captureEnabled(settings), onStop:()=>controller.abort(new Error('Interrupted'))});
       terminal.refresh();
     }
