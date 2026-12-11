@@ -1,8 +1,10 @@
+import {constants} from 'node:fs';
 import {open,realpath} from 'node:fs/promises';
-import {basename,extname,isAbsolute,relative,resolve,sep} from 'node:path';
+import {basename,dirname,extname,isAbsolute,relative,resolve,sep} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {stringify} from 'yaml';
 import {isObject,mapping,type RunPlan} from '../plan.js';
+import {flattenJmx} from './cloud-jmx.js';
 import {resolveCloudTarget} from './cloud-discovery.js';
 
 type Row=Record<string,unknown>;
@@ -16,7 +18,8 @@ const mediaTypes:Record<string,string>={
   '.zip':'application/zip','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.pdf':'application/pdf',
 };
 
-function resourcePaths(plan:RunPlan,config:Row):Set<string> {
+function resourcePaths(plan:RunPlan,config:Row) {
+  const scripts=new Set<string>();
   const paths=new Set<string>(), catalog=mapping(config.scenarios,'scenarios'), visited=new Set<string>();
   function add(value:unknown) {
     if(typeof value!=='string' || !value || value.includes('\0') || /\$\{/.test(value)) throw Error('Cloud resources require literal local file paths');
@@ -39,27 +42,51 @@ function resourcePaths(plan:RunPlan,config:Row):Set<string> {
   }
   for(const entry of plan.executions) {
     if(entry.settings.executor!==undefined && entry.settings.executor!==entry.executor) throw Error('Cloud workload upload requires canonical executor names');
-    if(!['k6','jmeter'].includes(entry.executor)) throw Error('Cloud workload upload supports k6 scripts and generated JMeter scenarios');
+    if(!['k6','jmeter'].includes(entry.executor)) throw Error('Cloud workload upload supports k6 and JMeter scenarios');
     if(entry.executor==='k6') add(entry.scenario.script);
-    else {
-      if(entry.scenario.script!==undefined || !Array.isArray(entry.scenario.requests)) throw Error('Cloud JMeter upload requires a generated requests scenario');
+    else if(entry.scenario.script!==undefined) {
+      const script=entry.scenario.script;
+      if(typeof script!=='string' || extname(script).toLowerCase()!=='.jmx') throw Error('Cloud JMeter scripts must be JMX files');
+      add(script);scripts.add(script);visit(entry.scenario);
+    } else {
+      if(!Array.isArray(entry.scenario.requests)) throw Error('Cloud JMeter upload requires a generated requests scenario');
       visit(entry.scenario,new Set(typeof entry.settings.scenario==='string' ? [entry.settings.scenario] : []));
     }
     if(entry.settings.files!==undefined && !Array.isArray(entry.settings.files)) throw Error('Cloud execution.files must list file paths');
     for(const item of list(entry.settings.files)) add(item);
   }
-  return paths;
+  return {paths,scripts};
 }
 async function collect(work:CloudWorkload) {
   const root=await realpath(work.projectDir), filenames=new Map<string,string>(), replacements=new Map<string,string>(), parts=new Map<string,Blob>();
+  const {paths,scripts}=resourcePaths(work.plan,work.config);
+  const discovered=new Map<string,string[]>(), scanned=new Map<string,string[]>();
+  const rawInputs=new Set<string>(), rewrittenPlans=new Set<string>();
   let total=0;
-  for(const path of resourcePaths(work.plan,work.config)) {
-    const real=await realpath(resolve(root,path)),rel=relative(root,real),name=basename(resolve(root,path));
-    if(isAbsolute(rel) || rel==='..' || rel.startsWith('..'+sep)) throw Error('Cloud resource is outside the project directory');
+  function inside(path:string) {
+    const rel=relative(root,path);
+    return !isAbsolute(rel) && rel!=='..' && !rel.startsWith('..'+sep);
+  }
+  async function load(path:string,owner?:string) {
+    if(!path || /[\x00-\x1f\x7f\\]/.test(path) || /^[a-z][a-z0-9+.-]*:\/\//i.test(path)) throw Error('Cloud resources require literal local file paths');
+    const candidates=[resolve(root,path)];
+    if(owner) candidates.push(resolve(dirname(owner),path));
+    let real:string|undefined, local:string|undefined;
+    for(const candidate of new Set(candidates)) {
+      if(!inside(candidate)) continue;
+      try {real=await realpath(candidate);} catch(e) {if((e as NodeJS.ErrnoException).code==='ENOENT') continue; throw e;}
+      if(!inside(real)) throw Error('Cloud resource is outside the project directory');
+      local=candidate;break;
+    }
+    if(!real || !local) {
+      if(!candidates.some(inside)) throw Error('Cloud resource is outside the project directory');
+      throw Error('Cloud resource file not found: '+path);
+    }
+    const name=basename(local);
     if(name==='taurus.yml' || /[\x00-\x1f\x7f"\\]/.test(name) || filenames.has(name) && filenames.get(name)!==real) throw Error('Reserved or conflicting cloud resource basename');
-    replacements.set(path,name);filenames.set(name,real);
-    if(parts.has(name)) continue;
-    const file=await open(real,'r');
+    filenames.set(name,real);
+    if(parts.has(name)) return {real,name};
+    const file=await open(real,constants.O_RDONLY|constants.O_NONBLOCK|constants.O_NOFOLLOW);
     try {
       const info=await file.stat();
       if(!info.isFile() || info.size>64*1024*1024 || (total+=info.size)>128*1024*1024 || parts.size>=10000) throw Error('Cloud resource must be a regular file within the upload limits');
@@ -70,8 +97,43 @@ async function collect(work:CloudWorkload) {
       if(after.size!==info.size || after.mtimeMs!==info.mtimeMs) throw Error('Cloud resource changed during preparation');
       parts.set(name,new Blob([data],{type:mediaTypes[extname(name).toLowerCase()] ?? 'application/octet-stream'}));
     } finally {await file.close();}
+    return {real,name};
   }
-  return {parts,replacements};
+  async function scan(file:Awaited<ReturnType<typeof load>>,active:Set<string>):Promise<string[]> {
+    if(active.has(file.real)) throw Error('Recursive JMeter Include Controller');
+    const cached=scanned.get(file.name);
+    if(cached) return cached;
+    if(active.size>=64) throw Error('JMeter Include Controller nesting exceeds 64 plans');
+    active.add(file.real);
+    const names=new Set<string>();
+    const original=parts.get(file.name)!;
+    const document=await flattenJmx(original,async(path,include)=>{
+      const child=await load(path,file.real);
+      names.add(child.name);
+      if(include) {
+        for(const dep of await scan(child,active)) names.add(dep);
+      } else {
+        if(rewrittenPlans.has(child.name)) throw Error('A cloud resource cannot be both an unchanged file input and a rewritten JMeter plan');
+        rawInputs.add(child.name);
+      }
+      return child.name;
+    });
+    active.delete(file.real);
+    if(document!==original) {
+      if(rawInputs.has(file.name)) throw Error('A cloud resource cannot be both an unchanged file input and a rewritten JMeter plan');
+      rewrittenPlans.add(file.name);
+      parts.set(file.name,document);
+    }
+    const files=[...names];
+    scanned.set(file.name,files);
+    return files;
+  }
+  for(const path of paths) {
+    const file=await load(path);
+    replacements.set(path,file.name);
+    if(scripts.has(path)) discovered.set(path,await scan(file,new Set()));
+  }
+  return {parts,replacements,discovered};
 }
 function replacePaths(value:unknown,paths:Map<string,string>):unknown {
   if(typeof value==='string') return paths.get(value) ?? value;
@@ -79,7 +141,7 @@ function replacePaths(value:unknown,paths:Map<string,string>):unknown {
   if(isObject(value)) return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,replacePaths(v,paths)]));
   return value;
 }
-function makeDocument(work:CloudWorkload,target:Awaited<ReturnType<typeof resolveCloudTarget>>,paths:Map<string,string>,provider:Row) {
+function makeDocument(work:CloudWorkload,target:Awaited<ReturnType<typeof resolveCloudTarget>>,paths:Map<string,string>,provider:Row,discovered:Map<string,string[]>) {
   const config=structuredClone(work.config), provision=String(config.provisioning),settings=mapping(config.settings,'settings');
   for(const key of ['artifacts-dir','aggregator','proxy','check-updates','plugins']) delete settings[key];
   const env=mapping(settings.env,'settings.env');
@@ -113,6 +175,8 @@ function makeDocument(work:CloudWorkload,target:Awaited<ReturnType<typeof resolv
     if(out.locations===undefined && config.locations===undefined) out.locations={[target.defaultLocation]:1};
     else if(out.locations!==undefined) checkLocations(out.locations);
     for(const k of ['concurrency','throughput']) {const v=out[k];if(isObject(v)) {if(v[provision]===undefined || v[provision]===null) delete out[k];else out[k]=v[provision];}}
+    const assets=item.executor==='jmeter' && typeof item.scenario.script==='string' ? discovered.get(item.scenario.script) : undefined;
+    if(assets?.length) out.files=[...new Set([...list(out.files).map(p=>typeof p==='string' ? paths.get(p) ?? p : p),...assets])];
     if(Array.isArray(out.files) && !out.files.length) delete out.files;
     return out;
   });
@@ -136,9 +200,9 @@ export async function uploadCloudWorkload(work:CloudWorkload,provider:Row,api:Ap
   if(provider['launch-existing-test']===true || provider['test-type']!==undefined && provider['test-type']!=='taurus' ||
      mapping(work.config.settings,'settings').aggregator==='functional-consolidator') throw Error('Cloud upload requires a Taurus performance workload');
   for(const key of ['delete-test-files','dedicated-ips','send-report-email']) if(provider[key]!==undefined && typeof provider[key]!=='boolean') throw Error(`Invalid cloud setting ${key}`);
-  const {parts,replacements}=await collect(work);
+  const {parts,replacements,discovered}=await collect(work);
   const target=await resolveCloudTarget(api.read,provider,true);
-  const document=makeDocument(work,target,replacements,provider);
+  const document=makeDocument(work,target,replacements,provider,discovered);
   let test=target.saved;
   if(!test) {
     const created=await api.write('/api/v4/tests','POST',{name:target.name,projectId:target.project.id,configuration:{type:'taurus',plugins:{taurus:{filename:''}}}});
