@@ -1,0 +1,752 @@
+[
+  {
+    "id": "error-body-item",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "capture adapters"
+    ],
+    "consumers": [
+      "local evidence readers"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:error-body-item:1.0.0",
+      "title": "Failed exchange evidence",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "scenario_id": {
+          "type": "string"
+        },
+        "scenario_ref": {
+          "type": "string"
+        },
+        "executor": {
+          "type": "string"
+        },
+        "label_id": {
+          "type": "string"
+        },
+        "sample_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "enum": [
+            "first",
+            "last",
+            "last_n"
+          ]
+        },
+        "role_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "timestamp": {
+          "type": "number",
+          "x-unit": "epoch milliseconds"
+        },
+        "duration_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "x-unit": "milliseconds"
+        },
+        "response_code": {
+          "type": "string"
+        },
+        "response_message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_key": {
+          "type": "string"
+        },
+        "request": {
+          "type": "object",
+          "properties": {
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "body_text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body_truncated": {
+              "type": "boolean"
+            },
+            "body_bytes": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "body_encoding": {
+              "type": "string"
+            },
+            "body_content_type": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "method": {
+              "type": "string"
+            },
+            "url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "headers",
+            "body_text",
+            "body_truncated",
+            "body_bytes",
+            "body_encoding",
+            "body_content_type",
+            "method",
+            "url"
+          ],
+          "additionalProperties": true
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "body_text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body_truncated": {
+              "type": "boolean"
+            },
+            "body_bytes": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "body_encoding": {
+              "type": "string"
+            },
+            "body_content_type": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "headers",
+            "body_text",
+            "body_truncated",
+            "body_bytes",
+            "body_encoding",
+            "body_content_type",
+            "status"
+          ],
+          "additionalProperties": true
+        },
+        "capture_source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "scenario_id",
+        "scenario_ref",
+        "executor",
+        "label_id",
+        "sample_label",
+        "role",
+        "role_index",
+        "timestamp",
+        "duration_ms",
+        "response_code",
+        "response_message",
+        "error_key",
+        "request",
+        "response",
+        "capture_source"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:db9e18a536e4256dc0ac9dadda86b345a500f85d584bc46786778d2e76803cb4",
+    "changes": "Initial numeric v1 evidence format"
+  },
+  {
+    "id": "error-body-item",
+    "version": "1.1.0",
+    "owner": "miniperf",
+    "producers": [
+      "capture adapters"
+    ],
+    "consumers": [
+      "local evidence readers"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:error-body-item:1.1.0",
+      "title": "Failed exchange evidence",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "scenario_id": {
+          "type": "string"
+        },
+        "scenario_ref": {
+          "type": "string"
+        },
+        "executor": {
+          "type": "string"
+        },
+        "label_id": {
+          "type": "string"
+        },
+        "sample_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "enum": [
+            "first",
+            "last",
+            "last_n"
+          ]
+        },
+        "role_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "timestamp": {
+          "type": "number",
+          "x-unit": "epoch milliseconds"
+        },
+        "duration_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "x-unit": "milliseconds"
+        },
+        "response_code": {
+          "type": "string"
+        },
+        "response_message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error_key": {
+          "type": "string"
+        },
+        "request": {
+          "type": "object",
+          "properties": {
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "body_text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body_truncated": {
+              "type": "boolean"
+            },
+            "body_bytes": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "body_encoding": {
+              "type": "string"
+            },
+            "body_content_type": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body_availability": {
+              "type": "string",
+              "enum": [
+                "captured",
+                "known_empty",
+                "unavailable"
+              ],
+              "x-since": "1.1.0"
+            },
+            "method": {
+              "type": "string"
+            },
+            "url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "headers",
+            "body_text",
+            "body_truncated",
+            "body_bytes",
+            "body_encoding",
+            "body_content_type",
+            "method",
+            "url"
+          ],
+          "additionalProperties": true
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "body_text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body_truncated": {
+              "type": "boolean"
+            },
+            "body_bytes": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "body_encoding": {
+              "type": "string"
+            },
+            "body_content_type": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body_availability": {
+              "type": "string",
+              "enum": [
+                "captured",
+                "known_empty",
+                "unavailable"
+              ],
+              "x-since": "1.1.0"
+            },
+            "status": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "headers",
+            "body_text",
+            "body_truncated",
+            "body_bytes",
+            "body_encoding",
+            "body_content_type",
+            "status"
+          ],
+          "additionalProperties": true
+        },
+        "capture_source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "scenario_id",
+        "scenario_ref",
+        "executor",
+        "label_id",
+        "sample_label",
+        "role",
+        "role_index",
+        "timestamp",
+        "duration_ms",
+        "response_code",
+        "response_message",
+        "error_key",
+        "request",
+        "response",
+        "capture_source"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:4fd3cea5d8841d0072ac2a6f48164d1ed7346d4e41b77faf1052f20161a7676a",
+    "changes": "Add optional per-side body availability"
+  },
+  {
+    "id": "sample-event",
+    "version": "1.0.0",
+    "owner": "miniperf-sdk",
+    "producers": [
+      "SDK plugins",
+      "host"
+    ],
+    "consumers": [
+      "SDK plugins",
+      "host"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:sample-event:1.0.0",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "timestamp"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:ceca8333b680d034a53c4212fe91be9801c4f6381886d6d87165373cbc16382c",
+    "changes": "Initial SDK contract"
+  },
+  {
+    "id": "control-command",
+    "version": "1.0.0",
+    "owner": "miniperf-sdk",
+    "producers": [
+      "SDK plugins",
+      "host"
+    ],
+    "consumers": [
+      "SDK plugins",
+      "host"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:control-command:1.0.0",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "number"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "payload": {}
+      },
+      "required": [
+        "kind",
+        "revision",
+        "correlationId"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:1dd46856ab54660fd4b15688f003df82fa4715d8383d8c47e7000f37119c1619",
+    "changes": "Initial SDK contract"
+  },
+  {
+    "id": "plugin-manifest",
+    "version": "1.0.0",
+    "owner": "miniperf-sdk",
+    "producers": [
+      "SDK plugins",
+      "host"
+    ],
+    "consumers": [
+      "SDK plugins",
+      "host"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:plugin-manifest:1.0.0",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "packageVersion": {
+          "type": "string"
+        },
+        "sdkVersion": {
+          "type": "string"
+        },
+        "configSchema": {
+          "type": "object"
+        },
+        "hooks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sampleKinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "packageVersion",
+        "sdkVersion",
+        "configSchema",
+        "hooks",
+        "sampleKinds",
+        "controls",
+        "capabilities"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:1daf0cd5ba95fd99268cf2b8f2b2b67395a4e58f854d09aad8f87029fad58639",
+    "changes": "Initial SDK contract"
+  },
+  {
+    "id": "scenario-kpi",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "runner"
+    ],
+    "consumers": [
+      "result readers"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:scenario-kpi:1.0.0",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "scenario_id": {
+          "type": "string"
+        },
+        "scenario_ref": {
+          "type": "string"
+        },
+        "executor": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "source_kind": {
+          "const": "kpi"
+        },
+        "sample_kind": {
+          "enum": [
+            "transaction",
+            "step",
+            "request"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "all",
+            "passed",
+            "failed_error_code",
+            "failed_assertion",
+            null,
+            ""
+          ]
+        },
+        "count": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "rt_hist": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "x-unit": "milliseconds"
+        },
+        "sum_rt_ms": {
+          "type": "number"
+        },
+        "sumsq_rt_ms": {
+          "type": "number"
+        },
+        "min_rt_ms": {
+          "type": "number"
+        },
+        "max_rt_ms": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "schema_version",
+        "scenario_id",
+        "scenario_ref",
+        "timestamp",
+        "source_kind",
+        "executor"
+      ],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "passed",
+                  "failed_error_code",
+                  "failed_assertion"
+                ]
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          },
+          "then": {
+            "required": [
+              "count",
+              "sum_rt_ms",
+              "sumsq_rt_ms",
+              "min_rt_ms",
+              "max_rt_ms",
+              "rt_hist"
+            ]
+          }
+        }
+      ]
+    },
+    "digest": "sha256:4e2df198d92d42f803be780fd13fff65c3d391ebaad17f92eab0554b1f91b4cb",
+    "changes": "Initial numeric v1 scenario result"
+  },
+  {
+    "id": "scenario-error",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "runner"
+    ],
+    "consumers": [
+      "result readers"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:scenario-error:1.0.0",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "scenario_id": {
+          "type": "string"
+        },
+        "scenario_ref": {
+          "type": "string"
+        },
+        "executor": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "source_kind": {
+          "const": "error"
+        },
+        "aggregation": {
+          "const": "1s"
+        },
+        "sample_count": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "schema_version",
+        "scenario_id",
+        "scenario_ref",
+        "timestamp",
+        "source_kind",
+        "aggregation",
+        "sample_count"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:53f1a57393e8b7bd7676d6ee2be536f1342d5860fc49dda96157908ef2883021",
+    "changes": "Initial numeric v1 scenario result"
+  }
+]

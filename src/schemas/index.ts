@@ -1,0 +1,150 @@
+import { createHash } from 'node:crypto';
+import { Ajv2020 } from 'ajv/dist/2020.js';
+
+type Schema = Record<string, unknown>;
+type Version = `${number}.${number}.${number}`;
+export type BodyAvailability = 'captured' | 'known_empty' | 'unavailable';
+export interface BodySide {
+  headers: Record<string, string>; body_text: string | null; body_truncated: boolean;
+  body_bytes: number | null; body_encoding: string; body_content_type: string | null;
+  body_availability?: BodyAvailability;
+}
+export interface ErrorBodyItem {
+  schema_version: 1; scenario_id: string; scenario_ref: string; executor: string;
+  label_id: string; sample_label: string | null; role: 'first' | 'last' | 'last_n';
+  role_index: number; timestamp: number; duration_ms: number | null; response_code: string;
+  response_message: string | null; error_key: string; capture_source: string;
+  request: BodySide & { method: string; url: string | null };
+  response: BodySide & { status: number | null };
+}
+const str = { type: 'string' };
+const nullableString = { type: ['string', 'null'] };
+const nullableNumber = { type: ['number', 'null'] };
+const sideProperties = {
+  headers: { type: 'object', additionalProperties: str }, body_text: nullableString,
+  body_truncated: { type: 'boolean' }, body_bytes: nullableNumber,
+  body_encoding: str, body_content_type: nullableString,
+};
+const sideRequired = Object.keys(sideProperties);
+function evidenceSchema(version: Version): Schema {
+  const availability = version === '1.1.0' ? { body_availability: { type: 'string', enum: ['captured', 'known_empty', 'unavailable'], 'x-since': '1.1.0' } } : {};
+  const side = (extra: Schema) => ({ type: 'object', properties: { ...sideProperties, ...availability, ...extra }, required: [...sideRequired, ...Object.keys(extra)], additionalProperties: true });
+  const properties = {
+    schema_version: { const: 1 }, scenario_id: str, scenario_ref: str, executor: str,
+    label_id: str, sample_label: nullableString, role: { enum: ['first', 'last', 'last_n'] },
+    role_index: { type: 'integer', minimum: 0, maximum: 4 }, timestamp: { type: 'number', 'x-unit': 'epoch milliseconds' },
+    duration_ms: { ...nullableNumber, 'x-unit': 'milliseconds' }, response_code: str,
+    response_message: nullableString, error_key: str,
+    request: side({ method: str, url: nullableString }), response: side({ status: nullableNumber }), capture_source: str,
+  };
+  return { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:error-body-item:${version}`, title: 'Failed exchange evidence', type: 'object', properties, required: Object.keys(properties), additionalProperties: true };
+}
+function freeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+const entries: { id: string; version: Version; owner: string; producers: string[]; consumers: string[]; schema: Schema; digest: string; changes: string }[] = (['1.0.0', '1.1.0'] as const).map(version => {
+  const schema = evidenceSchema(version);
+  return { id: 'error-body-item', version, owner: 'miniperf', producers: ['capture adapters'], consumers: ['local evidence readers'], schema, digest: `sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`, changes: version === '1.0.0' ? 'Initial numeric v1 evidence format' : 'Add optional per-side body availability' };
+});
+const stringArray = { type: 'array', items: str };
+const sdkSchemas: Record<string, Schema> = {
+  'sample-event': { kind: str, timestamp: { type: 'number' } },
+  'control-command': { kind: str, revision: { type: 'number' }, correlationId: str, payload: {} },
+  'plugin-manifest': { id: str, packageVersion: str, sdkVersion: str, configSchema: { type: 'object' }, hooks: stringArray, sampleKinds: stringArray, controls: stringArray, capabilities: stringArray },
+};
+for (const [id, properties] of Object.entries(sdkSchemas)) {
+  const schema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:${id}:1.0.0`, type: 'object', properties, required: Object.keys(properties).filter(key => key !== 'payload'), additionalProperties: true };
+  entries.push({ id, version: '1.0.0', owner: 'miniperf-sdk', producers: ['SDK plugins', 'host'], consumers: ['SDK plugins', 'host'], schema, digest: `sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`, changes: 'Initial SDK contract' });
+}
+const scenarioBase = { schema_version: { const: 1 }, scenario_id: str, scenario_ref: str, executor: str, timestamp: { type: ['number', 'string'] }, label: str };
+for (const kind of ['kpi', 'error'] as const) {
+  const properties: Schema = kind === 'kpi' ? {
+    ...scenarioBase, source_kind: { const: 'kpi' }, sample_kind: { enum: ['transaction', 'step', 'request'] },
+    outcome: { enum: ['all', 'passed', 'failed_error_code', 'failed_assertion', null, ''] },
+    count: { type: 'number', exclusiveMinimum: 0 }, rt_hist: { type: 'object', additionalProperties: { type: 'number' }, 'x-unit': 'milliseconds' },
+    ...Object.fromEntries(['sum_rt_ms', 'sumsq_rt_ms', 'min_rt_ms', 'max_rt_ms'].map(key => [key, { type: 'number' }])),
+  } : { ...scenarioBase, source_kind: { const: 'error' }, aggregation: { const: '1s' }, sample_count: { type: 'number', exclusiveMinimum: 0 } };
+  const required = ['schema_version', 'scenario_id', 'scenario_ref', 'timestamp', 'source_kind', ...(kind === 'kpi' ? ['executor'] : ['aggregation', 'sample_count'])];
+  const schema: Schema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:scenario-${kind}:1.0.0`, type: 'object', properties, required, additionalProperties: true };
+  if (kind === 'kpi') schema.allOf = [{ if: { properties: { outcome: { enum: ['passed', 'failed_error_code', 'failed_assertion'] } }, required: ['outcome'] }, then: { required: ['count', 'sum_rt_ms', 'sumsq_rt_ms', 'min_rt_ms', 'max_rt_ms', 'rt_hist'] } }];
+  entries.push({ id: `scenario-${kind}`, version: '1.0.0', owner: 'miniperf', producers: ['runner'], consumers: ['result readers'], schema, digest: `sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`, changes: 'Initial numeric v1 scenario result' });
+}
+export const catalog = freeze(entries);
+const ajv = new Ajv2020({ allErrors: true, strict: false });
+const validators = new Map(catalog.map(entry => [`${entry.id}@${entry.version}`, ajv.compile(entry.schema)]));
+function entryFor(id: string, version: string) {
+  const entry = catalog.find(entry => entry.id === id && entry.version === version);
+  if (!entry) throw new Error(`Unknown schema ${id}@${version}`);
+  return entry;
+}
+export function validate(id: string, version: string, value: unknown): string[] {
+  entryFor(id, version);
+  const validator = validators.get(`${id}@${version}`)!;
+  if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
+  if (id !== 'error-body-item') return [];
+  const item = value as ErrorBodyItem;
+  const errors: string[] = [];
+  const size = (label: string, text: string | null, max: number) => {
+    if (text !== null && Buffer.byteLength(text, 'utf8') > max) errors.push(`${label} exceeds ${max} bytes`);
+  };
+  size('request.url', item.request.url, 8192);
+  size('response_message', item.response_message, 2048);
+  for (const [name, side] of [['request', item.request], ['response', item.response]] as const) {
+    size(`${name}.headers`, JSON.stringify(side.headers), 16384);
+    size(`${name}.body_text`, side.body_text, side.body_encoding === 'base64' ? 87384 : 65536);
+  }
+  return errors;
+}
+export function inferVersion(id: string, value: unknown): Version {
+  if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
+  if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
+  return minimumVersion(id, value);
+}
+export function minimumVersion(id: string, value: unknown): Version {
+  if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
+  const item = value as Partial<ErrorBodyItem> | null;
+  if (!item || item.schema_version !== 1) throw new Error('Unsupported evidence wire version');
+  return item.request?.body_availability !== undefined || item.response?.body_availability !== undefined ? '1.1.0' : '1.0.0';
+}
+
+/** Compare published schemas conservatively: unknown constraint changes require manual review. */
+export function checkCompatibility(before: Schema, after: Schema, oldVersion: string, newVersion: string, change: string): string[] {
+  const errors: string[] = [];
+  const parse = (v: string) => /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(v)?.slice(1).map(Number);
+  const old = parse(oldVersion), next = parse(newVersion);
+  if (!old || !next) return ['Versions must be semver'];
+  let additive = false, metadata = false, breaking = false;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const walk = (a: Schema, b: Schema, path: string) => {
+    const oldProps = (a.properties ?? {}) as Record<string, Schema>;
+    const newProps = (b.properties ?? {}) as Record<string, Schema>;
+    for (const key of Object.keys(oldProps)) {
+      if (!(key in newProps)) { errors.push(`${path}/${key} removed`); breaking = true; }
+      else walk(oldProps[key], newProps[key], `${path}/${key}`);
+    }
+    for (const key of Object.keys(newProps)) if (!(key in oldProps)) additive = true;
+    const oldRequired = (a.required ?? []) as string[], newRequired = (b.required ?? []) as string[];
+    for (const key of newRequired) if (!oldRequired.includes(key)) { errors.push(`${path}/${key} newly required`); breaking = true; }
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (key === 'properties' || key === 'required') continue;
+      if (same(a[key], b[key])) continue;
+      if (['title', 'description', 'examples', 'default', '$id', 'x-since', 'deprecated'].includes(key)) {
+        if (key === 'default') { errors.push(`${path} default changed`); breaking = true; }
+        else metadata = true;
+      } else if (key === 'items' && a[key] && b[key] && typeof a[key] === 'object' && typeof b[key] === 'object') walk(a[key] as Schema, b[key] as Schema, `${path}/*`);
+      else if (key === 'enum' && Array.isArray(a[key]) && Array.isArray(b[key]) && (a[key] as unknown[]).every(v => (b[key] as unknown[]).includes(v))) additive = true;
+      else { errors.push(`${path} constraint ${key} changed`); breaking = true; }
+    }
+  };
+  walk(before, after, '$');
+  if (additive || metadata || breaking) {
+    if (!change.trim()) errors.push('Change record required');
+    if (next[0] !== old[0] || next[1] < old[1] || (next[1] === old[1] && next[2] <= old[2])) errors.push('Version must increase within the same major');
+    if (additive && next[1] <= old[1]) errors.push('Additive change requires a minor bump');
+  } else if (oldVersion !== newVersion) errors.push('Unchanged schema must retain its version');
+  return errors;
+}
