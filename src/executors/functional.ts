@@ -5,6 +5,7 @@ import { delimiter, join, relative, resolve } from 'node:path';
 import { readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
 import { observedFailures } from './functional/trace.js';
 import { stringify as stringifyYaml } from 'yaml';
+import { stableLabelCatalogId, errorSignature } from '../error-identity.js';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 
 type Execution = { scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; moduleSettings?: Record<string, unknown>; settings?: Record<string, unknown>; captureErrorBodies?: boolean; runId?: string; sessionId?: string; runnerId?: string };
@@ -55,15 +56,33 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
           const unsupported = Object.keys(execution.scenario).filter(key => key !== 'requests');
           if (unsupported.length) throw new Error(`Unsupported generated scenario option: ${unsupported.join(', ')}`);
           if (executor === 'selenium') {
-            const urls = (execution.scenario.requests as unknown[]).map((value,index) => {
-              if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) throw new Error(`Unsupported Selenium navigation at ${index}`);
-              return value;
-            });
+            const actions: {kind:string; locator?:string; value?:string; by?:string}[] = [];
+            const parseAction = (raw: unknown) => {
+              const pair = typeof raw === 'string' ? [raw, undefined] : raw && typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).length === 1 ? Object.entries(raw)[0] : [];
+              if (typeof pair[0] !== 'string') throw new Error('Unsupported Selenium action');
+              const match = /^(go|assertTitle|clickBy(?:ID|CSS|XPath)|typeBy(?:ID|CSS|XPath)|assertTextBy(?:ID|CSS|XPath)|assertValueBy(?:ID|CSS|XPath))\((.*)\)$/.exec(pair[0]);
+              if (!match) throw new Error(`Unsupported Selenium action: ${pair[0]}`);
+              const kind = match[1], argument = match[2];
+              if (kind === 'go') { if (!/^https?:\/\//i.test(argument)) throw new Error('Invalid Selenium URL'); actions.push({kind:'go',value:argument}); return; }
+              if (kind === 'assertTitle') { actions.push({kind:'assertTitle',value:argument}); return; }
+              const named = /^(click|type|assertText|assertValue)By(ID|CSS|XPath)$/.exec(kind)!;
+              if (!argument || (named[1] !== 'click' && typeof pair[1] !== 'string')) throw new Error('Invalid Selenium action arguments');
+              actions.push({kind:named[1],by:named[2],locator:argument,...(named[1] === 'click' ? {} : {value:pair[1] as string})});
+            };
+            for (const [index, raw] of (execution.scenario.requests as unknown[]).entries()) {
+              if (typeof raw === 'string') { parseAction(`go(${raw})`); continue; }
+              if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`Unsupported Selenium navigation at ${index}`);
+              const request = raw as Record<string,unknown>;
+              if (Object.keys(request).some(key => !['url','label','actions'].includes(key))) throw new Error(`Unsupported Selenium request option at ${index}`);
+              if (request.url !== undefined) { if(typeof request.url !== 'string') throw new Error('Invalid Selenium URL'); parseAction(`go(${request.url})`); }
+              if (request.actions !== undefined) { if (!Array.isArray(request.actions)) throw new Error('Selenium actions must be a list'); for (const action of request.actions) parseAction(action); }
+              if (!request.url && !request.actions) throw new Error('Empty Selenium request');
+            }
             for (const key of ['chromeBinary','driverPath']) if (settings[key] !== undefined && typeof settings[key] !== 'string') throw new Error(`Invalid ${key}`);
             for (const key of ['headless','noSandbox']) if (settings[key] !== undefined && typeof settings[key] !== 'boolean') throw new Error(`Invalid ${key}`);
             script = join(dir, 'test_generated.py');
-            const payload = JSON.stringify(JSON.stringify({urls,chromeBinary:settings.chromeBinary ?? null,driverPath:settings.driverPath ?? null,headless:settings.headless === true,noSandbox:settings.noSandbox === true}));
-            await writeFile(script, `import json\nfrom selenium import webdriver\nfrom selenium.webdriver.chrome.service import Service\ndef test_browser():\n    config = json.loads(${payload})\n    options = webdriver.ChromeOptions()\n    if config['chromeBinary']: options.binary_location = config['chromeBinary']\n    if config['headless']: options.add_argument('--headless=new')\n    if config['noSandbox']: options.add_argument('--no-sandbox')\n    driver = webdriver.Chrome(options=options, service=Service(config['driverPath']) if config['driverPath'] else Service())\n    try:\n        for url in config['urls']: driver.get(url)\n    finally:\n        driver.quit()\n`);
+            const payload = JSON.stringify(JSON.stringify({actions,chromeBinary:settings.chromeBinary ?? null,driverPath:settings.driverPath ?? null,headless:settings.headless === true,noSandbox:settings.noSandbox === true,capture:execution.captureErrorBodies !== false,evidencePath:join(dir,'selenium-evidence.json')}));
+            await writeFile(script, `import json, base64\nfrom selenium import webdriver\nfrom selenium.webdriver.chrome.service import Service\nfrom selenium.webdriver.common.by import By\ndef test_browser():\n    config = json.loads(${payload})\n    options = webdriver.ChromeOptions()\n    if config['chromeBinary']: options.binary_location = config['chromeBinary']\n    if config['headless']: options.add_argument('--headless=new')\n    if config['noSandbox']: options.add_argument('--no-sandbox')\n    if config['capture']: options.set_capability('goog:loggingPrefs', {'performance':'ALL'})\n    driver = webdriver.Chrome(options=options, service=Service(config['driverPath']) if config['driverPath'] else Service())\n    try:\n        if config['capture']: driver.execute_cdp_cmd('Network.enable', {})\n        for action in config['actions']:\n            kind = action['kind']\n            if kind == 'go': driver.get(action['value']); continue\n            if kind == 'assertTitle': assert driver.title == action['value']; continue\n            by = {'ID': By.ID, 'CSS': By.CSS_SELECTOR, 'XPath': By.XPATH}[action['by']]\n            element = driver.find_element(by, action['locator'])\n            if kind == 'click': element.click()\n            elif kind == 'type': element.clear(); element.send_keys(action['value'])\n            elif kind == 'assertText': assert element.text.strip() == action['value'].strip()\n            elif kind == 'assertValue': assert (element.get_attribute('value') or '').strip() == action['value'].strip()\n    finally:\n        try:\n            if config['capture']:\n                requests, responses = {}, []\n                for entry in driver.get_log('performance'):\n                    event = json.loads(entry['message'])['message']\n                    method, params = event.get('method'), event.get('params', {})\n                    if method == 'Network.requestWillBeSent': requests[params['requestId']] = params\n                    if method == 'Network.responseReceived' and params['response'].get('status', 0) >= 400: responses.append(params)\n                captured = []\n                for response in responses:\n                    request = requests.get(response['requestId'])\n                    if not request: continue\n                    try:\n                        body = driver.execute_cdp_cmd('Network.getResponseBody', {'requestId':response['requestId']})\n                        data = base64.b64decode(body['body']) if body.get('base64Encoded') else body['body'].encode('utf-8')\n                        if len(data) > 2097152: raise ValueError('Selenium response evidence exceeds processing budget')\n                        body64, bodyError = base64.b64encode(data).decode('ascii'), None\n                    except Exception:\n                        body64, bodyError = None, 'response body unavailable or exceeds evidence budget'\n                    captured.append({'request':request, 'response':response, 'body64':body64, 'bodyError':bodyError})\n                with open(config['evidencePath'], 'w', encoding='utf-8') as stream: json.dump(captured, stream)\n        finally:\n            driver.quit()\n`);
           } else {
           const requests = (execution.scenario.requests as unknown[]).map((value, index) => {
             const item = typeof value === 'string' ? {url:value} : value;
@@ -144,6 +163,23 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
           }
           if (result.code === 0 && cases.length === 0) throw new Error(`${executor} produced no native result report: ${failure.trim()}`);
           for (const event of caseEvents(cases, {scenarioId, ...(execution.scenarioName ? {scenarioRef:execution.scenarioName} : {}), executor})) await context.emit(event);
+          if (executor === 'selenium' && generated && execution.captureErrorBodies !== false) {
+            try {
+              const path = join(dir, 'selenium-evidence.json');
+              if ((await stat(path)).size > 16 * 1024 * 1024) throw new Error('Selenium evidence exceeds processing budget');
+              const captures = JSON.parse(await readFile(path, 'utf8')) as any[];
+              const label = cases[0]?.label ?? 'test_browser';
+              for (const capture of captures) {
+                const request = capture.request.request, response = capture.response.response;
+                const status = Number(response.status), message = String(response.statusText ?? ''), timestamp = Math.round(Number(capture.request.wallTime) * 1000);
+                if (!Number.isFinite(status) || !Number.isFinite(timestamp) || typeof request.url !== 'string') throw new Error('Invalid Selenium network evidence');
+                if (capture.bodyError) await context.emit({kind:'diagnostic',timestamp,executor,scenarioId,message:String(capture.bodyError)});
+                const body = typeof capture.body64 === 'string' ? Buffer.from(capture.body64, 'base64') : null;
+                const evidence = {scenario_id:scenarioId,scenario_ref:execution.scenarioName ?? scenarioId,executor,label_id:stableLabelCatalogId(label),sample_label:label,timestamp,duration_ms:null,response_code:String(status),response_message:message,error_key:errorSignature(String(status),message),capture_source:'selenium-cdp',request:{method:request.method,url:request.url,headers:request.headers ?? {},body:typeof request.postData === 'string' ? request.postData : null,body_availability:typeof request.postData === 'string' ? (request.postData.length ? 'captured' : 'known_empty') : 'unavailable'},response:{status,headers:response.headers ?? {},body,body_content_type:response.mimeType ?? null,body_availability:body ? (body.length ? 'captured' : 'known_empty') : 'unavailable'}};
+                await context.emit({kind:'failed-exchange',timestamp,evidence});
+              }
+            } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+          }
           for (const trace of traces) for (const evidence of await observedFailures(trace.path, trace.label, scenarioId, execution.scenarioName ?? scenarioId)) await context.emit({ kind: 'failed-exchange', timestamp: evidence.timestamp as number, evidence });
         }
         if (result.code !== 0) throw new Error(`${executor} exited ${result.code ?? result.signal}: ${failure.trim() || 'native test run failed'}`);
