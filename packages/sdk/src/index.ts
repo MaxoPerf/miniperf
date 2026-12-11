@@ -1,0 +1,52 @@
+/** Public extension contract. Hooks may be synchronous or asynchronous. */
+export const SDK_VERSION = '0.1.0';
+export type Awaitable<T> = T | Promise<T>;
+export interface SampleEvent { kind: string; timestamp: number; [field: string]: unknown }
+export interface LifecycleContext {
+  signal: AbortSignal;
+  /** Implementations must await this call to respect the host's queue budget. */
+  emit(event: SampleEvent): Promise<void>;
+  reportFailure(error: unknown): void;
+}
+export interface LifecycleInstance {
+  prepare?(context: LifecycleContext): Awaitable<void>;
+  startup?(context: LifecycleContext): Awaitable<void>;
+  /** Return true when this instance has finished. */
+  check(context: LifecycleContext): Awaitable<boolean>;
+  shutdown?(context: LifecycleContext): Awaitable<void>;
+  postProcess?(context: LifecycleContext): Awaitable<void>;
+}
+export interface LifecycleModule { create(config: unknown, context: LifecycleContext): Awaitable<LifecycleInstance> }
+export interface Reporter { onSample?(sample: SampleEvent, context: LifecycleContext): Awaitable<void>; flush?(context: LifecycleContext): Awaitable<void> }
+export interface Panel { render?(context: LifecycleContext): Awaitable<string> }
+export interface Installer { install(config: unknown, context: LifecycleContext): Awaitable<void> }
+export interface Provider { create(config: unknown, context: LifecycleContext): Awaitable<LifecycleInstance> }
+export interface ControlCommand { kind: string; revision: number; correlationId: string; payload?: unknown }
+export interface Tool { run(args: readonly string[], context: LifecycleContext): Awaitable<number> }
+export interface PluginManifest {
+  id: string;
+  packageVersion: string;
+  sdkVersion: string;
+  configSchema: Record<string, unknown>;
+  hooks: string[];
+  sampleKinds: string[];
+  controls: string[];
+  /** Host capabilities required by this plugin. */
+  capabilities: string[];
+}
+export interface PluginContributions {
+  executors?: Record<string, LifecycleModule>;
+  readers?: Record<string, LifecycleModule>;
+  generators?: Record<string, LifecycleModule>;
+  converters?: Record<string, LifecycleModule>;
+  provisioners?: Record<string, Provider>;
+  services?: Record<string, LifecycleModule>;
+  aggregators?: Record<string, LifecycleModule>;
+  listeners?: Record<string, LifecycleModule>;
+  reporters?: Record<string, Reporter>;
+  installers?: Record<string, Installer>;
+  providers?: Record<string, Provider>;
+  panels?: Record<string, Panel>;
+  tools?: Record<string, Tool>;
+}
+export interface Plugin { manifest: PluginManifest; contributions: PluginContributions }
