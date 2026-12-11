@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
 import { ResultAggregator, type SampleObservation, type HistoricalObservation, type HistoricalErrorRow } from './results.js';
-import { LdjsonWriter, redactResultText } from './ldjson.js';
+import { LdjsonWriter, redactResultCodes, redactResultText } from './ldjson.js';
 import { createEvidenceStore, redactEvidenceText, type EvidenceSample } from './evidence.js';
 import { countsUnmeasuredReplayConnect } from './executors/replay.js';
 import type { RunCriteria } from './run-criteria.js';
@@ -20,6 +20,7 @@ function shareableObservation<T extends SampleObservation | HistoricalObservatio
     ...sample, scenarioRef: redactEvidenceText(sample.scenarioRef ?? sample.scenarioId),
     label: redactEvidenceText(sample.label),
     ...(sample.stepLabel !== undefined && {stepLabel:redactEvidenceText(sample.stepLabel)}),
+    ...(typeof sample.responseCode === 'string' && {responseCode:redactResultText(sample.responseCode)}),
     ...(sample.error && {error:{code:redactEvidenceText(sample.error.code),message:redactEvidenceText(sample.error.message)}}),
   };
 }
@@ -50,7 +51,7 @@ export async function createRunOutput(directory: string, settings: Record<string
     const timestamp=typeof value.timestamp==='number'?value.timestamp:Date.parse(String(value.timestamp))/1000;if(!Number.isSafeInteger(timestamp)||timestamp<0)throw new Error('Replay timestamp must be whole epoch seconds');
     const row={...value,timestamp};if(kind==='kpi'){
       if (managed && isUntimedMarker(row)) throw new Error('Managed v1 output does not support untimed observations');
-      const typed=row as unknown as HistoricalKpiRow;const key=JSON.stringify([typed.runner_id??null,typed.timestamp,typed.scenario_id,typed.scenario_ref??null,typed.executor,typed.label,typed.sample_kind??'transaction',typed.step_label??'',typed.outcome??'all']);const old=replayKpis.get(key);if(old&&canonical(old)!==canonical(typed))throw new Error('Conflicting replay KPI rows');if(!old){reserveReplay(typed);writer.holdReplaySecond(timestamp,typed.executor,typed.scenario_id);replayKpis.set(key,typed);}
+      const typed=redactResultCodes(row) as unknown as HistoricalKpiRow;const key=JSON.stringify([typed.runner_id??null,typed.timestamp,typed.scenario_id,typed.scenario_ref??null,typed.executor,typed.label,typed.sample_kind??'transaction',typed.step_label??'',typed.outcome??'all']);const old=replayKpis.get(key);if(old&&canonical(old)!==canonical(typed))throw new Error('Conflicting replay KPI rows');if(!old){reserveReplay(typed);writer.holdReplaySecond(timestamp,typed.executor,typed.scenario_id);replayKpis.set(key,typed);}
     } else {
       const typed=row as unknown as HistoricalErrorRow & Record<string,unknown>;
       if(typeof typed.scenario_id!=='string'||typeof typed.executor!=='string'||typeof typed.label!=='string'||typeof typed.responseCode!=='string'||typeof typed.responseMessage!=='string'||!['assertion','error','unknown'].includes(typed.errorType)||!Number.isSafeInteger(typed.sample_count)||typed.sample_count<1)throw new Error('Invalid replay error row');

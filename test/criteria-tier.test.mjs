@@ -47,6 +47,23 @@ test('each closed-second and cumulative rule selects exactly one scoped tier liv
   assert.throws(()=>parseCriterion(rule('all','hits',1)),/tier/);
 });
 
+test('transaction p100 uses the native HDR lower bound and other tiers use their measured millisecond bin',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'criteria-hdr-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const tiers=['transaction','step','request'];
+  const plan={services:[],executions:[],reporting:[{module:'passfail',criteria:tiers.map(tier=>
+    rule(tier,'p100',tier==='transaction'?'2048ms':'2049ms'))}]};
+  const live=new RunCriteria(plan,()=>{});
+  const out=await createRunOutput(dir,{},live,'runner',true);
+  for (const tier of tiers) await out.accept({...observed('scope',tier,'passed','200'),elapsedMs:2049});
+  await out.finish();
+  live.finish();
+  const saved=new RunCriteria(plan,()=>{});
+  saved.addHistoricalRows((await readFile(out.writer.kpiPath,'utf8')).trim().split('\n').map(JSON.parse),[]);
+  saved.finish();
+  for (const criteria of [live,saved]) assert.deepEqual(criteria.reports().map(r=>r.triggered),[true,true,true]);
+});
+
 test('real Vegeta request failure exits 3 through YAML and saved replay', {skip:!process.env.MINIPERF_VEGETA_PATH},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'vegeta-tier-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -60,7 +77,7 @@ test('real Vegeta request failure exits 3 through YAML and saved replay', {skip:
   async function run(expected) {
     await writeFile(join(dir,'run.yml'),stringify(config));
     let code=0,log='';
-    try {const result=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'-n','run.yml'],{cwd:dir,env:{...process.env,HOME:dir},timeout:20000}); log=result.stdout+result.stderr;}
+    try {const result=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'-n','--exclude-failed-transactions','run.yml'],{cwd:dir,env:{...process.env,HOME:dir},timeout:20000}); log=result.stdout+result.stderr;}
     catch(error){code=error.code;log=error.stdout+error.stderr;}
     assert.equal(code,expected,log);
     if(expected===3)assert.match(log,/Failed checkout request/);

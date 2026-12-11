@@ -16,7 +16,10 @@ test('CLI generated k6 cohort drains one held worker and preserves remaining wor
  const target=httpServer((req,res)=>{const entry={cookie:req.headers.cookie ?? '',released:false,release(){if(!entry.released){entry.released=true;if(!entry.cookie)res.setHeader('Set-Cookie',`sid=${++cookieId}; Path=/`);res.end('ok');}}};requests.push(entry);res.on('close',()=>{if(!entry.released)interrupted++;});});
  target.listen(0,'127.0.0.1');await once(target,'listening');t.after(()=>{requests.forEach(x=>x.release());target.closeAllConnections();target.close();});
  const config=join(dir,'config.json'),socket=join(dir,'control.sock'),token='cohort-control-secret';
- await writeFile(config,JSON.stringify({settings:{'artifacts-dir':join(dir,'artifacts'),captureErrorBodies:false},execution:{executor:'k6',scenario:'checkout',concurrency:2,iterations:5,'cohort-control':{'max-vus':3}},scenarios:{checkout:{requests:[{url:`http://127.0.0.1:${target.address().port}/held`,label:'held'}]}}}));
+ const xml=join(dir,'artifacts','criteria.xml');
+ const criteria=[...['<','>'].map(condition=>({tier:'transaction',subject:'rc200',label:'held',condition,threshold:5})),
+   {tier:'request',subject:'hits',condition:'=',threshold:0}];
+ await writeFile(config,JSON.stringify({settings:{'artifacts-dir':join(dir,'artifacts'),captureErrorBodies:false},reporting:[{module:'passfail',criteria},{module:'junit-xml','data-source':'pass-fail',filename:xml}],execution:{executor:'k6',scenario:'checkout',concurrency:2,iterations:5,'cohort-control':{'max-vus':3}},scenarios:{checkout:{requests:[{url:`http://127.0.0.1:${target.address().port}/held`,label:'held'}]}}}));
  const child=spawn(process.execPath,['dist/cli.js','--no-system-configs','--quiet',config],{cwd:process.cwd(),env:{...process.env,HOME:dir,MINIPERF_CONTROL_SOCKET:socket,MINIPERF_CONTROL_TOKEN:token,MINIPERF_CONTROL_RUN_ID:'run-cohort',MAXOPERF_RUNNER_ID:'runner-cohort'},stdio:['ignore','pipe','pipe']});
  let logs='';child.stdout.on('data',x=>logs+=x);child.stderr.on('data',x=>logs+=x);t.after(async()=>{if(child.exitCode===null && child.signalCode===null){child.kill('SIGINT');await once(child,'close');}});
  const actor=await until(async()=>{if(child.exitCode!==null)throw Error('CLI exited: '+logs);try{return (await call(socket,{id:'targets',token,op:'targets'})).targets?.find(x=>x.actorId==='k6:1' && x.observed?.workers?.length===2);}catch{return undefined;}});
@@ -36,6 +39,10 @@ test('CLI generated k6 cohort drains one held worker and preserves remaining wor
  const files=await readdir(join(dir,'artifacts')); const kpi=files.find(x=>x.startsWith('maxoperf-kpi')&&x.endsWith('.ldjson'));assert.ok(kpi);
  const rows=(await readFile(join(dir,'artifacts',kpi),'utf8')).trim().split('\n').map(JSON.parse);
  assert.equal(rows.filter(x=>x.label==='held'&&x.outcome==='passed').reduce((n,x)=>n+x.count,0),5);
+ const report=await readFile(xml,'utf8');
+ assert.equal((report.match(/Criterion data unavailable/g)??[]).length,1,report);
+ assert.match(report,/<testcase classname="pass_fail" name="hits=0"><error message="Criterion data unavailable"/);
+ assert.equal(report.includes('pass/fail criteria triggered'),false,report);
 });
 
 test('force stop interrupts a held cohort iteration and reports the distinction', {skip:!process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to real k6'}, async t=>{

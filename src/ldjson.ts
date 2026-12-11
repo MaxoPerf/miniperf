@@ -38,6 +38,23 @@ export function redactResultText(text: string): string {
     .replace(/\b([\w-]*(?:password|passwd|secret|token|api[-_]?key|credential))\s*[:=]\s*([^\s,;]+)/gi, '$1: ********');
 }
 
+/** Apply the same result-text policy to opaque code keys as the error stream. */
+export function redactResultCodes(row:Record<string,unknown>):Record<string,unknown> {
+  const values = row.response_code_counts as Record<string,number> | undefined;
+  let protectedRow = row;
+  if (values && Object.keys(values).some(code => redactResultText(code) !== code)) {
+    const safe = new Map<string,number>();
+    for (const [code,n] of Object.entries(values)) {
+      const key = redactResultText(code);
+      safe.set(key,(safe.get(key) ?? 0) + n);
+    }
+    protectedRow = {...row,response_code_counts:Object.fromEntries(safe)};
+  }
+  if (Array.isArray(row.outcome_segments))
+    protectedRow = {...protectedRow,outcome_segments:row.outcome_segments.map(redactResultCodes)};
+  return protectedRow;
+}
+
 /** An append-only, bounded writer. Await every operation to propagate backpressure. */
 export class LdjsonWriter {
   readonly kpiPath: string;
@@ -230,7 +247,7 @@ export class LdjsonWriter {
   private async writeRows({kpis,errors,untimed}:OutputRows):Promise<void> {
     const output=materializeOutcomeRows(kpis,this.managedKpis);
     await this.writeSidecar(untimed);
-    if (output.length) await this.kpi.writeFile(output.map(row=>JSON.stringify(row)).join('\n')+'\n');
+    if (output.length) await this.kpi.writeFile(output.map(row=>JSON.stringify(redactResultCodes(row))).join('\n')+'\n');
     if (errors.length) await this.error.writeFile(errors.map(row=>JSON.stringify(row)).join('\n')+'\n');
   }
   private async writeSidecar(rows: readonly UntimedKpiRow[]): Promise<void> {

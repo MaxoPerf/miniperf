@@ -1,3 +1,4 @@
+import {combineResponseCodes, remainingResponseCodes, validateResponseCodes, type ResponseCodes} from './kpi-response-codes.js';
 import {readGauges, type GaugeRow, type GaugeState} from './kpi-gauges.js';
 import {combineNativeMetrics} from './kpi-native-metrics.js';
 import { expandOutcomeRows } from './outcome-segments.js';
@@ -7,6 +8,7 @@ import type { SampleKind, SampleOutcome } from './results.js';
  * Callers must attach runner_id from the source envelope when mixing runner partitions.
  */
 export interface HistoricalKpiRow extends GaugeRow {
+  response_code_counts?: ResponseCodes;
   Latency?:number|null; Connect?:number|null;
   source_kind: 'kpi'; timestamp: number; scenario_id: string; scenario_ref?: string; executor: string;
   avg_lt?: number|null; avg_ct?: number|null; bytes?: number|null;
@@ -20,6 +22,7 @@ export interface HistoricalFilter {
   stepLabel?: string; outcome?: SampleOutcome | 'all'; fromMs?: number; toMs?: number;
 }
 export interface HistoricalSummary extends GaugeState {
+  responseCodes: ResponseCodes | null;
   concurrency:number|null;
   count: number | null; outcomes: Record<SampleOutcome, number> | null;
   avgLatencySeconds: number|null; avgConnectSeconds: number|null; bytes:number|null;
@@ -45,11 +48,13 @@ function validate(row: HistoricalKpiRow): void {
   if (normalized(row) !== 'all' && !allowed.includes(normalized(row) as SampleOutcome)) throw new TypeError('invalid historical outcome');
   for (const n of [row.sum_rt_ms, row.sumsq_rt_ms, row.min_rt_ms, row.max_rt_ms]) if (n !== undefined && (!Number.isFinite(n) || n < 0)) throw new TypeError('invalid historical moments');
   readGauges(row);
+  validateResponseCodes(row);
   for (const n of [row.Latency,row.Connect,row.avg_lt,row.avg_ct,row.bytes]) if (n != null && (!Number.isFinite(n) || n < 0)) throw new TypeError('Invalid historical native KPI metric');
   if (row.rt_hist) for (const [ms,n] of Object.entries(row.rt_hist)) if (!/^(0|[1-9]\d*)$/.test(ms) || !Number.isSafeInteger(n) || n <= 0) throw new TypeError('invalid historical histogram');
 }
 const same = (a: number, b: number) => Math.abs(a-b) <= 1e-9 * Math.max(1,Math.abs(a),Math.abs(b));
 function verifySubsets(all: HistoricalKpiRow, subsets: HistoricalKpiRow[], complete: boolean): void {
+  remainingResponseCodes(all,subsets);
   for (const field of ['sum_rt_ms','sumsq_rt_ms'] as const) {
     if (all[field] === undefined) continue;
     const measured = subsets.filter(row => row[field] !== undefined);
@@ -77,10 +82,13 @@ function passedPopulation(all: HistoricalKpiRow, passed: HistoricalKpiRow | unde
     if (!exact) return all;
     return {...all, ...exact, rt_hist:hasFullHistogram(exact) ? exact.rt_hist : all.rt_hist};
   }
-  if (exact && hasFullHistogram(exact)) return exact;
-  const result = exact ?? {source_kind:all.source_kind, timestamp:all.timestamp, scenario_id:all.scenario_id,
+  let result: HistoricalKpiRow = exact ?? {source_kind:all.source_kind, timestamp:all.timestamp, scenario_id:all.scenario_id,
     executor:all.executor, label:all.label, outcome:'passed', count};
-  if (!hasFullHistogram(all) || failures.reduce((n,row) => n + row.count, 0) !== all.fail || !failures.every(hasFullHistogram)) return result;
+  const allFailures = failures.reduce((n,row) => n + row.count, 0) === all.fail;
+  if (!result.response_code_counts && all.response_code_counts && allFailures && failures.every(row => row.response_code_counts))
+    result = {...result,response_code_counts:remainingResponseCodes(all,failures)};
+  if (exact && hasFullHistogram(exact)) return result;
+  if (!hasFullHistogram(all) || !allFailures || !failures.every(hasFullHistogram)) return result;
   const hist = {...all.rt_hist};
   for (const row of failures) for (const [ms,weight] of Object.entries(row.rt_hist)) {
     hist[ms] -= weight;
@@ -109,7 +117,7 @@ export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: His
   for (const group of groups.values()) {
     const byOutcome = new Map<string, HistoricalKpiRow>();
     for (const r of group) { const key = normalized(r); if (byOutcome.has(key)) throw new Error('duplicate or ambiguous historical KPI row'); byOutcome.set(key,r); }
-    const all = byOutcome.get('all');
+    let all = byOutcome.get('all');
     const segmented = allowed.map(o => byOutcome.get(o)).filter((r): r is HistoricalKpiRow => !!r);
     const classifiedCount = segmented.reduce((n,r)=>n+r.count,0);
     const passed = byOutcome.get('passed'), failed = classifiedCount-(passed?.count??0);
@@ -122,6 +130,10 @@ export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: His
           (verdicts && ((passed?.count??0)>all.succ! || failed>all.fail!)))
         throw Error('inconsistent blended and segmented counts');
       verifySubsets(all,segmented,complete);
+      if (complete && !all.response_code_counts) {
+        const codes = combineResponseCodes(segmented.map(row => row.response_code_counts));
+        if (codes) all = {...all,response_code_counts:codes};
+      }
     }
     const classesKnown = complete || (verdicts && failed===all!.fail);
     if (!requested) {
@@ -155,7 +167,7 @@ export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: His
     let n=0; for (const [ms,weight] of Object.entries(hist).sort(([a],[b]) => Number(a)-Number(b))) { n+=weight; if (n >= count*q) return Number(ms); }
     return null;
   };
-  const metrics = combineNativeMetrics((unavailableSelection ? [] : selected).map(row => ({...readGauges(row),count:row.count,
+  const metrics = combineNativeMetrics((unavailableSelection ? [] : selected).map(row => ({...readGauges(row),count:row.count, responseCodes:row.response_code_counts ?? null,
     bytes:row.bytes ?? null, avgLatencySeconds:row.avg_lt ?? (row.Latency == null ? null : row.Latency/1000), avgConnectSeconds:row.avg_ct ?? (row.Connect == null ? null : row.Connect/1000)})));
   return {...metrics, count, knownOutcomes:totals, knownFailures, unknownVerdicts, outcomes: segmentation ? totals : null, segmentation: segmentation ? 'available' : 'unavailable',
     sumRtMs: sum, sumsqRtMs: sumsq,

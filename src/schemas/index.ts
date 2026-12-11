@@ -1,3 +1,4 @@
+import {remainingResponseCodes, validateResponseCodes, type ResponseCodes} from '../kpi-response-codes.js';
 import type { SampleKind } from '../results.js';
 import {readGauges, type GaugeRow} from '../kpi-gauges.js';
 import { outcomeSegmentErrors } from '../outcome-segments.js';
@@ -184,6 +185,14 @@ const gaugeKpi = {...measuredKpi,$id:'urn:miniperf:scenario-kpi:1.4.0',propertie
 entries.push({...partitionedKpi,version:'1.4.0',schema:gaugeKpi,
   digest:`sha256:${createHash('sha256').update(JSON.stringify(gaugeKpi)).digest('hex')}`,
   changes:'Add optional measured millisecond and thread facets and concurrency partitions for lossless rollups.'});
+const codeCounts = {type:'object',minProperties:1,additionalProperties:{type:'integer',minimum:1},'x-since':'1.5.0',
+  description:'Native response code frequencies covering every observation in this population. Keys are opaque native strings.'};
+const gaugeSegments = gaugeKpi.properties.outcome_segments;
+const codedKpi = {...gaugeKpi,$id:'urn:miniperf:scenario-kpi:1.5.0',properties:{...gaugeKpi.properties,response_code_counts:codeCounts,
+  outcome_segments:{...gaugeSegments,items:{...gaugeSegments.items,properties:{...gaugeSegments.items.properties,response_code_counts:codeCounts}}}}};
+entries.push({...partitionedKpi,version:'1.5.0',schema:codedKpi,
+  digest:`sha256:${createHash('sha256').update(JSON.stringify(codedKpi)).digest('hex')}`,
+  changes:'Add optional complete native response-code frequencies to measured populations and outcomes.'});
 // The original configuration grammar permits arbitrary user and plugin namespaces.
 const configSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: 'urn:miniperf:config:1.0.0', title: 'Legacy configuration mapping', type: 'object', additionalProperties: true };
 entries.push({ id: 'config', version: '1.0.0', owner: 'miniperf', producers: ['configuration authors'], consumers: ['configuration loader'], schema: configSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(configSchema)).digest('hex')}`, changes: 'Initial legacy configuration grammar' });
@@ -234,8 +243,14 @@ export function validate(id: string, version: string, value: unknown): string[] 
   if (id === 'scenario-kpi' && version !== '1.0.0') {
     const row = value as GaugeRow & Record<string,unknown>;
     const errors = outcomeSegmentErrors(row);
-    if (!errors.length && version === '1.4.0') {
+    if (!errors.length && (version === '1.4.0' || version === '1.5.0')) {
       try {
+        if (version === '1.5.0') {
+          const segments = (row.outcome_segments ?? []) as {count:number;response_code_counts?:ResponseCodes}[];
+          validateResponseCodes(row);
+          for (const segment of segments) validateResponseCodes(segment);
+          if (segments.length) remainingResponseCodes(row,segments);
+        }
         readGauges(row);
         for (const segment of (row.outcome_segments ?? []) as GaugeRow[]) readGauges({...segment,timestamp:row.timestamp,runner_id:row.runner_id});
       } catch (error) { errors.push((error as Error).message); }
@@ -274,6 +289,8 @@ export function inferVersion(id: string, value: unknown): Version {
 }
 export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1) {
+    const hasCodes = (r:unknown) => !!r && typeof r === 'object' && 'response_code_counts' in r;
+    if (hasCodes(value) || ('outcome_segments' in value && Array.isArray(value.outcome_segments) && value.outcome_segments.some(hasCodes))) return '1.5.0';
     const hasFacets = (r:unknown) => !!r && typeof r === 'object' &&
       ['concurrency_partitions','Latency','Connect','concurrency','allThreads','grpThreads'].some(key => key in r);
     if (hasFacets(value) || ('outcome_segments' in value && Array.isArray(value.outcome_segments) && value.outcome_segments.some(hasFacets))) return '1.4.0';

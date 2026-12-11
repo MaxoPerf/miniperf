@@ -370,7 +370,7 @@ export class ResultAggregator {
     return {...fresh,selectionUnavailable:false, count, outcomes:totals, knownFailures:fresh.knownFailures+historical.knownFailures,
       unclassified:count-totals.passed-totals.failed_error_code-totals.failed_assertion, unknownVerdicts:fresh.unknownVerdicts+historical.unknownVerdicts,
       sumRtMs:sum,sumsqRtMs:sumsq,minRtMs:min,maxRtMs:max,avgRtSeconds:sum!==null&&count?sum/count/1000:null,stddevRtMs:sum!==null&&sumsq!==null&&count?Math.sqrt(Math.max(0,sumsq/count-(sum/count)**2)):null,
-      timingAvailable:sum!==null&&sumsq!==null,rtHist:hist,p95Ms:pct(.95),p99Ms:pct(.99),responseCodes:n?null:fresh.responseCodes,...combineNativeMetrics([fresh,historical]),errors};
+      timingAvailable:sum!==null&&sumsq!==null,rtHist:hist,p95Ms:pct(.95),p99Ms:pct(.99),...combineNativeMetrics([fresh,historical]),errors};
   }
 
 

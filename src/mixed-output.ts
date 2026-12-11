@@ -18,7 +18,7 @@ function mergeMeasured(parts:Wire[][], label:string):Wire[] {
   const first=parts[0][0];
   const knownFields=new Set(['schema_version','source_kind','run_id','runner_id','timestamp','scenario_id','scenario_ref','executor',
     'sample_kind','step_label','label','outcome','count','rt_hist','sum_rt_ms','sumsq_rt_ms','min_rt_ms','max_rt_ms',
-    'concurrency_partitions','concurrency','allThreads','grpThreads','Latency','Connect','bytes','avg_ct','avg_lt','throughput','elapsed','avg_rt','stdev_rt','succ','fail','maxoperf_ldjson_file']);
+    'response_code_counts','concurrency_partitions','concurrency','allThreads','grpThreads','Latency','Connect','bytes','avg_ct','avg_lt','throughput','elapsed','avg_rt','stdev_rt','succ','fail','maxoperf_ldjson_file']);
   if (parts.some(rows=>rows.some(row=>Object.keys(row).some(key=>!knownFields.has(key)))))
     throw Error('Cannot merge overlapping managed KPI rows with additional metrics of unknown aggregation semantics');
   const base={schema_version:1,source_kind:'kpi',timestamp:first.timestamp,scenario_id:first.scenario_id,

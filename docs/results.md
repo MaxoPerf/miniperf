@@ -86,3 +86,9 @@ reporting:
 ```
 
 The supported tiers are `transaction`, `step` and `request`. Each rule counts its selected tier once across the matching KPI labels. A `label` selects the recorded KPI label. Execution and scenario criteria also select the scenario ID. The same selection applies to cumulative rules and closed-second windows during a run or replay. Display filters do not change these populations. A missing tier or missing measurement is unavailable. A measured population with zero matching failures has a failure count of zero.
+
+## Native response codes in saved results
+
+`scenario-kpi@1.5.0` adds optional `response_code_counts` to a blended or outcome row when every sample in that population supplied a native code. Counts sum to the row count. The keys preserve native strings, including non-HTTP JMeter codes, with the same sensitive-text redaction as grouped errors. A successful response may have status 418 when the native client explicitly accepts it.
+
+During replay, `rc503` is zero when a complete distribution contains no 503. It is unavailable when any contributing population lacks a distribution, including historical rows through 1.4 and timing-unavailable sidecars. Independent runner counts add within a selected sample tier. Grouped errors alone cannot establish the codes of successful samples.
