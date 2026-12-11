@@ -8,4 +8,12 @@ These converters currently support a limited subset and fail for several unsuppo
 - `soapui2yaml` handles REST interfaces and test cases with basic HTTP, REST and SOAP requests, properties and contains assertions. `-t` selects a test case by name. Transfer and script steps, complex authentication and some interface details require manual migration.
 - `swagger2yaml` handles basic Swagger 2.0 paths, operations and required path, query and header parameters. `--parameter-interpolation` accepts `values`, `variables` or `none`; `--scenarios-from-paths` creates a scenario for each path. Local parameter references and path-level parameters are supported; remote references are not. OpenAPI 3 is not supported. Body schemas are not expanded into sample payloads; variables mode uses a body placeholder.
 
+### JMX conversion warnings
+
+A Stepping Thread Group or Ultimate Thread Group contributes no requests or execution entry to the converted configuration. If the plan also has ordinary thread groups, conversion succeeds for those groups and prints a warning naming each omitted group type. A plan containing only unsupported thread groups fails.
+
+The converter processes children of unsupported control-flow wrappers such as Interleave, Random, Switch, Throughput, Runtime and Critical Section in file order. It warns that the generated requests omit the wrapper’s scheduling, selection or synchronization behavior. When two ordinary groups share a name, both execution entries refer to the last group’s request list. The warning identifies the duplicate name.
+
+Inspect stderr even with `-q`. To preserve plugin scheduling or controller behavior, run the original JMX with the required JMeter plugins.
+
 Review generated requests before running them. Complex security schemes, scripting, schema generation, custom controllers and extraction rules require manual migration. Basic and header API-key security use placeholders that must be replaced with suitable credentials. XML inputs with DTD or entity declarations are rejected.

@@ -26,6 +26,14 @@ export function convertJmx(source:string,warnings:string[]=[]):Obj {
   function managerHeaders(manager:Node):Obj {const result:Obj={};function scan(nodes:Node[]){for(const node of nodes){if(orderedName(node)==='elementProp' && orderedAttr(node,'elementType')==='Header'){const p=properties(orderedChildren(node));if(p['Header.name']&&p['Header.value'])result[p['Header.name']]=p['Header.value'];}else scan(orderedChildren(node));}}scan(orderedChildren(manager));return result;}
   function httpDefaults(node:Node):Obj {const p=properties(orderedChildren(node)),domain=p['HTTPSampler.domain']||'',path=p['HTTPSampler.path']||'/',protocol=p['HTTPSampler.protocol']||'http',port=p['HTTPSampler.port']||'';const result:Obj={'default-address':domain?`${protocol}://${domain}${port&&port!=='80'?':'+port:''}${path.startsWith('/')?'':'/'}${path}`:path};if(p['HTTPSampler.connect_timeout'])result.timeout=`${p['HTTPSampler.connect_timeout']}ms`;if(p['HTTPSampler.contentEncoding'])result['content-encoding']=p['HTTPSampler.contentEncoding'];if(p['HTTPSampler.image_parser']!==undefined){result['retrieve-resources']=p['HTTPSampler.image_parser']==='true';if(result['retrieve-resources'] && /^\d+$/.test(p['HTTPSampler.concurrentPool']??''))result['concurrent-pool-size']=Number(p['HTTPSampler.concurrentPool']);}return result;}
   const omitted=new Set(['DebugSampler','BSFSampler','ResultCollector','kg.apc.jmeter.config.VariablesFromCSV','BackendListener','BeanShellListener','BSFListener','JSR223Listener','MailerResultCollector','ResultSaver','Summariser','kg.apc.jmeter.dbmon.DbMonCollector','kg.apc.jmeter.jmxmon.JMXMonCollector','kg.apc.jmeter.listener.GraphsGeneratorListener','kg.apc.jmeter.perfmon.PerfMonCollector','kg.apc.jmeter.reporters.AutoStop','kg.apc.jmeter.reporters.ConsoleStatusLogger','kg.apc.jmeter.reporters.FlexibleFileWriter','kg.apc.jmeter.reporters.LoadosophiaUploader','kg.apc.jmeter.vizualizers.CompositeResultCollector','kg.apc.jmeter.vizualizers.CorrectedResultCollector']);
+  const flattenedControllers = new Set([
+    'CriticalSectionController', 'IncludeController', 'InterleaveControl', 'ModuleController',
+    'RandomController', 'RandomOrderController', 'RecordingController', 'RunTime',
+    'SwitchController', 'ThroughputController',
+  ]);
+  const omittedThreadGroups = new Set([
+    'kg.apc.jmeter.threads.SteppingThreadGroup', 'kg.apc.jmeter.threads.UltimateThreadGroup',
+  ]);
   function visit(nodes:Node[]) {
     for(let i=0;i<nodes.length;i++) {const node=nodes[i],kind=orderedName(node);if(kind==='ThreadGroup') {
       if(orderedAttr(node,'enabled')==='false'){i++;continue;}const name=orderedAttr(node,'testname')||'Thread Group'; const p=properties(orderedChildren(node));const subtree=nodes[i+1];if(!subtree || orderedName(subtree)!=='hashTree')throw new Error('Thread group missing hashTree');
@@ -62,11 +70,26 @@ export function convertJmx(source:string,warnings:string[]=[]):Obj {
           else if(type==='TransactionController')block={transaction:orderedAttr(child,'testname'),do:children,'include-timers':props['TransactionController.includeTimers']==='true'};
           else if(type==='OnceOnlyController')block={once:children};
           else {const input=props['ForeachController.inputVal'],output=props['ForeachController.returnVal'];if(!input||!output)throw new Error('Foreach controller variables are required');block={foreach:`${output} in ${input}`,do:children};}requests.push(block);}j++;
+      } else if (flattenedControllers.has(type)) {
+        const subtree = elements[j + 1];
+        if (!subtree || orderedName(subtree) !== 'hashTree') throw new Error('Controller missing hashTree');
+        if (orderedAttr(child, 'enabled') !== 'false') {
+          warnings.push(`Omitted JMX ${type} behavior. Its children were processed in order.`);
+          requestsIn(orderedChildren(subtree), depth + 1);
+        }
+        j++;
       } else if(type==='IfController') {const subtree=elements[j+1];if(!subtree||orderedName(subtree)!=='hashTree')throw new Error('Controller missing hashTree');if(orderedAttr(child,'enabled')!=='false'){const condition=properties(orderedChildren(child))['IfController.condition'];if(!condition){if(orderedChildren(subtree).length)throw new Error('If controller has no condition');warnings.push('Omitted empty JMX IfController');j++;continue;}const start=requests.length;requestsIn(orderedChildren(subtree),depth+1);const then=requests.splice(start);requests.push({if:condition,then});}j++;} else if(type==='GenericController') {const subtree=elements[j+1];if(!subtree||orderedName(subtree)!=='hashTree')throw new Error('Controller missing hashTree');if(orderedAttr(child,'enabled')!=='false')requestsIn(orderedChildren(subtree),depth+1);j++;} else if(type==='hashTree')requestsIn(orderedChildren(child),depth+1); else if(type && !type.startsWith('#'))throw new Error(`Unsupported JMX element: ${type}`);}}
-      requestsIn(orderedChildren(subtree)); scenarios[name]={requests,'store-cookie':cookies,'store-cache':cache,'use-dns-cache-mgr':dns,...(Object.keys(scenarioHeaders).length?{headers:scenarioHeaders}:{}),...(dataSources.length?{'data-sources':dataSources}:{}),...scenarioDefaults};
+      requestsIn(orderedChildren(subtree));
+      if (Object.hasOwn(scenarios, name)) warnings.push(`Duplicate JMX thread group "${name}" replaces the previous scenario. Both execution entries use the last group’s requests.`);
+      scenarios[name]={requests,'store-cookie':cookies,'store-cache':cache,'use-dns-cache-mgr':dns,...(Object.keys(scenarioHeaders).length?{headers:scenarioHeaders}:{}),...(dataSources.length?{'data-sources':dataSources}:{}),...scenarioDefaults};
       const loadValue=(key:string)=>{const value=p[key];if(!value)return 1;if(!/^\d+$/.test(value)){warnings.push(`Omitted JMX ${key}: unsupported value ${value}`);return 1;}const parsed=Number(value);if(!Number.isSafeInteger(parsed))throw new Error('Unsupported thread group load');return parsed;};const count=loadValue('ThreadGroup.num_threads'),iterations=loadValue('LoopController.loops'),rawRamp=loadValue('ThreadGroup.ramp_time'),ramp=rawRamp===1?60:rawRamp;
       const duration=p['ThreadGroup.scheduler']==='true' && /^\d+$/.test(p['ThreadGroup.duration']??'') ? Number(p['ThreadGroup.duration'])-(rawRamp===1?0:ramp) : undefined;
       execution.push({scenario:name,concurrency:count,iterations,'ramp-up':`${ramp}s`,...(duration!==undefined?{'hold-for':`${duration}s`}:{})});i++;
+    } else if (omittedThreadGroups.has(kind)) {
+      if (orderedAttr(node, 'enabled') !== 'false') {
+        warnings.push(`Omitted JMX ${kind} and its entire workload. No execution entry was generated for this group.`);
+      }
+      if (nodes[i + 1] && orderedName(nodes[i + 1]) === 'hashTree') i++;
     } else if(['HeaderManager','CookieManager','CacheManager','DNSCacheManager','CSVDataSet'].includes(kind)) {if(orderedAttr(node,'enabled')!=='false'){if(kind==='HeaderManager')Object.assign(globalHeaders,managerHeaders(node));else if(kind==='CookieManager')globalCookies=true;else if(kind==='CacheManager')globalCache=true;else if(kind==='DNSCacheManager')globalDns=true;else globalSources.push(dataSource(node));}if(nodes[i+1] && orderedName(nodes[i+1])==='hashTree')i++;} else if(kind==='ConfigTestElement') {if(orderedAttr(node,'enabled')!=='false')Object.assign(globalDefaults,httpDefaults(node));if(nodes[i+1] && orderedName(nodes[i+1])==='hashTree')i++;} else if(omitted.has(kind)) {if(orderedAttr(node,'enabled')!=='false')warnings.push(`Omitted JMX ${kind}: no equivalent was generated`);if(nodes[i+1] && orderedName(nodes[i+1])==='hashTree')i++;} else if(kind==='hashTree'||kind==='jmeterTestPlan')visit(orderedChildren(node)); else if(kind && !['TestPlan','?xml'].includes(kind))throw new Error(`Unsupported JMX element: ${kind}`);}
   } visit(orderedChildren(root));if(!execution.length)throw new Error('No supported thread groups found');return {scenarios,execution};
 }
@@ -149,8 +172,15 @@ export function runConverter(kind:Kind,argv:string[]):number {
     }
     if(help||!input){const extra=kind==='jmx2yaml'?'  -d, --dump-jmx PATH\n':kind==='soapui2yaml'?'  -t, --test-case NAME\n':'  --scenarios-from-paths  --parameter-interpolation MODE\n'; process.stdout.write(usage+(help?'  -h, --help  -o, --out  -q, --quiet  -j, --json  -v, --verbose  -l, --log\n'+extra:''));return 0;}
     const source=readFileSync(input,'utf8');if(Buffer.byteLength(source)>16*1024*1024)throw new Error('Input exceeds 16 MiB');
-    const warnings:string[]=[];const result=kind==='jmx2yaml'?convertJmx(source,warnings):kind==='soapui2yaml'?convertSoap(source,selector):convertSwagger(source,mode,perPath);
-    for(const warning of new Set(warnings))process.stderr.write(`Warning: ${warning}\n`);const target=out??`${input}.${json?'json':'yaml'}`; if(dump){if(kind!=='jmx2yaml')throw new Error('Dump is only available for JMX');writeFileSync(dump,source,{mode:0o600});}
+    const warnings: string[] = [];
+    let result: Obj;
+    try {
+      result = kind === 'jmx2yaml' ? convertJmx(source, warnings) :
+        kind === 'soapui2yaml' ? convertSoap(source, selector) : convertSwagger(source, mode, perPath);
+    } finally {
+      for (const warning of new Set(warnings)) process.stderr.write(`Warning: ${warning}\n`);
+    }
+    const target=out??`${input}.${json?'json':'yaml'}`; if(dump){if(kind!=='jmx2yaml')throw new Error('Dump is only available for JMX');writeFileSync(dump,source,{mode:0o600});}
     writeFileSync(target,json?JSON.stringify(result,null,2)+'\n':stringifyYaml(result),{mode:0o600});const message=`Converted ${input} to ${target}\n`;if(!quiet)process.stdout.write(message);if(log)writeFileSync(log,message,{flag:'a',mode:0o600});return 0;
   }catch(error){const message=error instanceof Error?error.message:String(error);if(error instanceof ArgumentError){process.stderr.write(`${usage}\n${kind}: error: ${message}\n`);return 2;}process.stdout.write(`Error: ${message}\n`);return 1;}
 }

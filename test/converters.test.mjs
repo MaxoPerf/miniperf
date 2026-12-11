@@ -37,3 +37,58 @@ test('JMX empty sampler path defaults to slash',t=>{const dir=temp(t);const sour
 test('JMX test-plan HTTP defaults are inherited by thread scenarios',t=>{const dir=temp(t);const source=jmx.replace('<ThreadGroup testname="users"','<ConfigTestElement enabled="true"><stringProp name="HTTPSampler.domain">localhost</stringProp><stringProp name="HTTPSampler.port">8002</stringProp><stringProp name="HTTPSampler.protocol">http</stringProp><stringProp name="HTTPSampler.path"></stringProp></ConfigTestElement><hashTree/><ThreadGroup testname="users"');writeFileSync(join(dir,'x.jmx'),source);const r=cli('jmx2yaml',['x.jmx','-q','-j'],dir);assert.equal(r.status,0,r.stdout+r.stderr);assert.equal(JSON.parse(readFileSync(join(dir,'x.jmx.json'))).scenarios.users['default-address'],'http://localhost:8002/');});
 test('JMX test-plan managers and data sources are inherited',t=>{const dir=temp(t);const source=jmx.replace('<ThreadGroup testname="users"','<CookieManager enabled="true"/><hashTree/><CacheManager enabled="true"/><hashTree/><DNSCacheManager enabled="true"/><hashTree/><CSVDataSet enabled="true"><stringProp name="filename">users.csv</stringProp></CSVDataSet><hashTree/><ThreadGroup testname="users"');writeFileSync(join(dir,'x.jmx'),source);const r=cli('jmx2yaml',['x.jmx','-q','-j'],dir);assert.equal(r.status,0,r.stdout+r.stderr);const scenario=JSON.parse(readFileSync(join(dir,'x.jmx.json'))).scenarios.users;assert.equal(scenario['store-cookie'],true);assert.equal(scenario['store-cache'],true);assert.equal(scenario['use-dns-cache-mgr'],true);assert.deepEqual(scenario['data-sources'],[{path:'users.csv',delimiter:',',quoted:false}]);});
 test('JMX reports unsupported nonnumeric load defaults as reference does',t=>{const dir=temp(t);const source=jmx.replace('LoopController.loops">4','LoopController.loops">-1');writeFileSync(join(dir,'x.jmx'),source);const r=cli('jmx2yaml',['x.jmx','-q','-j'],dir);assert.equal(r.status,0,r.stdout+r.stderr);assert.match(r.stderr,/omitted.*loops/i);assert.equal(JSON.parse(readFileSync(join(dir,'x.jmx.json'))).execution[0].iterations,1);});
+test('JMX keeps request order and warns about flattened controller behavior', t => {
+  const dir = temp(t);
+  const controllers = ['CriticalSectionController', 'IncludeController', 'InterleaveControl',
+    'ModuleController', 'RandomController', 'RandomOrderController', 'RecordingController',
+    'RunTime', 'SwitchController', 'ThroughputController'];
+  const sampler = /<HTTPSamplerProxy[\s\S]*?<\/HTTPSamplerProxy><hashTree\/>/;
+  const source = jmx.replace(sampler, match => controllers.map((type, i) =>
+    `<${type} testname="wrapper"/><hashTree>${match.replace('testname="home"', `testname="request-${i}"`)}</hashTree>`
+  ).join(''));
+  writeFileSync(join(dir, 'plan.jmx'), source);
+  const result = cli('jmx2yaml', ['plan.jmx', '-q', '-j'], dir);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const requests = JSON.parse(readFileSync(join(dir, 'plan.jmx.json'))).scenarios.users.requests;
+  assert.deepEqual(requests.map(r => [r.label, r.url]),
+    controllers.map((_, i) => [`request-${i}`, 'https://example.test/a']));
+  for (const type of controllers) assert.match(result.stderr, new RegExp(`Omitted JMX ${type} behavior`));
+});
+
+test('JMX reports omitted plugin thread groups and preserves only ordinary groups', t => {
+  const dir = temp(t);
+  const plugins = ['kg.apc.jmeter.threads.SteppingThreadGroup', 'kg.apc.jmeter.threads.UltimateThreadGroup'];
+  const group = /<ThreadGroup[\s\S]*?<\/ThreadGroup><hashTree>[\s\S]*?<hashTree\/><\/hashTree>/;
+  for (const includeOrdinary of [true, false]) {
+    const source = jmx.replace(group, match => plugins.map(type =>
+      match.replace('<ThreadGroup ', `<${type} `).replace('</ThreadGroup>', `</${type}>`)
+    ).join('') + (includeOrdinary ? match : ''));
+    const input = join(dir, includeOrdinary ? 'mixed.jmx' : 'plugins.jmx');
+    writeFileSync(input, source);
+    const result = cli('jmx2yaml', [input, '-q', '-j'], dir);
+    assert.equal(result.status, includeOrdinary ? 0 : 1, result.stdout + result.stderr);
+    for (const type of plugins) assert.ok(result.stderr.includes(`Omitted JMX ${type}`), result.stderr);
+    if (includeOrdinary) {
+      const converted = JSON.parse(readFileSync(input + '.json'));
+      assert.deepEqual(Object.keys(converted.scenarios), ['users']);
+      assert.equal(converted.scenarios.users.requests.length, 1);
+      assert.equal(converted.execution.length, 1);
+    } else {
+      assert.match(result.stdout, /No supported thread groups/i);
+      assert.throws(() => readFileSync(input + '.json'), {code: 'ENOENT'});
+    }
+  }
+});
+
+test('JMX warns when duplicate group names replace a scenario', t => {
+  const dir = temp(t);
+  const source = jmx.replace('</hashTree></hashTree></jmeterTestPlan>',
+    '<ThreadGroup testname="users"/><hashTree/></hashTree></hashTree></jmeterTestPlan>');
+  writeFileSync(join(dir, 'duplicate.jmx'), source);
+  const result = cli('jmx2yaml', ['duplicate.jmx', '-q', '-j'], dir);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stderr, /duplicate.*users/i);
+  const config = JSON.parse(readFileSync(join(dir, 'duplicate.jmx.json')));
+  assert.deepEqual(config.scenarios.users.requests, []);
+  assert.deepEqual(config.execution.map(e => e.scenario), ['users', 'users']);
+});
