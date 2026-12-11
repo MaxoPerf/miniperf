@@ -38,7 +38,11 @@ function xmlSample(text:string): {attrs:Record<string,string>; failure:string|nu
   while((match=assertion.exec(text))) if (/<(?:failure|error)>\s*true\s*<\/(?:failure|error)>/i.test(match[1])) failure=entity(/<failureMessage[^>]*>([\s\S]*?)<\/failureMessage>/i.exec(match[1])?.[1]??'Assertion failed');
   return {attrs:attrs(tag[1]),failure};
 }
-export function createReplayReader(config: Obj) {
+// Identify original reader events without adding provenance or a synthetic timing to the SDK event.
+const jtlWithoutConnect = new WeakSet<SampleEvent>();
+export function omittedJtlConnect(event: SampleEvent): boolean { return jtlWithoutConnect.has(event); }
+
+export function createReplayReader(config: Obj, externalJtlCriteria = false) {
   const scenario=mapping(config.scenario,'scenario');
   const file=config['data-file']??scenario['data-file']; const pattern=config['data-file-pattern']??scenario['data-file-pattern'];
   if (typeof file !== 'string' && typeof pattern !== 'string') throw new Error('Replay requires data-file or data-file-pattern');
@@ -47,6 +51,7 @@ export function createReplayReader(config: Obj) {
   const scenarioId=config.scenarioId, scenarioRef=typeof config.scenarioName==='string'?config.scenarioName:undefined;
   let path:string|undefined, identity='', offset=0, pending='', format:Format|undefined, header:string[]|undefined, decoder=new StringDecoder('utf8'), seen=0, lastChange=Date.now(), gatlingLegacy=false, paused=false, paceMs=0;
   let needsSidecar = false;
+  let countOmittedConnect = false;
   const identify=(first:string):Format=> { const trimmed=first.trimStart(); if(trimmed.startsWith('<?xml')||trimmed.startsWith('<testResults'))return 'xml'; if(first.startsWith('starttime\tseconds\tctime\tdtime\tttime\twait'))return 'ab'; if(first.startsWith('RUN\t')||first.includes('\tRUN\t'))return 'gatling'; if(trimmed.startsWith('{'))return 'ldjson';if(/timestamp/i.test(first)&&/elapsed/i.test(first))return 'csv'; if(/^\d+\.\d{3}\t/.test(first))throw new Error('PBench replay is unavailable: native column semantics not qualified');throw new Error('Unsupported replay format'); };
   const event=(timestamp:number,label:string,elapsed:number|null,outcome:string,extra:Obj={}):ReplayEvent=>({kind:outcome==='unknown'?'replay-unclassified':'observation', timestamp, timestampMs:timestamp,scenarioId, ...(scenarioRef?{scenarioRef}:{}),executor:'external-results-loader',label,sampleKind:'transaction',...(outcome==='unknown'?{outcomeAvailability:'unavailable'}:{outcome}),elapsedMs:elapsed,evidenceAvailability:'unavailable',...extra});
   async function send(ctx:LifecycleContext,e:ReplayEvent){ if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');
@@ -55,12 +60,19 @@ export function createReplayReader(config: Obj) {
   async function processRecord(line:string,ctx:LifecycleContext) {
     if(!format) format=identify(line);
     if(format==='csv') {
-      const fields=splitCsv(line); if(!header){header=fields.map(v=>v.trim().toLowerCase()); for(const required of ['timestamp','elapsed','label'])if(!header.includes(required))throw new Error(`Missing JTL column ${required}`);return;}
+      const fields=splitCsv(line); if(!header){header=fields.map(v=>v.trim().toLowerCase()); for(const required of ['timestamp','elapsed','label'])if(!header.includes(required))throw new Error(`Missing JTL column ${required}`);
+        countOmittedConnect = externalJtlCriteria && !header.includes('connect') &&
+          ['timeStamp','elapsed','label','allThreads','Latency','responseCode','responseMessage','success'].every(key => fields.includes(key));
+        return;}
       if(fields.length!==header.length)throw new Error('Invalid JTL column count');const r=Object.fromEntries(header.map((h,i)=>[h,fields[i]]));
       const timestamp=numeric(r.timestamp,'timestamp'), elapsed=numeric(r.elapsed,'elapsed'); const code=r.responsecode??''; const marker=r.success?.toLowerCase(); const failed=marker==='false';
       if(marker !== undefined && marker !== '' && !['true','false'].includes(marker))throw new Error('Invalid JTL success');
       const assertion=failed && !!r.failuremessage; const message=r.failuremessage||r.responsemessage||'unknown error';
-      await send(ctx,event(timestamp,r.label,elapsed,failed?(assertion?'failed_assertion':'unknown'):(marker==='true'?'passed':'unknown'), {...(failed?{failureObserved:true}:{}), ...(code?{responseCode:code}:{}), ...(failed?{error:{code,message}}:{}), ...(r.bytes?{bytes:numeric(r.bytes,'bytes')}:{}), ...(r.latency?{latencyMs:numeric(r.latency,'latency')}:{}), ...(r.connect?{connectMs:numeric(r.connect,'connect')}:{} )})); return;
+      const sample = event(timestamp,r.label,elapsed,failed?(assertion?'failed_assertion':'unknown'):(marker==='true'?'passed':'unknown'), {...(failed?{failureObserved:true}:{}), ...(code?{responseCode:code}:{}), ...(failed?{error:{code,message}}:{}), ...(r.bytes?{bytes:numeric(r.bytes,'bytes')}:{}), ...(r.latency?{latencyMs:numeric(r.latency,'latency')}:{}), ...(r.connect?{connectMs:numeric(r.connect,'connect')}:{})});
+      if (countOmittedConnect && [r.timestamp,r.elapsed,r.latency,r.allthreads,r.bytes ?? '0'].every(value => /^\d+$/.test(value))) {
+        jtlWithoutConnect.add(sample);
+      }
+      await send(ctx,sample); return;
     }
     if(format==='ab') {if(!header){header=[];return;} const f=line.split('\t'); if(f.length<6)throw new Error('Invalid AB row');await send(ctx,event(numeric(f[1],'seconds')*1000,'N/A',numeric(f[4],'duration'),'unknown',{connectMs:numeric(f[2],'connect'),latencyMs:numeric(f[5],'latency')}));return;}
     if(format==='gatling') {const f=line.split('\t'); if(f[0]==='RUN') {const v=f.at(-1)??''; const m=/^(\d+)\.(\d+)/.exec(v); if(!m)throw new Error('Unknown Gatling log version');gatlingLegacy=Number(m[1])<3||(Number(m[1])===3&&Number(m[2])<4);return;} if(f[0]!=='REQUEST')return; const x=gatlingLegacy?[f[0],...f.slice(2)]:f; if(x.length<6)throw new Error('Invalid Gatling request'); if(x[1])return;const start=numeric(x[3],'start'), end=numeric(x[4],'end');if(end<start)throw new Error('Invalid Gatling request duration'); const failed=x[5]!=='OK'; const message=x[6]??'request failed';const code=/\b(?:found|actually)\s+(\d{3})\b/i.exec(message)?.[1];await send(ctx,event(end,x[2],end-start,failed?'unknown':'passed',failed?{failureObserved:true,error:{code:code??'N/A',message},...(code?{responseCode:code}:{})}:{}));return;}
@@ -105,7 +117,7 @@ export function createReplayReader(config: Obj) {
 }
 export const replayExecutors: Record<string,LifecycleModule> = {
   'external-results-loader': {create(config) {
-    const settings=mapping(config,'replay execution'), scenario=mapping(settings.scenario,'scenario'), reader=createReplayReader(settings);
+    const settings=mapping(config,'replay execution'), scenario=mapping(settings.scenario,'scenario'), reader=createReplayReader(settings,true);
     const errorFile=settings['errors-file']??scenario['errors-file'];if(errorFile!==undefined && (typeof errorFile!=='string'||!errorFile))throw new Error('errors-file must be a nonempty path');
     const mainFile=settings['data-file']??scenario['data-file'];if(typeof errorFile==='string' && typeof mainFile==='string' && resolve(String(settings.projectDir??process.cwd()),errorFile)===resolve(String(settings.projectDir??process.cwd()),mainFile))throw new Error('errors-file must differ from data-file');
     const side=typeof errorFile==='string'?createReplayReader({...settings,'data-file':errorFile,'data-file-pattern':undefined,scenario:{}}):undefined;

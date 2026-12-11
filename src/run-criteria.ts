@@ -21,18 +21,27 @@ export function localScenarioId(name: unknown, spec: Record<string,unknown>, ind
   if (typeof id !== 'string' || !id) throw new TypeError('Scenario ID must be a nonempty string');
   return id;
 }
+class CriterionPopulation extends ResultAggregator {
+  constructor(private readonly omittedJtlConnect: WeakSet<MeasuredObservation>) { super(); }
+  protected override countUnmeasuredConnect(sample: MeasuredObservation): boolean {
+    return this.omittedJtlConnect.has(sample);
+  }
+}
+
 export class RunCriteria {
+  private readonly omittedJtlConnect = new WeakSet<MeasuredObservation>();
   private readonly scopes: { id?:string; evaluator:CriteriaEvaluator; data: ResultAggregator }[] = [];
   constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void) {
     const global = [...plan.services,...plan.reporting].filter(item=>item.module==='passfail').flatMap(item=>rules(item.criteria));
-    if (global.length) this.scopes.push({evaluator:new CriteriaEvaluator(global),data:new ResultAggregator()});
+    if (global.length) this.scopes.push({evaluator:new CriteriaEvaluator(global),data:new CriterionPopulation(this.omittedJtlConnect)});
     plan.executions.forEach((exec,index)=>{
       const scoped = [...rules(exec.settings.criteria),...rules(exec.scenario.criteria)];
-      if (scoped.length) this.scopes.push({id:localScenarioId(exec.settings.scenario,exec.settings,index),evaluator:new CriteriaEvaluator(scoped),data:new ResultAggregator()});
+      if (scoped.length) this.scopes.push({id:localScenarioId(exec.settings.scenario,exec.settings,index),evaluator:new CriteriaEvaluator(scoped),data:new CriterionPopulation(this.omittedJtlConnect)});
     });
   }
-  add(sample: MeasuredObservation) {
+  add(sample: MeasuredObservation, missingJtlConnect = false) {
     if (sample.sampleKind !== 'transaction') return;
+    if (missingJtlConnect) this.omittedJtlConnect.add(sample);
     for (const scope of this.scopes) if (!scope.id || scope.id === sample.scenarioId) { if (sample.outcome==='unclassified') scope.data.addHistorical(sample); else scope.data.add(sample); }
   }
   addHistoricalRows(rows: readonly HistoricalKpiRow[], errors: readonly HistoricalErrorRow[], sidecar: readonly UntimedKpiRow[] = []) {

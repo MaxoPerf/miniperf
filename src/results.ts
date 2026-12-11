@@ -215,6 +215,8 @@ export class ResultAggregator {
     if (observation.outcome !== 'unclassified') throw new TypeError('invalid historical outcome');
     this.ingest(observation);
   }
+  // A criterion population can count a legacy input in its denominator without creating a measurement.
+  protected countUnmeasuredConnect(_observation: MeasuredObservation): boolean { return false; }
   private ingest(observation: MeasuredObservation): void {
     const o = observation;
     if (!Number.isSafeInteger(o.timestampMs) || o.timestampMs < 0) throw new RangeError('timestampMs must be a nonnegative integer');
@@ -244,6 +246,7 @@ export class ResultAggregator {
     if (o.bytes !== undefined) { bucket.bytesCount++; bucket.bytesSum += o.bytes; }
     if (o.latencyMs !== undefined) { bucket.latencyCount++; bucket.latencySum += o.latencyMs; }
     if (o.connectMs !== undefined) { bucket.connectCount++; bucket.connectSum += o.connectMs; }
+    else if (this.countUnmeasuredConnect(o)) bucket.connectCount++;
     if (o.concurrency !== undefined && o.partitionId) { bucket.concurrencyCount++; updateGauge(bucket.gauges, o.partitionId, { timestampMs: o.timestampMs, value: o.concurrency }); }
     if (o.error) {
       const errorKey = JSON.stringify([o.error.code, o.error.message]);

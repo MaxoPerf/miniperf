@@ -20,6 +20,10 @@ A streaming reader such as k6 publishes completed seconds while the run is activ
 
 A native suite such as Mocha reports after the suite completes. Its cases retain their original event seconds, even when k6 has already published rows for those seconds. Time-window criteria wait until the readers have finished reporting the seconds being evaluated. Consumers should group records by their timestamp and dimensions because parallel executors can append rows in a different order.
 
+## Connection-time criteria during JTL replay
+
+When a complete CSV JTL omits the optional `Connect` column, `avg-ct` criteria include each replayed sample in the denominator. One omitted value and one measured 40 ms give a 20 ms criterion average. The SDK event carries the original fields, and inspection shows the average connection time as unavailable for that population. An empty cell in a present `Connect` column or an unmeasured connection time from another input leaves the combined criterion unavailable.
+
 ## Histogram precision
 
 Transaction response times use a three-significant-digit histogram. Each histogram key is the upper equivalent value of its bucket, in milliseconds. Step and request sidecars instead round positive durations to the nearest integer millisecond, with ties rounded to even. The two tiers can therefore have different keys for the same measured duration.

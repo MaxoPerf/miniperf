@@ -6,6 +6,7 @@ import type { SampleEvent } from '@maxoperf/miniperf-sdk';
 import { ResultAggregator, type SampleObservation, type HistoricalObservation, type HistoricalErrorRow } from './results.js';
 import { LdjsonWriter, redactResultText } from './ldjson.js';
 import { createEvidenceStore, redactEvidenceText, type EvidenceSample } from './evidence.js';
+import { omittedJtlConnect } from './executors/replay.js';
 import type { RunCriteria } from './run-criteria.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { inferVersion, validate } from './schemas/index.js';
@@ -61,11 +62,11 @@ export async function createRunOutput(directory: string, settings: Record<string
         const normalized = shareableObservation(observation);
         normalized.timestampMs = await writer.add(normalized);
         aggregate.add(normalized);
-        criteria?.add(normalized);
+        criteria?.add(normalized, omittedJtlConnect(event));
       } else if (event.kind === 'replay-unclassified') {
         const sample=event as unknown as HistoricalObservation;
         const observed=shareableObservation({...sample,outcome:'unclassified' as const});
-        observed.timestampMs = await writer.add(observed); aggregate.addHistorical(observed); criteria?.add(observed);
+        observed.timestampMs = await writer.add(observed); aggregate.addHistorical(observed); criteria?.add(observed, omittedJtlConnect(event));
       } else if (event.kind === 'replay-untimed') {
         if (managed) throw new Error('Managed v1 output does not support untimed observations');
         const problems = validate('scenario-kpi-untimed',inferVersion('scenario-kpi-untimed',event.row),event.row);
