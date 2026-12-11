@@ -132,6 +132,7 @@ test('live control config validates generated workload boundaries', async () => 
   const {validateLiveControlConfig} = await import('../dist/schemas/index.js');
   const base={executor:'jmeter',scenario:{requests:['https://example.test/']},concurrency:2,'hold-for':'30s','live-control':{'max-vus':4,'plugins-dir':'/opt/plugins'}};
   assert.deepEqual(validateLiveControlConfig(base,'linux'),[]);
+  assert.deepEqual(validateLiveControlConfig({...base,'live-control':{'max-vus':4}},'linux'),[]);
   assert.ok(validateLiveControlConfig({...base,scenario:{script:'test.jmx'}},'linux').length);
   assert.ok(validateLiveControlConfig({...base,'live-control':{'max-vus':1,'plugins-dir':'/opt/plugins'}},'linux').length);
   assert.ok(validateLiveControlConfig({...base,'live-control':{'max-vus':4,'plugins-dir':'relative'}},'linux').length);

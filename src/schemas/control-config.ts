@@ -29,7 +29,7 @@ export function validateLiveControlConfig(input:unknown, platform:NodeJS.Platfor
    if (control['plugins-dir'] !== undefined) errors.push('k6 does not support plugins-dir');
  } else {
    if (max > 1000) errors.push('JMeter max-vus cannot exceed 1000');
-   if (typeof control['plugins-dir'] !== 'string' || !isAbsolute(control['plugins-dir'])) errors.push('JMeter requires an absolute plugins-dir');
+   if (control['plugins-dir'] !== undefined && (typeof control['plugins-dir'] !== 'string' || !isAbsolute(control['plugins-dir']))) errors.push('JMeter requires an absolute plugins-dir');
  }
  return errors;
 }

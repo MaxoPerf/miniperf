@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, writeFile, rm} from 'node:fs/promises';
+import {mkdtemp, readFile, writeFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer as httpServer} from 'node:http';
@@ -37,9 +37,22 @@ test('generated JMeter finishes retiring iterations and preserves the surviving 
   target.listen(0,'127.0.0.1'); await once(target,'listening');
   t.after(()=>{for(const release of held.values()) release(); target.closeAllConnections(); target.close();});
   const base = 'http://127.0.0.1:'+target.address().port;
+  const pluginFiles = new Map([
+    ['/jmeter-plugins-casutg-3.1.1.jar',await readFile(join(process.env.MINIPERF_JMETER_PLUGINS,'casutg-3.1.1.jar'))],
+    ['/jmeter-plugins-cmn-jmeter-0.6.jar',await readFile(join(process.env.MINIPERF_JMETER_PLUGINS,'cmn-0.6.jar'))],
+  ]);
+  const downloads = [];
+  const mirror = httpServer((req,res)=>{
+    const bytes=pluginFiles.get(req.url);
+    if (!bytes) {res.writeHead(404).end();return;}
+    downloads.push(req.url);res.end(bytes);
+  });
+  mirror.listen(0,'127.0.0.1');await once(mirror,'listening');
+  t.after(()=>{mirror.closeAllConnections();mirror.close();});
   const artifacts = join(dir,'artifacts'), file = join(dir,'project.json'), socket = join(dir,'control.sock'), token='local-control-secret-fixture';
   await writeFile(file,JSON.stringify({settings:{'artifacts-dir':artifacts,captureErrorBodies:false},
-    execution:[{executor:'jmeter',scenario:'checkout',concurrency:2,'hold-for':'24s','live-control':{'max-vus':4,'plugins-dir':process.env.MINIPERF_JMETER_PLUGINS}}],
+    modules:{jmeter:{'cache-dir':join(dir,'native cache'),mirror:'http://127.0.0.1:'+mirror.address().port}},
+    execution:[{executor:'jmeter',scenario:'checkout',concurrency:2,'hold-for':'24s','live-control':{'max-vus':4}}],
     scenarios:{checkout:{headers:{'X-Worker':'${__threadNum}'},requests:[
       {label:'Gate',url:base+'/gate',headers:{'X-Ticket':'${ticket}','X-Last-Ok':'${JMeterThread.last_sample_ok}'}},
       {label:'Finish',url:base+'/finish','extract-jsonpath':{ticket:'$.ticket'}},
@@ -108,6 +121,13 @@ test('generated JMeter finishes retiring iterations and preserves the surviving 
     assert.equal(kpis.filter(row=>row.label===label && row.outcome==='all').reduce((n,row)=>n+row.count,0),count);
     assert.equal(kpis.filter(row=>row.label===label && row.outcome==='passed').reduce((n,row)=>n+row.count,0),count-(label==='Finish' ? 1 : 0));
   }
+  assert.deepEqual(downloads,[...pluginFiles.keys()]);
+  const {prepareControlPlugins}=await import('../dist/executors/load/jmeter-plugins.js');
+  const offlineDir=join(dir,'offline');
+  await prepareControlPlugins(offlineDir,undefined,{'cache-dir':join(dir,'native cache'),'downloads-disabled':true},process.env,new AbortController().signal);
+  assert.deepEqual(await readFile(join(offlineDir,'casutg-3.1.1.jar')),pluginFiles.values().next().value);
+  assert.deepEqual(downloads,[...pluginFiles.keys()]);
+
 });
 
 test('JMeter controlled plan refuses unverified plugin bytes before launching',async t=>{

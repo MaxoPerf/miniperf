@@ -1,6 +1,6 @@
 import { recordingEnvironment } from '../services/proxy-recorder.js';
 import { bindRampJmeter } from '../services/jmx-rampup.js';
-import { createHash } from 'node:crypto';
+import { prepareControlPlugins } from './load/jmeter-plugins.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
@@ -218,14 +218,9 @@ class NativeLoad implements LifecycleInstance {
       if (this.maxControlVUs < initial || this.config['hold-for'] === undefined || durationMs(this.config['hold-for']) <= 0 || this.config.iterations !== undefined) throw new Error('Live control requires hold-for and max-vus at least concurrency');
       if (this.id === 'jmeter') {
         if (this.maxControlVUs > 1000) throw new Error('JMeter control maximum is 1000 virtual users');
-        if (typeof control['plugins-dir'] !== 'string' || !isAbsolute(control['plugins-dir'])) throw new Error('JMeter live control requires an absolute plugins-dir');
         const plugins=join(this.dir,'control-plugins');
-        await mkdir(plugins,{mode:0o700});
-        for (const [name,expected] of [['casutg-3.1.1.jar','2a6bace601770a6932c691f7c1c9fd90b0925bfdaa7feb3dffac9cd86730bc4b'],['cmn-0.6.jar','1b951538abf489f0f8618ca599110f00283f42ba8c2ae52896b8f6547a3c0efb']]) {
-          const bytes=await readFile(join(control['plugins-dir'],name));
-          if (createHash('sha256').update(bytes).digest('hex') !== expected) throw new Error(`JMeter control plugin ${name} has an unexpected digest`);
-          await writeFile(join(plugins,name),bytes,{mode:0o600,flag:'wx'});
-        }
+        await prepareControlPlugins(plugins,control['plugins-dir'] as string|undefined,settings,
+          {...process.env,...this.executionEnv},this.owner.signal);
         this.jmeterControl={plugins,target:join(this.dir,'control-target.json'),ack:join(this.dir,'control-ack.json'),max:this.maxControlVUs,initial};
         await writeFile(this.jmeterControl.target,JSON.stringify({target:initial,revision:0}),{mode:0o600});
       }
