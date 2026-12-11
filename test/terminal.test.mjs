@@ -60,3 +60,11 @@ test('panel failures and evidence read errors stay inside terminal and preserve 
  ui.refresh();assert.equal(calls,0);input.emit('data',Buffer.from('e'));assert.match(output.text,/Exchange unavailable: cannot read/);
  input.emit('data',Buffer.from('p'));await new Promise(r=>setImmediate(r));assert.match(output.text,/Custom: panel failed/);ui.dispose();assert.deepEqual(input.raw,[true,false]);
 });
+
+test('coalesced input and split escape sequences preserve key actions',async()=>{
+ class Input extends EventEmitter {isTTY=true;setRawMode(){} resume(){} pause(){}}
+ class Output extends EventEmitter {isTTY=true;columns=80;rows=24;text='';write(v){this.text+=v;return true}}
+ const input=new Input(),output=new Output(),a=aggregate();a.add(sample(5,'passed','another'));let stopped=0;
+ const ui=attachTerminal({aggregator:a,input,output,onStop:()=>stopped++});ui.refresh();input.emit('data',Buffer.from('ff'));assert.match(output.text,/Failed — by error code/);
+ input.emit('data',Buffer.from('\x1b['));input.emit('data',Buffer.from('B'));input.emit('data',Buffer.from('qyn'));assert.equal(stopped,1);ui.dispose();
+});

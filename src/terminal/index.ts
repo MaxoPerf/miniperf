@@ -100,8 +100,8 @@ export function attachTerminal(options: TerminalOptions) {
     if(frame!==lastFrame){output.write(`\x1b[H\x1b[2J${frame}`);lastFrame=frame;}
   };
   const stop=() => { if(status==='stopping'||status==='completed'||status==='failed')return;status='stopping';render();options.onStop?.(); };
-  const key=(data: Buffer | string) => {
-    const value=data.toString(), all=ids(options.aggregator);let index=Math.max(0,all.indexOf(selectedId ?? all[0]));
+  const handleKey=(value: string) => {
+    const all=ids(options.aggregator);let index=Math.max(0,all.indexOf(selectedId ?? all[0]));
     if(value==='\x03'){stop();return;}
     if(confirmStop){if(value==='y'){confirmStop=false;stop();}else if(value==='n'||value==='\x1b'){confirmStop=false;render();}return;}
     if(controlOpen){
@@ -138,6 +138,19 @@ export function attachTerminal(options: TerminalOptions) {
     }
     selectedId=all[index];render();
   };
+  let keyBuffer='', escapeTimer: NodeJS.Timeout | undefined;
+  const key=(data: Buffer | string) => {
+    keyBuffer+=data.toString();
+    if(escapeTimer){clearTimeout(escapeTimer);escapeTimer=undefined;}
+    while(keyBuffer){
+      if(keyBuffer.startsWith('\x1b')){
+        if(keyBuffer==='\x1b'||keyBuffer==='\x1b['){escapeTimer=setTimeout(()=>{keyBuffer='';handleKey('\x1b');},25);return;}
+        if(keyBuffer.startsWith('\x1b[A')||keyBuffer.startsWith('\x1b[B')){handleKey(keyBuffer.slice(0,3));keyBuffer=keyBuffer.slice(3);continue;}
+        handleKey('\x1b');keyBuffer=keyBuffer.slice(1);continue;
+      }
+      handleKey(keyBuffer[0]);keyBuffer=keyBuffer.slice(1);
+    }
+  };
   const resize=()=>render();
   const unsubscribe=options.controls?.subscribe?.(()=>render());
   const originalRaw=Boolean((input as ReadStream).isRaw);
@@ -146,6 +159,6 @@ export function attachTerminal(options: TerminalOptions) {
   return {
     refresh(){if(status==='starting')status='running';render();},
     finish(next: 'completed'|'failed'){status=next;render();},
-    dispose(){if(disposed)return;disposed=true;unsubscribe?.();if(ticker)clearInterval(ticker);if(tty){input.off('data',key);output.off('resize',resize);(input as ReadStream).setRawMode(originalRaw);input.pause();output.write('\x1b[?25h\x1b[?1049l');}for(const panel of options.panels??[])Promise.resolve().then(()=>panel.dispose?.()).catch(()=>{});},
+    dispose(){if(disposed)return;disposed=true;unsubscribe?.();if(escapeTimer)clearTimeout(escapeTimer);if(ticker)clearInterval(ticker);if(tty){input.off('data',key);output.off('resize',resize);(input as ReadStream).setRawMode(originalRaw);input.pause();output.write('\x1b[?25h\x1b[?1049l');}for(const panel of options.panels??[])Promise.resolve().then(()=>panel.dispose?.()).catch(()=>{});},
   };
 }
