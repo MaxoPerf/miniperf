@@ -15,7 +15,7 @@ class Vegeta implements LifecycleInstance {
   private binary='';private dir='';private args:string[]=[];private labels=new Map<string,string>();
   constructor(private readonly config:Obj){}
   async prepare(){
-    const allowed=['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at','throughput','hold-for'];
+    const allowed=['executor','scenario','scenarioId','scenario-id','scenario-ref','artifactStem','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at','throughput','hold-for'];
     const extra=Object.keys(this.config).filter(k=>!allowed.includes(k));if(extra.length)throw new Error(`Unsupported vegeta load options: ${extra.join(', ')}`);
     if(typeof this.config.scenarioId!=='string'||!this.config.scenarioId)throw new Error('vegeta requires scenarioId');
     const rate=this.config.throughput;if(typeof rate!=='number'||!Number.isSafeInteger(rate)||rate<1||rate>1000000)throw new Error('vegeta requires a positive integer throughput in requests/second');

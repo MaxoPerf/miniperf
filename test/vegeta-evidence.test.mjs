@@ -49,7 +49,7 @@ async function suite(t){
   async function run(name,capture,{corrupt=false,criteria=['fail>0, continue as failed']}={}){
     const out=join(root,name);
     const plan={settings:{'artifacts-dir':out,captureErrorBodies:capture,'check-interval':'25ms'},modules:{vegeta:{path:wrapper}},
-      execution:[{executor:'vegeta',scenario:'exchange','scenario-id':'vegeta-local',throughput:labels.length,'hold-for':'1s'}],
+      execution:[{executor:'vegeta',scenario:'exchange','scenario-id':'vegeta-local','scenario-ref':'deployed-exchange',artifactStem:'deployment-7',throughput:labels.length,'hold-for':'1s'}],
       scenarios:{exchange:{requests:labels.map(label=>({label,url:origin+'/'+label+(label==='text'?'?token=query-fixture':''),
         method:'POST',headers:{Authorization:'Bearer synthetic-request'},body:'input-payload'}))}},
       reporting:[{module:'passfail',criteria}]};
@@ -111,7 +111,7 @@ test('native Vegeta CLI captures only failed request exchanges with bounded nati
     const first=Object.fromEntries(items.filter(x=>x.role==='first').map(x=>[x.sample_label,x]));
     assert.deepEqual(Object.keys(first).sort(),labels.filter(x=>x!=='ok').sort());
     for(const [name,item] of Object.entries(first)){
-      assert.equal(item.sample_kind,'request');assert.equal(item.capture_source,'vegeta-json');assert.equal(item.executor,'vegeta');assert.equal(item.scenario_id,'vegeta-local');
+      assert.equal(item.sample_kind,'request');assert.equal(item.capture_source,'vegeta-json');assert.equal(item.executor,'vegeta');assert.equal(item.scenario_id,'vegeta-local');assert.equal(item.scenario_ref,'deployed-exchange');
       assert.equal(item.request.method,'POST');assert.equal(item.request.body_availability,'unavailable');assert.deepEqual(item.request.headers,{});
       assert.equal(item.response.status,name==='reset'?null:503);
       if(name!=='reset'){assert.equal(item.response.headers['set-cookie'],'[REDACTED]');assert.equal(item.response.headers['x-origin'],'owned-loopback');}
