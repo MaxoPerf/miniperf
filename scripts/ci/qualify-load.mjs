@@ -17,6 +17,7 @@ const profiles = {
   ],
   jvm: [
     ['classic-gatling', '^native Gatling', 1],
+    ['gatling-generated-cli', '^(generated Gatling CLI|default Gatling load)', 3],
     ['classic-grinder', '^native Grinder', 1],
     ['native-load-cli', '^CLI launches native (gatling|grinder) ', 2],
   ],

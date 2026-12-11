@@ -6,7 +6,7 @@ Set `execution[].executor` to the name in the first column. Use `scenario` to na
 | --- | --- | --- |
 | `jmeter` | Generated HTTP flows and existing JMX, including assertions, loops, includes and variables | CSV or XML JTL. A successful HTTP status can accompany a failed assertion. XML can supply the failed exchange. |
 | `k6` | Generated HTTP and native JavaScript | Native HTTP duration points and tags. Script thresholds retain their own verdict. Generated HTTP can capture failed exchanges. |
-| `gatling` | A Java simulation in a Maven project | Binary simulation log. OK and KO carry elapsed time and label. A generic KO can lack the failure class. |
+| `gatling` | A Java simulation in a Maven project or [generated HTTP requests](gatling-generated.md) | The binary simulation log supplies measured labels and durations. Generated checks distinguish native HTTP failures and explicit assertion failures. A generic KO can lack the failure class. |
 | `locust` | Python locustfile making requests to a loopback service | The request listener records individual requests, duration and native verdict. |
 | `molotov` | Python scenario with multiple requests and processes | Worker events separate HTTP requests from scenario exceptions. |
 | `ab` | A generated GET | GNUplot timings are sorted by duration. A single fixed-count plaintext HTTP request has an attributable status. A fixed plaintext run without keepalive can also classify a uniformly passing or failing population when the report proves complete, equal positive body lengths and contains every timing. Mixed outcomes, empty bodies, variable lengths, duration-based runs and HTTPS lack that proof. |

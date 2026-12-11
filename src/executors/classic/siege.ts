@@ -7,6 +7,16 @@ import type {LifecycleContext,LifecycleInstance,LifecycleModule} from '@maxoperf
 import {durationMs,mapping} from '../../plan.js';
 type Obj=Record<string,unknown>;
 const positive=(v:unknown,fallback:number,label:string)=>{const n=v??fallback;if(typeof n!=='number'||!Number.isSafeInteger(n)||n<1||n>1000000)throw new Error(`${label} must be a positive integer`);return n;};
+// A fresh home can make the native configuration helper print two lines on stdout
+// before the first CSV record. Unrecognized output still fails the result reader.
+export function siegeReportLines(output: string, home: string | undefined): string[] {
+  const lines = output.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/);
+  if (home && lines[0] === `New configuration template added to ${home}/.siege` &&
+      lines[1] === 'Run siege -C to view the current settings in that file') {
+    return lines.slice(2);
+  }
+  return lines;
+}
 class Siege implements LifecycleInstance {
   private child?:ChildProcess;private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private failure?:Error;private drained=false;
   private binary='';private dir='';private args:string[]=[];private env:NodeJS.ProcessEnv={};
@@ -39,8 +49,8 @@ class Siege implements LifecycleInstance {
   async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.binary,this.args,{cwd:this.dir,env:this.env,stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}finally{closeSync(out);closeSync(err);}}
   async check(context:LifecycleContext){
     if(!this.done)return false;if(this.failure)throw new Error(`Failed to start siege: ${this.failure.message}`);
-    if(!this.drained){this.drained=true;const path=join(this.dir,'stdout.log');if((await stat(path)).size>64*1024*1024)throw new Error('siege output exceeds 64 MiB limit');const text=(await readFile(path,'utf8')).replace(/\x1b\[[0-9;]*m/g,'');let seen=0;
-      for(const line of text.split('\n')){if(!line.trim())continue;const match=/^\s*\d+,HTTP\/[^,]+,(\d{3}),\s*([\d.]+),\s*(\d+),(.+),\d+,(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*$/.exec(line);if(!match)throw new Error('Unrecognized siege CSV result');const status=Number(match[1]),elapsed=Number(match[2])*1000,bytes=Number(match[3]),timestamp=Date.parse(match[5].replace(' ','T')+'Z');if(!Number.isFinite(elapsed)||!Number.isFinite(timestamp))throw new Error('Invalid siege result');const failure=status>=400;await context.emit({kind:'observation',timestamp,timestampMs:timestamp,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'siege',label:match[4],sampleKind:'transaction',outcome:failure?'failed_error_code':'passed',elapsedMs:elapsed,bytes,timingResolutionMs:10,evidenceAvailability:'unavailable',...(failure?{error:{code:String(status),message:`HTTP ${status}`}}:{})});seen++;}
+    if(!this.drained){this.drained=true;const path=join(this.dir,'stdout.log');if((await stat(path)).size>64*1024*1024)throw new Error('siege output exceeds 64 MiB limit');const lines=siegeReportLines(await readFile(path,'utf8'),this.env.HOME);let seen=0;
+      for(const line of lines){if(!line.trim())continue;const match=/^\s*\d+,HTTP\/[^,]+,(\d{3}),\s*([\d.]+),\s*(\d+),(.+),\d+,(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*$/.exec(line);if(!match)throw new Error('Unrecognized siege CSV result');const status=Number(match[1]),elapsed=Number(match[2])*1000,bytes=Number(match[3]),timestamp=Date.parse(match[5].replace(' ','T')+'Z');if(!Number.isFinite(elapsed)||!Number.isFinite(timestamp))throw new Error('Invalid siege result');const failure=status>=400;await context.emit({kind:'observation',timestamp,timestampMs:timestamp,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'siege',label:match[4],sampleKind:'transaction',outcome:failure?'failed_error_code':'passed',responseCode:String(status),elapsedMs:elapsed,bytes,timingResolutionMs:10,evidenceAvailability:'unavailable',...(failure?{error:{code:String(status),message:`HTTP ${status}`}}:{})});seen++;}
       if(!seen&&this.code===0)throw new Error('siege completed without per-request result records');
     }
     if(this.code!==0)throw new Error(`siege exited ${this.code??`on ${this.signalName}`}; see ${this.dir}`);return true;
