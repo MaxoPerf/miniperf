@@ -33,13 +33,22 @@ static async Task Run(string[] args)
         while (await commands.ReadLineAsync() is string line)
         {
             var command = JsonSerializer.Deserialize<Execute>(line) ?? throw new InvalidDataException("Missing suite command.");
+            if (command.Retire)
+            {
+                await running[command.Worker];
+                running.Remove(command.Worker);
+                suites[command.Worker].Dispose();
+                suites.Remove(command.Worker);
+                report.Retire($"worker_{command.Worker}");
+                Acknowledge($"RETIRED {command.Worker}");
+                continue;
+            }
             if (!suites.TryGetValue(command.Worker, out var suite))
             {
                 var id = $"worker_{command.Worker}";
                 suite = framework == "nunit" ? new NUnitSuite(engine!.GetRunner(package), report, id)
                     : new XunitSuite(target, report, id);
                 suites.Add(command.Worker, suite);
-                report.Admit(id, command.AdmittedAtMs);
             }
             running.TryGetValue(command.Worker, out var prior);
             running[command.Worker] = Task.Run(async () =>
@@ -47,6 +56,8 @@ static async Task Run(string[] args)
                 try
                 {
                     if (prior != null) await prior;
+                    report.Begin($"worker_{command.Worker}", command.AdmittedAtMs, command.Iteration);
+                    if (command.Iteration == 1) Acknowledge($"START {command.Worker}");
                     suite.Run();
                     Acknowledge($"DONE {command.Worker} {command.Iteration}");
                 }
@@ -65,7 +76,7 @@ static async Task Run(string[] args)
     File.WriteAllText(args[2] + ".complete", report.Count.ToString());
 }
 
-record Execute(int Worker, int Iteration, long AdmittedAtMs);
+record Execute(int Worker, int Iteration, long AdmittedAtMs, bool Retire = false);
 
 abstract class Suite : IDisposable
 {
@@ -76,11 +87,12 @@ abstract class Suite : IDisposable
 sealed class CaseReport : IDisposable
 {
     readonly StreamWriter file;
-    readonly Dictionary<string,long> admissions = new();
-    public void Admit(string worker, long admittedAtMs)
+    readonly Dictionary<string,(long admission, int iteration)> admissions = new();
+    public void Begin(string worker, long admittedAtMs, int iteration)
     {
-        lock (file) admissions.Add(worker, admittedAtMs);
+        lock (file) admissions[worker]=(admittedAtMs, iteration);
     }
+    public void Retire(string worker) { lock (file) admissions.Remove(worker); }
     public int Count { get; private set; }
     public CaseReport(string path) { file = new StreamWriter(path) { AutoFlush = true }; }
     public void Add(string workerId, object callback)
@@ -88,7 +100,7 @@ sealed class CaseReport : IDisposable
         lock (file)
         {
             var timestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            file.WriteLine(JsonSerializer.Serialize(new {workerId,workerAdmittedAtMs=admissions[workerId],timestampMs,callback}));
+            file.WriteLine(JsonSerializer.Serialize(new {workerId,workerAdmittedAtMs=admissions[workerId].admission,iteration=admissions[workerId].iteration,timestampMs,callback}));
             Count++;
         }
     }

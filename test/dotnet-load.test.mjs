@@ -96,7 +96,7 @@ test('native acknowledgement channel ignores test output and rejects duplicate c
   const sent = [];
   process.stdin.on('data',data=>sent.push(JSON.parse(data)));
   scheduler.bind(process);
-  process.stdout.write('READY\nDONE 1 1\ntest-channel READY\n');
+  process.stdout.write('READY\nDONE 1 1\ntest-channel READY\ntest-channel START 1\n');
   assert.deepEqual(sent.map(row=>row.Iteration),[1]);
   process.stdout.write('test-channel DONE 1 1\ntest-channel DONE 1 1\n');
   assert.deepEqual(sent.map(row=>row.Iteration),[1,2]);

@@ -51,7 +51,7 @@ export async function prepareDotnetLoad(dir:string, assembly:string, command:str
   const schedule=dotnetSchedule({iterations,duration,workers,rampSeconds},channel);
   return {
     args:[join(host,'bin','Debug','net8.0','FunctionalHost.dll'),identity.executor,assembly,callbacks,channel],
-    bind:schedule.bind, stop:schedule.stop,
+    bind:schedule.bind, stop:schedule.stop, control:schedule.control,
     async drain(context:LifecycleContext) {
       const file=await open(callbacks,'r').catch(error=>{if(error.code!=='ENOENT')throw error;});
       if(!file) return;
@@ -67,7 +67,7 @@ export async function prepareDotnetLoad(dir:string, assembly:string, command:str
           const rows=lines.map(line=>dotnetCase(JSON.parse(line),identity.executor));
           if (rows.length) await appendFile(report,rows.map(row=>JSON.stringify(row)+'\n').join(''));
           for(const row of rows) {
-            for(const event of caseEvents([row],identity)) await context.emit({...event,workerId:row.workerId,workerAdmittedAtMs:row.workerAdmittedAtMs,
+            for(const event of caseEvents([row],identity)) await context.emit({...event,workerId:row.workerId,workerAdmittedAtMs:row.workerAdmittedAtMs,iteration:row.iteration,
               ...(row.startTimeMs !== null && {startTimeMs:row.startTimeMs})});
             count++;
           }
