@@ -90,23 +90,13 @@ Excluded
     Fail    tag filter did not apply
 `);
   await writeFile(join(dir,'variables.py'), 'url = '+JSON.stringify('http://127.0.0.1:'+server.address().port+'/observed')+'\n');
-  // Keep the genuine native XML for an independent comparison with the saved KPI rows.
-  const wrapper=join(dir,'robot-with-receipt.cjs');
-  await writeFile(wrapper,`#!${process.execPath}
-const {spawnSync}=require('node:child_process'), fs=require('node:fs'), path=require('node:path');
-const args=process.argv.slice(2), proc=spawnSync(process.env.MINIPERF_TEST_ROBOT,args,{stdio:'inherit'});
-if(proc.error) throw proc.error;
-const native=path.join(args[args.indexOf('--outputdir')+1],'output.xml');
-if(fs.existsSync(native)) fs.copyFileSync(native,'native.xml');
-process.exitCode=proc.status;
-`,{mode:0o700});
-  const config={settings:{'artifacts-dir':artifacts,captureErrorBodies:true},modules:{robot:{command:wrapper}},
+  const config={settings:{'artifacts-dir':artifacts,captureErrorBodies:true},modules:{robot:{command:process.env.MINIPERF_TEST_ROBOT,cmdline:'--loglevel=DEBUG'}},
     execution:[{executor:'robot',scenario:'keywords','scenario-id':identity.scenarioId}],
     scenarios:{keywords:{script:'suites',tags:'positive,negative',variables:'variables.py'}},
     reporting:[{module:'junit-xml','filename':join(dir,'cases.xml')}]};
   await writeFile(join(dir,'run.json'),JSON.stringify(config));
   await exec(process.execPath,[cli,'-n','--quiet','run.json'],{cwd:dir});
-  const native=await readFile(join(dir,'native.xml'),'utf8'), cases=readRobotCases(native);
+  const native=await readFile(join(artifacts,'output.xml'),'utf8'), cases=readRobotCases(native);
   assert.deepEqual(hits,['/observed'],cases.map(c=>c.label+' '+(c.message??'')).join('\n'));
   assert.equal(cases.length,5);
   assert.deepEqual(cases.map(item=>item.status),['passed','passed','failed','skipped','failed']);

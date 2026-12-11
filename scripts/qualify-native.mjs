@@ -19,6 +19,7 @@ const lanes = [
   {file:'test/mixed-final-native.test.mjs',min:2},
   {file:'test/newman-evidence.test.mjs',min:2},
   {file:'test/robot-keywords.test.mjs',pattern:'^native Robot',min:1},
+  {file:'test/robot-options.test.mjs',pattern:'^native Robot',min:1},
   {file:'test/robot-iterations.test.mjs',pattern:'^native Robot',min:2},
   {file:'test/functional-pytest.test.mjs',min:3},
   {file:'test/python-browser-case-cohort.test.mjs',pattern:process.arch === 'x64' ? undefined : '^(apiritif |admission rejects)',min:process.arch === 'x64' ? 6 : 3},

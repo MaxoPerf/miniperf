@@ -59,6 +59,7 @@ function reserve(directory: string, prefix: string, suffix: string): string {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
   }
 }
+export { reserve as reserveArtifact };
 /** Keep the provider's final report shape and apply the same redaction used for configuration snapshots. */
 export function saveProviderReports(directory: string, reports: {aggregate:unknown; errors:unknown}): string[] {
   const files: string[] = [];

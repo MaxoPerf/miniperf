@@ -1,6 +1,7 @@
 import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LifecycleContext } from '@maxoperf/miniperf-sdk';
+import { reserveArtifact } from '../../artifacts.js';
 import { durationMs } from '../../plan.js';
 import { caseEvents, type FunctionalIdentity } from './readers.js';
 import { readRobotCases } from './robot-results.js';
@@ -12,6 +13,16 @@ export function robotLoad(settings: Record<string,unknown>) {
   const holdSeconds = durationMs(settings['hold-for'] ?? 0) / 1000;
   if (!Number.isFinite(holdSeconds)) throw new Error('Robot hold duration must be finite');
   return {iterations:count || (holdSeconds ? 0 : 1), holdSeconds};
+}
+
+// The wrapper accepts literal space-delimited name/value pairs for Robot's Python API.
+export function robotCommandLine(value: unknown): Record<string,string> {
+  if (value === undefined) return {};
+  if (typeof value !== 'string') throw new Error('Robot cmdline must be a string');
+  const words = value.replaceAll('-', '').replaceAll('=', ' ').split(' ');
+  const options = Object.create(null) as Record<string,string>;
+  for (let i = 0; i + 1 < words.length; i += 2) options[words[i]!] = words[i + 1]!;
+  return options;
 }
 
 // Enter through the configured Robot command, including its selected interpreter,
@@ -27,22 +38,41 @@ import sys
 import time
 from pathlib import Path
 
-sys.path[:] = json.loads(sys.argv[1])
+if len(sys.argv) > 1:
+    sys.path[:] = json.loads(sys.argv[1])
 os.environ.pop('MINIPERF_ROBOT_DRIVER', None)
 from robot import run
+from robot.output.logger import LOGGER
+from robot.output.loglevel import LogLevel
+from robot.output.outputfile import OutputFile
 
 directory = Path(__file__).parent
 config = json.loads((directory / 'iterations.json').read_text(encoding='utf-8'))
+# The wrapper uses its listener's count to decide whether it executed tests.
+# A caller can replace that listener. The independent XML still records native events.
+class CaseCounter:
+    ROBOT_LISTENER_API_VERSION = 3
+
+    def __init__(self):
+        self.tests = 0
+
+    def end_test(self, data, result):
+        self.tests += 1
+
+counter = CaseCounter()
+options = {'listener': counter, **config['options']}
 started = int(time.time())
 iteration = 0
 while not (directory / 'stop').exists():
     iteration += 1
     pending = directory / 'iteration.pending.xml'
-    code = run(config['script'], output=str(pending), log=None, report=None, statusrc=False,
-               loglevel='DEBUG', include=config['tags'], variablefile=config['variables'])
+    # Robot closes this independent log on each run, even when public output is disabled.
+    LOGGER.register_logger(OutputFile(pending, LogLevel('DEBUG')))
+    code = run(config['script'], **options)
     if (directory / 'stop').exists():
         break
-    if code:
+    # Robot reserves 1..250 for completed cases when statusrc is enabled.
+    if code > 250:
         sys.exit(code)
     os.replace(pending, directory / f'iteration-{iteration}.xml')
     if config['iterations'] and iteration >= config['iterations']:
@@ -50,18 +80,43 @@ while not (directory / 'stop').exists():
     if config['holdSeconds'] and int(time.time()) - started > config['holdSeconds']:
         break
 if not (directory / 'stop').exists():
+    if not counter.tests:
+        sys.exit('Robot wrapper result listener received no test cases')
     (directory / 'completed').write_text(str(iteration), encoding='ascii')
 `;
 
 export async function prepareRobotIterations(dir: string, script: string, load: ReturnType<typeof robotLoad>,
-  variables: string | undefined, tags: string[], identity: FunctionalIdentity) {
+  variables: string | undefined, tags: string[], identity: FunctionalIdentity,
+  wrapper: {cmdline: unknown; interpreter?: string; artifactsDir?: string}) {
   const runner = join(dir,'robot-iterations.py'), suite = join(dir,'iterations.robot');
   await writeFile(runner,driver,{mode:0o600});
   await writeFile(suite,bootstrap,{mode:0o600});
-  await writeFile(join(dir,'iterations.json'),JSON.stringify({...load,script,variables:variables ? [variables] : [],tags}),{mode:0o600});
+  const overrides = robotCommandLine(wrapper.cmdline);
+  const reserved: string[] = [];
+  function outputPath(key: string, prefix: string, suffix: string) {
+    if (!wrapper.artifactsDir || Object.hasOwn(overrides,key)) return null;
+    const path = reserveArtifact(wrapper.artifactsDir,prefix,suffix);
+    reserved.push(path);
+    return path;
+  }
+  async function releaseEmptyFiles() {
+    for (const path of reserved) {
+      const file = await stat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      if (file?.size === 0) await rm(path,{force:true});
+    }
+  }
+  try {
+    const options = {output:outputPath('output','output','.xml'), log:outputPath('log','log','.html'),
+      report:null, statusrc:false, include:tags, variablefile:variables ? [variables] : [], ...overrides};
+    await writeFile(join(dir,'iterations.json'),JSON.stringify({...load,script,options}),{mode:0o600});
+  } catch (error) {
+    await releaseEmptyFiles();
+    throw error;
+  }
   let next = 1;
   return {
-    args:['--output','NONE','--log','NONE','--report','NONE','--console','none',suite],
+    releaseEmptyFiles,
+    args:wrapper.interpreter ? [runner] : ['--output','NONE','--log','NONE','--report','NONE','--console','none',suite],
     env:{MINIPERF_ROBOT_DRIVER:runner},
     async drain(context:LifecycleContext) {
       for (;;) {
