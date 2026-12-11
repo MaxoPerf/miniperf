@@ -33,7 +33,7 @@ export async function createRunOutput(directory: string, settings: Record<string
     } else {
       const typed=row as unknown as HistoricalErrorRow & Record<string,unknown>;
       if(typeof typed.scenario_id!=='string'||typeof typed.executor!=='string'||typeof typed.label!=='string'||typeof typed.responseCode!=='string'||typeof typed.responseMessage!=='string'||!['assertion','error','unknown'].includes(typed.errorType)||!Number.isSafeInteger(typed.sample_count)||typed.sample_count<1)throw new Error('Invalid replay error row');
-      const key=JSON.stringify([typed.timestamp,typed.scenario_id,typed.scenario_ref??null,typed.executor,typed.label,typed.responseCode,typed.responseMessage,typed.errorType]);const safe={...typed,responseCode:redactResultText(typed.responseCode),responseMessage:redactResultText(typed.responseMessage)};const old=replayErrors.get(key);if(old&&canonical(old)!==canonical(safe))throw new Error('Conflicting replay error rows');if(!old){reserveReplay(safe);replayErrors.set(key,safe);}
+      const key=JSON.stringify([typed.runner_id??null,typed.timestamp,typed.scenario_id,typed.scenario_ref??null,typed.executor,typed.label,typed.responseCode,typed.responseMessage,typed.errorType]);const safe={...typed,responseCode:redactResultText(typed.responseCode),responseMessage:redactResultText(typed.responseMessage)};const old=replayErrors.get(key);if(old&&canonical(old)!==canonical(safe))throw new Error('Conflicting replay error rows');if(!old){reserveReplay(safe);replayErrors.set(key,safe);}
     }
   }
   return {
