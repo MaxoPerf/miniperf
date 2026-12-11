@@ -4536,5 +4536,176 @@
     },
     "digest": "sha256:8f4d46f95b12af5400a09e60f32bb1c8eb5e2679da66297983da9334160597d4",
     "changes": "Initial versioned terminal selection with filtered counts and HDR percentiles"
+  },
+  {
+    "id": "inference-request",
+    "version": "1.0.0",
+    "owner": "miniperf-sdk",
+    "producers": [
+      "assistant host"
+    ],
+    "consumers": [
+      "inference provider plugins"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:inference-request:1.0.0",
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "1.0"
+        },
+        "operation": {
+          "enum": [
+            "author",
+            "diagnose",
+            "explain"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "local",
+            "byo"
+          ]
+        },
+        "endpoint": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "context": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "operation",
+        "mode",
+        "endpoint",
+        "model",
+        "prompt",
+        "context"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:33cd1397c7f6ae53a862fabd4b9190adb894dcb32dc6bbf11f054445bae1e605",
+    "changes": "Initial reviewed inference request. SDK version 1.0 uses a combined 64 KiB UTF-8 prompt and context budget."
+  },
+  {
+    "id": "inference-event",
+    "version": "1.0.0",
+    "owner": "miniperf-sdk",
+    "producers": [
+      "inference provider plugins"
+    ],
+    "consumers": [
+      "assistant host"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:inference-event:1.0.0",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "tool-proposal"
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9._:-]{0,127}$"
+            },
+            "arguments": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "arguments"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "complete"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "digest": "sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9",
+    "changes": "Initial SDK text, tool proposal and completion events. The enclosing request selects the version."
+  },
+  {
+    "id": "inference-failure",
+    "version": "1.0.0",
+    "owner": "miniperf-sdk",
+    "producers": [
+      "inference provider plugins",
+      "assistant host"
+    ],
+    "consumers": [
+      "inference SDK callers"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:inference-failure:1.0.0",
+      "type": "object",
+      "properties": {
+        "code": {
+          "enum": [
+            "incompatible_version",
+            "invalid_request",
+            "unsupported_operation",
+            "unauthorized",
+            "refused",
+            "rate_limited",
+            "unavailable",
+            "timeout",
+            "cancelled",
+            "limit_exceeded",
+            "invalid_response"
+          ]
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6",
+    "changes": "Initial enumerable code of a serialized SDK InferenceFailure."
   }
 ]

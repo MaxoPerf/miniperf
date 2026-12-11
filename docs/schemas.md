@@ -42,5 +42,8 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | scenario-kpi-untimed | 1.0.0 | miniperf | `sha256:d2519d3fa2973178fc6a65d4174ff8f60d028d694043cbe8b9d8c692411a1009` | Initial separate sidecar for outcomes with unavailable duration |
 | mcp-read-tool | 1.0.0 | miniperf-sdk | `sha256:0e2eaf439b2123b335389dfe115abd7e992c1d4e8d4d5f89d6ad7f9689806238` | Initial read-only tool metadata and scalar option schemas |
 | panel-selection | 1.0.0 | miniperf-sdk | `sha256:8f4d46f95b12af5400a09e60f32bb1c8eb5e2679da66297983da9334160597d4` | Initial versioned terminal selection with filtered counts and HDR percentiles |
+| inference-request | 1.0.0 | miniperf-sdk | `sha256:33cd1397c7f6ae53a862fabd4b9190adb894dcb32dc6bbf11f054445bae1e605` | Initial reviewed inference request. SDK version 1.0 uses a combined 64 KiB UTF-8 prompt and context budget. |
+| inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
+| inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
 
 Numeric wire discriminators remain numeric; semantic byte limits and per-outcome requirements are checked by the runtime validator. Historical fixture sets under `schemas/fixtures` are synthetic baseline examples, not evidence of released peers.

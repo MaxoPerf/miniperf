@@ -1,0 +1,48 @@
+[
+  {
+    "id": "inference-request",
+    "version": "1.0.0",
+    "value": {
+      "version": "1.0",
+      "operation": "diagnose",
+      "mode": "local",
+      "endpoint": "http://127.0.0.1:8123/infer",
+      "model": "fixture",
+      "prompt": "Explain the result",
+      "context": "Two samples"
+    }
+  },
+  {
+    "id": "inference-event",
+    "version": "1.0.0",
+    "value": {
+      "type": "text",
+      "text": "Two samples."
+    }
+  },
+  {
+    "id": "inference-event",
+    "version": "1.0.0",
+    "value": {
+      "type": "tool-proposal",
+      "name": "project.validate",
+      "arguments": {
+        "path": "run.yml"
+      }
+    }
+  },
+  {
+    "id": "inference-event",
+    "version": "1.0.0",
+    "value": {
+      "type": "complete"
+    }
+  },
+  {
+    "id": "inference-failure",
+    "version": "1.0.0",
+    "value": {
+      "code": "refused"
+    }
+  }
+]

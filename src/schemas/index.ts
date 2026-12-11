@@ -1,3 +1,5 @@
+import type {InferenceRequest, InferenceEvent} from '@maxoperf/miniperf-sdk';
+import {inferenceSchemas, inferenceRequestErrors, inferenceEventErrors} from './inference.js';
 import {remainingResponseCodes, validateResponseCodes, type ResponseCodes} from '../kpi-response-codes.js';
 import type { SampleKind } from '../results.js';
 import {readGauges, type GaugeRow} from '../kpi-gauges.js';
@@ -240,6 +242,11 @@ const panelSelectionSchema = {
 entries.push({id:'panel-selection',version:'1.0.0',owner:'miniperf-sdk',producers:['terminal'],consumers:['terminal view plugins'],
   schema:panelSelectionSchema,digest:`sha256:${createHash('sha256').update(JSON.stringify(panelSelectionSchema)).digest('hex')}`,
   changes:'Initial versioned terminal selection with filtered counts and HDR percentiles'});
+for (const {id,producers,consumers,changes,shape} of inferenceSchemas) {
+  const schema = {$schema:'https://json-schema.org/draft/2020-12/schema',$id:`urn:miniperf:${id}:1.0.0`,...shape};
+  entries.push({id,version:'1.0.0',owner:'miniperf-sdk',producers,consumers,schema,
+    digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),changes});
+}
 export const catalog = freeze(entries);
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const validators = new Map(catalog.map(entry => [`${entry.id}@${entry.version}`, ajv.compile(entry.schema)]));
@@ -252,6 +259,8 @@ export function validate(id: string, version: string, value: unknown): string[] 
   entryFor(id, version);
   const validator = validators.get(`${id}@${version}`)!;
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
+  if (id === 'inference-request') return inferenceRequestErrors(value as InferenceRequest);
+  if (id === 'inference-event') return inferenceEventErrors(value as InferenceEvent);
   if (id === 'scenario-kpi' && version !== '1.0.0') {
     const row = value as GaugeRow & Record<string,unknown>;
     const errors = outcomeSegmentErrors(row);
@@ -294,6 +303,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 export function inferVersion(id: string, value: unknown): Version {
   if (id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
+  if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
@@ -322,6 +332,7 @@ export function minimumVersion(id: string, value: unknown): Version {
     return classified ? '1.1.0' : '1.0.0';
   }
   if (id === 'native-control-registration') { const registration = value as {capabilities?: {direction?: unknown}[]} | null; return Array.isArray(registration?.capabilities) && registration.capabilities.some(item => item && item.direction !== undefined) ? '1.1.0' : '1.0.0'; }
+  if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   const item = value as Partial<ErrorBodyItem> | null;
