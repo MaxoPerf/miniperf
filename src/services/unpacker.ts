@@ -2,7 +2,7 @@ import { createWriteStream } from 'node:fs';
 import { link, lstat, mkdir, mkdtemp, readdir, realpath, rm, rmdir, stat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
-import { Readable, Transform } from 'node:stream';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { LifecycleInstance } from '@maxoperf/miniperf-sdk';
 import { extractArchive } from '../tools.js';
@@ -25,7 +25,13 @@ async function archivePath(name:string, options:Options, temporary:string, budge
       budget.bytes += chunk.length;
       next(budget.bytes > maxInput ? new Error('ZIP input size limit exceeded') : null, chunk);
     }});
-    await pipeline(Readable.fromWeb(response.body), limit, createWriteStream(temporary, {flags:'wx', mode:0o600}), {signal:fetchSignal});
+    const reader = response.body.getReader();
+    async function* chunks() {
+      try {
+        for (;;) { const {done, value} = await reader.read(); if (done) return; yield value; }
+      } finally { await reader.cancel(); reader.releaseLock(); }
+    }
+    await pipeline(chunks(), limit, createWriteStream(temporary, {flags:'wx', mode:0o600}), {signal:fetchSignal});
     return temporary;
   }
   const expanded = name.startsWith('~/') ? join(homedir(), name.slice(2)) : name;
