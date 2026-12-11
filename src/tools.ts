@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { constants } from 'node:fs';
-import { chmod, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { constants, createWriteStream } from 'node:fs';
+import { chmod, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import * as tar from 'tar';
+import * as yauzl from 'yauzl';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { fetch as undiciFetch, ProxyAgent } from 'undici';
@@ -23,6 +26,8 @@ export interface ToolInstallOptions {
   cacheDir: string;
   versionArgs: readonly string[];
   expectedVersion: string;
+  /** A digest-pinned archive containing an executable and its supporting files. */
+  archive?: { format: 'tar.gz' | 'zip'; executable: string; executableSha256?: string };
   offline?: boolean;
   /** Explicit HTTP(S) proxy URL, including credentials if needed. */
   proxy?: string;
@@ -43,12 +48,15 @@ async function digest(path: string): Promise<string> {
     return hash.digest('hex');
   } finally { await file.close(); }
 }
-async function verify(path: string, opts: ToolInstallOptions): Promise<InstalledTool | undefined> {
+async function verifyRaw(path: string, opts: ToolInstallOptions): Promise<InstalledTool | undefined> {
   try { if (await digest(path) !== opts.sha256.toLowerCase()) return undefined; }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
   }
+  return probe(path, opts);
+}
+async function probe(path: string, opts: ToolInstallOptions): Promise<InstalledTool> {
   checkAbort(opts.signal);
   try {
     const { stdout, stderr } = await exec(path, [...opts.versionArgs], { timeout: 10_000, maxBuffer: 64 * 1024, signal: opts.signal });
@@ -100,13 +108,102 @@ async function download(url: string, target: string, opts: ToolInstallOptions): 
   } finally { if (proxy) await proxy.close(); }
 }
 
+const MAX_ARCHIVE_ENTRIES = 100_000;
+const MAX_EXTRACTED_BYTES = 2 * 1024 * 1024 * 1024;
+function safePath(value: string): boolean {
+  return value.length > 0 && !value.includes('\\') && !value.startsWith('/') &&
+    !/^[a-zA-Z]:/.test(value) && value.split('/').every(part => part !== '..' && part !== '.') && !value.includes('\0');
+}
+
+async function extractArchive(source: string, target: string, opts: ToolInstallOptions): Promise<void> {
+  await mkdir(target, { recursive: true });
+  let count = 0;
+  let size = 0;
+  const seen = new Set<string>();
+  function validate(name: string, type: 'file' | 'directory', bytes: number): void {
+    checkAbort(opts.signal);
+    const key = name.replace(/^(?:\.\/)+/, '').replace(/\/$/, '');
+    if (!safePath(key) || seen.has(key)) throw new Error('Unsafe or duplicate archive path');
+    seen.add(key);
+    if (++count > MAX_ARCHIVE_ENTRIES || (size += bytes) > MAX_EXTRACTED_BYTES) throw new Error('Archive extraction limit exceeded');
+    if (type !== 'file' && type !== 'directory') throw new Error('Unsafe archive entry');
+  }
+  if (opts.archive!.format === 'tar.gz') {
+    let invalid: Error | undefined;
+    await tar.x({ file: source, cwd: target, strict: true, preservePaths: false, filter: (name, entry) => {
+      try {
+        if ((name === '.' || name === './') && entry.type === 'Directory') return true;
+        if (entry.type !== 'File' && entry.type !== 'Directory') throw new Error('Unsafe archive link or special entry');
+        validate(name, entry.type === 'File' ? 'file' : 'directory', entry.size);
+        return true;
+      } catch (e) { invalid = e as Error; return false; }
+    } });
+    checkAbort(opts.signal);
+    if (invalid) throw invalid;
+  } else {
+    const zip = await new Promise<yauzl.ZipFile>((resolve, reject) => yauzl.open(source, { lazyEntries: true, autoClose: false, strictFileNames: true }, (err, file) => err ? reject(err) : resolve(file!)));
+    try {
+      while (true) {
+        const entry = await new Promise<yauzl.Entry | undefined>((resolve, reject) => {
+          const onEntry = (item: yauzl.Entry) => { cleanup(); resolve(item); };
+          const onEnd = () => { cleanup(); resolve(undefined); };
+          const onError = (err: Error) => { cleanup(); reject(err); };
+          const cleanup = () => { zip.off('entry', onEntry); zip.off('end', onEnd); zip.off('error', onError); };
+          zip.once('entry', onEntry); zip.once('end', onEnd); zip.once('error', onError); zip.readEntry();
+        });
+        if (!entry) break;
+        const isDir = entry.fileName.endsWith('/');
+        const mode = entry.externalFileAttributes >>> 16;
+        const kind = mode & 0o170000;
+        if (kind && kind !== 0o100000 && kind !== 0o040000) throw new Error('Unsafe archive link or special entry');
+        validate(entry.fileName, isDir ? 'directory' : 'file', entry.uncompressedSize);
+        const out = join(target, entry.fileName);
+        if (isDir) { await mkdir(out, { recursive: true }); continue; }
+        await mkdir(dirname(out), { recursive: true });
+        const stream = await new Promise<NodeJS.ReadableStream>((resolve, reject) => zip.openReadStream(entry, (err, stream) => err ? reject(err) : resolve(stream!)));
+        await pipeline(stream, createWriteStream(out, { flags: 'wx', mode: mode & 0o111 ? 0o700 : 0o600 }), { signal: opts.signal });
+      }
+    } finally { zip.close(); }
+  }
+}
+async function tree(path: string, relative = ''): Promise<string[]> {
+  const entries = await readdir(join(path, relative), { withFileTypes: true });
+  const result: string[] = [];
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const rel = relative ? `${relative}/${entry.name}` : entry.name;
+    const full = join(path, rel);
+    const info = await lstat(full);
+    if (info.isDirectory()) { result.push(`d:${rel}`); result.push(...await tree(path, rel)); }
+    else if (info.isFile()) result.push(`f:${rel}:${info.mode & 0o111}:${await digest(full)}`);
+    else throw new Error('Unsafe cached link or special entry');
+  }
+  return result;
+}
+async function verifyArchive(destination: string, opts: ToolInstallOptions, scratch: string): Promise<InstalledTool | undefined> {
+  try {
+    const archive = join(destination, 'archive');
+    if (await digest(archive) !== opts.sha256.toLowerCase()) return undefined;
+    await extractArchive(archive, scratch, opts);
+    const files = join(destination, 'files');
+    if (JSON.stringify(await tree(scratch)) !== JSON.stringify(await tree(files))) return undefined;
+    const executable = join(files, ...opts.archive!.executable.split('/'));
+    if (opts.archive!.executableSha256 && await digest(executable) !== opts.archive!.executableSha256.toLowerCase()) return undefined;
+    return await probe(executable, opts);
+  } catch (error) {
+    checkAbort(opts.signal);
+    if (error instanceof PrerequisiteError) throw error;
+    return undefined;
+  } finally { await rm(scratch, { recursive: true, force: true }); }
+}
+
 /** Install one digest-pinned native executable and verify it by executing its version command. */
 export async function installTool(opts: ToolInstallOptions): Promise<InstalledTool> {
   if (!validSegment(opts.name) || !validSegment(opts.version) || !/^[a-fA-F0-9]{64}$/.test(opts.sha256) || !opts.expectedVersion || !Number.isInteger(opts.retries ?? 0) || (opts.retries ?? 0) < 0 || (opts.retries ?? 0) > 10)
     throw new PrerequisiteError('Invalid tool name, version, SHA-256, expected version or retry count');
+  if (opts.archive && (!['tar.gz', 'zip'].includes(opts.archive.format) || !safePath(opts.archive.executable) || opts.archive.executable.endsWith('/') || (opts.archive.executableSha256 !== undefined && !/^[a-fA-F0-9]{64}$/.test(opts.archive.executableSha256)))) throw new PrerequisiteError('Invalid archive configuration');
   const parent = join(opts.cacheDir, opts.name, `${process.platform}-${process.arch}`, opts.version);
   const destination = join(parent, opts.sha256.toLowerCase());
-  const binary = join(destination, 'binary');
+  const binary = opts.archive ? join(destination, 'files', ...opts.archive.executable.split('/')) : join(destination, 'binary');
   const lockPath = `${destination}.lock`;
   let held = false;
   let staging: string | undefined;
@@ -121,7 +218,7 @@ export async function installTool(opts: ToolInstallOptions): Promise<InstalledTo
     for (const entry of await readdir(parent)) {
       if (entry.startsWith(stagingPrefix)) await rm(join(parent, entry), { recursive: true, force: true });
     }
-    const cached = await verify(binary, opts);
+    const cached = opts.archive ? await verifyArchive(destination, opts, join(parent, `${stagingPrefix}${randomUUID()}`)) : await verifyRaw(binary, opts);
     if (cached) return cached;
     if (opts.offline || Boolean(process.env.TAURUS_DISABLE_DOWNLOADS)) throw new PrerequisiteError(`Tool ${opts.name} is missing or corrupt in offline cache`);
     if (!opts.urls.length) throw new PrerequisiteError(`No download URLs configured for tool ${opts.name}`);
@@ -133,10 +230,17 @@ export async function installTool(opts: ToolInstallOptions): Promise<InstalledTo
         staging = join(parent, `${stagingPrefix}${randomUUID()}`);
         await mkdir(staging);
         try {
-          const target = join(staging, 'binary');
+          const target = join(staging, opts.archive ? 'archive' : 'binary');
           await download(url, target, opts);
-          await chmod(target, constants.S_IRWXU);
-          await verify(target, opts);
+          if (opts.archive) {
+            await extractArchive(target, join(staging, 'files'), opts);
+            const executable = join(staging, 'files', ...opts.archive.executable.split('/'));
+            if (opts.archive.executableSha256 && await digest(executable) !== opts.archive.executableSha256.toLowerCase()) throw new Error('Executable SHA-256 mismatch');
+            await probe(executable, opts);
+          } else {
+            await chmod(target, constants.S_IRWXU);
+            await verifyRaw(target, opts);
+          }
           checkAbort(opts.signal);
           await rename(staging, destination);
           staging = undefined;

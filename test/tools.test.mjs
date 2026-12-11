@@ -103,3 +103,98 @@ test('the legacy download switch disables cold acquisition for every nonempty va
   await installTool(options(f));
   assert.equal(requests, 1);
 });
+
+for (const format of ['tar.gz', 'zip']) {
+  test(`${format} native distribution preserves sibling resources, validates warm cache and repairs corruption`, async t => {
+    const { mkdir, copyFile, chmod } = await import('node:fs/promises');
+    const dir = await mkdtemp(join(tmpdir(), 'tool-dist-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    await mkdir(join(dir, 'payload', 'bin'), { recursive: true });
+    await mkdir(join(dir, 'payload', 'share'), { recursive: true });
+    await copyFile('/bin/sh', join(dir, 'payload', 'bin', 'tool'));
+    await chmod(join(dir, 'payload', 'bin', 'tool'), 0o755);
+    await writeFile(join(dir, 'payload', 'share', 'data.txt'), 'native resource');
+    const archive = join(dir, `dist.${format}`);
+    if (format === 'tar.gz') await exec('tar', ['-czf', archive, '-C', join(dir, 'payload'), 'bin', 'share']);
+    else await exec('zip', ['-qr', archive, 'bin', 'share'], { cwd: join(dir, 'payload') });
+    const bytes = await readFile(archive);
+    const archiveHash = createHash('sha256').update(bytes).digest('hex');
+    const toolHash = createHash('sha256').update(await readFile('/bin/sh')).digest('hex');
+    let requests = 0;
+    const f = await fixture(t, (_req, res) => { requests++; res.end(bytes); });
+    const opts = { ...options(f), sha256: archiveHash, version: 'fixture-1', versionArgs: ['-c', 'printf fixture-1'], expectedVersion: 'fixture-1', archive: { format, executable: 'bin/tool', executableSha256: toolHash } };
+    const installs = await Promise.all([installTool(opts), installTool(opts), installTool(opts)]);
+    assert.equal(new Set(installs.map(i => i.path)).size, 1);
+    assert.equal(requests, 1);
+    const result = await exec(installs[0].path, ['-c', 'cat "$(dirname "$0")/../share/data.txt"', installs[0].path]);
+    assert.equal(result.stdout, 'native resource');
+    await installTool({ ...opts, offline: true });
+    await writeFile(join(installs[0].path, '../../share/data.txt'), 'broken');
+    await assert.rejects(installTool({ ...opts, offline: true }), e => e instanceof PrerequisiteError && /corrupt/i.test(e.message));
+    const repaired = await installTool(opts);
+    assert.equal((await exec(repaired.path, ['-c', 'cat "$(dirname "$0")/../share/data.txt"', repaired.path])).stdout, 'native resource');
+    assert.equal(requests, 2);
+  });
+}
+
+test('archive symlinks are rejected rather than escaping the cache', async t => {
+  const { mkdir, symlink } = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'tool-unsafe-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, 'payload'));
+  await symlink('/etc/passwd', join(dir, 'payload', 'tool'));
+  const archive = join(dir, 'unsafe.tar.gz');
+  await exec('tar', ['-czf', archive, '-C', join(dir, 'payload'), 'tool']);
+  const bytes = await readFile(archive);
+  const f = await fixture(t, (_req, res) => res.end(bytes));
+  await assert.rejects(installTool({ ...options(f), sha256: createHash('sha256').update(bytes).digest('hex'), archive: { format: 'tar.gz', executable: 'tool' } }), e => e instanceof PrerequisiteError && /link|unsafe/i.test(e.message));
+});
+
+test('aborting archive extraction removes incomplete data and a later install recovers', async t => {
+  const { mkdir, copyFile, stat } = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'tool-extract-abort-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const payload = join(dir, 'payload');
+  await mkdir(payload);
+  await copyFile('/bin/sh', join(payload, 'tool'));
+  await Promise.all(Array.from({ length: 1500 }, (_, i) => writeFile(join(payload, `file-${i}`), 'resource')));
+  const archive = join(dir, 'archive.tar.gz');
+  await exec('tar', ['-czf', archive, '-C', payload, '.']);
+  const bytes = await readFile(archive);
+  const sha = createHash('sha256').update(bytes).digest('hex');
+  const f = await fixture(t, (_req, res) => res.end(bytes));
+  const opts = { ...options(f), sha256: sha, version: 'fixture-1', versionArgs: ['-c', 'printf fixture-1'], expectedVersion: 'fixture-1', archive: { format: 'tar.gz', executable: 'tool' } };
+  const controller = new AbortController();
+  const parent = join(f.cacheDir, 'node-fixture', `${process.platform}-${process.arch}`, 'fixture-1');
+  const installation = installTool({ ...opts, signal: controller.signal });
+  let extracting = false;
+  let settled = false;
+  installation.then(() => { settled = true; }, () => { settled = true; });
+  const deadline = Date.now() + 15_000;
+  while (!extracting && !settled && Date.now() < deadline) {
+    const entries = await readdir(parent).catch(() => []);
+    for (const entry of entries.filter(e => e.startsWith('.install-'))) {
+      extracting = await stat(join(parent, entry, 'files')).then(() => true, () => false);
+    }
+    if (!extracting) await new Promise(resolve => setTimeout(resolve, 1));
+  }
+  if (!extracting) { controller.abort(); await installation.catch(() => {}); assert.fail('Extraction did not start'); }
+  controller.abort();
+  await assert.rejects(installation, e => e instanceof PrerequisiteError && /abort/i.test(e.message));
+  assert.ok(!(await readdir(parent)).some(e => e.startsWith('.install-')));
+  const installed = await installTool(opts);
+  assert.equal((await exec(installed.path, ['-c', 'printf workload'])).stdout, 'workload');
+});
+
+test('zip path traversal and symbolic links are rejected', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'tool-zip-unsafe-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const kind of ['traversal', 'symlink']) {
+    const archive = join(dir, `${kind}.zip`);
+    const script = `import zipfile,sys\nz=zipfile.ZipFile(sys.argv[1],'w')\ni=zipfile.ZipInfo('../escape' if sys.argv[2]=='traversal' else 'tool')\nif sys.argv[2]=='symlink':\n i.create_system=3\n i.external_attr=0o120777 << 16\nz.writestr(i,'/etc/passwd')\nz.close()`;
+    await exec('python3', ['-c', script, archive, kind]);
+    const bytes = await readFile(archive);
+    const f = await fixture(t, (_req, res) => res.end(bytes));
+    await assert.rejects(installTool({ ...options(f), sha256: createHash('sha256').update(bytes).digest('hex'), archive: { format: 'zip', executable: 'tool' } }), e => e instanceof PrerequisiteError);
+  }
+});
