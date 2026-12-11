@@ -64,3 +64,23 @@ test('a historical failure with no recorded cause stays in the overall verdict a
   assert.equal(cart.length,1);
   assert.deepEqual([cart[0].outcome,cart[0].count,cart[0].fail,cart[0].rt_hist],['all',1,1,{'7':1}]);
 });
+
+test('fresh sample labels and error details redact credentials across measured populations', async t => {
+  const {createRunOutput} = await import('../dist/run-output.js');
+  const dir = await mkdtemp(join(tmpdir(),'miniperf-sample-label-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const output = await createRunOutput(dir,{},undefined,'local',true);
+  await output.accept({
+    kind:'observation', timestamp:1700000000100, timestampMs:1700000000100,
+    scenarioId:'checkout', executor:'fixture', sampleKind:'transaction',outcome:'failed_error_code',
+    elapsedMs:50, label:'https://example.org/cart?token=secret-in-label',
+    error:{code:'503',message:'Bearer secret-in-message'},
+  });
+  await output.finish();
+  const metrics = await readFile(output.writer.kpiPath,'utf8');
+  const errors = await readFile(output.writer.errorPath,'utf8');
+  assert.match(metrics,/example.org\/cart/);
+  assert.doesNotMatch(metrics + errors,/secret-in-/);
+  assert.doesNotMatch(JSON.stringify(output.aggregate.buckets()),/secret-in-/);
+  assert.equal(output.aggregate.snapshot().knownFailures,1);
+});

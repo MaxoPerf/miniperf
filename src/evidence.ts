@@ -24,6 +24,7 @@ const replacements: [RegExp, string][] = [
   [/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[REDACTED]'],
 ];
 function redact(text: string): string { for (const [pattern, replacement] of replacements) text = text.replace(pattern, replacement); return text; }
+export { redact as redactEvidenceText };
 function cut(buffer: Buffer, cap: number): Buffer {
   if (buffer.length <= cap) return buffer;
   let end = cap;

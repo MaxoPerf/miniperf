@@ -3,11 +3,23 @@ import { randomUUID } from 'node:crypto';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
 import { ResultAggregator, type SampleObservation, type HistoricalObservation, type HistoricalErrorRow } from './results.js';
 import { LdjsonWriter, redactResultText } from './ldjson.js';
-import { createEvidenceStore, type EvidenceSample } from './evidence.js';
+import { createEvidenceStore, redactEvidenceText, type EvidenceSample } from './evidence.js';
 import type { RunCriteria } from './run-criteria.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { inferVersion, validate } from './schemas/index.js';
 import { isObject } from './plan.js';
+
+function shareableObservation<T extends SampleObservation | HistoricalObservation>(sample: T): T {
+  if (typeof sample.scenarioId === 'string' && redactEvidenceText(sample.scenarioId) !== sample.scenarioId) {
+    throw new Error('Sensitive data in result scenario identity');
+  }
+  return {
+    ...sample, scenarioRef: redactEvidenceText(sample.scenarioRef ?? sample.scenarioId),
+    label: redactEvidenceText(sample.label),
+    ...(sample.stepLabel !== undefined && {stepLabel:redactEvidenceText(sample.stepLabel)}),
+    ...(sample.error && {error:{code:redactEvidenceText(sample.error.code),message:redactEvidenceText(sample.error.message)}}),
+  };
+}
 
 export function captureEnabled(settings: Record<string, unknown>): boolean {
   if (typeof settings.captureErrorBodies === 'boolean') return settings.captureErrorBodies;
@@ -42,13 +54,13 @@ export async function createRunOutput(directory: string, settings: Record<string
       if (event.kind === 'observation') {
         // ResultAggregator verifies the observation at the SDK boundary.
         const observation = event as unknown as SampleObservation;
-        const normalized = {...observation, scenarioRef: observation.scenarioRef ?? observation.scenarioId};
+        const normalized = shareableObservation(observation);
         aggregate.add(normalized);
         criteria?.add(normalized);
         await writer.add(normalized);
       } else if (event.kind === 'replay-unclassified') {
         const sample=event as unknown as HistoricalObservation;
-        const observed: HistoricalObservation={...sample, scenarioRef:sample.scenarioRef ?? sample.scenarioId, outcome:'unclassified'};
+        const observed=shareableObservation({...sample,outcome:'unclassified' as const});
         aggregate.addHistorical(observed); criteria?.add(observed); await writer.add(observed);
       } else if (event.kind === 'replay-aggregate' || event.kind === 'replay-error') {
         captureRow(event.row,event.kind==='replay-aggregate'?'kpi':'error');
