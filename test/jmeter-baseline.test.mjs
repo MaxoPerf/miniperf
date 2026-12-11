@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
+import {constants} from 'node:fs';
 import {once} from 'node:events';
 import {copyFile, cp, mkdtemp, readFile, readdir, realpath, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
@@ -152,7 +153,9 @@ test('native JMeter checks and runs plugins from its selected home in a fresh of
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const launcher=await realpath(process.env.MINIPERF_JMETER_PATH);
   const home=join(dir,'apache-jmeter');
-  await cp(dirname(dirname(launcher)),home,{recursive:true});
+  for (const part of ['bin','lib']) {
+    await cp(join(dirname(dirname(launcher)),part),join(home,part),{recursive:true,mode:constants.COPYFILE_FICLONE});
+  }
   // Populate a conventional Apache installation with every pinned baseline artifact.
   const baseline=new Map();
   for(const plugin of jmeterBaselinePlugins) {
