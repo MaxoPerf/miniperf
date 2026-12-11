@@ -26,31 +26,50 @@ function integer(value: unknown, fallback: number, name: string): number {
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) throw new Error(`${name} must be a positive integer`);
   return number;
 }
+function mergeRequestHeaders(defaults: Obj, overrides: Obj): Record<string, string> {
+  const headers = new Map<string, [string, string]>();
+  for (const [name, value] of [...Object.entries(defaults), ...Object.entries(overrides)]) {
+    if (typeof value !== 'string') throw new Error('Request header values must be strings');
+    headers.set(name.toLowerCase(), [name, value]);
+  }
+  return Object.fromEntries(headers.values());
+}
+
 function requests(scenario: Obj): Request[] {
-  const unsupportedScenario = Object.keys(scenario).filter(k => !['requests'].includes(k));
+  const unsupportedScenario = Object.keys(scenario).filter(k => !['requests', 'default-address', 'headers'].includes(k));
   if (unsupportedScenario.length) throw new Error(`Unsupported generated scenario fields: ${unsupportedScenario.join(', ')}`);
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
+  const defaultAddress = scenario['default-address'];
+  if (defaultAddress !== undefined && (typeof defaultAddress !== 'string' || !URL.canParse(defaultAddress) ||
+      !['http:', 'https:'].includes(new URL(defaultAddress).protocol))) {
+    throw new Error('Scenario default-address must be an absolute HTTP or HTTPS URL');
+  }
+  const defaultHeaders = mapping(scenario.headers, 'scenario headers');
   return scenario.requests.map((item, index) => {
     const request = typeof item === 'string' ? {url:item} : mapping(item, `request ${index}`);
     const unsupported = Object.keys(request).filter(k => !['url','method','body','headers','label'].includes(k));
     if (unsupported.length) throw new Error(`Unsupported generated request fields: ${unsupported.join(', ')}`);
     if (typeof request.url !== 'string') throw new Error('Request URL must be a string');
-    const parsed = new URL(request.url);
+    const parsed = new URL(request.url, defaultAddress);
     if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Request URL must use HTTP or HTTPS');
     const method = request.method ?? 'GET';
     if (typeof method !== 'string' || !/^[A-Za-z]+$/.test(method)) throw new Error('Invalid request method');
-    if (request.body !== undefined && typeof request.body !== 'string') throw new Error('Only string request bodies are supported');
-    const headers = mapping(request.headers, 'request headers');
-    if (Object.values(headers).some(v => typeof v !== 'string')) throw new Error('Request header values must be strings');
+    if (request.body != null && typeof request.body !== 'string') throw new Error('Only string request bodies are supported');
     if (request.label !== undefined && typeof request.label !== 'string') throw new Error('Request label must be a string');
-    return {url: request.url, method:method.toUpperCase(), headers:headers as Record<string,string>, label: (request.label as string | undefined) ?? request.url, ...(typeof request.body === 'string' && {body:request.body})};
+    return {
+      url: defaultAddress === undefined ? request.url : parsed.href,
+      method: method.toUpperCase(),
+      headers: mergeRequestHeaders(defaultHeaders, mapping(request.headers, 'request headers')),
+      label: request.label ?? request.url,
+      ...(typeof request.body === 'string' && {body:request.body}),
+    };
   });
 }
 function k6Script(reqs: Request[], concurrency: number, iterations: number, hold: unknown, capture: boolean, maxVUs?: number): string {
   const options = maxVUs !== undefined ? {scenarios:{miniperf:{executor:'externally-controlled',vus:concurrency,maxVUs,duration:`${durationMs(hold)}ms`}}} : hold === undefined ? {vus:concurrency,iterations} : {vus:concurrency,duration:`${durationMs(hold)}ms`};
   return `import http from 'k6/http';\nexport const options = ${JSON.stringify(options)};\nexport default function(){\n${reqs.map(r => `{ const result = http.request(${JSON.stringify(r.method)},${JSON.stringify(r.url)},${JSON.stringify(r.body ?? null)},{headers:${JSON.stringify(r.headers)},tags:{name:${JSON.stringify(r.label)}}}); ${capture ? `if (result.status === 0 || result.status >= 400) console.log('MP_CAPTURE:' + JSON.stringify({timestamp: Date.now(), duration:result.timings.duration,label:${JSON.stringify(r.label)},method:result.request.method,url:result.request.url,requestHeaders:result.request.headers,requestBody:result.request.body,responseHeaders:result.headers,responseBody:result.body,status:result.status,message:result.error || ('Response code: ' + result.status)}));` : ''} }`).join('\n')}\n}\n`;
 }
-function jmeterScript(reqs: Request[], concurrency: number, iterations: number, hold: unknown): string {
+function jmeterScript(reqs: Request[], concurrency: number, iterations: number | undefined, hold: unknown): string {
   const samplers = reqs.map(r => {
     const u = new URL(r.url);
     const headers = Object.entries(r.headers).map(([k,v]) => `<elementProp name="" elementType="Header"><stringProp name="Header.name">${xml(k)}</stringProp><stringProp name="Header.value">${xml(v)}</stringProp></elementProp>`).join('');
@@ -58,11 +77,11 @@ function jmeterScript(reqs: Request[], concurrency: number, iterations: number, 
     return `<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${xml(r.label)}" enabled="true"><elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments">${body}</collectionProp></elementProp>${r.body === undefined ? '' : '<boolProp name="HTTPSampler.postBodyRaw">true</boolProp>'}<stringProp name="HTTPSampler.domain">${xml(u.hostname)}</stringProp><stringProp name="HTTPSampler.port">${xml(u.port)}</stringProp><stringProp name="HTTPSampler.protocol">${xml(u.protocol.slice(0,-1))}</stringProp><stringProp name="HTTPSampler.path">${xml(u.pathname + u.search)}</stringProp><stringProp name="HTTPSampler.method">${xml(r.method)}</stringProp><boolProp name="HTTPSampler.follow_redirects">true</boolProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp></HTTPSamplerProxy><hashTree>${headers ? `<HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Headers" enabled="true"><collectionProp name="HeaderManager.headers">${headers}</collectionProp></HeaderManager><hashTree/>` : ''}</hashTree>`;
   }).join('');
   const duration = hold === undefined ? '' : `<boolProp name="ThreadGroup.scheduler">true</boolProp><stringProp name="ThreadGroup.duration">${durationMs(hold)/1000}</stringProp>`;
-  const loops = hold === undefined ? String(iterations) : '-1';
+  const loops = String(iterations ?? (hold === undefined ? 1 : -1));
   return `<?xml version="1.0" encoding="UTF-8"?><jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3"><hashTree><TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Plan" enabled="true"><boolProp name="TestPlan.functional_mode">false</boolProp><boolProp name="TestPlan.serialize_threadgroups">false</boolProp><elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="Variables" enabled="true"><collectionProp name="Arguments.arguments"/></elementProp></TestPlan><hashTree><ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Load" enabled="true"><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop" enabled="true"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">${loops}</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">${concurrency}</stringProp><stringProp name="ThreadGroup.ramp_time">0</stringProp>${duration}</ThreadGroup><hashTree>${samplers}</hashTree></hashTree></hashTree></jmeterTestPlan>`;
 }
 function jmeterControlScript(reqs:Request[], concurrency:number, hold:unknown):string {
-  const base=jmeterScript(reqs,concurrency,1,hold);
+  const base=jmeterScript(reqs,concurrency,undefined,hold);
   const setup=`<SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="miniperf-control-setup" enabled="true"><elementProp name="ThreadGroup.main_controller" elementType="LoopController"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">1</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">1</stringProp><stringProp name="ThreadGroup.ramp_time">0</stringProp></SetupThreadGroup><hashTree><JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="control watcher" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="script">${xml(jmeterIncreaseWatcherScript + '\nSampleResult.setIgnore()')}</stringProp></JSR223Sampler><hashTree/></hashTree>`;
   const group=`<com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup guiclass="com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroupGui" testclass="com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup" testname="Load" enabled="true"><elementProp name="ThreadGroup.main_controller" elementType="com.blazemeter.jmeter.control.VirtualUserController"/><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><stringProp name="TargetLevel">\${__P(miniperf_vus_target,${concurrency})}</stringProp><stringProp name="RampUp">0</stringProp><stringProp name="Steps">0</stringProp><stringProp name="Hold">${durationMs(hold)/1000}</stringProp><stringProp name="LogFilename"></stringProp><stringProp name="Iterations"></stringProp><stringProp name="Unit">S</stringProp></com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup>`;
   const out=base.replace(/<ThreadGroup\b[\s\S]*?<\/ThreadGroup>/,setup+group);
@@ -260,10 +279,10 @@ class NativeLoad implements LifecycleInstance {
     }
     if (this.id === 'molotov' || this.id === 'locust') throw new Error(`${this.id} requires a native scenario script`);
     if (this.config['ramp-up'] !== undefined || this.config.throughput !== undefined) throw new Error('Unsupported generated load setting');
-    if (this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported');
+    if (this.id === 'k6' && this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported for k6');
     const list = requests(scenario), concurrency = integer(this.config.concurrency,1,'concurrency'), iterations = integer(this.config.iterations,1,'iterations');
     this.script = join(this.dir, this.id === 'k6' ? 'generated.js' : 'generated.jmx');
-    await writeFile(this.script, this.id === 'k6' ? k6Script(list,concurrency,iterations,this.config['hold-for'],this.config.captureErrorBodies === true,this.maxControlVUs) : this.jmeterControl ? jmeterControlScript(list,concurrency,this.config['hold-for']) : jmeterScript(list,concurrency,iterations,this.config['hold-for']));
+    await writeFile(this.script, this.id === 'k6' ? k6Script(list,concurrency,iterations,this.config['hold-for'],this.config.captureErrorBodies === true,this.maxControlVUs) : this.jmeterControl ? jmeterControlScript(list,concurrency,this.config['hold-for']) : jmeterScript(list,concurrency,this.config.iterations === undefined ? undefined : iterations,this.config['hold-for']));
   }
   async startup(context: LifecycleContext): Promise<void> {
     if (context.signal.aborted) throw context.signal.reason ?? new Error('Run aborted');
