@@ -44,3 +44,27 @@ modules:
 Discovery reads the native test IDs and declaration locations. Before executing a case, the runner verifies that its selection contains exactly the same ID. Cases must have distinct declaration locations. Use whole-suite mode for Playwright configuration files, multiple projects, serial suites, shared before/after-all hooks, custom fixtures, retries or repeats. Test files must also be safe to import repeatedly during discovery and execution.
 
 Grow admits additional cases. Shrink, pause and graceful stop let an admitted case finish with its browser open. Force stop terminates active cases. The emitted case and observation events carry the native `caseId` and the logical cohort `workerId`. A retained worker keeps that ID when it accepts its next independent case. Linux qualification uses Playwright Test 1.50.1 and HTTP operations held open in Chromium.
+
+## Isolated Selenium and Apiritif pytest scripts
+
+Set `modules.selenium.caseIsolation` or `modules.apiritif.caseIsolation` to `true` for an authored Python test file with independent cases. Each framework uses the pytest executable from its `command` setting and the dependencies installed in that Python environment. A Selenium test can open a fresh local browser through a function-scoped fixture. An Apiritif test can use a separate HTTP client for each case.
+
+```yaml
+execution:
+  executor: selenium
+  scenario: checkout
+  concurrency: 1
+scenarios:
+  checkout:
+    script: test_checkout.py
+modules:
+  selenium:
+    command: ./.venv/bin/pytest
+    caseIsolation: true
+```
+
+Discovery uses pytest’s native node IDs, including parameter IDs. Each admission runs one verified node in a fresh process. Case and observation events carry that node’s `caseId`, the retained logical `workerId` and the original executor. A grow command can admit another pending case. A graceful shrink, pause or stop waits for admitted cases to finish. Force stop signals active pytest processes.
+
+Use whole-suite execution for generated request lists, shared class/module/package/session fixtures, cross-case globals, nested worker pools and retry plugins. Files and collection hooks must be safe to import repeatedly. The runner checks fixture scopes at collection and setup. The isolation setting is the author’s assertion that independent processes preserve the script’s behavior.
+
+Both script modes use their ordinary JUnit verdicts and native assertion diagnostics. Generated Selenium journeys have a separate HTTP evidence path. The Linux qualification used pytest 9.2.0, Selenium 4.37.0 with Chrome and ChromeDriver 153.0.8010.52, and Apiritif 1.1.3. It held browser navigation and HTTP responses open while increasing and draining concurrency, and compared the JUnit labels and verdicts with whole-suite runs.

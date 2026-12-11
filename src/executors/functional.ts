@@ -4,6 +4,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, resolve } from 'node:path';
 import { readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
+import { preparePytestSelection, pytestSelectionEnv, selectionPluginArgs, type PytestCase, type PytestFramework } from './functional/pytest-discovery.js';
 import { caseFilePattern, isolationReporter, type PlaywrightCase } from './functional/playwright-discovery.js';
 import { metricsReporter, playwrightMetricsEnv } from './functional/playwright-metrics.js';
 import { seleniumScenario } from './functional/selenium-actions.js';
@@ -22,12 +23,13 @@ function asExecution(config: unknown, executor: string): Execution {
   if (!value.scenario || typeof value.scenario !== 'object' || (!(typeof value.scenario.script === 'string' && value.scenario.script) && !(['apiritif', 'selenium'].includes(executor) && Array.isArray(value.scenario.requests) && value.scenario.requests.length))) throw new Error('Functional execution requires scenario.script or supported generated requests');
   return value;
 }
-function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'robot' | 'junit' | 'testng' | 'nunit' | 'xunit' | 'selenium' | 'apiritif' | 'wdio', selectedCase?: PlaywrightCase): LifecycleModule {
+function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'robot' | 'junit' | 'testng' | 'nunit' | 'xunit' | 'selenium' | 'apiritif' | 'wdio', selectedCase?: PlaywrightCase, pytestCase?: PytestCase): LifecycleModule {
   return { create(config): LifecycleInstance | Promise<LifecycleInstance> {
     const execution = asExecution(config, executor);
     const generated = (executor === 'apiritif' || executor === 'selenium') && !execution.scenario.script;
-    const isolated = (executor === 'pytest' || executor === 'playwright') && execution.moduleSettings?.caseIsolation === true;
-    if (generated && isolated) throw new Error('Generated requests cannot use isolated case dispatch');
+    const python = executor === 'pytest' || executor === 'selenium' || executor === 'apiritif';
+    const isolated = (python || executor === 'playwright') && execution.moduleSettings?.caseIsolation === true;
+    if (isolated && (generated || ((executor === 'selenium' || executor === 'apiritif') && execution.scenario.requests !== undefined))) throw new Error('Generated requests cannot use isolated case dispatch');
     if (isolated && (!execution.runId || !execution.sessionId || !execution.runnerId || !execution.scenarioId)) throw new Error('Isolated case dispatch requires run, session, runner and scenario scope');
     const load = execution.settings ?? (execution as unknown as Record<string, unknown>);
     for (const key of ['iterations', 'concurrency', 'throughput', 'ramp-up', 'hold-for', 'steps']) {
@@ -48,7 +50,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     const cwd = resolve(execution.projectDir ?? process.cwd());
     let script = generated ? '' : resolve(cwd, execution.scenario.script as string);
     const scenarioId = execution.scenarioId ?? execution.scenarioName ?? 'local';
-    if (isolated) return import('./functional/cohort.js').then(({isolatedCaseModule}) => isolatedCaseModule({executor: executor as 'pytest'|'playwright',captureErrorBodies:execution.captureErrorBodies,script,projectDir:cwd,command,prepareCommand,isolated:true,runId:execution.runId!,sessionId:execution.sessionId!,runnerId:execution.runnerId!,scenarioId,scenarioRef:execution.scenarioName,initialConcurrency:typeof load.concurrency === 'number' ? load.concurrency : 1}));
+    if (isolated) return import('./functional/cohort.js').then(({isolatedCaseModule}) => isolatedCaseModule({executor: executor as PytestFramework|'playwright',captureErrorBodies:execution.captureErrorBodies,script,projectDir:cwd,command,prepareCommand,isolated:true,runId:execution.runId!,sessionId:execution.sessionId!,runnerId:execution.runnerId!,scenarioId,scenarioRef:execution.scenarioName,initialConcurrency:typeof load.concurrency === 'number' ? load.concurrency : 1}));
     let robotVariables: string | undefined;
     let seleniumTransactions: {path: string; labels: string[]} | undefined;
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
@@ -57,6 +59,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     return {
       async prepare(context) {
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
+        if (pytestCase) await preparePytestSelection(dir);
         if (prepareCommand) command = await prepareCommand(dir, context);
         if (executor === 'robot' && execution.scenario.variables !== undefined) {
           const vars = execution.scenario.variables;
@@ -114,9 +117,9 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
       },
       startup(context) {
         if (context.signal.aborted) throw context.signal.reason;
-        const args = (executor === 'pytest' || executor === 'selenium' || executor === 'apiritif') ? [script, `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : executor === 'robot' ? ['--outputdir', dir, '--output', 'NONE', '--log', 'NONE', '--report', 'NONE', '--xunit', 'junit.xml', ...(robotVariables ? ['--variablefile', robotVariables] : []), ...(typeof execution.scenario.tags === 'string' ? ['--include', execution.scenario.tags] : []), script] : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter=json,' + metricsReporter + ',' + isolationReporter] : [script,'--reporter=json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json', '--reporter-json-export', join(dir, 'native.json')];
+        const args = python ? [pytestCase?.selector ?? script, ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : executor === 'robot' ? ['--outputdir', dir, '--output', 'NONE', '--log', 'NONE', '--report', 'NONE', '--xunit', 'junit.xml', ...(robotVariables ? ['--variablefile', robotVariables] : []), ...(typeof execution.scenario.tags === 'string' ? ['--include', execution.scenario.tags] : []), script] : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter=json,' + metricsReporter + ',' + isolationReporter] : [script,'--reporter=json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json', '--reporter-json-export', join(dir, 'native.json')];
         const nativeEnv = recordingEnvironment(context,process.env);
-        child = spawn(command, args, { cwd, env: { ...nativeEnv, ...(executor === 'playwright' && playwrightMetricsEnv(nativeEnv.NODE_OPTIONS)), ...(selectedCase && {MINIPERF_PLAYWRIGHT_CASE_ID:selectedCase.id, MINIPERF_PLAYWRIGHT_DISCOVERY:''}), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+        child = spawn(command, args, { cwd, env: { ...nativeEnv, ...(pytestCase && pytestSelectionEnv(dir,executor as PytestFramework,pytestCase.id)), ...(executor === 'playwright' && playwrightMetricsEnv(nativeEnv.NODE_OPTIONS)), ...(selectedCase && {MINIPERF_PLAYWRIGHT_CASE_ID:selectedCase.id, MINIPERF_PLAYWRIGHT_DISCOVERY:''}), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
         child.stdout?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
         child.stderr?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
         close = new Promise((resolveClose) => { child!.once('error', error => { launchError = error; done = true; resolveClose({ code: null, signal: null }); }); child!.once('close', (code, signal) => { done = true; resolveClose({ code, signal }); }); });
@@ -129,6 +132,13 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
         if (launchError) throw new Error(`Unable to launch ${executor}: ${launchError.message}`);
         if (!processed) {
           processed = true;
+          if (pytestCase) {
+            try { await stat(join(dir,'collection.json')); }
+            catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+              throw new Error(`${executor} did not confirm case ${pytestCase.id}: ${failure.trim()}`);
+            }
+          }
           const cases: FunctionalCase[] = [];
           const traces: { path: string; label: string }[] = [];
           let seleniumResults: SeleniumResult[] = [];
@@ -225,4 +235,9 @@ export const functionalExecutors: Record<string, LifecycleModule> = { pytest: mo
 /** Enter the normal Playwright report/trace lifecycle with one verified native case. */
 export function selectedPlaywrightModule(selection: PlaywrightCase): LifecycleModule {
   return moduleFor('playwright', selection);
+}
+
+/** Preserve the framework's normal JUnit lifecycle after checking the exact native pytest node. */
+export function selectedPytestModule(framework: PytestFramework, selection: PytestCase): LifecycleModule {
+  return moduleFor(framework, undefined, selection);
 }
