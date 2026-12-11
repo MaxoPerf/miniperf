@@ -22,6 +22,7 @@ export interface BuiltinOptions extends ShellOptions {
   keyboardInterrupt?: ()=>boolean;
   results: ResultAggregator;
   provisioning?: string;
+  durationSeconds?: () => number;
   onMonitoring?: (sample:MonitoringSample)=>void|Promise<void>;
   engineLoop?:()=>number;
   toolSettings?: Record<string, unknown>;
@@ -129,12 +130,19 @@ function percentile(hist:Record<string,number>|null, p:number):number|null {
 }
 const csvCell = (value:unknown) => {const text=value === null || value === undefined ? '' : String(value); return /[",\r\n]/.test(text) ? `"${text.replace(/"/g,'""')}"` : text;};
 function summaries(results:ResultAggregator) {
-  const labels=[...new Set(results.buckets().filter(b=>b.sampleKind==='transaction' && b.label !== 'COMBINED').map(b=>b.label))].sort();
-  return [{label:'', ...results.snapshot()}, ...labels.map(label=>({label,...results.snapshot({label})}))];
+  const {scenarios,observedSeconds}=results.scopeIndex('transaction');
+  const labels=new Set<string>();
+  for (const scenario of scenarios.values()) for (const label of scenario.labels) {
+    if (label && label!=='COMBINED') labels.add(label);
+  }
+  const named=[...labels].sort().map(label=>({label,...results.snapshot({label})})).filter(row=>row.count);
+  const duration=observedSeconds.length ? (observedSeconds.at(-1)!-observedSeconds[0]!)/1000 : null;
+  return {summary:{label:'',...results.snapshot()}, labels:named, duration};
 }
-async function dumpStats(spec:Record<string,unknown>, options:BuiltinOptions):Promise<void> {
-  const rows=summaries(options.results);
+async function dumpStats(spec:Record<string,unknown>, options:BuiltinOptions, {summary,labels,duration}:ReturnType<typeof summaries>):Promise<void> {
   for (const key of ['dump-csv','dump-xml']) if (spec[key] !== undefined && typeof spec[key] !== 'string') throw new TypeError(`${key} must be a path`);
+  if (!spec['dump-xml'] && !spec['dump-csv']) return;
+  const rows=[summary,...labels];
   const codes=[...new Set(rows.flatMap(r=>Object.keys(r.responseCodes ?? {})))].sort();
   const fields=['label','throughput','succ','fail','avg_rt','stdev_rt','avg_lt','avg_ct','bytes','concurrency','perc_0.0','perc_50.0','perc_90.0','perc_95.0','perc_99.0','perc_100.0',...codes.map(c=>`rc_${c}`)];
   const values=rows.map(r=>({label:r.label,throughput:r.count,succ:r.unknownVerdicts ? null : r.outcomes.passed,fail:r.unknownVerdicts ? null : r.knownFailures,avg_rt:r.avgRtSeconds,stdev_rt:r.stddevRtMs === null ? null : r.stddevRtMs/1000,avg_lt:r.avgLatencySeconds,avg_ct:r.avgConnectSeconds,bytes:r.bytes,concurrency:r.concurrency,'perc_0.0':percentile(r.rtHist,0),'perc_50.0':percentile(r.rtHist,.5),'perc_90.0':percentile(r.rtHist,.9),'perc_95.0':percentile(r.rtHist,.95),'perc_99.0':percentile(r.rtHist,.99),'perc_100.0':percentile(r.rtHist,1),...Object.fromEntries(codes.map(c=>[`rc_${c}`,r.responseCodes?.[c] ?? '']))} as Record<string,unknown>));
@@ -144,14 +152,22 @@ async function dumpStats(spec:Record<string,unknown>, options:BuiltinOptions):Pr
   }
   if (typeof spec['dump-xml']==='string' && spec['dump-xml']) {
     const groups=values.map(row=>`<Group label="${xml(row.label)}">${fields.filter(f=>f!=='label' && row[f]!==null && row[f]!==undefined && row[f]!=='').map(f=>{const val=xml(row[f]); const split=f.startsWith('perc_') ? ['perc',f.slice(5)] : f.startsWith('rc_') ? ['rc',f.slice(3)] : [f]; const tag=split[0]!; const param=split[1] === undefined ? '' : ` param="${xml(split[1])}"`; return `<${tag} value="${val}"${param}><name>${xml(split.join('/'))}</name><value>${val}</value></${tag}>`;}).join('')}</Group>`).join('');
-    await writeFile(resolve(options.projectDir,spec['dump-xml']),`<?xml version="1.0" encoding="UTF-8"?>\n<FinalStatus>${groups}</FinalStatus>\n`);
+    await writeFile(resolve(options.projectDir,spec['dump-xml']),`<?xml version="1.0" encoding="UTF-8"?>\n<FinalStatus>${duration===null ? '' : `<TestDuration>${duration.toFixed(1)}</TestDuration>`}${groups}</FinalStatus>\n`);
   }
 }
 /** Built-in reporter consumers share the canonical aggregator with the session. */
 export function createBuiltinReporter(name:string, spec:Record<string,unknown>, options:BuiltinOptions):Reporter|undefined {
   if (name==='influxdb-reporter') return createInfluxReporter(spec,options.moduleSettings ?? {},options.results);
   if (name === 'final-stats' || name === 'final_stats') return {async flush() {
-    const summary=options.results.snapshot();
+    if (spec['test-duration'] !== false && options.durationSeconds) {
+      const elapsed=options.durationSeconds(), days=Math.floor(elapsed/86400);
+      const two=(value:number)=>String(value).padStart(2,'0');
+      const dayCount=days ? `${days} day${days===1 ? '' : 's'}, ` : '';
+      const clock=[Math.floor(elapsed/3600)%24,two(Math.floor(elapsed/60)%60),two(elapsed%60)].join(':');
+      options.output(`Test duration: ${dayCount}${clock}`);
+    }
+    const stats=summaries(options.results);
+    const {summary,labels}=stats;
     if (!summary.count) {options.output('No samples recorded'); return;}
     const failed=summary.knownFailures;
     if (spec.summary !== false) options.output(summary.unknownVerdicts ? `Samples count: ${summary.count}, ${failed} known failures, ${summary.unknownVerdicts} verdict${summary.unknownVerdicts === 1 ? '' : 's'} unavailable` : `Samples count: ${summary.count}, ${(failed*100/summary.count).toFixed(2)}% failures`);
@@ -160,7 +176,21 @@ export function createBuiltinReporter(name:string, spec:Record<string,unknown>, 
       options.output(`Percentile 95%: ${(summary.p95Ms!/1000).toFixed(3)}s`);
       options.output(`Percentile 99%: ${(summary.p99Ms!/1000).toFixed(3)}s`);
     }
-    await dumpStats(spec,options);
+    if (spec['summary-labels'] !== false) {
+      options.output('Request label stats:\nlabel | status | succ | avg_rt | error');
+      for (const row of labels) {
+        const status=row.knownFailures ? 'FAIL' : row.unknownVerdicts ? 'UNKNOWN' : 'OK';
+        const success=row.unknownVerdicts ? 'unavailable' : (row.outcomes.passed*100/row.count).toFixed(2)+'%';
+        const messages=[...new Set(row.errors.map(error=>error.message))];
+        options.output([row.label,status,success,row.avgRtSeconds?.toFixed(3) ?? 'unavailable',messages.join(', ')].join(' | '));
+      }
+    }
+    if (spec['failed-labels']===true) {
+      for (const row of labels) if (row.knownFailures) {
+        options.output(`${row.knownFailures} ${row.unknownVerdicts ? 'known ' : ''}failed samples: ${row.label}`);
+      }
+    }
+    await dumpStats(spec,options,stats);
   }};
   if (name === 'junit-xml') {
     const source=spec['data-source'] ?? 'sample-labels';

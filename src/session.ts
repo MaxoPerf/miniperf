@@ -90,9 +90,17 @@ export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>):R
     return id;
   };
   const sourceProvisioning=(plan as RunPlan & {__sourceProvisioning?:string}).__sourceProvisioning ?? plan.provisioning;
+  const resolveModule=(item:RunPlan['services'][number]):RunPlan['services'][number]=>{
+    const source=typeof item.__sourceModule==='string' ? item.__sourceModule : item.module;
+    return {...item,module:resolveId(source),__sourceModule:source};
+  };
+  const shouldRun=(item:RunPlan['services'][number])=>item['run-at']==null || item['run-at']===sourceProvisioning;
+  const configuredReporting=plan.reporting.map(resolveModule);
+  const reporting=configuredReporting.filter(shouldRun);
+  const consoleExcluded=configuredReporting.some(item=>item.module==='console') && !reporting.some(item=>item.module==='console');
   const result:RunPlan={...plan, provisioning:resolveId(sourceProvisioning),
-    services:plan.services.map(item=>{const source=typeof item.__sourceModule==='string'?item.__sourceModule:item.module;return {...item,module:resolveId(source),__sourceModule:source};}),
-    reporting:plan.reporting.map(item=>{const source=typeof item.__sourceModule==='string'?item.__sourceModule:item.module;return {...item,module:resolveId(source),__sourceModule:source};}),
+    services:plan.services.map(resolveModule).filter(shouldRun), reporting,
+    ...(consoleExcluded && {consoleReporterExcluded:true}),
     executions:plan.executions.map(item=>({...item,executor:resolveId(typeof item.settings.executor==='string'?item.settings.executor:item.executor)}))};
   Object.defineProperty(result,'__sourceProvisioning',{value:sourceProvisioning,enumerable:true});
   resolvedPlans.add(result);return result;
@@ -198,8 +206,9 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   const scenario=plan.executions.length===1 ? plan.executions[0] : undefined;
   const recorder:RecorderScope={unsupported:plan.executions.map(e=>e.executor).filter(id=>!Object.hasOwn(functionalExecutors,id) && !Object.hasOwn(loadExecutors,id)),
     label:typeof scenario?.settings.scenario==='string' ? scenario.settings.scenario : typeof scenario?.scenario.script==='string' ? basename(scenario.scenario.script) : undefined};
+  let startedSecond = Math.floor(Date.now()/1000), endedSecond = startedSecond;
   const builtin = (id: string) => ({
-    recorder, keyboardInterrupt:()=>failure instanceof KeyboardInterrupt,
+    durationSeconds:()=>Math.max(0,endedSecond-startedSecond), recorder, keyboardInterrupt:()=>failure instanceof KeyboardInterrupt,
     projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir, provisioning:plan.provisioning,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,
     onMonitoring:async (sample:MonitoringSample)=>{monitoring.push(sample);if(monitoring.length>1024) monitoring.shift(); await options.onMonitoring?.(sample);},
@@ -224,7 +233,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
       return output;
     }};
   }));
-  const prepareInOrder = plan.services.some(service => service.module === 'unpacker' && (service['run-at'] ?? 'local') === plan.provisioning);
+  const prepareInOrder = plan.services.some(service => service.module === 'unpacker' && (service['run-at'] != null || plan.provisioning === 'local'));
   const started:LifecycleInstance[] = [];
   const monitor = new AbortController();
   const serviceComplete = new Error('Service completed');
@@ -247,7 +256,10 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     for (const spec of plan.services) {
       const id=spec.module; const {__sourceModule:source,...params}=spec;
       if (id === 'passfail') continue;
-      const service = createBuiltinService(id,params,builtin(String(source ?? spec.module))) ?? await requireContribution(registry.services,id,'service').create(params,context);
+      // Builtin helpers also accept direct calls and compare against the resolved provider.
+      const {'run-at':runAt,...settings}=params;
+      const builtinParams = runAt == null ? settings : {...settings,'run-at':plan.provisioning};
+      const service = createBuiltinService(id,builtinParams,builtin(String(source ?? spec.module))) ?? await requireContribution(registry.services,id,'service').create(params,context);
       services.push(service);
       if (prepareInOrder) { started.push(service); await service.prepare?.(context); }
     }
@@ -318,6 +330,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
       }
     }
     for (const service of services.slice(started.length)) { started.push(service); await service.prepare?.(context); }
+    startedSecond = Math.floor(Date.now()/1000);
     for (const service of services) await service.startup?.(context);
     const interval = durationMs(settings['check-interval'] ?? '100ms');
     if (services.length) {
@@ -331,6 +344,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
     await runSchedule([{modules:entries}], {signal, context, maxConcurrency:plan.capacity, checkIntervalMs:interval});
   } catch (error) { if (error !== serviceComplete && !(error instanceof ToolCheckComplete)) remember(error); controller.abort(error); }
   finally {
+    endedSecond = Math.floor(Date.now()/1000);
     monitor.abort();
     for (const service of started) try { await service.shutdown?.(context); } catch (error) { remember(error); }
     await checking;

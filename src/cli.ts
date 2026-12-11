@@ -99,7 +99,7 @@ async function main(argv: string[]): Promise<number> {
     }
     const panels: TerminalPanel[] = [];
     const terminalSettings = mapping(mapping(config.modules,'modules').console,'console');
-    if (plan.provisioning==='local' && !options.quiet && terminalSettings.disable !== true) {
+    if (plan.provisioning==='local' && !plan.consoleReporterExcluded && !options.quiet && terminalSettings.disable !== true) {
       const initialFilter = terminalSettings.filter === undefined ? 'all' : terminalSettings.filter as TerminalFilter;
       if (!terminalFilters.includes(initialFilter)) throw new Error(`modules.console.filter must be one of ${terminalFilters.join(', ')}`);
       terminal=terminalSettings.mode === 'plain' ? attachPlainTerminal(output.aggregate,process.stdout,initialFilter) : attachTerminal({aggregator:output.aggregate,initialFilter,panels,controls, evidence:()=>output!.evidence.items(),

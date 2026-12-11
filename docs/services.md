@@ -18,6 +18,27 @@ modules:
     timeout: 30s
 ```
 
+## Provisioning scope and final statistics
+
+Set `run-at` on a service or reporter entry to select the provisioning name written in the project. This includes custom names mapped to a built-in provisioning class. The runner checks the scope before starting shell commands, applying pass/fail criteria, or writing reports. An explicitly scoped console reporter also controls whether this run opens the terminal display.
+
+```yaml
+provisioning: local
+services:
+  - module: shellexec
+    run-at: local
+    prepare: echo preparing
+reporting:
+  - module: final-stats
+    run-at: local
+    summary-labels: true
+    failed-labels: true
+    test-duration: true
+    dump-xml: stats.xml
+```
+
+Local performance runs show elapsed run time and a sorted summary of request labels by default. Each label includes its status, success percentage, mean response time in seconds and recorded error messages. `failed-labels: true` also prints a count for each label with failures. A historical sample with an unavailable verdict or timing retains that uncertainty in the summary. Set `summary-labels: false` or `test-duration: false` to suppress the corresponding log output. The XML export records the interval between the first and last observed transaction seconds independently of wall-clock duration.
+
 ## Virtual display
 
 The default screen is 1024 × 768 with 24-bit color. Xvfb chooses an available display number and reports it over its readiness pipe. Local workloads inherit that number in `DISPLAY`. TCP listening is disabled. Shutdown restores the previous value. One display service can own `DISPLAY` in a miniperf process at a time. Windows emits a warning and continues without creating a display.

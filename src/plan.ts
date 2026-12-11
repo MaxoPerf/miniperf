@@ -46,6 +46,7 @@ export interface RunPlan {
   executions: ExecutionPlan[];
   services: NamedModule[];
   reporting: NamedModule[];
+  consoleReporterExcluded?: boolean;
 }
 export function compilePlan(config: ObjectConfig): RunPlan {
   const settings = mapping(config.settings, 'settings');
