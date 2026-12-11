@@ -13,7 +13,7 @@ import { defaults } from './defaults.js';
 import { lintConfig } from './lint.js';
 import { compilePlan, mapping } from './plan.js';
 import { createRunOutput, captureEnabled } from './run-output.js';
-import { attachTerminal, type TerminalPanel } from './terminal/index.js';
+import { attachTerminal, terminalFilters, type TerminalPanel, type TerminalFilter } from './terminal/index.js';
 import { attachPlainTerminal } from './terminal/plain.js';
 import { RunCriteria, CriteriaExit } from './run-criteria.js';
 import { runSession, resolveBuiltinPlan, resultSources } from './session.js';
@@ -100,7 +100,9 @@ async function main(argv: string[]): Promise<number> {
     const panels: TerminalPanel[] = [];
     const terminalSettings = mapping(mapping(config.modules,'modules').console,'console');
     if (plan.provisioning==='local' && !options.quiet && terminalSettings.disable !== true) {
-      terminal=terminalSettings.mode === 'plain' ? attachPlainTerminal(output.aggregate) : attachTerminal({aggregator:output.aggregate,panels,controls, evidence:()=>output!.evidence.items(),
+      const initialFilter = terminalSettings.filter === undefined ? 'all' : terminalSettings.filter as TerminalFilter;
+      if (!terminalFilters.includes(initialFilter)) throw new Error(`modules.console.filter must be one of ${terminalFilters.join(', ')}`);
+      terminal=terminalSettings.mode === 'plain' ? attachPlainTerminal(output.aggregate,process.stdout,initialFilter) : attachTerminal({aggregator:output.aggregate,initialFilter,panels,controls, evidence:()=>output!.evidence.items(),
         evidenceEnabled:captureEnabled(settings), onStop:()=>controller.abort(new Error('Interrupted'))});
       terminal.refresh();
     }
@@ -110,6 +112,8 @@ async function main(argv: string[]): Promise<number> {
       controls, runId, sessionId, runnerId, onSourceComplete:index => output!.writer.completeSource(index),
       criteriaResults:()=>criteria.reports(), beforeReportFlush:async()=>{await output!.finish(); criteria.finish();}, artifactsDir:artifacts.directory, aggregate:output.aggregate, captureErrorBodies:captureEnabled(settings), onSample:async event => { await output!.accept(event); terminal?.refresh(); },
       explicitUserConfig:input.files.length > 0 && input.files.every(path=>!/^https?:\/\//i.test(path)), log:line=>artifacts!.write('info',line), onPanels:registered=>panels.push(...registered),
+      fileSearchPaths:input.files.filter(file=>!/^https?:\/\//i.test(file)).map(file=>dirname(resolve(file))),
+      onConfigChange:()=>artifacts!.capture('effective',config),
       entrypoint:projectFile ? resolve(projectFile) : undefined, projectDir: projectFile ? dirname(resolve(projectFile)) : process.cwd(), signal:controller.signal,
     });
     terminal?.finish('completed');

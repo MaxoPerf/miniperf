@@ -20,7 +20,7 @@ function observedText(value: unknown): string {
   const object=value as Record<string,unknown>; const fields=['target','vus','busy','draining','paused','stopped','complete','completed','failed'];
   const items=fields.filter(key=>object[key]!==undefined).map(key=>`${key} ${safe(object[key])}`); return items.length ? items.join(' · ') : safe(JSON.stringify(value));
 }
-const filters: TerminalFilter[] = ['all','passed','failed_error_code','failed_assertion'];
+export const terminalFilters: readonly TerminalFilter[] = ['all','passed','failed_error_code','failed_assertion'];
 const names: Record<SampleOutcome,string> = {passed:'Passed',failed_error_code:'Failed — by error code',failed_assertion:'Failed — by assertion'};
 const safe = (value: unknown) => String(value ?? '').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 const width = (s: string) => [...s].reduce((n,c) => n + (/\p{Mark}/u.test(c) ? 0 : /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff01-\uff60\u{1f300}-\u{1faff}]/u.test(c) ? 2 : 1),0);
@@ -280,7 +280,7 @@ export function attachTerminal(options: TerminalOptions) {
       selectedId = all[Math.max(0, Math.min(all.length-1, index+direction))];
       detailScroll = evidenceIndex = 0;
     } else if (value === 'f') {
-      filter = filters[(filters.indexOf(filter)+1) % filters.length];
+      filter = terminalFilters[(terminalFilters.indexOf(filter)+1) % terminalFilters.length];
       detailScroll = evidenceIndex = 0;
     } else if (value === 't') {
       tier = tiers[(tiers.indexOf(tier)+1) % tiers.length];

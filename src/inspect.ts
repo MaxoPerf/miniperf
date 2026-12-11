@@ -6,10 +6,9 @@ import { join, resolve } from 'node:path';
 import { ResultAggregator, type HistoricalErrorRow } from './results.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { inferVersion, validate, type ErrorBodyItem } from './schemas/index.js';
-import { attachTerminal, type TerminalFilter } from './terminal/index.js';
+import { attachTerminal, terminalFilters, type TerminalFilter } from './terminal/index.js';
 import { plainScenarios, plainSummary } from './terminal/plain.js';
 
-const filters: TerminalFilter[]=['all','passed','failed_error_code','failed_assertion'];
 const MIB = 1024*1024;
 const streamLimit = 64*MIB;
 // A retained sample can occupy first, last and last_n. The extra MiB covers role fields and JSON punctuation.
@@ -154,7 +153,7 @@ export async function runInspect(args:string[]):Promise<number> {
   for(const arg of args.slice(1)){
     if(arg==='--plain'&&!plain){plain=true;continue;}
     if(arg==='--show-evidence'&&!showEvidence){showEvidence=true;continue;}
-    if(arg.startsWith('--filter=')&&!seenFilter){const value=arg.slice(9) as TerminalFilter;if(!filters.includes(value))throw new Error('Invalid inspect filter');filter=value;seenFilter=true;continue;}
+    if(arg.startsWith('--filter=')&&!seenFilter){const value=arg.slice(9) as TerminalFilter;if(!terminalFilters.includes(value))throw new Error('Invalid inspect filter');filter=value;seenFilter=true;continue;}
     throw new Error(`Unknown inspect option: ${arg}`);
   }
   const saved=await loadInspection(path);

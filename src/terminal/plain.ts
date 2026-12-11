@@ -20,13 +20,13 @@ export function plainScenarios(aggregate: ResultAggregator, outcome: Population)
 }
 
 /** Append status lines. Ordinary terminal signal handling stays in effect. */
-export function attachPlainTerminal(aggregate: ResultAggregator, output: NodeJS.WriteStream = process.stdout) {
+export function attachPlainTerminal(aggregate: ResultAggregator, output: NodeJS.WriteStream = process.stdout, outcome:Population = 'all') {
   let nextUpdate = 0;
   let lastLine = '';
   let closed = false;
   function write(status: string) {
     if (closed) return;
-    const line = `miniperf ${status}. ${plainSummary(aggregate,'all')}`;
+    const line = `miniperf ${status}. ${plainSummary(aggregate,outcome)}`;
     if (line !== lastLine) output.write(line+'\n');
     lastLine = line;
   }
@@ -40,7 +40,7 @@ export function attachPlainTerminal(aggregate: ResultAggregator, output: NodeJS.
     finish(status: 'completed' | 'failed' | 'saved') {
       if (closed) return;
       write(status);
-      for (const line of plainScenarios(aggregate,'all')) output.write(line+'\n');
+      for (const line of plainScenarios(aggregate,outcome)) output.write(line+'\n');
       closed = true;
     },
     dispose() { closed = true; },
