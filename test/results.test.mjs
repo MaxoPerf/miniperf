@@ -86,3 +86,17 @@ test('mixed missing timings do not produce partial population percentiles', () =
   assert.equal(value.count, 2); assert.equal(value.timingAvailable, false);
   assert.equal(value.rtHist, null); assert.equal(value.sumRtMs, null); assert.equal(value.p95Ms, null);
 });
+
+test('native measures preserve availability and sum only independent gauges', () => {
+  const a = new ResultAggregator();
+  a.add(sample(10, 'passed', {responseCode:'200', bytes:100, latencyMs:4, connectMs:2, concurrency:3, partitionId:'a'}));
+  a.add(sample(20, 'failed_error_code', {responseCode:'503', bytes:40, latencyMs:6, connectMs:4, concurrency:2, partitionId:'b'}));
+  a.add(sample(30, 'passed', {responseCode:'200', bytes:10, latencyMs:5, connectMs:3, concurrency:4, partitionId:'a', timestampMs:2000}));
+  const s=a.snapshot();
+  assert.deepEqual(s.responseCodes, {'200':2,'503':1}); assert.equal(s.bytes,150);
+  assert.equal(s.avgLatencySeconds,0.005); assert.equal(s.avgConnectSeconds,0.003);
+  assert.equal(s.concurrency,6);
+  const b = new ResultAggregator(); b.add(sample(1));
+  assert.equal(b.snapshot().responseCodes,null); assert.equal(b.snapshot().concurrency,null);
+  a.merge(b); assert.equal(a.snapshot().bytes,null); assert.equal(a.snapshot().responseCodes,null);
+});

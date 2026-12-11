@@ -1,0 +1,135 @@
+import { ResultAggregator, type ResultSummary } from './results.js';
+
+export interface Criterion {
+  subject: string; condition: '=' | '==' | '>' | '>=' | '<' | '<=';
+  threshold: number; percentage: boolean; label: string; logic: 'for' | 'within' | 'over';
+  timeframeSeconds: number; stop: boolean; fail: boolean; message?: string;
+}
+export interface CriteriaState { triggered: Criterion[]; shouldStop: boolean; failed: boolean; unavailable: Criterion[] }
+interface Entry { criterion: Criterion; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
+
+const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0)?|\d{1,2}(?:\.\d)?)|rc[\w?*.-]+)$/.test(subject);
+function duration(text: string): number {
+  const match = /^(\d+(?:\.\d+)?)(ms|s|m|h|d)?$/.exec(text);
+  if (!match) throw new TypeError('invalid duration or threshold');
+  const units: Record<string, number> = { ms: 0.001, s: 1, m: 60, h: 3600, d: 86400 };
+  return Number(match[1]) * (match[2] ? units[match[2]]! : 1);
+}
+function byteCount(text: string): number {
+  const match = /^(\d+(?:\.\d+)?)([kmgt]?b)?$/i.exec(text);
+  if (!match) throw new TypeError('invalid byte threshold');
+  const units: Record<string, number> = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3, tb: 1024 ** 4 };
+  return Number(match[1]) * (match[2] ? units[match[2].toLowerCase()]! : 1);
+}
+export function parseCriterion(input: string): Criterion {
+  let text = input.trim(), message: string | undefined;
+  const colon = text.indexOf(':');
+  if (colon !== -1) { message = text.slice(0, colon).trim(); text = text.slice(colon + 1).trim(); }
+  const parts = text.split(',');
+  if (parts.length > 2) throw new TypeError('invalid criterion action');
+  const match = /^([\w?*.-]+)(?:\s+of\s+(.+?))?\s*(<=|>=|==|=|<|>)\s*(\S+?)(?:\s+(for|within|over)\s+(\S+))?$/.exec(parts[0]!.trim());
+  if (!match) throw new TypeError('invalid criterion');
+  const subject = match[1]!;
+  if (!validSubject(subject)) throw new TypeError('unsupported criterion subject');
+  const percentage = match[4]!.endsWith('%');
+  if (percentage && !/^(succ|fail|rc)/.test(subject)) throw new TypeError('percentage not supported for subject');
+  const raw = percentage ? match[4]!.slice(0, -1) : match[4]!;
+  const threshold = subject === 'bytes' ? byteCount(raw) : duration(raw);
+  const timeframeSeconds = match[6] ? duration(match[6]) : 0;
+  if (!Number.isFinite(threshold) || !Number.isInteger(timeframeSeconds) || timeframeSeconds < 0) throw new TypeError('invalid criterion threshold or timeframe');
+  let stop = true, fail = true;
+  if (parts[1] !== undefined) {
+    const action = /^(stop|continue)(?:\s+as\s+(failed|non-failed))?$/.exec(parts[1].trim());
+    if (!action) throw new TypeError('invalid criterion action');
+    stop = action[1] === 'stop'; fail = action[2] !== 'non-failed';
+  }
+  return { subject, condition: match[3] as Criterion['condition'], threshold, percentage,
+    label: match[2]?.trim() ?? '', logic: (match[5] as Criterion['logic']) ?? 'for', timeframeSeconds, stop, fail, message };
+}
+function percentile(hist: Record<string, number> | null, level: number): number | null {
+  if (!hist) return null;
+  const bins = Object.entries(hist).map(([v,n]) => [Number(v),n] as const).sort(([a],[b]) => a-b);
+  const target = bins.reduce((n,[,count]) => n+count,0)*level/100;
+  let seen = 0;
+  for (const [ms,n] of bins) { seen += n; if (seen >= target) return ms / 1000; }
+  return null;
+}
+function valueFor(c: Criterion, s: ResultSummary): number | null {
+  if (s.count === 0) return null;
+  const subject = c.subject;
+  if (subject === 'avg-rt') return s.avgRtSeconds;
+  if (subject === 'avg-lt') return s.avgLatencySeconds;
+  if (subject === 'avg-ct') return s.avgConnectSeconds;
+  if (subject === 'stdev-rt') return s.stddevRtMs === null ? null : s.stddevRtMs / 1000;
+  if (subject.startsWith('concurr')) return s.concurrency;
+  if (subject === 'hits') return s.count;
+  if (subject === 'bytes') return s.bytes;
+  let count: number;
+  if (subject.startsWith('succ')) count = s.outcomes.passed;
+  else if (subject.startsWith('fail')) count = s.outcomes.failed_error_code + s.outcomes.failed_assertion;
+  else if (subject.startsWith('rc')) {
+    if (!s.responseCodes) return null;
+    const pattern = subject.slice(2).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+    const regex = new RegExp('^' + pattern + '$');
+    count = Object.entries(s.responseCodes).reduce((n,[code,num]) => n + (regex.test(code) ? num : 0), 0);
+  } else return percentile(s.rtHist, Number(subject.slice(1)));
+  return c.percentage ? 100 * count / s.count : count;
+}
+function matches(value: number, condition: Criterion['condition'], threshold: number): boolean {
+  switch (condition) { case '=': case '==': return value === threshold; case '>': return value > threshold;
+    case '>=': return value >= threshold; case '<': return value < threshold; case '<=': return value <= threshold; }
+}
+
+/** Receives closed seconds only; cumulative criteria are evaluated once at finish. */
+export class CriteriaEvaluator {
+  private readonly entries: Entry[];
+  private lastSecond = -1;
+  private finished = false;
+  constructor(criteria: readonly string[]) {
+    this.entries = criteria.map(value => ({ criterion: parseCriterion(value), triggered: false, unavailable: false, points: [] }));
+  }
+  observeSecond(timestampMs: number, data: ResultAggregator): CriteriaState {
+    if (this.finished) throw new Error('criteria already finished');
+    if (!Number.isSafeInteger(timestampMs) || timestampMs < 0 || timestampMs % 1000 || timestampMs <= this.lastSecond) throw new RangeError('closed seconds must be increasing');
+    this.lastSecond = timestampMs;
+    for (const entry of this.entries) {
+      const c = entry.criterion;
+      if (!c.timeframeSeconds) continue;
+      const summary = data.snapshot({ label: c.label || undefined, fromMs: timestampMs, toMs: timestampMs + 1000 });
+      const value = valueFor(c, summary);
+      if (value === null) { entry.unavailable = true; entry.start = undefined; continue; }
+      entry.unavailable = false;
+      let observed = value;
+      if (c.logic !== 'for') {
+        entry.points.push({ timestamp: timestampMs, value });
+        entry.points = entry.points.filter(p => p.timestamp > timestampMs - c.timeframeSeconds * 1000);
+        const sum = entry.points.reduce((n,p) => n+p.value,0);
+        const countMetric = !c.percentage && /^(hits|succ|fail|rc)/.test(c.subject);
+        observed = countMetric ? sum : sum / entry.points.length;
+      }
+      const state = matches(observed,c.condition,c.threshold);
+      if (c.logic === 'for') {
+        if (!state) entry.start = undefined;
+        else { entry.start ??= timestampMs; if ((timestampMs - entry.start) / 1000 + 1 >= c.timeframeSeconds) entry.triggered = true; }
+      } else if (state && (c.logic === 'within' || (timestampMs - entry.points[0]!.timestamp) / 1000 + 1 >= c.timeframeSeconds)) entry.triggered = true;
+    }
+    return this.state();
+  }
+  finish(data: ResultAggregator): CriteriaState {
+    if (this.finished) throw new Error('criteria already finished');
+    this.finished = true;
+    for (const entry of this.entries) {
+      const c = entry.criterion;
+      if (c.timeframeSeconds) continue;
+      const value = valueFor(c, data.snapshot({ label: c.label || undefined }));
+      entry.unavailable = value === null;
+      if (value !== null && matches(value,c.condition,c.threshold)) entry.triggered = true;
+    }
+    return this.state();
+  }
+  state(): CriteriaState {
+    const triggered = this.entries.filter(e => e.triggered).map(e => e.criterion);
+    return { triggered, shouldStop: triggered.some(c => c.stop), failed: triggered.some(c => c.fail),
+      unavailable: this.entries.filter(e => e.unavailable).map(e => e.criterion) };
+  }
+}

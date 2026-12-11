@@ -13,6 +13,8 @@ export interface SampleObservation {
   /** Null means the timing is unavailable, rather than a measured zero. */
   elapsedMs: number | null;
   error?: { code: string; message: string };
+  responseCode?: string; bytes?: number; latencyMs?: number; connectMs?: number;
+  concurrency?: number; partitionId?: string;
 }
 export interface ResultFilter {
   scenarioId?: string; scenarioRef?: string; executor?: string; label?: string;
@@ -27,6 +29,8 @@ export interface ResultSummary {
   avgRtSeconds: number | null; stddevRtMs: number | null;
   rtHist: Record<string, number> | null; p95Ms: number | null; p99Ms: number | null;
   timingAvailable: boolean;
+  responseCodes: Record<string, number> | null; bytes: number | null;
+  avgLatencySeconds: number | null; avgConnectSeconds: number | null; concurrency: number | null;
   errors: { code: string; message: string; count: number }[];
   runFailures: string[];
 }
@@ -38,6 +42,9 @@ interface Bucket {
   timestampMs: number; scenarioId: string; scenarioRef?: string; executor: string; label: string;
   sampleKind: SampleKind; stepLabel?: string; outcome: SampleOutcome;
   count: number; measured: number; sum: number; sumsq: number; min: number; max: number;
+  codes: Map<string, number>; codesCount: number; bytesCount: number; bytesSum: number;
+  latencyCount: number; latencySum: number; connectCount: number; connectSum: number;
+  concurrencyCount: number; gauges: Map<string, { timestampMs: number; value: number }>;
   hist: Map<number, number>; errors: Map<string, { code: string; message: string; count: number }>;
 }
 const outcomes: readonly SampleOutcome[] = ['passed', 'failed_error_code', 'failed_assertion'];
@@ -50,12 +57,16 @@ function roundEven(value: number): number {
   return value - lower === 0.5 ? lower + (lower % 2) : Math.round(value);
 }
 function blank(source: Pick<Bucket, 'timestampMs' | 'scenarioId' | 'scenarioRef' | 'executor' | 'label' | 'sampleKind' | 'stepLabel' | 'outcome'>): Bucket {
-  return { ...source, count: 0, measured: 0, sum: 0, sumsq: 0, min: Infinity, max: -Infinity, hist: new Map(), errors: new Map() };
+  return { ...source, count: 0, measured: 0, sum: 0, sumsq: 0, min: Infinity, max: -Infinity, codes: new Map(), codesCount: 0, bytesCount: 0, bytesSum: 0, latencyCount: 0, latencySum: 0, connectCount: 0, connectSum: 0, concurrencyCount: 0, gauges: new Map(), hist: new Map(), errors: new Map() };
 }
 function accumulate(target: Bucket, source: Bucket): void {
   target.count += source.count; target.measured += source.measured;
   target.sum += source.sum; target.sumsq += source.sumsq;
   target.min = Math.min(target.min, source.min); target.max = Math.max(target.max, source.max);
+  target.codesCount += source.codesCount; target.bytesCount += source.bytesCount; target.bytesSum += source.bytesSum;
+  target.latencyCount += source.latencyCount; target.latencySum += source.latencySum; target.connectCount += source.connectCount; target.connectSum += source.connectSum; target.concurrencyCount += source.concurrencyCount;
+  for (const [code, n] of source.codes) target.codes.set(code, (target.codes.get(code) ?? 0) + n);
+  for (const [id, gauge] of source.gauges) updateGauge(target.gauges, id, gauge);
   for (const [ms, count] of source.hist) target.hist.set(ms, (target.hist.get(ms) ?? 0) + count);
   for (const [key, error] of source.errors) {
     const existing = target.errors.get(key);
@@ -63,14 +74,23 @@ function accumulate(target: Bucket, source: Bucket): void {
     else target.errors.set(key, { ...error });
   }
 }
+function updateGauge(gauges: Bucket['gauges'], id: string, value: { timestampMs: number; value: number }): void {
+  const old = gauges.get(id);
+  if (!old || value.timestampMs > old.timestampMs || (value.timestampMs === old.timestampMs && value.value > old.value)) gauges.set(id, { ...value });
+}
 function summarize(buckets: readonly Bucket[], failures: readonly string[]): ResultSummary {
   let count = 0, measured = 0, sum = 0, sumsq = 0, min = Infinity, max = -Infinity;
+  let codesCount = 0, bytesCount = 0, bytesSum = 0, latencyCount = 0, latencySum = 0, connectCount = 0, connectSum = 0, concurrencyCount = 0;
+  const codes = new Map<string, number>(); const gauges: Bucket['gauges'] = new Map();
   const hist = new Map<number, number>();
   const groupedErrors = new Map<string, { code: string; message: string; count: number }>();
   const totals: Record<SampleOutcome, number> = { passed: 0, failed_error_code: 0, failed_assertion: 0 };
   for (const b of buckets) {
     count += b.count; measured += b.measured; sum += b.sum; sumsq += b.sumsq;
     min = Math.min(min, b.min); max = Math.max(max, b.max); totals[b.outcome] += b.count;
+    codesCount += b.codesCount; bytesCount += b.bytesCount; bytesSum += b.bytesSum; latencyCount += b.latencyCount; latencySum += b.latencySum; connectCount += b.connectCount; connectSum += b.connectSum; concurrencyCount += b.concurrencyCount;
+    for (const [code, n] of b.codes) codes.set(code, (codes.get(code) ?? 0) + n);
+    for (const [id, gauge] of b.gauges) updateGauge(gauges, id, gauge);
     for (const [ms, n] of b.hist) hist.set(ms, (hist.get(ms) ?? 0) + n);
     for (const [key, error] of b.errors) {
       const existing = groupedErrors.get(key);
@@ -87,6 +107,11 @@ function summarize(buckets: readonly Bucket[], failures: readonly string[]): Res
     return null;
   };
   return { count, outcomes: totals, timingAvailable: available,
+    responseCodes: count > 0 && codesCount === count ? Object.fromEntries([...codes].sort()) : null,
+    bytes: count > 0 && bytesCount === count ? bytesSum : null,
+    avgLatencySeconds: count > 0 && latencyCount === count ? latencySum / count / 1000 : null,
+    avgConnectSeconds: count > 0 && connectCount === count ? connectSum / count / 1000 : null,
+    concurrency: count > 0 && concurrencyCount === count ? [...gauges.values()].reduce((sum, gauge) => sum + gauge.value, 0) : null,
     sumRtMs: available ? sum : null, sumsqRtMs: available ? sumsq : null,
     minRtMs: available ? min : null, maxRtMs: available ? max : null,
     avgRtSeconds: available ? sum / count / 1000 : null,
@@ -111,6 +136,9 @@ export class ResultAggregator {
     for (const value of [o.scenarioId, o.executor, o.label]) if (typeof value !== 'string' || value.length === 0) throw new TypeError('scenarioId, executor and label are required');
     if (o.scenarioRef !== undefined && typeof o.scenarioRef !== 'string') throw new TypeError('invalid scenarioRef');
     if (o.stepLabel !== undefined && typeof o.stepLabel !== 'string') throw new TypeError('invalid stepLabel');
+    for (const value of [o.bytes, o.latencyMs, o.connectMs, o.concurrency]) if (value !== undefined && (!Number.isFinite(value) || value < 0)) throw new RangeError('native metrics must be nonnegative');
+    if (o.responseCode !== undefined && typeof o.responseCode !== 'string') throw new TypeError('invalid responseCode');
+    if (o.concurrency !== undefined && (typeof o.partitionId !== 'string' || !o.partitionId)) throw new TypeError('concurrency requires partitionId');
     if (o.error && (typeof o.error.code !== 'string' || typeof o.error.message !== 'string' || o.outcome === 'passed')) throw new TypeError('invalid error');
     const identity = { timestampMs: Math.floor(o.timestampMs / 1000) * 1000, scenarioId: o.scenarioId,
       scenarioRef: o.scenarioRef, executor: o.executor, label: o.label, sampleKind: o.sampleKind,
@@ -124,6 +152,11 @@ export class ResultAggregator {
       bucket.min = Math.min(bucket.min, o.elapsedMs); bucket.max = Math.max(bucket.max, o.elapsedMs);
       const ms = roundEven(o.elapsedMs); bucket.hist.set(ms, (bucket.hist.get(ms) ?? 0) + 1);
     }
+    if (o.responseCode !== undefined) { bucket.codesCount++; bucket.codes.set(o.responseCode, (bucket.codes.get(o.responseCode) ?? 0) + 1); }
+    if (o.bytes !== undefined) { bucket.bytesCount++; bucket.bytesSum += o.bytes; }
+    if (o.latencyMs !== undefined) { bucket.latencyCount++; bucket.latencySum += o.latencyMs; }
+    if (o.connectMs !== undefined) { bucket.connectCount++; bucket.connectSum += o.connectMs; }
+    if (o.concurrency !== undefined && o.partitionId) { bucket.concurrencyCount++; updateGauge(bucket.gauges, o.partitionId, { timestampMs: o.timestampMs, value: o.concurrency }); }
     if (o.error) {
       const errorKey = JSON.stringify([o.error.code, o.error.message]);
       const existing = bucket.errors.get(errorKey);
