@@ -31,6 +31,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17.0.13+11'
+      - name: Save supported Java home
+        run: echo "MINIPERF_JAVA_GOOD_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25.0.1+8'
+      - name: Configure incompatible Java fixture and restore supported runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'MINIPERF_JAVA_BAD_HOME=%s\n' "$JAVA_HOME" >> "$GITHUB_ENV"
+          printf 'MINIPERF_INCOMPATIBLE_JAVA_PATH=%s\n' "$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
+          printf 'JAVA_HOME=%s\n' "$MINIPERF_JAVA_GOOD_HOME" >> "$GITHUB_ENV"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.406
