@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync, spawnSync, spawn } from 'node:child_process';
 const script=resolve('scripts/offline-bundle.mjs');
-test('creates verified offline package bundle and installs in a clean project', {timeout:180000, skip:process.platform !== 'linux' || !['x64','arm64'].includes(process.arch) ? 'Offline bundles support Linux x64 and arm64' : false}, async t=>{
+test('creates verified offline package bundle and installs in a clean project', {timeout:180000, skip:!((process.platform === 'win32' && process.arch === 'x64') || (['linux','darwin'].includes(process.platform) && ['x64','arm64'].includes(process.arch))) && 'Unsupported offline bundle platform'}, async t=>{
  const dir=await mkdtemp(join(tmpdir(),'offline-bundle-'));t.after(()=>rm(dir,{recursive:true,force:true}));
- const bundle=join(dir,'bundle'),project=join(dir,'project'),sourceTools=join(dir,'source-tools'),restoredTools=join(dir,'restored-tools');await mkdir(project);await mkdir(sourceTools);await writeFile(join(sourceTools,'cache-entry'),'cached bytes');
+ const bundle=join(dir,'bundle'),project=join(dir,'restored project & sdk'),sourceTools=join(dir,'source-tools'),restoredTools=join(dir,'restored-tools');await mkdir(project);await mkdir(sourceTools);await writeFile(join(sourceTools,'cache-entry'),'cached bytes');
  await writeFile(join(project,'package.json'),JSON.stringify({name:'offline-consumer',version:'1.0.0',private:true}));
  execFileSync(process.execPath,[script,'create',bundle,'--tool-cache',sourceTools],{cwd:resolve('.'),stdio:'pipe'});
  execFileSync(process.execPath,[join(bundle,'install.mjs'),'install',bundle,project,'--tool-cache',restoredTools],{cwd:dir,stdio:'pipe',env:{...process.env,npm_config_registry:'http://127.0.0.1:9'}});

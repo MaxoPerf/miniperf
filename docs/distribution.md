@@ -4,7 +4,7 @@ Node.js 22.12 or newer and npm are required. The source checkout builds the CLI 
 
 ## Build and install an offline bundle
 
-On a connected machine with the target OS and architecture, from the source checkout:
+Create the bundle on a connected machine with the target OS and architecture. The installer accepts Linux and macOS x64/arm64 and Windows x64. A matching Node.js installation with npm must be available on the offline machine. From the source checkout, run
 
 ```sh
 npm ci

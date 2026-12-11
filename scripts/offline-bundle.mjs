@@ -7,12 +7,15 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const npm=process.platform==='win32'?'npm.cmd':'npm';
+// The Windows npm shim is a batch file. Invoke its Node entrypoint with an argument
+// vector so spaces and shell metacharacters in offline project paths remain literal.
+const windowsNpm=join(dirname(process.execPath),'node_modules','npm','bin','npm-cli.js');
 const self=fileURLToPath(import.meta.url);
 const root=resolve(dirname(self),'..');
-function run(command,args,cwd,env=process.env) {
-  const result=spawnSync(command,args,{cwd,env,encoding:'utf8',maxBuffer:10*1024*1024});
-  if(result.error || result.status!==0) throw new Error(`${command} failed: ${(result.stderr || result.error?.message || '').slice(-3000)}`);
+function runNpm(args,cwd,env=process.env) {
+  const windows=process.platform==='win32';
+  const result=spawnSync(windows ? process.execPath : 'npm', windows ? [windowsNpm,...args] : args,{cwd,env,encoding:'utf8',maxBuffer:10*1024*1024});
+  if(result.error || result.status!==0) throw new Error(`npm failed: ${(result.stderr || result.error?.message || '').slice(-3000)}`);
   return result.stdout;
 }
 async function digest(path) {const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
@@ -38,10 +41,10 @@ async function create(destination,toolCache) {
     try { await access(join(root,'dist','cli.js')); await access(join(root,'packages/sdk/dist/index.js')); }
     catch { throw new Error('Build the CLI and SDK before creating a bundle'); }
     await mkdir(join(dir,'packages')); await mkdir(join(dir,'npm-cache'));
-    function pack(path) {const output=JSON.parse(run(npm,['pack','--json','--ignore-scripts','--pack-destination',join(dir,'packages')],path));return join(dir,'packages',output[0].filename);}
+    function pack(path) {const output=JSON.parse(runNpm(['pack','--json','--ignore-scripts','--pack-destination',join(dir,'packages')],path));return join(dir,'packages',output[0].filename);}
     const sdk=pack(join(root,'packages/sdk')),cli=pack(root);
     await writeFile(join(temp,'package.json'),JSON.stringify({name:'offline-cache-preparation',version:'1.0.0',private:true}));
-    run(npm,['install','--ignore-scripts','--no-audit','--no-fund','--cache',join(dir,'npm-cache'),sdk,cli],temp,{...process.env,npm_config_registry:'https://registry.npmjs.org/'});
+    runNpm(['install','--ignore-scripts','--no-audit','--no-fund','--cache',join(dir,'npm-cache'),sdk,cli],temp,{...process.env,npm_config_registry:'https://registry.npmjs.org/'});
     // Only npm's content-addressed cache is needed; logs may contain private local data.
     for(const entry of await readdir(join(dir,'npm-cache'))) if(entry!=='_cacache') await rm(join(dir,'npm-cache',entry),{recursive:true,force:true});
     if(toolCache) {await files(toolCache);await cp(toolCache,join(dir,'tools'),{recursive:true,errorOnExist:true});}
@@ -66,12 +69,13 @@ async function install(bundle,project,toolCache) {
   const scratch=await mkdtemp(join(tmpdir(),'miniperf-offline-install-'));
   try {
     await cp(join(dir,'npm-cache'),join(scratch,'npm-cache'),{recursive:true});
-    run(npm,['install','--offline','--ignore-scripts','--no-audit','--no-fund','--cache',join(scratch,'npm-cache'),join(dir,manifest.sdk),join(dir,manifest.cli)],destination,{...process.env,npm_config_registry:'https://registry.npmjs.org/'});
+    runNpm(['install','--offline','--ignore-scripts','--no-audit','--no-fund','--cache',join(scratch,'npm-cache'),join(dir,manifest.sdk),join(dir,manifest.cli)],destination,{...process.env,npm_config_registry:'https://registry.npmjs.org/'});
   } finally {await rm(scratch,{recursive:true,force:true});}
   console.log(`Installed offline packages in ${destination}`);
 }
 try {
-  if(process.platform!=='linux' || !['x64','arm64'].includes(process.arch)) throw new Error('Offline bundles currently support Linux x64 and arm64 only');
+  const supported=process.platform==='win32' ? process.arch==='x64' : ['linux','darwin'].includes(process.platform) && ['x64','arm64'].includes(process.arch);
+  if(!supported) throw new Error('Offline bundles require Linux or macOS x64/arm64, or Windows x64');
   const [action,destination,project,...rest]=process.argv.slice(2);
   if(action==='create' && destination) await create(destination,toolArg([...(project?[project]:[]),...rest]));
   else if(action==='install' && destination && project) await install(destination,project,toolArg(rest));
