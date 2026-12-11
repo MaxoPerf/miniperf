@@ -1,0 +1,21 @@
+# Replay retained JMeter HTTP failures
+
+Run `miniperf` with `external-results-loader` and select the JTL as `data-file`. A load test that saved a KPI CSV and a separate errors XML can use both files.
+
+```yaml
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+    data-file: kpi.jtl
+    errors-file: errors.jtl
+scenarios:
+  checkout: {}
+```
+
+JMeter XML can contain the failed HTTP request and response. For example, a response can have HTTP status 200 and a failed content assertion. Replay records the original timestamp, elapsed time, assertion message, label, HTTP status, and the HTTP fields the listener retained. Each evidence item belongs to the replay execution's scenario, uses executor `external-results-loader`, and identifies its source as `jmeter-xml-jtl`. The requests do not run again.
+
+A CSV or KPI summary provides no body bytes. A response-only HTTP sampler can provide its response even when it omitted the request method, headers or payload. An omitted method is empty and an omitted URL is null. A present, empty body is marked `known_empty`. Unreadable binary data and omitted payloads are marked `unavailable`. A transaction parent keeps its own fields. A nested request cannot supply its parent's body.
+
+When both inputs are XML, pair listeners from the same recording. Replay matches occurrences within this execution by JMeter thread name, timestamp, elapsed time, label and response code. Repeated occurrences in one source survive. Replay chooses the record containing more observed body fields, then response data and additional HTTP metadata. An equally detailed errors-file record takes precedence. Conflicting observed URLs, methods or bodies fail the run without printing the conflicting values. Paired XML evidence is published at the final drain in timestamp order. Its reconciliation buffer is limited to 100,000 occurrences and 64 MiB. The main input supplies the KPI sample population. The optional error input retains its existing error-row behavior.
+
+The normal evidence writer masks sensitive headers, query parameters and recognized body fields and caps each exported body at 65,536 bytes. Set `settings.captureErrorBodies: false` to skip body capture while retaining replay results. Keep the original JTL private because it still contains the bytes JMeter recorded.

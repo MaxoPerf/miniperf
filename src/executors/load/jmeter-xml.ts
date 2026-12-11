@@ -1,49 +1,77 @@
+import type { CapturedExchange } from './failed-exchange.js';
 import { SaxesParser } from 'saxes';
 
 export interface JmeterSample {
-  timestampMs:number; elapsedMs:number; label:string; success:boolean; code:string; message:string;
-  groupThreads?:string; assertion?:string; method?:string; url?:string; requestHeaders?:string; responseHeaders?:string;
+  timestampMs:number; elapsedMs:number; label:string; success:boolean; code:string; message?:string; dataType?:string;
+  httpSample:boolean; groupThreads?:string; threadName?:string; assertion?:string; replayFailure?:string; method?:string; url?:string; requestHeaders?:string; responseHeaders?:string;
   requestBody?:string; responseBody?:string;
 }
-type Entry = { attrs:Record<string,string>; fields:Record<string,string>; depth:number };
-/** Incrementally reads native JTL without expanding entities or buffering the entire run. */
+type Entry = { attrs:Record<string,string>; fields:Record<string,string>; depth:number; assertion?:string; replayFailure?:string };
+const httpFields=new Set(['method','java.net.URL','requestHeader','responseHeader','queryString','responseData']);
+const limit=8*1024*1024;
+
+/** Read top-level sampler fields. Nested samplers keep their own HTTP payloads. */
 export class JmeterXmlReader {
   private parser = new SaxesParser();
-  private depth = 0;
-  private samples:Entry[] = [];
+  private sample?:Entry;
+  private assertion?:{depth:number; fields:Record<string,string>};
   private path:string[] = [];
   private output:JmeterSample[] = [];
   private entityTail = '';
-  constructor() {
-    this.parser.on('opentag', tag => {
-      this.depth++; this.path.push(tag.name);
-      const active=this.samples[0];
-      if (active && this.depth > active.depth) { const key=this.path.slice(active.depth).join('/'); active.fields[key] ??= ''; }
-      if ((tag.name === 'httpSample' || tag.name === 'sample') && this.samples.length === 0) {
-        this.samples.push({attrs:tag.attributes as Record<string,string>,fields:{},depth:this.depth});
+  private progress = 0;
+  private finished = false;
+  constructor(capture=true, private readonly allowOpenResultsRoot=false) {
+    this.parser.on('doctype',()=>{throw new Error('DTD is not supported in JMeter XML');});
+    this.parser.on('error',()=>{throw new Error('Invalid JMeter XML');});
+    this.parser.on('opentag',tag=>{
+      this.progress=this.parser.position;
+      this.path.push(tag.name);
+      if (this.path.length>128) throw new Error('JMeter XML nesting limit exceeded');
+      if (!this.sample && (tag.name==='httpSample' || tag.name==='sample')) {
+        this.sample={attrs:tag.attributes as Record<string,string>,fields:{},depth:this.path.length};
+      } else if (this.sample && tag.name==='assertionResult') {
+        this.assertion={depth:this.path.length,fields:{}};
+      } else if (this.sample && capture && this.sample.attrs.s==='false' && this.path.length===this.sample.depth+1 && httpFields.has(tag.name)) {
+        this.sample.fields[tag.name]='';
+      } else if (this.assertion && this.path.length===this.assertion.depth+1 && ['failure','error','failureMessage'].includes(tag.name)) {
+        this.assertion.fields[tag.name]='';
       }
     });
-    const text = (value:string) => {
-      const sample=this.samples[0];
-      if (!sample) return;
-      const key=this.path.slice(sample.depth).join('/');
-      if (!key) return;
-      sample.fields[key]=(sample.fields[key] ?? '')+value;
-      if (sample.fields[key].length > 8*1024*1024) throw new Error('JMeter XML field exceeds 8 MiB');
+    const text=(value:string)=>{
+      const key=this.path.at(-1), sample=this.sample;
+      if (!sample || !key) return;
+      const fields=this.assertion && this.path.length===this.assertion.depth+1 ? this.assertion.fields :
+        this.path.length===sample.depth+1 ? sample.fields : undefined;
+      if (!fields || !Object.hasOwn(fields,key)) return;
+      if (fields[key].length+value.length>limit) throw new Error('JMeter XML field exceeds 8 MiB');
+      fields[key]+=value;
     };
     this.parser.on('text',text); this.parser.on('cdata',text);
-    this.parser.on('closetag', tag => {
-      const current=this.samples[0];
-      if (current && this.depth === current.depth && (tag.name === 'httpSample' || tag.name === 'sample')) {
-        this.samples.shift();
-        const a=current.attrs, f=current.fields, timestampMs=Number(a.ts), elapsedMs=Number(a.t);
-        if (!Number.isFinite(timestampMs) || !Number.isFinite(elapsedMs) || !['true','false'].includes(a.s)) throw new Error('Invalid JMeter XML timing or outcome');
-        this.output.push({timestampMs,elapsedMs,...(a.gt===undefined?{}:{groupThreads:a.gt}),label:a.lb ?? '',success:a.s==='true',code:a.rc ?? '',message:a.rm ?? '', assertion:f['assertionResult/failureMessage'],method:f.method,url:f['java.net.URL'],requestHeaders:f.requestHeader,responseHeaders:f.responseHeader,requestBody:f.queryString,responseBody:f.responseData});
+    this.parser.on('closetag',()=>{
+      this.progress=this.parser.position;
+      const sample=this.sample;
+      if (sample && this.assertion && this.path.length===this.assertion.depth) {
+        const f=this.assertion.fields;
+        if (f.failure?.trim().toLowerCase()==='true' || f.error?.trim().toLowerCase()==='true') {
+          sample.replayFailure=f.failureMessage ?? 'Assertion failed';
+          if (this.assertion.depth===sample.depth+1) sample.assertion=sample.replayFailure;
+        }
+        this.assertion=undefined;
       }
-      this.path.pop(); this.depth--;
+      if (sample && this.path.length===sample.depth) {
+        const a=sample.attrs, f=sample.fields, timestampMs=Number(a.ts), elapsedMs=Number(a.t);
+        if (!a.ts?.trim() || !a.t?.trim() || !Number.isFinite(timestampMs) || timestampMs<0 ||
+            !Number.isFinite(elapsedMs) || elapsedMs<0 || !['true','false'].includes(a.s)) throw new Error('Invalid JMeter XML timing or outcome');
+        this.output.push({timestampMs,elapsedMs,httpSample:this.path.at(-1)==='httpSample',groupThreads:a.gt,threadName:a.tn,label:a.lb ?? '',success:a.s==='true',code:a.rc ?? '',message:a.rm,dataType:a.dt,
+          assertion:sample.assertion,replayFailure:sample.replayFailure,method:f.method,url:f['java.net.URL'],requestHeaders:f.requestHeader,responseHeaders:f.responseHeader,
+          requestBody:f.queryString,responseBody:f.responseData});
+        this.sample=undefined;
+      }
+      this.path.pop();
     });
   }
   write(text:string, final=false):JmeterSample[] {
+    if (this.finished) {if (text.trim()) throw new Error('Unexpected data after JMeter XML');return [];}
     let chunk=this.entityTail + text; this.entityTail='';
     const last=chunk.lastIndexOf('&');
     if (!final && last >= 0 && chunk.indexOf(';',last) < 0 && chunk.length-last < 20) {
@@ -57,7 +85,42 @@ export class JmeterXmlReader {
       return point === 9 || point === 10 || point === 13 || (point >= 0x20 && point <= 0xd7ff) || (point >= 0xe000 && point <= 0xfffd) || (point >= 0x10000 && point <= 0x10ffff) ? entity : '\uFFFD';
     }).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'\uFFFD');
     this.parser.write(chunk);
-    if (final) this.parser.close();
+    if (this.parser.position-this.progress>limit) throw new Error('JMeter XML element exceeds 8 MiB');
+    if (final) {
+      // An interrupted listener may finish its last complete sampler without closing the outer results container.
+      if (this.allowOpenResultsRoot && this.path.length===1 && this.path[0]==='testResults') this.parser.write('</testResults>');
+      this.parser.close();this.finished=true;
+    }
     return this.output.splice(0);
   }
+}
+
+export function jmeterFailedExchange(sample:JmeterSample):CapturedExchange | undefined {
+  const url=sample.url || null, method=sample.method?.trim() ?? '';
+  const httpUrl=url!==null && /^https?:\/\//i.test(url) && URL.canParse(url);
+  const retained=[sample.requestHeaders,sample.responseHeaders,sample.responseBody,sample.requestBody].some(value=>value!==undefined);
+  const observedHttp=(method && httpUrl) || (sample.httpSample && retained);
+  if (sample.success || (url && !httpUrl) || !observedHttp) return;
+  const status=Number(sample.code);
+  function headers(raw:string|undefined):Record<string,string> {
+    const result:Record<string,string>=Object.create(null);
+    for (const line of (raw ?? '').split(/\r?\n/)) {
+      const separator=line.indexOf(':');
+      if (separator>0) result[line.slice(0,separator).trim()]=line.slice(separator+1).trim();
+    }
+    return result;
+  }
+  function opaque(fields:Record<string,string>, body:string|undefined) {
+    const type=Object.entries(fields).find(([key])=>key.toLowerCase()==='content-type')?.[1] ?? '';
+    return /^(?:application\/octet-stream|image\/|audio\/|video\/)/i.test(type) || body?.includes('\uFFFD');
+  }
+  const requestHeaders=headers(sample.requestHeaders), responseHeaders=headers(sample.responseHeaders);
+  const hasRequestBody=method && !['GET','HEAD'].includes(method.toUpperCase()) && !opaque(requestHeaders,sample.requestBody);
+  const responseUnavailable=sample.dataType==='bin' || opaque(responseHeaders,sample.responseBody) ||
+    sample.responseBody?.startsWith('Non-TEXT response data, cannot record:');
+  return {timestamp:sample.timestampMs,duration:sample.elapsedMs,label:sample.label,code:sample.code,
+    message:sample.assertion || sample.message || '',method,url,
+    requestHeaders,responseHeaders,requestBody:hasRequestBody ? sample.requestBody ?? null : null,
+    responseBody:responseUnavailable ? null : sample.responseBody ?? null,source:'jmeter-xml-jtl',
+    status:Number.isInteger(status) && status>=100 && status<=599 ? status : null};
 }

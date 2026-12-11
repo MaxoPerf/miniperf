@@ -11,8 +11,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 import { durationMs, mapping } from '../plan.js';
-import { JmeterXmlReader, type JmeterSample } from './load/jmeter-xml.js';
-import { stableLabelCatalogId, errorSignature } from '../error-identity.js';
+import { JmeterXmlReader, jmeterFailedExchange, type JmeterSample } from './load/jmeter-xml.js';
+import { emitFailedExchange, type CapturedExchange } from './load/failed-exchange.js';
 import { resolveLoadPython } from '../prerequisites/load-python.js';
 import { resolveNativeTool } from '../native-tools.js';
 import { pythonEvidence } from './load/python-evidence.js';
@@ -477,29 +477,20 @@ class NativeLoad implements LifecycleInstance {
     for (const record of records) { this.observationCount++; await context.emit({kind:'observation',timestamp:record.timestampMs, timestampMs:record.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:record.label,sampleKind:record.kind ?? 'transaction',...(record.workerId && {workerId:record.workerId}),outcome:record.outcome,elapsedMs:record.elapsedMs,...(record.outcome !== 'passed' && {error:{code:record.code,message:record.message}})}); }
   }
 
-  private async evidence(context:LifecycleContext, data:{ timestamp:number; duration:number; label:string; code:string; message:string; method:string; url:string|null; requestHeaders:Record<string,string>; responseHeaders:Record<string,string>; requestBody:string|Buffer|null; requestBodyBytes?:number; responseBody:string|Buffer|null; responseBodyBytes?:number; source:string; status:number|null }):Promise<void> {
-    const label=data.label.trim() === 'ALL' ? 'COMBINED' : data.label.trim();
-    const contentType=(headers:Record<string,string>) => Object.entries(headers).find(([key])=>key.toLowerCase()==='content-type')?.[1] ?? null;
-    await context.emit({kind:'failed-exchange',timestamp:data.timestamp,evidence:{scenario_id:this.config.scenarioId,scenario_ref:this.scenarioRef ?? String(this.config.scenarioId),executor:this.id,label_id:stableLabelCatalogId(label || 'ERROR'),sample_label:label,timestamp:data.timestamp,duration_ms:data.duration,response_code:data.code,response_message:data.message,error_key:errorSignature(data.code,data.message),capture_source:data.source,request:{method:data.method,url:data.url,headers:data.requestHeaders,body:data.requestBody,original_bytes:data.requestBodyBytes,body_content_type:contentType(data.requestHeaders),body_availability:data.requestBody===null?'unavailable':data.requestBody.length?'captured':'known_empty'},response:{status:data.status,headers:data.responseHeaders,body:data.responseBody,original_bytes:data.responseBodyBytes,body_content_type:contentType(data.responseHeaders),body_availability:data.responseBody===null?'unavailable':data.responseBody.length?'captured':'known_empty'}}});
+  private evidence(context:LifecycleContext, data:CapturedExchange) {
+    return emitFailedExchange(context,{scenarioId:String(this.config.scenarioId),scenarioRef:this.scenarioRef,executor:this.id},data);
   }
   private async jmeterObservation(context:LifecycleContext, sample:JmeterSample):Promise<void> {
     this.rampBinding?.observe(sample.groupThreads);
     const status=Number(sample.code), failed=!sample.success;
-    const message=sample.assertion || sample.message;
+    const message=sample.assertion || sample.message || '';
     const outcome=!failed?'passed':sample.assertion && !(Number.isFinite(status) && status >= 400)?'failed_assertion':'failed_error_code';
     this.observationCount++;
     await context.emit({kind:'observation',timestamp:sample.timestampMs,timestampMs:sample.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:sample.label,sampleKind:'transaction',outcome,elapsedMs:sample.elapsedMs,...(failed && {error:{code:sample.code,message}})});
     if (!failed) return;
-    if (!sample.method || !sample.url) { await context.emit({kind:'diagnostic',timestamp:sample.timestampMs,executor:this.id,message:'Failed sampler has no observed HTTP exchange; body evidence unavailable'}); return; }
-    const headers=(raw:string|undefined):Record<string,string> => {
-      const result:Record<string,string>={};
-      for (const line of (raw ?? '').split(/\r?\n/)) { const at=line.indexOf(':'); if (at>0) result[line.slice(0,at).trim()]=line.slice(at+1).trim(); }
-      return result;
-    };
-    const responseHeaders=headers(sample.responseHeaders);
-    const responseType=Object.entries(responseHeaders).find(([key])=>key.toLowerCase()==='content-type')?.[1] ?? '';
-    const opaqueBody=/^(?:application\/octet-stream|image\/|audio\/|video\/)/i.test(responseType);
-    await this.evidence(context,{timestamp:sample.timestampMs,duration:sample.elapsedMs,label:sample.label,code:sample.code,message,method:sample.method ?? '',url:sample.url ?? null,requestHeaders:headers(sample.requestHeaders),responseHeaders,requestBody:sample.requestBody === undefined || !sample.method || ['GET','HEAD'].includes(sample.method.toUpperCase()) ? null : sample.requestBody,responseBody:(opaqueBody || sample.responseBody?.startsWith('Non-TEXT response data, cannot record:') || sample.responseBody?.includes('\uFFFD')) ? null : sample.responseBody ?? null,source:'jmeter-xml-jtl',status:Number.isInteger(status)&&status>=100&&status<=599?status:null});
+    const exchange=jmeterFailedExchange(sample);
+    if (exchange) await this.evidence(context,exchange);
+    else await context.emit({kind:'diagnostic',timestamp:sample.timestampMs,executor:this.id,message:'Failed sampler has no observed HTTP exchange; body evidence unavailable'});
   }
   private async k6Evidence(context:LifecycleContext, final:boolean):Promise<void> {
     const file=await open(join(this.dir,'stderr.log'),'r');

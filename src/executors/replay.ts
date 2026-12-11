@@ -1,3 +1,7 @@
+import { redactEvidenceText } from '../evidence.js';
+import { createHash } from 'node:crypto';
+import { JmeterXmlReader, jmeterFailedExchange, type JmeterSample } from './load/jmeter-xml.js';
+import { emitFailedExchange, type CapturedExchange, type ExchangeScope } from './load/failed-exchange.js';
 import { isUntimedMarker, readUntimedSidecar } from '../untimed.js';
 import { globSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
@@ -8,18 +12,12 @@ import { mapping, durationMs } from '../plan.js';
 import { inferVersion, validate } from '../schemas/index.js';
 
 type Obj = Record<string,unknown>;
-export type ReplayEvent = SampleEvent & { evidenceAvailability: 'unavailable'; [key:string]: unknown };
+export type ReplayEvent = SampleEvent & { evidenceAvailability: 'available'|'unavailable'; [key:string]: unknown };
 type Format = 'csv'|'xml'|'ab'|'gatling'|'ldjson';
 const MAX_PENDING = 8 * 1024 * 1024;
 function numeric(value: string | undefined, field: string): number {
   if (value === undefined || value.trim() === '' || !Number.isFinite(Number(value)) || Number(value) < 0) throw new Error(`Invalid replay ${field}`);
   return Number(value);
-}
-function entity(s: string): string {
-  return s.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, v:string) => {
-    if (v[0] === '#') { const n = v[1].toLowerCase() === 'x' ? parseInt(v.slice(2),16) : parseInt(v.slice(1),10); return String.fromCodePoint(n); }
-    return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"} as Record<string,string>)[v.toLowerCase()];
-  });
 }
 function splitCsv(s:string):string[] {
   const fields:string[]=[]; let value='',quoted=false;
@@ -28,21 +26,12 @@ function splitCsv(s:string):string[] {
   if(quoted) throw new Error('Incomplete CSV row'); fields.push(value.replace(/\r$/, '')); return fields;
 }
 function csvEnd(s:string):number {let quoted=false;for(let i=0;i<s.length;i++){if(s[i]==='"'){if(quoted && s[i+1]==='"')i++;else quoted=!quoted;}else if(s[i]==='\n'&&!quoted)return i;}return -1;}
-function attrs(text:string):Record<string,string> {
-  const out:Record<string,string>={}; for(const m of text.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) out[m[1]]=entity(m[2]??m[3]); return out;
-}
-function xmlSample(text:string): {attrs:Record<string,string>; failure:string|null} {
-  if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw new Error('DTD is not supported in replay XML');
-  const tag=/^<(?:httpSample|sample)\b([^>]*)>/i.exec(text); if(!tag) throw new Error('Invalid XML sample');
-  const assertion=/<assertionResult\b[^>]*>([\s\S]*?)<\/assertionResult>/gi; let match; let failure:string|null=null;
-  while((match=assertion.exec(text))) if (/<(?:failure|error)>\s*true\s*<\/(?:failure|error)>/i.test(match[1])) failure=entity(/<failureMessage[^>]*>([\s\S]*?)<\/failureMessage>/i.exec(match[1])?.[1]??'Assertion failed');
-  return {attrs:attrs(tag[1]),failure};
-}
 // Identify original reader events without adding provenance or a synthetic timing to the SDK event.
 const replayedWithoutConnect = new WeakSet<SampleEvent>();
 export function countsUnmeasuredReplayConnect(event: SampleEvent): boolean { return replayedWithoutConnect.has(event); }
 
-export function createReplayReader(config: Obj, externalReplayCriteria = false) {
+type ExchangeConsumer = (ctx:LifecycleContext, sample:JmeterSample, exchange:CapturedExchange)=>Promise<void>;
+export function createReplayReader(config: Obj, externalReplayCriteria = false, onExchange?:ExchangeConsumer) {
   const scenario=mapping(config.scenario,'scenario');
   const file=config['data-file']??scenario['data-file']; const pattern=config['data-file-pattern']??scenario['data-file-pattern'];
   if (typeof file !== 'string' && typeof pattern !== 'string') throw new Error('Replay requires data-file or data-file-pattern');
@@ -50,6 +39,8 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false) 
   const project=typeof config.projectDir === 'string'?config.projectDir:process.cwd();
   const scenarioId=config.scenarioId, scenarioRef=typeof config.scenarioName==='string'?config.scenarioName:undefined;
   let path:string|undefined, identity='', offset=0, pending='', format:Format|undefined, header:string[]|undefined, decoder=new StringDecoder('utf8'), seen=0, lastChange=Date.now(), gatlingLegacy=false, paused=false, paceMs=0;
+  let xml:JmeterXmlReader | undefined;
+  const capture=config.captureErrorBodies===true;
   let needsSidecar = false;
   let countOmittedConnect = false;
   const identify=(first:string):Format=> { const trimmed=first.trimStart(); if(trimmed.startsWith('<?xml')||trimmed.startsWith('<testResults'))return 'xml'; if(first.startsWith('starttime\tseconds\tctime\tdtime\tttime\twait'))return 'ab'; if(first.startsWith('RUN\t')||first.includes('\tRUN\t'))return 'gatling'; if(trimmed.startsWith('{'))return 'ldjson';if(/timestamp/i.test(first)&&/elapsed/i.test(first))return 'csv'; if(/^\d+\.\d{3}\t/.test(first))throw new Error('PBench replay is unavailable: native column semantics not qualified');throw new Error('Unsupported replay format'); };
@@ -111,27 +102,38 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false) 
   async function drain(ctx:LifecycleContext,final:boolean) {
     if(!format) {const nl=pending.indexOf('\n'); if(nl<0&&!final && !pending.trimStart().startsWith('<?xml')&&!pending.trimStart().startsWith('<testResults'))return; const first=nl<0?pending:pending.slice(0,nl);if(!first.trim())return;format=identify(first);}
     if(format==='xml') {
-      if(/<!DOCTYPE|<!ENTITY/i.test(pending))throw new Error('DTD is not supported in replay XML');
-      while(true){ const start=pending.search(/<(?:httpSample|sample)\b/i); if(start<0){if(final && /<(?:httpSample|sample)\b/i.test(pending))throw new Error('Incomplete XML'); if(pending.length>MAX_PENDING)throw new Error('Replay buffer limit exceeded');return;}
-        const source=pending.slice(start); const tags=/<\/?(?:httpSample|sample)\b[^>]*>/gi; let depth=0, end=-1, tag:RegExpExecArray|null;
-        while((tag=tags.exec(source))) {if(tag[0].startsWith('</'))depth--;else if(!tag[0].endsWith('/>'))depth++;if(depth===0){end=tags.lastIndex;break;}}
-        if(end<0){pending=source;if(final)throw new Error('Incomplete XML sample');return;}const fragment=source.slice(0,end);pending=source.slice(end);const parsed=xmlSample(fragment);const a=parsed.attrs;const failed=a.s==='false';if(!['true','false'].includes(a.s))throw new Error('Invalid XML sample success'); const code=a.rc??'';const assertion=failed && parsed.failure!==null; await send(ctx,event(numeric(a.ts,'timestamp'),a.lb||'N/A',numeric(a.t,'elapsed'),failed?(assertion?'failed_assertion':'unknown'):'passed',{...(failed?{failureObserved:true}:{}),...(code?{responseCode:code}:{}),...(failed?{error:{code,message:parsed.failure??a.rm??'unknown error'}}:{})})); }
+      xml ??= new JmeterXmlReader(capture,true);
+      const samples=xml.write(pending,final);pending='';
+      for (const sample of samples) {
+        const failed=!sample.success, assertion=sample.replayFailure!==undefined;
+        const exchange=capture ? jmeterFailedExchange(sample) : undefined;
+        if (exchange && !exchange.label) exchange.label='N/A';
+        await send(ctx,event(sample.timestampMs,sample.label || 'N/A',sample.elapsedMs,failed?(assertion?'failed_assertion':'unknown'):'passed',{
+          ...(failed && {failureObserved:true,error:{code:sample.code,message:sample.replayFailure ?? sample.message ?? 'unknown error'}}),
+          ...(sample.code && {responseCode:sample.code}),...(exchange && {evidenceAvailability:'available'}),
+        }));
+        if (exchange) {
+          if (onExchange) await onExchange(ctx,sample,exchange);
+          else await emitFailedExchange(ctx,{scenarioId,scenarioRef,executor:'external-results-loader'},exchange);
+        }
+      }
+      return;
     }
     while(true){const end=format==='csv'?csvEnd(pending):pending.indexOf('\n');if(end<0)break;const line=pending.slice(0,end).replace(/\r$/,'');pending=pending.slice(end+1);if(line.trim())await processRecord(line,ctx);}
     if(final&&pending.trim()){const line=pending.replace(/\r$/,'');pending='';await processRecord(line,ctx);}
   }
   return {
-    get seen(){return seen;},get lastChange(){return lastChange;},get paused(){return paused;},
+    get format(){return format;},get seen(){return seen;},get lastChange(){return lastChange;},get paused(){return paused;},
     pause(){paused=true;}, resume(){paused=false;lastChange=Date.now();}, setPace(ms:number){if(!Number.isFinite(ms)||ms<0)throw new RangeError('Replay pace must be nonnegative');paceMs=ms;},
-    async poll(ctx:LifecycleContext,final=false):Promise<void> {
+    async poll(ctx:LifecycleContext,final=false,firstChunkOnly=false):Promise<void> {
       if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');
       if(paused)return;
       if(!path){ if(typeof file==='string')path=resolve(project,file); else {const matches=globSync(resolve(project,pattern as string)).sort();if(matches.length){const latest=matches.at(-1)!;if((await stat(latest)).size>0)path=latest;}} }
       if(!path){if(final)throw new Error('Replay input pattern matched no nonempty file');return;}
       let st;try{st=await stat(path);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT'&&!final)return;throw e;}
       if(!st.isFile())throw new Error('Replay input must be a file');
-      const id=`${st.dev}:${st.ino}`;if(identity && (identity!==id||st.size<offset)){offset=0;pending='';format=undefined;header=undefined;countOmittedConnect=false;gatlingLegacy=false;decoder=new StringDecoder('utf8');}identity=id;
-      if(st.size>offset){lastChange=Date.now(); const handle=await open(path,'r');try {const buffer=Buffer.alloc(65536);while(offset<st.size){if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,st.size-offset),offset);if(!bytesRead)break;offset+=bytesRead;pending+=decoder.write(buffer.subarray(0,bytesRead));if(Buffer.byteLength(pending)>MAX_PENDING)throw new Error('Replay buffer limit exceeded');await drain(ctx,false);}}finally{await handle.close();}}
+      const id=`${st.dev}:${st.ino}`;if(identity && (identity!==id||st.size<offset)){offset=0;pending='';format=undefined;xml=undefined;header=undefined;countOmittedConnect=false;gatlingLegacy=false;decoder=new StringDecoder('utf8');}identity=id;
+      if(st.size>offset){lastChange=Date.now(); const handle=await open(path,'r');try {const buffer=Buffer.alloc(65536);while(offset<st.size){if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,st.size-offset),offset);if(!bytesRead)break;offset+=bytesRead;pending+=decoder.write(buffer.subarray(0,bytesRead));if(Buffer.byteLength(pending)>MAX_PENDING)throw new Error('Replay buffer limit exceeded');await drain(ctx,false);if(firstChunkOnly)break;}}finally{await handle.close();}}
       if (final) {
         pending+=decoder.end();
         await drain(ctx,true);
@@ -145,27 +147,80 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false) 
     },
   };
 }
+// Two XML listeners can retain the same sampler with different save settings. Reconcile
+// occurrences by native identity and keep one recorded projection without mixing bodies.
+type Choice={data:CapturedExchange; rank:number; bytes:number; order:number};
+class PairedJmeterEvidence {
+  private entries=new Map<string,{main:number; side:number; choices:Choice[]}>();
+  private bytes=0;
+  private count=0;
+  add(source:'main'|'side',sample:JmeterSample,data:CapturedExchange) {
+    const key=createHash('sha256').update(JSON.stringify([sample.threadName,sample.timestampMs,sample.elapsedMs,sample.label,
+      sample.code])).digest('hex');
+    const entry=this.entries.get(key) ?? {main:0,side:0,choices:[]};
+    const index=entry[source]++, old=entry.choices[index];
+    if (old && ((old.data.method && data.method && old.data.method!==data.method) ||
+        (old.data.url && data.url && old.data.url!==data.url) ||
+        (old.data.requestBody!==null && data.requestBody!==null && old.data.requestBody!==data.requestBody) ||
+        (old.data.responseBody!==null && data.responseBody!==null && old.data.responseBody!==data.responseBody))) {
+      throw new Error('Conflicting JMeter exchange in paired XML');
+    }
+    // Prefer a complete pair, then a response payload, then additional request/response metadata.
+    const retainedBodies=Number(data.requestBody!==null)+Number(data.responseBody!==null);
+    const rank=retainedBodies*16+Number(data.responseBody!==null)*8+Number(!!data.method)+Number(!!data.url)+
+      Number(Object.keys(data.requestHeaders).length>0)+Number(Object.keys(data.responseHeaders).length>0);
+    if (old && (old.rank>rank || (old.rank===rank && source==='main'))) return;
+    const bytes=Buffer.byteLength(JSON.stringify(data));
+    if (this.bytes+bytes-(old?.bytes ?? 0)>64*1024*1024 || (!old && this.count>=100000)) throw new Error('Replay paired XML evidence capacity exceeded');
+    this.bytes+=bytes-(old?.bytes ?? 0);
+    entry.choices[index]={data,rank,bytes,order:old?.order ?? this.count++};
+    this.entries.set(key,entry);
+  }
+  async flush(ctx:LifecycleContext,scope:ExchangeScope) {
+    const choices=[...this.entries.values()].flatMap(entry=>entry.choices);
+    choices.sort((a,b)=>a.data.timestamp-b.data.timestamp || a.order-b.order);
+    this.entries.clear();this.bytes=0;this.count=0;
+    for (const choice of choices) {ctx.signal.throwIfAborted();await emitFailedExchange(ctx,scope,choice.data);}
+  }
+}
 export const replayExecutors: Record<string,LifecycleModule> = {
   'external-results-loader': {create(config) {
-    const settings=mapping(config,'replay execution'), scenario=mapping(settings.scenario,'scenario'), reader=createReplayReader(settings,true);
+    const settings=mapping(config,'replay execution'), scenario=mapping(settings.scenario,'scenario');
     const errorFile=settings['errors-file']??scenario['errors-file'];if(errorFile!==undefined && (typeof errorFile!=='string'||!errorFile))throw new Error('errors-file must be a nonempty path');
     const mainFile=settings['data-file']??scenario['data-file'];if(typeof errorFile==='string' && typeof mainFile==='string' && resolve(String(settings.projectDir??process.cwd()),errorFile)===resolve(String(settings.projectDir??process.cwd()),mainFile))throw new Error('errors-file must differ from data-file');
-    const side=typeof errorFile==='string'?createReplayReader({...settings,'data-file':errorFile,'data-file-pattern':undefined,scenario:{}}):undefined;
+    const scope={scenarioId:String(settings.scenarioId),scenarioRef:typeof settings.scenarioName==='string' ? settings.scenarioName : undefined,executor:'external-results-loader'};
+    const paired=new PairedJmeterEvidence();
+    const record=(source:'main'|'side'):ExchangeConsumer=>async(ctx,sample,data)=>{
+      const other=source==='main' ? side : reader;
+      if (!other || (other.format && other.format!=='xml')) await emitFailedExchange(ctx,scope,data);
+      else paired.add(source,sample,data);
+    };
+    const reader=createReplayReader(settings,true,record('main'));
+    const side=typeof errorFile==='string'?createReplayReader({...settings,'data-file':errorFile,'data-file-pattern':undefined,scenario:{}},false,record('side')):undefined;
     const groups=new Map<string,Record<string,unknown>>();let groupBytes=0;
     const tail=settings.tail===true, timeout=durationMs(settings['results-timeout']??'1s'), start=Date.now(), wait=durationMs(settings['wait-for-file']??'1s');let finished=false;
     const sideContext=(ctx:LifecycleContext):LifecycleContext=>({...ctx,async emit(event){
-      if(event.kind==='replay-error'){await ctx.emit(event);return;}
+      if(event.kind==='replay-error' || event.kind==='failed-exchange'){await ctx.emit(event);return;}
       if(event.kind==='replay-aggregate')throw new Error('errors-file contains KPI rows');
       if(event.kind==='observation' && event.outcome==='passed')return;
       if(event.kind!=='observation' && event.kind!=='replay-unclassified')throw new Error('Unsupported errors-file event');
       if(event.kind==='replay-unclassified' && event.failureObserved!==true)return;
-      const error=mapping(event.error,'sidecar error'), timestamp=Math.floor(event.timestamp/1000), label=String(event.label??''), code=String(error.code??''),message=String(error.message??'');
-      const row={schema_version:1,source_kind:'error',aggregation:'1s',timestamp,scenario_id:String(event.scenarioId),scenario_ref:String(event.scenarioRef??event.scenarioId),executor:String(event.executor),label,responseCode:code,responseMessage:message,errorType:event.outcome==='failed_assertion'?'assertion':'unknown',sample_count:1};
+      const error=mapping(event.error,'sidecar error'), timestamp=Math.floor(event.timestamp/1000), label=redactEvidenceText(String(event.label??'')), code=String(error.code??''),message=String(error.message??'');
+      const row={schema_version:1,source_kind:'error',aggregation:'1s',timestamp,scenario_id:String(event.scenarioId),scenario_ref:redactEvidenceText(String(event.scenarioRef??event.scenarioId)),executor:String(event.executor),label,responseCode:code,responseMessage:message,errorType:event.outcome==='failed_assertion'?'assertion':'unknown',sample_count:1};
       const key=JSON.stringify([timestamp,row.scenario_id,row.scenario_ref,row.executor,label,code,message,row.errorType]);const old=groups.get(key);
       if(old){old.sample_count=Number(old.sample_count)+1;return;}
       const bytes=Buffer.byteLength(JSON.stringify(row));if(groups.size>=100000 || groupBytes+bytes>64*1024*1024)throw new Error('Replay error sidecar capacity exceeded');groupBytes+=bytes;groups.set(key,row);
     }});
-    async function poll(ctx:LifecycleContext,final=false){await reader.poll(ctx,final);if(side)await side.poll(sideContext(ctx),final);}
+    async function poll(ctx:LifecycleContext,final=false) {
+      // Identify both inputs before buffering failures from a large file alongside a CSV or LDJSON peer.
+      if (side && (!reader.format || !side.format)) {
+        await reader.poll(ctx,false,true);await side.poll(sideContext(ctx),false,true);
+        if ((reader.format && reader.format!=='xml') || (side.format && side.format!=='xml')) await paired.flush(ctx,scope);
+      }
+      await reader.poll(ctx,final);
+      if (side) await side.poll(sideContext(ctx),final);
+      if (final) await paired.flush(ctx,scope);
+    }
     async function finish(ctx:LifecycleContext){await poll(ctx,true);for(const row of groups.values())await ctx.emit({kind:'replay-error',timestamp:Number(row.timestamp)*1000,evidenceAvailability:'unavailable',row});groups.clear();finished=true;}
     return { pause(){reader.pause();side?.pause();}, resume(){reader.resume();side?.resume();}, setPace(ms:number){reader.setPace(ms);side?.setPace(ms);}, async check(ctx) {if(reader.paused)return false;await poll(ctx);if(!tail){await finish(ctx);return true;}if(!reader.seen&&Date.now()-start>wait)throw new Error('Replay has no observed data before wait-for-file timeout');if(reader.seen&&Date.now()-Math.max(reader.lastChange,side?.lastChange??0)>=timeout){await finish(ctx);return true;}return false;}, async postProcess(ctx){if(!finished&&!ctx.signal.aborted)await finish(ctx);} };
   }},
