@@ -20,6 +20,7 @@ import { resolveNativeTool } from '../native-tools.js';
 import { pythonEvidence } from './load/python-evidence.js';
 import { parseRequests as requests, type HttpRequest as Request } from './load/http-requests.js';
 import { escapeJmx, jmeterRequestTree } from './jmeter-dsl.js';
+import { k6NativeShortcuts } from './load/k6-shortcuts.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
 import { createJmeterFileControl } from './load/jmeter-control.js';
@@ -143,6 +144,7 @@ class NativeLoad implements LifecycleInstance {
   private samplePath = '';
   private script = '';
   private native = false;
+  private k6Args: string[] = [];
   private binary = '';
   private pythonWorkDir?: string;
   private nativeEnv: NodeJS.ProcessEnv = process.env;
@@ -157,6 +159,7 @@ class NativeLoad implements LifecycleInstance {
   async prepare(): Promise<void> {
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','scenario-ref','scenarioRef','artifactStem','env','runId','sessionId','runnerId','live-control','delay','start-at','concurrency','iterations','hold-for','ramp-up','throughput'];
     if (this.id === 'jmeter') accepted.push('scenarioCatalog','fileSearchPaths');
+    if (this.id === 'k6') accepted.push('steps');
     if (this.id === 'molotov') accepted.push('processes','fail-on-error');
     const unknown=Object.keys(this.config).filter(key => !accepted.includes(key));
     if (unknown.length) throw new Error(`Unsupported execution options: ${unknown.join(', ')}`);
@@ -174,6 +177,11 @@ class NativeLoad implements LifecycleInstance {
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('scenarioId is required');
     const settings = mapping(this.config.moduleSettings, 'moduleSettings');
     const allowedSettings = ['path','java-path','cache-dir','mirror','proxy','downloads-disabled'];
+    if (this.id === 'k6') {
+      allowedSettings.push('cmdline');
+      if (settings.cmdline !== undefined && typeof settings.cmdline !== 'string') throw new Error('k6 cmdline must be a string');
+      if (settings.cmdline) this.k6Args = settings.cmdline.split(' ');
+    }
     if (this.id === 'jmeter') allowedSettings.push('plugins');
     if (this.id === 'jmeter' && settings.class === 'bzt.modules.jmeter.JMeterExecutor') {
       allowedSettings.push('class');
@@ -222,10 +230,11 @@ class NativeLoad implements LifecycleInstance {
       if (typeof script !== 'string' || !script) throw new Error('Native script must be a nonempty path');
       const extra = Object.keys(scenario).filter(key => key !== 'script');
       if (extra.length) throw new Error(`Unsupported native scenario fields: ${extra.join(', ')}`);
-      if (this.id !== 'molotov' && this.id !== 'locust' && ['concurrency','iterations','hold-for','ramp-up','throughput'].some(k => this.config[k] !== undefined)) throw new Error('Native script load overrides are unsupported; configure the native script directly');
+      if (this.id === 'jmeter' && ['concurrency','iterations','hold-for','ramp-up','throughput'].some(k => this.config[k] !== undefined)) throw new Error('Native script load overrides are unsupported; configure the native script directly');
       const projectDir = typeof this.config.projectDir === 'string' ? this.config.projectDir : (this.owner.provenance?.source ?? process.cwd());
       this.script = isAbsolute(script) ? script : resolve(projectDir, script); this.native = true;
-      await readFile(this.script);
+      const source = await readFile(this.script);
+      if (this.id === 'k6') this.k6Args.unshift(...k6NativeShortcuts(source.toString('utf8'), this.config));
       if (this.id === 'jmeter') await this.prepareJmeterPlugins('', settings);
       if ((this.id === 'molotov' || this.id === 'locust') && this.config.captureErrorBodies === true) {
         await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
@@ -289,7 +298,7 @@ class NativeLoad implements LifecycleInstance {
       this.controlPort=address.port;
       await new Promise<void>((resolve,reject)=>socket.close(error=>error ? reject(error) : resolve()));
     }
-    const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterPluginDir ? [`-Jsearch_paths=${this.jmeterPluginDir}`] : []),...(this.jmeterControl ? [`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
+    const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,'--no-usage-report',...this.k6Args,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterPluginDir ? [`-Jsearch_paths=${this.jmeterPluginDir}`] : []),...(this.jmeterControl ? [`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
     if (this.rampBinding) args.push(...this.rampBinding.args);
     // Match the native KPI listener: a parent transaction contributes one row in both JTL formats.
     if (this.id === 'jmeter' && !this.native && !this.xmlReader) args.push('-Jjmeter.save.saveservice.subresults=false');

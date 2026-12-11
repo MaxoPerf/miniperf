@@ -60,3 +60,9 @@ modules:
 ```
 
 With a warm cache this example runs offline. A missing or corrupt cached file stops the run before the workload starts. An `install-checker` include for either runner uses the same discovery and verification. The native CI profile includes the managed installations on both Linux architectures. The local loopback qualification ran on Linux x64 with CPython 3.11.15.
+
+## Workload settings for k6 scripts
+
+For a native k6 entry script, `concurrency: 2` and `iterations: 3` request six total iterations. A positive `hold-for` selects duration. A positive `ramp-up` selects stages. With no load settings the default is one iteration. The native arguments from `modules.k6.cmdline` follow the generated settings.
+
+When the entry script contains the literal `externally-controlled`, its declared scenarios own the load. This preserves the script's live executor when a managed project also includes a load profile. The check reads the entry file, including comments. A declaration in a separately imported file requires the literal in the entry file for this behavior.

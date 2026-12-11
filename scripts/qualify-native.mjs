@@ -16,6 +16,7 @@ const lanes = [
   {file:'test/replay-jmeter-evidence.test.mjs',min:7},
   {file:'test/load-jmeter-cli.test.mjs',min:2},
   {file:'test/load-k6-control.test.mjs',min:2},
+  {file:'test/k6-native-shortcuts.test.mjs',min:2},
   {file:'test/mixed-final-native.test.mjs',min:2},
   {file:'test/newman-evidence.test.mjs',min:2},
   {file:'test/robot-keywords.test.mjs',pattern:'^native Robot',min:1},
