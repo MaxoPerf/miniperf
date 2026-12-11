@@ -76,7 +76,7 @@ test('final stats and JUnit report use actual canonical counts and escaped diagn
   assert.match(xml,/name="checkout &amp; cart"/);
   assert.match(xml,/<failure message="expected &lt;ready&gt;"/);
   assert.match(xml,/<error message="unavailable"/);
-  assert.throws(()=>createBuiltinReporter('junit-xml',{'data-source':'pass-fail'},options),/Unsupported/);
+  await assert.rejects(createBuiltinReporter('junit-xml',{'data-source':'pass-fail'},options).flush(ctx),/unavailable/);
   assert.equal(createBuiltinReporter('unknown',{},options),undefined);
 });
 
@@ -109,4 +109,70 @@ test('interrupting a foreground hook terminates its child and propagates abort',
   controller.abort(new Error('interrupted'));
   await assert.rejects(running,/interrupted/);
   assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
+});
+
+
+test('final stats exports aggregate and named labels in CSV and XML', async t=>{
+  const {dir,options}=await setup(t);
+  options.results.add({...sample('cart, one','passed',100),responseCode:'200',bytes:12});
+  options.results.add({...sample('cart, one','failed_assertion',300),responseCode:'200',bytes:18});
+  options.results.add({...sample('pay','passed',200),responseCode:'500',bytes:20});
+  await createBuiltinReporter('final-stats',{'dump-csv':'stats.csv','dump-xml':'stats.xml'},options).flush(ctx);
+  const csv=await readFile(join(dir,'stats.csv'),'utf8');
+  const [header,total,cart,pay]=csv.trim().split('\n');
+  const field=header.split(',');
+  assert.equal(total.split(',')[field.indexOf('throughput')],'3');
+  assert.equal(total.split(',')[field.indexOf('avg_rt')],'0.20000');
+  assert.equal(total.split(',')[field.indexOf('bytes')],'50');
+  assert.match(cart,/^"cart, one",2,/); assert.match(pay,/^pay,1,/);
+  const report=await readFile(join(dir,'stats.xml'),'utf8');
+  assert.match(report,/<FinalStatus>/); assert.match(report,/<Group label="cart, one">/);
+  assert.match(report,/<avg_rt value="0.2">/);
+});
+
+test('JUnit functional mode writes status and overlapping suite duration', async t=>{
+  const {dir,options}=await setup(t);
+  const reporter=createBuiltinReporter('junit-xml',{filename:'functional.xml'},options);
+  for(const [label,status,timestamp,elapsedMs] of [['one','passed',1000,2000],['two','failed',1500,100],['three','broken',1600,200],['four','skipped',1800,300]]) {
+    await reporter.onSample({kind:'functional-case',timestamp,label,status,elapsedMs,scenarioRef:'suite & one',message:'bad <case>'},ctx);
+  }
+  await reporter.flush(ctx);
+  const xml=await readFile(join(dir,'functional.xml'),'utf8');
+  assert.match(xml,/tests="4" errors="1" failures="1" skipped="1" time="1.1"/);
+  assert.match(xml,/<failure message="bad &lt;case&gt;"\/>/); assert.match(xml,/<error message=/); assert.match(xml,/<skipped\/>/);
+});
+
+test('JUnit pass-fail mode reflects triggered, nonfailed and unavailable states', async t=>{
+  const {dir,options}=await setup(t,{criteriaResults:()=>[
+    {name:'fail>0',triggered:true,fail:true,unavailable:false,message:'threshold failed'},
+    {name:'slow',triggered:true,fail:false,unavailable:false},
+    {name:'missing',triggered:false,fail:true,unavailable:true},
+  ]});
+  await createBuiltinReporter('junit-xml',{'data-source':'pass-fail'},options).flush(ctx);
+  const xml=await readFile(join(dir,'xunit.xml'),'utf8');
+  assert.match(xml,/name="fail&gt;0"><error message="threshold failed"/);
+  assert.match(xml,/name="slow"><\/testcase>/);
+  assert.match(xml,/name="missing"><error message="Criterion data unavailable"/);
+});
+
+test('local monitoring emits measured data and CSV without inventing unsupported metrics',async t=>{
+  const received=[]; const {dir,options}=await setup(t,{onMonitoring:sample=>received.push(sample)});
+  const service=createBuiltinService('monitoring',{local:[{label:'worker',metrics:['mem','disk-space'],interval:'1ms',logging:true}]},options);
+  await service.prepare(ctx); await service.check(ctx);
+  assert.deepEqual(received.map(x=>x.metric),['disk-space','mem']);
+  assert.ok(received.every(x=>x.source==='worker' && x.unit==='percent' && Number.isFinite(x.value)));
+  const csv=(await readFile(join(dir,'local_monitoring_logs.csv'),'utf8')).trim().split('\n');
+  assert.equal(csv[0],'ts,disk-space,mem'); assert.equal(csv.length,2);
+  assert.throws(()=>createBuiltinService('monitoring',{local:[{metrics:['unrecognized']}]},options),/Unsupported/);
+});
+
+test('install-checker discovers and probes configured native executable, rejecting unavailable tools',async t=>{
+  const {chmod,writeFile}=await import('node:fs/promises');
+  const {dir,options}=await setup(t,{moduleSettings:{include:['k6'],offline:true}});
+  const binary=join(dir,'native-k6');
+  await writeFile(binary,'#!/bin/sh\necho "k6 v0.54.0"\n'); await chmod(binary,0o700);
+  options.toolSettings={k6:{path:binary}};
+  await assert.rejects(createBuiltinService('install-checker',{},options).prepare(ctx), ToolCheckComplete);
+  options.toolSettings={k6:{path:join(dir,'absent')}};
+  await assert.rejects(createBuiltinService('install-checker',{},options).prepare(ctx),/Tool checks failed: k6/);
 });

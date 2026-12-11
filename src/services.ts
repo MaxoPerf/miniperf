@@ -2,22 +2,32 @@ import { open, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { LifecycleInstance, Reporter } from '@maxoperf/miniperf-sdk';
 import { ResultAggregator } from './results.js';
+import { resolveNativeTool, type NativeToolName } from './native-tools.js';
 import { createShellService, type ShellOptions } from './services/shell.js';
+import { createMonitoringService, type MonitoringSample } from './services/monitoring.js';
 
 export interface BuiltinOptions extends ShellOptions {
   results: ResultAggregator;
+  onMonitoring?: (sample:MonitoringSample)=>void|Promise<void>;
+  toolSettings?: Record<string, unknown>;
   installTools?: Record<string, () => Promise<void>>;
+  criteriaResults?: () => {name:string; triggered:boolean; fail:boolean; unavailable:boolean; message?:string}[];
 }
 /** Signals a successful early exit after a tool inventory check. */
 export class ToolCheckComplete extends Error { constructor() {super('Tool checks completed'); this.name='ToolCheckComplete';} }
 const list = (v:unknown):string[] => typeof v === 'string' ? v.split(',').map(s=>s.trim()).filter(Boolean) : Array.isArray(v) && v.every(x=>typeof x==='string') ? v : v === undefined ? [] : (()=>{throw new TypeError('Expected list of tool names');})();
 export function createBuiltinService(name:string, spec:Record<string,unknown>, options:BuiltinOptions):LifecycleInstance|undefined {
   if (name === 'shellexec') return createShellService(spec, options);
+  if (name === 'monitoring') return createMonitoringService(spec, options);
   if (name === 'install-checker') {
     const settings = options.moduleSettings ?? {}, include=list(settings.include), exclude=list(settings.exclude);
-    return {async prepare() {
-      if (!options.installTools) throw new Error('Tool discovery is unavailable');
-      const tools=options.installTools;
+    return {async prepare(context) {
+      const tools = options.installTools ?? Object.fromEntries((['k6','jmeter','java'] as NativeToolName[]).map(id => [id, async () => {
+        const raw=options.toolSettings?.[id]; const cfg=raw && typeof raw==='object' && !Array.isArray(raw) ? raw as Record<string,unknown> : {};
+        if (cfg.path !== undefined && typeof cfg.path !== 'string') throw new TypeError(`${id} path must be a string`);
+        const resolved=await resolveNativeTool(id,{configuredPath:cfg.path as string|undefined, downloadsDisabled:settings.offline === true, signal:context.signal});
+        options.output(`${id}: ${resolved.version} (${resolved.source})`);
+      }]));
       const entries=Object.entries(tools).filter(([id]) => (!include.length || include.includes(id)) && !exclude.includes(id));
       const missing=include.filter(id => !(id in tools) && !exclude.includes(id));
       if (!entries.length && !missing.length) throw new Error('No tool checks selected');
@@ -37,6 +47,33 @@ async function writeReport(path:string|undefined, directory:string, contents:str
     catch(e) {if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;}
   }
 }
+function percentile(hist:Record<string,number>|null, p:number):number|null {
+  if (!hist) return null;
+  const values=Object.entries(hist).map(([v,n])=>[Number(v),n] as const).sort((a,b)=>a[0]-b[0]);
+  const total=values.reduce((sum,[,n])=>sum+n,0); let count=0;
+  for(const [v,n] of values) {count+=n; if(count>=total*p) return v/1000;}
+  return null;
+}
+const csvCell = (value:unknown) => {const text=value === null || value === undefined ? '' : String(value); return /[",\r\n]/.test(text) ? `"${text.replace(/"/g,'""')}"` : text;};
+function summaries(results:ResultAggregator) {
+  const labels=[...new Set(results.buckets().filter(b=>b.sampleKind==='transaction' && b.label !== 'COMBINED').map(b=>b.label))].sort();
+  return [{label:'', ...results.snapshot()}, ...labels.map(label=>({label,...results.snapshot({label})}))];
+}
+async function dumpStats(spec:Record<string,unknown>, options:BuiltinOptions):Promise<void> {
+  const rows=summaries(options.results);
+  for (const key of ['dump-csv','dump-xml']) if (spec[key] !== undefined && typeof spec[key] !== 'string') throw new TypeError(`${key} must be a path`);
+  const codes=[...new Set(rows.flatMap(r=>Object.keys(r.responseCodes ?? {})))].sort();
+  const fields=['label','throughput','succ','fail','avg_rt','stdev_rt','avg_lt','avg_ct','bytes','concurrency','perc_0.0','perc_50.0','perc_90.0','perc_95.0','perc_99.0','perc_100.0',...codes.map(c=>`rc_${c}`)];
+  const values=rows.map(r=>({label:r.label,throughput:r.count,succ:r.outcomes.passed,fail:r.outcomes.failed_assertion+r.outcomes.failed_error_code,avg_rt:r.avgRtSeconds,stdev_rt:r.stddevRtMs === null ? null : r.stddevRtMs/1000,avg_lt:r.avgLatencySeconds,avg_ct:r.avgConnectSeconds,bytes:r.bytes,concurrency:r.concurrency,'perc_0.0':percentile(r.rtHist,0),'perc_50.0':percentile(r.rtHist,.5),'perc_90.0':percentile(r.rtHist,.9),'perc_95.0':percentile(r.rtHist,.95),'perc_99.0':percentile(r.rtHist,.99),'perc_100.0':percentile(r.rtHist,1),...Object.fromEntries(codes.map(c=>[`rc_${c}`,r.responseCodes?.[c] ?? '']))} as Record<string,unknown>));
+  if (typeof spec['dump-csv']==='string' && spec['dump-csv']) {
+    const format=(v:unknown)=>typeof v==='number' && !Number.isInteger(v) ? v.toFixed(5) : v;
+    await writeFile(resolve(options.projectDir,spec['dump-csv']), [fields.join(','),...values.map(row=>fields.map(k=>csvCell(format(row[k]))).join(','))].join('\n')+'\n');
+  }
+  if (typeof spec['dump-xml']==='string' && spec['dump-xml']) {
+    const groups=values.map(row=>`<Group label="${xml(row.label)}">${fields.filter(f=>f!=='label' && row[f]!==null && row[f]!==undefined && row[f]!=='').map(f=>{const val=xml(row[f]); const split=f.startsWith('perc_') ? ['perc',f.slice(5)] : f.startsWith('rc_') ? ['rc',f.slice(3)] : [f]; const tag=split[0]!; const param=split[1] === undefined ? '' : ` param="${xml(split[1])}"`; return `<${tag} value="${val}"${param}><name>${xml(split.join('/'))}</name><value>${val}</value></${tag}>`;}).join('')}</Group>`).join('');
+    await writeFile(resolve(options.projectDir,spec['dump-xml']),`<?xml version="1.0" encoding="UTF-8"?>\n<FinalStatus>${groups}</FinalStatus>\n`);
+  }
+}
 /** Built-in reporter consumers share the canonical aggregator with the session. */
 export function createBuiltinReporter(name:string, spec:Record<string,unknown>, options:BuiltinOptions):Reporter|undefined {
   if (name === 'final-stats' || name === 'final_stats') return {async flush() {
@@ -49,26 +86,51 @@ export function createBuiltinReporter(name:string, spec:Record<string,unknown>, 
       options.output(`Percentile 95%: ${(summary.p95Ms!/1000).toFixed(3)}s`);
       options.output(`Percentile 99%: ${(summary.p99Ms!/1000).toFixed(3)}s`);
     }
-    if (spec['dump-xml'] || spec['dump-csv']) throw new Error('Final statistics file export is not implemented');
+    await dumpStats(spec,options);
   }};
   if (name === 'junit-xml') {
     const source=spec['data-source'] ?? 'sample-labels';
-    if (source !== 'sample-labels') throw new Error(`Unsupported JUnit data source: ${String(source)}`);
+    if (source !== 'sample-labels' && source !== 'pass-fail') throw new Error(`Unsupported JUnit data source: ${String(source)}`);
     if (spec.filename !== undefined && typeof spec.filename !== 'string') throw new TypeError('JUnit filename must be a path');
-    return {async flush() {
-      const labels=[...new Set(options.results.buckets().filter(b=>b.sampleKind==='transaction' && b.label !== 'COMBINED').map(b=>b.label))].sort();
-      if (!labels.length) {options.output('No samples available for JUnit report'); return;}
-      const cases=labels.map(label => {
-        const body = (['failed_assertion','failed_error_code'] as const).map(outcome => {
-          const summary=options.results.snapshot({label,outcome});
-          if (!summary.count) return '';
-          const type=outcome === 'failed_assertion' ? 'failure' : 'error';
-          const errors=summary.errors.length ? summary.errors : [{code:'',message:'Sample failed',count:summary.count}];
-          return errors.map(error=>`<${type} message="${xml(error.message)}" type="${type === 'failure' ? 'Assertion Failure' : 'Error'}">${xml(`${error.message}\n(status code is ${error.code})\n(total errors of this type: ${error.count})`)}</${type}>`).join('');
+    type Functional = {suite:string; label:string; status:'passed'|'failed'|'broken'|'skipped'; timestamp:number; elapsed:number; message:string};
+    const functional:Functional[]=[];
+    return {onSample(event) {
+      if (event.kind !== 'functional-case') return;
+      if (typeof event.label !== 'string' || typeof event.timestamp !== 'number' || typeof event.elapsedMs !== 'number' || !Number.isFinite(event.elapsedMs) || event.elapsedMs < 0 || !['passed','failed','broken','skipped'].includes(String(event.status))) throw new Error('Invalid functional case');
+      functional.push({suite:typeof event.scenarioRef==='string' ? event.scenarioRef : 'functional',label:event.label,status:event.status as Functional['status'],timestamp:event.timestamp,elapsed:event.elapsedMs,message:typeof event.message==='string' ? event.message : ''});
+    }, async flush() {
+      let suites:string;
+      if (functional.length) {
+        const names=[...new Set(functional.map(x=>x.suite))];
+        suites=names.map(name=>{
+          const cases=functional.filter(item=>item.suite===name);
+          const start=Math.min(...cases.map(item=>item.timestamp));
+          const last=cases.reduce((a,b)=>a.timestamp>b.timestamp ? a:b);
+          const elapsed=(last.timestamp+last.elapsed-start)/1000;
+          const body=cases.map(item=>{const tag=item.status==='failed'?'failure':item.status==='broken'?'error':item.status==='skipped'?'skipped':'';const child=tag ? `<${tag}${tag==='skipped'?'':` message="${xml(item.message)}"`}/>`:'';return `<testcase classname="${xml(name)}" name="${xml(item.label)}" time="${item.elapsed/1000}">${child}</testcase>`;}).join('');
+          return `<testsuite name="${xml(name)}" tests="${cases.length}" errors="${cases.filter(x=>x.status==='broken').length}" failures="${cases.filter(x=>x.status==='failed').length}" skipped="${cases.filter(x=>x.status==='skipped').length}" time="${elapsed}">${body}</testsuite>`;
         }).join('');
-        return `<testcase classname="sample_labels" name="${xml(label)}">${body}</testcase>`;
-      }).join('');
-      const contents=`<?xml version="1.0" encoding="UTF-8"?>\n<testsuites><testsuite name="sample_labels" tests="${labels.length}">${cases}</testsuite></testsuites>\n`;
+      } else if (source==='pass-fail') {
+        if (!options.criteriaResults) throw new Error('Pass/fail results are unavailable');
+        const criteria=options.criteriaResults();
+        const body=criteria.map(rule=>`<testcase classname="pass_fail" name="${xml(rule.name)}">${rule.unavailable ? '<error message="Criterion data unavailable"/>' : rule.triggered && rule.fail ? `<error message="${xml(rule.message ?? rule.name)}" type="pass/fail criteria triggered"/>` : ''}</testcase>`).join('');
+        suites=`<testsuite name="pass_fail" tests="${criteria.length}">${body}</testsuite>`;
+      } else {
+        const labels=[...new Set(options.results.buckets().filter(b=>b.sampleKind==='transaction' && b.label !== 'COMBINED').map(b=>b.label))].sort();
+        if (!labels.length) {options.output('No samples available for JUnit report'); return;}
+        const cases=labels.map(label => {
+          const body = (['failed_assertion','failed_error_code'] as const).map(outcome => {
+            const summary=options.results.snapshot({label,outcome});
+            if (!summary.count) return '';
+            const type=outcome === 'failed_assertion' ? 'failure' : 'error';
+            const errors=summary.errors.length ? summary.errors : [{code:'',message:'Sample failed',count:summary.count}];
+            return errors.map(error=>`<${type} message="${xml(error.message)}" type="${type === 'failure' ? 'Assertion Failure' : 'Error'}">${xml(`${error.message}\n(status code is ${error.code})\n(total errors of this type: ${error.count})`)}</${type}>`).join('');
+          }).join('');
+          return `<testcase classname="sample_labels" name="${xml(label)}">${body}</testcase>`;
+        }).join('');
+        suites=`<testsuite name="sample_labels" tests="${labels.length}">${cases}</testsuite>`;
+      }
+      const contents=`<?xml version="1.0" encoding="UTF-8"?>\n<testsuites>${suites}</testsuites>\n`;
       const path=typeof spec.filename === 'string' && spec.filename ? resolve(options.projectDir,spec.filename) : undefined;
       await writeReport(path,options.artifactsDir,contents);
     }};
