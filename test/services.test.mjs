@@ -176,3 +176,14 @@ test('install-checker discovers and probes configured native executable, rejecti
   options.toolSettings={k6:{path:join(dir,'absent')}};
   await assert.rejects(createBuiltinService('install-checker',{},options).prepare(ctx),/Tool checks failed: k6/);
 });
+
+test('Linux local monitoring returns live counters and explicit units', {skip:process.platform!=='linux'}, async t=>{
+  const received=[]; const {options}=await setup(t,{onMonitoring:s=>received.push(s),engineLoop:()=>0.25});
+  const service=createBuiltinService('monitoring',{local:[{metrics:['bytes-recv','bytes-sent','disk-read','disk-write','conn-all','engine-loop'],interval:'1ms'}]},options);
+  await service.prepare(ctx);await new Promise(resolve=>setTimeout(resolve,30));await service.check(ctx);
+  assert.deepEqual(received.map(x=>x.metric),['bytes-recv','bytes-sent','conn-all','disk-read','disk-write','engine-loop']);
+  for(const sample of received) assert.ok(Number.isFinite(sample.value) && sample.value>=0);
+  assert.equal(received.find(x=>x.metric==='conn-all').unit,'count');
+  assert.equal(received.find(x=>x.metric==='disk-read').unit,'bytes/s');
+  assert.equal(received.find(x=>x.metric==='engine-loop').value,0.25);
+});

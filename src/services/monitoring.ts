@@ -1,18 +1,38 @@
 import { cpus, freemem, totalmem } from 'node:os';
-import { appendFile, open, readFile, statfs } from 'node:fs/promises';
+import { appendFile, open, readFile, readdir, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LifecycleInstance } from '@maxoperf/miniperf-sdk';
 import { durationMs } from '../plan.js';
-export interface MonitoringSample {source:string; ts:number; metric:string; value:number; unit:'percent'}
-export interface MonitoringOptions {artifactsDir:string; onMonitoring?:(sample:MonitoringSample)=>void|Promise<void>}
+export interface MonitoringSample {source:string; ts:number; metric:string; value:number; unit:'percent'|'bytes/s'|'count'|'ratio'}
+export interface MonitoringOptions {artifactsDir:string; onMonitoring?:(sample:MonitoringSample)=>void|Promise<void>; engineLoop?:()=>number}
 const object=(value:unknown):value is Record<string,unknown> => !!value && typeof value==='object' && !Array.isArray(value);
-const supported=new Set(['cpu','mem','disk-space']);
+const supported=new Set(['cpu','mem','disk-space','bytes-recv','bytes-sent','disk-read','disk-write','conn-all','engine-loop']);
 function cpuTicks() {let idle=0,total=0; for (const core of cpus()) {idle+=core.times.idle; total+=Object.values(core.times).reduce((a,b)=>a+b,0);} return {idle,total};}
 async function memoryPercent():Promise<number> {
   const [max,current] = await Promise.all([readFile('/sys/fs/cgroup/memory.max','utf8').catch(()=>''), readFile('/sys/fs/cgroup/memory.current','utf8').catch(()=>'')]);
   const limit=Number(max.trim()), used=Number(current.trim());
   if (max.trim() && current.trim() && Number.isFinite(limit) && limit>0 && Number.isFinite(used) && limit<totalmem()) return used/limit*100;
   return (totalmem()-freemem())/totalmem()*100;
+}
+async function counters(metrics:string[]):Promise<Record<string,number>> {
+  const data:Record<string,number>={};
+  if (metrics.some(x=>['bytes-recv','bytes-sent','disk-read','disk-write','conn-all'].includes(x)) && process.platform!=='linux') throw new Error('Requested system counters require Linux');
+  if(metrics.includes('bytes-recv') || metrics.includes('bytes-sent')) {
+    const lines=(await readFile('/proc/net/dev','utf8')).split('\n').slice(2);let rx=0,tx=0;
+    for(const line of lines) {const idx=line.indexOf(':');if(idx<0)continue;const values=line.slice(idx+1).trim().split(/\s+/).map(Number);if(values.length<16 || values.some(v=>!Number.isFinite(v))) throw new Error('Invalid network counters');rx+=values[0]!;tx+=values[8]!;}
+    data['bytes-recv']=rx; data['bytes-sent']=tx;
+  }
+  if(metrics.includes('disk-read') || metrics.includes('disk-write')) {
+    const devices=new Set(await readdir('/sys/block'));let read=0,write=0;
+    for(const line of (await readFile('/proc/diskstats','utf8')).trim().split('\n')) {const fields=line.trim().split(/\s+/);if(!devices.has(fields[2]!))continue;const a=Number(fields[5]),b=Number(fields[9]);if(!Number.isFinite(a)||!Number.isFinite(b)) throw new Error('Invalid disk counters');read+=a*512;write+=b*512;}
+    data['disk-read']=read;data['disk-write']=write;
+  }
+  if(metrics.includes('conn-all')) {
+    let count=0;
+    for(const name of ['tcp','tcp6','udp','udp6','unix']) {const content=await readFile(`/proc/net/${name}`,'utf8');count+=Math.max(0,content.trim().split('\n').length-1);}
+    data['conn-all']=count;
+  }
+  return data;
 }
 export function createMonitoringService(spec:Record<string,unknown>, options:MonitoringOptions):LifecycleInstance {
   for(const name of Object.keys(spec)) if (!['module','run-at','local'].includes(name)) throw new Error(`Unsupported monitoring source: ${name}`);
@@ -26,23 +46,30 @@ export function createMonitoringService(spec:Record<string,unknown>, options:Mon
   if (merged.logging!==undefined && typeof merged.logging!=='boolean') throw new TypeError('Monitoring logging must be boolean');
   const interval=durationMs(merged.interval ?? '1s');
   if (interval<=0) throw new RangeError('Monitoring interval must be positive');
+  if (metrics.includes('engine-loop') && !options.engineLoop) throw new Error('Engine loop monitoring requires a measured loop consumer');
   if (!options.onMonitoring && !merged.logging) throw new Error('Monitoring requires a consumer or CSV logging');
   const label=typeof merged.label==='string' && merged.label ? merged.label : 'local';
-  let last=0, previous=cpuTicks(), path:string|undefined;
+  let last=0, previous=cpuTicks(), previousCounters:Record<string,number>={}, previousTime=0, path:string|undefined;
   return {async prepare() {
+    previousCounters=await counters(metrics); previousTime=Date.now();
     if (merged.logging) for(let n=0;;n++) {
       const candidate=join(options.artifactsDir,`local_monitoring_logs${n ? `-${n}` : ''}.csv`);
       try {const f=await open(candidate,'wx',0o600); try {await f.writeFile(`ts,${metrics.join(',')}\n`);} finally {await f.close();} path=candidate; break;}
       catch(e) {if ((e as NodeJS.ErrnoException).code!=='EEXIST') throw e;}
     }
   }, async check() {
-    const now=Date.now(); if (now-last<interval) return false; last=now;
+    const now=Date.now(); if (now-last<interval || (metrics.some(key=>['bytes-recv','bytes-sent','disk-read','disk-write'].includes(key)) && now<=previousTime)) return false; last=now;
     const data:Record<string,number>={};
+    const current=await counters(metrics), seconds=(now-previousTime)/1000;
+    for(const key of ['bytes-recv','bytes-sent','disk-read','disk-write']) if(metrics.includes(key)) {if(seconds<=0 || current[key]===undefined || previousCounters[key]===undefined || current[key]!<previousCounters[key]!) throw new Error(`Counter unavailable: ${key}`); data[key]=(current[key]!-previousCounters[key]!)/seconds;}
+    if(metrics.includes('conn-all')) data['conn-all']=current['conn-all']!;
+    if(metrics.includes('engine-loop')) {const value=options.engineLoop!();if(!Number.isFinite(value)||value<0) throw new Error('Engine loop measurement unavailable');data['engine-loop']=value;}
+    previousCounters=current;previousTime=now;
     if (metrics.includes('cpu')) {const next=cpuTicks(), delta=next.total-previous.total; if (delta<=0) throw new Error('CPU monitoring has no elapsed sample interval'); data.cpu=(1-(next.idle-previous.idle)/delta)*100; previous=next;}
     if (metrics.includes('mem')) data.mem=await memoryPercent();
     if (metrics.includes('disk-space')) {const fs=await statfs(options.artifactsDir); if (!fs.blocks) throw new Error('Artifact disk capacity unavailable'); data['disk-space']=(1-fs.bavail/fs.blocks)*100;}
     if(path) await appendFile(path,`${Math.round(now/1000)},${metrics.map(m=>data[m]).join(',')}\n`);
-    for (const metric of metrics) await options.onMonitoring?.({source:label,ts:now/1000,metric,value:data[metric]!,unit:'percent'});
+    for (const metric of metrics) await options.onMonitoring?.({source:label,ts:now/1000,metric,value:data[metric]!,unit:metric==='conn-all'?'count':metric==='engine-loop'?'ratio':['bytes-recv','bytes-sent','disk-read','disk-write'].includes(metric)?'bytes/s':'percent'});
     return false;
   }};
 }

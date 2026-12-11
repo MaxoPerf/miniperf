@@ -5,10 +5,12 @@ import { ResultAggregator } from './results.js';
 import { resolveNativeTool, type NativeToolName } from './native-tools.js';
 import { createShellService, type ShellOptions } from './services/shell.js';
 import { createMonitoringService, type MonitoringSample } from './services/monitoring.js';
+import { createInfluxReporter } from './services/influx.js';
 
 export interface BuiltinOptions extends ShellOptions {
   results: ResultAggregator;
   onMonitoring?: (sample:MonitoringSample)=>void|Promise<void>;
+  engineLoop?:()=>number;
   toolSettings?: Record<string, unknown>;
   installTools?: Record<string, () => Promise<void>>;
   criteriaResults?: () => {name:string; triggered:boolean; fail:boolean; unavailable:boolean; message?:string}[];
@@ -76,6 +78,7 @@ async function dumpStats(spec:Record<string,unknown>, options:BuiltinOptions):Pr
 }
 /** Built-in reporter consumers share the canonical aggregator with the session. */
 export function createBuiltinReporter(name:string, spec:Record<string,unknown>, options:BuiltinOptions):Reporter|undefined {
+  if (name==='influxdb-reporter') return createInfluxReporter(spec,options.moduleSettings ?? {},options.results);
   if (name === 'final-stats' || name === 'final_stats') return {async flush() {
     const summary=options.results.snapshot();
     if (!summary.count) {options.output('No samples recorded'); return;}

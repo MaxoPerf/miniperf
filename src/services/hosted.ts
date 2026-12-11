@@ -1,0 +1,105 @@
+import {randomUUID} from 'node:crypto';
+import type {LifecycleInstance, Reporter} from '@maxoperf/miniperf-sdk';
+import type {ResultAggregator, ResultSummary} from '../results.js';
+
+export interface ExternalOptions {explicitHosted:boolean; results:ResultAggregator; onRemoteResults?:(result:{aggregate:unknown;errors:unknown})=>void|Promise<void>; fetch?:typeof fetch; output?:(message:string)=>void}
+type Dict=Record<string,unknown>;
+const object=(value:unknown):value is Dict=>!!value && typeof value==='object' && !Array.isArray(value);
+const identifier=(value:unknown):string=>{const s=String(value ?? '');if(!/^[A-Za-z0-9_-]+$/.test(s)) throw new Error('Invalid remote identifier');return s;};
+function endpoint(value:unknown, fallback:string):string {
+  const url=new URL(typeof value==='string'?value:fallback);
+  if (url.username || url.password || url.search || url.hash || (url.protocol!=='https:' && !(url.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname)))) throw new Error('Invalid provider endpoint');
+  return url.href.replace(/\/$/,'');
+}
+class ExternalClient {
+  readonly address:string; readonly dataAddress:string; private readonly fetcher:typeof fetch; private readonly auth:Record<string,string>;
+  constructor(settings:Dict, options:ExternalOptions) {
+    if(!options.explicitHosted) throw new Error('Remote provider requires explicit selection');
+    this.address=endpoint(settings.address,'https://a.blazemeter.com');this.dataAddress=endpoint(settings['data-address'],'https://data.blazemeter.com');this.fetcher=options.fetch ?? fetch;
+    if(settings.token!==undefined && typeof settings.token!=='string') throw new TypeError('Provider token must be a string');
+    const token=settings.token as string|undefined;
+    this.auth=token ? token.includes(':') ? {Authorization:`Basic ${Buffer.from(token).toString('base64')}`} : {'X-Api-Key':token} : {};
+  }
+  async request(path:string, method='GET', body?:unknown, data=false):Promise<Dict> {
+    let response:Response;
+    try {response=await this.fetcher(`${data?this.dataAddress:this.address}${path}`,{method,headers:{...this.auth,'X-Client-Id':'miniperf',...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'error'});}
+    catch {throw new Error('Provider request failed');}
+    if(!response.ok) throw new Error(`Provider request failed (${response.status})`);
+    let parsed:unknown;try {const text=await response.text();parsed=text ? JSON.parse(text):{};} catch {throw new Error('Provider response is invalid');}
+    if(!object(parsed) || parsed.error) throw new Error('Provider returned an error');return parsed;
+  }
+}
+const result=(response:Dict):Dict=>{if(!object(response.result)) throw new Error('Provider response is incomplete');return response.result;};
+
+/** Existing remote test only. Local workload upload and provider account discovery require separate support. */
+export function createCloudProvisioner(spec:Dict,settings:Dict,options:ExternalOptions):LifecycleInstance {
+  const client=new ExternalClient(settings,options);
+  if(!settings.token) throw new Error('A provider token is required');
+  const testId=identifier(settings['test-id'] ?? spec['test-id']);
+  if(spec.hasLocalExecutions) throw new Error('Remote workload upload is not available; select an existing remote test');
+  if(!options.onRemoteResults && settings.detach!==true) throw new Error('Remote result consumer is required');
+  let master:string|undefined, ended=false, detached=false;
+  return {
+    async prepare(){await client.request(`/api/v4/tests/${testId}`);},
+    async startup(){const res=result(await client.request(`/api/v4/tests/${testId}/start`,'POST'));master=identifier(res.id);options.output?.(`Remote run started: ${master}`);},
+    async check(){
+      if(!master) throw new Error('Remote run was not started');
+      if(settings.detach===true) {detached=true;return true;}
+      const status=result(await client.request(`/api/v4/masters/${master}/status`));
+      if(typeof status.progress!=='number') throw new Error('Remote status is unavailable');
+      if(status.progress<140) return false;
+      ended=true;
+      const full=result(await client.request(`/api/v4/masters/${master}/full`));
+      if(Array.isArray(full.sessions) && full.sessions.some(s=>object(s)&&Array.isArray(s.errors)&&s.errors.length)) throw new Error('Remote run reported a session failure');
+      if(full.hasThresholds) {const thresholds=result(await client.request(`/api/v4/masters/${master}/reports/thresholds?external=false&source=default`));if(Array.isArray(thresholds.data)&&thresholds.data.some(t=>object(t)&&t.success===false)) throw new Error('Remote run failed a threshold');}
+      const aggregate=(await client.request(`/api/v4/masters/${master}/reports/aggregatereport/data`)).result;
+      const errors=(await client.request(`/api/v4/masters/${master}/reports/errorsreport/data?noDataError=false`)).result;
+      if(aggregate===undefined || errors===undefined) throw new Error('Remote result report is unavailable');
+      await options.onRemoteResults!({aggregate,errors});return true;
+    },
+    async shutdown(){if(master && !ended && !detached) await client.request(`/api/v4/masters/${master}/terminate`,'POST');},
+  };
+}
+function percentile(hist:Record<string,number>|null,p:number):number {
+  if(!hist) throw new Error('External report requires response-time histograms');
+  const values=Object.entries(hist).map(([v,n])=>[Number(v),n] as const).sort((a,b)=>a[0]-b[0]);const total=values.reduce((sum,[,n])=>sum+n,0);let count=0;
+  for(const [ms,n] of values){count+=n;if(count>=total*p)return ms;}throw new Error('Empty histogram');
+}
+function summary(s:ResultSummary,first:number,last:number) {
+  if(!s.timingAvailable || s.bytes===null || s.avgLatencySeconds===null) throw new Error('External report requires complete timing, latency and byte metrics');
+  return {first,last,duration:last-first,failed:s.outcomes.failed_assertion+s.outcomes.failed_error_code,hits:s.count,avg:Math.trunc(s.avgRtSeconds!*1000),min:percentile(s.rtHist,0),max:percentile(s.rtHist,1),std:Math.trunc(s.stddevRtMs!),tp90:percentile(s.rtHist,.9),tp95:percentile(s.rtHist,.95),tp99:percentile(s.rtHist,.99),latencyAvg:Math.trunc(s.avgLatencySeconds*1000),latencyMax:0,latencyMin:0,latencySTD:0,bytes:s.bytes,bytesMax:0,bytesMin:0,bytesAvg:Math.trunc(s.bytes/s.count),bytesSTD:0,otherErrorsSpillcount:0};
+}
+/** Final-result upload; unsupported live and artifact features are rejected rather than ignored. */
+export function createExternalReporter(spec:Dict,settings:Dict,options:ExternalOptions):Reporter {
+  const client=new ExternalClient(settings,options);
+  if(spec['upload-artifacts'] || settings['send-monitoring'] || spec['session-id'] || spec['public-report']) throw new Error('Requested external reporting mode is unsupported');
+  const testId=spec['test-id']===undefined ? undefined : identifier(spec['test-id']);
+  if(settings.token && !testId) throw new Error('Authenticated external reporting requires test-id');
+  let final:Promise<void>|undefined;
+  return {flush(){return final ??= (async()=>{
+    const buckets=options.results.buckets({outcome:'all'}).filter(b=>b.sampleKind==='transaction' && b.label!=='COMBINED');
+    if(!buckets.length) throw new Error('No samples available for external reporting');
+    const labels=[...new Set(buckets.map(b=>b.label))].sort(), first=Math.min(...buckets.map(b=>b.timestampMs/1000)),last=Math.max(...buckets.map(b=>b.timestampMs/1000));
+    const allTimes=[...new Set(buckets.map(b=>b.timestampMs))].sort((a,b)=>a-b);
+    const payloadLabels=['ALL',...labels].map(label=>{
+      const all=label==='ALL';
+      const s=options.results.snapshot(all?{}:{label});
+      const groups=all ? allTimes.map(timestampMs=>({timestampMs,...options.results.snapshot({fromMs:timestampMs,toMs:timestampMs+1000})})) : buckets.filter(b=>b.label===label);
+      const intervals=groups.map(b=>{
+        if(!b.timingAvailable || b.avgLatencySeconds===null || b.bytes===null || b.concurrency===null || b.responseCodes===null) throw new Error('External report requires complete interval metrics');
+        return {ec:b.outcomes.failed_assertion+b.outcomes.failed_error_code,ts:b.timestampMs/1000,na:b.concurrency,n:b.count,failed:b.outcomes.failed_assertion+b.outcomes.failed_error_code,rc:Object.entries(b.responseCodes).map(([rc,n])=>({rc,n,f:[]})),t:{min:b.minRtMs,max:b.maxRtMs,sum:b.sumRtMs,n:b.count,std:b.stddevRtMs,avg:b.avgRtSeconds!*1000},lt:{min:0,max:0,sum:b.avgLatencySeconds*1000*b.count,n:b.count,std:0,avg:b.avgLatencySeconds*1000},by:{min:0,max:0,sum:b.bytes,n:b.count,std:0,avg:b.bytes/b.count}};
+      });
+      return {n:s.count,name:label,interval:1,intervals,samplesNotCounted:0,assertionsNotCounted:0,failedEmbeddedResources:[],failedEmbeddedResourcesSpilloverCount:0,otherErrorsCount:0,errors:options.results.snapshot({...(!all?{label}:{}),outcome:'failed_error_code'}).errors.map(e=>({m:e.message,rc:e.code,count:e.count})),assertions:options.results.snapshot({...(!all?{label}:{}),outcome:'failed_assertion'}).errors.map(e=>({failureMessage:e.message,failures:e.count,name:'All Assertions'})),percentileHistogram:[],percentileHistogramLatency:[],percentileHistogramBytes:[],empty:false,summary:summary(s,first,last)};
+    });
+    const path=testId ? `/api/v4/tests/${testId}/start-external` : '/api/v4/sessions';
+    const started=result(await client.request(path,'POST',{concurrency:1,duration:1}));
+    if(!object(started.session) || !object(started.master) || typeof started.signature!=='string') throw new Error('External session response is incomplete');
+    const session=identifier(started.session.id),signature=started.signature;
+    const query=new URLSearchParams({session_id:session,signature,test_id:String(started.session.testId ?? 'None'),user_id:String(started.session.userId ?? 'None'),pq:'0',target:'labels_bulk',update:'1'});
+    let failure:unknown;
+    try {const response=await client.request(`/submit.php?${query}`,'POST',{labels:payloadLabels,sourceID:randomUUID(),final:true},true);if(response.response_code!==undefined && response.response_code!==200) throw new Error('External data submission was rejected'); if(object(response.result) && object(response.result.session) && typeof response.result.session.statusCode==='number' && response.result.session.statusCode>100) throw new Error('Remote session was stopped');}
+    catch(e){failure=e;}
+    try {await client.request(`/api/v4/sessions/${session}/${testId?'stop':'terminate-external'}`,'POST',testId ? undefined : {signature,testId:started.session.testId,sessionId:started.session.id});} catch(e){failure ??= e;}
+    if(failure) throw failure;
+  })();}};
+}
