@@ -1,13 +1,19 @@
 import { durationMs, isObject } from '../../plan.js';
 
 type Locator = {by: string; selector: string};
+const elementCommands = ['click','submit','doubleclick','contextclick','mousedown','mouseup','mousemove','mouseover','mouseout'] as const;
+type ElementCommand = typeof elementCommands[number];
+function isElementCommand(value:string): value is ElementCommand {
+  return elementCommands.some(command => command === value);
+}
 type BrowserAction =
   | {kind: 'go' | 'assertTitle' | 'hostAssertion'; value: string}
   | {kind: 'storeTitle'; variable: string}
   | {kind: 'storeString'; variable: string; value: string}
   | {kind: 'storeText' | 'storeValue'; locators: Locator[]; variable: string}
-  | {kind: 'click'; locators: Locator[]}
-  | {kind: 'type' | 'assertText' | 'assertValue' | 'select'; locators: Locator[]; value: string}
+  | {kind: ElementCommand; locators: Locator[]}
+  | {kind: 'pauseFor'; seconds:number}
+  | {kind: 'type' | 'keys' | 'assertText' | 'assertValue' | 'select'; locators: Locator[]; value: string}
   | {kind: 'waitFor'; locators: Locator[]; condition: string; timeout: number};
 
 const locatorTypes = new Set(['id', 'css', 'xpath', 'name', 'linktext']);
@@ -51,14 +57,15 @@ function fromFields(action: Record<string, unknown>, hostAction?: string): Brows
     if (Object.keys(action).length !== 3 || value !== null || typeof param !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(param)) return unsupported();
     return {kind: 'hostAssertion', value: param};
   }
-  const locatorAction = ['click','type','asserttext','assertvalue','select','storetext','storevalue','waitfor'].includes(type.toLowerCase());
   const kind = type.toLowerCase();
+  const locatorAction = isElementCommand(kind) || ['type','keys','asserttext','assertvalue','select','storetext','storevalue','waitfor'].includes(kind);
   if (Object.keys(action).some(key => {
     if (key === 'type') return false;
     if (key === 'locators') return !locatorAction;
-    if (key === 'param') return kind === 'click';
+    if (key === 'param') return isElementCommand(kind) && param != null;
     return !(key === 'value' && ['storestring', 'waitfor'].includes(kind));
   })) return unsupported();
+  if (isElementCommand(kind)) return {kind, locators:parseLocators(action.locators)};
   switch (kind) {
     case 'go': return navigation(param);
     case 'asserttitle': return {kind: 'assertTitle', value: stringArgument(param)};
@@ -66,8 +73,8 @@ function fromFields(action: Record<string, unknown>, hostAction?: string): Brows
     case 'storestring': return {kind: 'storeString', variable: destination(param), value: stringArgument(value).trim()};
     case 'storetext': case 'storevalue':
       return {kind: kind === 'storetext' ? 'storeText' : 'storeValue', locators: parseLocators(action.locators), variable: destination(param)};
-    case 'click': return {kind, locators: parseLocators(action.locators)};
-    case 'type': case 'select': case 'asserttext': case 'assertvalue': {
+    case 'pausefor': return {kind:'pauseFor', seconds:durationMs(param)/1000};
+    case 'keys': case 'type': case 'select': case 'asserttext': case 'assertvalue': {
       const canonical = kind === 'asserttext' ? 'assertText' : kind === 'assertvalue' ? 'assertValue' : kind;
       return {kind: canonical, locators: parseLocators(action.locators), value: stringArgument(param)};
     }
@@ -85,7 +92,7 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
   if (isObject(raw) && Object.hasOwn(raw, 'type')) return fromFields(raw, hostAction);
   const pair = typeof raw === 'string' ? [raw, undefined] : isObject(raw) && Object.keys(raw).length === 1 ? Object.entries(raw)[0] : [];
   if (typeof pair[0] !== 'string') return unsupported();
-  const match = /^(go|assertTitle|storeTitle|storeString|click|type|assertText|assertValue|storeText|storeValue|select|waitFor)(?:By(ID|Name|CSS|XPath|LinkText))?(?:\(([\s\S]*)\))?$/i.exec(pair[0]);
+  const match = /^(go|assertTitle|storeTitle|storeString|click|submit|doubleClick|contextClick|mouseDown|mouseUp|mouseMove|mouseOver|mouseOut|pauseFor|keys|type|assertText|assertValue|storeText|storeValue|select|waitFor)(?:By(ID|Name|CSS|XPath|LinkText))?(?:\(([\s\S]*)\))?$/i.exec(pair[0]);
   if (!match) return unsupported();
   const [, type, by, inner = ''] = match;
   const argument = unquote(inner);
@@ -96,7 +103,7 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
       if (split < 0) throw new Error('Selenium waitFor requires a selector and condition');
       return fromFields({type, locators: [{[by]: unquote(argument.slice(0, split).trim())}], param: argument.slice(split + 1).trim(), value: pair[1]});
     }
-    return fromFields({type, locators: [{[by]: argument}], ...(pair[1] !== undefined && type.toLowerCase() !== 'click' && {param: pair[1]})});
+    return fromFields({type, locators: [{[by]: argument}], ...(pair[1] !== undefined && !isElementCommand(type.toLowerCase()) && {param: pair[1]})});
   }
   if (type.toLowerCase() === 'storestring') return fromFields({type, param: pair[1], value: argument});
   return fromFields({type, param: pair[1] ?? argument});

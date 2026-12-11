@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -119,4 +119,48 @@ test('generated Selenium accepts only supported action fields and variable initi
   const base = scenario('assertTitle(title)');
   assert.throws(() => seleniumScenario({...base, variables: {x: '${unbound}'}}), /variables/);
   assert.throws(() => seleniumScenario({...base, browser: 'Firefox'}), /require Chrome/);
+});
+
+test('native pointer, keyboard, pause and submit actions retain the browser transaction', {skip,timeout:120_000}, async t=>{
+  const received=[];
+  const server=createServer((req,res)=>{
+    const url=new URL(req.url,'http://localhost');
+    res.setHeader('content-type','text/html');
+    if(url.pathname==='/done'){
+      received.push(Object.fromEntries(url.searchParams));
+      res.end('<title>Submitted</title>');
+    } else res.end(`<title>Pointer test</title><form action="/done"><input id="field" name="text" value="a">
+      <div id="pad" style="width:200px;height:120px">Events</div>
+      <input id="events" name="events" type="hidden"><input id="pause" name="pause" type="hidden">
+      <button id="submit">Submit</button></form>
+      <script>
+      const pad=document.getElementById('pad'), events=document.getElementById('events');
+      for (const kind of ['dblclick','contextmenu','mouseup','mousedown','mousemove']) {
+        pad.addEventListener(kind,evt=>{events.value+=kind+' '; if(kind==='contextmenu')evt.preventDefault()});
+      }
+      document.querySelector('#field').addEventListener('keydown',()=>window.started=performance.now());
+      document.querySelector('form').addEventListener('submit',()=>document.getElementById('pause').value=performance.now()-window.started);
+      </script>`);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-browser-gestures-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const config=join(dir,'input.json'),artifacts=join(dir,'out');
+  await writeFile(config,JSON.stringify({settings:{'artifacts-dir':artifacts},execution:[{executor:'selenium',scenario:'pointer'}],
+    modules:{selenium:{command:pytest,chromeBinary:chrome,driverPath:driver,headless:true,noSandbox:true}},
+    scenarios:{pointer:{browser:'Chrome',requests:[{label:'Canvas input',url:'http://127.0.0.1:'+server.address().port,actions:[
+      'mouseOverByID(pad)',{type:'mouseMove',locators:[{id:'pad'}]},'mouseDownByID(pad)','mouseUpByID(pad)',
+      'doubleClickByID(pad)','contextClickByID(pad)','mouseOutByID(pad)',
+      {type:'keys',locators:[{id:'field'}],param:'bc'},{'keysByID(field)':'KEY_BACKSPACE'},
+      'pauseFor(150ms)',{type:'submit',locators:[{id:'submit'}]},'assertTitle(Submitted)']}]}}}));
+  await exec(process.execPath,[cli,'-n',config],{cwd:dir,env:{...process.env,HOME:dir},timeout:60_000});
+  assert.equal(received.length,1);
+  assert.equal(received[0].text,'ab');
+  assert.ok(Number(received[0].pause)>=140);
+  for(const name of ['dblclick','contextmenu','mouseup','mousedown','mousemove']) assert.ok(received[0].events.includes(name));
+  const rows=(await readFile(join(artifacts,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(JSON.parse);
+  const transactions=rows.filter(row=>row.label==='Canvas input' && row.outcome==='all');
+  assert.equal(transactions.reduce((sum,row)=>sum+row.succ,0),1);
+  assert.equal(transactions.reduce((sum,row)=>sum+row.fail,0),0);
 });

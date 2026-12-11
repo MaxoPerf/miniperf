@@ -2,6 +2,8 @@
 const seleniumRuntime = String.raw`
 import re
 import time
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as conditions
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
@@ -43,6 +45,11 @@ def find_element(driver, locators, timeout):
     finally:
         driver.implicitly_wait(0)
 
+POINTER_COMMANDS = {'doubleclick': 'double_click', 'contextclick': 'context_click',
+                    'mousedown': 'click_and_hold', 'mouseup': 'release',
+                    'mousemove': 'move_to_element', 'mouseover': 'move_to_element',
+                    'mouseout': 'move_to_element_with_offset'}
+
 def run_actions(driver, actions, variables, timeout, host_assert):
     for action in actions:
         kind = action['kind']
@@ -50,7 +57,9 @@ def run_actions(driver, actions, variables, timeout, host_assert):
             host_assert(driver, action['value'])
             continue
         value = resolve_variables(action['value'], variables) if 'value' in action else None
-        if kind == 'go':
+        if kind == 'pauseFor':
+            time.sleep(action['seconds'])
+        elif kind == 'go':
             if not re.match(r'^https?://', value, re.I):
                 raise ValueError('Invalid Selenium URL')
             driver.get(value)
@@ -70,9 +79,17 @@ def run_actions(driver, actions, variables, timeout, host_assert):
             element = find_element(driver, locators, timeout)
             if kind == 'click':
                 element.click()
-            elif kind == 'type':
-                element.clear()
-                element.send_keys(value)
+            elif kind == 'submit':
+                element.submit()
+            elif kind in POINTER_COMMANDS:
+                chain = getattr(ActionChains(driver), POINTER_COMMANDS[kind])
+                offsets = (-10, -10) if kind == 'mouseout' else ()
+                chain(element, *offsets).perform()
+            elif kind in ('type', 'keys'):
+                if kind == 'type':
+                    element.clear()
+                key = getattr(Keys, value[4:]) if action['value'].startswith('KEY_') else value
+                element.send_keys(key)
             elif kind == 'select':
                 Select(element).select_by_visible_text(value)
             else:
