@@ -78,10 +78,18 @@ export class ReplayConcurrency {
     return projection;
   }
 
-  value(label: string, second: number | undefined, coverage: {count: number; concurrency: number | null}) {
+  value(label: string, second: number | undefined, coverage: {count: number; concurrency: number | null}, fromMs?: number) {
     if (!this.seconds.size) return coverage.concurrency;
     const {current,cumulative} = this.calculate();
-    const points = second === undefined ? cumulative : current.get(second);
+    let points = second === undefined ? cumulative : current.get(second);
+    if (second === undefined && fromMs !== undefined) {
+      // The reference keeps ramp seconds in current results and excludes them from final peaks.
+      points = new Map();
+      for (const [timestamp, labels] of current) {
+        const sample = labels.get(label);
+        if (timestamp >= fromMs && sample) update(points, label, sample.value, sample.count);
+      }
+    }
     const point = points?.get(label);
     if (!point) return coverage.concurrency;
     return point.count === coverage.count ? point.value : null;

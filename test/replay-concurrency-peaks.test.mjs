@@ -84,3 +84,33 @@ test('JTL final CSV/XML and cumulative criteria use the reader peaks while saved
   // Latest west=1 and east=2 in reader A, west=4 in reader B.
   assert.equal(summarizeKpiRows(rows).concurrency,7);
 });
+
+test('a cumulative concurrency criterion excludes the ramp while its current interval still counts', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'jtl-ramp-peak-'));
+  t.after(() => rm(dir,{recursive:true,force:true}));
+  const header = 'timeStamp,elapsed,label,responseCode,responseMessage,threadName,success,bytes,grpThreads,allThreads,Latency,Connect';
+  const lines = [[1,13],[2010,5],[3010,2]].map(([ms,users]) =>
+    [1700000000000+ms,10,'cart',200,'OK','workers-1',true,1,users,users,4,0].join(','));
+  await writeFile(join(dir,'raw.jtl'),[header,...lines,''].join('\n'));
+  for (const [index, [rule, exit]] of [
+    ['concurrency>4, continue as failed',3], ['concurrency>7, continue as failed',0],
+    ['concurrency>9 for 1s, continue as failed',3]
+  ].entries()) {
+    const config = {
+      settings:{'artifacts-dir':'out-'+index,'ramp-up-exclude':true,'check-interval':'10ms'},
+      execution:[{executor:'external-results-loader','data-file':'raw.jtl',scenario:{'data-file':'raw.jtl'},
+        'ramp-up':'2s','results-timeout':'10ms'}],
+      reporting:[{module:'final-stats','dump-csv':index+'.csv'},{module:'passfail',criteria:[rule]}]
+    };
+    await writeFile(join(dir,'run.json'),JSON.stringify(config));
+    const result = execute(process.execPath,[cli,'-n','run.json'],{cwd:dir,timeout:20000});
+    if (exit) await assert.rejects(result,err=>err.code===exit);
+    else await result;
+    const [header,...records]=(await readFile(join(dir,index+'.csv'),'utf8')).trimEnd().split('\n').map(line=>line.split(','));
+    for (const row of records) {
+      assert.equal(Number(row[header.indexOf('throughput')]),2);
+      assert.equal(Number(row[header.indexOf('concurrency')]),5);
+    }
+    assert.equal(records.length,2);
+  }
+});

@@ -337,8 +337,8 @@ export class ResultAggregator {
   }
 
   /** Cumulative or one closed second for stock report and criterion consumers. */
-  reportConcurrency(summary: ResultSummary, label = '', second?: number): number | null {
-    return this.replayConcurrency.value(label, second, summary);
+  reportConcurrency(summary: ResultSummary, label = '', second?: number, fromMs = this.cumulativeStartMs): number | null {
+    return this.replayConcurrency.value(label, second, summary, fromMs);
   }
 
   snapshot(filter: ResultFilter = {}): ResultSummary {
