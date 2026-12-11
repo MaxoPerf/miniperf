@@ -108,8 +108,11 @@ test('unchanged generated journey waits for the server and submits values from t
 test('generated Selenium accepts only supported action fields and variable initializers', async () => {
   const {seleniumScenario} = await import('../dist/executors/functional/selenium-actions.js');
   const scenario = action => ({requests: [{actions: [action]}]});
+  const store = {type: 'storeEval', param: 'data', value: 'document.title'};
+  assert.deepEqual(seleniumScenario(scenario(store)).transactions[0].actions,
+    [{kind: 'storeEval', variable: 'data', value: 'document.title'}]);
   for (const action of [
-    {type: 'storeEval', param: 'data', value: 'expression'},
+    {...store, param: 'a.b'},
     {type: 'hostAssertion', param: 'id', value: null},
     {type: 'click', locators: [{script: 'expression'}]},
     {type: 'storeString', param: 'a.b', value: 'invalid destination'},
