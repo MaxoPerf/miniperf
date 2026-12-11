@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ResultAggregator } from '../dist/results.js';
+import { renderTerminal, attachTerminal } from '../dist/terminal/index.js';
+import { EventEmitter } from 'node:events';
+
+const sample = (ms, outcome, label = 'checkout') => ({timestampMs:1000,scenarioId:'cart',scenarioRef:'cart',executor:'jmeter',label,sampleKind:'transaction',outcome,elapsedMs:ms,...(outcome==='failed_error_code'?{error:{code:'503',message:'unavailable'}}:{})});
+const aggregate = () => { const a = new ResultAggregator(); for(let i=0;i<19;i++)a.add(sample(10,'passed')); a.add(sample(1000,'failed_error_code')); return a; };
+
+test('canonical summary, outcome filters and distinct empty states', () => {
+  const a=aggregate(); const s={aggregator:a,status:'running',filter:'all',selectedId:'cart'};
+  const wide=renderTerminal(s,160,48); assert.match(wide,/20/); assert.match(wide,/p95\s+10 ms/i); assert.match(wide,/p99\s+1000 ms/i); assert.match(wide,/503/);
+  assert.match(renderTerminal({...s,filter:'passed'},80,24),/19/);
+  assert.match(renderTerminal({...s,filter:'failed_assertion'},80,24),/No assertion-classified transactions/);
+  assert.match(renderTerminal({...s,aggregator:new ResultAggregator()},80,24),/Waiting for samples/);
+});
+
+test('keyboard filters and graceful stop; restores raw mode and handles resize', () => {
+  class Input extends EventEmitter {isTTY=true; raw=[]; setRawMode(v){this.raw.push(v)} resume(){} pause(){}}
+  class Output extends EventEmitter {isTTY=true; columns=80; rows=24; text=''; write(v){this.text+=v;return true}}
+  const input=new Input(), output=new Output();let stopped=0;
+  const ui=attachTerminal({aggregator:aggregate(),input,output,onStop:()=>{stopped++}});
+  input.emit('data',Buffer.from('f'));assert.match(output.text,/Passed/);
+  output.columns=160;output.rows=48;output.emit('resize'); assert.match(output.text,/Selected scenario/);
+  input.emit('data',Buffer.from('\x03'));assert.equal(stopped,1);
+  ui.finish('completed'); ui.dispose();assert.deepEqual(input.raw,[true,false]);
+});
+
+test('non-tty emits no control sequences or raw mode',()=>{
+ const input=new EventEmitter();const output={isTTY:false,text:'',write(v){this.text+=v;return true}};
+ const ui=attachTerminal({aggregator:aggregate(),input,output});ui.refresh();ui.finish('completed');ui.dispose();assert.equal(output.text,'');
+});
+
+test('captured exchanges require opt in and are labelled related',()=>{
+ const evidence=[{scenario_id:'cart',role:'first',request:{method:'GET',url:'https://fixture.invalid',body_text:null,body_bytes:0,body_availability:'known_empty'},response:{status:503,body_text:'try later',body_bytes:9,body_availability:'captured',body_encoding:'utf-8'}}];
+ const state={aggregator:aggregate(),status:'running',filter:'all',selectedId:'cart',detail:true,evidence};
+ assert.match(renderTerminal(state,80,24),/capture is off/i);
+ const shown=renderTerminal({...state,evidenceEnabled:true},80,24);
+ assert.match(shown,/related sample/i);assert.match(shown,/try later/);assert.match(shown,/known_empty/);
+});
+
+test('control scope change clears draft; confirmation sends a scoped, revisioned command',async()=>{
+ class Input extends EventEmitter {isTTY=true;setRawMode(){} resume(){} pause(){}}
+ class Output extends EventEmitter {isTTY=true;columns=100;rows=30;text='';write(v){this.text+=v;return true}}
+ const input=new Input(),output=new Output(),sent=[];
+ const targets=['one','two'].map((runnerId)=>({actorId:runnerId,runId:'run',sessionId:'session',runnerId,scenarioId:'cart',revision:4,observed:{workers:2},capabilities:[{kind:'concurrency'}]}));
+ const controls={targets:()=>targets,command:async(id,command)=>{sent.push({id,command});return {status:'applied',revision:command.revision,observed:{workers:command.target}}}};
+ const ui=attachTerminal({aggregator:aggregate(),input,output,controls});ui.refresh();
+ const key=s=>input.emit('data',Buffer.from(s));
+ key('c');key('4');key('t');key('\r');assert.equal(sent.length,0);assert.match(output.text,/enter a concurrency value/i);
+ key('3');key('\r');assert.match(output.text,/Confirm this change/);key('y');await new Promise(r=>setImmediate(r));
+ assert.equal(sent.length,1);assert.equal(sent[0].id,'two');assert.equal(sent[0].command.target,3);assert.deepEqual(sent[0].command.selector,{runnerId:'two',scenarioId:'cart'});assert.equal(sent[0].command.previousRevision,4);assert.match(output.text,/applied/);ui.dispose();
+});
+
+test('panel failures and evidence read errors stay inside terminal and preserve cleanup', async()=>{
+ class Input extends EventEmitter {isTTY=true; raw=[];setRawMode(v){this.raw.push(v)} resume(){} pause(){}}
+ class Output extends EventEmitter {isTTY=true;columns=100;rows=30;text='';write(v){this.text+=v;return true}}
+ const input=new Input(),output=new Output();let calls=0;
+ const ui=attachTerminal({aggregator:aggregate(),input,output,evidenceEnabled:true,evidence:()=>{calls++;throw new Error('cannot read')},panels:[{id:'p',title:'Custom',render:()=>{throw new Error('panel failed')}}]});
+ ui.refresh();assert.equal(calls,0);input.emit('data',Buffer.from('e'));assert.match(output.text,/Exchange unavailable: cannot read/);
+ input.emit('data',Buffer.from('p'));await new Promise(r=>setImmediate(r));assert.match(output.text,/Custom: panel failed/);ui.dispose();assert.deepEqual(input.raw,[true,false]);
+});

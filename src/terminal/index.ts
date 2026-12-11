@@ -1,0 +1,151 @@
+import type { ReadStream } from 'node:tty';
+import { randomUUID } from 'node:crypto';
+import type { ControlCommand } from '../control.js';
+import type { RegistryReceipt, ControlEvent } from '../controls/registry.js';
+import type { ResultAggregator, SampleOutcome } from '../results.js';
+import { bodyAvailability } from '../evidence.js';
+import type { ErrorBodyItem } from '../schemas/index.js';
+
+export type TerminalFilter = 'all' | SampleOutcome;
+export type TerminalStatus = 'starting' | 'running' | 'stopping' | 'completed' | 'failed';
+export interface TerminalPanel { id: string; title: string; render(): string | Promise<string>; dispose?(): void | Promise<void> }
+export interface TerminalState { aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; selectedId?: string; evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceError?: string; detail?: boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number }
+export interface TerminalControlTarget { actorId: string; runId: string; sessionId: string; runnerId: string; scenarioId: string; revision: number | undefined; observed?: unknown; capabilities: readonly {kind: string; unit?: string}[] }
+export interface TerminalControls { targets(): readonly TerminalControlTarget[]; command(actorId: string, command: ControlCommand): Promise<RegistryReceipt>; subscribe?(listener: (event: ControlEvent) => void): () => void }
+export interface TerminalOptions { controls?: TerminalControls; aggregator: ResultAggregator; input?: NodeJS.ReadStream; output?: NodeJS.WriteStream; onStop?: () => void; evidence?: () => readonly ErrorBodyItem[]; evidenceEnabled?: boolean; panels?: readonly TerminalPanel[] }
+function observedText(value: unknown): string {
+  if (!value || typeof value !== 'object') return value === undefined ? 'unavailable' : safe(value);
+  const object=value as Record<string,unknown>; const fields=['target','busy','draining','paused','stopped','complete','completed','failed'];
+  const items=fields.filter(key=>object[key]!==undefined).map(key=>`${key} ${safe(object[key])}`); return items.length ? items.join(' · ') : safe(JSON.stringify(value));
+}
+const filters: TerminalFilter[] = ['all','passed','failed_error_code','failed_assertion'];
+const names: Record<TerminalFilter,string> = {all:'All transactions',passed:'Passed',failed_error_code:'Failed — by error code',failed_assertion:'Failed — by assertion'};
+const safe = (value: unknown) => String(value ?? '').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
+const width = (s: string) => [...s].reduce((n,c) => n + (/\p{Mark}/u.test(c) ? 0 : /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff01-\uff60\u{1f300}-\u{1faff}]/u.test(c) ? 2 : 1),0);
+function fit(value: unknown, limit: number): string {
+  const s = safe(value); if (limit <= 0) return ''; if(width(s)<=limit) return s;
+  let result=''; for (const char of s) { if (width(result + char) > limit-1) break; result += char; }
+  return result+'…';
+}
+const pad = (s: string,n: number) => fit(s,n) + ' '.repeat(Math.max(0,n-width(fit(s,n))));
+const ms = (value: number | null) => value === null ? 'unavailable' : `${value} ms`;
+function ids(aggregate: ResultAggregator): string[] { return [...new Set(aggregate.buckets().filter(b => b.sampleKind === 'transaction').map(b => b.scenarioId))].sort(); }
+
+/** Render the current population from the canonical aggregator; no metrics are synthesized. */
+export function renderTerminal(state: TerminalState, columns = 80, rows = 24): string {
+  columns = Math.max(20,Math.floor(columns)); rows = Math.max(5,Math.floor(rows));
+  const aggregate=state.aggregator, buckets=aggregate.buckets(), scenarioIds=ids(aggregate);
+  const selected=scenarioIds.includes(state.selectedId ?? '') ? state.selectedId! : scenarioIds[0];
+  const latest=buckets.reduce((n,b)=>Math.max(n,b.timestampMs),0);
+  const now=state.now ?? Date.now();
+  const stale=state.status==='running' && latest>0 && now-latest>5000;
+  const summary=aggregate.snapshot({outcome:state.filter});
+  const current=latest ? aggregate.snapshot({outcome:state.filter,fromMs:latest,toMs:latest+1000}) : undefined;
+  const detail=selected ? aggregate.snapshot({scenarioId:selected,outcome:state.filter}) : undefined;
+  const first=buckets.find(b=>b.scenarioId===selected);
+  const table=[`Scenario                 Executor     Count     p95`, ...scenarioIds.map(id=>{
+    const b=buckets.find(row=>row.scenarioId===id)!;const stats=aggregate.snapshot({scenarioId:id,outcome:state.filter});
+    return `${id===selected?'>':' '} ${pad(b.scenarioRef ?? id,22)} ${pad(b.executor,12)} ${pad(String(stats.count),8)} ${ms(stats.p95Ms)}`;
+  })];
+  const lines=[`miniperf  |  ${state.status.toUpperCase()}${stale?' · STALE':''}`,`Transactions: ${names[state.filter]}  |  ${summary.count} samples`,`Total p95 ${ms(summary.p95Ms)}  |  p99 ${ms(summary.p99Ms)}  |  Latest second p95 ${ms(current?.p95Ms ?? null)}`,''];
+  if (!scenarioIds.length) lines.push('Waiting for samples.');
+  else if (!summary.count) lines.push(state.filter==='failed_assertion'?'No assertion-classified transactions.':'No transactions match this filter.');
+  else if (!summary.timingAvailable) lines.push('Timing breakdown is unavailable for this selection.');
+  const details=[`Selected scenario / ${first?.scenarioRef ?? selected ?? 'none'}`];
+  if (detail && first) {
+    details.push(`Executor: ${first.executor}`,`Transactions: ${detail.count}`,`p95 ${ms(detail.p95Ms)} · p99 ${ms(detail.p99Ms)}`);
+    if(detail.errors.length) details.push(...detail.errors.map(e=>`Error ${e.code}: ${e.message} (${e.count})`));
+    if(state.detail) {
+      if(!state.evidenceEnabled) details.push('Exchange capture is off.');
+      else if(state.evidenceError) details.push(`Exchange unavailable: ${state.evidenceError}`);
+      else {
+        const evidence=state.evidence?.filter(item=>item.scenario_id===selected) ?? [];
+        if(!evidence.length) details.push('No captured exchange for this scenario.');
+        else for(const item of [evidence[(state.evidenceIndex ?? 0) % evidence.length]]) {
+          details.push(`Related sample · ${item.role}: ${item.request.method} ${item.request.url ?? 'URL unavailable'}`,`Response status: ${item.response.status ?? 'unavailable'}`);
+          for (const [label, side] of [['Request',item.request],['Response',item.response]] as const) {
+            const available=bodyAvailability(side);details.push(`${label} body: ${available}${side.body_truncated?' · truncated':''}${side.body_encoding==='base64'?' · base64':''}`);
+            if(side.body_text) { for(const line of side.body_text.split('\n')) { const chunk=Math.max(10,columns>=120?Math.floor(columns*.4):columns-2); let part=''; for(const char of safe(line)) { if(width(part+char)>chunk && part){details.push(part);part='';} part+=char; } details.push(part); } }
+          }
+        }
+      }
+    }
+  }
+  if(state.detail && state.detailScroll) details.splice(1,Math.min(state.detailScroll,Math.max(0,details.length-2)));
+  if(columns>=120){const left=Math.floor(columns*.56),right=columns-left-3;for(let i=0;i<Math.max(table.length,details.length);i++)lines.push(`${pad(table[i]??'',left)} | ${fit(details[i]??'',right)}`);}
+  else {lines.push(...table,'',...details);}
+  if(state.panelText)lines.push('',...state.panelText.split('\n'));
+  lines.push('', '↑/↓ select  f filter  e exchange  r sample  [/] scroll  c controls  p panel  q stop');
+  const footer=lines.pop()!; return [...lines.slice(0,rows-1),footer].map(line=>fit(line,columns)).join('\n');
+}
+
+/** Attach to a real TTY. The caller owns the aggregator and adds each observation once. */
+export function attachTerminal(options: TerminalOptions) {
+  const input=options.input ?? process.stdin, output=options.output ?? process.stdout;
+  const tty=Boolean(input.isTTY && output.isTTY); let disposed=false;
+  let status: TerminalStatus='starting', filter: TerminalFilter='all', selectedId: string | undefined, detail=false, panelText='';
+  let panelIndex=-1, lastFrame='', confirmStop=false, panelGeneration=0;
+  let detailScroll=0, evidenceIndex=0;
+  let controlOpen=false, targetIndex=0, draft='', preview=false, receiptText='', pending=false, previewTarget: TerminalControlTarget | undefined;
+  const render=() => {
+    if(!tty || disposed)return;
+    let evidence: readonly ErrorBodyItem[] | undefined, evidenceError: string | undefined;
+    if(detail && options.evidenceEnabled) try { evidence=options.evidence?.(); } catch(error) { evidenceError=error instanceof Error?error.message:String(error); }
+    const base=renderTerminal({aggregator:options.aggregator,status,filter,selectedId,evidence,evidenceError,evidenceEnabled:options.evidenceEnabled,detail,detailScroll,evidenceIndex,panelText},output.columns || 80,output.rows || 24);
+    const targets=options.controls?.targets() ?? []; const target=targets[targetIndex];
+    const controlLines = !target ? ['Controls','No active control targets.'] : ['Controls',`Target: ${safe(target.actorId)} · runner ${safe(target.runnerId)} · scenario ${safe(target.scenarioId)}`,`Revision: ${target.revision ?? 'unavailable'} · observed: ${observedText(target.observed)}`,`Requested concurrency: ${draft || '(enter a number)'}`, preview ? 'Confirm this change? y apply · n cancel' : 'Type target · Enter preview · t next target · Esc close', receiptText];
+    const controlFrame=controlLines.map(line=>fit(line,output.columns || 80)).join('\n');
+    const view=controlOpen ? controlFrame : base;
+    const frame=confirmStop ? view.split('\n').slice(0,-1).concat('Stop the running test? y confirm · n cancel').join('\n') : view;
+    if(frame!==lastFrame){output.write(`\x1b[H\x1b[2J${frame}`);lastFrame=frame;}
+  };
+  const stop=() => { if(status==='stopping'||status==='completed'||status==='failed')return;status='stopping';render();options.onStop?.(); };
+  const key=(data: Buffer | string) => {
+    const value=data.toString(), all=ids(options.aggregator);let index=Math.max(0,all.indexOf(selectedId ?? all[0]));
+    if(value==='\x03'){stop();return;}
+    if(confirmStop){if(value==='y'){confirmStop=false;stop();}else if(value==='n'||value==='\x1b'){confirmStop=false;render();}return;}
+    if(controlOpen){
+      const targets=options.controls?.targets() ?? [];const target=targets[targetIndex];
+      if(value==='\x1b'){controlOpen=false;draft='';preview=false;render();return;}
+      if(value==='t'){targetIndex=targets.length?(targetIndex+1)%targets.length:0;draft='';preview=false;receiptText='';render();return;}
+      if(preview && (value==='n')){preview=false;draft='';render();return;}
+      if(preview && value==='y' && target && !pending){
+        const latest=options.controls?.targets()[targetIndex]; const amount=Number(draft); const original=previewTarget;
+        if(status!=='running'||!latest||!original||latest.actorId!==original.actorId||latest.runId!==original.runId||latest.sessionId!==original.sessionId||latest.runnerId!==original.runnerId||latest.scenarioId!==original.scenarioId||latest.revision!==original.revision||target.revision===undefined||!Number.isSafeInteger(amount)||amount<0||!target.capabilities.some(c=>c.kind==='concurrency')){receiptText='Target changed or concurrency is unavailable. Refresh and retry.';preview=false;draft='';render();return;}
+        const capability=target.capabilities.find(c=>c.kind==='concurrency')!;
+        const command:ControlCommand={runId:target.runId,sessionId:target.sessionId,previousRevision:target.revision,revision:target.revision+1,correlationId:randomUUID(),kind:'concurrency',target:amount,selector:{runnerId:target.runnerId,scenarioId:target.scenarioId},...(capability.unit?{unit:capability.unit}:{})};
+        pending=true;preview=false;receiptText='Pending';render();
+        void Promise.resolve().then(()=>options.controls!.command(target.actorId,command)).then(receipt=>{receiptText=`${target.actorId}: ${receipt.status} · revision ${receipt.revision} · observed ${observedText(receipt.observed)}${receipt.reason?' · '+receipt.reason:''}`;},error=>{receiptText=`Control failed: ${error instanceof Error?error.message:String(error)}`;}).finally(()=>{pending=false;draft='';render();});return;
+      }
+      if(!preview && value==='\r'){if(target && target.revision!==undefined && draft && status==='running' && target.capabilities.some(c=>c.kind==='concurrency')){preview=true;previewTarget={...target};}else receiptText='Select an active target and enter a concurrency value.';render();return;}
+      if(!preview && /^\d+$/.test(value)){draft=(draft+value).slice(0,9);render();return;}
+      if(!preview && (value==='\x7f'||value==='\b')){draft=draft.slice(0,-1);render();return;}
+      return;
+    }
+    if(value==='c'){controlOpen=true;targetIndex=0;draft='';preview=false;receiptText='';render();return;}
+    if(value==='q'){if(status==='running'||status==='starting'){confirmStop=true;render();}return;}
+    if(value==='\x1b[A'||value==='k')index=Math.max(0,index-1);
+    else if(value==='\x1b[B'||value==='j')index=Math.min(all.length-1,index+1);
+    else if(value==='f')filter=filters[(filters.indexOf(filter)+1)%filters.length];
+    else if(value==='e'||value==='\r'){detail=!detail;detailScroll=0;}
+    else if(value==='r' && detail){evidenceIndex++;detailScroll=0;}
+    else if(value===']' && detail)detailScroll++;
+    else if(value==='[' && detail)detailScroll=Math.max(0,detailScroll-1);
+    else if(value==='\x1b'){detail=false;panelText='';}
+    else if(value==='p' && options.panels?.length){
+      const panel=options.panels[++panelIndex%options.panels.length];const generation=++panelGeneration;panelText=`${safe(panel.title)}: loading`;render();
+      Promise.resolve().then(()=>panel.render()).then(text=>{if(!disposed && generation===panelGeneration){panelText=`${safe(panel.title)}\n${text}`;render();}},error=>{if(!disposed && generation===panelGeneration){panelText=`${safe(panel.title)}: ${safe(error instanceof Error?error.message:error)}`;render();}});
+    }
+    selectedId=all[index];render();
+  };
+  const resize=()=>render();
+  const unsubscribe=options.controls?.subscribe?.(()=>render());
+  const originalRaw=Boolean((input as ReadStream).isRaw);
+  let ticker: NodeJS.Timeout | undefined;
+  if(tty){ticker=setInterval(render,1000);ticker.unref();(input as ReadStream).setRawMode(true);input.resume();input.on('data',key);output.on('resize',resize);output.write('\x1b[?1049h\x1b[?25l');render();}
+  return {
+    refresh(){if(status==='starting')status='running';render();},
+    finish(next: 'completed'|'failed'){status=next;render();},
+    dispose(){if(disposed)return;disposed=true;unsubscribe?.();if(ticker)clearInterval(ticker);if(tty){input.off('data',key);output.off('resize',resize);(input as ReadStream).setRawMode(originalRaw);input.pause();output.write('\x1b[?25h\x1b[?1049l');}for(const panel of options.panels??[])Promise.resolve().then(()=>panel.dispose?.()).catch(()=>{});},
+  };
+}
