@@ -84,3 +84,44 @@ test('parallel k6 streams while a final Mocha report retains its event second an
   assert.ok(eventSecond <= Math.floor(heldAt/1000) && eventSecond >= Math.floor(heldAt/1000)-2, 'Mocha keeps the original suite start second');
   assert.ok(suite.p95Ms>=4000,String(suite.p95Ms));
 });
+
+test('k6 drains the last native record when the child exits during an awaited observation', {
+  skip:!process.env.MINIPERF_K6_PATH, timeout:15000,
+}, async t => {
+  const {loadExecutors} = await import('../dist/executors/load.js');
+  const dir = await mkdtemp(join(tmpdir(), 'k6-final-drain-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  let releaseLast;
+  const lastMayFinish = new Promise(resolve => { releaseLast=resolve; });
+  const server = createServer((request, response) => {
+    if (request.url==='/last') void lastMayFinish.then(() => response.end('ok'));
+    else response.end('ok');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { releaseLast(); server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  const origin='http://127.0.0.1:'+server.address().port;
+  const script=join(dir, 'native.js');
+  await writeFile(script, `import http from 'k6/http'; export default function () {
+    http.get('${origin}/first');
+    http.get('${origin}/last');
+  }`);
+  let childClosed;
+  const labels=[];
+  const context={signal:new AbortController().signal,reportFailure:error=>{throw error;},emit:async event => {
+    if (event.kind!=='observation') return;
+    labels.push(event.label);
+    if (labels.length===1) {
+      releaseLast();
+      await childClosed;
+    }
+  }};
+  const adapter=await loadExecutors.k6.create({projectDir:dir,artifactsDir:dir,scenarioId:'race',scenario:{script}},context);
+  await adapter.prepare(context);
+  t.after(() => adapter.shutdown(context));
+  await adapter.startup(context);
+  childClosed=once(adapter.child, 'close');
+  while (!await adapter.check(context)) await delay(15);
+  await adapter.postProcess(context);
+  assert.deepEqual(labels,[origin+'/first',origin+'/last']);
+});

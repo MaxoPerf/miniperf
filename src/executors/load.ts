@@ -366,9 +366,14 @@ class NativeLoad implements LifecycleInstance {
     } catch { return false; }
   }
   async check(context: LifecycleContext): Promise<boolean> {
-    if (!this.drained) { await this.drain(context, this.done); if (this.done) this.drained=true; }
-    await this.finishEvidence(context, this.done);
-    if (!this.done) return false;
+    // A child can append its last records and exit while the consumer awaits emit().
+    const final = this.done;
+    if (!this.drained) {
+      await this.drain(context, final);
+      this.drained = final;
+    }
+    await this.finishEvidence(context, final);
+    if (!final) return false;
     if (this.childError) throw new Error(`Failed to start ${this.id}: ${this.childError.message}`);
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
     if (this.id === 'jmeter' && this.observationCount === 0) {
