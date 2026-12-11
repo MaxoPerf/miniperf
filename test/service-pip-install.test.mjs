@@ -53,5 +53,6 @@ test('CLI installs a real local wheel, reuses named pins, and continues after pi
   await rm(wheels, { recursive: true });
   const warm = await run('warm', { module: alias, packages: [{ name: 'miniperf-pip-fixture', version: '1.0' }] }, { temp: false });
   assert.deepEqual(warm, persistent);
+  assert.deepEqual(await run('invalid-pin', { module: 'pip-install', packages: [{version: '1.0'}] }), persistent);
   assert.deepEqual(await run('missing', { module: 'pip-install', packages: ['miniperf-never-published-fixture'] }), persistent);
 });

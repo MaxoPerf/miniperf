@@ -23,14 +23,15 @@ function exposePath(path: string): () => void {
   };
 }
 
-function requirements(raw: unknown): Map<string, string> {
-  const result = new Map<string, string>();
+function requirements(raw: unknown): Map<string | null, string> {
+  const result = new Map<string | null, string>();
   if (raw === undefined || raw === null) return result;
   if (!Array.isArray(raw)) throw new TypeError('pip-install packages must be a list');
   for (const entry of raw) {
     let name: unknown, version: unknown;
     if (typeof entry === 'string') [name, version] = entry.split('==', 2);
     else if (entry && typeof entry === 'object') ({ name, version } = entry);
+    if (name == null && version) { result.set(null, String(version)); continue; }
     if (typeof name !== 'string' || !name.trim()) throw new TypeError('pip-install requires a package name');
     if (version != null && typeof version !== 'string' && typeof version !== 'number') throw new TypeError('Invalid pip-install package version');
     result.set(name, version ? String(version) : result.get(name) ?? '');
@@ -93,14 +94,18 @@ export function createPipInstallService(spec: Record<string, unknown>, options: 
       const inventory = await invoke(['-m', 'pip', 'list', '--format=json'], true);
       if (inventory.code !== 0) throw new Error('Cannot list installed pip packages');
       const installed = new Map<string, string>((JSON.parse(inventory.output) as { name: string; version: string }[]).map(pkg => [pkg.name, pkg.version]));
-      const missing = [...packages].filter(([name, pin]) => !installed.has(name) || (pin && pin !== installed.get(name)));
+      const missing = [...packages].filter(([name, pin]) => name === null || !installed.has(name) || (pin && pin !== installed.get(name)));
       if (!missing.length) return;
       if (temporary && process.platform !== 'win32') cleanup = target;
+      if (packages.has(null)) {
+        options.output('WARNING: pip-install requires a name for each pinned package, continuing without the installation');
+        return;
+      }
       const scratch = await mkdtemp(join(tmpdir(), 'miniperf-pip-'));
       try {
         const constraints = join(scratch, 'constraints.txt');
         await writeFile(constraints, 'setuptools==79.0.1\n', { mode: 0o600 });
-        const args = missing.map(([name, pin]) => pin ? `${name}==${pin}` : name);
+        const args = missing.map(([name, pin]) => pin ? `${name}==${pin}` : String(name));
         const { code } = await invoke(['-m', 'pip', 'install', '-t', target, '-c', constraints, '--', ...args]);
         if (code !== 0) options.output(`WARNING: pip install failed (exit ${code ?? 'signal'}), continuing the run`);
         else options.output(`pip-install installed ${missing.length} requested package(s)`);
