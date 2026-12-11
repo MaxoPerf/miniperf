@@ -1,3 +1,4 @@
+import { mqttSampler, type MqttCheckResults } from './load/jmeter-mqtt.js';
 import { grpcDefaults, grpcSampler } from './load/jmeter-grpc.js';
 import { element, bool, prop, escapeJmx } from './load/jmeter-elements.js';
 export { escapeJmx } from './load/jmeter-elements.js';
@@ -84,6 +85,7 @@ function setVariables(value: unknown): string {
 const jmeterProtocolHandlers: Record<string,string> = {
   http:'bzt.jmx.http.HTTPProtocolHandler',
   grpc:'bzt.jmx.grpc.GRPCProtocolHandler',
+  mqtt:'bzt.jmx.mqtt.MQTTProtocolHandler',
 };
 
 export function jmeterHandlerNames(value:unknown):string[] {
@@ -99,6 +101,7 @@ export function jmeterHandlerNames(value:unknown):string[] {
 export interface JmeterTreeOptions {
   artifactsDir?: string;
   protocolHandlers?: readonly string[];
+  mqttMinimumChecks?: MqttCheckResults;
   projectDir?: string;
   fileSearchPaths?: readonly string[];
   csvSource?: (source: unknown) => string;
@@ -110,7 +113,7 @@ export function jmeterRequestTree(scenario: Obj, catalog: Obj = {}, options: Jme
   return initial + scenarioTree(scenario, catalog, name ? [name] : [], scenario.headers, undefined, options);
 }
 
-export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inputs: JmeterCsvInputs & {protocolArtifactsDir?: string; protocolHandlers?: readonly string[]}) {
+export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inputs: JmeterCsvInputs & Pick<JmeterTreeOptions,"protocolHandlers"|"mqttMinimumChecks"> & {protocolArtifactsDir?: string}) {
   const sources: unknown[] = [];
   // Only visited scenarios contribute inputs. Authored fields are XML escaped,
   // so they cannot introduce one of these temporary processing instructions.
@@ -133,7 +136,7 @@ export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inpu
 
 function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown, options: JmeterTreeOptions): string {
   const grpc=scenario.protocol === 'grpc';
-  only(scenario,[...(grpc ? grpcDefaults : []),...(grpc || scenario.protocol==='http' ? ['protocol'] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
+  only(scenario,[...(grpc ? grpcDefaults : []),...(Object.hasOwn(jmeterProtocolHandlers,String(scenario.protocol)) ? ['protocol'] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
   // The selected scenario initializes variables and global headers for this thread group.
   // Includes have their own sampler defaults and share the thread's current variables.
@@ -150,6 +153,10 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
     const delay = Math.floor(durationMs(think ?? scenario['think-time']));
     const children = (delay ? element('ConstantTimer','ConstantTimerGui','Think-Time',prop('ConstantTimer.delay',delay)) : '')
       + extractors(regex,'regexp') + extractors(json,'jsonpath');
+    if (protocol==='mqtt') {
+      if (redirects!==undefined) throw new Error('follow-redirects is unsupported for MQTT');
+      return mqttSampler(leaf,children,options.mqttMinimumChecks);
+    }
     if (grpc) {
       if (redirects !== undefined) throw new Error('follow-redirects is unsupported for gRPC');
       return grpcSampler(leaf,scenario,options,children);

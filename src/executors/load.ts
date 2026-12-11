@@ -1,6 +1,7 @@
 import {parseCsvRows} from '../csv.js';
 import { recordingEnvironment } from '../services/proxy-recorder.js';
 import { bindRampJmeter } from '../services/jmx-rampup.js';
+import { MqttCheckResults } from './load/jmeter-mqtt.js';
 import { prepareJmeterProtocolPlugins } from './load/jmeter-protocol-plugins.js';
 import { prepareControlPlugins } from './load/jmeter-plugins.js';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -130,6 +131,7 @@ class NativeLoad implements LifecycleInstance {
   private signalName: NodeJS.Signals | null = null;
   private drained = false;
   private observationCount = 0;
+  private readonly mqttChecks = new MqttCheckResults();
   private evidenceDrained = false;
   private evidenceOffset = 0;
   private evidencePending = '';
@@ -262,6 +264,7 @@ class NativeLoad implements LifecycleInstance {
       const searchPaths = this.config.fileSearchPaths ?? [];
       if (!Array.isArray(searchPaths) || searchPaths.some(dir => typeof dir !== 'string')) throw new Error('Invalid JMeter file search paths');
       const samplers = await prepareJmeterRequestTree(scenario,mapping(this.config.scenarioCatalog,'scenarios'),{
+        mqttMinimumChecks:this.mqttChecks,
         projectDir:typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), fileSearchPaths:searchPaths,
         artifactsDir:this.dir, protocolArtifactsDir:root, protocolHandlers, signal:this.owner.signal, functionalMode:this.config.functionalMode === true,
       });
@@ -488,7 +491,9 @@ class NativeLoad implements LifecycleInstance {
         const timestampMs=Number(row.timeStamp), elapsedMs=Number(row.elapsed);
         if (!Number.isFinite(timestampMs) || !Number.isFinite(elapsedMs) || !['true','false'].includes(row.success)) throw new Error('Invalid JMeter timing or outcome');
         const failed = row.success === 'false'; const status=Number(row.responseCode);
-        records.push({timestampMs,elapsedMs,label:row.label ?? '',outcome:!failed?'passed':row.failureMessage && !(Number.isFinite(status) && status >= 400) ? 'failed_assertion':'failed_error_code',...(failed && {code:row.responseCode,message:row.failureMessage || row.responseMessage})});
+        const assertion = this.mqttChecks.failed(row.label ?? '',row.responseCode,row.responseMessage)
+          || row.failureMessage && !(Number.isFinite(status) && status >= 400);
+        records.push({timestampMs,elapsedMs,label:row.label ?? '',outcome:!failed?'passed':assertion?'failed_assertion':'failed_error_code',...(failed && {code:row.responseCode,message:row.failureMessage || row.responseMessage})});
       }
     }
     for (const record of records) { this.observationCount++; await context.emit({kind:'observation',timestamp:record.timestampMs, timestampMs:record.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:record.label,sampleKind:record.kind ?? 'transaction',...(record.workerId && {workerId:record.workerId}),outcome:record.outcome,elapsedMs:record.elapsedMs,...(record.outcome !== 'passed' && {error:{code:record.code,message:record.message}})}); }
@@ -501,7 +506,9 @@ class NativeLoad implements LifecycleInstance {
     this.rampBinding?.observe(sample.groupThreads);
     const status=Number(sample.code), failed=!sample.success;
     const message=sample.assertion || sample.message || '';
-    const outcome=!failed?'passed':sample.assertion && !(Number.isFinite(status) && status >= 400)?'failed_assertion':'failed_error_code';
+    const assertion = !sample.httpSample && this.mqttChecks.failed(sample.label,sample.code,sample.message)
+      || sample.assertion && !(Number.isFinite(status) && status >= 400);
+    const outcome=!failed?'passed':assertion?'failed_assertion':'failed_error_code';
     this.observationCount++;
     await context.emit({kind:'observation',timestamp:sample.timestampMs,timestampMs:sample.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:sample.label,sampleKind:'transaction',outcome,elapsedMs:sample.elapsedMs,...(failed && {error:{code:sample.code,message}})});
     if (!failed) return;

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Extract the fixture broker and clients without starting a system-wide broker on 1883.
+set -euo pipefail
+: "${RUNNER_TEMP:?}" "${GITHUB_ENV:?}"
+dir=$(mktemp -d "$RUNNER_TEMP/mqtt-XXXXXX")
+(
+  cd "$dir"
+  sudo apt-get -qq update
+  apt-get download mosquitto mosquitto-clients
+  packages=(mosquitto_*.deb mosquitto-clients_*.deb)
+  deps=()
+  for deb in "${packages[@]}"; do
+    deps+=("$(dpkg-deb -f "$deb" Depends)")
+    dpkg-deb -x "$deb" extracted
+  done
+  sudo apt-get satisfy --no-install-recommends -y "${deps[@]}"
+)
+printf 'MINIPERF_TEST_MOSQUITTO=%s/extracted/usr/sbin/mosquitto\nMINIPERF_TEST_MOSQUITTO_PUB=%s/extracted/usr/bin/mosquitto_pub\nMINIPERF_TEST_MOSQUITTO_SUB=%s/extracted/usr/bin/mosquitto_sub\n' "$dir" "$dir" "$dir" >> "$GITHUB_ENV"
+node --input-type=module - "$dir" <<'JS'
+import {appendFileSync} from 'node:fs';
+import {resolve,join} from 'node:path';
+import {prepareJmeterProtocolPlugins} from './dist/executors/load/jmeter-protocol-plugins.js';
+const cache=resolve('.native-tools/cache');
+await prepareJmeterProtocolPlugins(join(process.argv[2],'plugins'),'',{plugins:['mqtt-xmeter=2.0.2','jmeter-grpc-request=1.2.6'],'cache-dir':cache},process.env,AbortSignal.timeout(60000));
+appendFileSync(process.env.GITHUB_ENV,'MINIPERF_TEST_JMETER_PROTOCOL_CACHE='+cache+'\n');
+JS

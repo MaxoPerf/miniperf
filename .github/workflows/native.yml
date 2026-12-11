@@ -82,6 +82,8 @@ jobs:
           await prepareControlPlugins(dir,undefined,{'cache-dir':resolve('.native-tools/cache')},process.env,AbortSignal.timeout(60000));
           appendFileSync(process.env.GITHUB_ENV,'MINIPERF_JMETER_PLUGINS='+dir+'\n');
           JS
+      - name: Prepare loopback MQTT broker and verified JMeter protocol plugins
+        run: bash scripts/ci/install-mqtt.sh
       - name: Install pinned functional test runtimes
         shell: bash
         run: |

@@ -32,3 +32,25 @@ For a bridge project, the executor names are `remote-jmeter`, `remote-selenium`,
 Use the same result filter across engines. Unknown outcomes can still have measured latency. A case with known failure and missing duration can still affect a failure criterion. Choosing the passed population keeps only measurements whose outcome has been established. [Result semantics](results.md) · [Functional input and output details](functional-capabilities.json) · [Which workloads can grow and drain](live-control.md) · [Native tool installation](native-tools.md)
 
 Generated Selenium scenarios accept native pointer actions (`doubleClick`, `contextClick`, `mouseDown`, `mouseUp`, `mouseMove`, `mouseOver`, and `mouseOut`), `submit`, `keys`, and `pauseFor`. For example, `doubleClickByID(canvas)` double-clicks the named element and `pauseFor(150ms)` waits within the measured transaction. Use `keysByID(field): KEY_BACKSPACE` to send a WebDriver key without clearing the input. The structured action form uses the same locator list as `click`.
+
+## MQTT with JMeter
+
+A generated JMeter scenario can select `protocol: mqtt`. Its first MQTT sampler downloads the checksum-pinned XMeter 2.0.2 plugin into the normal tool cache during plan preparation. A prewarmed cache also works with `modules.jmeter.downloads-disabled: true`. An authored JMX can select the same plugin with `modules.jmeter.plugins: [mqtt-xmeter=2.0.2]`.
+
+```yaml
+execution:
+  - executor: jmeter
+    scenario: messages
+scenarios:
+  messages:
+    protocol: mqtt
+    requests:
+      - {cmd: connect, addr: 127.0.0.1}
+      - {cmd: publish, topic: readings, message: sample}
+      - {cmd: subscribe, topic: commands, time: 2s, min-count: 1}
+      - {cmd: disconnect}
+```
+
+The generated connection uses MQTT 3.1 over TCP port 1883 and a clean session. Publish and subscribe use QoS 0. Published payloads include the plugin’s timestamp prefix and are sent with retain disabled. A subscriber needs a retained broker message or a concurrent publisher. The generator truncates `time` to whole seconds before emitting the receive window in milliseconds. Each command defaults to its command name as the sample label. A positive integer `min-count` fails the subscriber result when its native received count is below the requested minimum.
+
+A command supplies one transaction and its native elapsed time. The plugin can report zero elapsed milliseconds for a timed subscription. The native result code 200 can accompany a failed message-count check. The live reader uses the authored minimum and the native result message to recognize that check. Raw JTL preserves the plugin’s original verdict, timing and code. MQTT messages have no HTTP request or response body fields. [XMeter plugin](https://github.com/emqx/mqtt-jmeter)
