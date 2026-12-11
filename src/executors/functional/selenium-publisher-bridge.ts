@@ -28,6 +28,9 @@ class TestDataBridge:
                     raise
             else:
                 row = get_from_thread_store('current_iteration')
+            # A generated journey starts at iteration zero when a worker has not supplied a row.
+            if row is None:
+                row = 0
         self.send({'action': action, 'rowIndex': row})
 
     def close(self):
