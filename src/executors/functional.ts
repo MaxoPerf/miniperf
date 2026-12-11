@@ -73,7 +73,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
               if (typeof raw === 'string') { parseAction(`go(${raw})`); continue; }
               if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`Unsupported Selenium navigation at ${index}`);
               const request = raw as Record<string,unknown>;
-              if (Object.keys(request).some(key => !['url','label','actions'].includes(key))) throw new Error(`Unsupported Selenium request option at ${index}`);
+              if (Object.keys(request).some(key => !['url','actions'].includes(key))) throw new Error(`Unsupported Selenium request option at ${index}`);
               if (request.url !== undefined) { if(typeof request.url !== 'string') throw new Error('Invalid Selenium URL'); parseAction(`go(${request.url})`); }
               if (request.actions !== undefined) { if (!Array.isArray(request.actions)) throw new Error('Selenium actions must be a list'); for (const action of request.actions) parseAction(action); }
               if (!request.url && !request.actions) throw new Error('Empty Selenium request');

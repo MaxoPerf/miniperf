@@ -31,4 +31,5 @@ test('generated Selenium rejects unsupported request actions', async()=>{
  const {functionalExecutors}=await import('../dist/executors/functional.js'); const ctx={signal:new AbortController().signal,emit:async()=>{},reportFailure:()=>{}};
  const instance=await functionalExecutors.selenium.create({scenario:{requests:[{url:'https://example.test/',actions:['click']}]}},ctx);
  try{await assert.rejects(instance.prepare(ctx),/Unsupported Selenium/);}finally{await instance.postProcess(ctx);}
+ const labeled=await functionalExecutors.selenium.create({scenario:{requests:[{url:'https://example.test/',label:'checkout'}]}},ctx);try{await assert.rejects(labeled.prepare(ctx),/Unsupported Selenium/);}finally{await labeled.postProcess(ctx);}
 });
