@@ -1,5 +1,5 @@
 import { recordingEnvironment } from '../services/proxy-recorder.js';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, resolve } from 'node:path';
@@ -259,6 +259,20 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
         if (child.exitCode === null && child.signalCode === null && child.pid) {
           let stopError: unknown;
           try { await robotIterations?.requestStop(); } catch (error) { stopError = error; }
+          if (robotIterations && process.platform === 'win32') {
+            // robot.exe can own both the selected interpreter and its suite driver.
+            // Terminate the tree before the launcher exits and loses that relationship.
+            const pid = child.pid;
+            await new Promise<void>((resolveStop, rejectStop) => {
+              execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {windowsHide:true}, error => {
+                if (error && child?.exitCode === null && child.signalCode === null) rejectStop(error);
+                else resolveStop();
+              });
+            });
+            await close;
+            if (stopError) throw stopError;
+            return;
+          }
           try { if (process.platform !== 'win32') process.kill(-child.pid, 'SIGTERM'); else child.kill('SIGTERM'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
           const timer = setTimeout(() => { try { if (child?.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL'); else child?.kill('SIGKILL'); } catch {} }, 3000);
           try { await close; } finally { clearTimeout(timer); }

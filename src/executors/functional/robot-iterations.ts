@@ -25,11 +25,26 @@ export function robotCommandLine(value: unknown): Record<string,string> {
   return options;
 }
 
-// Enter through the configured Robot command, including its selected interpreter,
-// environment and package paths. Replace the bootstrap before any authored suite runs.
-const bootstrap = `*** Test Cases ***
+// Keep the configured launcher’s Python environment while the authored suites run.
+const bootstrap = `*** Settings ***
+Library    launch_driver.py
+*** Test Cases ***
 Run configured suites
-    Evaluate    os.execv(sys.executable, [sys.executable, os.environ["MINIPERF_ROBOT_DRIVER"], json.dumps(sys.path)])    modules=os,sys,json
+    Launch Driver
+`;
+
+const launcher = `import json
+import os
+import subprocess
+import sys
+
+def launch_driver():
+    args = [sys.executable, os.environ["MINIPERF_ROBOT_DRIVER"], json.dumps(sys.path)]
+    if os.name == 'nt':
+        # The Windows C runtime cannot replace a process in place. Wait for the
+        # driver and let subprocess quote the JSON argument on the command line.
+        os._exit(subprocess.call(args))
+    os.execv(sys.executable, args)
 `;
 
 const driver = `import json
@@ -91,6 +106,7 @@ export async function prepareRobotIterations(dir: string, script: string, load: 
   const runner = join(dir,'robot-iterations.py'), suite = join(dir,'iterations.robot');
   await writeFile(runner,driver,{mode:0o600});
   await writeFile(suite,bootstrap,{mode:0o600});
+  await writeFile(join(dir,'launch_driver.py'),launcher,{mode:0o600});
   const overrides = robotCommandLine(wrapper.cmdline);
   const reserved: string[] = [];
   function outputPath(key: string, prefix: string, suffix: string) {
