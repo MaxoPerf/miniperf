@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { dotnetSchedule } from '../dist/executors/functional/dotnet-schedule.js';
 import { copyFile,mkdtemp,mkdir,readFile,readdir,rm,writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
@@ -19,7 +21,7 @@ for (const framework of ['nunit','xunit']) test('native scheduled '+framework+' 
   await writeFile(join(dir,'Fixture.cs'),`using System; using System.Net.Http; using System.Threading; using ${framework==='nunit'?'NUnit.Framework':'Xunit'};
 public class Fixture {
   static int count; static HttpClient http = new HttpClient();
-  [${attr}] public void Witness() { var n=Interlocked.Increment(ref count); http.GetStringAsync(Environment.GetEnvironmentVariable("DOTNET_WITNESS") + "?seq=" + n + "&pid=" + Environment.ProcessId).GetAwaiter().GetResult(); }
+  [${attr}] public void Witness() { using var stdout = new System.IO.StreamWriter(Console.OpenStandardOutput()); stdout.Write("DONE 1 1"); stdout.Flush(); var n=Interlocked.Increment(ref count); http.GetStringAsync(Environment.GetEnvironmentVariable("DOTNET_WITNESS") + "?seq=" + n + "&pid=" + Environment.ProcessId).GetAwaiter().GetResult(); }
   [${attr}] public void Failure() { ${framework==='nunit'?'Assert.That(1,Is.EqualTo(2));':'Assert.Equal(2,1);'} }
   [${framework==='nunit'?'Test, Ignore("intentional")':'Fact(Skip="intentional")'}] public void Skips() {}
 }`);
@@ -86,4 +88,18 @@ public class Fixture {
     await mkdir(process.env.MINIPERF_DOTNET_RECEIPTS,{recursive:true});
     await writeFile(join(process.env.MINIPERF_DOTNET_RECEIPTS,framework+'.json'),JSON.stringify(receipts,null,2)+'\n');
   }
+});
+
+test('native acknowledgement channel ignores test output and rejects duplicate completions',()=>{
+  const process = Object.assign(new EventEmitter(), {stdin:new PassThrough(), stdout:new PassThrough()});
+  const scheduler = dotnetSchedule({workers:1, iterations:2, duration:0, rampSeconds:0},'test-channel');
+  const sent = [];
+  process.stdin.on('data',data=>sent.push(JSON.parse(data)));
+  scheduler.bind(process);
+  process.stdout.write('READY\nDONE 1 1\ntest-channel READY\n');
+  assert.deepEqual(sent.map(row=>row.Iteration),[1]);
+  process.stdout.write('test-channel DONE 1 1\ntest-channel DONE 1 1\n');
+  assert.deepEqual(sent.map(row=>row.Iteration),[1,2]);
+  assert.throws(()=>scheduler.verify(),/Unexpected .NET suite acknowledgement/);
+  process.emit('close');
 });

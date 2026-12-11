@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Xml.Linq;
 using NUnit.Engine;
 
@@ -24,16 +23,12 @@ sealed class NUnitSuite : Suite, ITestEventListener
         var node = XElement.Parse(xml);
         if (node.Name != "test-case") return;
         Interlocked.Increment(ref cases);
-        var status = (string?)node.Attribute("result") switch {
-            "Passed" => "passed", "Failed" => "failed", "Skipped" => "skipped", _ => "unknown"
-        };
-        string? failureKind = status != "failed" ? null : node.Attribute("label") == null ? "assertion" : "unknown";
         var detail = node.Element("failure") ?? node.Element("reason");
-        var label = node.Attribute("classname")?.Value + "::" + node.Attribute("name")?.Value;
-        var hasStart = DateTimeOffset.TryParse((string?)node.Attribute("start-time"),CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeUniversal, out var start);
-        var hasDuration = double.TryParse((string?)node.Attribute("duration"), CultureInfo.InvariantCulture, out var duration);
-        report.Add(worker,label,status,hasDuration ? duration*1000 : null,hasStart ? start.ToUnixTimeMilliseconds() : null,
-            failureKind,(string?)detail?.Element("message"),(string?)detail?.Element("stack-trace"));
+        report.Add(worker, new {
+            result=(string?)node.Attribute("result"), name=(string?)node.Attribute("name"),
+            classname=(string?)node.Attribute("classname"), label=(string?)node.Attribute("label"),
+            start=(string?)node.Attribute("start-time"), duration=(string?)node.Attribute("duration"),
+            message=(string?)detail?.Element("message"), stacktrace=(string?)detail?.Element("stack-trace")
+        });
     }
 }

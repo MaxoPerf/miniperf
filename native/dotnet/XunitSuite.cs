@@ -10,11 +10,16 @@ sealed class XunitSuite : Suite
     {
         runner = AssemblyRunner.WithoutAppDomain(assembly);
         // xUnit v2 has a terminal callback per outcome. TestFinished also follows failures and skips.
-        string Label(TestInfo item) => item.TypeName + "::" + item.TestDisplayName;
-        runner.OnTestPassed = item => report.Add(worker,Label(item),"passed",(double)item.ExecutionTime*1000,null);
-        runner.OnTestFailed = item => report.Add(worker,Label(item),"failed",(double)item.ExecutionTime*1000,null,
-            item.ExceptionType.StartsWith("Xunit.Sdk.",StringComparison.Ordinal) ? "assertion" : "unknown",item.ExceptionMessage,item.ExceptionStackTrace);
-        runner.OnTestSkipped = item => report.Add(worker,Label(item),"skipped",null,null,null,item.SkipReason);
+        runner.OnTestPassed = item => report.Add(worker, new {
+            result="Passed", classname=item.TypeName, name=item.TestDisplayName, duration=item.ExecutionTime
+        });
+        runner.OnTestFailed = item => report.Add(worker, new {
+            result="Failed", classname=item.TypeName, name=item.TestDisplayName, duration=item.ExecutionTime,
+            exception=item.ExceptionType, message=item.ExceptionMessage, stacktrace=item.ExceptionStackTrace
+        });
+        runner.OnTestSkipped = item => report.Add(worker, new {
+            result="Skipped", classname=item.TypeName, name=item.TestDisplayName, message=item.SkipReason
+        });
         runner.OnErrorMessage = item => error = item.ExceptionMessage;
         runner.OnExecutionComplete = item => { total = item.TotalTests; completed.Set(); };
     }

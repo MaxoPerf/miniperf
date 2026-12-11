@@ -1,11 +1,14 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
-import { copyFile, mkdir, mkdtemp, open, readFile, stat, writeFile } from 'node:fs/promises';
+import { appendFile, writeFile, copyFile, mkdir, mkdtemp, open, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { LifecycleContext } from '@maxoperf/miniperf-sdk';
 import { durationMs } from '../../plan.js';
-import { caseEvents, type FunctionalCase, type FunctionalIdentity } from './readers.js';
+import { dotnetSchedule } from './dotnet-schedule.js';
+import { dotnetCase } from './dotnet-results.js';
+import { caseEvents, type FunctionalIdentity } from './readers.js';
 
 type Settings = Record<string,unknown>;
 export function usesDotnetLoad(executor:string, load:Settings) {
@@ -41,14 +44,16 @@ export async function prepareDotnetLoad(dir:string, assembly:string, command:str
   }
   const resultDir=artifactsDir ? await mkdtemp(join(artifactsDir,identity.executor+'-')) : dir;
   const report=join(resultDir,'case-events.ndjson');
+  const callbacks=join(dir,'native-callbacks.ndjson');
   const decoder=new StringDecoder('utf8');
   let offset=0, pending='', count=0;
+  const channel=randomUUID();
+  const schedule=dotnetSchedule({iterations,duration,workers,rampSeconds},channel);
   return {
-    args:[join(host,'bin','Debug','net8.0','FunctionalHost.dll'),identity.executor,assembly,report,
-      ...[iterations,duration,workers,rampSeconds].map(String)],
-    stop:()=>writeFile(report+'.stop',''),
+    args:[join(host,'bin','Debug','net8.0','FunctionalHost.dll'),identity.executor,assembly,callbacks,channel],
+    bind:schedule.bind, stop:schedule.stop,
     async drain(context:LifecycleContext) {
-      const file=await open(report,'r').catch(error=>{if(error.code!=='ENOENT')throw error;});
+      const file=await open(callbacks,'r').catch(error=>{if(error.code!=='ENOENT')throw error;});
       if(!file) return;
       try {
         const buffer=Buffer.alloc(64*1024);
@@ -59,11 +64,9 @@ export async function prepareDotnetLoad(dir:string, assembly:string, command:str
           const lines=(pending+decoder.write(buffer.subarray(0,bytesRead))).split('\n');
           pending=lines.pop()!;
           if (pending.length>16*1024*1024) throw new Error('.NET case record exceeds 16 MiB');
-          for(const line of lines) {
-            const row=JSON.parse(line) as FunctionalCase & {workerId:string;workerAdmittedAtMs:number;startTimeMs:number|null};
-            if (!/^worker_[1-9]\d*$/.test(row.workerId) || !row.label || !Number.isSafeInteger(row.timestampMs) ||
-                !['passed','failed','skipped','unknown'].includes(row.status) ||
-                (row.elapsedMs!==null && (!Number.isFinite(row.elapsedMs) || row.elapsedMs<0))) throw new Error('Invalid .NET native case');
+          const rows=lines.map(line=>dotnetCase(JSON.parse(line),identity.executor));
+          if (rows.length) await appendFile(report,rows.map(row=>JSON.stringify(row)+'\n').join(''));
+          for(const row of rows) {
             for(const event of caseEvents([row],identity)) await context.emit({...event,workerId:row.workerId,workerAdmittedAtMs:row.workerAdmittedAtMs,
               ...(row.startTimeMs !== null && {startTimeMs:row.startTimeMs})});
             count++;
@@ -72,7 +75,9 @@ export async function prepareDotnetLoad(dir:string, assembly:string, command:str
       } finally {await file.close();}
     },
     async verifyComplete() {
-      if(!count || pending || await readFile(report+'.complete','utf8')!==String(count)) throw new Error('Incomplete .NET native case report');
+      schedule.verify();
+      if(!count || pending || await readFile(callbacks+'.complete','utf8')!==String(count)) throw new Error('Incomplete .NET native case report');
+      await writeFile(report+'.complete',String(count));
     },
   };
 }

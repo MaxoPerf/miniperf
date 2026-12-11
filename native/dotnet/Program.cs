@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using NUnit.Engine;
@@ -8,65 +7,65 @@ catch (Exception error) { Console.Error.WriteLine(error); return 1; }
 
 static async Task Run(string[] args)
 {
-    if (args.Length != 7) throw new ArgumentException("Expected framework, assembly, report, iterations, duration, workers and ramp.");
+    if (args.Length != 4) throw new ArgumentException("Expected framework, assembly, report path and channel.");
     var framework = args[0];
-    var assembly = Path.GetFullPath(args[1]);
-    Assembly.LoadFrom(assembly);
+    var target = Path.GetFullPath(args[1]);
+    // Test output remains available on stderr. These streams belong to the controller.
+    var commands = Console.In;
+    var acknowledgements = Console.Out;
+    void Acknowledge(string message) => acknowledgements.WriteLine("\n" + args[3] + " " + message);
+    Console.SetIn(TextReader.Null);
+    Console.SetOut(Console.Error);
+    Assembly.LoadFrom(target);
     using var report = new CaseReport(args[2]);
-    var iterations = int.Parse(args[3]);
-    var duration = int.Parse(args[4]);
-    var workers = int.Parse(args[5]);
-    var ramp = int.Parse(args[6]);
     using var engine = framework == "nunit" ? TestEngineActivator.CreateInstance() : null;
-    var package = new TestPackage(assembly);
+    var package = new TestPackage(target);
     if (engine != null)
     {
         using var discovery = engine.GetRunner(package);
         if (discovery.CountTestCases(TestFilter.Empty) == 0) throw new InvalidOperationException("No NUnit tests discovered.");
     }
-    var clock = Stopwatch.StartNew();
-    var tasks = new List<Task>();
-    var spacing = ramp / workers;
-    var stop = args[2] + ".stop";
-    using var abort = new CancellationTokenSource();
+    var suites = new Dictionary<int,Suite>();
+    var running = new Dictionary<int,Task>();
+    Acknowledge("READY");
     try
     {
-        for (var index = 1; index <= workers && !File.Exists(stop); index++)
+        while (await commands.ReadLineAsync() is string line)
         {
-            var worker = $"worker_{index}";
-            Suite suite = framework == "nunit"
-                ? new NUnitSuite(engine!.GetRunner(package), report, worker)
-                : new XunitSuite(assembly, report, worker);
-            report.Admit(worker);
-            tasks.Add(Task.Run(() =>
+            var command = JsonSerializer.Deserialize<Execute>(line) ?? throw new InvalidDataException("Missing suite command.");
+            if (!suites.TryGetValue(command.Worker, out var suite))
+            {
+                var id = $"worker_{command.Worker}";
+                suite = framework == "nunit" ? new NUnitSuite(engine!.GetRunner(package), report, id)
+                    : new XunitSuite(target, report, id);
+                suites.Add(command.Worker, suite);
+                report.Admit(id, command.AdmittedAtMs);
+            }
+            running.TryGetValue(command.Worker, out var prior);
+            running[command.Worker] = Task.Run(async () =>
             {
                 try
                 {
-                    using (suite)
-                    for (var iteration = 1; !File.Exists(stop) && !abort.IsCancellationRequested; iteration++)
-                    {
-                        suite.Run();
-                        if ((iterations > 0 && iteration >= iterations) || (duration > 0 && clock.Elapsed.TotalSeconds > duration)) break;
-                    }
+                    if (prior != null) await prior;
+                    suite.Run();
+                    Acknowledge($"DONE {command.Worker} {command.Iteration}");
                 }
-                catch { abort.Cancel(); throw; }
-            }));
-            if (spacing > 0 && index < workers)
-            {
-                var next = clock.Elapsed + TimeSpan.FromSeconds(spacing);
-                while (!File.Exists(stop))
+                catch (Exception error)
                 {
-                    var remaining = (next - clock.Elapsed).TotalMilliseconds;
-                    if (remaining <= 0) break;
-                    await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(remaining, 100)), abort.Token);
+                    Console.Error.WriteLine(error);
+                    Acknowledge("ERROR");
+                    throw;
                 }
-            }
+            });
         }
+        await Task.WhenAll(running.Values);
     }
-    finally { await Task.WhenAll(tasks); }
+    finally { foreach (var suite in suites.Values) suite.Dispose(); }
     if (report.Count == 0) throw new InvalidOperationException("No native test results were received.");
     File.WriteAllText(args[2] + ".complete", report.Count.ToString());
 }
+
+record Execute(int Worker, int Iteration, long AdmittedAtMs);
 
 abstract class Suite : IDisposable
 {
@@ -78,20 +77,18 @@ sealed class CaseReport : IDisposable
 {
     readonly StreamWriter file;
     readonly Dictionary<string,long> admissions = new();
-    public void Admit(string worker)
+    public void Admit(string worker, long admittedAtMs)
     {
-        lock (file) admissions.Add(worker, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        lock (file) admissions.Add(worker, admittedAtMs);
     }
     public int Count { get; private set; }
     public CaseReport(string path) { file = new StreamWriter(path) { AutoFlush = true }; }
-    public void Add(string workerId, string label, string status, double? elapsedMs, long? startTimeMs,
-        string? failureKind = null, string? message = null, string? stacktrace = null)
+    public void Add(string workerId, object callback)
     {
         lock (file)
         {
-            // Ordered completion callbacks supply event time even when a framework has no start clock.
             var timestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            file.WriteLine(JsonSerializer.Serialize(new {workerId,workerAdmittedAtMs=admissions[workerId],label,status,elapsedMs,startTimeMs,timestampMs,failureKind,message,stacktrace}));
+            file.WriteLine(JsonSerializer.Serialize(new {workerId,workerAdmittedAtMs=admissions[workerId],timestampMs,callback}));
             Count++;
         }
     }

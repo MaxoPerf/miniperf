@@ -14,7 +14,7 @@ scenarios:
     script: build/CheckoutTests.dll
 ```
 
-Each worker runs the whole assembly three times in this example. All workers share one test assembly process. The one-second gap between worker launches comes from integer division of the three-second ramp by two workers. Worker IDs identify the native runners that received the test callbacks. Parallel methods within an assembly remain subject to the framework’s own settings.
+The TypeScript executor admits each worker, sends one suite invocation at a time, and checks its count and the shared deadline when the native host acknowledges completion. The CLR bridge retains a framework runner handle per worker and forwards native callback fields. TypeScript converts those fields into functional cases and transaction samples. Each worker runs the whole assembly three times in this example. All workers share one test assembly process. The one-second gap between worker launches comes from integer division of the three-second ramp by two workers. Worker IDs identify the native runners that received the test callbacks. Parallel methods within an assembly remain subject to the framework’s own settings.
 
 `hold-for` is truncated to whole seconds and measured from the start of the worker group. Each worker finishes an iteration before checking its own count and the shared deadline. The first reached limit stops that worker. A ramp or a positive hold shorter than one second with no iteration limit can leave both native stop limits at zero. Supply an iteration limit for a bounded run.
 
