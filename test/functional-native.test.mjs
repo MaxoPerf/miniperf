@@ -56,3 +56,21 @@ test('native TestNG runs compiled classes and preserves case verdicts', {skip:(!
     assert.ok(error);assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed']);
   } finally {await rm(dir,{recursive:true,force:true});}
 });
+
+test('native NUnit project reports pass and failure through dotnet', {skip:(!process.env.MINIPERF_TEST_DOTNET || !process.env.MINIPERF_TEST_NUGET_PACKAGES) && 'Set MINIPERF_TEST_DOTNET and MINIPERF_TEST_NUGET_PACKAGES'}, async () => {
+  const dir=await mkdtemp(join(tmpdir(),'functional-nunit-'));
+  try { await writeFile(join(dir,'cases.csproj'), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0"/><PackageReference Include="NUnit" Version="4.3.2"/><PackageReference Include="NUnit3TestAdapter" Version="5.0.0"/></ItemGroup></Project>`);
+    await writeFile(join(dir,'Tests.cs'),`using NUnit.Framework; public class Tests { [Test] public void Pass() { Assert.That(1, Is.EqualTo(1)); } [Test] public void Fail() { Assert.That(1, Is.EqualTo(2)); } }`);
+    const {events,error}=await execute('nunit',dir,'cases.csproj',process.env.MINIPERF_TEST_DOTNET);
+    assert.ok(error);assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed']);
+  } finally {await rm(dir,{recursive:true,force:true});}
+});
+
+test('native xUnit project reports pass and failure through dotnet', {skip:(!process.env.MINIPERF_TEST_DOTNET || !process.env.MINIPERF_TEST_NUGET_PACKAGES) && 'Set MINIPERF_TEST_DOTNET and MINIPERF_TEST_NUGET_PACKAGES'}, async () => {
+  const dir=await mkdtemp(join(tmpdir(),'functional-xunit-'));
+  try { await writeFile(join(dir,'cases.csproj'), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0"/><PackageReference Include="xunit" Version="2.9.3"/><PackageReference Include="xunit.runner.visualstudio" Version="3.0.2"/></ItemGroup></Project>`);
+    await writeFile(join(dir,'Tests.cs'),`using Xunit; public class Tests { [Fact] public void Pass() { Assert.Equal(1,1); } [Fact] public void Fail() { Assert.Equal(1,2); } }`);
+    const {events,error}=await execute('xunit',dir,'cases.csproj',process.env.MINIPERF_TEST_DOTNET);
+    assert.ok(error);assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed']);
+  } finally {await rm(dir,{recursive:true,force:true});}
+});

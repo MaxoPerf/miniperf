@@ -49,3 +49,19 @@ export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity
 export function parseFunctionalReport(format:'junit-xml'|'playwright-json', text:string, identity:FunctionalIdentity): SampleEvent[] {
   return caseEvents(format === 'junit-xml' ? readJUnitCases(text) : readPlaywrightCases(text).cases, identity);
 }
+export function readTrxCases(text: string): FunctionalCase[] {
+  if (XMLValidator.validate(text) !== true) throw new Error('Invalid TRX XML');
+  const root = new XMLParser({ignoreAttributes:false,attributeNamePrefix:'@_',parseAttributeValue:false}).parse(text)?.TestRun;
+  if (!root || !root.Results) throw new Error('Missing TRX results');
+  const definitions = new Map<string,string>();
+  for (const test of array(root.TestDefinitions?.UnitTest)) definitions.set(test['@_id'], [test.TestMethod?.['@_className'],test['@_name']].filter(Boolean).join('::'));
+  return array(root.Results.UnitTestResult).map(item => {
+    const raw = item['@_outcome'];
+    const status = raw === 'Passed' ? 'passed' : raw === 'NotExecuted' ? 'skipped' : raw === 'Failed' ? 'failed' : 'broken';
+    const match = /^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$/.exec(item['@_duration'] ?? '');
+    if (!match || !item['@_testName']) throw new Error('Invalid TRX case');
+    const elapsedMs = (Number(match[1])*3600 + Number(match[2])*60 + Number(match[3]))*1000;
+    const date = Date.parse(item['@_startTime'] ?? '');
+    return { label: definitions.get(item['@_testId']) ?? item['@_testName'], status, timestampMs: Number.isFinite(date)?date:Date.now(), elapsedMs, ...(item.Output?.ErrorInfo?.Message ? {message:String(item.Output.ErrorInfo.Message)} : {}) };
+  });
+}
