@@ -1,9 +1,9 @@
 import { open, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ResultAggregator, type SampleObservation } from './results.js';
+import { ResultAggregator, type MeasuredObservation } from './results.js';
 
 export interface ErrorDetail { responseCode?: string; responseMessage?: string }
-export interface LdjsonOptions { directory: string; maxBufferedSamples?: number; flushIntervalMs?: number; allowedLatenessMs?: number }
+export interface LdjsonOptions { onClosedSecond?: (timestampMs: number) => void; directory: string; maxBufferedSamples?: number; flushIntervalMs?: number; allowedLatenessMs?: number }
 type ErrorBucket = { timestamp: number; scenario_id: string; scenario_ref: string; executor: string; label: string; responseCode: string; responseMessage: string; errorType: 'assertion' | 'error'; sample_count: number };
 interface Bucket { aggregate: ResultAggregator; errors: Map<string, ErrorBucket>; samples: number }
 
@@ -29,6 +29,7 @@ export class LdjsonWriter {
   private readonly kpi: FileHandle;
   private readonly error: FileHandle;
   private readonly max: number;
+  private onClosedSecond?: (timestampMs: number) => void;
   private readonly pending = new Map<number, Bucket>();
   private buffered = 0;
   private watermark = -Infinity;
@@ -48,6 +49,7 @@ export class LdjsonWriter {
     const kpi = await reserve(options.directory, 'maxoperf-kpis');
     try {
       const writer = new LdjsonWriter(kpi, await reserve(options.directory, 'maxoperf-errors'), max);
+      writer.onClosedSecond = options.onClosedSecond;
       if (interval) {
         writer.timer = setInterval(() => {
           if (!writer.closing && writer.pending.size) {
@@ -67,7 +69,7 @@ export class LdjsonWriter {
     this.chain = task.catch(error => { this.failure ??= error; });
     return task;
   }
-  add(observation: SampleObservation, detail?: ErrorDetail): Promise<void> {
+  add(observation: MeasuredObservation, detail?: ErrorDetail): Promise<void> {
     return this.enqueue(() => {
       if (!observation.scenarioRef) throw new Error('scenarioRef is required for result output');
       if (!observation.label || observation.label === 'COMBINED') throw new Error('A nonempty non-reserved sample label is required');
@@ -77,10 +79,12 @@ export class LdjsonWriter {
       if (this.buffered >= this.max) throw new Error('LDJSON buffer capacity exceeded; flush before adding more samples');
       let bucket = this.pending.get(second);
       if (!bucket) { bucket = {aggregate: new ResultAggregator(), errors:new Map(), samples:0}; this.pending.set(second, bucket); }
-      bucket.aggregate.add(observation);
-      bucket.aggregate.add({...observation, label:'COMBINED'});
+      for (const label of [observation.label,'COMBINED']) {
+        if (observation.outcome==='unclassified') bucket.aggregate.addHistorical({...observation,label});
+        else bucket.aggregate.add({...observation,label});
+      }
       const errorDetail = detail ?? (observation.error && {responseCode: observation.error.code, responseMessage: observation.error.message});
-      if (errorDetail && observation.outcome !== 'passed') for (const label of [observation.label, 'COMBINED']) {
+      if (errorDetail && observation.outcome !== 'passed' && observation.outcome !== 'unclassified') for (const label of [observation.label, 'COMBINED']) {
         const e: ErrorBucket = {timestamp:second, scenario_id:observation.scenarioId, scenario_ref:observation.scenarioRef, executor:observation.executor, label, responseCode:redact(errorDetail.responseCode ?? ''), responseMessage:redact(errorDetail.responseMessage ?? ''), errorType:observation.outcome === 'failed_assertion' ? 'assertion' : 'error', sample_count:1};
         const key = JSON.stringify([e.scenario_id,e.scenario_ref,e.executor,e.label,e.responseCode,e.responseMessage,e.errorType]);
         const existing = bucket.errors.get(key); if (existing) existing.sample_count++; else bucket.errors.set(key,e);
@@ -97,16 +101,20 @@ export class LdjsonWriter {
   private async flushBuckets(before: number): Promise<void> {
     for (const [second, bucket] of [...this.pending].sort((a,b) => a[0]-b[0])) {
       if (second * 1000 >= before) continue;
-      const rows = [...bucket.aggregate.buckets({outcome:'all'}), ...bucket.aggregate.buckets()];
+      const blended=bucket.aggregate.buckets({outcome:'all'});
+      const dimension=(r:typeof blended[number])=>JSON.stringify([r.scenarioId,r.scenarioRef,r.executor,r.label,r.sampleKind,r.stepLabel]);
+      const incomplete=new Set(blended.filter(r=>r.unclassified).map(dimension));
+      const rows=[...blended,...bucket.aggregate.buckets().filter(row=>!incomplete.has(dimension(row)))];
       const kpiLines = rows.map(row => {
         if (!row.rtHist || row.minRtMs === null || row.maxRtMs === null || row.avgRtSeconds === null || row.stddevRtMs === null) throw new Error('Missing segmented response-time histogram');
         const base = {schema_version:1, timestamp:second, scenario_id:row.scenarioId, scenario_ref:row.scenarioRef, executor:row.executor, source_kind:'kpi', label:row.label, sample_kind:row.sampleKind, step_label:row.stepLabel ?? '', outcome:row.outcome, count:row.count, sum_rt_ms:row.sumRtMs, sumsq_rt_ms:row.sumsqRtMs, min_rt_ms:row.minRtMs, max_rt_ms:row.maxRtMs, rt_hist:row.rtHist};
-        return row.outcome === 'all' ? {...base, throughput:row.count, succ:row.outcomes.passed, fail:row.outcomes.failed_error_code + row.outcomes.failed_assertion, avg_rt:row.avgRtSeconds, stdev_rt:row.stddevRtMs / 1000, elapsed:row.avgRtSeconds * 1000} : base;
+        return row.outcome === 'all' ? {...base, throughput:row.count, ...(row.unknownVerdicts ? {} : {succ:row.outcomes.passed, fail:row.knownFailures}), avg_rt:row.avgRtSeconds, stdev_rt:row.stddevRtMs / 1000, elapsed:row.avgRtSeconds * 1000} : base;
       });
       const errorLines = [...bucket.errors.values()].map(item => ({schema_version:1, source_kind:'error', aggregation:'1s', ...item, success:false, throughput:item.sample_count, fail:item.sample_count, elapsed:0, avg_rt:0}));
       if (kpiLines.length) await this.kpi.writeFile(kpiLines.map(row => JSON.stringify(row)).join('\n') + '\n');
       if (errorLines.length) await this.error.writeFile(errorLines.map(row => JSON.stringify(row)).join('\n') + '\n');
       this.pending.delete(second); this.buffered -= bucket.samples;
+      this.onClosedSecond?.(second * 1000);
     }
   }
   finalize(): Promise<void> {

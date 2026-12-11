@@ -79,7 +79,7 @@ export function createBuiltinReporter(name:string, spec:Record<string,unknown>, 
   if (name === 'final-stats' || name === 'final_stats') return {async flush() {
     const summary=options.results.snapshot();
     if (!summary.count) {options.output('No samples recorded'); return;}
-    const failed=summary.outcomes.failed_assertion+summary.outcomes.failed_error_code;
+    const failed=summary.knownFailures;
     if (spec.summary !== false) options.output(`Samples count: ${summary.count}, ${(failed*100/summary.count).toFixed(2)}% failures`);
     if (spec.percentiles !== false && summary.timingAvailable) {
       options.output(`Average response time: ${summary.avgRtSeconds!.toFixed(3)}s`);

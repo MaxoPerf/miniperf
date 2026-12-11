@@ -30,4 +30,6 @@ node dist/cli.js -lint example.yml
 
 To run an external executor, install its npm package in the project containing your configuration and list it in `settings.plugins`. Select the executor using its manifest ID and contribution name, for example `example:local`. An unregistered executor produces an error before execution. The [SDK guide](packages/sdk/README.md) describes how to build a plugin.
 
-`npm test` packs both packages, installs them in a clean consumer project, starts two executions from YAML and verifies the samples and final reporter flush. Built-in native engine adapters and managed execution are in development.
+`npm test` packs both packages, installs them in a clean consumer project, starts two executions from YAML and verifies the samples and final reporter flush. Native engine coverage is in development. The CLI writes per-second KPI and error records under the configured artifact directory. A threshold can fail the run even when the displayed transaction filter hides the slow or failed sample.
+
+Use `miniperf assistant` for local authoring and results, or launch `miniperf mcp` over stdio from an external coding assistant. The [assistant guide](docs/assistants.md), [terminal guide](docs/terminal.md), [native tool guide](docs/native-tools.md) and [schema catalog](docs/schemas.md) cover the implemented interfaces.

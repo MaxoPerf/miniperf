@@ -15,7 +15,10 @@
     "packages/*"
   ],
   "bin": {
-    "miniperf": "./dist/cli.js"
+    "miniperf": "./dist/cli.js",
+    "jmx2yaml": "./dist/converters/jmx2yaml.js",
+    "soapui2yaml": "./dist/converters/soapui2yaml.js",
+    "swagger2yaml": "./dist/converters/swagger2yaml.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -36,17 +39,21 @@
   ],
   "scripts": {
     "build": "npm run build --workspace @maxoperf/miniperf-sdk && tsc -p tsconfig.json",
-    "test": "npm run build && node --test test/*.test.mjs",
+    "test": "npm run build && node --test test/*.test.mjs packages/sdk/test/*.test.mjs",
     "check:schemas": "node scripts/check-schemas.mjs"
   },
   "dependencies": {
     "@maxoperf/miniperf-sdk": "0.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "ajv": "^8.17.1",
+    "fast-xml-parser": "^5.12.1",
+    "saxes": "^6.0.0",
     "semver": "^7.8.6",
     "tar": "^8.1.7",
     "undici": "^7.16.0",
     "yaml": "^2.8.1",
-    "yauzl": "^3.4.0"
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

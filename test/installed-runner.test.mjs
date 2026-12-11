@@ -49,7 +49,8 @@ test('installed runner discovers an independent plugin, schedules work and flush
     execution:[{executor:'instrument:case',scenario:'first'}, {executor:'instrument:case',scenario:'later',delay:'20ms'}],
     scenarios:{first:{label:'first'},later:{label:'later'}}, reporting:['instrument:trace']};
   await writeFile(join(project,'test.yml'),stringify(config));
-  const child = spawn(process.execPath,[join(project,'node_modules/@maxoperf/miniperf/dist/cli.js'), '-n', 'test.yml'],{
+  const executable=join(project, 'node_modules', '.bin', process.platform==='win32'?'miniperf.cmd':'miniperf');
+  const child = spawn(executable,['-n', 'test.yml'],{shell:process.platform==='win32',
     cwd:project,env:{...process.env,HOME:home,MINIPERF_EVIDENCE:project},stdio:['ignore','pipe','pipe']});
   let stdout = '', stderr = '';
   child.stdout.on('data', v => {stdout += v}); child.stderr.on('data', v => {stderr += v});

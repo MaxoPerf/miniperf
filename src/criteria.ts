@@ -83,7 +83,7 @@ function valueFor(c: Criterion, s: ResultSummary): number | null {
   if (subject === 'bytes') return s.bytes;
   let count: number;
   if (subject.startsWith('succ')) count = s.outcomes.passed;
-  else if (subject.startsWith('fail')) count = s.outcomes.failed_error_code + s.outcomes.failed_assertion;
+  else if (subject.startsWith('fail')) count = s.knownFailures;
   else if (subject.startsWith('rc')) {
     if (!s.responseCodes) return null;
     const pattern = subject.slice(2).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');

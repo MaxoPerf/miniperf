@@ -16,6 +16,8 @@ export interface SampleObservation {
   responseCode?: string; bytes?: number; latencyMs?: number; connectMs?: number;
   concurrency?: number; partitionId?: string;
 }
+export type HistoricalObservation = Omit<SampleObservation, 'outcome'> & { outcome: 'unclassified'; failureObserved?: boolean };
+export type MeasuredObservation = SampleObservation | HistoricalObservation;
 export interface ResultFilter {
   scenarioId?: string; scenarioRef?: string; executor?: string; label?: string;
   sampleKind?: SampleKind; stepLabel?: string; outcome?: SampleOutcome | 'all';
@@ -25,6 +27,9 @@ export interface ResultFilter {
 export interface ResultSummary {
   count: number;
   outcomes: Record<SampleOutcome, number>;
+  knownFailures: number;
+  unclassified: number;
+  unknownVerdicts: number;
   sumRtMs: number | null; sumsqRtMs: number | null; minRtMs: number | null; maxRtMs: number | null;
   avgRtSeconds: number | null; stddevRtMs: number | null;
   rtHist: Record<string, number> | null; p95Ms: number | null; p99Ms: number | null;
@@ -40,7 +45,8 @@ export interface ResultBucket extends ResultSummary {
 }
 interface Bucket {
   timestampMs: number; scenarioId: string; scenarioRef?: string; executor: string; label: string;
-  sampleKind: SampleKind; stepLabel?: string; outcome: SampleOutcome;
+  sampleKind: SampleKind; stepLabel?: string; outcome: SampleOutcome | 'unclassified';
+  unclassifiedFailures: number;
   count: number; measured: number; sum: number; sumsq: number; min: number; max: number;
   codes: Map<string, number>; codesCount: number; bytesCount: number; bytesSum: number;
   latencyCount: number; latencySum: number; connectCount: number; connectSum: number;
@@ -57,9 +63,10 @@ function roundEven(value: number): number {
   return value - lower === 0.5 ? lower + (lower % 2) : Math.round(value);
 }
 function blank(source: Pick<Bucket, 'timestampMs' | 'scenarioId' | 'scenarioRef' | 'executor' | 'label' | 'sampleKind' | 'stepLabel' | 'outcome'>): Bucket {
-  return { ...source, count: 0, measured: 0, sum: 0, sumsq: 0, min: Infinity, max: -Infinity, codes: new Map(), codesCount: 0, bytesCount: 0, bytesSum: 0, latencyCount: 0, latencySum: 0, connectCount: 0, connectSum: 0, concurrencyCount: 0, gauges: new Map(), hist: new Map(), errors: new Map() };
+  return { ...source, unclassifiedFailures:0, count: 0, measured: 0, sum: 0, sumsq: 0, min: Infinity, max: -Infinity, codes: new Map(), codesCount: 0, bytesCount: 0, bytesSum: 0, latencyCount: 0, latencySum: 0, connectCount: 0, connectSum: 0, concurrencyCount: 0, gauges: new Map(), hist: new Map(), errors: new Map() };
 }
 function accumulate(target: Bucket, source: Bucket): void {
+  target.unclassifiedFailures += source.unclassifiedFailures;
   target.count += source.count; target.measured += source.measured;
   target.sum += source.sum; target.sumsq += source.sumsq;
   target.min = Math.min(target.min, source.min); target.max = Math.max(target.max, source.max);
@@ -79,6 +86,7 @@ function updateGauge(gauges: Bucket['gauges'], id: string, value: { timestampMs:
   if (!old || value.timestampMs > old.timestampMs || (value.timestampMs === old.timestampMs && value.value > old.value)) gauges.set(id, { ...value });
 }
 function summarize(buckets: readonly Bucket[], failures: readonly string[]): ResultSummary {
+  let unclassified=0, unclassifiedFailures=0;
   let count = 0, measured = 0, sum = 0, sumsq = 0, min = Infinity, max = -Infinity;
   let codesCount = 0, bytesCount = 0, bytesSum = 0, latencyCount = 0, latencySum = 0, connectCount = 0, connectSum = 0, concurrencyCount = 0;
   const codes = new Map<string, number>(); const gauges: Bucket['gauges'] = new Map();
@@ -87,7 +95,9 @@ function summarize(buckets: readonly Bucket[], failures: readonly string[]): Res
   const totals: Record<SampleOutcome, number> = { passed: 0, failed_error_code: 0, failed_assertion: 0 };
   for (const b of buckets) {
     count += b.count; measured += b.measured; sum += b.sum; sumsq += b.sumsq;
-    min = Math.min(min, b.min); max = Math.max(max, b.max); totals[b.outcome] += b.count;
+    min = Math.min(min, b.min); max = Math.max(max, b.max);
+    if (b.outcome === 'unclassified') { unclassified+=b.count; unclassifiedFailures+=b.unclassifiedFailures; }
+    else totals[b.outcome] += b.count;
     codesCount += b.codesCount; bytesCount += b.bytesCount; bytesSum += b.bytesSum; latencyCount += b.latencyCount; latencySum += b.latencySum; connectCount += b.connectCount; connectSum += b.connectSum; concurrencyCount += b.concurrencyCount;
     for (const [code, n] of b.codes) codes.set(code, (codes.get(code) ?? 0) + n);
     for (const [id, gauge] of b.gauges) updateGauge(gauges, id, gauge);
@@ -106,7 +116,7 @@ function summarize(buckets: readonly Bucket[], failures: readonly string[]): Res
     for (const [ms, weight] of entries) { n += weight; if (n >= q * count) return ms; }
     return null;
   };
-  return { count, outcomes: totals, timingAvailable: available,
+  return { count, outcomes: totals, knownFailures:totals.failed_assertion+totals.failed_error_code+unclassifiedFailures, unclassified, unknownVerdicts:unclassified-unclassifiedFailures, timingAvailable: available,
     responseCodes: count > 0 && codesCount === count ? Object.fromEntries([...codes].sort()) : null,
     bytes: count > 0 && bytesCount === count ? bytesSum : null,
     avgLatencySeconds: count > 0 && latencyCount === count ? latencySum / count / 1000 : null,
@@ -128,10 +138,17 @@ export class ResultAggregator {
   private readonly failures: string[] = [];
 
   add(observation: SampleObservation): void {
+    if (!outcomes.includes(observation.outcome)) throw new TypeError('invalid outcome');
+    this.ingest(observation);
+  }
+  addHistorical(observation: HistoricalObservation): void {
+    if (observation.outcome !== 'unclassified') throw new TypeError('invalid historical outcome');
+    this.ingest(observation);
+  }
+  private ingest(observation: MeasuredObservation): void {
     const o = observation;
     if (!Number.isSafeInteger(o.timestampMs) || o.timestampMs < 0) throw new RangeError('timestampMs must be a nonnegative integer');
     if (o.elapsedMs !== null && (!Number.isFinite(o.elapsedMs) || o.elapsedMs < 0)) throw new RangeError('elapsedMs must be nonnegative or null');
-    if (!outcomes.includes(o.outcome)) throw new TypeError('invalid outcome');
     if (!kinds.includes(o.sampleKind)) throw new TypeError('invalid sampleKind');
     for (const value of [o.scenarioId, o.executor, o.label]) if (typeof value !== 'string' || value.length === 0) throw new TypeError('scenarioId, executor and label are required');
     if (o.scenarioRef !== undefined && typeof o.scenarioRef !== 'string') throw new TypeError('invalid scenarioRef');
@@ -147,6 +164,7 @@ export class ResultAggregator {
     let bucket = this.data.get(key);
     if (!bucket) { bucket = blank(identity); this.data.set(key, bucket); }
     bucket.count++;
+    if (o.outcome === 'unclassified' && o.failureObserved) bucket.unclassifiedFailures++;
     if (o.elapsedMs !== null) {
       bucket.measured++; bucket.sum += o.elapsedMs; bucket.sumsq += o.elapsedMs ** 2;
       bucket.min = Math.min(bucket.min, o.elapsedMs); bucket.max = Math.max(bucket.max, o.elapsedMs);
@@ -203,6 +221,7 @@ export class ResultAggregator {
   buckets(options: { outcome?: 'all' } = {}): ResultBucket[] {
     const groups = new Map<string, Bucket[]>();
     for (const b of this.data.values()) {
+      if (b.outcome === 'unclassified' && options.outcome !== 'all') continue;
       const key = options.outcome === 'all' ? keyOf({ ...b, outcome: 'passed' }) : keyOf(b);
       const list = groups.get(key) ?? []; list.push(b); groups.set(key, list);
     }
@@ -210,7 +229,7 @@ export class ResultAggregator {
       const b = group[0]!;
       return { timestampMs: b.timestampMs, scenarioId: b.scenarioId, scenarioRef: b.scenarioRef,
         executor: b.executor, label: b.label, sampleKind: b.sampleKind, stepLabel: b.stepLabel,
-        outcome: options.outcome === 'all' ? 'all' : b.outcome, ...summarize(group, this.failures) };
+        outcome: options.outcome === 'all' || b.outcome === 'unclassified' ? 'all' : b.outcome, ...summarize(group, this.failures) };
     });
   }
 }

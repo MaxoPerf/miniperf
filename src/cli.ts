@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { randomUUID } from 'node:crypto';
+import { ActiveControlRegistry, FileRevisionStore } from './controls/registry.js';
+import { bindScenarioManifest } from './scenario-manifest.js';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -8,9 +11,23 @@ import { compileConfig } from './config.js';
 import { defaults } from './defaults.js';
 import { lintConfig } from './lint.js';
 import { compilePlan, mapping } from './plan.js';
+import { createRunOutput, captureEnabled } from './run-output.js';
+import { attachTerminal, type TerminalPanel } from './terminal/index.js';
+import { RunCriteria, CriteriaExit } from './run-criteria.js';
 import { runSession } from './session.js';
 
 async function main(argv: string[]): Promise<number> {
+  if (argv[0] === 'assistant') {
+    const {runAssistantCommand} = await import('./assistant/cli.js');
+    return runAssistantCommand(argv.slice(1),process.cwd());
+  }
+  if (argv[0] === 'mcp') {
+    const flags = argv.slice(1);
+    if (flags.some(flag => !['--allow-writes','--allow-evidence-details'].includes(flag))) throw new CliArgumentError('Usage: miniperf mcp [--allow-writes] [--allow-evidence-details]');
+    const {runMcpServer} = await import('./mcp.js');
+    await runMcpServer({workspace:process.cwd(), allowWrites:flags.includes('--allow-writes'), allowEvidenceDetails:flags.includes('--allow-evidence-details')});
+    return 0;
+  }
   const options = parseArguments(argv);
   if (options.help) { process.stdout.write(helpText); return 0; }
   if (options.version) {
@@ -18,15 +35,18 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(`miniperf ${pkg.version}\n`); return 0;
   }
   const logger = createEarlyLogger({logPath:options.logFile ?? undefined, consoleLevel:options.verbose ? 'debug' : options.quiet ? 'warning' : 'info', verbose: options.verbose});
-  const personal = ensurePersonalConfig({noSystemConfigs:options.noSystemConfigs, homeDir:homedir()});
-  const system = defaultConfigFiles({noSystemConfigs:options.noSystemConfigs}).filter(path => path !== personal);
-  const input = expandShorthands(options.configFiles);
   const controller = new AbortController();
-  const interrupt = () => controller.abort(new Error('Interrupted'));
-  process.once('SIGINT', interrupt);
-  process.once('SIGTERM', interrupt);
+  let terminatingSignal: NodeJS.Signals | undefined;
+  const interrupt = (signal: NodeJS.Signals) => { terminatingSignal ??= signal; controller.abort(new Error('Interrupted')); };
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', interrupt);
   let artifacts: RunArtifacts | undefined;
+  let terminal: ReturnType<typeof attachTerminal> | undefined;
+  let output: Awaited<ReturnType<typeof createRunOutput>> | undefined;
   try {
+    const personal = ensurePersonalConfig({noSystemConfigs:options.noSystemConfigs, homeDir:homedir()});
+    const system = defaultConfigFiles({noSystemConfigs:options.noSystemConfigs}).filter(path => path !== personal);
+    const input = expandShorthands(options.configFiles);
     const compiled = await compileConfig([...(personal ? [personal] : []), ...input.files], {
       defaults:options.noSystemConfigs ? {} : defaults, baseFiles:system,
       generated:input.generated.map(item => item.config), aliases:options.aliases, overrides:options.overrides,
@@ -42,18 +62,37 @@ async function main(argv: string[]): Promise<number> {
     for (const problem of lint.problems) artifacts.write('warning', `${problem.identifier} ${problem.path.join('.')}: ${problem.message}`);
     if (lint.exitCode !== null) return lint.exitCode;
     const projectFile = input.files.find(path => !/^https?:\/\//i.test(path));
-    const result = await runSession(compilePlan(config), config, {
-      projectDir: projectFile ? dirname(resolve(projectFile)) : process.cwd(), signal:controller.signal,
+    let plan = compilePlan(config);
+    if (process.env.MAXOPERF_SCENARIO_MANIFEST) plan = await bindScenarioManifest(plan, process.env.MAXOPERF_SCENARIO_MANIFEST);
+    const runId = randomUUID();
+    const runnerId = process.env.MAXOPERF_RUNNER_ID ?? runId;
+    const controls = new ActiveControlRegistry({runId, sessionId:randomUUID(), store:new FileRevisionStore(resolve(artifacts.directory,`control-${runId}`))});
+    const criteria = new RunCriteria(plan, verdict => controller.abort(verdict));
+    output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, plan.executions.every(entry=>entry.executor==='external-results-loader'));
+    const panels: TerminalPanel[] = [];
+    if (plan.provisioning==='local' && !options.quiet && mapping(mapping(config.modules,'modules').console,'console').disable !== true) {
+      terminal=attachTerminal({aggregator:output.aggregate,panels,controls, evidence:()=>output!.evidence.items(),
+        evidenceEnabled:captureEnabled(settings), onStop:()=>controller.abort(new Error('Interrupted'))});
+      terminal.refresh();
+    }
+    const result = await runSession(plan, config, {
+      controls, runnerId, criteriaResults:()=>criteria.reports(), beforeReportFlush:async()=>{await output!.finish(); criteria.finish();}, artifactsDir:artifacts.directory, aggregate:output.aggregate, captureErrorBodies:captureEnabled(settings), onSample:async event => { await output!.accept(event); terminal?.refresh(); },
+      explicitUserConfig:input.files.length > 0 && input.files.every(path=>!/^https?:\/\//i.test(path)), log:line=>artifacts!.write('info',line), onPanels:registered=>panels.push(...registered),
+      entrypoint:projectFile ? resolve(projectFile) : undefined, projectDir: projectFile ? dirname(resolve(projectFile)) : process.cwd(), signal:controller.signal,
     });
+    terminal?.finish('completed');
     artifacts.write('info', `Completed · ${result.samples} samples`);
     return 0;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    logger.write('error', message);
-    return controller.signal.aborted ? 2 : 1;
+    const code = error instanceof CriteriaExit ? error.exitCode : 1;
+    terminal?.finish(code ? 'failed' : 'completed');
+    logger.write(code ? 'error' : 'info',message);
+    return code;
   } finally {
     process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt);
-    logger.close();
+    try { await output?.finish(); } finally { terminal?.dispose(); logger.close(); }
+    if (terminatingSignal === 'SIGTERM' && process.platform !== 'win32') process.kill(process.pid, 'SIGTERM');
   }
 }
 try {

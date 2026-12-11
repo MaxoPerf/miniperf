@@ -1,0 +1,53 @@
+import { CriteriaEvaluator, type CriterionConfig, type CriteriaState } from './criteria.js';
+import { ResultAggregator, type MeasuredObservation } from './results.js';
+import { isObject, type RunPlan } from './plan.js';
+
+export class CriteriaExit extends Error {
+  constructor(readonly exitCode: 0 | 3, message: string) { super(message); }
+}
+function rules(value: unknown): (string | CriterionConfig)[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new TypeError('criteria must be a list');
+  return value.map(entry => {
+    if (typeof entry === 'string') return entry;
+    if (isObject(entry) && typeof entry.subject === 'string') return entry as unknown as CriterionConfig;
+    throw new TypeError('Each criterion must be a string or mapping with a subject');
+  });
+}
+export function localScenarioId(name: unknown, spec: Record<string,unknown>, index: number): string {
+  const id = spec['scenario-id'] ?? spec.scenarioId ?? (typeof name === 'string' ? name : undefined) ?? `execution-${index+1}`;
+  if (typeof id !== 'string' || !id) throw new TypeError('Scenario ID must be a nonempty string');
+  return id;
+}
+export class RunCriteria {
+  private readonly scopes: { id?:string; evaluator:CriteriaEvaluator; data: ResultAggregator }[] = [];
+  constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void) {
+    const global = [...plan.services,...plan.reporting].filter(item=>item.module==='passfail').flatMap(item=>rules(item.criteria));
+    if (global.length) this.scopes.push({evaluator:new CriteriaEvaluator(global),data:new ResultAggregator()});
+    plan.executions.forEach((exec,index)=>{
+      const scoped = [...rules(exec.settings.criteria),...rules(exec.scenario.criteria)];
+      if (scoped.length) this.scopes.push({id:localScenarioId(exec.settings.scenario,exec.settings,index),evaluator:new CriteriaEvaluator(scoped),data:new ResultAggregator()});
+    });
+  }
+  add(sample: MeasuredObservation) {
+    if (sample.sampleKind !== 'transaction') return;
+    for (const scope of this.scopes) if (!scope.id || scope.id === sample.scenarioId) { if (sample.outcome==='unclassified') scope.data.addHistorical(sample); else scope.data.add(sample); }
+  }
+  private verdict(state: CriteriaState): CriteriaExit {
+    const message = state.triggered.map(rule=>rule.message || `${rule.subject} ${rule.condition} ${rule.threshold}`).join(', ');
+    return new CriteriaExit(state.failed ? 3 : 0, message || 'Criterion triggered');
+  }
+  closeSecond(time:number) {
+    for (const {evaluator,data} of this.scopes) {
+      const state=evaluator.observeSecond(time,data);
+      if (state.shouldStop) this.onStop(this.verdict(state));
+    }
+  }
+  reports() { return this.scopes.flatMap(scope=>scope.evaluator.reports()); }
+  finish() {
+    for (const {evaluator,data} of this.scopes) {
+      const state=evaluator.finish(data);
+      if (state.failed) throw this.verdict(state);
+    }
+  }
+}

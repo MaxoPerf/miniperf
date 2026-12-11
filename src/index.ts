@@ -5,3 +5,10 @@ export { runSchedule, type ScheduleGroup, type SchedulerOptions } from './schedu
 export { loadPlugins, type PluginRegistry } from './plugins.js';
 export { installTool, PrerequisiteError } from './tools.js';
 export * from './schemas/index.js';
+export * from './results.js';
+export * from './ldjson.js';
+export * from './evidence.js';
+export * from './control.js';
+export * from './criteria.js';
+export * from './kpi-rows.js';
+export * from './controls/registry.js';

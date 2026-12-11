@@ -58,6 +58,7 @@ export async function runSchedule(groups: ScheduleGroup[], options: SchedulerOpt
   options.signal?.addEventListener('abort', externalAbort, { once: true });
   if (options.signal?.aborted) externalAbort();
   const context: LifecycleContext = {
+    ...options.context,
     signal: controller.signal,
     emit: options.context?.emit ?? (async () => { throw new Error('No sample consumer configured'); }),
     reportFailure: error => { fail(error); options.context?.reportFailure(error); },
