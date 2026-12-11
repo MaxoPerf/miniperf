@@ -38,3 +38,16 @@ test('generated Selenium assertion actions require explicit host settings and a 
   process.env.MINIPERF_SELENIUM_ASSERT_HOST = '../bad';
   await assert.rejects(prepare(action), /Invalid Selenium assertion host/);
 });
+
+test('validates the generated ChromeDriver path before browser launch', async () => {
+  async function prepareDriver(moduleSettings) {
+    const instance = await functionalExecutors.selenium.create({scenario:{requests:['http://localhost/']}, moduleSettings}, context);
+    try { await instance.prepare(context); } finally { await instance.postProcess(context); }
+  }
+  await prepareDriver({chromedriver:{path:'/bin/driver'}});
+  await prepareDriver({driverPath:'/bin/driver', chromedriver:{path:'/bin/driver'}});
+  await assert.rejects(prepareDriver({driverPath:'/bin/first', chromedriver:{path:'/bin/second'}}), /Conflicting Selenium ChromeDriver paths/);
+  for (const chromedriver of [null, '/bin/driver', {path:''}, {path:'/bin/driver', version:'other'}]) {
+    await assert.rejects(prepareDriver({chromedriver}), /Unsupported Selenium chromedriver settings/);
+  }
+});
