@@ -1,4 +1,5 @@
 import { redactEvidenceText } from '../evidence.js';
+import { K6Results } from './load/k6-results.js';
 import { createPhantomReplay } from './phantom-replay.js';
 import { createHash } from 'node:crypto';
 import { JmeterXmlReader, jmeterFailedExchange, type JmeterSample } from './load/jmeter-xml.js';
@@ -14,7 +15,7 @@ import { inferVersion, validate } from '../schemas/index.js';
 
 type Obj = Record<string,unknown>;
 export type ReplayEvent = SampleEvent & { evidenceAvailability: 'available'|'unavailable'; [key:string]: unknown };
-type Format = 'csv'|'xml'|'ab'|'gatling'|'ldjson';
+type Format = 'k6-csv'|'csv'|'xml'|'ab'|'gatling'|'ldjson';
 const MAX_PENDING = 8 * 1024 * 1024;
 function numeric(value: string | undefined, field: string): number {
   if (value === undefined || value.trim() === '' || !Number.isFinite(Number(value)) || Number(value) < 0) throw new Error(`Invalid replay ${field}`);
@@ -41,18 +42,28 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
   const project=typeof config.projectDir === 'string'?config.projectDir:process.cwd();
   const scenarioId=config.scenarioId, scenarioRef=typeof config.scenarioName==='string'?config.scenarioName:undefined;
   let path:string|undefined, identity='', offset=0, pending='', format:Format|undefined, header:string[]|undefined, decoder=new StringDecoder('utf8'), seen=0, lastChange=Date.now(), gatlingLegacy=false, paused=false, paceMs=0;
+  let k6=new K6Results();
   let xml:JmeterXmlReader | undefined;
   const capture=config.captureErrorBodies===true;
   let needsSidecar = false;
   let countOmittedConnect = false;
-  const identify=(first:string):Format=> { const trimmed=first.trimStart(); if(trimmed.startsWith('<?xml')||trimmed.startsWith('<testResults'))return 'xml'; if(first.startsWith('starttime\tseconds\tctime\tdtime\tttime\twait'))return 'ab'; if(first.startsWith('RUN\t')||first.includes('\tRUN\t'))return 'gatling'; if(trimmed.startsWith('{'))return 'ldjson';if(/timestamp/i.test(first)&&/elapsed/i.test(first))return 'csv'; if(/^\d+\.\d{3}\t/.test(first))throw new Error('Phantom phout replay requires explicit data-format: phantom-phout');throw new Error('Unsupported replay format'); };
+  const identify=(first:string):Format=> { const trimmed=first.trimStart(); if(trimmed.startsWith('<?xml')||trimmed.startsWith('<testResults'))return 'xml'; if(first.startsWith('starttime\tseconds\tctime\tdtime\tttime\twait'))return 'ab'; if(first.startsWith('RUN\t')||first.includes('\tRUN\t'))return 'gatling'; if(trimmed.startsWith('{'))return 'ldjson';if(first.startsWith('metric_name,') && ['timestamp','metric_value'].every(k=>splitCsv(first).includes(k)))return 'k6-csv';if(/timestamp/i.test(first)&&/elapsed/i.test(first))return 'csv'; if(/^\d+\.\d{3}\t/.test(first))throw new Error('Phantom phout replay requires explicit data-format: phantom-phout');throw new Error('Unsupported replay format'); };
   const event=(timestamp:number,label:string,elapsed:number|null,outcome:string,extra:Obj={}):ReplayEvent=>({kind:outcome==='unknown'?'replay-unclassified':'observation', timestamp, timestampMs:timestamp,scenarioId, ...(scenarioRef?{scenarioRef}:{}),executor:'external-results-loader',label,sampleKind:'transaction',...(outcome==='unknown'?{outcomeAvailability:'unavailable'}:{outcome}),elapsedMs:elapsed,evidenceAvailability:'unavailable',...extra});
   async function send(ctx:LifecycleContext,e:ReplayEvent,threadName?:string){ if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');
     if(paceMs>0) await new Promise<void>((resolveDelay,reject) => {const timer=setTimeout(()=>{ctx.signal.removeEventListener('abort',cancel);resolveDelay();},paceMs);const cancel=()=>{clearTimeout(timer);reject(ctx.signal.reason??new Error('Replay aborted'));};ctx.signal.addEventListener('abort',cancel,{once:true});if(ctx.signal.aborted)cancel();});
     await ctx.emit(e); seen++;
     if (e.outcome==='failed_assertion') onAssertion?.(e,threadName); }
+  async function flushK6(ctx:LifecycleContext,final=false) {
+    await k6.flush(async sample=>send(ctx,{...sample,scenarioId,scenarioRef,executor:'external-results-loader',evidenceAvailability:'unavailable'}),final);
+  }
   async function processRecord(line:string,ctx:LifecycleContext) {
     if(!format) format=identify(line);
+    if(format==='k6-csv') {
+      const fields=splitCsv(line);
+      if (!header) header=fields;
+      else k6.csv(fields,header,Buffer.byteLength(line));
+      return;
+    }
     if(format==='csv') {
       const fields=splitCsv(line); if(!header){header=fields.map(v=>v.trim().toLowerCase()); for(const required of ['timestamp','elapsed','label'])if(!header.includes(required))throw new Error(`Missing JTL column ${required}`);
         countOmittedConnect = externalReplayCriteria && !header.includes('connect') &&
@@ -122,11 +133,12 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       }
       return;
     }
-    while(true){const end=format==='csv'?csvEnd(pending):pending.indexOf('\n');if(end<0)break;const line=pending.slice(0,end).replace(/\r$/,'');pending=pending.slice(end+1);if(line.trim())await processRecord(line,ctx);}
+    while(true){const end=format==='csv'||format==='k6-csv'?csvEnd(pending):pending.indexOf('\n');if(end<0)break;const line=pending.slice(0,end).replace(/\r$/,'');pending=pending.slice(end+1);if(line.trim())await processRecord(line,ctx);}
     if(final&&pending.trim()){const line=pending.replace(/\r$/,'');pending='';await processRecord(line,ctx);}
+    if(format==='k6-csv') await flushK6(ctx,final);
   }
   return {
-    get format(){return format;},get seen(){return seen;},get lastChange(){return lastChange;},get paused(){return paused;},
+    get format(){return format;},get seen(){return seen || Number(format==='k6-csv' && k6.pendingRequests);},get lastChange(){return lastChange;},get paused(){return paused;},
     pause(){paused=true;}, resume(){paused=false;lastChange=Date.now();}, setPace(ms:number){if(!Number.isFinite(ms)||ms<0)throw new RangeError('Replay pace must be nonnegative');paceMs=ms;},
     async poll(ctx:LifecycleContext,final=false,firstChunkOnly=false):Promise<void> {
       if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');
@@ -135,7 +147,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       if(!path){if(final)throw new Error('Replay input pattern matched no nonempty file');return;}
       let st;try{st=await stat(path);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT'&&!final)return;throw e;}
       if(!st.isFile())throw new Error('Replay input must be a file');
-      const id=`${st.dev}:${st.ino}`;if(identity && (identity!==id||st.size<offset)){offset=0;pending='';format=undefined;xml=undefined;header=undefined;countOmittedConnect=false;gatlingLegacy=false;decoder=new StringDecoder('utf8');}identity=id;
+      const id=`${st.dev}:${st.ino}`;if(identity && (identity!==id||st.size<offset)){if(format==='k6-csv'){await flushK6(ctx,true);k6=new K6Results();}offset=0;pending='';format=undefined;xml=undefined;header=undefined;countOmittedConnect=false;gatlingLegacy=false;decoder=new StringDecoder('utf8');}identity=id;
       if(st.size>offset){lastChange=Date.now(); const handle=await open(path,'r');try {const buffer=Buffer.alloc(65536);while(offset<st.size){if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,st.size-offset),offset);if(!bytesRead)break;offset+=bytesRead;pending+=decoder.write(buffer.subarray(0,bytesRead));if(Buffer.byteLength(pending)>MAX_PENDING)throw new Error('Replay buffer limit exceeded');await drain(ctx,false);if(firstChunkOnly)break;}}finally{await handle.close();}}
       if (final) {
         pending+=decoder.end();

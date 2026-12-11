@@ -1,5 +1,6 @@
 import { recordingEnvironment } from '../../services/proxy-recorder.js';
-import {randomBytes} from 'node:crypto';
+import {k6SingleWorkerRequest} from './k6-results.js';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {spawn, type ChildProcess} from 'node:child_process';
 import {closeSync, openSync} from 'node:fs';
 import {mkdir, mkdtemp, open, readFile, writeFile} from 'node:fs/promises';
@@ -19,7 +20,7 @@ import {validateCohortControlConfig} from '../../schemas/control-config.js';
 
 type Obj=Record<string,unknown>;
 export type CohortRequest={url:string;method:string;body?:string;headers:Record<string,string>;label:string};
-type Worker={id:string;iteration:number;consoleDone?:Promise<void>;child:ChildProcess;close:Promise<{code:number|null;signal:NodeJS.Signals|null}>;file:string;offset:number;pending:string;decoder:StringDecoder;work?:ServerResponse;release?:()=>void;fail?:(e:Error)=>void;retired:boolean;completing?:boolean;closed?:{code:number|null;signal:NodeJS.Signals|null};retiring?:Promise<void>};
+type Worker={id:string;partitionId:string;iteration:number;consoleDone?:Promise<void>;child:ChildProcess;close:Promise<{code:number|null;signal:NodeJS.Signals|null}>;file:string;offset:number;pending:string;decoder:StringDecoder;work?:ServerResponse;release?:()=>void;fail?:(e:Error)=>void;retired:boolean;completing?:boolean;closed?:{code:number|null;signal:NodeJS.Signals|null};retiring?:Promise<void>};
 const MARKER = 'MP_CAPTURE:';
 const PREFIX_BYTES = 262144;
 // Executes inside k6. Only the failed native response is examined. The generated engine
@@ -150,7 +151,7 @@ export default function(){
       let child:ChildProcess;try{child=spawn(this.binary,['run','--quiet',...(capture?['--console-output','','--log-output','stdout','--log-format','raw']:[]),'--out',`json=${file}`,this.script],{cwd:typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd(),env:{...this.env,...(capture&&{K6_CONSOLE_OUTPUT:''}),MINIPERF_COHORT_ID:id,MINIPERF_COHORT_TOKEN:this.token,MINIPERF_COHORT_ORIGIN:this.origin},stdio:['ignore',capture?'pipe':stdout,stderr]});}finally{closeSync(stdout);closeSync(stderr);}
       let launchError:Error|undefined;child.once('error',error=>{launchError=error;});
       const close=new Promise<{code:number|null;signal:NodeJS.Signals|null}>(resolve=>child.once('close',(code,signal)=>resolve({code,signal})));
-      worker={id,iteration,child,close,file,offset:0,pending:'',decoder:new StringDecoder('utf8'),retired:false};this.workers.set(id,worker);ctx.state.worker=worker;
+      worker={id,partitionId:randomUUID(),iteration,child,close,file,offset:0,pending:'',decoder:new StringDecoder('utf8'),retired:false};this.workers.set(id,worker);ctx.state.worker=worker;
       if (capture) {
         worker.consoleDone=this.consumeConsole(worker,child.stdout!,stdoutPath).catch(error=>{this.context!.reportFailure(error);});
       }
@@ -210,7 +211,8 @@ export default function(){
     while(!boundarySeen){
       if(Date.now()>until)throw Error('Timed out waiting for native k6 samples');
       let file;try{file=await open(worker.file,'r');}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT'){await sleep(20);continue;}throw e;}
-      try{const size=(await file.stat()).size;if(size<worker.offset)throw Error('Cohort output truncated');const bytes=Buffer.allocUnsafe(Math.min(64*1024,Math.max(1,size-worker.offset)));while(worker.offset<size){const {bytesRead}=await file.read(bytes,0,Math.min(bytes.length,size-worker.offset),worker.offset);if(!bytesRead)break;worker.offset+=bytesRead;worker.pending+=worker.decoder.write(bytes.subarray(0,bytesRead));let boundary;while((boundary=worker.pending.indexOf('\n'))>=0){const line=worker.pending.slice(0,boundary);worker.pending=worker.pending.slice(boundary+1);if(!line)continue;const event=JSON.parse(line);if(event.type!=='Point'||event.metric!=='http_req_duration')continue;if(event.data?.tags?.name==='miniperf-boundary'){boundarySeen=true;continue;}if(event.data?.tags?.name==='miniperf-internal')continue;if(boundarySeen)throw Error('Unexpected native sample after cohort boundary');const tags=event.data.tags??{},timestampMs=Date.parse(event.data.time),elapsedMs=Number(event.data.value),code=String(tags.status??'');if(!Number.isFinite(timestampMs)||!Number.isFinite(elapsedMs))throw Error('Invalid native cohort timing');const failed=tags.expected_response==='false'||Boolean(tags.error)||Number(code)>=400;await this.context!.emit({kind:'observation',timestamp:timestampMs,timestampMs,scenarioId:this.config.scenarioId,scenarioRef:this.config['scenario-ref']??this.config.scenarioRef??this.config.scenarioName??this.config.scenarioId,executor:'k6',label:String(tags.name??tags.url??''),sampleKind:'transaction',outcome:failed?'failed_error_code':'passed',elapsedMs,workerId:worker.id,iteration:worker.iteration,...(failed&&{error:{code,message:String(tags.error||`Response code: ${code}`)}})});count++;}}}finally{await file.close();}
+      try{const size=(await file.stat()).size;if(size<worker.offset)throw Error('Cohort output truncated');const bytes=Buffer.allocUnsafe(Math.min(64*1024,Math.max(1,size-worker.offset)));while(worker.offset<size){const {bytesRead}=await file.read(bytes,0,Math.min(bytes.length,size-worker.offset),worker.offset);if(!bytesRead)break;worker.offset+=bytesRead;worker.pending+=worker.decoder.write(bytes.subarray(0,bytesRead));let boundary;while((boundary=worker.pending.indexOf('\n'))>=0){const line=worker.pending.slice(0,boundary);worker.pending=worker.pending.slice(boundary+1);if(!line)continue;const event=JSON.parse(line);if(event.type!=='Point'||event.metric!=='http_req_duration')continue;if(event.data?.tags?.name==='miniperf-boundary'){boundarySeen=true;continue;}if(event.data?.tags?.name==='miniperf-internal')continue;if(boundarySeen)throw Error('Unexpected native sample after cohort boundary');const sample=k6SingleWorkerRequest(event.data,worker.partitionId);
+        await this.context!.emit({...sample,scenarioId:this.config.scenarioId,scenarioRef:this.config['scenario-ref']??this.config.scenarioRef??this.config.scenarioName??this.config.scenarioId,executor:'k6',workerId:worker.id,iteration:worker.iteration});count++;}}}finally{await file.close();}
       if(!boundarySeen)await sleep(20);
     }
     if(count<expected)throw Error('Native cohort iteration omitted request samples');

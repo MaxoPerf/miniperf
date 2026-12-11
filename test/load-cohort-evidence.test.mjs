@@ -58,6 +58,9 @@ test('retiring and surviving k6 cohort workers deliver each failed exchange once
   const all=run.events.filter(x=>x.kind==='failed-exchange'), samples=run.events.filter(x=>x.kind==='observation');
   assert.equal(samples.length,4);assert.equal(all.length,4);assert.deepEqual(all.map(x=>x.iteration).sort(),[0,1,2,3]);
   const actual=new Map(samples.map(x=>[x.iteration,x]));
+  const partitions=new Map(samples.map(x=>[x.workerId,x.partitionId]));
+  assert.equal(new Set(partitions.values()).size,2);
+  assert.ok(samples.every(x=>x.partitionId && partitions.get(x.workerId)===x.partitionId && x.concurrency===1 && x.responseCode==='503'));
   for(const item of all){
     assert.equal(item.workerId,actual.get(item.iteration)?.workerId);
     assert.equal(item.requestIndex,0);

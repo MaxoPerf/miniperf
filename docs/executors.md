@@ -25,13 +25,21 @@ Set `execution[].executor` to the name in the first column. Use `scenario` to na
 | `newman` | Postman collection | Newman JSON records HTTP response time and status separately from script assertions. |
 | `wdio` | WebdriverIO and ChromeDriver | The configured JUnit reporter supplies native cases. A real Chrome fixture exercised a passing case. |
 | `external` | An explicit executable with an argument list | The runner preserves native process exit and output. A process that emits no measured test results produces an empty KPI stream. |
-| `external-results-loader` | Reprocess retained test results | Reads supported JTL CSV/XML, Gatling text logs, ApacheBench TSV and aggregate LDJSON. Only the observations present in the input can be recovered. |
+| `external-results-loader` | Reprocess retained test results | Reads native k6 CSV with Unix-second timestamps, supported JTL CSV/XML, Gatling text logs, ApacheBench TSV and aggregate LDJSON. Only the observations present in the input can be recovered. |
 
 For a bridge project, the executor names are `remote-jmeter`, `remote-selenium`, `remote-junit`, `remote-pytest` and `remote-playwright`. Loopback protocol fixtures exercised the bridge contract. Live provider qualification is open. [Bridge setup and accepted input modes](remote.md)
 
 Use the same result filter across engines. Unknown outcomes can still have measured latency. A case with known failure and missing duration can still affect a failure criterion. Choosing the passed population keeps only measurements whose outcome has been established. [Result semantics](results.md) · [Functional input and output details](functional-capabilities.json) · [Which workloads can grow and drain](live-control.md) · [Native tool installation](native-tools.md)
 
 Generated Selenium scenarios accept native pointer actions (`doubleClick`, `contextClick`, `mouseDown`, `mouseUp`, `mouseMove`, `mouseOver`, and `mouseOut`), `submit`, `keys`, and `pauseFor`. For example, `doubleClickByID(canvas)` double-clicks the named element and `pauseFor(150ms)` waits within the measured transaction. Use `keysByID(field): KEY_BACKSPACE` to send a WebDriver key without clearing the input. The structured action form uses the same locator list as `click`.
+
+## k6 HTTP metrics
+
+The live reader uses each native HTTP duration point’s status and expected-response tag. For example, an explicitly accepted 418 contributes to both `rc418` and `succ`. A native error or an unexpected response contributes to `fail`. A missing verdict stays unavailable.
+
+A nonempty scenario tag on a completed request establishes at least one active VU. Setup and teardown requests normally carry an empty scenario tag and have a floor of zero. The reader takes the greater of that floor and the first periodic `vus` measurement available from the same process and UTC second. Each controlled worker has its own single-VU process. The configured VU ceiling and the `vus_max` gauge describe capacity.
+
+For CSV replay, retain the native header and the default Unix-second timestamp format. Each `http_reqs` point counts once. Duration values in milliseconds can contribute only to requests with the same timestamp and full set of tags. Missing or conflicting timings stay unavailable. The readers buffer recent seconds for correlation. Live criteria can use the request floor when a periodic observation has yet to arrive. Batch byte metrics do not identify individual HTTP requests.
 
 ## MQTT with JMeter
 

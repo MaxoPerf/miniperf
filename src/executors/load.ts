@@ -24,6 +24,7 @@ import { downloadsDisabled, resolveNativeTool } from '../native-tools.js';
 import { pythonEvidence } from './load/python-evidence.js';
 import { parseRequests as requests, type HttpRequest as Request } from './load/http-requests.js';
 import { escapeJmx, jmeterHandlerNames, prepareJmeterRequestTree } from './jmeter-dsl.js';
+import { K6Results } from './load/k6-results.js';
 import { k6NativeShortcuts } from './load/k6-shortcuts.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
@@ -151,6 +152,7 @@ class NativeLoad implements LifecycleInstance {
   private samplePath = '';
   private script = '';
   private native = false;
+  private readonly k6Results = new K6Results();
   private k6Args: string[] = [];
   private binary = '';
   private pythonWorkDir?: string;
@@ -446,7 +448,14 @@ class NativeLoad implements LifecycleInstance {
         await this.consume(context,false);
       }
       if (final) { this.pending += this.decoder.end(); await this.consume(context,true); }
+      if (this.id==='k6') await this.flushK6(context,final,true);
     } finally { await file.close(); }
+  }
+  private async flushK6(context:LifecycleContext,final=false,live=false) {
+    await this.k6Results.flush(async sample=>{
+      this.observationCount++;
+      await context.emit({...sample,executor:'k6',scenarioId:this.config.scenarioId,...(this.scenarioRef!==undefined && {scenarioRef:this.scenarioRef})});
+    },final,live);
   }
   private async consume(context: LifecycleContext, final: boolean): Promise<void> {
     if (this.xmlReader) {
@@ -488,12 +497,9 @@ class NativeLoad implements LifecycleInstance {
           records.push({timestampMs:event.timestampMs,elapsedMs:event.elapsedMs,label:String(event.label),kind:event.kind,workerId:event.workerId,outcome:event.outcome,code:event.code,message:event.message});
           continue;
         }
-        if (event.type !== 'Point' || event.metric !== 'http_req_duration') continue;
-        const data=event.data, tags=data?.tags ?? {}, timestampMs=Date.parse(data?.time), elapsedMs=Number(data?.value);
-        if (!Number.isFinite(timestampMs) || !Number.isFinite(elapsedMs)) throw new Error('Invalid k6 timing');
-        const code = String(tags.status ?? ''), failed = tags.expected_response === 'false' || Boolean(tags.error) || (Number(code) >= 400);
-        records.push({timestampMs,elapsedMs,label:String(tags.name ?? tags.url ?? ''),outcome:failed?'failed_error_code':'passed',...(failed && {code,message:String(tags.error || `Response code: ${code}`)})});
+        this.k6Results.json(event,Buffer.byteLength(line));
       }
+      if (this.id==='k6') await this.flushK6(context);
     } else {
       const rows=parseCsvRows(input, final, 'JMeter CSV output');
       if (!this.csvHeader) this.csvHeader=rows.shift();
