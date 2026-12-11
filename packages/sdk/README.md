@@ -11,7 +11,17 @@ npm install
 npx miniperf-sdk check ./index.js
 ```
 
-The scaffold contains a JSDoc-typed executor that emits a sample, a reporter and a panel. It is an npm package and can be packed with `npm pack`. The check invokes each executor once, validates the returned `check` result and emitted samples, and invokes reporter and panel hooks. It also calls shutdown and post-processing on a created instance when a lifecycle hook fails. It is a basic local check, not a substitute for testing the plugin in a real run. It passes an empty config to the executor.
+The scaffold contains a JSDoc-typed executor that emits a sample, a reporter and a panel. It is an npm package and can be packed with `npm pack`. Install the packed plugin and SDK in a separate project, then run its check from that project:
+
+```sh
+npx miniperf-sdk check node_modules/hello-extension/index.js \
+  --valid valid-config.json --invalid invalid-config.json \
+  --capabilities network --previous-lock previous-package-lock.json
+```
+
+`--valid` and `--invalid` point to JSON configurations; the check verifies each against the manifest schema. `--capabilities` lists available capabilities separated by commas. Omit it if none are available. `--lock` selects a package-lock file (default `package-lock.json`). The check compares installed versions with that lock. When `--previous-lock` is supplied, it checks that the prior SDK version satisfies the plugin's range and is no newer than the installed SDK; this is version evidence, not proof the plugin ran with the earlier SDK.
+
+The check runs each executor until it completes, up to 100 checks, and gives each callback two seconds. It awaits emitted samples through an observer delayed by five milliseconds, with a maximum of eight pending samples. It invokes reporters and panels, reports callback failures, and invokes shutdown and post-processing after a created instance fails. Run the check in a separate process: it executes plugin code and a timeout cannot forcibly stop arbitrary JavaScript. Schema inputs and previous-lock evidence are optional for exploratory checks; supply them for those assertions.
 
 A lifecycle module's `create(config, context)` returns an instance. The host can call `prepare`, `startup`, `check`, `shutdown`, and `postProcess` with the context. `check` returns `true` when the instance is done. Await `context.emit` for backpressure, observe `context.signal` for cancellation, and report errors through the host. The optional `context.provenance` contains the configuration source and path.
 
