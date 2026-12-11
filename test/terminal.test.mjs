@@ -74,7 +74,7 @@ test('saved outcome rows retain their exchange and use the latest transaction se
  a.addHistoricalRows([{...row,outcome:'all'},{...row,outcome:'failed_error_code'},
    {...row,timestamp:100,sample_kind:'request',outcome:'all'}],
    [{timestamp:0,scenario_id:'cart',executor:'k6',label:'checkout',responseCode:'503',responseMessage:'timeout',errorType:'error',sample_count:1}]);
- const body={scenario_id:'cart',executor:'k6',sample_label:'checkout',response_code:'503',response_message:'timeout',
+ const body={scenario_id:'cart',scenario_ref:'cart',label_id:'checkout',executor:'k6',sample_label:'checkout',response_code:'503',response_message:'timeout',
    role:'first',request:{method:'GET',url:'/checkout',body_text:null},response:{status:503,body_text:'try later'}};
  const frame=renderTerminal({aggregator:a,status:'saved',selectedId:'cart',filter:'failed_error_code',
    detail:true,evidence:[body],evidenceEnabled:true},120,24);
@@ -84,7 +84,7 @@ test('saved outcome rows retain their exchange and use the latest transaction se
 });
 
 test('captured exchanges require opt in and are labelled related',()=>{
- const evidence=[{scenario_id:'cart',executor:'jmeter',sample_label:'checkout',response_code:'503',response_message:'redacted',role:'first',request:{method:'GET',url:'https://fixture.invalid',body_text:null,body_bytes:0,body_availability:'known_empty'},response:{status:503,body_text:'try later',body_bytes:9,body_availability:'captured',body_encoding:'utf-8'}}];
+ const evidence=[{scenario_id:'cart',scenario_ref:'cart',label_id:'checkout',executor:'jmeter',sample_label:'checkout',response_code:'503',response_message:'redacted',role:'first',request:{method:'GET',url:'https://fixture.invalid',body_text:null,body_bytes:0,body_availability:'known_empty'},response:{status:503,body_text:'try later',body_bytes:9,body_availability:'captured',body_encoding:'utf-8'}}];
  const state={aggregator:aggregate(),status:'running',filter:'all',selectedId:'cart',detail:true,evidence};
  assert.match(renderTerminal(state,80,24),/capture is off/i);
  const shown=renderTerminal({...state,evidenceEnabled:true},80,24);
@@ -123,7 +123,7 @@ test('coalesced input and split escape sequences preserve key actions',async()=>
 
 
 test('evidence requires selected scenario, executor and label and identifies exact redacted error groups',()=>{
- const evidence=[{scenario_id:'cart',executor:'jmeter',sample_label:'checkout',response_code:'503',response_message:'unavailable',role:'first',request:{method:'GET',url:null,body_text:null,body_bytes:0,body_availability:'known_empty'},response:{status:503,body_text:'safe',body_bytes:4,body_availability:'captured',body_encoding:'utf-8'}}];
+ const evidence=[{scenario_id:'cart',scenario_ref:'cart',label_id:'checkout',executor:'jmeter',sample_label:'checkout',response_code:'503',response_message:'unavailable',role:'first',request:{method:'GET',url:null,body_text:null,body_bytes:0,body_availability:'known_empty'},response:{status:503,body_text:'safe',body_bytes:4,body_availability:'captured',body_encoding:'utf-8'}}];
  const state={aggregator:aggregate(),status:'running',filter:'all',selectedId:'cart',detail:true,evidence,evidenceEnabled:true};
  assert.match(renderTerminal(state,80,24),/Matching error group/);
  assert.doesNotMatch(renderTerminal({...state,filter:'passed'},80,24),/safe/);

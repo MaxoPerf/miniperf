@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { ControlCommand } from '../control.js';
 import type { RegistryReceipt, ControlEvent } from '../controls/registry.js';
 import type { ResultAggregator, ResultFilter, ResultSummary, SampleKind, SampleOutcome } from '../results.js';
+import { selectTransactionEvidence } from '../selected-evidence.js';
 import { bodyAvailability } from '../evidence.js';
 import type { ErrorBodyItem } from '../schemas/index.js';
 
@@ -106,17 +107,17 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
     if(tier === 'transaction' && !detail.selectionUnavailable && detail.errors.length) details.push(...detail.errors.map(e=>`Error ${e.code}: ${e.message} (${e.count})`));
     if(state.detail) {
       if(!exchangeScope(tier,window,state.filter)) details.push('Exchanges require whole-run transaction errors.');
-      else if(first.multipleExecutors || detail.selectionUnavailable) details.push('Exchange identity is unavailable for this selection.');
+      else if(first.multipleExecutors) details.push('Exchange identity is unavailable for this selection.');
       else if(!state.evidenceEnabled) details.push(state.evidenceNotice ?? 'Exchange capture is off.');
       else if(state.evidenceError) details.push(`Exchange unavailable: ${state.evidenceError}`);
       else {
-        const labels=first.labels;
-        const evidence=detail.errors.length ? (state.evidence?.filter(item=>item.scenario_id===selected && item.executor===first.executor && item.sample_label!==null && labels.has(item.sample_label) &&
-          (state.filter === 'all' || detail.errors.some(error => error.code===item.response_code && error.message===item.response_message))) ?? []) : [];
-        if(!evidence.length) details.push('No captured exchange for this selection.');
-        else for(const item of [evidence[(state.evidenceIndex ?? 0) % evidence.length]]) {
-          const exact=detail.errors.some(error=>error.code===item.response_code && error.message===item.response_message);
-          details.push(`${exact?'Matching error group':'Related sample'} · ${item.role}: ${item.request.method} ${item.request.url ?? 'URL unavailable'}`,`Response status: ${item.response.status ?? 'unavailable'}`);
+        const evidence = selectTransactionEvidence(aggregate,state.evidence ?? [],state.filter,selected);
+        if (!evidence.length) details.push(detail.selectionUnavailable ? 'Exchange identity is unavailable for this selection.' :
+          'No captured exchange for this selection.');
+        else {
+          const item = evidence[(state.evidenceIndex ?? 0) % evidence.length];
+          const relation = item.evidence_match === 'error_group' ? 'Matching error group' : 'Related sample';
+          details.push(`${relation} · ${item.role}: ${item.request.method} ${item.request.url ?? 'URL unavailable'}`,`Response status: ${item.response.status ?? 'unavailable'}`);
           for (const [label, side] of [['Request',item.request],['Response',item.response]] as const) {
             const available=bodyAvailability(side);details.push(`${label} body: ${available}${side.body_truncated?' · truncated':''}${side.body_encoding==='base64'?' · base64':''}`);
             if(side.body_text) { for(const line of side.body_text.split('\n')) { const chunk=Math.max(10,columns>=120?Math.floor(columns*.4):columns-2); let part=''; for(const char of safe(line)) { if(width(part+char)>chunk && part){details.push(part);part='';} part+=char; } details.push(part); } }

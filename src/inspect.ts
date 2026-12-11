@@ -7,6 +7,7 @@ import { ResultAggregator, type HistoricalErrorRow } from './results.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { inferVersion, validate, type ErrorBodyItem } from './schemas/index.js';
 import { attachTerminal, terminalFilters, type TerminalFilter } from './terminal/index.js';
+import { selectTransactionEvidence } from './selected-evidence.js';
 import { plainScenarios, plainSummary } from './terminal/plain.js';
 
 const MIB = 1024*1024;
@@ -157,15 +158,7 @@ export async function runInspect(args:string[]):Promise<number> {
     throw new Error(`Unknown inspect option: ${arg}`);
   }
   const saved=await loadInspection(path);
-  const selectedEvidence = () => {
-    if(filter === 'all') return saved.evidence;
-    if(filter === 'passed') return [];
-    const {scenarios} = saved.aggregate.transactionIndex(filter);
-    return saved.evidence.filter(item => {
-      const scenario = scenarios.get(item.scenario_id);
-      return scenario?.executor === item.executor && item.sample_label !== null && scenario.labels.has(item.sample_label);
-    });
-  };
+  const selectedEvidence = () => selectTransactionEvidence(saved.aggregate,saved.evidence,filter);
   if(plain){
     process.stdout.write([plainSummary(saved.aggregate,filter),...plainScenarios(saved.aggregate,filter)].join('\n')+'\n');
     if(showEvidence) for(const item of selectedEvidence()) process.stdout.write(JSON.stringify(item)+'\n');
