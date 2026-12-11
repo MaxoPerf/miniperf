@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule, SampleEvent } from '@maxoperf/miniperf-sdk';
 import { durationMs, mapping } from '../../plan.js';
 import { createReplayReader } from '../replay.js';
@@ -41,7 +41,7 @@ class ApacheBench implements LifecycleInstance {
     const binary=settings.path??process.env.MINIPERF_AB_PATH??'ab';if(typeof binary!=='string'||!binary)throw new Error('Invalid ab executable path');this.binary=binary;
     const concurrency=positive(this.config.concurrency,1,'concurrency');const iterations=positive(this.config.iterations,1,'iterations');
     const count=concurrency*iterations;if(!Number.isSafeInteger(count)||count>10_000_000)throw new Error('ab request count exceeds limit');
-    const root=typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir();await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'ab-'));this.output=join(this.dir,'samples.tsv');
+    const root=resolve(typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir());await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'ab-'));this.output=join(this.dir,'samples.tsv');
     this.args=['-c',String(concurrency),...(this.config['hold-for']!==undefined?['-t',String(Math.ceil(durationMs(this.config['hold-for'])/1000))]:['-n',String(count)]),'-g',this.output,...(req.keepalive?['-k']:[]),...(req.timeout!==undefined?['-s',String(Math.ceil(durationMs(req.timeout)/1000))]:[]),...Object.entries(req.headers).flatMap(([k,v])=>['-H',`${k}: ${v}`]),req.url];
     if(this.config['hold-for']!==undefined && durationMs(this.config['hold-for'])<=0)throw new Error('ab hold-for must be positive');
   }
