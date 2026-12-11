@@ -19,7 +19,10 @@ const lanes = [
   {file:'test/playwright-case-cohort.test.mjs',min:5},
   {file:'test/functional-native.test.mjs',pattern:'^native (Mocha|Newman|Robot|NUnit|xUnit)',min:5},
 ];
-if (process.arch === 'x64') lanes.push({file:'test/functional-native.test.mjs',pattern:'^native (Selenium|WDIO)',min:2});
+if (process.arch === 'x64') lanes.push(
+  {file:'test/functional-native.test.mjs',pattern:'^native (Selenium|WDIO)',min:2},
+  {file:'test/selenium-local-journey.test.mjs',min:2},
+);
 try {
   if (process.platform !== 'linux' || !['x64','arm64'].includes(process.arch)) throw new Error('Native qualification currently supports Linux x64 and arm64 profiles only');
   for(const name of paths) {

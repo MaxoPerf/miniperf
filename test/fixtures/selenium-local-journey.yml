@@ -1,0 +1,49 @@
+execution:
+  - executor: selenium
+    scenario: booking
+    iterations: 1
+
+scenarios:
+  booking:
+    browser: Chrome
+    timeout: 1s
+    variables:
+      memoField: memo
+    requests:
+      - label: Book a trip
+        url: ${JOURNEY_ORIGIN}/
+        actions:
+          - storeTitle(): heading
+          - type: storeText
+            locators: [{id: obsolete-label}, {css: "#traveller"}]
+            param: traveller
+          - storeValueByName(code): code
+          - storeString(${heading} / ${traveller}): message
+          - type: type
+            param: ${message}
+            locators: [{id: "${memoField}"}]
+          - type: assertText
+            locators: [{xpath: "//*[@id='traveller']"}]
+            param: ${traveller}
+          - selectByName(destination): ${traveller}
+          - type: assertValue
+            locators: [{id: "${memoField}"}]
+            param: ${message}
+          - waitForByID(traveller, present)
+          - waitForByName(destination, visible)
+          - waitForByID(never-present, notpresent)
+          - waitForByID(send, notclickable)
+          - clickByID(check)
+          - 'waitForByCSS("#missing, #send", clickable)': 4s
+          - type: waitFor
+            locators: [{id: pending}]
+            param: notvisible
+            value: 1s
+          - type: click
+            locators: [{name: obsolete-button}, {id: send}]
+      - label: Confirm
+        actions:
+          - assertTitle(Booked)
+          - type: assertText
+            locators: [{id: result}]
+            param: ${code}
