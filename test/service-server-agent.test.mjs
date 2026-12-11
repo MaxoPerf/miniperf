@@ -284,6 +284,8 @@ async function runIsolatedPeer(testName, interrupt) {
     name,
     '--network',
     'none',
+    // A caller can keep its checked-out sources and engine files in a private directory.
+    ...(process.getuid && process.getgid ? ['--user',process.getuid()+':'+process.getgid()] : []),
     '--read-only',
     '--cap-drop=ALL',
     '--security-opt=no-new-privileges',
