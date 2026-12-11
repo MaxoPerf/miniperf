@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { delimiter, join, relative, resolve } from 'node:path';
 import { readJUnitCases, readPlaywrightCases, caseEvents, type FunctionalCase } from './functional/readers.js';
 import { observedFailures } from './functional/trace.js';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
@@ -13,13 +13,14 @@ function asExecution(config: unknown): Execution {
   if (!value.scenario || typeof value.scenario !== 'object' || typeof value.scenario.script !== 'string' || !value.scenario.script) throw new Error('Functional execution requires scenario.script');
   return value;
 }
-function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'robot' | 'junit'): LifecycleModule {
+function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'robot' | 'junit' | 'testng'): LifecycleModule {
   return { create(config): LifecycleInstance {
     const execution = asExecution(config);
     const settings = execution.moduleSettings ?? {};
     if (settings.command !== undefined && typeof settings.command !== 'string') throw new Error('command must be a string');
-    const command = (settings.command as string | undefined) ?? (executor === 'junit' ? 'java' : executor);
+    const command = (settings.command as string | undefined) ?? (['junit', 'testng'].includes(executor) ? 'java' : executor);
     if (executor === 'junit' && typeof settings.consoleJar !== 'string') throw new Error('JUnit requires moduleSettings.consoleJar');
+    if (executor === 'testng' && (typeof settings.testngClasspath !== 'string' || typeof settings.testClass !== 'string')) throw new Error('TestNG requires moduleSettings.testngClasspath and testClass');
     const cwd = resolve(execution.projectDir ?? process.cwd());
     const script = resolve(cwd, execution.scenario.script as string);
     const scenarioId = execution.scenarioId ?? execution.scenarioName ?? 'local';
@@ -32,7 +33,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
       },
       startup(context) {
         if (context.signal.aborted) throw context.signal.reason;
-        const args = executor === 'pytest' ? [script, `--junitxml=${join(dir, 'junit.xml')}`, '-q'] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : executor === 'robot' ? ['--outputdir', dir, '--output', 'NONE', '--log', 'NONE', '--report', 'NONE', '--xunit', 'junit.xml', script] : executor === 'playwright' ? ['test', script, '--reporter=json', '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json', '--reporter-json-export', join(dir, 'native.json')];
+        const args = executor === 'pytest' ? [script, `--junitxml=${join(dir, 'junit.xml')}`, '-q'] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : executor === 'robot' ? ['--outputdir', dir, '--output', 'NONE', '--log', 'NONE', '--report', 'NONE', '--xunit', 'junit.xml', script] : executor === 'playwright' ? ['test', script, '--reporter=json', '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json', '--reporter-json-export', join(dir, 'native.json')];
         child = spawn(command, args, { cwd, env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json') }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
         child.stdout?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
         child.stderr?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
@@ -48,12 +49,13 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
           processed = true;
           const cases: FunctionalCase[] = [];
           const traces: { path: string; label: string }[] = [];
-          if (executor === 'pytest' || executor === 'robot' || executor === 'playwright' || executor === 'junit') {
+          if (executor === 'pytest' || executor === 'robot' || executor === 'playwright' || executor === 'junit' || executor === 'testng') {
             try {
               const path = join(dir, executor === 'playwright' ? 'playwright.json' : 'junit.xml');
-              if (executor === 'junit') {
-                const files = (await readdir(dir)).filter(file => file.endsWith('.xml'));
-                for (const file of files) { const xml = join(dir, file); if ((await stat(xml)).size > 16 * 1024 * 1024) throw new Error('JUnit report exceeds 16 MiB processing budget'); cases.push(...readJUnitCases(await readFile(xml, 'utf8'))); }
+              if (executor === 'junit' || executor === 'testng') {
+                const reports = executor === 'testng' ? join(dir, 'testng', 'junitreports') : dir;
+                const files = (await readdir(reports)).filter(file => file.endsWith('.xml'));
+                for (const file of files) { const xml = join(reports, file); if ((await stat(xml)).size > 16 * 1024 * 1024) throw new Error('JUnit report exceeds 16 MiB processing budget'); cases.push(...readJUnitCases(await readFile(xml, 'utf8'))); }
               } else {
               if ((await stat(path)).size > 16 * 1024 * 1024) throw new Error(`${executor} report exceeds 16 MiB processing budget`);
               const text = await readFile(path, 'utf8');
@@ -110,4 +112,4 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     };
   } };
 }
-export const functionalExecutors: Record<string, LifecycleModule> = { pytest: moduleFor('pytest'), playwright: moduleFor('playwright'), mocha: moduleFor('mocha'), newman: moduleFor('newman'), robot: moduleFor('robot'), junit: moduleFor('junit') };
+export const functionalExecutors: Record<string, LifecycleModule> = { pytest: moduleFor('pytest'), playwright: moduleFor('playwright'), mocha: moduleFor('mocha'), newman: moduleFor('newman'), robot: moduleFor('robot'), junit: moduleFor('junit'), testng: moduleFor('testng') };

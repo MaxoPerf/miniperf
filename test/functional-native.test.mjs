@@ -45,3 +45,14 @@ test('native JUnit console executes compiled suite and preserves results', {skip
     assert.ok(error);assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed','skipped']);
   } finally {await rm(dir,{recursive:true,force:true});}
 });
+
+test('native TestNG runs compiled classes and preserves case verdicts', {skip:(!process.env.MINIPERF_TEST_JAVA || !process.env.MINIPERF_TEST_TESTNG_CP || !process.env.MINIPERF_TEST_ECJ_JAR) && 'Set MINIPERF_TEST_JAVA, MINIPERF_TEST_TESTNG_CP and MINIPERF_TEST_ECJ_JAR'}, async () => {
+  const {spawnSync} = await import('node:child_process'); const dir=await mkdtemp(join(tmpdir(),'functional-testng-'));
+  try {const file=join(dir,'ExampleTest.java');await writeFile(file, `import org.testng.annotations.Test; import org.testng.Assert; public class ExampleTest { @Test public void pass() {} @Test public void fail() { Assert.fail("oops"); } }`);
+    const compile=spawnSync(process.env.MINIPERF_TEST_JAVA,['-jar',process.env.MINIPERF_TEST_ECJ_JAR,'-cp',process.env.MINIPERF_TEST_TESTNG_CP,'-d',dir,file],{encoding:'utf8'});assert.equal(compile.status,0,compile.stderr);
+    const events=[], context={signal:new AbortController().signal,emit:async e=>events.push(e),reportFailure:()=>{}};
+    const instance=await functionalExecutors.testng.create({scenario:{script:dir},scenarioName:'java',projectDir:dir,moduleSettings:{command:process.env.MINIPERF_TEST_JAVA,testngClasspath:process.env.MINIPERF_TEST_TESTNG_CP,testClass:'ExampleTest'}},context);
+    let error;try{await instance.prepare(context);await instance.startup(context);while(!await instance.check(context))await new Promise(r=>setTimeout(r,20));}catch(e){error=e;}finally{await instance.shutdown(context);await instance.postProcess(context);}
+    assert.ok(error);assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),['failed','passed']);
+  } finally {await rm(dir,{recursive:true,force:true});}
+});
