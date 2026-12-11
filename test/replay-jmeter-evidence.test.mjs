@@ -150,9 +150,38 @@ test('real CLI replays saved HTTP assertion and 503 bodies, honors capture setti
   assert.equal(assertion.response.body_truncated,true);assert.ok(Buffer.byteLength(assertion.response.body_text)<=65536);
   assert.equal(status.response.status,503);assert.match(status.response.body_text,/\/fail/);
   const replay=(file,side)=>({executor:'external-results-loader','data-file':file,...(side && {'errors-file':side})});
+  // Every replay owns a new runner and source identity, even when it reads the same JTL.
+  function comparableKpis(rows) {
+    const runners = new Map(), partitions = new Map();
+    function identity(ids, value) {
+      assert.equal(typeof value,'string');
+      assert.ok(value.length > 0);
+      if (!ids.has(value)) ids.set(value,ids.size);
+      return ids.get(value);
+    }
+    const normalized = structuredClone(rows);
+    for (const row of normalized) {
+      for (const population of [row,...Object.values(row.outcome_segments ?? {})]) {
+        for (const reading of population.concurrency_partitions ?? []) {
+          reading.runner_id = identity(runners,reading.runner_id);
+          reading.partition_id = identity(partitions,reading.partition_id);
+        }
+      }
+    }
+    return {normalized,runners,partitions};
+  }
   for (const [mode,execution] of [['main',replay(direct.jtl)],['side',replay(sameRunCsv,sameRunErrors)],['both',replay(direct.jtl,sameRunErrors)]]) {
     const active=await launch(mode,execution,undefined),off=await launch(mode+'-off',execution,false);
-    assert.deepEqual(off.items,[]);assert.deepEqual(active.kpis,off.kpis);assert.deepEqual(active.errors,off.errors);
+    const captured = comparableKpis(active.kpis), disabled = comparableKpis(off.kpis);
+    assert.deepEqual(off.items,[]);
+    assert.deepEqual(captured.normalized,disabled.normalized);
+    assert.deepEqual(active.errors,off.errors);
+    if (mode==='side') {
+      assert.equal(captured.runners.size,1);
+      assert.equal(captured.partitions.size,1);
+      assert.ok([...captured.runners.keys()].every(id=>!disabled.runners.has(id)));
+      assert.ok([...captured.partitions.keys()].every(id=>!disabled.partitions.has(id)));
+    }
     const frequency=active.errors.filter(row=>row.label==='assertion' && row.errorType==='assertion').reduce((n,row)=>n+row.sample_count,0);
     assert.equal(frequency,1,mode+' named assertion frequency');
     const count=active.kpis.filter(r=>r.outcome==='all' && r.label!=='COMBINED').reduce((n,r)=>n+r.count,0);
