@@ -23,9 +23,12 @@ test('CLI IPC increases real generated k6 workers and target observes additional
  const actor=await until(async()=>{if(child.exitCode!==null)throw new Error(`CLI ended: ${logs}`);try{return (await call(socket,{id:'targets',token,op:'targets'})).targets?.find(x=>x.actorId==='k6:1' && x.revision===0);}catch{return undefined;}});
  await until(()=>active===1);
  assert.deepEqual(actor.capabilities,[{kind:'concurrency',direction:'increase-only'}]);
+ assert.equal(actor.observed.vus,1);
  const cmd={runId:'run-fixture',sessionId:actor.sessionId,revision:1,previousRevision:0,correlationId:'scale-1',kind:'concurrency',target:2};
  const receipt=await call(socket,{id:'scale',token,op:'command',actorId:actor.actorId,command:cmd});
  assert.equal(receipt.receipt.status,'applied');await until(()=>active===2);
+ const live=(await call(socket,{id:'after',token,op:'targets'})).targets.find(x=>x.actorId===actor.actorId);
+ assert.equal(live.observed.vus,2); assert.equal(live.revision,1);
  assert.equal(interrupted,0);
  const shrink=await call(socket,{id:'shrink',token,op:'command',actorId:actor.actorId,command:{...cmd,revision:2,previousRevision:1,correlationId:'scale-2',target:1}});
  assert.equal(shrink.receipt.status,'rejected');assert.equal(interrupted,0);
