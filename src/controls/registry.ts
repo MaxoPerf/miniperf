@@ -58,7 +58,7 @@ export class ActiveControlRegistry {
     if (snapshot.runId !== this.options.runId || snapshot.sessionId !== this.options.sessionId) throw new Error('Cohort run or session mismatch');
     this.actors.set(actorId,{kind:'cohort',controller:controller as CohortController<unknown>,cache:new Map()});
   }
-  targets(): {actorId:string; runId:string; sessionId:string; runnerId:string; scenarioId:string; revision:number | undefined; capabilities:readonly {kind:string; unit?:string}[]; observed?:Record<string,unknown>}[] {
+  targets(): {actorId:string; runId:string; sessionId:string; runnerId:string; scenarioId:string; revision:number | undefined; capabilities:readonly {kind:string; unit?:string; direction?:'increase-only'}[]; observed?:Record<string,unknown>}[] {
     return [...this.actors.entries()].map(([actorId,actor]) => {
       if (actor.kind === 'cohort') {
         const snapshot=actor.controller.snapshot();
@@ -83,22 +83,23 @@ export class ActiveControlRegistry {
     const event={actorId,receipt}; this.events.push(event); if (this.events.length > 1024) this.events.shift();
     for (const listener of this.listeners) { try { listener(event); } catch { /* presentation cannot break controls */ } }
   }
-  command(actorId:string, command:ControlCommand): Promise<RegistryReceipt> {
+  command(actorId:string, command:ControlCommand, signal?:AbortSignal): Promise<RegistryReceipt> {
     const actor=this.actors.get(actorId);
     if (!actor) return Promise.resolve(this.reject(command,'Control actor is not active'));
     if (command.runId !== this.options.runId || command.sessionId !== this.options.sessionId) return Promise.resolve(this.reject(command,'Run or session does not match'));
     const fingerprint=JSON.stringify(command); const prior=actor.cache.get(command.correlationId);
     if (prior) return prior.fingerprint === fingerprint ? prior.promise : Promise.resolve(this.reject(command,'Correlation ID already used'));
-    const promise=(actor.kind === 'cohort' ? actor.controller.command(command) : this.nativeCommand(actorId,actor,command)).then(receipt => { this.record(actorId,receipt); return receipt; });
+    const promise=(actor.kind === 'cohort' ? actor.controller.command(command,signal) : this.nativeCommand(actorId,actor,command,signal)).then(receipt => { this.record(actorId,receipt); return receipt; });
     if (command.correlationId) { actor.cache.set(command.correlationId,{fingerprint,promise}); if (actor.cache.size>1024) actor.cache.delete(actor.cache.keys().next().value!); }
     return promise;
   }
   private reject(command:ControlCommand,reason:string,mechanism:'native'|'unsupported'='native'):NativeReceipt {
     return {runId:this.options.runId,sessionId:this.options.sessionId,revision:command.revision,correlationId:command.correlationId,status:'rejected',mechanism,reason,observed:{}};
   }
-  private async nativeCommand(actorId:string, actor:NativeActor, command:ControlCommand):Promise<RegistryReceipt> {
+  private async nativeCommand(actorId:string, actor:NativeActor, command:ControlCommand, signal?:AbortSignal):Promise<RegistryReceipt> {
     let release!:()=>void; const previous=actor.queue; actor.queue=new Promise(resolve=>{release=resolve;}); await previous;
     try {
+      if (signal?.aborted) return this.reject(command,'Command cancelled before admission');
       if (!command.correlationId || !Number.isSafeInteger(command.revision) || !Number.isSafeInteger(command.previousRevision)) return this.reject(command,'Invalid revision or correlation ID');
       if (command.selector?.runnerId && command.selector.runnerId!==actor.scope.runnerId || command.selector?.scenarioId && command.selector.scenarioId!==actor.scope.scenarioId) return this.reject(command,'Scope does not match');
       if (!actor.registration.capabilities.some(cap => cap.kind===command.kind && (cap.unit === undefined || cap.unit===command.unit))) return this.reject(command,'Unsupported native capability or unit','unsupported');
@@ -112,7 +113,7 @@ export class ActiveControlRegistry {
       try { await this.options.store?.advance(actorId,this.options.runId,this.options.sessionId,actor.revision,command.revision); }
       catch { return this.reject(command,'Could not persist revision'); }
       actor.revision=command.revision;
-      const abort=new AbortController(); let timer:ReturnType<typeof setTimeout> | undefined;
+      const abort=new AbortController(); const externalAbort=()=>abort.abort(signal?.reason); signal?.addEventListener('abort',externalAbort,{once:true}); if(signal?.aborted) externalAbort(); let timer:ReturnType<typeof setTimeout> | undefined;
       let receipt:NativeReceipt;
       try {
         const result=await Promise.race([Promise.resolve().then(()=>actor.registration.apply(command,abort.signal)),new Promise<never>((_,reject)=>{timer=setTimeout(()=>{abort.abort(); reject(new Error('deadline exceeded'));},command.deadlineMs ?? 30000);})]);
@@ -120,7 +121,7 @@ export class ActiveControlRegistry {
         receipt={runId:command.runId,sessionId:command.sessionId,revision:command.revision,correlationId:command.correlationId,status:result.status,mechanism:'native',reason:result.reason,observed:result.observed};
       } catch (error) {
         receipt={runId:command.runId,sessionId:command.sessionId,revision:command.revision,correlationId:command.correlationId,status:abort.signal.aborted?'timeout':'partial',mechanism:'native',reason:error instanceof Error?error.message:String(error),observed:{}};
-      } finally { if (timer) clearTimeout(timer); }
+      } finally { if (timer) clearTimeout(timer); signal?.removeEventListener('abort',externalAbort); }
       return receipt;
     } finally { release(); }
   }

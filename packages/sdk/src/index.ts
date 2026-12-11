@@ -17,7 +17,7 @@ export interface NativeControlCommand {
   kind: string; target?: number; unit?: string; value?: Record<string, unknown>;
 }
 export interface NativeControlRegistration {
-  capabilities: readonly { kind: string; unit?: string }[];
+  capabilities: readonly { kind: string; unit?: string; direction?: 'increase-only' }[];
   /** Resolve applied only after the native effect has been observed. Honor cancellation. */
   apply(command: NativeControlCommand, signal: AbortSignal): Awaitable<{status: 'applied' | 'partial' | 'rejected'; observed: Record<string, unknown>; reason?: string}>;
 }

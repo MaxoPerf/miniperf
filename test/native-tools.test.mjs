@@ -9,7 +9,10 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { resolveNativeTool } from '../dist/native-tools.js';
 
+function isolateNativeOverrides(t) { for(const key of ['MINIPERF_K6_PATH','MINIPERF_JMETER_PATH','JAVA_HOME']) { const value=process.env[key]; delete process.env[key]; t.after(()=>{if(value === undefined) delete process.env[key]; else process.env[key]=value;}); } }
+
 test('configured and PATH tools are probed, explicit errors do not fall back',async t=>{
+ isolateNativeOverrides(t);
  const dir=await mkdtemp(join(tmpdir(),'native-probe-')); t.after(()=>rm(dir,{recursive:true,force:true}));
  const file=join(dir,'k6'); await writeFile(file,`#!${process.execPath}\nconsole.log('k6 v0.54.0 (build)')\n`); await chmod(file,0o755);
  const a=await resolveNativeTool('k6',{cacheDir:dir,pathEnv:dir,downloadsDisabled:true}); assert.equal(a.path,file); assert.equal(a.version,'0.54.0'); assert.equal(a.source,'path');
@@ -18,6 +21,7 @@ test('configured and PATH tools are probed, explicit errors do not fall back',as
 });
 
 test('cold mirror install, warm offline and checksum failure',async t=>{
+ isolateNativeOverrides(t);
  const dir=await mkdtemp(join(tmpdir(),'native-cache-')); t.after(()=>rm(dir,{recursive:true,force:true}));
  const payload=join(dir,'payload'); await mkdir(payload); await writeFile(join(payload,'k6'),`#!${process.execPath}\nconsole.log('k6 v0.54.0 (build)')\n`); await chmod(join(payload,'k6'),0o755);
  const archive=join(dir,'k6.tgz'); execFileSync('tar',['-czf',archive,'-C',payload,'k6']); const bytes=await readFile(archive); const sha=createHash('sha256').update(bytes).digest('hex');
@@ -31,6 +35,7 @@ test('cold mirror install, warm offline and checksum failure',async t=>{
 });
 
 test('real pinned distributions run loopback workloads and work from offline cache', {skip: !(process.env.MINIPERF_NATIVE_K6_ARCHIVE && process.env.MINIPERF_NATIVE_JMETER_ARCHIVE && process.env.MINIPERF_NATIVE_JAVA) && 'Set the three MINIPERF_NATIVE_* fixture paths for real binary qualification'}, async t=>{
+ isolateNativeOverrides(t);
  const {createReadStream}=await import('node:fs'); const {spawn}=await import('node:child_process');
  const dir=await mkdtemp(join(tmpdir(),'real-native-')); t.after(()=>rm(dir,{recursive:true,force:true})); let requests=0;
  const server=createServer((req,res)=>{if(req.url.includes('k6-v0.54.0')) createReadStream(process.env.MINIPERF_NATIVE_K6_ARCHIVE).pipe(res); else if(req.url.includes('apache-jmeter-5.6.3')) createReadStream(process.env.MINIPERF_NATIVE_JMETER_ARCHIVE).pipe(res); else {requests++;res.end('ok');}});

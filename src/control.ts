@@ -71,12 +71,12 @@ export class CohortController<T> {
       busy:workers.filter(w=>w.busy).length,draining:workers.filter(w=>w.draining).length,
       assigned:this.assigned,completed:this.completed,failed:this.failed,throughputUnit:this.options.throughputUnit,rate:this.rate,properties:structuredClone(this.properties),config:structuredClone(this.config),workers};
   }
-  command(command: ControlCommand): Promise<ControlReceipt> {
+  command(command: ControlCommand, signal?: AbortSignal): Promise<ControlReceipt> {
     if (command.runId !== this.options.runId || command.sessionId !== this.options.sessionId) return Promise.resolve(this.receipt(command, 'rejected', 'Run or session does not match'));
     const fingerprint = JSON.stringify([command.runId,command.sessionId,command.revision,command.previousRevision,command.correlationId,command.kind,command.target,command.selector?.runnerId,command.selector?.scenarioId,command.deadlineMs,command.mode,command.unit,command.value]);
     const existing = this.commands.get(command.correlationId);
     if (existing) return existing.fingerprint === fingerprint ? existing.promise : Promise.resolve(this.receipt(command, 'rejected', 'Correlation ID already used for a different command'));
-    const promise = this.apply(command);
+    const promise = this.apply(command, signal);
     if (command.correlationId) {
       this.commands.set(command.correlationId,{fingerprint,promise});
       if (this.commands.size > 1024) this.commands.delete(this.commands.keys().next().value!);
@@ -86,12 +86,13 @@ export class CohortController<T> {
   private receipt(command: ControlCommand, status: ControlReceipt['status'], reason?: string): ControlReceipt {
     return {runId:this.options.runId,sessionId:this.options.sessionId,revision:command.revision,correlationId:command.correlationId,status,mechanism:['concurrency','pause','resume','stop','throughput','properties','config-file'].includes(command.kind)?'cohort':'unsupported',reason,observed:this.snapshot()};
   }
-  private async apply(command: ControlCommand): Promise<ControlReceipt> {
+  private async apply(command: ControlCommand, signal?: AbortSignal): Promise<ControlReceipt> {
     let release!: () => void;
     const previous = this.transition;
     this.transition = new Promise(resolve => { release = resolve; });
     await previous;
     try {
+      if (signal?.aborted) return this.receipt(command,'rejected','Command cancelled before admission');
       if (!this.started || this.complete) return this.receipt(command,'rejected','Session is not running');
       if (command.runId !== this.options.runId || command.sessionId !== this.options.sessionId) return this.receipt(command,'rejected','Run or session does not match');
       if (command.selector?.runnerId && command.selector.runnerId !== this.options.runnerId || command.selector?.scenarioId && command.selector.scenarioId !== this.options.scenarioId) return this.receipt(command,'rejected','Scope does not match this workforce');
