@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule, SampleEvent } from '@maxoperf/miniperf-sdk';
 import { durationMs, mapping } from '../../plan.js';
 import { AbSingleResponse } from './ab-status.js';
+import { completeTimingReport, uniformResponseClass } from './ab-population.js';
 import { createReplayReader } from '../replay.js';
 
 type Obj = Record<string,unknown>;
@@ -31,6 +32,7 @@ class ApacheBench implements LifecycleInstance {
   private child?:ChildProcess; private done=false; private code:number|null=null; private childError?:Error; private signalName:NodeJS.Signals|null=null;
   private dir=''; private output=''; private binary=''; private args:string[]=[]; private drained=false; private label='';
   private single?:AbSingleResponse;
+  private fixedPopulation?:number;
   constructor(private readonly config:Obj) {}
   async prepare(context:LifecycleContext) {
     const accepted=['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at','concurrency','iterations','hold-for'];
@@ -47,6 +49,9 @@ class ApacheBench implements LifecycleInstance {
     // The GNUplot report is sorted by duration, independently of status/header order. Exactly one
     // request has an unambiguous join. Under TLS, native verbosity also prints session details.
     if (count === 1 && this.config['hold-for'] === undefined && req.url.startsWith('http:')) this.single=new AbSingleResponse();
+    if (count > 1 && this.config['hold-for'] === undefined && !req.keepalive && req.url.startsWith('http:')) {
+      this.fixedPopulation = count;
+    }
     this.args=[...(this.single ? ['-v','3'] : []),'-c',String(concurrency),...(this.config['hold-for']!==undefined?['-t',String(Math.ceil(durationMs(this.config['hold-for'])/1000))]:['-n',String(count)]),'-g',this.output,...(req.keepalive?['-k']:[]),...(req.timeout!==undefined?['-s',String(Math.ceil(durationMs(req.timeout)/1000))]:[]),...Object.entries(req.headers).flatMap(([k,v])=>['-H',`${k}: ${v}`]),req.url];
     if(this.config['hold-for']!==undefined && durationMs(this.config['hold-for'])<=0)throw new Error('ab hold-for must be positive');
   }
@@ -58,31 +63,71 @@ class ApacheBench implements LifecycleInstance {
       this.child.once('error',error=>{this.childError=error;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}
     finally{closeSync(out);closeSync(err);}
   }
-  async check(context:LifecycleContext) {
-    if(!this.done)return false;
-    if(this.childError)throw new Error(`Failed to start ab: ${this.childError.message}`);
-    if(!this.drained){this.drained=true;const reader=createReplayReader({'data-file':this.output,scenarioId:this.config.scenarioId,scenarioName:this.config.scenarioName});const capture=this.single?.finish();
-      if(capture)await writeFile(join(this.dir,'stdout.log'),capture.summary,{mode:0o600});
-      let code:string|undefined;
-      const routed:LifecycleContext={...context,emit:async(event:SampleEvent)=>{
-        if (!code) return context.emit({...event,executor:'ab',label:this.label});
-        const {outcomeAvailability:_,...timing}=event;
-        const passed=code.startsWith('2');
-        return context.emit({...timing,executor:'ab',label:this.label,kind:'observation',responseCode:code,
-          outcome:passed ? 'passed' : 'failed_error_code',...(!passed && {error:{code,message:'HTTP '+code}})});
-      }};
-      let exists=true; try{await access(this.output);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')exists=false;else throw e;}
-      if(exists){
-        if(this.code===0 && capture?.code && (await stat(this.output)).size<=4096) {
-          const lines=(await readFile(this.output,'utf8')).trimEnd().split(/\r?\n/);
-          if(lines.length===2 && lines[0]==='starttime\tseconds\tctime\tdtime\tttime\twait') code=capture.code;
+  async check(context: LifecycleContext) {
+    if (!this.done) return false;
+    if (this.childError) throw new Error(`Failed to start ab: ${this.childError.message}`);
+    if (!this.drained) {
+      this.drained = true;
+      const reader = createReplayReader({
+        'data-file': this.output,
+        scenarioId: this.config.scenarioId,
+        scenarioName: this.config.scenarioName,
+      });
+      const capture = this.single?.finish();
+      if (capture) await writeFile(join(this.dir, 'stdout.log'), capture.summary, { mode: 0o600 });
+      const output = await readFile(join(this.dir, 'stdout.log'), 'utf8');
+      let code: string | undefined;
+      let uniform: ReturnType<typeof uniformResponseClass>;
+      const routed: LifecycleContext = {
+        ...context,
+        emit: async (event: SampleEvent) => {
+          const source: SampleEvent = { ...event, executor: 'ab', label: this.label };
+          if (!code && !uniform) return context.emit(source);
+          const { outcomeAvailability: _, ...timing } = source;
+          const outcome = code ? (code.startsWith('2') ? 'passed' : 'failed_error_code') : uniform;
+          return context.emit({
+            ...timing,
+            kind: 'observation',
+            outcome,
+            ...(code && { responseCode: code }),
+            ...(code && outcome === 'failed_error_code' && { error: { code, message: 'HTTP ' + code } }),
+          });
+        },
+      };
+      let exists = true;
+      try {
+        await access(this.output);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') exists = false;
+        else throw e;
+      }
+      if (exists) {
+        if (this.code === 0 && capture?.code && (await stat(this.output)).size <= 4096) {
+          const lines = (await readFile(this.output, 'utf8')).trimEnd().split(/\r?\n/);
+          if (lines.length === 2 && lines[0] === 'starttime\tseconds\tctime\tdtime\tttime\twait')
+            code = capture.code;
         }
-        await reader.poll(routed,true);if(this.code===0&&!reader.seen)throw new Error('ab completed without result samples');}
-      else if(this.code===0)throw new Error('ab completed without a native result file');
-      const output=await readFile(join(this.dir,'stdout.log'),'utf8');const fields=['Complete requests','Failed requests','Non-2xx responses'].flatMap(name=>{const match=new RegExp(`^${name}:\\s*(\\d+)`,'m').exec(output);return match?[`${name}: ${match[1]}`]:[];});
-      await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:`ab ${code ? 'observed one HTTP response' : 'per-request outcomes unavailable'}; ${fields.join('; ')}`});
+        if (this.code === 0 && this.fixedPopulation) {
+          const candidate = uniformResponseClass(output, this.fixedPopulation);
+          if (candidate && (await completeTimingReport(this.output, this.fixedPopulation)))
+            uniform = candidate;
+        }
+        await reader.poll(routed, true);
+        if (this.code === 0 && !reader.seen) throw new Error('ab completed without result samples');
+      } else if (this.code === 0) throw new Error('ab completed without a native result file');
+      const fields = ['Complete requests', 'Failed requests', 'Non-2xx responses'].flatMap((name) => {
+        const match = new RegExp(`^${name}:\\s*(\\d+)`, 'm').exec(output);
+        return match ? [`${name}: ${match[1]}`] : [];
+      });
+      await context.emit({
+        kind: 'diagnostic',
+        timestamp: Date.now(),
+        executor: 'ab',
+        message: `ab ${code ? 'observed one HTTP response' : uniform ? 'verified uniform HTTP outcome' : 'per-request outcomes unavailable'}; ${fields.join('; ')}`,
+      });
     }
-    if(this.code!==0)throw new Error(`ab exited ${this.code??`on ${this.signalName}`}; see ${this.dir}`);
+    if (this.code !== 0)
+      throw new Error(`ab exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
     return true;
   }
   async postProcess(context:LifecycleContext){if(this.done && !this.drained && !context.signal.aborted)await this.check(context);}

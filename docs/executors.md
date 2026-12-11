@@ -9,7 +9,7 @@ Set `execution[].executor` to the name in the first column. Use `scenario` to na
 | `gatling` | A Java simulation in a Maven project | Binary simulation log. OK and KO carry elapsed time and label. A generic KO can lack the failure class. |
 | `locust` | Python locustfile making requests to a loopback service | The request listener records individual requests, duration and native verdict. |
 | `molotov` | Python scenario with multiple requests and processes | Worker events separate HTTP requests from scenario exceptions. |
-| `ab` | A generated GET | GNUplot timings are sorted by duration. A single fixed-count plaintext HTTP request has an attributable status. For multiple requests, duration-based runs or HTTPS, the passed-only latency distribution is unavailable. |
+| `ab` | A generated GET | GNUplot timings are sorted by duration. A single fixed-count plaintext HTTP request has an attributable status. A fixed plaintext run without keepalive can also classify a uniformly passing or failing population when the report proves complete, equal positive body lengths and contains every timing. Mixed outcomes, empty bodies, variable lengths, duration-based runs and HTTPS lack that proof. |
 | `siege` | Generated URL workload with successful and failed responses | Per-request native output includes duration, URL and HTTP status. |
 | `tsung` | Generated HTTP session | Protocol dump records include elapsed time and status. An explicit XML plan requires text protocol dumps for this reader. |
 | `vegeta` | Rate-limited HTTP workload | Native results encoded as JSON supply nanosecond latencies and HTTP status or network error. |
