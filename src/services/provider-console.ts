@@ -1,3 +1,4 @@
+import { isAbsolute, relative } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import type { BindingPreview, FreshPreview } from './provider-binding.js';
 import type { HostedPreview } from './provider.js';
@@ -16,7 +17,7 @@ export function createConsoleConfirmation(text:ConfirmationText=defaults) {
       return {approved:await ask(text.createPrompt ?? 'Create this reviewed test? [y/N] '),digest:preview.digest};
     },
     async confirmBinding(preview:BindingPreview) {
-      process.stdout.write(`${JSON.stringify({accountId:preview.hosted.accountId,projectId:preview.hosted.projectId,workspaceId:preview.hosted.workspaceId,testId:preview.hosted.testId,files:preview.files,untouchedRemote:preview.untouchedRemote,cost:preview.hosted.cost,capacity:preview.hosted.capacity,entitlement:preview.hosted.entitlement},null,2)}\n`);
+      process.stdout.write(`${JSON.stringify({accountId:preview.hosted.accountId,projectId:preview.hosted.projectId,workspaceId:preview.hosted.workspaceId,testId:preview.hosted.testId,loadProfile:preview.hosted.loadProfile,locationPlan:preview.hosted.locationPlan,privateDatacenterId:preview.hosted.privateDatacenterId,files:preview.files,untouchedRemote:preview.untouchedRemote,cost:preview.hosted.cost,capacity:preview.hosted.capacity,entitlement:preview.hosted.entitlement},null,2)}\n`);
       return {approved:await ask(text.bindingPrompt),digest:preview.digest};
     },
     async confirmRun(preview:HostedPreview) {
@@ -39,10 +40,21 @@ export async function provisionerFromSettings(options:{projectDir:string; entryp
   const [{HostedClient},{createBindingProvisioner,createFreshBindingProvisioner}]=await Promise.all([import('./provider.js'),import('./provider-binding.js')]);
   const client=new HostedClient({apiOrigin,apiKey:env.MAXOPERF_API_KEY,accountId:env.MAXOPERF_ACCOUNT_ID});
   const confirmation=createConsoleConfirmation(options.text);
-  const base={projectDir:options.projectDir,entrypoint:options.entrypoint,assets:assets as string[]};
-  if(typeof settings['test-id']==='string' && settings['test-id']) return createBindingProvisioner('maxoperf',{...base,testId:read('test-id'),expectedProjectId:read('project-id'),expectedWorkspaceId:read('workspace-id')},{client,...confirmation});
+  // The CLI resolves the workload once. The binding manifest uses paths relative to its project.
+  const entrypoint = isAbsolute(options.entrypoint) ? relative(options.projectDir,options.entrypoint) : options.entrypoint;
+  const base={projectDir:options.projectDir,entrypoint,assets:assets as string[]};
+  const consoleBase = env.MAXOPERF_CONSOLE_URL && new URL(env.MAXOPERF_CONSOLE_URL);
+  if (consoleBase && (consoleBase.username || consoleBase.password || consoleBase.search || consoleBase.hash ||
+    !(consoleBase.protocol === 'https:' || (consoleBase.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(consoleBase.hostname))))) {
+    throw new Error('Console URL must use HTTPS or loopback HTTP without credentials, query or fragment');
+  }
+  const onStarted = (run:{runId:string}) => {
+    const link = consoleBase ? new URL(consoleBase.href.replace(/\/?$/,'/') + 'runs/' + run.runId).href : undefined;
+    process.stdout.write(`Started MaxoPerf run ${run.runId}${link ? '\n' + link : ''}\n`);
+  };
+  if(typeof settings['test-id']==='string' && settings['test-id']) return createBindingProvisioner('maxoperf',{...base,testId:read('test-id'),expectedProjectId:read('project-id'),expectedWorkspaceId:read('workspace-id')},{client,...confirmation,onStarted});
   const profile=settings['load-profile'], location=settings['location-plan'], privateDatacenterId=settings['private-datacenter-id'];
   if(!profile || typeof profile!=='object' || Array.isArray(profile)) throw new Error('Hosted setting load-profile is required for a new test');
   if((!location || typeof location!=='object' || Array.isArray(location)) && typeof privateDatacenterId!=='string') throw new Error('Hosted setting location-plan or private-datacenter-id is required for a new test');
-  return createFreshBindingProvisioner('maxoperf',{...base,projectId:read('project-id'),workspaceId:read('workspace-id'),name:read('name'),engineKind:read('engine-kind'),loadProfile:profile as Record<string,unknown>,...(location && typeof location==='object' && !Array.isArray(location) ? {locationPlan:location as Record<string,unknown>} : {}),...(typeof privateDatacenterId==='string' ? {privateDatacenterId} : {})},{client,...confirmation,onTestCreated:id=>process.stdout.write(`Created test: ${id}\n`)});
+  return createFreshBindingProvisioner('maxoperf',{...base,projectId:read('project-id'),workspaceId:read('workspace-id'),name:read('name'),engineKind:read('engine-kind'),loadProfile:profile as Record<string,unknown>,...(location && typeof location==='object' && !Array.isArray(location) ? {locationPlan:location as Record<string,unknown>} : {}),...(typeof privateDatacenterId==='string' ? {privateDatacenterId} : {})},{client,...confirmation,onStarted,onTestCreated:id=>process.stdout.write(`Created test: ${id}\n`)});
 }

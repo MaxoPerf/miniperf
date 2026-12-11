@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 export interface HostedOptions {apiOrigin:string; apiKey:string; accountId:string; fetch?:typeof fetch}
-export interface HostedPreview {testId:string; accountId:string; name:string|null; projectId:string|null; workspaceId:string|null; files:'unavailable'; workload:'saved-test'; capacity:'unavailable'; cost:'unavailable'; entitlement:'not-verified'; digest:string}
+export interface HostedPreview {testId:string; accountId:string; name:string|null; projectId:string|null; workspaceId:string|null; files:'unavailable'; workload:'saved-test'; loadProfile:Record<string,unknown>|null; locationPlan:Record<string,unknown>|null; privateDatacenterId:string|null; capacity:'unavailable'; cost:'unavailable'; entitlement:'not-verified'; digest:string}
 export interface HostedRun {runId:string; status:string}
 export class HostedError extends Error {constructor(readonly status:number, message:string) {super(message);this.name='HostedError';}}
 const object=(value:unknown):value is Record<string,unknown> => !!value && typeof value==='object' && !Array.isArray(value);
@@ -35,7 +35,22 @@ export class HostedClient {
   async preview(testId:string):Promise<HostedPreview> {
     id(testId,'tst'); const data=await this.request(`/v1/tests/${testId}`);
     if (!object(data)) throw new Error('Platform returned an invalid test');
-    return {testId, accountId:this.headers['X-Account-Id']!, name:typeof data.name==='string'?data.name:null, projectId:typeof data.projectId==='string'?data.projectId:null, workspaceId:typeof data.workspaceId==='string'?data.workspaceId:null, files:'unavailable',workload:'saved-test',capacity:'unavailable',cost:'unavailable',entitlement:'not-verified',digest:digest(JSON.stringify(data))};
+    // Review only workload fields. The stored profile may contain private authoring provenance.
+    const profile = data.loadProfile;
+    const loadProfile = object(profile) ? Object.fromEntries(
+      ['virtualUsers','agentCount','rampUpSeconds','loadStopMode','durationSeconds','iterations','maxVirtualUsersPerRunner','targetRps']
+        .filter(key=>typeof profile[key] === 'number' || (key === 'loadStopMode' && typeof profile[key] === 'string'))
+        .map(key=>[key,profile[key]])) : null;
+    const plan = data.locationPlan;
+    const locationPlan:Record<string,unknown>|null = object(plan) ? {} : null;
+    if (locationPlan && object(plan)) {
+      for (const key of ['managedRegions','privateDatacenterIds']) {
+        if (Array.isArray(plan[key])) locationPlan[key] = plan[key].filter((value:unknown)=>typeof value==='string');
+      }
+      if (Array.isArray(plan.rows)) locationPlan.rows=plan.rows.filter(object).map(row=>Object.fromEntries(
+        Object.entries(row).filter(([key,value])=>['kind','cloudProvider','region','privateDatacenterId','runnerCount','weight'].includes(key) && ['string','number'].includes(typeof value))));
+    }
+    return {loadProfile,locationPlan,privateDatacenterId:typeof data.privateDatacenterId==='string' ? data.privateDatacenterId : null,testId, accountId:this.headers['X-Account-Id']!, name:typeof data.name==='string'?data.name:null, projectId:typeof data.projectId==='string'?data.projectId:null, workspaceId:typeof data.workspaceId==='string'?data.workspaceId:null, files:'unavailable',workload:'saved-test',capacity:'unavailable',cost:'unavailable',entitlement:'not-verified',digest:digest(JSON.stringify(data))};
   }
   async submit(preview:HostedPreview, confirmation:{approved:boolean; digest:string; idempotencyKey:string}):Promise<HostedRun> {
     if (!confirmation.approved || confirmation.digest!==preview.digest) throw new Error('Explicit confirmation of the reviewed preview is required');
