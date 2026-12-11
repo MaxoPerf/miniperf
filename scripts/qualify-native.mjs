@@ -8,7 +8,9 @@ import { constants } from 'node:fs';
 // This is an explicit Linux qualification lane, not the full adapter or platform matrix.
 const paths = ['MINIPERF_K6_PATH','MINIPERF_JMETER_PATH','MINIPERF_NATIVE_K6_BINARY','MINIPERF_NATIVE_K6_ARCHIVE','MINIPERF_NATIVE_JMETER_ARCHIVE','MINIPERF_NATIVE_JAVA','MINIPERF_INCOMPATIBLE_JAVA_PATH','MINIPERF_JAVA_GOOD_HOME','MINIPERF_JAVA_BAD_HOME','MINIPERF_TEST_PYTEST','MINIPERF_TEST_APIRITIF_PYTEST','MINIPERF_TEST_PLAYWRIGHT','MINIPERF_TEST_MOCHA','MINIPERF_TEST_NEWMAN','MINIPERF_TEST_ROBOT','MINIPERF_TEST_DOTNET','MINIPERF_TEST_NUGET_PACKAGES'];
 if (process.arch === 'x64') paths.push('MINIPERF_TEST_SELENIUM_PYTEST','MINIPERF_TEST_SELENIUM_PYTHON','MINIPERF_TEST_WDIO','MINIPERF_TEST_WDIO_NODE_MODULES','MINIPERF_TEST_CHROMEDRIVER','MINIPERF_TEST_CHROME');
+paths.push('MINIPERF_TEST_JAVA','MINIPERF_TEST_FIREFOX','MINIPERF_TEST_GECKODRIVER');
 const lanes = [
+  {file:'test/testng-source.test.mjs',min:2},
   {file:'test/native-tools.test.mjs',min:3},
   {file:'test/cloud-upload.test.mjs',pattern:'^cloud CLI hands native JMeter',min:2},
   {file:'test/converter-native-reentry.test.mjs',min:2},
@@ -55,8 +57,16 @@ try {
     await access(path, name.endsWith('_ARCHIVE') || name.endsWith('_PACKAGES') || name.endsWith('_HOME') ? constants.R_OK : constants.X_OK);
     if((name.endsWith('_PACKAGES') || name.endsWith('_NODE_MODULES') || name.endsWith('_HOME')) && !(await stat(path)).isDirectory()) throw new Error(`${name} must be a directory`);
   }
+  for (const name of ['MINIPERF_TEST_TESTNG_CP','MINIPERF_TEST_SELENIUM_JAVA_CP']) {
+    if (!process.env[name]) throw new Error(`Required native qualification variable ${name} is missing`);
+    for (const jar of process.env[name].split(':')) {
+      if (!(await stat(jar)).isFile()) throw new Error(`${name} must contain readable JAR files`);
+      await access(jar, constants.R_OK);
+    }
+  }
   if (!process.env.NODE_PATH) throw new Error('NODE_PATH must point to the installed Playwright dependencies');
   const probes=[
+    ['MINIPERF_TEST_FIREFOX',['--version'],/Mozilla Firefox 162\.0\s*$/m], ['MINIPERF_TEST_GECKODRIVER',['--version'],/^geckodriver 0\.37\.1\b/m],
     ['MINIPERF_K6_PATH',['version'],/k6 v0\.54\.0\b/], ['MINIPERF_NATIVE_K6_BINARY',['version'],/k6 v0\.54\.0\b/], ['MINIPERF_JMETER_PATH',['--version'],/\b5\.6\.3\b/],
     ['MINIPERF_NATIVE_JAVA',['-version'],/\b17\.0\.13\b/], ['MINIPERF_INCOMPATIBLE_JAVA_PATH',['-version'],/\b25\.0\.1\b/], ['MINIPERF_TEST_PYTEST',['--version'],/pytest 8\.3\.4\b/],
     ['MINIPERF_TEST_PLAYWRIGHT',['--version'],/\b1\.50\.1\b/], ['MINIPERF_TEST_MOCHA',['--version'],/\b11\.1\.0\b/],

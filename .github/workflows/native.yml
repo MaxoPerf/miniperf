@@ -131,6 +131,12 @@ jobs:
           printf 'MINIPERF_TEST_WDIO_NODE_MODULES=%s\n' "$GITHUB_WORKSPACE/.native-wdio/node_modules" >> "$GITHUB_ENV"
           printf 'MINIPERF_TEST_CHROME=%s\n' "$PWD/chrome-linux64/chrome" >> "$GITHUB_ENV"
           printf 'MINIPERF_TEST_CHROMEDRIVER=%s\n' "$PWD/chromedriver-linux64/chromedriver" >> "$GITHUB_ENV"
+      - name: Prepare pinned TestNG, Selenium Java and headless Firefox
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright" install-deps firefox
+          bash scripts/ci/install-testng.sh
       - name: Run selected native suites without skips
         shell: bash
         run: |
