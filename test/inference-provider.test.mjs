@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFile,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {access,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {access,copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
@@ -23,7 +23,16 @@ async function consumer(t) {
     const {stdout}=await exec('npm',['pack','--offline','--ignore-scripts','--json','--pack-destination',dir],{cwd});
     tarballs.push(join(dir,JSON.parse(stdout)[0].filename));
   }
-  await exec('npm',['install','--offline','--ignore-scripts','--no-audit','--no-fund',...tarballs],{cwd:project});
+  // The host lock primes tarballs but does not cache all metadata for a new consumer's ranges.
+  const prepare=join(dir,'prepare');
+  await mkdir(prepare);
+  await copyFile(join(project,'package.json'),join(prepare,'package.json'));
+  const options=['--ignore-scripts','--no-audit','--no-fund'];
+  await exec('npm',['install','--prefer-offline',...options,...tarballs],{cwd:prepare});
+  for (const name of ['package.json','package-lock.json']) {
+    await copyFile(join(prepare,name),join(project,name));
+  }
+  await exec('npm',['ci','--offline',...options],{cwd:project});
   return {project,cli:join(project,'node_modules/@maxoperf/miniperf/dist/cli.js')};
 }
 
