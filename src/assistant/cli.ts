@@ -1,0 +1,59 @@
+import { AssistantService } from './service.js';
+import { previewProviderRequest, sendProviderRequest, type ProviderOptions } from './provider.js';
+
+type IO = {stdout?: (text:string)=>void; stderr?: (text:string)=>void; signal?:AbortSignal; env?:NodeJS.ProcessEnv};
+/** Scriptable entrypoint; outbound requests are always preceded by a digest-bound preview. */
+export async function runAssistantCommand(argv:string[], workspace:string, io:IO = {}): Promise<number> {
+  const out = io.stdout ?? (text => { process.stdout.write(text); });
+  const err = io.stderr ?? (text => { process.stderr.write(text); });
+  try {
+    const [operation,...args] = argv;
+    if (!operation || operation === '--help') {
+      out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH] [--file PATH --content YAML] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
+      return 0;
+    }
+    if (!['author','diagnose','explain'].includes(operation)) throw new Error('Unknown assistant operation');
+    const flags = new Set(['--send','--apply','--confirm']);
+    const allowed = new Set(['--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--context','--mode','--approve-digest','--api-key-env',...flags]);
+    const values:Record<string,string> = {};
+    for (let i=0;i<args.length;i++) {
+      const key=args[i]!;
+      if (!allowed.has(key) || key in values) throw new Error(`Unknown or repeated assistant option ${key}`);
+      if (flags.has(key)) values[key]='true';
+      else { const value=args[++i]; if (value === undefined || value.startsWith('--')) throw new Error(`Missing value for ${key}`); values[key]=value; }
+    }
+    const service = await AssistantService.create(workspace,{allowWrites:values['--apply']==='true'});
+    if (values['--results']) {
+      const result = await service.results(values['--results']);
+      out(`${JSON.stringify({operation,results:result})}\n`);
+    }
+    if (values['--file'] || values['--content']) {
+      if (operation !== 'author' || !values['--file'] || values['--content'] === undefined) throw new Error('Author preview requires --file and --content');
+      const preview = await service.preview(values['--file'],values['--content']);
+      if (!preview.valid || !('baseDigest' in preview)) { out(`${JSON.stringify({operation,preview})}\n`); return 1; }
+      if (values['--apply']) {
+        if (!values['--confirm'] || !values['--base-digest'] || values['--base-digest'] !== preview.baseDigest) throw new Error('Apply requires --confirm and the reviewed --base-digest');
+        const applied = await service.apply(values['--file'],values['--content'],preview.baseDigest!,preview.previewId!,true);
+        out(`${JSON.stringify({operation,applied})}\n`);
+      } else out(`${JSON.stringify({operation,preview})}\n`);
+    } else if (values['--apply'] || values['--confirm'] || values['--base-digest']) throw new Error('Apply requires a file and proposed content');
+    if (values['--endpoint'] || values['--model'] || values['--prompt'] || values['--send']) {
+      if (!values['--endpoint'] || !values['--model'] || !values['--prompt']) throw new Error('Provider requires --endpoint, --model and --prompt');
+      const mode=values['--mode'] ?? 'local';
+      if (mode !== 'local' && mode !== 'byo' && mode !== 'hosted') throw new Error('Unknown provider mode');
+      const options:ProviderOptions={mode,endpoint:values['--endpoint'],model:values['--model'],prompt:values['--prompt'],context:values['--context']};
+      const preview=previewProviderRequest(options);
+      out(`${JSON.stringify({operation,provider:mode,preview})}\n`);
+      if (values['--send']) {
+        if (!values['--approve-digest']) throw new Error('Sending requires the reviewed --approve-digest');
+        const name = values['--api-key-env'];
+        if (name && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error('Invalid API key environment name');
+        const apiKey = name ? (io.env ?? process.env)[name] : undefined;
+        if (name && !apiKey) throw new Error('API key environment variable is not set');
+        await sendProviderRequest(options,{approved:true,previewDigest:values['--approve-digest'],apiKey,signal:io.signal,onText:chunk=>out(chunk)});
+        out('\n');
+      }
+    } else if (!values['--results'] && !values['--file']) throw new Error('Provide results, an author preview, or a provider request');
+    return 0;
+  } catch (error) { err(`assistant: ${error instanceof Error ? error.message : 'operation failed'}\n`); return 1; }
+}

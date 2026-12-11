@@ -1,0 +1,89 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, readFile, symlink, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+async function setup(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'miniperf-mcp-'));
+  const outside = await mkdtemp(join(tmpdir(), 'miniperf-outside-'));
+  await writeFile(join(dir,'test.yml'), 'execution:\n  - executor: jmeter\n    scenario: {requests: ["http://example.test"]}\n');
+  await writeFile(join(outside,'secret.yml'), 'secret: private\n');
+  await symlink(outside, join(dir,'escape'));
+  const code = `import {runMcpServer} from ${JSON.stringify(new URL('../dist/mcp.js', import.meta.url).href)}; await runMcpServer({workspace:process.argv[1],allowWrites:true});`;
+  const transport = new StdioClientTransport({command:process.execPath,args:['--input-type=module','-e',code,dir],stderr:'pipe'});
+  const client = new Client({name:'fixture-client',version:'1.0.0'},{capabilities:{elicitation:{form:{}}}});
+  client.setRequestHandler(ElicitRequestSchema, async () => ({action:'accept',content:{confirm:true}}));
+  await client.connect(transport);
+  t.after(async () => { await client.close(); await rm(dir,{recursive:true,force:true}); await rm(outside,{recursive:true,force:true}); });
+  return {dir, client};
+}
+const body = result => JSON.parse(result.content[0].text);
+
+test('real stdio MCP client discovers tools, resources and prompt and validates safely', async t => {
+  const {client} = await setup(t);
+  const tools = await client.listTools();
+  assert.ok(tools.tools.some(tool => tool.name === 'project_validate'));
+  assert.ok((await client.listResources()).resources.some(r => r.uri === 'miniperf://capabilities'));
+  assert.ok((await client.listPrompts()).prompts.some(p => p.name === 'explain_results'));
+  assert.match((await client.readResource({uri:'miniperf://capabilities'})).contents[0].text, /1\.0\.0/);
+  const valid = body(await client.callTool({name:'project_validate',arguments:{path:'test.yml'}}));
+  assert.equal(valid.valid,true);
+  const outside = await client.callTool({name:'project_validate',arguments:{path:'escape/secret.yml'}});
+  assert.equal(outside.isError,true);
+  const traversal = await client.callTool({name:'project_validate',arguments:{path:'../secret.yml'}});
+  assert.equal(traversal.isError,true);
+});
+
+test('preview and explicitly confirmed apply protect stale base and validation', async t => {
+  const {dir,client} = await setup(t);
+  const proposed = 'execution:\n  - executor: jmeter\n    concurrency: 2\n    scenario: {requests: ["http://example.test/next"]}\n';
+  const preview = body(await client.callTool({name:'project_preview',arguments:{path:'test.yml',content:proposed}}));
+  assert.equal(preview.valid,true);
+  assert.match(preview.diff,/concurrency: 2/);
+  const denied = await client.callTool({name:'project_apply',arguments:{path:'test.yml',content:proposed,baseDigest:preview.baseDigest,previewId:preview.previewId,confirmed:false}});
+  assert.equal(denied.isError,true);
+  await writeFile(join(dir,'test.yml'),'changed: true\n');
+  const stale = await client.callTool({name:'project_apply',arguments:{path:'test.yml',content:proposed,baseDigest:preview.baseDigest,previewId:preview.previewId,confirmed:true}});
+  assert.equal(stale.isError,true);
+  assert.equal(await readFile(join(dir,'test.yml'),'utf8'),'changed: true\n');
+});
+
+test('reports selected result cohort using real aggregation', async t => {
+  const {dir,client} = await setup(t);
+  const {LdjsonWriter} = await import('../dist/ldjson.js');
+  const writer = await LdjsonWriter.create({directory:dir,flushIntervalMs:0});
+  const base = {timestampMs:1000,scenarioId:'scenario',scenarioRef:'ref',executor:'jmeter',label:'checkout',sampleKind:'transaction'};
+  const data = [...Array.from({length:19},()=>({...base,outcome:'passed',elapsedMs:10})),{...base,outcome:'failed_error_code',elapsedMs:1000}];
+  for (const sample of data) await writer.add(sample);
+  await writer.finalize();
+  const all = body(await client.callTool({name:'results_explain',arguments:{path:'maxoperf-kpis.ldjson',filter:{outcome:'all'}}}));
+  const passed = body(await client.callTool({name:'results_explain',arguments:{path:'maxoperf-kpis.ldjson',filter:{outcome:'passed'}}}));
+  assert.equal(all.summary.p99Ms,1000); assert.equal(passed.summary.p95Ms,10); assert.equal(passed.summary.count,19);
+});
+
+test('reads explicitly selected failed-exchange metadata without exposing raw bodies', async t => {
+  const {dir,client} = await setup(t);
+  const side = {headers:{Authorization:'secret'},body_text:'private raw body',body_truncated:false,body_bytes:16,body_encoding:'utf-8',body_content_type:'text/plain',body_availability:'captured'};
+  const item = {schema_version:1,scenario_id:'s',scenario_ref:'ref',executor:'jmeter',label_id:'label-id',sample_label:'checkout',role:'first',role_index:0,timestamp:1000,duration_ms:10,response_code:'503',response_message:'fail',error_key:'e',capture_source:'jmeter',request:{...side,method:'GET',url:'http://example.test'},response:{...side,status:503}};
+  await writeFile(join(dir,'evidence.json'),JSON.stringify([item]));
+  const result = await client.callTool({name:'evidence_list',arguments:{path:'evidence.json',scenarioId:'s'}});
+  const value = body(result); assert.equal(value.items.length,1);
+  assert.doesNotMatch(JSON.stringify(value),/private raw body|Authorization|secret/);
+});
+
+test('approved edit applies once and unsafe includes never execute', async t => {
+  const {dir,client} = await setup(t);
+  const proposed = 'execution:\n  - executor: jmeter\n    concurrency: 3\n    scenario: {requests: ["http://example.test"]}\n';
+  const preview = body(await client.callTool({name:'project_preview',arguments:{path:'test.yml',content:proposed}}));
+  const args = {path:'test.yml',content:proposed,baseDigest:preview.baseDigest,previewId:preview.previewId,confirmed:true};
+  assert.equal(body(await client.callTool({name:'project_apply',arguments:args})).applied,true);
+  assert.equal(await readFile(join(dir,'test.yml'),'utf8'),proposed);
+  assert.equal((await client.callTool({name:'project_apply',arguments:args})).isError,true);
+  await writeFile(join(dir,'unsafe.yml'),'included-configs: ["http://127.0.0.1:1/secret"]\n');
+  const unsafe = body(await client.callTool({name:'project_validate',arguments:{path:'unsafe.yml'}}));
+  assert.equal(unsafe.valid,false); assert.match(JSON.stringify(unsafe.diagnostics),/not permitted/);
+});
