@@ -38,7 +38,7 @@ test('background process receives bounded shutdown and preserves output artifact
   const svc=createBuiltinService('shellexec',{startup:{command:cmd,background:true}},options);
   t.after(async()=>{try {await svc.shutdown(ctx); await svc.postProcess(ctx);} catch {}});
   await svc.prepare(ctx); await svc.startup(ctx);
-  await poll(async()=>(await readFile(join(dir,'shellexec_startup_0.out'),'utf8')).includes('ready')); 
+  await poll(async()=>(await readFile(join(dir,'shellexec_startup_0.out'),'utf8')).includes('ready'));
   await svc.shutdown(ctx); await svc.postProcess(ctx);
   assert.match(await readFile(join(dir,'shellexec_startup_0.err'),'utf8'),/warning/);
 });

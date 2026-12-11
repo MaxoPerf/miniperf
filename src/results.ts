@@ -417,4 +417,3 @@ export class ResultAggregator {
 
 }
 export interface HistoricalErrorRow { sample_kind?:SampleKind; step_label?:string; runner_id?:string; timestamp:number; scenario_id:string; scenario_ref?:string; executor:string; label:string; responseCode:string; responseMessage:string; errorType:'assertion'|'error'|'unknown'; sample_count:number; }
-
