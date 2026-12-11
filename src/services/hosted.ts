@@ -1,8 +1,15 @@
+import {basename,extname} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import type {LifecycleInstance, Reporter} from '@maxoperf/miniperf-sdk';
 import type {ResultAggregator, ResultSummary} from '../results.js';
 
-export interface ExternalOptions {explicitHosted:boolean; results:ResultAggregator; onRemoteResults?:(result:{aggregate:unknown;errors:unknown})=>void|Promise<void>; fetch?:typeof fetch; output?:(message:string)=>void}
+export interface CloudFinalReport {
+  aggregate:unknown;
+  errors:unknown;
+  reportUrl:string;
+  csv:(filename:string)=>Promise<unknown>;
+}
+export interface ExternalOptions {explicitHosted:boolean; results:ResultAggregator; onRemoteResults?:(result:{aggregate:unknown;errors:unknown}, source:CloudFinalReport)=>void|Promise<void>; fetch?:typeof fetch; output?:(message:string)=>void}
 type Dict=Record<string,unknown>;
 const object=(value:unknown):value is Dict=>!!value && typeof value==='object' && !Array.isArray(value);
 const identifier=(value:unknown):string=>{const s=String(value ?? '');if(!/^[A-Za-z0-9_-]+$/.test(s)) throw new Error('Invalid remote identifier');return s;};
@@ -58,7 +65,13 @@ export function createCloudProvisioner(spec:Dict,settings:Dict,options:ExternalO
       const aggregate=(await client.request(`/api/v4/masters/${master}/reports/aggregatereport/data`)).result;
       const errors=(await client.request(`/api/v4/masters/${master}/reports/errorsreport/data?noDataError=false`)).result;
       if(aggregate===undefined || errors===undefined) throw new Error('Remote result report is unavailable');
-      await options.onRemoteResults!({aggregate,errors});return true;
+      const id=master;
+      await options.onRemoteResults!({aggregate,errors},{aggregate,errors,reportUrl:client.address+'/app/#/masters/'+id,
+        csv:async filename=>{
+          const query=new URLSearchParams({masterId:id,fileName:basename(filename,extname(filename))});
+          return (await client.request('/api/v4/data/dump?'+query)).result;
+        }});
+      return true;
     },
     async shutdown(){if(master && !ended && !detached) await client.request(`/api/v4/masters/${master}/terminate`,'POST');},
   };

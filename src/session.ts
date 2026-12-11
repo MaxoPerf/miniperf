@@ -9,7 +9,7 @@ import type { ActiveControlRegistry } from './controls/registry.js';
 import { performance } from 'node:perf_hooks';
 import { createSampleConsumers } from './sample-plugins.js';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createCloudProvisioner, createExternalReporter } from './services/hosted.js';
+import { type CloudFinalReport, createCloudProvisioner, createExternalReporter } from './services/hosted.js';
 import type { MonitoringSample } from './services/monitoring.js';
 import { provisionerFromSettings } from './services/provider-console.js';
 import { exposeExistingPythonPackages } from './services/pip-install.js';
@@ -146,6 +146,7 @@ export interface SessionOptions {
   runId?: string;
   sessionId?: string;
   onMonitoring?: (sample:MonitoringSample)=>void|Promise<void>;
+  warning?: (message:string)=>void;
   onRemoteResults?: (result:{aggregate:unknown;errors:unknown})=>void|Promise<void>;
   artifactsDir?: string;
   aggregate?: ResultAggregator;
@@ -209,7 +210,12 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
   const recorder:RecorderScope={unsupported:plan.executions.map(e=>e.executor).filter(id=>!Object.hasOwn(functionalExecutors,id) && !Object.hasOwn(loadExecutors,id)),
     label:typeof scenario?.settings.scenario==='string' ? scenario.settings.scenario : typeof scenario?.scenario.script==='string' ? basename(scenario.scenario.script) : undefined};
   let startedSecond = Math.floor(Date.now()/1000), endedSecond = startedSecond;
+  const aggregator=typeof settings.aggregator==='string' ? settings.aggregator : '';
+  const aggregatorClass=mapping(moduleSettings[aggregator],'aggregator').class ?? aggregator;
+  const functionalMode=aggregatorClass==='functional-consolidator' || aggregatorClass==='bzt.modules.functional.FunctionalAggregator';
+  let cloudReport:CloudFinalReport|undefined;
   const builtin = (id: string) => ({
+    functionalMode, cloudReport:()=>cloudReport, warning:options.warning,
     durationSeconds:()=>Math.max(0,endedSecond-startedSecond), recorder, keyboardInterrupt:()=>failure instanceof KeyboardInterrupt,
     projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir, provisioning:plan.provisioning,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,
@@ -281,7 +287,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
         if (!module) throw new Error('MaxoPerf provisioner is unavailable');
         entries.push({module});
       } else if (provisioning==='cloud') {
-        const module=createCloudProvisioner({hasLocalExecutions:plan.executions.length>0},mapping(moduleSettings[String((plan as RunPlan & {__sourceProvisioning?:string}).__sourceProvisioning ?? plan.provisioning)],'modules.cloud'),{explicitHosted:true,results:sharedResults,onRemoteResults:options.onRemoteResults,output:options.log});
+        const module=createCloudProvisioner({hasLocalExecutions:plan.executions.length>0},mapping(moduleSettings[String((plan as RunPlan & {__sourceProvisioning?:string}).__sourceProvisioning ?? plan.provisioning)],'modules.cloud'),{explicitHosted:true,results:sharedResults,onRemoteResults:options.onRemoteResults && ((reports,source)=>{cloudReport=source;return options.onRemoteResults!(reports);}),output:options.log});
         entries.push({module});
       } else {
         const provider = requireContribution(registry.provisioners, provisioning, 'provisioner');
@@ -303,6 +309,7 @@ export async function runSession(plan: RunPlan, config: Record<string, unknown>,
         const adapterConfig = {...fileInputs(execution.settings), scenario:fileInputs(execution.scenario), scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog:config.scenarios} : {}),
           ...(Object.hasOwn(remoteExecutors,execution.executor) && execution.settings['bridge-url']===undefined && settings['bridge-url']!==undefined ? {'bridge-url':settings['bridge-url']} : {}),
+          ...(execution.executor==='pytest' && {functionalMode}),
           moduleSettings:mapping(moduleSettings[typeof execution.settings.executor==='string' ? execution.settings.executor : execution.executor], execution.executor),
           // Classic process adapters validate the authored options and do not consume live-control scope.
           ...(adapter === classicExecutors[execution.executor] ? {} : {runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId}),

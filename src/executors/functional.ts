@@ -19,7 +19,7 @@ import { isFunctionalTool, resolveFunctionalTool } from '../prerequisites/functi
 import { stableLabelCatalogId, errorSignature } from '../error-identity.js';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 
-type Execution = { scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; moduleSettings?: Record<string, unknown>; settings?: Record<string, unknown>; captureErrorBodies?: boolean; runId?: string; sessionId?: string; runnerId?: string };
+type Execution = { scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; moduleSettings?: Record<string, unknown>; settings?: Record<string, unknown>; captureErrorBodies?: boolean; functionalMode?: boolean; runId?: string; sessionId?: string; runnerId?: string };
 function asExecution(config: unknown, executor: string): Execution {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Functional execution requires a configuration');
   const value = config as Execution;
@@ -62,7 +62,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
     let failure = '', processed = false, done = false;
     let launchError: Error | undefined;
-    let completedNewmanFailures = false;
+    let completedNewmanFailures = false, completedPytestFailures = 0;
     return {
       async prepare(context) {
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
@@ -201,7 +201,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
                 const key = (v: any) => `${v.file ?? ''}::${v.fullTitle}`;
                 const failed = new Set((report.failures ?? []).map(key));
                 const skipped = new Set((report.pending ?? []).map(key));
-                for (const item of report.tests ?? []) cases.push({ label: item.fullTitle, status: failed.has(key(item)) ? 'failed' : skipped.has(key(item)) ? 'skipped' : 'passed', timestampMs: Date.parse(report.stats?.start) || Date.now(), elapsedMs: item.duration ?? null, ...(failed.has(key(item)) ? {failureKind: item.err?.name === 'AssertionError' || item.err?.code === 'ERR_ASSERTION' ? 'assertion' as const : 'unknown' as const} : {}), message: item.err?.message });
+                for (const item of report.tests ?? []) cases.push({ label: item.fullTitle, status: failed.has(key(item)) ? 'failed' : skipped.has(key(item)) ? 'skipped' : 'passed', timestampMs: Date.parse(report.stats?.start) || Date.now(), elapsedMs: item.duration ?? null, ...(failed.has(key(item)) ? {failureKind: item.err?.name === 'AssertionError' || item.err?.code === 'ERR_ASSERTION' ? 'assertion' as const : 'unknown' as const} : {}), message: item.err?.message, stacktrace:item.err?.stack });
               } else {
                 for (const item of report.run?.executions ?? []) {
                   const sample = readNewmanCase(item,report.run?.timings?.started ?? Date.now());
@@ -221,6 +221,12 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
           }
           if (result.code === 0 && robotIterations) await robotIterations.verifyComplete();
           else if (result.code === 0 && cases.length === 0) throw new Error(`${executor} produced no native result report: ${failure.trim()}`);
+          if (executor==='pytest' && execution.functionalMode && !isolated && !pytestCase && result.code===1) {
+            // In functional mode the wrapper records ordinary pytest failures; criteria own the run verdict.
+            completedPytestFailures=cases.filter(item=>item.status==='failed' || item.status==='broken').length;
+            if (completedPytestFailures) await context.emit({kind:'diagnostic',timestamp:Date.now(),executor,scenarioId,nativeExitCode:1,
+              message:`pytest native exit 1 with ${completedPytestFailures} failed or broken case${completedPytestFailures===1?'':'s'}`});
+          }
           const events = caseEvents(cases, {scenarioId, ...(execution.scenarioName ? {scenarioRef:execution.scenarioName} : {}), executor});
           if (robot) events.sort((a,b)=>a.timestamp-b.timestamp);
           for (const event of events) await context.emit(event);
@@ -243,7 +249,7 @@ function moduleFor(executor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'rob
           }
           for (const trace of traces) for (const evidence of await observedFailures(trace.path, trace.label, scenarioId, execution.scenarioName ?? scenarioId)) await context.emit({ kind: 'failed-exchange', timestamp: evidence.timestamp as number, evidence });
         }
-        if (result.code !== 0 && !(result.code === 1 && completedNewmanFailures)) throw new Error(`${executor} exited ${result.code ?? result.signal}: ${failure.trim() || 'native test run failed'}`);
+        if (result.code !== 0 && !(result.code === 1 && (completedNewmanFailures || completedPytestFailures > 0))) throw new Error(`${executor} exited ${result.code ?? result.signal}: ${failure.trim() || 'native test run failed'}`);
         return true;
       },
       async shutdown() {

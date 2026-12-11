@@ -29,8 +29,12 @@ function scrubText(input: string): string {
   }).replace(/\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key)\s*[:=]\s*[^\r\n]*/gi, '$1: ********')
     .replace(/\b([\w-]*(?:password|passwd|secret|token|api[-_]?key|credential))\s*[:=]\s*([^\s,;]+)/gi, '$1: ********');
 }
+/** Apply the artifact redaction rules to one text field, including a named CSV column. */
+export function shareableText(value:string, key=''):string {
+  return value && sensitive.test(key) ? '********' : scrubText(value);
+}
 function sanitize(value: unknown, key = '', seen = new WeakSet<object>()): unknown {
-  if (typeof value === 'string') return value && sensitive.test(key) ? '********' : scrubText(value);
+  if (typeof value === 'string') return shareableText(value,key);
   if (typeof value === 'number' && !Number.isFinite(value)) return String(value);
   if (value === null || typeof value !== 'object') return value;
   if (seen.has(value)) throw new TypeError('Configuration contains a circular reference');

@@ -1,3 +1,4 @@
+import {parseCsvRows} from '../csv.js';
 import { recordingEnvironment } from '../services/proxy-recorder.js';
 import { bindRampJmeter } from '../services/jmx-rampup.js';
 import { prepareControlPlugins } from './load/jmeter-plugins.js';
@@ -48,20 +49,6 @@ function jmeterControlScript(samplers:string, concurrency:number, hold:unknown):
   const out=base.replace(/<ThreadGroup\b[\s\S]*?<\/ThreadGroup>/,setup+group);
   if (out === base) throw new Error('Cannot build controlled JMeter plan');
   return out;
-}
-function csv(text: string, final: boolean): string[][] {
-  const rows: string[][] = []; let row: string[] = [], cell = '', quoted = false;
-  for (let i=0; i<text.length; i++) {
-    const c=text[i];
-    if (quoted) { if (c === '"' && text[i+1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c; }
-    else if (c === '"' && !cell) quoted=true;
-    else if (c === ',') { row.push(cell); cell=''; }
-    else if (c === '\n') { row.push(cell.replace(/\r$/, '')); rows.push(row); row=[]; cell=''; }
-    else cell += c;
-  }
-  if (final && quoted) throw new Error('Malformed JMeter CSV output');
-  if (final && (cell || row.length)) { row.push(cell); rows.push(row); }
-  return rows;
 }
 // Runs in each Molotov worker. Each small JSON record is appended as one write.
 const MOLOTOV_HOOK = `import json, os, time
@@ -463,7 +450,7 @@ class NativeLoad implements LifecycleInstance {
         records.push({timestampMs,elapsedMs,label:String(tags.name ?? tags.url ?? ''),outcome:failed?'failed_error_code':'passed',...(failed && {code,message:String(tags.error || `Response code: ${code}`)})});
       }
     } else {
-      const rows=csv(input, final);
+      const rows=parseCsvRows(input, final, 'JMeter CSV output');
       if (!this.csvHeader) this.csvHeader=rows.shift();
       const names=this.csvHeader ?? [];
       for (const fields of rows) {

@@ -1,8 +1,9 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import type { RobotKeyword } from './robot-results.js';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
+import {redactResultText} from '../../ldjson.js';
 import { networkAttachment, normalizeNavigation, type NavigationMetrics } from './playwright-metrics.js';
-export type FunctionalCase = NavigationMetrics & { verdictCode?: '200'|'500'; label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: ({label:string; elapsedMs:number; failed:boolean} | RobotKeyword)[] };
+export type FunctionalCase = NavigationMetrics & { verdictCode?: '200'|'500'; label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; caseName?:string; stacktrace?:string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: ({label:string; elapsedMs:number; failed:boolean} | RobotKeyword)[] };
 export type FunctionalIdentity = { scenarioId: string; scenarioRef?: string; executor: string };
 const array = (x: any): any[] => x === undefined ? [] : Array.isArray(x) ? x : [x];
 export function readJUnitCases(text: string): FunctionalCase[] {
@@ -18,7 +19,9 @@ export function readJUnitCases(text: string): FunctionalCase[] {
       const detail = item.error ?? item.failure ?? item.skipped;
       const seconds = item['@_time'] === undefined ? null : Number(item['@_time']);
       if ((seconds !== null && (!Number.isFinite(seconds) || seconds < 0)) || !item['@_name']) throw new Error('Invalid JUnit case');
-      cases.push({ label: [item['@_classname'], item['@_name']].filter(Boolean).join('::'), status, timestampMs: timestamp, elapsedMs: seconds === null ? null : seconds * 1000, ...(status === 'failed' ? {failureKind: /(?:AssertionError|assertion|\bassert\b|\bassert\.)/i.test(JSON.stringify(detail)) ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(detail && typeof detail === 'object' && detail['@_message'] ? {message:String(detail['@_message'])} : {}) });
+      const caseName=[item['@_classname'],item['@_name']].filter(Boolean).join('.');
+      const trace=typeof detail==='string' ? detail : detail?.['#text'];
+      cases.push({ caseName, ...(typeof trace==='string' && trace && status!=='skipped' && {stacktrace:trace}), label: [item['@_classname'], item['@_name']].filter(Boolean).join('::'), status, timestampMs: timestamp, elapsedMs: seconds === null ? null : seconds * 1000, ...(status === 'failed' ? {failureKind: /(?:AssertionError|assertion|\bassert\b|\bassert\.)/i.test(JSON.stringify(detail)) ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(detail && typeof detail === 'object' && detail['@_message'] ? {message:String(detail['@_message'])} : {}) });
     }
     for (const child of array(suite.testsuite)) visit(child, timestamp);
   };
@@ -45,7 +48,7 @@ export function readPlaywrightCases(text: string): {cases: FunctionalCase[]; tra
           connectTime:data.connectMs, latency:data.latencyMs, byteCount:data.bytes});
         if (!metrics.responseCode && (data.verdictCode === '200' || data.verdictCode === '500')) metrics.verdictCode = data.verdictCode;
       }
-      cases.push({...metrics,label:spec.title,status,timestampMs:Number.isFinite(parsed)?parsed:Date.now(),elapsedMs:typeof last?.duration === 'number' ? last.duration : null,message:last?.error?.message,...(status === 'failed' ? {failureKind: /(?:expect\(|AssertionError|assertion)/i.test(last?.error?.message ?? '') ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}),steps});
+      cases.push({...metrics,label:spec.title,status,timestampMs:Number.isFinite(parsed)?parsed:Date.now(),elapsedMs:typeof last?.duration === 'number' ? last.duration : null,message:last?.error?.message,stacktrace:last?.error?.stack,...(status === 'failed' ? {failureKind: /(?:expect\(|AssertionError|assertion)/i.test(last?.error?.message ?? '') ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}),steps});
     }
     for (const child of node.suites ?? []) visit(child);
   };
@@ -62,13 +65,15 @@ export function readNewmanCase(item:any, runStarted:number):FunctionalCase {
   return {label:item.item?.name ?? 'request',status,timestampMs,
     elapsedMs:item.response?.responseTime ?? null,responseCode:item.response?.code === undefined ? undefined : String(item.response.code),
     ...(status !== 'passed' && {failureKind:!runtime && failures.every((entry:any) => entry.error?.name === 'AssertionError') ? 'assertion' : 'unknown'}),
-    message:runtime?.message ?? failures[0]?.error?.message};
+    stacktrace:runtime?.stack ?? failures[0]?.error?.stack, message:runtime?.message ?? failures[0]?.error?.message};
 }
 export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity): SampleEvent[] {
   return cases.flatMap(item => {
     if (item.failureKind === 'error-code' && (!item.responseCode || item.status !== 'failed')) throw new Error('Error-code outcome requires an observed response code');
     const common = { timestamp:item.timestampMs, timestampMs:item.timestampMs, ...identity, label:item.label };
-    const sample: SampleEvent = {kind:'functional-case',...common,status:item.status,elapsedMs:item.elapsedMs,...(identity.executor === 'robot' && item.steps && {steps:item.steps}),...(item.message ? {message:item.message} : {})};
+    const trace=typeof item.stacktrace==='string' ? redactResultText(item.stacktrace) : '';
+    const sample: SampleEvent = {kind:'functional-case',...common,status:item.status,elapsedMs:item.elapsedMs,...(identity.executor === 'robot' && item.steps && {steps:item.steps}),...(item.message ? {message:item.message} : {}),
+      ...(item.caseName && {caseName:item.caseName}), ...(trace && {stacktrace:trace.length>16384 ? trace.slice(0,16384)+'\n[stacktrace truncated]' : trace})};
     const events: SampleEvent[] = [sample];
     if (item.status !== 'skipped') {
       const unknown = item.status === 'broken' || item.status === 'unknown' || (item.status === 'failed' && (item.failureKind === undefined || item.failureKind === 'unknown'));
@@ -114,6 +119,6 @@ export function readTrxCases(text: string): FunctionalCase[] {
     if ((item['@_duration'] !== undefined && !match) || !item['@_testName']) throw new Error('Invalid TRX case');
     const elapsedMs = match ? (Number(match[1])*3600 + Number(match[2])*60 + Number(match[3]))*1000 : null;
     const date = Date.parse(item['@_startTime'] ?? '');
-    return { label: definitions.get(item['@_testId']) ?? item['@_testName'], status, timestampMs: Number.isFinite(date)?date:Date.now(), elapsedMs, ...(status === 'failed' ? {failureKind: /(?:AssertionError|assertion|\bassert\b|\bassert\.)/i.test(JSON.stringify(item.Output?.ErrorInfo ?? '')) ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(item.Output?.ErrorInfo?.Message ? {message:String(item.Output.ErrorInfo.Message)} : {}) };
+    return { label: definitions.get(item['@_testId']) ?? item['@_testName'], status, timestampMs: Number.isFinite(date)?date:Date.now(), elapsedMs, ...(status === 'failed' ? {failureKind: /(?:AssertionError|assertion|\bassert\b|\bassert\.)/i.test(JSON.stringify(item.Output?.ErrorInfo ?? '')) ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(typeof item.Output?.ErrorInfo?.StackTrace==='string' && {stacktrace:item.Output.ErrorInfo.StackTrace}), ...(item.Output?.ErrorInfo?.Message ? {message:String(item.Output.ErrorInfo.Message)} : {}) };
   });
 }
