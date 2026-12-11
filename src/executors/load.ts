@@ -40,6 +40,17 @@ import { jmeterIterationBoundary, jmeterWorkerSetup, jmeterWorkerTarget } from '
 import { validateLiveControlConfig } from '../schemas/control-config.js';
 
 type Obj = Record<string, unknown>;
+interface NativeObservation {
+  timestampMs: number;
+  elapsedMs: number;
+  label: string;
+  outcome: 'passed' | 'failed_error_code' | 'failed_assertion';
+  kind?: 'request' | 'transaction';
+  metrics?: ReturnType<typeof jmeterObservationMetrics>;
+  workerId?: string;
+  code?: string;
+  message?: string;
+}
 function integer(value: unknown, fallback: number, name: string): number {
   const number = value ?? fallback;
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) throw new Error(`${name} must be a positive integer`);
@@ -559,7 +570,6 @@ class NativeLoad implements LifecycleInstance {
     this.pending=this.pending.slice(length);
     if (this.pending.length > 8*1024*1024) throw new Error(`${this.id} result record exceeds 8 MiB`);
     if (!input) return;
-    const records: {timestampMs:number; elapsedMs:number; label:string; outcome:'passed'|'failed_error_code'|'failed_assertion'; kind?:'request'|'transaction'; metrics?:ReturnType<typeof jmeterObservationMetrics>; workerId?:string; code?:string; message?:string}[] = [];
     if (this.id === 'k6' || this.id === 'molotov' || this.id === 'locust') {
       for (const line of input.split('\n').filter(line => line.trim())) {
         let event: any; try { event=JSON.parse(line); } catch { throw new Error(`Invalid ${this.id} JSON result`); }
@@ -574,13 +584,14 @@ class NativeLoad implements LifecycleInstance {
             continue;
           }
           if (!['request','transaction'].includes(event.kind) || !['passed','failed_assertion','failed_error_code'].includes(event.outcome) || !Number.isFinite(event.timestampMs) || !Number.isFinite(event.elapsedMs)) throw new Error(`Invalid ${this.id} event`);
-          records.push({timestampMs:event.timestampMs,elapsedMs:event.elapsedMs,label:String(event.label),kind:event.kind,workerId:event.workerId,outcome:event.outcome,code:event.code,message:event.message});
+          await this.emitObservation(context,{timestampMs:event.timestampMs,elapsedMs:event.elapsedMs,label:String(event.label),kind:event.kind,workerId:event.workerId,outcome:event.outcome,code:event.code,message:event.message});
           continue;
         }
         this.k6Results.json(event,Buffer.byteLength(line));
       }
       if (this.id==='k6') await this.flushK6(context);
     } else {
+      const records: NativeObservation[] = [];
       const rows=parseCsvRows(input, final, 'JMeter CSV output');
       if (!this.csvHeader) this.csvHeader=rows.shift();
       const names=this.csvHeader ?? [];
@@ -595,8 +606,20 @@ class NativeLoad implements LifecycleInstance {
           || row.failureMessage && !(Number.isFinite(status) && status >= 400);
         records.push({timestampMs,elapsedMs,metrics:jmeterObservationMetrics(row,row.responseCode,this.jmeterPartitionId),label:row.label ?? '',outcome:!failed?'passed':assertion?'failed_assertion':'failed_error_code',...(failed && {code:row.responseCode,message:row.failureMessage || row.responseMessage})});
       }
+      for (const record of records) await this.emitObservation(context, record);
     }
-    for (const record of records) { this.observationCount++; await context.emit({kind:'observation',timestamp:record.timestampMs, timestampMs:record.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:record.label,sampleKind:record.kind ?? 'transaction',...record.metrics,...(record.workerId && {workerId:record.workerId}),outcome:record.outcome,elapsedMs:record.elapsedMs,...(record.outcome !== 'passed' && {error:{code:record.code,message:record.message}})}); }
+  }
+
+  private async emitObservation(context: LifecycleContext, record: NativeObservation): Promise<void> {
+    this.observationCount++;
+    await context.emit({
+      kind: 'observation', timestamp: record.timestampMs, timestampMs: record.timestampMs,
+      scenarioId: this.config.scenarioId, ...(this.scenarioRef !== undefined && {scenarioRef: this.scenarioRef}),
+      executor: this.id, label: record.label, sampleKind: record.kind ?? 'transaction',
+      ...record.metrics, ...(record.workerId && {workerId: record.workerId}),
+      outcome: record.outcome, elapsedMs: record.elapsedMs,
+      ...(record.outcome !== 'passed' && {error: {code: record.code, message: record.message}}),
+    });
   }
 
   private evidence(context:LifecycleContext, data:CapturedExchange) {
