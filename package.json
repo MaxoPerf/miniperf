@@ -35,7 +35,10 @@
   "files": [
     "dist",
     "schemas",
-    "LICENSE"
+    "LICENSE",
+    "docs",
+    "examples",
+    "packages/sdk/README.md"
   ],
   "scripts": {
     "build": "npm run build --workspace @maxoperf/miniperf-sdk && tsc -p tsconfig.json",
