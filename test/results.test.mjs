@@ -1,0 +1,88 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ResultAggregator } from '../dist/results.js';
+
+const sample = (elapsedMs, outcome = 'passed', extra = {}) => ({
+  timestampMs: 1000, scenarioId: 'scenario-a', scenarioRef: 'ref-a', executor: 'native',
+  label: 'checkout', sampleKind: 'transaction', outcome, elapsedMs, ...extra,
+});
+
+test('merges partition distributions and filters without averaging percentiles', () => {
+  const a = new ResultAggregator(); const b = new ResultAggregator();
+  for (let i = 0; i < 19; i++) a.add(sample(10));
+  b.add(sample(1000, 'failed_error_code', { timestampMs: 2000 }));
+  a.merge(b);
+  const all = a.snapshot();
+  assert.equal(all.count, 20); assert.equal(all.sumRtMs, 1190);
+  assert.equal(all.sumsqRtMs, 1001900); assert.equal(all.p95Ms, 10); assert.equal(all.p99Ms, 1000);
+  assert.deepEqual(all.rtHist, { 10: 19, 1000: 1 });
+  assert.equal(all.avgRtSeconds, 0.0595);
+  assert.equal(a.snapshot({ outcome: 'passed' }).count, 19);
+  assert.equal(a.snapshot({ outcome: 'passed' }).p95Ms, 10);
+  assert.equal(a.snapshot({ outcome: 'failed_error_code' }).p95Ms, 1000);
+  assert.equal(a.snapshot({ fromMs: 2000, toMs: 3000 }).count, 1);
+});
+
+test('isolates cohorts, sample tiers and identities with independent oracle', () => {
+  const a = new ResultAggregator();
+  for (let i = 0; i < 18; i++) a.add(sample(10));
+  a.add(sample(500, 'failed_assertion'));
+  a.add(sample(1000, 'failed_error_code'));
+  a.add(sample(2, 'passed', { sampleKind: 'step', stepLabel: 'form' }));
+  a.add(sample(3, 'passed', { sampleKind: 'request' }));
+  a.add(sample(4, 'passed', { scenarioId: 'scenario-b', scenarioRef: 'ref-b' }));
+  const tx = a.snapshot({ sampleKind: 'transaction', scenarioId: 'scenario-a' });
+  assert.equal(tx.count, 20); assert.equal(tx.p95Ms, 500); assert.equal(tx.p99Ms, 1000);
+  assert.equal(tx.outcomes.failed_assertion, 1); assert.equal(tx.outcomes.failed_error_code, 1);
+  assert.equal(a.snapshot({ sampleKind: 'step', stepLabel: 'form' }).count, 1);
+  assert.equal(a.snapshot({ scenarioRef: 'ref-b' }).count, 1);
+  assert.equal(a.buckets().reduce((n, b) => n + b.count, 0), 23);
+});
+
+test('keeps absent timings and run failures distinct from empty data', () => {
+  const a = new ResultAggregator();
+  assert.equal(a.snapshot().rtHist, null); assert.equal(a.snapshot().p95Ms, null);
+  a.add(sample(null, 'failed_assertion')); a.recordRunFailure('child failed');
+  let result = a.snapshot({ outcome: 'passed' });
+  assert.equal(result.count, 0); assert.deepEqual(result.runFailures, ['child failed']);
+  result = a.snapshot();
+  assert.equal(result.count, 1); assert.equal(result.rtHist, null); assert.equal(result.p95Ms, null);
+  assert.equal(result.sumRtMs, null);
+});
+
+test('rejects invalid input, honors measured zero and rounds histogram ties to even', () => {
+  const a = new ResultAggregator();
+  assert.throws(() => a.add(sample(-1)), /elapsedMs/);
+  assert.throws(() => a.add(sample(1, 'all')), /outcome/);
+  assert.throws(() => a.snapshot({ fromMs: 1001 }), /second/);
+  a.add(sample(0)); a.add(sample(0.5)); a.add(sample(1.5)); a.add(sample(2.5));
+  const summary = a.snapshot();
+  assert.equal(summary.count, 4); assert.equal(summary.sumRtMs, 4.5);
+  assert.deepEqual(summary.rtHist, { 0: 2, 2: 2 });
+  assert.equal(summary.p95Ms, 2);
+});
+
+test('per-second blended buckets conserve classified counts and error groups', () => {
+  const a = new ResultAggregator();
+  a.add(sample(10));
+  a.add(sample(20, 'failed_assertion', { error: { code: '200', message: 'assertion' } }));
+  a.add(sample(30, 'failed_error_code', { error: { code: '503', message: 'unavailable' } }));
+  a.add(sample(40, 'failed_error_code', { error: { code: '503', message: 'unavailable' } }));
+  const rows = a.buckets();
+  assert.equal(rows.length, 3);
+  assert.equal(rows.reduce((n, row) => n + row.count, 0), 4);
+  const blended = a.buckets({ outcome: 'all' });
+  assert.equal(blended.length, 1);
+  assert.equal(blended[0].outcome, 'all'); assert.equal(blended[0].count, 4);
+  assert.deepEqual(blended[0].outcomes, { passed: 1, failed_error_code: 2, failed_assertion: 1 });
+  assert.deepEqual(blended[0].errors, [{code: '200', message: 'assertion', count: 1}, {code: '503', message: 'unavailable', count: 2}]);
+  assert.equal(a.snapshot({ outcome: 'passed' }).errors.length, 0);
+});
+
+test('mixed missing timings do not produce partial population percentiles', () => {
+  const a = new ResultAggregator();
+  a.add(sample(10)); a.add(sample(null));
+  const value = a.snapshot();
+  assert.equal(value.count, 2); assert.equal(value.timingAvailable, false);
+  assert.equal(value.rtHist, null); assert.equal(value.sumRtMs, null); assert.equal(value.p95Ms, null);
+});
