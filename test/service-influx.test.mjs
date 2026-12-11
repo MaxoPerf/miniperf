@@ -17,7 +17,7 @@ test('Influx writes authenticated measured points and labels with precise escapi
   assert.deepEqual(f.calls.map(c=>c.method),['GET','POST']);
   assert.equal(f.calls[1].url,'/write?db=results&precision=s');
   assert.equal(f.calls[1].headers.authorization,`Basic ${Buffer.from('user:secret').toString('base64')}`);
-  assert.match(f.calls[1].body,/perf\\ data,transaction=checkout\\,\\ cart,status=all,application=my\\ app count=1,avg=0\.1 1/);
+  assert.match(f.calls[1].body,/perf\\ data,transaction=checkout\\,\\ cart,status=all,application=my\\ app count=1,avg=0\.1,pct0\.0=0\.1,pct50\.0=0\.1,pct90\.0=0\.1,pct95\.0=0\.1,pct99\.0=0\.1,pct100\.0=0\.1 1/);
 });
 test('Influx fails visibly on refused connection and retains single finalization',async t=>{
   const f=await fixture(t),results=new ResultAggregator();f.fail();

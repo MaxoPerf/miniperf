@@ -25,7 +25,13 @@ export function createInfluxReporter(spec:Dict,settings:Dict,results:ResultAggre
     };
     for(const b of buckets) {
       if(b.avgRtSeconds===null)throw new Error('Influx reporting requires measured response times');
-      add({transaction:b.label},{count:b.count,avg:b.avgRtSeconds},b.timestampMs);
+      const fields:Record<string,number>={count:b.count,avg:b.avgRtSeconds};
+      if(spec.percentiles!==false) {
+        if(!b.rtHist) throw new Error('Influx percentiles require a histogram');
+        const bins=Object.entries(b.rtHist).map(([v,n])=>[Number(v),n] as const).sort((a,b)=>a[0]-b[0]);
+        for(const level of [0,50,90,95,99,100]) {let seen=0; const target=b.count*level/100;const selected=bins.find(([,count])=>{seen+=count;return seen>=target;});if(!selected) throw new Error('Influx histogram is incomplete');fields[`pct${level}.0`]=selected[0]/1000;}
+      }
+      add({transaction:b.label},fields,b.timestampMs);
       if(b.outcomes.passed) add({transaction:b.label,status:'ok'},{count:b.outcomes.passed},b.timestampMs);
       for(const error of b.errors) add({transaction:b.label,status:'ko',responseCode:error.code,responseMessage:error.message},{count:error.count},b.timestampMs);
       if(b.outcomes.failed_assertion+b.outcomes.failed_error_code && !b.errors.length) throw new Error('Influx reporting requires error details for failed samples');
