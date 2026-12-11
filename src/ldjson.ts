@@ -45,7 +45,7 @@ export class LdjsonWriter {
   private readonly error: FileHandle;
   private readonly max: number;
   private runnerId?: string;
-  private readonly replaySeconds = new Set<number>();
+  private readonly replayScopes = new Map<string,number>();
   private allowUntimed = true;
   private managedKpis = false;
   private untimed?: FileHandle;
@@ -117,8 +117,10 @@ export class LdjsonWriter {
     return this.enqueue(() => {
       if (!observation.label) throw new Error('A nonempty sample label is required');
       if (observation.elapsedMs == null && !this.allowUntimed) throw new Error('Managed v1 output does not support untimed observations');
-      if (Math.floor(observation.timestampMs / 1000) * 1000 < this.watermark) throw new Error('Sample arrived before flushed watermark');
-      const partition = this.sources ? resultPartition(observation.executor, observation.scenarioId) : '';
+      const partition = resultPartition(observation.executor, observation.scenarioId);
+      const eventSecond = Math.floor(observation.timestampMs / 1000);
+      if (eventSecond * 1000 < this.watermark && !this.replayScopes.has(JSON.stringify([partition,eventSecond])))
+        throw new Error('Sample arrived before flushed watermark');
       const closed = Math.max(this.sealed.get(partition) ?? -Infinity, this.criteriaBefore);
       if (this.sources && observation.timestampMs < closed) {
         // A live native reader may deliver older worker events after its own idle flush.
@@ -153,10 +155,14 @@ export class LdjsonWriter {
     });
   }
   holdReplaySecond(timestamp: number, executor: string, scenarioId: string): void {
-    if (this.closing || timestamp*1000 < this.watermark || timestamp*1000 < this.criteriaBefore ||
-        timestamp*1000 < (this.sealed.get(resultPartition(executor,scenarioId)) ?? -Infinity))
+    if (this.closing) throw Error('Writer is closed');
+    const partition = resultPartition(executor,scenarioId);
+    const key = JSON.stringify([partition,timestamp]);
+    if (this.replayScopes.has(key)) return;
+    if (timestamp*1000 < Math.max(this.watermark,this.criteriaBefore,this.sealed.get(partition) ?? -Infinity))
       throw Error('Cannot reconcile replay with a previously published second');
-    this.replaySeconds.add(timestamp);
+    this.observeSecond(timestamp * 1000);
+    this.replayScopes.set(key,timestamp);
   }
 
   flushBefore(timestampMs: number): Promise<void> {
@@ -169,13 +175,15 @@ export class LdjsonWriter {
     for (const [key, bucket] of [...this.pending].sort((a,b) => a[1].second-b[1].second)) {
       const {second, partition} = bucket;
       if (second * 1000 >= (partitionCutoff ? partitionCutoff(partition) : before)) continue;
-      if (this.replaySeconds.has(second)) continue;
+      if (this.replayScopes.has(key)) continue;
       await this.writeRows(this.serializeBucket(second,bucket));
       this.pending.delete(key); this.buffered -= bucket.samples;
       if (this.sources) this.sealed.set(partition, (second + 1) * 1000);
     }
+    if (!this.criteriaSeconds.size) return;
+    const heldSeconds=new Set(this.replayScopes.values());
     for (const time of [...this.criteriaSeconds].sort((a,b) => a-b)) {
-      if (time >= before || this.replaySeconds.has(time/1000)) break;
+      if (time >= before || heldSeconds.has(time/1000)) break;
       this.criteriaSeconds.delete(time);
       this.criteriaBefore = time + 1000;
       this.onClosedSecond?.(time);
@@ -230,10 +238,12 @@ export class LdjsonWriter {
     return this.enqueue(async () => {
       if (kpis.some(isUntimedMarker) && !untimed.length) throw new Error('Untimed sidecar required for timing-unavailable KPI counts');
       for (const row of kpis) this.observeSecond(Number(row.timestamp) * 1000);
-      const seconds=new Set([...kpis,...errors].map(row=>Number(row.timestamp)));
+      const scopes=new Set([...kpis,...errors].map(row=>JSON.stringify([
+        resultPartition(String(row.executor),String(row.scenario_id)),Number(row.timestamp)])));
       const fresh:OutputRows={kpis:[],errors:[],untimed:[]};
-      for (const [key,bucket] of this.pending) {
-        if (!seconds.has(bucket.second)) continue;
+      for (const key of scopes) {
+        const bucket=this.pending.get(key);
+        if (!bucket) continue;
         const rows=this.serializeBucket(bucket.second,bucket);
         for (const row of rows.kpis) fresh.kpis.push(row);
         for (const row of rows.errors) fresh.errors.push(row);
@@ -242,7 +252,7 @@ export class LdjsonWriter {
       }
       const safeErrors=errors.map(row=>({...row,responseCode:redactResultText(String(row.responseCode??'')),responseMessage:redactResultText(String(row.responseMessage??''))}));
       await this.writeRows(combineOutput(fresh,{kpis:[...kpis],errors:safeErrors,untimed:[...untimed]},this.runnerId,this.managedKpis));
-      for (const second of seconds) this.replaySeconds.delete(second);
+      for (const key of scopes) this.replayScopes.delete(key);
     });
   }
   finalize(): Promise<void> {

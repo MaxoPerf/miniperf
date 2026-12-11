@@ -123,3 +123,48 @@ test('saved writer separates unpartitioned input from the actual local runner an
     assert.equal(await readFile(out.writer.kpiPath,'utf8'),'');
   }
 });
+
+test('a held replay scope permits independent publication while criteria wait for the full second',async t=>{
+  const {LdjsonWriter}=await import('../dist/ldjson.js');
+  const spec={scenarioId:'cart',executor:'external-results-loader'};
+  const older=record('pay',undefined,2,20);
+  for (const flushFirst of [true,false]) {
+    const dir=await mkdtemp(join(tmpdir(),'mixed-scope-release-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    const closed=[];
+    const writer=await LdjsonWriter.create({directory:dir,runnerId:'this-runner',flushIntervalMs:0,onClosedSecond:ts=>closed.push(ts)});
+    writer.holdReplaySecond(1,spec.executor,spec.scenarioId);
+    await writer.add(native('pay',9));
+    await writer.add(native('B',12,{scenarioId:'other'}));
+    await writer.add(native('C',17,{executor:'other'}));
+    const read=async()=> (await readFile(writer.kpiPath,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
+    if(flushFirst){
+      await writer.flushBefore(2000);
+      assert.deepEqual(new Set((await read()).map(row=>row.label)),new Set(['B','C','COMBINED']));
+      assert.deepEqual(closed,[]);
+      writer.holdReplaySecond(1,spec.executor,spec.scenarioId);
+      await writer.add(native('pay',11));
+    }
+    await writer.addReplayRows([older],[]);
+    if(!flushFirst) assert.deepEqual(new Set((await read()).map(row=>row.label)),new Set(['pay','COMBINED']));
+    assert.deepEqual(closed,[]);
+    await writer.finalize();
+    const {loadInspection}=await import('../dist/inspect.js');
+    assert.equal((await loadInspection(dir)).aggregate.snapshot().count,flushFirst?6:5);
+    assert.deepEqual(closed,[1000]);
+  }
+});
+
+test('a replay-only earlier second holds later criterion verdicts without holding later publication',async t=>{
+  const {LdjsonWriter}=await import('../dist/ldjson.js');
+  const dir=await mkdtemp(join(tmpdir(),'replay-criterion-order-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const closed=[];
+  const writer=await LdjsonWriter.create({directory:dir,flushIntervalMs:0,onClosedSecond:ts=>closed.push(ts)});
+  writer.holdReplaySecond(1,'external-results-loader','cart');
+  await writer.add(native('B',12,{scenarioId:'other',timestampMs:2000}));
+  await writer.flushBefore(3000);
+  assert.match(await readFile(writer.kpiPath,'utf8'),/"label":"B"/);
+  assert.deepEqual(closed,[]);
+  await writer.addReplayRows([record('pay','one',1,20)],[]);
+  await writer.finalize();
+  assert.deepEqual(closed,[1000,2000]);
+});
