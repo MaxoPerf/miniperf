@@ -23,3 +23,9 @@ jobs:
             BEFORE="$(git rev-list --max-parents=0 HEAD)"
           fi
           node scripts/check-schemas.mjs --base "$BEFORE"
+  standalone-container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --tag miniperf-ci:standalone .
+      - run: python3 scripts/ci/qualify-standalone.py miniperf-ci:standalone
