@@ -108,6 +108,8 @@ export interface SessionOptions {
   aggregate?: ResultAggregator;
   captureErrorBodies?: boolean;
   signal?: AbortSignal;
+  /** External process termination can arrive after an interrupt already started cleanup. */
+  terminationSignal?: AbortSignal;
   log?: (line:string)=>void;
   explicitUserConfig?: boolean;
   criteriaResults?: ()=>{name:string;triggered:boolean;fail:boolean;unavailable:boolean;message?:string}[];
@@ -194,7 +196,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   const functionalMode=aggregatorClass==='functional-consolidator' || aggregatorClass==='bzt.modules.functional.FunctionalAggregator';
   let cloudReport:CloudFinalReport|undefined;
   const builtin = (id: string) => ({
-    percentiles, functionalMode, cloudReport:()=>cloudReport, warning:options.warning,
+    percentiles, functionalMode, terminationSignal:options.terminationSignal, cloudReport:()=>cloudReport, warning:options.warning,
     durationSeconds:()=>Math.max(0,endedSecond-startedSecond), recorder, keyboardInterrupt:()=>failure instanceof KeyboardInterrupt,
     projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir, provisioning:plan.provisioning,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,

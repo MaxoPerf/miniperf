@@ -1,3 +1,4 @@
+import {stopChild} from '../stop-child.js';
 import { pythonChildEnvironment } from '../prerequisites/python-environment.js';
 import {defaultJmeterProperties} from '../builtin-modules.js';
 import {parseCsvRows} from '../csv.js';
@@ -478,8 +479,9 @@ class NativeLoad implements LifecycleInstance {
   }
   async shutdown(): Promise<void> {
     if (!this.child || this.done || !this.child.pid) return;
-    try { if (process.platform !== 'win32') process.kill(-this.child.pid,'SIGTERM'); else this.child.kill('SIGTERM'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e; }
-    await new Promise<void>(resolve => { if (this.done) return resolve(); const timer=setTimeout(() => { try { if (process.platform !== 'win32') process.kill(-this.child!.pid!,'SIGKILL'); else this.child!.kill('SIGKILL'); } catch {} },3000); this.child!.once('close',()=>{clearTimeout(timer); resolve();}); });
+    const child=this.child;
+    const closed=new Promise<void>(resolve=>child.once('close',()=>resolve()));
+    await stopChild(child,closed,3000);
   }
   async postProcess(context: LifecycleContext): Promise<void> {
     try {

@@ -149,6 +149,7 @@ export function createBuiltinReporter(name:string, spec:Record<string,unknown>, 
       if (typeof event.label !== 'string' || typeof event.timestamp !== 'number' || typeof event.elapsedMs !== 'number' || !Number.isFinite(event.elapsedMs) || event.elapsedMs < 0 || !['passed','failed','broken','skipped'].includes(String(event.status))) throw new Error('Invalid functional case');
       functional.push({suite:typeof event.scenarioRef==='string' ? event.scenarioRef : 'functional',label:event.label,status:event.status as Functional['status'],timestamp:event.timestamp,elapsed:event.elapsedMs,message:typeof event.message==='string' ? event.message : ''});
     }, async flush() {
+      if (options.terminationSignal?.aborted) return;
       let suites:string;
       if (functional.length) {
         const names=[...new Set(functional.map(x=>x.suite))];

@@ -260,6 +260,7 @@ export function createFinalStats(spec: Record<string, unknown>, options: Builtin
       cases.push({ name, status: event.status.toUpperCase(), message, trace });
     },
     async flush() {
+      if (options.terminationSignal?.aborted) return;
       if (spec['test-duration'] !== false && options.durationSeconds) {
         const elapsed = options.durationSeconds(),
           days = Math.floor(elapsed / 86400);

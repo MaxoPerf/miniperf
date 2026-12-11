@@ -59,8 +59,11 @@ async function main(argv: string[]): Promise<number> {
   const ipcOptions=takeControlOptions();
   const logger = createEarlyLogger({logPath:options.logFile ?? undefined, consoleLevel:options.verbose ? 'debug' : options.quiet ? 'warning' : 'info', verbose: options.verbose});
   const controller = new AbortController();
-  let terminatingSignal: NodeJS.Signals | undefined;
-  const interrupt = (signal: NodeJS.Signals) => { terminatingSignal ??= signal; controller.abort(signal==='SIGINT' ? new KeyboardInterrupt() : new Error('Interrupted')); };
+  const termination = new AbortController();
+  const interrupt = (signal: NodeJS.Signals) => {
+    if (signal === 'SIGTERM' && process.platform !== 'win32') termination.abort();
+    controller.abort(signal === 'SIGINT' ? new KeyboardInterrupt() : new Error('Interrupted'));
+  };
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', interrupt);
   let artifacts: RunArtifacts | undefined;
@@ -133,14 +136,16 @@ async function main(argv: string[]): Promise<number> {
     }
     let providerReports: string[] | undefined;
     const result = await runSession(plan, config, {
+      terminationSignal:termination.signal,
       onRemoteResults: reports => { providerReports = saveProviderReports(artifacts!.directory,reports); },
       controls, runId, sessionId, runnerId, onSourceComplete:index => output!.writer.completeSource(index),
-      criteriaResults:()=>criteria.reports(), beforeReportFlush:async()=>{await output!.finish(); criteria.finish();}, artifactsDir:artifacts.directory, aggregate:output.aggregate, captureErrorBodies:captureEnabled(settings), onSample:async event => { await output!.accept(event); terminal?.refresh(); },
+      criteriaResults:()=>criteria.reports(), beforeReportFlush:async()=>{await output!.finish(); if (!termination.signal.aborted) criteria.finish();}, artifactsDir:artifacts.directory, aggregate:output.aggregate, captureErrorBodies:captureEnabled(settings), onSample:async event => { await output!.accept(event); terminal?.refresh(); },
       explicitUserConfig:input.files.length > 0 && input.files.every(path=>!/^https?:\/\//i.test(path)), log:line=>artifacts!.write('info',line), warning:line=>artifacts!.write('warning',line), onPanels:registered=>panels.push(...registered),
       fileSearchPaths:input.files.filter(file=>!/^https?:\/\//i.test(file)).map(file=>dirname(resolve(file))),
       onConfigChange:()=>artifacts!.capture('effective',config),
       entrypoint:projectFile ? resolve(projectFile) : undefined, projectDir: projectFile ? dirname(resolve(projectFile)) : process.cwd(), signal:controller.signal,
     });
+    if (termination.signal.aborted) return exitCode;
     terminal?.finish('completed');
     if (plan.provisioning === 'cloud') {
       artifacts.write('info', providerReports ? `Remote test completed · saved ${providerReports.join(', ')}` : 'Detached · remote run continues');
@@ -152,17 +157,25 @@ async function main(argv: string[]): Promise<number> {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     exitCode = error instanceof CriteriaExit ? error.exitCode : 1;
-    terminal?.finish(exitCode ? 'failed' : 'completed');
-    logger.write(exitCode ? 'error' : 'info',message);
+    if (!termination.signal.aborted) {
+      terminal?.finish(exitCode ? 'failed' : 'completed');
+      logger.write(exitCode ? 'error' : 'info',message);
+    }
     return exitCode;
   } finally {
-    process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt);
     try {
-      await output?.finish();
-      if (!artifacts) logger.write('info',`Log file: ${logger.logPath ?? ''}`);
-      logger.write(exitCode ? 'warning' : 'info',`Done performing with code: ${exitCode}`);
-    } finally { terminal?.dispose(); logger.close(); await ipc?.close(); }
-    if (terminatingSignal === 'SIGTERM' && process.platform !== 'win32') process.kill(process.pid, 'SIGTERM');
+      try {
+        await output?.finish();
+        if (!termination.signal.aborted) {
+          if (!artifacts) logger.write('info',`Log file: ${logger.logPath ?? ''}`);
+          logger.write(exitCode ? 'warning' : 'info',`Done performing with code: ${exitCode}`);
+        }
+      } finally { terminal?.dispose(); logger.close(); await ipc?.close(); }
+    } finally {
+      // Keep both handlers installed while resources and partial results drain.
+      process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt);
+      if (termination.signal.aborted) process.kill(process.pid,'SIGTERM');
+    }
   }
 }
 try {

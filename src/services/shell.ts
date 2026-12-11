@@ -1,12 +1,13 @@
+import {stopChild} from '../stop-child.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import type { LifecycleContext, LifecycleInstance } from '@maxoperf/miniperf-sdk';
 
-export interface ShellOptions {projectDir: string; artifactsDir: string; moduleSettings?: Record<string, unknown>; explicitUserConfig: boolean; stopReason: () => {exitCode:number; message?:string}; output: (line:string)=>void}
+export interface ShellOptions {projectDir: string; artifactsDir: string; moduleSettings?: Record<string, unknown>; explicitUserConfig: boolean; terminationSignal?: AbortSignal; stopReason: () => {exitCode:number; message?:string}; output: (line:string)=>void}
 type Stage = 'prepare'|'startup'|'check'|'shutdown'|'post-process';
 type TaskConfig = {command:string; background:boolean; ignoreFailure:boolean; cwd:string; env:NodeJS.ProcessEnv; out?:string; err?:string};
-type Task = {config:TaskConfig; process?:ChildProcess; done?:Promise<{code:number|null; signal:NodeJS.Signals|null}>; failure?:Error; stopping?:boolean};
+type Task = {config:TaskConfig; process?:ChildProcess; done?:Promise<{code:number|null; signal:NodeJS.Signals|null}>; failure?:Error; stopping?:boolean; stop?:Promise<void>};
 const object = (v:unknown): v is Record<string,unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 function environment(value:unknown): NodeJS.ProcessEnv {
   if (value === undefined) return {};
@@ -52,8 +53,8 @@ export function createShellService(spec:Record<string,unknown>, options:ShellOpt
         child.once('close', (code,signal) => {if (code !== 0 && !task.stopping) task.failure = new Error(`Shell ${stage} command exited ${code ?? signal}`); resolveDone({code,signal});});
       });
       if (!cfg.background) {
-        if (runSignal && stage !== 'shutdown' && stage !== 'post-process') {
-          const signal = runSignal;
+        const signal = stage === 'shutdown' || stage === 'post-process' ? options.terminationSignal : runSignal;
+        if (signal) {
           const cancelled = new Promise<never>((_, reject) => {
             const abort = () => { void stop(task).then(() => reject(signal.reason ?? new Error('Shell command aborted')), reject); };
             if (signal.aborted) abort(); else signal.addEventListener('abort', abort, {once:true});
@@ -70,15 +71,14 @@ export function createShellService(spec:Record<string,unknown>, options:ShellOpt
     if (!task.process || !task.done) return;
     if (task.process.exitCode === null && task.process.signalCode === null) {
       task.stopping=true;
-      const kill = (sig:NodeJS.Signals) => {try {if (process.platform !== 'win32' && task.process?.pid) process.kill(-task.process.pid,sig); else task.process?.kill(sig);} catch (error) {if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;}};
-      kill('SIGTERM');
-      const timer=setTimeout(() => kill('SIGKILL'),2000); timer.unref();
-      try {await task.done;} finally {clearTimeout(timer);}
+      task.stop ??= stopChild(task.process,task.done,2000);
+      await task.stop;
     } else await task.done;
     fail(task);
   }
   const run = async (stage:Stage) => { for (const [i,task] of tasks[stage].entries()) {
     if (stage === 'shutdown' || stage === 'post-process') {
+      if (options.terminationSignal?.aborted) return;
       const reason=options.stopReason(); task.config.env.TAURUS_EXIT_CODE=String(reason.exitCode); task.config.env.TAURUS_STOPPING_REASON=reason.message ?? 'None';
     }
     await start(task,stage,i);
