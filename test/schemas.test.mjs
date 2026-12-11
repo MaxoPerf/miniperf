@@ -75,3 +75,42 @@ test('scenario inference rejects incompatible numeric wire versions', () => {
   assert.equal(inferVersion('scenario-kpi', { schema_version: 1 }), '1.0.0');
   assert.throws(() => inferVersion('scenario-kpi', { schema_version: 2 }));
 });
+
+test('legacy config versions are selected out of band without consuming user keys', async () => {
+  const { selectConfigVersion, minimumConfigVersion } = await import('../dist/schemas/index.js');
+  const document = { schemaVersion: 'a user value', execution: [{ executor: 'example' }], custom: { feature: true } };
+  assert.deepEqual(validate('config', '1.0.0', document), []);
+  assert.equal(selectConfigVersion(document), '1.0.0');
+  assert.equal(selectConfigVersion(document, '1.0.0'), '1.0.0');
+  assert.equal(minimumConfigVersion(document), '1.0.0');
+  assert.throws(() => selectConfigVersion(document, '2.0.0'));
+  assert.notDeepEqual(validate('config', '1.0.0', ['not a mapping']), []);
+});
+
+test('compiled plan version is explicit and validates the declared shape', () => {
+  const plan = { version: '1.0.0', provisioning: 'local', executions: [{ executor: 'example', scenario: {}, settings: {}, delayMs: 0 }], services: [], reporting: [] };
+  assert.deepEqual(validate('compiled-plan', '1.0.0', plan), []);
+  assert.equal(inferVersion('compiled-plan', plan), '1.0.0');
+  assert.throws(() => inferVersion('compiled-plan', { ...plan, version: '2.0.0' }));
+  assert.ok(validate('compiled-plan', '1.0.0', { ...plan, executions: [{ executor: 'example' }] }).length);
+});
+
+test('schema gate catches missing fixture and generated asset drift', async () => {
+  const { mkdtemp, cp, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { spawnSync } = await import('node:child_process');
+  const root = await mkdtemp(join(tmpdir(), 'schema-gate-'));
+  try {
+    await cp('schemas', join(root, 'schemas'), { recursive: true });
+    await cp('docs/schemas.md', join(root, 'schemas.md'));
+    await cp('docs', join(root, 'docs'), { recursive: true });
+    const run = () => spawnSync(process.execPath, ['scripts/check-schemas.mjs', '--root', root], { encoding: 'utf8' });
+    assert.equal(run().status, 0);
+    await rm(join(root, 'schemas/fixtures/initial.json'));
+    assert.notEqual(run().status, 0);
+    await cp('schemas/fixtures/initial.json', join(root, 'schemas/fixtures/initial.json'));
+    await writeFile(join(root, 'docs/schemas.md'), 'stale');
+    assert.notEqual(run().status, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

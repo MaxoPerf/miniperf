@@ -1,0 +1,17 @@
+# Schema catalog
+
+Generated from the offline catalog. Versions describe data formats, independent of package releases. Unknown optional fields are tolerated. Config version selection is out of band to preserve legacy keys.
+
+| ID | Version | Owner | SHA-256 | Change |
+| --- | --- | --- | --- | --- |
+| error-body-item | 1.0.0 | miniperf | `sha256:db9e18a536e4256dc0ac9dadda86b345a500f85d584bc46786778d2e76803cb4` | Initial numeric v1 evidence format |
+| error-body-item | 1.1.0 | miniperf | `sha256:4fd3cea5d8841d0072ac2a6f48164d1ed7346d4e41b77faf1052f20161a7676a` | Add optional per-side body availability |
+| sample-event | 1.0.0 | miniperf-sdk | `sha256:ceca8333b680d034a53c4212fe91be9801c4f6381886d6d87165373cbc16382c` | Initial SDK contract |
+| control-command | 1.0.0 | miniperf-sdk | `sha256:1dd46856ab54660fd4b15688f003df82fa4715d8383d8c47e7000f37119c1619` | Initial SDK contract |
+| plugin-manifest | 1.0.0 | miniperf-sdk | `sha256:1daf0cd5ba95fd99268cf2b8f2b2b67395a4e58f854d09aad8f87029fad58639` | Initial SDK contract |
+| scenario-kpi | 1.0.0 | miniperf | `sha256:4e2df198d92d42f803be780fd13fff65c3d391ebaad17f92eab0554b1f91b4cb` | Initial numeric v1 scenario result |
+| scenario-error | 1.0.0 | miniperf | `sha256:53f1a57393e8b7bd7676d6ee2be536f1342d5860fc49dda96157908ef2883021` | Initial numeric v1 scenario result |
+| config | 1.0.0 | miniperf | `sha256:5febc86cac459057e6eeb18ffec88de507d2ef01b4566401e60bee0e22d21b2e` | Initial legacy configuration grammar |
+| compiled-plan | 1.0.0 | miniperf | `sha256:95e59b4282f92841c112439c41b206e456c91be1ec7dda3f7e4f5d66c1ea530d` | Initial compiled plan |
+
+Numeric wire discriminators remain numeric; semantic byte limits and per-outcome requirements are checked by the runtime validator. Historical fixture sets under `schemas/fixtures` are synthetic baseline examples, not evidence of released peers.

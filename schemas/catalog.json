@@ -748,5 +748,123 @@
     },
     "digest": "sha256:53f1a57393e8b7bd7676d6ee2be536f1342d5860fc49dda96157908ef2883021",
     "changes": "Initial numeric v1 scenario result"
+  },
+  {
+    "id": "config",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "configuration authors"
+    ],
+    "consumers": [
+      "configuration loader"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:config:1.0.0",
+      "title": "Legacy configuration mapping",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "digest": "sha256:5febc86cac459057e6eeb18ffec88de507d2ef01b4566401e60bee0e22d21b2e",
+    "changes": "Initial legacy configuration grammar"
+  },
+  {
+    "id": "compiled-plan",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "configuration compiler"
+    ],
+    "consumers": [
+      "runtime"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:compiled-plan:1.0.0",
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "1.0.0"
+        },
+        "provisioning": {
+          "type": "string"
+        },
+        "capacity": {
+          "type": "number"
+        },
+        "executions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "executor": {
+                "type": "string"
+              },
+              "scenario": {
+                "type": "object"
+              },
+              "settings": {
+                "type": "object"
+              },
+              "delayMs": {
+                "type": "number",
+                "x-unit": "milliseconds"
+              },
+              "startAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "executor",
+              "scenario",
+              "settings",
+              "delayMs"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "module": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "module"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "reporting": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "module": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "module"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "version",
+        "provisioning",
+        "executions",
+        "services",
+        "reporting"
+      ],
+      "additionalProperties": true
+    },
+    "digest": "sha256:95e59b4282f92841c112439c41b206e456c91be1ec7dda3f7e4f5d66c1ea530d",
+    "changes": "Initial compiled plan"
   }
 ]

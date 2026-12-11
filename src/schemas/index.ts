@@ -73,6 +73,16 @@ for (const kind of ['kpi', 'error'] as const) {
   if (kind === 'kpi') schema.allOf = [{ if: { properties: { outcome: { enum: ['passed', 'failed_error_code', 'failed_assertion'] } }, required: ['outcome'] }, then: { required: ['count', 'sum_rt_ms', 'sumsq_rt_ms', 'min_rt_ms', 'max_rt_ms', 'rt_hist'] } }];
   entries.push({ id: `scenario-${kind}`, version: '1.0.0', owner: 'miniperf', producers: ['runner'], consumers: ['result readers'], schema, digest: `sha256:${createHash('sha256').update(JSON.stringify(schema)).digest('hex')}`, changes: 'Initial numeric v1 scenario result' });
 }
+// The original configuration grammar permits arbitrary user and plugin namespaces.
+const configSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: 'urn:miniperf:config:1.0.0', title: 'Legacy configuration mapping', type: 'object', additionalProperties: true };
+entries.push({ id: 'config', version: '1.0.0', owner: 'miniperf', producers: ['configuration authors'], consumers: ['configuration loader'], schema: configSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(configSchema)).digest('hex')}`, changes: 'Initial legacy configuration grammar' });
+const moduleEntry = { type: 'object', properties: { module: str }, required: ['module'], additionalProperties: true };
+const planSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: 'urn:miniperf:compiled-plan:1.0.0', type: 'object', properties: {
+  version: { const: '1.0.0' }, provisioning: str, capacity: { type: 'number' },
+  executions: { type: 'array', items: { type: 'object', properties: { executor: str, scenario: { type: 'object' }, settings: { type: 'object' }, delayMs: { type: 'number', 'x-unit': 'milliseconds' }, startAt: str }, required: ['executor', 'scenario', 'settings', 'delayMs'], additionalProperties: true } },
+  services: { type: 'array', items: moduleEntry }, reporting: { type: 'array', items: moduleEntry },
+}, required: ['version', 'provisioning', 'executions', 'services', 'reporting'], additionalProperties: true };
+entries.push({ id: 'compiled-plan', version: '1.0.0', owner: 'miniperf', producers: ['configuration compiler'], consumers: ['runtime'], schema: planSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(planSchema)).digest('hex')}`, changes: 'Initial compiled plan' });
 export const catalog = freeze(entries);
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 const validators = new Map(catalog.map(entry => [`${entry.id}@${entry.version}`, ajv.compile(entry.schema)]));
@@ -100,11 +110,13 @@ export function validate(id: string, version: string, value: unknown): string[] 
   return errors;
 }
 export function inferVersion(id: string, value: unknown): Version {
+  if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
   return minimumVersion(id, value);
 }
 export function minimumVersion(id: string, value: unknown): Version {
+  if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   const item = value as Partial<ErrorBodyItem> | null;
   if (!item || item.schema_version !== 1) throw new Error('Unsupported evidence wire version');
@@ -147,4 +159,15 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
     if (additive && next[1] <= old[1]) errors.push('Additive change requires a minor bump');
   } else if (oldVersion !== newVersion) errors.push('Unchanged schema must retain its version');
   return errors;
+}
+
+/** Select a config reader out of band: schemaVersion can be a legacy user key. */
+export function selectConfigVersion(document: unknown, selected: string = '1.0.0'): Version {
+  entryFor('config', selected);
+  const errors = validate('config', selected, document);
+  if (errors.length) throw new Error(`Invalid configuration: ${errors.join('; ')}`);
+  return selected as Version;
+}
+export function minimumConfigVersion(document: unknown): Version {
+  return selectConfigVersion(document);
 }
