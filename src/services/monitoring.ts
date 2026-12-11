@@ -3,6 +3,7 @@ import { appendFile, open, readFile, readdir, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LifecycleContext, LifecycleInstance } from '@maxoperf/miniperf-sdk';
 import { durationMs } from '../plan.js';
+import { createServerAgentClient } from './server-agent.js';
 import { createGraphiteClient } from './graphite.js';
 export interface MonitoringSample {source:string; ts:number; metric:string; value:number; unit:'percent'|'bytes/s'|'count'|'ratio'|'unspecified'}
 export interface MonitoringOptions {artifactsDir:string; onMonitoring?:(sample:MonitoringSample)=>void|Promise<void>; engineLoop?:()=>number; warning?:(message:string)=>void}
@@ -37,6 +38,7 @@ async function counters(metrics:string[]):Promise<Record<string,number>> {
 }
 const factories: Record<string, (config:Record<string,unknown>, options:MonitoringOptions)=>LifecycleInstance> = {
   graphite: createGraphiteClient,
+  'server-agent': createServerAgentClient,
 };
 
 export function createMonitoringService(spec:Record<string,unknown>, options:MonitoringOptions):LifecycleInstance {
