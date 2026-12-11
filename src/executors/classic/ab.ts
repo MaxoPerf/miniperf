@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule, SampleEvent } from '@maxoperf/miniperf-sdk';
 import { durationMs, mapping } from '../../plan.js';
+import { AbSingleResponse } from './ab-status.js';
 import { createReplayReader } from '../replay.js';
 
 type Obj = Record<string,unknown>;
@@ -29,12 +30,13 @@ function request(config:Obj) {
 class ApacheBench implements LifecycleInstance {
   private child?:ChildProcess; private done=false; private code:number|null=null; private childError?:Error; private signalName:NodeJS.Signals|null=null;
   private dir=''; private output=''; private binary=''; private args:string[]=[]; private drained=false; private label='';
+  private single?:AbSingleResponse;
   constructor(private readonly config:Obj) {}
   async prepare(context:LifecycleContext) {
     const accepted=['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at','concurrency','iterations','hold-for'];
     const unknown=Object.keys(this.config).filter(k=>!accepted.includes(k));if(unknown.length)throw new Error(`Unsupported ab execution options: ${unknown.join(', ')}`);
     if(typeof this.config.scenarioId!=='string'||!this.config.scenarioId)throw new Error('ab requires scenarioId');
-    if(this.config.captureErrorBodies===true) await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:'ab cannot capture failed-exchange bodies; outcome classification is unavailable'});
+    if(this.config.captureErrorBodies===true) await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:'ab cannot capture failed-exchange bodies'});
     const req=request(this.config); this.label=req.label;
     if(req.count>1)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:'ab uses only the first request'});
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>k!=='path'))throw new Error('Unsupported ab module option');
@@ -42,24 +44,43 @@ class ApacheBench implements LifecycleInstance {
     const concurrency=positive(this.config.concurrency,1,'concurrency');const iterations=positive(this.config.iterations,1,'iterations');
     const count=concurrency*iterations;if(!Number.isSafeInteger(count)||count>10_000_000)throw new Error('ab request count exceeds limit');
     const root=resolve(typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir());await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'ab-'));this.output=join(this.dir,'samples.tsv');
-    this.args=['-c',String(concurrency),...(this.config['hold-for']!==undefined?['-t',String(Math.ceil(durationMs(this.config['hold-for'])/1000))]:['-n',String(count)]),'-g',this.output,...(req.keepalive?['-k']:[]),...(req.timeout!==undefined?['-s',String(Math.ceil(durationMs(req.timeout)/1000))]:[]),...Object.entries(req.headers).flatMap(([k,v])=>['-H',`${k}: ${v}`]),req.url];
+    // The GNUplot report is sorted by duration, independently of status/header order. Exactly one
+    // request has an unambiguous join. Under TLS, native verbosity also prints session details.
+    if (count === 1 && this.config['hold-for'] === undefined && req.url.startsWith('http:')) this.single=new AbSingleResponse();
+    this.args=[...(this.single ? ['-v','3'] : []),'-c',String(concurrency),...(this.config['hold-for']!==undefined?['-t',String(Math.ceil(durationMs(this.config['hold-for'])/1000))]:['-n',String(count)]),'-g',this.output,...(req.keepalive?['-k']:[]),...(req.timeout!==undefined?['-s',String(Math.ceil(durationMs(req.timeout)/1000))]:[]),...Object.entries(req.headers).flatMap(([k,v])=>['-H',`${k}: ${v}`]),req.url];
     if(this.config['hold-for']!==undefined && durationMs(this.config['hold-for'])<=0)throw new Error('ab hold-for must be positive');
   }
   async startup(context:LifecycleContext) {
     if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');
     const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);
-    try {this.child=spawn(this.binary,this.args,{cwd:this.dir,stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',error=>{this.childError=error;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}
+    try {this.child=spawn(this.binary,this.args,{cwd:this.dir,stdio:['ignore',this.single ? 'pipe' : out,err],detached:process.platform!=='win32'});
+      this.child.stdout?.on('data',(chunk:Buffer)=>this.single?.append(chunk));
+      this.child.once('error',error=>{this.childError=error;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}
     finally{closeSync(out);closeSync(err);}
   }
   async check(context:LifecycleContext) {
     if(!this.done)return false;
     if(this.childError)throw new Error(`Failed to start ab: ${this.childError.message}`);
-    if(!this.drained){this.drained=true;const reader=createReplayReader({'data-file':this.output,scenarioId:this.config.scenarioId,scenarioName:this.config.scenarioName});const routed:LifecycleContext={...context,emit:async(event:SampleEvent)=>context.emit({...event,executor:'ab',label:this.label})};
+    if(!this.drained){this.drained=true;const reader=createReplayReader({'data-file':this.output,scenarioId:this.config.scenarioId,scenarioName:this.config.scenarioName});const capture=this.single?.finish();
+      if(capture)await writeFile(join(this.dir,'stdout.log'),capture.summary,{mode:0o600});
+      let code:string|undefined;
+      const routed:LifecycleContext={...context,emit:async(event:SampleEvent)=>{
+        if (!code) return context.emit({...event,executor:'ab',label:this.label});
+        const {outcomeAvailability:_,...timing}=event;
+        const passed=code.startsWith('2');
+        return context.emit({...timing,executor:'ab',label:this.label,kind:'observation',responseCode:code,
+          outcome:passed ? 'passed' : 'failed_error_code',...(!passed && {error:{code,message:'HTTP '+code}})});
+      }};
       let exists=true; try{await access(this.output);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')exists=false;else throw e;}
-      if(exists){await reader.poll(routed,true);if(this.code===0&&!reader.seen)throw new Error('ab completed without result samples');}
+      if(exists){
+        if(this.code===0 && capture?.code && (await stat(this.output)).size<=4096) {
+          const lines=(await readFile(this.output,'utf8')).trimEnd().split(/\r?\n/);
+          if(lines.length===2 && lines[0]==='starttime\tseconds\tctime\tdtime\tttime\twait') code=capture.code;
+        }
+        await reader.poll(routed,true);if(this.code===0&&!reader.seen)throw new Error('ab completed without result samples');}
       else if(this.code===0)throw new Error('ab completed without a native result file');
       const output=await readFile(join(this.dir,'stdout.log'),'utf8');const fields=['Complete requests','Failed requests','Non-2xx responses'].flatMap(name=>{const match=new RegExp(`^${name}:\\s*(\\d+)`,'m').exec(output);return match?[`${name}: ${match[1]}`]:[];});
-      await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:`ab per-request outcomes unavailable; ${fields.join('; ')}`});
+      await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:`ab ${code ? 'observed one HTTP response' : 'per-request outcomes unavailable'}; ${fields.join('; ')}`});
     }
     if(this.code!==0)throw new Error(`ab exited ${this.code??`on ${this.signalName}`}; see ${this.dir}`);
     return true;
