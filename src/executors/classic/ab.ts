@@ -1,4 +1,7 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { Readable } from 'node:stream';
+import { promisify } from 'node:util';
+import { readAbExchanges, type AbExchangeScope } from './ab-exchange.js';
 import { closeSync, openSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -31,6 +34,9 @@ function request(config:Obj) {
 class ApacheBench implements LifecycleInstance {
   private child?:ChildProcess; private done=false; private code:number|null=null; private childError?:Error; private signalName:NodeJS.Signals|null=null;
   private dir=''; private output=''; private binary=''; private args:string[]=[]; private drained=false; private label='';
+  private exchange?:AbExchangeScope;
+  private exchangeDrain?:Promise<number>;
+  private expectedCount=0;
   private single?:AbSingleResponse;
   private fixedPopulation?:number;
   constructor(private readonly config:Obj) {}
@@ -38,18 +44,29 @@ class ApacheBench implements LifecycleInstance {
     const accepted=['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at','concurrency','iterations','hold-for'];
     const unknown=Object.keys(this.config).filter(k=>!accepted.includes(k));if(unknown.length)throw new Error(`Unsupported ab execution options: ${unknown.join(', ')}`);
     if(typeof this.config.scenarioId!=='string'||!this.config.scenarioId)throw new Error('ab requires scenarioId');
-    if(this.config.captureErrorBodies===true) await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:'ab cannot capture failed-exchange bodies'});
     const req=request(this.config); this.label=req.label;
     if(req.count>1)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:'ab uses only the first request'});
-    const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>k!=='path'))throw new Error('Unsupported ab module option');
+    const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>k!=='path' && k!=='result-format'))throw new Error('Unsupported ab module option');
+    if(settings['result-format']!==undefined && settings['result-format']!=='exchange-v1')throw new Error('Unsupported ab result-format');
     const binary=settings.path??process.env.MINIPERF_AB_PATH??'ab';if(typeof binary!=='string'||!binary)throw new Error('Invalid ab executable path');this.binary=binary;
     const concurrency=positive(this.config.concurrency,1,'concurrency');const iterations=positive(this.config.iterations,1,'iterations');
     const count=concurrency*iterations;if(!Number.isSafeInteger(count)||count>10_000_000)throw new Error('ab request count exceeds limit');
+    if (settings['result-format'] === 'exchange-v1') {
+      if (!req.url.startsWith('http:') || this.config['hold-for'] !== undefined || concurrency > 64)
+        throw new Error('ab exchange-v1 requires fixed-count HTTP GET with concurrency at most 64');
+      try {
+        const {stdout} = await promisify(execFile)(binary, ['--miniperf-exchange-version'], {timeout:3000,maxBuffer:16384,signal:context.signal});
+        if (stdout.trim() !== 'miniperf-ab-exchange-v1') throw new Error('version mismatch');
+      } catch { throw new Error('ab exchange-v1 requires a compatible instrumented ApacheBench executable'); }
+      this.exchange = {scenarioId:this.config.scenarioId,scenarioRef:typeof this.config.scenarioName==='string' ? this.config.scenarioName : undefined,
+        executor:'ab',label:req.label,url:req.url,capture:this.config.captureErrorBodies===true};
+      this.expectedCount=count;
+    } else if(this.config.captureErrorBodies===true) await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:'ab cannot capture failed-exchange bodies'});
     const root=resolve(typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir());await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'ab-'));this.output=join(this.dir,'samples.tsv');
     // The GNUplot report is sorted by duration, independently of status/header order. Exactly one
     // request has an unambiguous join. Under TLS, native verbosity also prints session details.
-    if (count === 1 && this.config['hold-for'] === undefined && req.url.startsWith('http:')) this.single=new AbSingleResponse();
-    if (count > 1 && this.config['hold-for'] === undefined && !req.keepalive && req.url.startsWith('http:')) {
+    if (!this.exchange && count === 1 && this.config['hold-for'] === undefined && req.url.startsWith('http:')) this.single=new AbSingleResponse();
+    if (!this.exchange && count > 1 && this.config['hold-for'] === undefined && !req.keepalive && req.url.startsWith('http:')) {
       this.fixedPopulation = count;
     }
     this.args=[...(this.single ? ['-v','3'] : []),'-c',String(concurrency),...(this.config['hold-for']!==undefined?['-t',String(Math.ceil(durationMs(this.config['hold-for'])/1000))]:['-n',String(count)]),'-g',this.output,...(req.keepalive?['-k']:[]),...(req.timeout!==undefined?['-s',String(Math.ceil(durationMs(req.timeout)/1000))]:[]),...Object.entries(req.headers).flatMap(([k,v])=>['-H',`${k}: ${v}`]),req.url];
@@ -58,14 +75,31 @@ class ApacheBench implements LifecycleInstance {
   async startup(context:LifecycleContext) {
     if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');
     const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);
-    try {this.child=spawn(this.binary,this.args,{cwd:this.dir,stdio:['ignore',this.single ? 'pipe' : out,err],detached:process.platform!=='win32'});
+    const env={...process.env};
+    delete env.MINIPERF_AB_EXCHANGE_FD3;
+    if(this.exchange)env.MINIPERF_AB_EXCHANGE_FD3=this.exchange.capture?'capture':'timing';
+    try {this.child=spawn(this.binary,this.args,{cwd:this.dir,env,stdio:['ignore',this.single ? 'pipe' : out,err,...(this.exchange ? ['pipe' as const] : [])],detached:process.platform!=='win32'});
+      if(this.exchange) {
+        const pipe=this.child.stdio[3];
+        if(!(pipe instanceof Readable))throw new Error('ab exchange-v1 pipe unavailable');
+        this.exchangeDrain=readAbExchanges(pipe,this.exchange,context).catch(error=>{this.childError=error;this.child?.kill();return 0;});
+      }
       this.child.stdout?.on('data',(chunk:Buffer)=>this.single?.append(chunk));
       this.child.once('error',error=>{this.childError=error;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}
     finally{closeSync(out);closeSync(err);}
   }
   async check(context: LifecycleContext) {
     if (!this.done) return false;
-    if (this.childError) throw new Error(`Failed to start ab: ${this.childError.message}`);
+    if (this.drained && this.exchange) return true;
+    const exchanged = await this.exchangeDrain;
+    if (this.childError) throw this.childError;
+    if (this.exchange) {
+      if (this.code !== 0) throw new Error(`ab exited ${this.code ?? this.signalName}; see ${this.dir}`);
+      if (exchanged !== this.expectedCount || !await completeTimingReport(this.output,this.expectedCount))
+        throw new Error('Incomplete ab exchange-v1 native result population');
+      this.drained=true;
+      return true;
+    }
     if (!this.drained) {
       this.drained = true;
       const reader = createReplayReader({

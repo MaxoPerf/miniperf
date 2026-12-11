@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 const profiles = {
   classic: [
     ['classic-ab', '^ab executes loopback', 1],
+    ['ab-exchanges', '^native AB exchange-v1', 1],
     ['ab-outcomes', '^native AB single-response', 1],
     ['ab-population', '^native AB CLI pools uniform', 1],
     ['classic-siege', '^native siege', 2],
