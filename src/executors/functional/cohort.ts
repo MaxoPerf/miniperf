@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LifecycleContext, LifecycleModule } from '@maxoperf/miniperf-sdk';
 import { CohortController } from '../../control.js';
-import { selectedPytestModule, selectedPlaywrightModule } from '../functional.js';
+import { selectedPytestModule, selectedPlaywrightModule, selectedMochaModule } from '../functional.js';
 import { discoverPytest, type PytestFramework } from './pytest-discovery.js';
+import { discoverMocha } from './mocha-discovery.js';
 import { discoverPlaywright } from './playwright-discovery.js';
 
 export interface PytestCaseCohortOptions {
@@ -47,7 +48,7 @@ function caseCohort(options: Omit<PytestCaseCohortOptions,'executor'>, cases:str
 }
 
 /** Adapt explicitly isolated cases to the host lifecycle and its scoped control surface. */
-export function isolatedCaseModule(options: Omit<PytestCaseCohortOptions, 'context'|'executor'> & {executor:PytestFramework|'playwright';initialConcurrency:number; prepareCommand?:(dir:string, context:LifecycleContext)=>Promise<string>}): import('@maxoperf/miniperf-sdk').LifecycleInstance {
+export function isolatedCaseModule(options: Omit<PytestCaseCohortOptions, 'context'|'executor'> & {executor:PytestFramework|'playwright'|'mocha';initialConcurrency:number; prepareCommand?:(dir:string, context:LifecycleContext)=>Promise<string>}): import('@maxoperf/miniperf-sdk').LifecycleInstance {
   let cohort: CohortController<string> | undefined;
   const capabilities = ['concurrency','pause','resume','stop'] as const;
   let registeredCohort = false;
@@ -59,7 +60,13 @@ export function isolatedCaseModule(options: Omit<PytestCaseCohortOptions, 'conte
         toolDir = await mkdtemp(join(tmpdir(), 'miniperf-pytest-'));
         command = await options.prepareCommand(toolDir, context);
       }
-      if (options.executor !== 'playwright') {
+      if (options.executor === 'mocha') {
+        const cases = await discoverMocha(command, options.projectDir, options.script, context.signal);
+        const byId = new Map(cases.map(item => [item.id,item]));
+        cohort = caseCohort({...options,command,context}, [...byId.keys()], id => ({
+          adapter:selectedMochaModule(byId.get(id)!), script:options.script,
+        }));
+      } else if (options.executor !== 'playwright') {
         cohort = await createPytestCaseCohort({...options, executor:options.executor, command, context});
       } else {
         const cases = await discoverPlaywright(command, options.projectDir, options.script, context.signal);
