@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -27,7 +27,7 @@ const engines = [
 const requests = [];
 const target = createServer((req, res) => {
   requests.push([req.method, req.url]);
-  const body = req.url.endsWith('/assertion/second') ? 'unexpected' : 'ready';
+  const body = /\/assertion(?:-criterion)?\/second$/.test(req.url) ? 'unexpected' : 'ready';
   setTimeout(() => res.writeHead(200, {'Content-Type':'text/plain'}).end(body), 50);
 });
 target.listen(0, '127.0.0.1');
@@ -80,7 +80,9 @@ def fetch_marker(name):
     '',
   ].join('\n'));
   for (const {name, version, path, script} of engines) {
-    for (const [phase, exit] of [['success',0], ['criterion',3], ['assertion',1]]) {
+    const phases = [['success',0], ['criterion',3], ['assertion',name === 'robot' ? 0 : 1]];
+    if (name === 'robot') phases.push(['assertion-criterion',3], ['empty',1]);
+    for (const [phase, exit] of phases) {
       const prefix = '/' + name + '/' + phase;
       const artifacts = resolve(name + '-' + phase);
       const env = {...process.env, DESKTOP_ORIGIN:origin + prefix, PYTEST_DISABLE_PLUGIN_AUTOLOAD:'1'};
@@ -88,20 +90,28 @@ def fetch_marker(name):
         settings:{'artifacts-dir':artifacts},
         modules:{[name]:{path, 'downloads-disabled':true}},
         execution:[{executor:name, scenario:'desktop-suite'}],
-        scenarios:{'desktop-suite':{script}},
-        reporting:[{module:'passfail', criteria:[phase === 'criterion' ? 'p95>5ms' : 'fail>100%']}],
+        scenarios:{'desktop-suite':{script, ...(phase === 'empty' && {tags:'unselected'})}},
+        reporting:[{module:'passfail', criteria:[phase === 'criterion' ? 'p95>5ms' : phase === 'assertion-criterion' ? 'fail>0%' : 'fail>100%']}],
       };
       await writeFile('functional.json', JSON.stringify(config));
       const start = requests.length;
       const diagnostic = await cliRun(['-n','functional.json'], exit, env);
-      if (phase === 'assertion') assert.match(diagnostic, new RegExp(name + ' exited 1\\b'));
-      assert.deepEqual(requests.slice(start), [['GET',prefix + '/first'], ['GET',prefix + '/second']]);
+      if (phase === 'assertion' && name !== 'robot') assert.match(diagnostic, new RegExp(name + ' exited 1\\b'));
+      const expectedRequests = phase === 'empty' ? [] : [['GET',prefix + '/first'], ['GET',prefix + '/second']];
+      assert.deepEqual(requests.slice(start), expectedRequests);
       const {summary} = JSON.parse(await cliRun(['inspect',artifacts], 0, env));
-      const failures = phase === 'assertion' ? 1 : 0;
-      assert.equal(summary.count, 2);
-      assert.deepEqual(summary.outcomes, {passed:2-failures, failed_assertion:failures, failed_error_code:0});
-      assert.ok(summary.p95Ms >= 40, 'The fixture response delay must be present in p95');
-      console.log(JSON.stringify({functional:name, version, phase, exit, requests:2,
+      const failures = phase.startsWith('assertion') ? 1 : 0;
+      const count = expectedRequests.length;
+      const wire = (await readFile(join(artifacts,'maxoperf-kpis.ldjson'),'utf8')).split(/\r?\n/).filter(Boolean).map(JSON.parse);
+      const cases = wire.filter(r => r.sample_kind === 'transaction' && r.outcome === 'all' && r.label !== 'COMBINED');
+      assert.equal(cases.reduce((n,r) => n + r.count, 0), count);
+      assert.equal(cases.reduce((n,r) => n + r.fail, 0), failures);
+      if (failures) assert.match(cases.find(r => r.fail === 1).label, /second/i);
+      assert.equal(summary.count, count);
+      assert.deepEqual(summary.outcomes, {passed:count-failures, failed_assertion:failures, failed_error_code:0});
+      if (count) assert.ok(summary.p95Ms >= 40, 'The fixture response delay must be present in p95');
+      else assert.equal(summary.p95Ms, null);
+      console.log(JSON.stringify({functional:name, version, phase, exit, requests:count,
         passed:summary.outcomes.passed, failedAssertions:summary.outcomes.failed_assertion, p95Ms:summary.p95Ms}));
     }
   }
