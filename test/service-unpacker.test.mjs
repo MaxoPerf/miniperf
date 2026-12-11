@@ -33,7 +33,7 @@ with zipfile.ZipFile(sys.argv[1],'w') as archive:
 }
 test('CLI searches project files, invokes a class alias, rewrites exact references and consumes extracted results',async t=>{
   const {project,artifacts,run} = await setup(t);
-  const csv = 'timeStamp,elapsed,label,responseCode,success\\n1700000000000,20,one,200,true\\n'.replaceAll('\\n','\n');
+  const csv = 'timeStamp,elapsed,label,responseCode,success\n1700000000000,20,one,200,true\n';
   zip(join(project,'samples.jtl.zip'),[['samples.jtl',csv,0o100600],['suite/nested/data.txt','original',0o100600]]);
   const {stdout} = await run({modules:{expand:{class:'bzt.modules.services.Unpacker'}},settings:{refs:['samples.jtl.zip',{exact:'samples.jtl.zip',partial:'prefix samples.jtl.zip'}]},
     services:[{module:'expand',files:['samples.jtl.zip']}],execution:[{executor:'external-results-loader','data-file':'samples.jtl.zip'}]});
@@ -84,4 +84,29 @@ test('local HTTP ZIPs stream before execution and a failed download leaves no pa
   await assert.rejects(stat(join(artifacts,'payload')),{code:'ENOENT'});
   await run({services:[{module:'unpacker','run-at':'cloud',files:['missing.zip']},{module:'unpacker',files:[url+'/ok.zip']}]});
   assert.equal(await readFile(join(artifacts,'payload'),'utf8'),'ready');
+});
+
+test('aggregate entry and byte limits apply before the next ZIP member is created',async t=>{
+  const {extractArchive} = await import('../dist/tools.js');
+  const {project,artifacts} = await setup(t);
+  const input = join(project,'small.zip'); zip(input,[['next','one',0o100600]]);
+  for (const budget of [{count:100000,size:0},{count:0,size:2*1024**3}]) {
+    await assert.rejects(extractArchive(input,artifacts,'zip',undefined,budget,false),/extraction limit/);
+    assert.deepEqual(await readdir(artifacts),[]);
+  }
+});
+
+test('cancellation during an unfinished ZIP download removes the staging directory',async t=>{
+  const {createUnpackerService} = await import('../dist/services/unpacker.js');
+  const {project,artifacts} = await setup(t);
+  const server = createServer((_req,res)=>{res.writeHead(200);res.write('partial');});
+  server.listen(0,'127.0.0.1'); await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const controller = new AbortController();
+  const url = 'http://127.0.0.1:'+server.address().port+'/pending.zip';
+  const request = once(server,'request');
+  const prepared = createUnpackerService({files:[url]},{projectDir:project,artifactsDir:artifacts}).prepare({signal:controller.signal});
+  await request; controller.abort();
+  await assert.rejects(prepared,/abort/i);
+  assert.deepEqual(await readdir(artifacts),[]);
 });
