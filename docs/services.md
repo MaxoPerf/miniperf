@@ -112,6 +112,8 @@ With `provisioning: cloud`, the BlazeMeter client can attempt an existing-test l
 
 The aggregate and error reports each allow one additional attempt after `modules.cloud.timeout` (30 seconds by default). This setting also bounds each read attempt. Full master details, thresholds and CSV downloads each use one attempt. Run starts, cancellations and external data submissions are sent once per operation.
 
+Each final `labels_bulk` interval includes `hstRt` when every transaction in the interval has a measured response-time bin. The value is a base64-encoded compressed HdrHistogram V2 in milliseconds, with three significant figures and a one-hour recording ceiling. Values above one hour enter the ceiling bin for this field. Raw timing sums and maxima retain their original range. An interval from a saved report can have complete scalar timings and no distribution. The reporter then sends its measured timings and omits `hstRt`. It also omits summary percentiles when the label's combined distribution is incomplete.
+
 ## Engine health for an existing BlazeMeter session
 
 Select the BlazeMeter reporter and supply an existing session ID, its signature and the Happysocks address. Use `send-data: false` for telemetry-only reporting. The signature authenticates the websocket. The session owner remains responsible for KPI submission and termination.

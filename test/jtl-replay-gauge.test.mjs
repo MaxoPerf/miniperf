@@ -82,7 +82,8 @@ test('native JMeter CLI and a second CLI replay of its ordinary CSV send the sam
   config.execution=[input(jtl,'replay')];config.settings['artifacts-dir']='replay';await go();
   assert.equal(hits,2);assert.equal(reports.length,2);
   const projection=r=>r.labels.map(l=>({name:l.name,hits:l.summary.hits,failed:l.summary.failed,intervals:l.intervals.map(i=>
-    [i.ts,i.n,i.na,i.failed,i.t.sum,i.lt.sum,i.by.sum,i.rc.map(x=>[x.rc,x.n])])}));
+    [i.ts,i.n,i.na,i.failed,i.t.sum,i.lt.sum,i.by.sum,i.hstRt,i.rc.map(x=>[x.rc,x.n])])}));
   assert.deepEqual(projection(reports[1]),projection(reports[0]));
+  for(const label of reports[0].labels) for(const interval of label.intervals) assert.match(interval.hstRt,/^HISTFA/);
   assert.equal(reports[1].labels.find(l=>l.name==='ALL').summary.failed,1);
 });

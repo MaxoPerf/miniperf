@@ -1,3 +1,4 @@
+import {providerHistogram} from './provider-histogram.js';
 import {uploadCloudWorkload,type CloudWorkload} from './cloud-upload.js';
 import {discoverCloud} from './cloud-discovery.js';
 import {builtinClasses} from '../builtin-modules.js';
@@ -151,15 +152,15 @@ export function createCloudProvisioner(spec:Dict,settings:Dict,options:ExternalO
     async shutdown(){if(master && !ended && !detached) await client.request(`/api/v4/masters/${master}/terminate`,'POST');},
   };
 }
-function percentile(hist:Record<string,number>|null,p:number):number {
-  if(!hist) throw new Error('External report requires response-time histograms');
+function percentile(hist:Record<string,number>,p:number):number {
   const values=Object.entries(hist).map(([v,n])=>[Number(v),n] as const).sort((a,b)=>a[0]-b[0]);const total=values.reduce((sum,[,n])=>sum+n,0);let count=0;
   for(const [ms,n] of values){count+=n;if(count>=total*p)return ms;}throw new Error('Empty histogram');
 }
 function summary(s:ResultSummary,first:number,last:number) {
   if(s.unknownVerdicts) throw Error('External report requires known sample verdicts');
   if(!s.timingAvailable || s.bytes===null || s.avgLatencySeconds===null) throw new Error('External report requires complete timing, latency and byte metrics');
-  return {first,last,duration:last-first,failed:s.knownFailures,hits:s.count,avg:Math.trunc(s.avgRtSeconds!*1000),min:percentile(s.rtHist,0),max:percentile(s.rtHist,1),std:Math.trunc(s.stddevRtMs!),tp90:percentile(s.rtHist,.9),tp95:percentile(s.rtHist,.95),tp99:percentile(s.rtHist,.99),latencyAvg:Math.trunc(s.avgLatencySeconds*1000),latencyMax:0,latencyMin:0,latencySTD:0,bytes:s.bytes,bytesMax:0,bytesMin:0,bytesAvg:Math.trunc(s.bytes/s.count),bytesSTD:0,otherErrorsSpillcount:0};
+  return {first,last,duration:last-first,failed:s.knownFailures,hits:s.count,avg:Math.trunc(s.avgRtSeconds!*1000),min:s.rtHist?percentile(s.rtHist,0):s.minRtMs,max:s.rtHist?percentile(s.rtHist,1):s.maxRtMs,std:Math.trunc(s.stddevRtMs!),
+    ...(s.rtHist&&{tp90:percentile(s.rtHist,.9),tp95:percentile(s.rtHist,.95),tp99:percentile(s.rtHist,.99)}),latencyAvg:Math.trunc(s.avgLatencySeconds*1000),latencyMax:0,latencyMin:0,latencySTD:0,bytes:s.bytes,bytesMax:0,bytesMin:0,bytesAvg:Math.trunc(s.bytes/s.count),bytesSTD:0,otherErrorsSpillcount:0};
 }
 /** Final-result upload; unsupported live and artifact features are rejected rather than ignored. */
 export function createExternalReporter(spec:Dict,settings:Dict,options:ExternalOptions):MonitoringReporter {
@@ -183,7 +184,8 @@ export function createExternalReporter(spec:Dict,settings:Dict,options:ExternalO
       const groups=all ? allIntervals : buckets.filter(b=>b.label===label);
       const intervals=groups.map(b=>{
         if(!b.timingAvailable || b.avgLatencySeconds===null || b.bytes===null || b.concurrency===null || b.responseCodes===null) throw new Error('External report requires complete interval metrics');
-        return {ec:b.knownFailures,ts:b.timestampMs/1000,na:b.concurrency,n:b.count,failed:b.knownFailures,rc:Object.entries(b.responseCodes).map(([rc,n])=>({rc,n,f:[]})),t:{min:b.minRtMs,max:b.maxRtMs,sum:b.sumRtMs,n:b.count,std:b.stddevRtMs,avg:b.avgRtSeconds!*1000},lt:{min:0,max:0,sum:b.avgLatencySeconds*1000*b.count,n:b.count,std:0,avg:b.avgLatencySeconds*1000},by:{min:0,max:0,sum:b.bytes,n:b.count,std:0,avg:b.bytes/b.count}};
+        const hstRt=providerHistogram(b.rtHist,b.count);
+        return {...(hstRt!==undefined&&{hstRt}),ec:b.knownFailures,ts:b.timestampMs/1000,na:b.concurrency,n:b.count,failed:b.knownFailures,rc:Object.entries(b.responseCodes).map(([rc,n])=>({rc,n,f:[]})),t:{min:b.minRtMs,max:b.maxRtMs,sum:b.sumRtMs,n:b.count,std:b.stddevRtMs,avg:b.avgRtSeconds!*1000},lt:{min:0,max:0,sum:b.avgLatencySeconds*1000*b.count,n:b.count,std:0,avg:b.avgLatencySeconds*1000},by:{min:0,max:0,sum:b.bytes,n:b.count,std:0,avg:b.bytes/b.count}};
       });
       return {n:s.count,name:label,interval:1,intervals,samplesNotCounted:0,assertionsNotCounted:0,failedEmbeddedResources:[],failedEmbeddedResourcesSpilloverCount:0,otherErrorsCount:0,errors:options.results.snapshot({...(!all?{label}:{}),outcome:'failed_error_code'}).errors.map(e=>({m:e.message,rc:e.code,count:e.count})),assertions:options.results.snapshot({...(!all?{label}:{}),outcome:'failed_assertion'}).errors.map(e=>({failureMessage:e.message,failures:e.count,name:'All Assertions'})),percentileHistogram:[],percentileHistogramLatency:[],percentileHistogramBytes:[],empty:false,summary:summary(s,first,last)};
     });
