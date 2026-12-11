@@ -3,6 +3,7 @@ import { recordingEnvironment } from '../services/proxy-recorder.js';
 import { bindRampJmeter } from '../services/jmx-rampup.js';
 import { MqttCheckResults } from './load/jmeter-mqtt.js';
 import { prepareJmeterProtocolPlugins } from './load/jmeter-protocol-plugins.js';
+import { fixedUrlWorkload, prepareUrlPlugins } from './load/jmeter-url-shorthand.js';
 import { prepareControlPlugins } from './load/jmeter-plugins.js';
 import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -182,6 +183,7 @@ class NativeLoad implements LifecycleInstance {
     const scenario = mapping(this.config.scenario,'scenario');
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('scenarioId is required');
     const settings = mapping(this.config.moduleSettings, 'moduleSettings');
+    const fixedUrl=this.id==='jmeter' ? fixedUrlWorkload(scenario,this.config,settings) : undefined;
     const allowedSettings = ['path','java-path','cache-dir','mirror','proxy','downloads-disabled'];
     if (this.id === 'k6') {
       allowedSettings.push('cmdline');
@@ -189,6 +191,7 @@ class NativeLoad implements LifecycleInstance {
       if (settings.cmdline) this.k6Args = settings.cmdline.split(' ');
     }
     if (this.id === 'jmeter') allowedSettings.push('plugins');
+    if (fixedUrl) allowedSettings.push('properties');
     let protocolHandlers: string[] | undefined;
     if (this.id === 'jmeter') {
       if (settings.class === 'bzt.modules.jmeter.JMeterExecutor') allowedSettings.push('class');
@@ -257,7 +260,7 @@ class NativeLoad implements LifecycleInstance {
       return;
     }
     if (this.id === 'molotov' || this.id === 'locust') throw new Error(`${this.id} requires a native scenario script`);
-    if (this.config['ramp-up'] !== undefined || this.config.throughput !== undefined) throw new Error('Unsupported generated load setting');
+    if (this.config['ramp-up'] !== undefined || (this.config.throughput !== undefined && !fixedUrl)) throw new Error('Unsupported generated load setting');
     if (this.id === 'k6' && this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported for k6');
     const concurrency = integer(this.config.concurrency,1,'concurrency'), iterations = integer(this.config.iterations,1,'iterations');
     this.script = join(this.dir, this.id === 'k6' ? 'generated.js' : 'generated.jmx');
@@ -266,13 +269,18 @@ class NativeLoad implements LifecycleInstance {
     } else {
       const searchPaths = this.config.fileSearchPaths ?? [];
       if (!Array.isArray(searchPaths) || searchPaths.some(dir => typeof dir !== 'string')) throw new Error('Invalid JMeter file search paths');
-      const samplers = await prepareJmeterRequestTree(scenario,mapping(this.config.scenarioCatalog,'scenarios'),{
+      let samplers = await prepareJmeterRequestTree(fixedUrl?.scenario ?? scenario,mapping(this.config.scenarioCatalog,'scenarios'),{
         mqttMinimumChecks:this.mqttChecks,
         projectDir:typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), fileSearchPaths:searchPaths,
         artifactsDir:this.dir, protocolArtifactsDir:root, protocolHandlers, signal:this.owner.signal, functionalMode:this.config.functionalMode === true,
         requireGrpcDescriptor:!grpcCompilerBundled() && (settings['downloads-disabled']===true || downloadsDisabled({...process.env,...this.executionEnv})),
       });
       this.generatedCsv = samplers.includes('<CSVDataSet ') || samplers.includes('<com.blazemeter.jmeter.RandomCSVDataSetConfig ');
+      if (fixedUrl) {
+        this.jmeterPluginDir=join(this.dir,'protocol-plugins');
+        await prepareUrlPlugins(this.jmeterPluginDir,settings,{...process.env,...this.executionEnv},this.owner.signal);
+        samplers=fixedUrl.timer+fixedUrl.pause+samplers;
+      }
       await this.prepareJmeterPlugins(samplers, settings);
       const hold = this.config['hold-for'];
       await writeFile(this.script, this.jmeterControl ? jmeterControlScript(samplers,concurrency,hold)

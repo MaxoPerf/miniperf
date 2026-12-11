@@ -139,7 +139,7 @@ export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inpu
 
 function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown, options: JmeterTreeOptions): string {
   const grpc=scenario.protocol === 'grpc';
-  only(scenario,[...(grpc ? grpcDefaults : []),...(scenario.protocol === 'rte' ? ['rte-protocol','rte-server','rte-config'] : []),...(Object.hasOwn(jmeterProtocolHandlers,String(scenario.protocol)) ? ['protocol'] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
+  only(scenario,[...(grpc ? grpcDefaults : []),...(scenario.protocol === 'rte' ? ['rte-protocol','rte-server','rte-config'] : []),...(Object.hasOwn(jmeterProtocolHandlers,String(scenario.protocol)) ? ['protocol'] : []),...(scenario.protocol === undefined || scenario.protocol === 'http' ? ['keepalive','timeout','retrieve-resources'] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
   // The selected scenario initializes variables and global headers for this thread group.
   // Includes have their own sampler defaults and share the thread's current variables.
@@ -166,21 +166,26 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
       if (redirects !== undefined) throw new Error('follow-redirects is unsupported for gRPC');
       return grpcSampler(leaf,scenario,options,children);
     }
-    const raw = text(leaf.url,'Request URL');
+    const {keepalive, timeout, ...http}=leaf;
+    const raw = text(http.url,'Request URL');
     // URL resolves relative paths and escapes braces. Keep JMeter expressions intact until sampler execution.
     let marker = 'miniperfvariable';
     while ((raw + String(address ?? '')).toLowerCase().includes(marker)) marker += 'x';
     const variables: string[] = [];
     const masked = raw.replace(/\$\{[^{}]+\}/g, value => `${marker}${variables.push(value)-1}z`);
-    const request = parseRequest({...leaf, url:masked, label:leaf.label === undefined ? raw : leaf.label}, index);
+    const request = parseRequest({...http, url:masked, label:http.label === undefined ? raw : http.label}, index);
     const url = new URL(request.url);
     const restore = (value:string) => value.replace(new RegExp(marker+'(\\d+)z','g'), (_,i:string) => variables[Number(i)]!);
     const arg = request.body === undefined ? '' : `<elementProp name="" elementType="HTTPArgument">${bool('HTTPArgument.always_encode',false)}${prop('Argument.value',request.body)}${prop('Argument.metadata','=')}</elementProp>`;
+    const timeoutMs=timeout===undefined && scenario.timeout===undefined ? undefined : Math.floor(durationMs(timeout ?? scenario.timeout));
     const props = `<elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments">${arg}</collectionProp></elementProp>`
       + (request.body === undefined ? '' : bool('HTTPSampler.postBodyRaw',true))
       + prop('HTTPSampler.domain',restore(url.hostname)) + prop('HTTPSampler.port',url.port) + prop('HTTPSampler.protocol',url.protocol.slice(0,-1))
       + prop('HTTPSampler.path',restore(url.pathname + url.search)) + prop('HTTPSampler.method',request.method)
-      + bool('HTTPSampler.follow_redirects',flag(redirects,followRedirects,'follow-redirects')) + bool('HTTPSampler.use_keepalive',true);
+      + bool('HTTPSampler.follow_redirects',flag(redirects,followRedirects,'follow-redirects'))
+      + bool('HTTPSampler.use_keepalive',flag(keepalive ?? scenario.keepalive,true,'keepalive'))
+      + (scenario['retrieve-resources']===undefined ? '' : bool('HTTPSampler.image_parser',flag(scenario['retrieve-resources'],false,'retrieve-resources')))
+      + (timeoutMs===undefined ? '' : prop('HTTPSampler.connect_timeout',timeoutMs)+prop('HTTPSampler.response_timeout',timeoutMs));
     const headers = Object.entries(request.headers).map(([name,value]) =>
       `<elementProp name="" elementType="Header">${prop('Header.name',name)}${prop('Header.value',value)}</elementProp>`).join('');
     const headerManager = headers ? element('HeaderManager','HeaderPanel','Headers',`<collectionProp name="HeaderManager.headers">${headers}</collectionProp>`) : '';

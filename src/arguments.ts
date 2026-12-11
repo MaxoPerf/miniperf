@@ -129,6 +129,13 @@ export interface GeneratedConfig {
   config: Record<string, unknown>;
 }
 
+export function urlRampAction() {
+  return { action: 'pause', 'pause-duration': 0, jsr223: [{ language: 'javascript', execute: 'before', 'script-text': `const now = Math.floor(Date.now() / 1000);
+const started = Number(props.get('startTime'));
+if (!started) props.put('startTime', String(now));
+else if (now - started < 60) props.put('throughput', String(Math.max((now - started) * 10, 10)));` }] };
+}
+
 /** Return ordinary inputs and generated configurations in their merge order. */
 export function expandShorthands(inputs: readonly string[]): { files: string[]; generated: GeneratedConfig[] } {
   const files: string[] = [], urls: string[] = [], jmx: string[] = [], jtl: string[] = [];
@@ -142,10 +149,7 @@ export function expandShorthands(inputs: readonly string[]): { files: string[]; 
   if (urls.length) generated.push({ kind: 'url', config: {
     execution: [{ concurrency: '${__tstFeedback(Throughput_Limiter,1,${__P(concurrencyCap,1)},2)}', 'hold-for': '2m', throughput: '${__P(throughput,600)}', scenario: 'linear-growth' }],
     scenarios: { 'linear-growth': { 'retrieve-resources': false, timeout: '5s', keepalive: false, requests: [
-      { action: 'pause', 'pause-duration': 0, jsr223: [{ language: 'javascript', execute: 'before', 'script-text': `const now = Math.floor(Date.now() / 1000);
-const started = Number(props.get('startTime'));
-if (!started) props.put('startTime', String(now));
-else if (now - started < 60) props.put('throughput', String(Math.max((now - started) * 10, 10)));` }] }, ...urls,
+      urlRampAction(), ...urls,
     ] } },
     modules: { jmeter: { properties: { throughput: 1, concurrencyCap: 500 } } },
   } });
