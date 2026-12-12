@@ -44,6 +44,7 @@ function snapshot(maskSelector:string) {
   const masks=Array.from(document.querySelectorAll(maskSelector),node=>({node,box:node.getBoundingClientRect()}));
   if (masks.length>128) throw Error('Too many masks');
   const targets:HTMLElement[]=[];
+  const destinations:string[]=[];
   const elements=[];
   const candidates=document.querySelectorAll<HTMLElement>('a[href],button,img,h1,h2,h3,h4,h5,h6,li,article,main,[role],input,textarea,select,p,span,td,th,dt,dd,label,output');
   for(const node of candidates){
@@ -83,12 +84,23 @@ function snapshot(maskSelector:string) {
     const name=node.getAttribute('aria-label') || (field ? node.getAttribute('placeholder') || node.getAttribute('name')
       : node.getAttribute('alt') || node.innerText);
     targets.push(node);
+    // A same-origin destination can change without altering a pixel or node.
+    // Keep the resolved destinations in the browser alongside node identities.
+    destinations.push(clickable ? JSON.stringify([
+      link && new URL(link.getAttribute('href')!,document.baseURI).href,
+      form?.action,form?.method,button?.formAction,button?.formMethod,button?.type,
+    ]) : '');
     elements.push({ref:'e-'+targets.length,role:Object.values(roles).includes(role)||['heading','text'].includes(role)?role:'generic',
       name:(name||'').replace(/[\p{Cc}\p{Cf}]/gu,' ').slice(0,128),bounds:[x,y,w,h],clickable,editable});
     if(targets.length===96)break;
   }
-  return {targets,metadata:{viewport:{width,height},elements,epoch:[performance.timeOrigin,scrollX,scrollY,devicePixelRatio],
+  return {targets,destinations,metadata:{viewport:{width,height},elements,epoch:[performance.timeOrigin,scrollX,scrollY,devicePixelRatio],
     masks:masks.map(({box})=>[box.x,box.y,box.width,box.height])}};
+}
+
+function sameTargets(a:ReturnType<typeof snapshot>,b:ReturnType<typeof snapshot>){
+  return a.targets.length===b.targets.length &&
+    a.targets.every((el,i)=>el===b.targets[i] && a.destinations[i]===b.destinations[i]);
 }
 
 // Reuse the runtime visibility, masking and destination policy for the
@@ -134,7 +146,7 @@ async function capture(page:Page,url:string,deadline:number,signal:AbortSignal) 
     const verify=await page.evaluateHandle(snapshot,mask);
     try {
       if(page.url()!==url || !isDeepStrictEqual(metadata,await verify.evaluate(s=>s.metadata)) ||
-          !await handle.evaluate((s,b)=>s.targets.every((el,i)=>el===b.targets[i]),verify))
+          !await handle.evaluate(sameTargets,verify))
         throw new RuntimeFailure('TARGET_CHANGED');
     } finally { await verify.dispose(); }
     if(!metadata.masks.length) return {handle,metadata,png};
@@ -247,25 +259,26 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
           continue;
         }
         if((result.kind==='assertion') !== (mode==='assert'))throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
-        if(result.kind==='assertion'){
-          if(result.outcome==='uncertain')throw new RuntimeFailure('ASSERTION_UNCERTAIN');
-          if(result.outcome==='fail'){
-            outcome='assertion_failed';
-            reasonCode='RUNTIME_AI_ASSERTION_FALSE';
-            throw new AssertionError({message:reasonCode});
-          }
-          outcome='passed';
-          reasonCode='assertion_passed';
-          return;
-        }
-        if(result.op==='uncertain')throw new RuntimeFailure('TARGET_UNCERTAIN');
+        if(result.kind==='assertion' && result.outcome==='uncertain')throw new RuntimeFailure('ASSERTION_UNCERTAIN');
+        if(result.kind==='action' && result.op==='uncertain')throw new RuntimeFailure('TARGET_UNCERTAIN');
         const fresh=await capture(page,url,deadline,signal);
         try {
           if(!isDeepStrictEqual(fresh.metadata,before.metadata) || !fresh.png.equals(before.png) ||
-            !await before.handle.evaluate((s,b)=>s.targets.every((el,i)=>el===b.targets[i]),fresh.handle))
+            !await before.handle.evaluate(sameTargets,fresh.handle))
             throw new RuntimeFailure('TARGET_CHANGED');
           signal.throwIfAborted();
           checkSource();
+          // A stale assertion is an operational failure, regardless of verdict.
+          if(result.kind==='assertion'){
+            if(result.outcome==='fail'){
+              outcome='assertion_failed';
+              reasonCode='RUNTIME_AI_ASSERTION_FALSE';
+              throw new AssertionError({message:reasonCode});
+            }
+            outcome='passed';
+            reasonCode='assertion_passed';
+            return;
+          }
           if(result.op==='scroll'){
             if(result.distancePx>viewport.height)throw new RuntimeFailure('TARGET_CHANGED');
             const release=options.acquire?.();

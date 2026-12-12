@@ -139,6 +139,8 @@ Recording captures the initial URL, clicks, text, Enter and selections in the pr
 
 ## Diagnose and compile incrementally
 
+If another compile updates the same scenario lock while you work, MiniPerf stops before dispatching further live steps or accepting an outdated provider answer. Review the newer lock and recompile if needed. Already dispatched actions cannot be undone. Changes to other scenarios can still merge.
+
 The CLI and SDK stage all selected scenarios before replacing the lock file. If inference fails, a dependency changes during inference or another compile supersedes the proposed actions, the failed batch publishes no edits. A provider or tool may already have performed work. Check its effects before retrying.
 
 ```sh
@@ -154,6 +156,8 @@ Add `--progress` to see which instructions compile locally, reuse a cached actio
 
 Discovery checks executables on PATH. It cannot verify authentication. Codex and Claude adapters accept visual evidence. The agy and Cursor adapters currently handle compilation only. Doctor checks local prerequisites without contacting a provider or launching a project tool.
 
+A runtime visual decision belongs to one observation. If a target, link destination or form action changes during evaluation, `RUNTIME_AI_TARGET_CHANGED` records an operational failure. A stale pass or fail cannot decide the assertion. Wait for the page to settle before the visual step. Resolved destinations used for comparison stay in the browser.
+
 ### Check a model before sharing a project
 
 Use `ai discover` to find an installed agent. Use `ai probe` to check one capability with generated data. The default preview stays offline. The `--send` flag authorizes inference, which can incur charges. The probe does not load a journey, open a page or run project tools. An installed agent uses its own credentials and service configuration. The turn limits below count MiniPerf requests to the adapter. An agent may make additional internal requests.
@@ -168,9 +172,20 @@ node dist/cli.js ai probe --provider local --endpoint http://127.0.0.1:8080/v1 -
 | Check | Maximum turns | What earns a pass |
 | --- | ---: | --- |
 | `compile` | 1 | Return one click with the exact generated selector. The click is never executed. |
+| `streaming` | 1 | Return the same click over a complete Chat Completions event stream. |
 | `vision` | 2 | Distinguish two generated red and blue tiles in random order and return each decision with its observation ID. |
 | `tools` | 2 | Ask the host for a synthetic selector and use the exact returned value. No MCP connection is required. |
 | `parallel` | 2 | Answer two simultaneous compile requests with their own selectors. A provider may queue them internally. |
+
+For HTTP models, preview a streaming probe and then run it against your local server.
+
+```sh
+node dist/cli.js ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check streaming --json
+node dist/cli.js ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check streaming --json --send
+node dist/cli.js compile miniperf.yaml --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --stream
+```
+
+With a shared HTTP provider use `--stream`. With separate providers add `--compile-stream` or `--runtime-stream` to the corresponding settings. The SDK option is `stream: true` on the provider. MiniPerf collects the response until it receives both a successful stop and `[DONE]` before using any actions or tool requests. A truncated stream fails without a second request. Installed agents and free MaxoPerf evaluation use their own transports. Use `--progress` to follow the test itself.
 
 For an installed CLI, try `node dist/cli.js ai probe --provider codex --check compile`. For a compatible HTTPS gateway, use `--provider byo --endpoint URL --model MODEL --api-key-env MY_KEY`. Supply the variable name only. The output omits the credential, endpoint and raw reply. A failed check exits with code 1. Check the account and credential for `unauthorized`, capacity for `rate_limited` and the selected role for `unsupported_operation`. If `tools` returns `invalid_response` and `toolCalled: false`, the model failed to request a usable host tool. Test a different model before relying on its tool use. The CLI never switches providers automatically.
 
@@ -187,7 +202,7 @@ node scripts/ci/agent-provider.mjs dist/cli.js claude
 
 Each check creates a disposable home and points the installed CLI at a loopback server. The server reads synthetic inputs and returns scripted decisions. The check rejects unexpected executable tools in requests and verifies session cleanup. To evaluate the quality of your chosen model, run each probe with `--send` separately.
 
-Agents should inspect `status`, require `passed` for the intended capability and keep `preview` separate from success. A pass applies to that request and configuration. It cannot certify sustained throughput, streaming, the user's MCP service or the correctness of a real test. Get authorization for each paid or external check.
+Agents should inspect `status`, require `passed` for the intended capability and keep `preview` separate from success. A pass applies to that request and configuration. It cannot certify sustained throughput, the user's MCP service or the correctness of a real test. Get authorization for each paid or external check.
 
 ```js
 import {probeJourneyProvider} from '@maxoperf/miniperf';
@@ -297,7 +312,7 @@ scenarios:
 
 For Streamable HTTP, replace the command and arguments with `url`. Scope access to trusted servers. Tool calls can have external effects. Verify the outcome before retrying a failed call.
 
-Within one run, users can publish and await values, increment counters, push and pop queue items, and meet at a barrier. Set timeouts so a missing participant does not stall the run.
+Within one run, users can publish and await values, increment counters, push and pop queue items, and meet at a barrier. Set timeouts so a missing participant does not stall the run. A canceled or expired queue reader leaves the item for another user. If a participant leaves a barrier early, waiting peers fail together and the next group can reuse the name. These groups are local to one runner.
 
 ## Connect an editor agent
 
@@ -355,7 +370,7 @@ Local imports must use literal paths. The lock cannot capture the contents of a 
 
 ## Import selected MCP methods
 
-Start from an existing agent configuration in the project directory. MiniPerf looks at `.mcp.json` by default. Choose another workspace JSON file with `--from`, for example `.cursor/mcp.json`. Paths are relative to the project file. The command reads the `mcpServers` object and lists server names and supported transports. It never searches your home directory or contacts a server.
+Start from an existing agent configuration in the project directory. MiniPerf looks at `.mcp.json` by default. Choose another workspace JSON file with `--from`, for example `.cursor/mcp.json`. Paths are relative to the project file. Provide strict JSON with exactly one of `mcpServers` and `servers`. Local script paths may start with `${workspaceFolder}/` and HTTP servers can use either `url` or `httpUrl`. Resolve editor inputs, comments and credentials separately. The command lists server names and supported transports. It never searches your home directory or contacts a server.
 
 Try this in a built checkout. Review the [configuration](../examples/journey/warehouse.config.json), [server source](../examples/journey/warehouse.mjs) and [starter](../examples/journey/stock.yaml). Make a working copy in the same directory so the script resolves correctly.
 
@@ -511,6 +526,8 @@ Run [state.yaml](../examples/journey/state.yaml) with the library fixture runnin
 
 
 ## Carry a login between API and browser steps
+
+To suppress automatic API cookies, set `headers: {Cookie: null}` at project, scenario, transaction or request scope, or remove the header in a hook. Removal covers redirects and browser cookie imports for this request. A more specific explicit value can override it. The jar still records response cookies for later requests. This applies to live compilation and replay.
 
 Each user has an API cookie jar and a browser context. To let the browser reuse a login that returns a session cookie, add `cookieTransfer: to-browser` to that request. To call the API with the browser's current cookies, choose `from-browser`. For example, with a service that sets its session on POST and exposes the current account, use the following project.
 
@@ -1190,7 +1207,8 @@ A button can have a reliable selector on one deployment and change on another. K
 The two lists answer different questions.
 
 * **What runs?** MiniPerf runs each item in `compiled` from top to bottom. Both `assertText` checks must pass. If the first one fails, the second is skipped. Use a list even for a single action. Existing one-action mappings still work.
-* **Where does it run?** Each `locators` list names one element. MiniPerf waits for a match, then picks the first attached match in the order you wrote. Here the fixture lacks `reservation-status`, so the first assertion uses `output#status`. If the preferred element exists but its text is wrong, the assertion fails. MiniPerf never retries an interaction on another element.
+* **Where does it run?** Each `locators` list names one element. For reads and assertions, MiniPerf waits for a match, then picks the first attached match in the order you wrote. Here the fixture lacks `reservation-status`, so the first assertion uses `output#status`. If the preferred element exists but its text is wrong, the assertion fails. MiniPerf never retries an interaction on another element after dispatch.
+* **What if the preferred button is disabled?** Clicks try alternatives in order until one is enabled, stable and reachable by the pointer. Text entry looks for a visible, enabled, editable control. A positive wait succeeds when any alternative meets the condition. A negative wait requires all alternatives to clear it.
 * **Which selector syntax?** Use `css: "output#status"` for a single selector. For alternatives use `locators` with `by: id`, `name`, `css`, `xpath` or `linktext`. You can reuse the same list through a [page map](#bind-an-ai-action-to-a-page-map).
 
 With the library fixture running, use these commands from the repository root.
@@ -1301,7 +1319,7 @@ node ../../dist/cli.js run providers.yaml --frozen \
   --runtime-endpoint http://127.0.0.1:8081/v1
 ```
 
-Frozen replay needs only the evaluator. For a single invocation with trusted models, pass both groups to `run` and use `--allow-generated` in place of `--frozen`. The [SDK example](../examples/journey/providers.mjs) does this with `runJourney`. Run it with `node providers.mjs`. An existing matching lock skips compilation. Supply `compileProvider.compile` or `runtimeProvider.decide` directly to integrate your own callbacks. Set `providerId` to identify the compiler in the lock. Keep secrets out of that label.
+Frozen replay needs only the evaluator. For a single invocation with trusted models, pass both groups to `run` and use `--allow-generated` in place of `--frozen`. The [SDK example](../examples/journey/providers.mjs) does this with `runJourney`. Run it with `node providers.mjs`. If both local endpoints passed the streaming probe, try `node providers.mjs --compile-stream --runtime-stream`. An existing matching lock skips compilation. Supply `compileProvider.compile` or `runtimeProvider.decide` directly to integrate your own callbacks. Set `providerId` to identify the compiler in the lock. Keep secrets out of that label.
 
 For authenticated endpoints, add `--compile-api-key-env WRITER_KEY` and `--runtime-api-key-env READER_KEY` to the corresponding commands. Each accepts the name of an environment variable. Installed agents in split mode can still use their saved login. MiniPerf only passes an agent API key when explicitly bound in that mode. SDK callers can set `inheritAgentKey: false` on each installed agent adapter.
 
@@ -1513,7 +1531,7 @@ All explicit references to `cart.buy` in this scenario take the new locator. Oth
 
 Agents can read `pageUses` in `flow_resolve`. Pass the same `element` to `flow_compare` and `flow_pin` with the returned revision and client confirmation. The agent receives hashes and paths without the selector source. The SDK equivalents are `previewPageElement(file, scenario, element)` and `pinPageElement(file, scenario, element, revision)`.
 
-Use a static named selector or an ordered list such as `buy: {locators: [{by: id, value: buy}, {by: css, value: ".buy"}]}`. A repair replaces the ordered list as a unit. The list supports `id`, `name`, `css`, `xpath` and `linktext`. If the element is missing, unreferenced or shared under another binding, inspect the source and review the full dependency change. If the revision is stale, compare again. Never reuse an approval from a whole-file update.
+Use a static named selector or an ordered list such as `buy: {locators: [{by: id, value: buy}, {by: css, value: ".buy"}]}`. References also resolve in a named single compiled action, each item in a compiled sequence, both drag endpoints and scroll targets. A repair replaces the ordered list as a unit. The list supports `id`, `name`, `css`, `xpath` and `linktext`. If the element is missing, unreferenced or shared under another binding, inspect the source and review the full dependency change. If the revision is stale, compare again. Never reuse an approval from a whole-file update.
 
 ### Keep a counter after a loop
 

@@ -53,9 +53,11 @@ function servers(text: string) {
   try {
     const json: unknown = JSON.parse(text);
     const doc = parseDocument(text, { prettyErrors: false, uniqueKeys: true });
-    if (doc.errors.length || doc.warnings.length || !isObject(json) || !isObject(json.mcpServers))
-      throw invalid();
-    const entries = json.mcpServers;
+    if (doc.errors.length || doc.warnings.length || !isObject(json)) throw invalid();
+    // Never choose between conflicting editor and agent configurations.
+    if (Object.hasOwn(json, 'servers') === Object.hasOwn(json, 'mcpServers')) throw invalid();
+    const entries = Object.hasOwn(json, 'servers') ? json.servers : json.mcpServers;
+    if (!isObject(entries)) throw invalid();
     if (Object.keys(entries).length > 256 || Object.keys(entries).some((name) => !safe(name)))
       throw invalid();
     return entries;
@@ -66,8 +68,11 @@ function servers(text: string) {
 // Import only declarations that need no credential substitution, shell or installer.
 function supported(value: unknown, root: string) {
   if (!isObject(value)) return;
-  const { type, ...options } = value;
-  const parsed = serverSchema.safeParse(options);
+  const { type, httpUrl, ...options } = value;
+  if (httpUrl !== undefined && Object.hasOwn(options, 'url')) return;
+  const parsed = serverSchema.safeParse(
+    httpUrl === undefined ? options : { ...options, url: httpUrl },
+  );
   if (!parsed.success) return;
   const server = parsed.data;
   if ('command' in server) {
@@ -78,7 +83,8 @@ function supported(value: unknown, root: string) {
     )
       return;
     if (server.args?.length !== 1) return;
-    const script = server.args[0];
+    // Resolve only the project-root prefix. Never interpolate editor or environment inputs.
+    const script = server.args[0].replace(/^\$\{workspaceFolder\}\//, '');
     if (
       !/^(?:\.\/)?[a-zA-Z0-9_][\w./-]*\.(?:[mc]?js|py)$/.test(script) ||
       script.split('/').includes('..')
@@ -89,7 +95,7 @@ function supported(value: unknown, root: string) {
     } catch {
       return;
     }
-    return server;
+    return { ...server, args: [script] };
   }
   if ((type !== undefined && type !== 'http') || server.headers) return;
   const url = new URL(server.url);
@@ -121,7 +127,12 @@ export function importMcp(args: string[]) {
     },
   });
   if (v.help) {
-    console.log(help);
+    console.log(
+      help +
+        '\nChoose a workspace JSON file containing either mcpServers or servers.' +
+        '\nLocal script paths may start with ${workspaceFolder}/. HTTP endpoints accept url or httpUrl.' +
+        '\nPreview first. Applying requires the same selection and revision. AI stays disabled.',
+    );
     return 0;
   }
   const file = resolve(positionals[0] ?? 'miniperf.yaml');

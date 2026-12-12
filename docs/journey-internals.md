@@ -33,7 +33,7 @@ CLI or SDK
 
 The adjacent lock has one entry per compiled scenario. It records the scenario source digest, dependency hashes and ordered AI entries. Each AI entry includes its identifier, input digest, provider, generated actions and output digest. The input digest incorporates previous actions. Changing a navigation step can invalidate later instructions even when their wording stays the same.
 
-A compile stages selected scenarios until inference and dependency checks finish. It checks the current lock again and writes the new document through a temporary file and rename. This protects the previous document if a later scenario fails. Use one writer per project in CI. The local check and rename do not provide a cross-process file lock.
+A compile stages selected scenarios until inference and dependency checks finish. It checks the current lock again and writes the new document through a temporary file and rename. This protects the previous document if a later scenario fails. Before dispatch, a changed lock file triggers a comparison of the compiler and selected scenario entries. Changes to other entries can merge at publication. Use one writer per project in CI. The local check and rename do not provide a cross-process file lock.
 
 | Symptom | Inspect | Recovery |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ When an iteration fails, that user's loop exits. The engine waits for the other 
 
 ## Runtime AI and extensions
 
-[The runtime evaluator](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/runtime.ts) captures evidence with a fresh observation ID. [Provider adapters](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/provider.ts) return structured decisions. The evaluator checks the ID before using the response. A stale target can fail the step. Inspect the live page before retrying an action with side effects. Screenshots may contain private content. Choose an appropriate provider and use synthetic accounts.
+[The runtime evaluator](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/runtime.ts) captures evidence with a fresh observation ID. [Provider adapters](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/provider.ts) return structured decisions. The evaluator checks the ID before using the response. Before accepting a pass, failure or action, the evaluator compares the latest observation and browser node identities. It compares resolved link and form destinations inside the page, keeping those URLs out of provider requests. Inspect the live page before retrying an action with side effects. Screenshots may contain private content. Choose an appropriate provider and use synthetic accounts.
 
 [The tool registry](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/tools.ts) supplies named calls to steps, hooks and explicitly authorized AI tools. [External adapters](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/tool-external.ts) cross process or network boundaries. Treat permission to run a local extension as permission to execute its code with your account's access. Start with [a small extension](journeys.md#extend-the-test).
 
@@ -315,3 +315,18 @@ The project 1.1.0 schema accepts a list in `ai.compiled`. The YAML file still us
 A sequence becomes a transaction with one measured step per action. Local hooks surround the group once. Child IDs use the parent ID and a local name or ordinal. Live compilation dispatches the same children in order through the parent browser session. A named page binding records the source path, including the zero-based list index. Runtime selection strips the entire alternative. A failed runtime evaluation never dispatches a compiled fallback.
 
 Provider-generated clicks, input and text checks can carry ordered `locators`. These locks use the 1.1.0 schema with file version 1. The schema catalog retains 1.0.0 for older readers. Compile and replay with matching builds. The compiler checks variable references inside every locator, including lower-priority alternatives, and checks the action type again on cached replay. An assertion instruction accepts only generated `assertText` entries. A provider can return several checks in one response. Their samples use the same parent and numbered child labels as authored sequences.
+
+
+### Verify selector and provider behavior
+
+Reads use the first attached alternative. Assertions keep that choice even if a different element would satisfy the expectation. For clicks the driver checks visibility, enabled state, stability and pointer access before dispatch. It uses a hover trial for hit testing because a timed-out click trial can deliver a real event. A slow hover probe alone does not justify choosing the next locator. The driver checks for an obstruction or disappearance before skipping the target. Once the driver sends a click, a failed acknowledgement ends the step. Retrying on a second target could submit an order twice.
+
+From a built checkout, run the same regression cases against installed Chrome and Playwright Firefox.
+
+```sh
+MINIPERF_WAIT_BROWSER=chrome node --test test/journey-locator-fallback.test.mjs
+MINIPERF_WAIT_BROWSER=firefox node --test test/journey-locator-fallback.test.mjs
+node --test test/journey-streaming.test.mjs test/journey-shared-state.test.mjs
+```
+
+With `stream: true`, the HTTP adapter assembles one UTF-8 response from server-sent events under the original deadline and a 128 KiB response limit. Only a single choice ending in `stop` followed by `[DONE]` can produce a decision. A partial response that looks like a tool request has no effect. Structured responses still go through schema validation. The adapter sends one request per turn and never silently switches to buffered inference.

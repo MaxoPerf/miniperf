@@ -42,12 +42,20 @@ interface RunOptions {
   onRuntimeReceipt?:(receipt:import('./runtime-step.js').ReplayReceipt)=>void;
   sample?:(sample:SampleObservation)=>void;
 }
+// HTTP needs explicit removals until the transport applies its cookie policy.
+export function mergeRequestHeaders(...sources:unknown[]) {
+  const result:Record<string,string|null> = Object.create(null);
+  for(const source of sources) for(const [key,value] of Object.entries(fields(source??{},'headers'))) {
+    if(value!==null && typeof value!=='string') throw Error('Expected a string header');
+    result[key.toLowerCase()]=value;
+  }
+  return result;
+}
+
 export function mergeHeaders(...sources:unknown[]) {
   const result:Record<string,string> = Object.create(null);
-  for(const source of sources) for(const [key,value] of Object.entries(fields(source??{},'headers'))) {
-    if(value===null) delete result[key.toLowerCase()];
-    else if(typeof value==='string') result[key.toLowerCase()]=value;
-    else throw Error('Expected a string header');
+  for(const [key,value] of Object.entries(mergeRequestHeaders(...sources))) {
+    if(value!==null) result[key]=value;
   }
   return result;
 }
@@ -250,7 +258,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               const context=spec.cookieTransfer?(await session()).page.context():undefined;
               const response=await hooks.phase('Request',()=>measure('request',transaction,label,async()=>{
                 const step=fields(scope.step,'step');
-                return checkedRequest(spec,{headers:mergeHeaders(...headers.map(resolve)),headerOverrides:step.headers,
+                return checkedRequest(spec,{headers:mergeRequestHeaders(...headers.map(resolve)),headerOverrides:step.headers,
                   signal,cookies,maxResponseBytes:options.maxResponseBytes},context,step);
               })) as Awaited<ReturnType<typeof checkedRequest>>;
               for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);

@@ -20,6 +20,8 @@ export interface JourneyProviderOptions {
   inheritAgentKey?:boolean;
   signal:AbortSignal;
   timeoutMs?:number;
+  /** Require a complete Chat Completions event stream. No nonstreaming fallback. */
+  stream?:boolean;
 }
 
 /** The host supplies only approved names and removes project secrets from results. */
@@ -74,6 +76,66 @@ function json(text:unknown) {
   try {return JSON.parse(text);} catch {throw invalid();}
 }
 
+// A JSON prefix may look executable before the server rejects or truncates it.
+// Keep all deltas private until both the terminal stop and [DONE] arrive.
+async function streamedReply(response:Response) {
+  if(!response.body||!/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type')??'')) {
+    await response.body?.cancel();
+    throw invalid();
+  }
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  let pending='',content='',size=0,stopped=false;
+  for await(const chunk of response.body) {
+    size+=chunk.byteLength;
+    if(size>maxReply) throw new InferenceFailure('limit_exceeded');
+    try {pending+=decoder.decode(chunk,{stream:true});} catch {throw invalid();}
+    const events=pending.split(/\r?\n\r?\n/);
+    pending=events.pop()!;
+    for(const event of events) {
+      const lines=event.split(/\r?\n/);
+      if(lines.some(line=>line.startsWith('event:') && line.slice(6).trim()!=='message')) throw invalid();
+      const data=lines.filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
+      if(!data) continue;
+      if(data==='[DONE]') {
+        if(!stopped) throw invalid();
+        return json(content);
+      }
+      const frame=json(data);
+      if(frame?.error||!Array.isArray(frame?.choices)) throw invalid();
+      if(stopped && !frame.choices.length && frame.usage) continue;
+      if(stopped||frame.choices.length!==1) throw invalid();
+      const choice=frame.choices[0];
+      const delta=choice?.delta;
+      if(!delta||typeof delta!=='object'||Array.isArray(delta)||
+         (choice.index!==undefined && choice.index!==0)||delta.refusal||delta.tool_calls||delta.function_call||
+         (delta.role!==undefined && delta.role!=='assistant')||
+         (delta.content!=null && typeof delta.content!=='string')) throw invalid();
+      content+=delta.content??'';
+      if(choice.finish_reason!=null) {
+        if(choice.finish_reason!=='stop') throw invalid();
+        stopped=true;
+      }
+    }
+  }
+  throw invalid();
+}
+
+async function bufferedReply(response:Response) {
+  if(!response.body) throw invalid();
+  const chunks:Buffer[]=[];
+  let size=0;
+  for await(const chunk of response.body) {
+    size+=chunk.byteLength;
+    if(size>maxReply) throw new InferenceFailure('limit_exceeded');
+    chunks.push(Buffer.from(chunk));
+  }
+  const choice=json(Buffer.concat(chunks).toString())?.choices?.[0];
+  if(choice?.finish_reason && choice.finish_reason!=='stop') throw invalid();
+  const reply=json(choice?.message?.content);
+  if(choice.message.tool_calls || choice.message.function_call || choice.message.refusal) throw invalid();
+  return reply;
+}
+
 async function chat(url:URL, options:JourneyProviderOptions, signal:AbortSignal, prompt:string, data:string, image?:string, tools=false,targetIds?:string[]) {
   const content = image ? [{type:'text',text:data},{type:'image_url',image_url:{url:'data:image/png;base64,'+image}}] : data;
   const structured=!tools && options.provider!=='byo';
@@ -86,26 +148,19 @@ async function chat(url:URL, options:JourneyProviderOptions, signal:AbortSignal,
   if(image && structured) prompt+=' Wrap the result as {"decision": ...}.';
   const response = await fetch(url,{
     method:'POST',redirect:'error',signal,
-    headers:{'content-type':'application/json',...(options.apiKey?{authorization:'Bearer '+options.apiKey}:{})},
-    body:JSON.stringify({model:options.model,stream:false,response_format:responseFormat,
+    headers:{'content-type':'application/json',...(options.stream?{accept:'text/event-stream'}:{}),...(options.apiKey?{authorization:'Bearer '+options.apiKey}:{})},
+    body:JSON.stringify({model:options.model,stream:options.stream===true,response_format:responseFormat,
       messages:[{role:'system',content:system+prompt},{role:'user',content}]})
   });
   if(!response.ok) {
     await response.body?.cancel();
     throw new InferenceFailure(response.status===429?'rate_limited':[401,403].includes(response.status)?'unauthorized':'unavailable');
   }
-  if(!response.body) throw invalid();
-  const chunks:Buffer[]=[];
-  let size=0;
-  for await (const chunk of response.body) {
-    size+=chunk.byteLength;
-    if(size>maxReply) throw new InferenceFailure('limit_exceeded');
-    chunks.push(Buffer.from(chunk));
+  const reply=await (options.stream?streamedReply(response):bufferedReply(response));
+  if(options.stream && structured) {
+    const key=targetIds?'target':image?'decision':'steps';
+    if(!reply || Object.keys(reply).length!==1 || !Object.hasOwn(reply,key)) throw invalid();
   }
-  const choice=json(Buffer.concat(chunks).toString())?.choices?.[0];
-  if(choice?.finish_reason && choice.finish_reason!=='stop') throw invalid();
-  const reply=json(choice?.message?.content);
-  if (choice.message.tool_calls || choice.message.function_call || choice.message.refusal) throw invalid();
   return image && structured ? reply?.decision ?? reply : reply;
 }
 
@@ -194,6 +249,7 @@ async function agent(command:string,options:JourneyProviderOptions,signal:AbortS
 }
 
 export function createProvider(options:JourneyProviderOptions) {
+  if(options.stream!==undefined && typeof options.stream!=='boolean') throw new InferenceFailure('invalid_request');
   const command=commands.get(options.provider);
   let url:URL|undefined;
   if(command) {
@@ -207,6 +263,7 @@ export function createProvider(options:JourneyProviderOptions) {
     if(!url.pathname.endsWith('/chat/completions')) url.pathname=url.pathname.replace(/\/$/,'')+'/chat/completions';
   }
   async function infer(prompt:string,data:string,image?:string,stepSignal?:AbortSignal,access?:JourneyToolAccess,targetIds?:string[]) {
+    if(command && options.stream) throw new InferenceFailure('unsupported_operation');
     if(Buffer.byteLength(data)>65536) throw new InferenceFailure('limit_exceeded');
     const signal=AbortSignal.any([options.signal,...(stepSignal?[stepSignal]:[]),AbortSignal.timeout(options.timeoutMs??60000)]);
     try {
@@ -252,6 +309,7 @@ export function createProvider(options:JourneyProviderOptions) {
     }
   }
   return {
+    supportsStreaming:!command,
     supportsVision:command!=='agy'&&command!=='cursor-agent',
     async compile(instruction:string,access?:JourneyToolAccess,page?:LiveEvidence):Promise<unknown[]> {
       if(page){

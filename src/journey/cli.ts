@@ -38,6 +38,9 @@ const help = `miniperf plan|compile|run [project.yaml]
   --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
   --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
   --runtime-provider maxoperf  Use free accountless visual evaluation
+  --stream              Receive HTTP model replies as SSE for a shared provider
+  --compile-stream      Stream only the compiler provider
+  --runtime-stream      Stream only the evaluator provider
   --endpoint URL        Inference API base URL
   --model NAME          Inference model
   --api-key-env NAME    Read provider key from this environment variable
@@ -63,7 +66,7 @@ export async function journeyCommand(command:string,args:string[]) {
     'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
-    provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
+    stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
     tunnel:{...str,multiple:true},expose:{...str,multiple:true},secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
   if(v['evaluate-runtime']&&(command!=='compile'||!v.live)) throw Error('Use --evaluate-runtime with compile --live');
@@ -94,11 +97,12 @@ export async function journeyCommand(command:string,args:string[]) {
   function role(prefix:''|'compile-'|'runtime-'){
     const provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
     const fields=[provider,model,endpoint,key];
-    if(fields.every(value=>value===undefined)) return;
+    const stream=v[`${prefix}stream`];
+    if(!stream&&fields.every(value=>value===undefined)) return;
     if(command==='plan'||(prefix==='runtime-'&&command!=='run'&&!v['evaluate-runtime'])) throw Error('Provider options do not apply to '+command);
     if(!provider||fields.some(value=>value!==undefined&&!value.trim())) throw Error('Supply --'+prefix+'provider and nonempty settings');
     if(key&&!/^[a-zA-Z_]\w*$/.test(key)) throw Error('Invalid provider key binding');
-    return {provider,model,endpoint,key};
+    return {provider,model,endpoint,key,stream};
   }
   const shared=role(''),compiler=role('compile-'),runtime=role('runtime-');
   if(shared&&(compiler||runtime)) throw Error('Choose a shared provider or separate providers');
@@ -155,7 +159,7 @@ export async function journeyCommand(command:string,args:string[]) {
       if(!v.preview) return client;
     };
     const free=runtime?.provider==='maxoperf';
-    if(free&&(runtime.key||runtime.model)) throw Error('Free runtime does not accept a model or API key');
+    if(free&&(runtime.key||runtime.model||runtime.stream)) throw Error('Free runtime does not accept a model or API key, or streaming');
     const source=shared??compiler;
     const settings={...selection,tunnels:v.tunnel||v.expose?cliTunnels(v.tunnel,v.expose):undefined,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:bindings(v.env),
       frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),

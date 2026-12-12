@@ -22,6 +22,7 @@ function tile(red:boolean){
 }
 
 const checks={
+  streaming:{maxTurns:1,data:'Synthetic button selector over a Chat Completions event stream'},
   compile:{maxTurns:1,data:'Synthetic button selector'},
   vision:{maxTurns:2,data:'Two generated red and blue tiles and synthetic observation IDs'},
   tools:{maxTurns:2,data:'Synthetic tool name and a generated selector returned by the host'},
@@ -34,12 +35,13 @@ function verify(result:unknown[],css:string){
 }
 
 export async function probeJourneyProvider(options:JourneyProviderOptions,check:Check,send=false){
-  if(!Object.hasOwn(checks,check))throw Error('Choose compile, vision, tools or parallel');
+  if(!Object.hasOwn(checks,check))throw Error('Choose a check from '+Object.keys(checks).join(', '));
   const stop=new AbortController();
   const signal=AbortSignal.any([options.signal,stop.signal]);
-  const provider=createProvider({...options,signal});
+  const provider=createProvider({...options,signal,stream:check==='streaming'||options.stream});
   const scope={provider:options.provider,check,...checks[check]};
-  if(check==='vision'&&!provider.supportsVision)return {...scope,status:'unsupported_operation' as const};
+  if((check==='vision'&&!provider.supportsVision)||((check==='streaming'||options.stream)&&!provider.supportsStreaming))
+    return {...scope,status:'unsupported_operation' as const};
   if(send!==true)return {...scope,status:'preview' as const};
   const started=performance.now();
   let toolCalled=false;
@@ -82,7 +84,7 @@ export async function probeJourneyProvider(options:JourneyProviderOptions,check:
   }finally{stop.abort();}
 }
 
-const help='miniperf ai probe --provider NAME --check compile|vision|tools|parallel [--endpoint URL] [--model NAME] [--api-key-env NAME] [--json] [--send]';
+const help='miniperf ai probe --provider NAME --check '+Object.keys(checks).join('|')+' [--endpoint URL] [--model NAME] [--api-key-env NAME] [--json] [--send]';
 export async function probeCommand(args:string[]){
   const flag={type:'boolean'} as const,str={type:'string'} as const;
   const {values:v}=parseArgs({args,options:{help:{...flag,short:'h'},json:flag,send:flag,provider:str,check:str,endpoint:str,model:str,'api-key-env':str}});

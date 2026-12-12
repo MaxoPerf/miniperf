@@ -300,21 +300,21 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
   // The page owns only the locator. The test owns the action and all values,
   // even when a runtime decision leaves the compiled alternative inactive.
   function bindAlternative(ai:Fields,path:string):Fields{
-    if(Array.isArray(ai.compiled)){
-      const compiled=ai.compiled.map((item,index)=>{
-        if(!record(item))return item;
-        const {id,...fields}=item;
-        const resolved=bindAlternative({compiled:fields},path+'.ai.compiled['+index+']').compiled;
-        return id===undefined?resolved:{id,...resolved as Fields};
-      });
-      return {...ai,compiled};
-    }
-    if(!record(ai.compiled)||Object.keys(ai.compiled).length!==1)return ai;
-    const [action,field]=Object.entries(ai.compiled)[0];
-    if(!['click','storeText','storeValue','type','assertText','assertValue'].includes(action))return ai;
+    const compiled=Array.isArray(ai.compiled)
+      ? ai.compiled.map((item,index)=>bindCompiledAction(item,path+'.ai.compiled['+index+']'))
+      : bindCompiledAction(ai.compiled,path);
+    return compiled===ai.compiled?ai:{...ai,compiled};
+  }
+
+  function bindCompiledAction(item:unknown,path:string):unknown{
+    if(!record(item))return item;
+    const {id,...fields}=item;
+    if(Object.keys(fields).length!==1)return item;
+    const [action,field]=Object.entries(fields)[0];
+    if(!['click','storeText','storeValue','type','assertText','assertValue'].includes(action))return item;
     const target=record(field)?field.target:field;
     const locator=pageLocator(target,path);
-    if(!locator)return ai;
+    if(!locator)return item;
     const parsed=twinTarget.safeParse(locator);
     if(!parsed.success)throw Error('Invalid compiled page locator for '+target);
     const details=record(field)?{...field}:{};
@@ -329,28 +329,35 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         ?{...value,[action==='type'?'text':'expected']:details[key]}
         :{target:value,[key]:details[key]};
     }else if(Object.keys(details).length)throw Error('Unexpected fields alongside compiled page target');
-    return {...ai,compiled:{[action]:resolved}};
+    return id===undefined?{[action]:resolved}:{id,[action]:resolved};
+  }
+
+  // Drag endpoints and loop elements take bare locator lists, without action fields.
+  function bareLocator(choice:unknown,path:string){
+    const locator=pageLocator(choice,path);
+    if(!locator)return;
+    if(!Object.hasOwn(locator,'locators'))return locator;
+    if(Object.keys(locator).length!==1||!Array.isArray(locator.locators)||!locator.locators.length)
+      throw Error('Expected page element locator list');
+    return locator.locators;
   }
 
   function pageTarget(step:Fields,path:string) {
+    const drag=step.drag;
+    if(record(drag)){
+      const source=bareLocator(drag.source,path);
+      const target=bareLocator(drag.target,path);
+      if(source||target)step.drag={...drag,...(source?{source}:{}),...(target?{target}:{})};
+    }
     const each=step['for-each'];
     if(record(each)&&Object.hasOwn(each,'elements')){
       const choices=Array.isArray(each.elements)?each.elements:[each.elements];
-      const elements=choices.flatMap(choice=>{
-        const locator=pageLocator(choice,path);
-        if(!locator)return [choice];
-        if(Object.hasOwn(locator,'locators')){
-          if(Object.keys(locator).length!==1||!Array.isArray(locator.locators)||!locator.locators.length)
-            throw Error('Expected page element locator list');
-          return locator.locators;
-        }
-        return [locator];
-      });
+      const elements=choices.flatMap(choice=>bareLocator(choice,path)??[choice]);
       step['for-each']={...each,elements};
     }
     for (const action of ['click','doubleClick','contextClick','mouseDown','mouseUp','mouseOver','mouseOut','submit',
       'type','typeSecret','keys','press','select','editContent','wait','waitFor','hover','assert','read',
-      'assertText','assertValue','storeText','storeValue','storeAttribute','upload','check','uncheck']) {
+      'assertText','assertValue','storeText','storeValue','storeAttribute','upload','check','uncheck','scroll']) {
       const field=step[action];
       const target=record(field)?field.target:field;
       const locator=pageLocator(target,path);

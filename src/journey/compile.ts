@@ -5,7 +5,7 @@ import {compiledTwin} from './twin.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
-import {constants, closeSync, fstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {join, parse as parsePath} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {parse, stringify} from 'yaml';
@@ -82,13 +82,38 @@ function readLock(path:string): Lock {
 export function beginCompilation(file:string) {
   const path=lockPath(file);
   const source=readFileSync(file);
+  // Check for a competing activation or compilation before a live action, not
+  // just at publication. Avoid parsing the lock on every visit to a loop body.
+  function stamp(){
+    const stat=lstatSync(path,{bigint:true,throwIfNoEntry:false});
+    return stat&&[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
+  }
+  let revision=stamp();
   const before=readLock(path);
+  const selected=new Set<string>();
+  let observed=before;
+  function verify(name:string){
+    if(observed.compiler!==before.compiler||!isDeepStrictEqual(observed.scenarios[name],before.scenarios[name]))
+      throw Error('Compilation superseded by a newer lock');
+  }
   const staged=new Map<string,Lock['scenarios'][string]>();
   function checkSource(){
     if(!source.equals(readFileSync(file))) throw Error('Project changed during compilation');
+    const current=stamp();
+    if(current!==revision){
+      observed=readLock(path);
+      for(const name of selected) verify(name);
+      revision=current;
+    }
   }
   return {
     file,before,checkSource,
+    select(name:string){
+      selected.add(name);
+      checkSource();
+      // Another selected scenario may already have observed this revision.
+      verify(name);
+    },
     stage(name:string,next:Lock['scenarios'][string]){staged.set(name,next);},
     commit(){
       checkSource();
@@ -274,6 +299,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
   let stopped=false;
   const session=batch??beginCompilation(file);
   if(session.file!==file) throw Error('Compilation project mismatch');
+  session.select(name);
   const lock=session.before;
   if (lock.compiler !== compiler) throw Error('Incompatible compilation lock version');
   const previous = lock.scenarios[name];
@@ -459,6 +485,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
             const page=await options.live?.evidence(instruction,ai.action);
             shared=!!page;
             progress('inferring');
+            session.checkSource();
             try {
               output = await infer(text=>provider(text,access,page),prompt,signal);
             } catch {
@@ -466,6 +493,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
               throw Error(where+': compile provider failed');
             }
             signal.throwIfAborted();
+            session.checkSource();
             provenance = options.providerId ?? 'provider';
             if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
           }
@@ -500,6 +528,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
           advance();
         }
         if(execute)for(const action of activeSteps){
+          signal.throwIfAborted();
           session.checkSource();
           await options.live!.execute(action,pathId,generatedAction,true);
         }

@@ -5,7 +5,7 @@ import {z} from 'zod';
 import type {BrowserContext} from 'playwright-core';
 import {durationMs} from '../plan.js';
 
-type Context = {headerOverrides?:unknown; maxResponseBytes?:number; headers: Record<string,string>; signal: AbortSignal; cookies: Map<string,string>};
+type Context = {headerOverrides?:unknown; maxResponseBytes?:number; headers: Record<string,string|null>; signal: AbortSignal; cookies: Map<string,string>};
 const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
 const path = z.string().regex(/^\$(?:\.[\w-]+|\[\d+\])*$/, 'Expected JSONPath using fields and array indices');
@@ -199,16 +199,27 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
   for (const [key,v] of Object.entries({...spec.params,...spec.query})) url.searchParams.append(key,String(v));
   let method = spec.method.toUpperCase();
   let headers = new Headers();
-  for (const scope of [ctx.headers,spec.headers ?? {}]) for (const [key,v] of Object.entries(scope))
-    if (v === null) headers.delete(key); else headers.set(key,String(v));
-  if (spec.auth) headers.set('authorization','bearer' in spec.auth ? 'Bearer '+spec.auth.bearer :
+  // A deliberate deletion differs from an absent header. In particular a
+  // request or hook removing Cookie must prevent the jar from restoring it.
+  let cookieRemoved = false;
+  function setHeader(key:string, v:string|number|boolean|null) {
+    if (key.toLowerCase() === 'cookie') cookieRemoved = v === null;
+    try {
+      if (v === null) headers.delete(key); else headers.set(key,String(v));
+    } catch {
+      // Undici's diagnostic can include the entire rejected credential.
+      throw Error('Invalid HTTP header name or value');
+    }
+  }
+  for (const scope of [ctx.headers,spec.headers ?? {}]) {
+    for (const [key,v] of Object.entries(scope)) setHeader(key,v);
+  }
+  if (spec.auth) setHeader('authorization','bearer' in spec.auth ? 'Bearer '+spec.auth.bearer :
     'Basic '+Buffer.from(spec.auth.username+':'+spec.auth.password).toString('base64'));
   if(ctx.headerOverrides!==undefined){
     const overrides=z.record(z.string(),value.nullable()).safeParse(ctx.headerOverrides);
     if(!overrides.success) throw Error('Expected HTTP header overrides from hook');
-    for(const [key,v] of Object.entries(overrides.data)){
-      if(v===null) headers.delete(key); else headers.set(key,String(v));
-    }
+    for (const [key,v] of Object.entries(overrides.data)) setHeader(key,v);
   }
   const fromBrowser = spec.cookieTransfer === 'from-browser' || spec.cookieTransfer === 'both';
   const toBrowser = spec.cookieTransfer === 'to-browser' || spec.cookieTransfer === 'both';
@@ -216,11 +227,11 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
   if (spec.cookieTransfer && !browser) throw Error('cookieTransfer requires a browser context');
   if (fromBrowser && headers.has('cookie')) throw Error('Cannot combine browser cookie transfer with an explicit Cookie header');
   let body = payload(spec,headers);
-  const active = fromBrowser ? await browserJar(browser!,url) : ctx.cookies;
+  const active = fromBrowser && !cookieRemoved ? await browserJar(browser!,url) : ctx.cookies;
   let includeCookies = spec.cookies;
   for (let hop=0;;hop++) {
     const outgoing = new Headers(headers);
-    if (includeCookies && !outgoing.has('cookie')) {
+    if (includeCookies && !cookieRemoved && !outgoing.has('cookie')) {
       const cookies = cookieHeader(active,url);
       if (cookies) outgoing.set('cookie',cookies);
     }

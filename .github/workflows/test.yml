@@ -47,3 +47,19 @@ jobs:
           chrome="$(command -v google-chrome)"
           MINIPERF_TEST_CHROME="$chrome" node --test --test-concurrency=2 --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-*.test.mjs
           MINIPERF_TEST_CHROME="$chrome" node --test --test-name-pattern="browser debug" --test-reporter=./scripts/ci/require-all-tests.mjs test/mcp-local-operator.test.mjs
+  firefox-locators:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node_modules/.bin/playwright-core install --with-deps firefox
+      - name: Check that waits and fallback selection never dispatch a second click
+        env:
+          MINIPERF_WAIT_BROWSER: firefox
+        run: node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-locator-fallback.test.mjs

@@ -13,7 +13,7 @@ import {createTools} from './tools.js';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {launchBrowser,isBrowserStep} from './browser.js';
-import {mergeHeaders} from './engine.js';
+import {mergeHeaders,mergeRequestHeaders} from './engine.js';
 import {browserConfiguration,fields,list,only,type Fields,type Project} from './project.js';
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 
@@ -156,6 +156,10 @@ export function liveDriver(bundle:Project,options:Settings){
   let pending:Awaited<ReturnType<typeof observe>>|undefined;
   let choice:{element:ElementHandle;target:Target;id:string;page:Awaited<ReturnType<typeof observe>>} | undefined;
   const handles:ElementHandle[]=[];
+  function checkDispatch(){
+    options.signal.throwIfAborted();
+    options.checkSource();
+  }
   async function release(){
     await Promise.allSettled(handles.splice(0).map(h=>h.dispose()));
   }
@@ -255,7 +259,7 @@ export function liveDriver(bundle:Project,options:Settings){
           if(step.request!==undefined){
             const spec=fields(resolve(step.request),'request');
             const context=spec.cookieTransfer?(await session()).page.context():undefined;
-            const response=await checkedRequest(spec,{headers:mergeHeaders(...headers.get(path)!.slice(0,-1).map(resolve)),
+            const response=await checkedRequest(spec,{headers:mergeRequestHeaders(...headers.get(path)!.slice(0,-1).map(resolve)),
               signal:options.signal,cookies},context);
             for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
             result=response;
@@ -287,7 +291,7 @@ export function liveDriver(bundle:Project,options:Settings){
            !await match.evaluate((node,original)=>node===original,element,{timeout:1500}).catch(()=>false)||
            !await eligibleClick(current.page,element)) throw Error('Invalid or changed live target. Review the current page.');
         choice=undefined;
-        options.signal.throwIfAborted();
+        checkDispatch();
         try {await active.clickObserved(element);}
         finally {await release();}
         return;
@@ -305,11 +309,13 @@ export function liveDriver(bundle:Project,options:Settings){
           .evaluate((node,original)=>node===original,target,{timeout:1500}).catch(()=>false);
         if(!same) throw Error('Invalid or changed live target. Review the current page.');
         pending=undefined;
+        checkDispatch();
         try {await active.clickObserved(target);}
         finally {await release();}
         if(typeof save==='string') assign(scope,save,undefined);
         return;
       }
+      checkDispatch();
       const result=await active.execute(fields(resolve(action),'live browser action'));
       if(typeof save==='string') assign(scope,save,result);
     },

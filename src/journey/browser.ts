@@ -62,16 +62,87 @@ function locator(frame: Frame, target: unknown): Locator {
   }
 }
 
-async function pick(frame: Frame, target: unknown, timeout: number, wait = false): Promise<Locator> {
-  if (!Array.isArray(target)) return locator(frame,target);
+function alternatives(frame:Frame,target:unknown[]) {
   requireInput(target.length > 0, 'empty locator fallback list');
-  const choices = target.map(s => locator(frame,s));
-  const any = choices.reduce((first,other) => first.or(other)).first();
-  if (wait) return any;
-  await any.waitFor({state:'attached',timeout});
-  // Prefer authored order to DOM order. Never retry a dispatched interaction on another target.
+  return target.map(s=>locator(frame,s));
+}
+
+async function pick(frame: Frame, target: unknown, timeout: number, wait?:string): Promise<Locator> {
+  if (!Array.isArray(target)) return locator(frame,target);
+  const choices = alternatives(frame,target);
+  const any = choices.reduce((first,other) => first.or(other));
+  // Filter before first(): a hidden DOM sibling must not mask a visible alternative.
+  if (wait==='visible'||wait==='notvisible') return any.filter({visible:true}).first();
+  if (wait!==undefined) return any.first();
+  await any.first().waitFor({state:'attached',timeout});
   for (const choice of choices) if (await choice.count()) return choice.first();
   throw new BrowserInputError('selector detached before action');
+}
+
+function remaining(deadline:number) {
+  const ms=deadline-Date.now();
+  if(ms<=0) throw new errors.TimeoutError('locator deadline exceeded');
+  return ms;
+}
+
+// isEditable throws on non-controls and accepts input types that fill cannot populate.
+function canFill(node:Element) {
+  const control=node instanceof HTMLLabelElement ? node.control : node;
+  if(control instanceof HTMLInputElement)
+    return !['button','checkbox','file','hidden','image','radio','range','reset','submit'].includes(control.type);
+  return control instanceof HTMLTextAreaElement || (control instanceof HTMLElement && control.isContentEditable);
+}
+
+// A slow browser can time out even when the preferred target is reachable.
+// Only an observed obstruction or disappearance permits skipping a hover trial.
+function obstructed(nodes:Element[]) {
+  const node=nodes[0];
+  if(!node) return true;
+  const rect=node.getBoundingClientRect();
+  const x=(Math.max(rect.left,0)+Math.min(rect.right,innerWidth))/2;
+  const y=(Math.max(rect.top,0)+Math.min(rect.bottom,innerHeight))/2;
+  const hit=document.elementFromPoint(x,y);
+  return !!hit && !node.contains(hit);
+}
+
+// Probe in authored order. Only trial interactions can fail over; once dispatched,
+// a real click or fill must never be replayed against a different element.
+async function readyAlternative(frame:Frame,targets:unknown[],mode:'click'|'fill'|'notclickable',
+  deadline:number,signal:AbortSignal):Promise<Locator|undefined> {
+  const choices=alternatives(frame,targets).map(choice=>choice.filter({visible:true}));
+  const probe=()=>({timeout:Math.min(250,remaining(deadline))});
+  retry: while(true) {
+    signal.throwIfAborted();
+    let ready:Locator|undefined;
+    search: for(const choice of choices) {
+      for(const candidate of await choice.all()) {
+        try {
+          if(!await candidate.isEnabled(probe())) continue;
+          if(mode==='fill') {
+            if(!await candidate.evaluate(canFill,undefined,probe()) || !await candidate.isEditable(probe())) continue;
+          } else {
+            // A timed-out trial click can leak a click event on Firefox.
+            // Hover checks hit testing and stability without pressing a button.
+            await candidate.hover({...probe(),trial:true});
+          }
+          ready=candidate;
+          break search;
+        } catch(error) {
+          if(!(error instanceof errors.TimeoutError) || Date.now()>=deadline) throw error;
+          if(mode==='fill'||!await candidate.evaluateAll(obstructed)) {
+            await delay(Math.min(50,remaining(deadline)),undefined,{signal});
+            continue retry;
+          }
+        }
+      }
+    }
+    signal.throwIfAborted();
+    const left=remaining(deadline);
+    if(mode==='notclickable') {
+      if(!ready) return;
+    } else if(ready) return ready;
+    await delay(Math.min(50,left),undefined,{signal});
+  }
 }
 
 function address(value:unknown, base?:string):string {
@@ -518,7 +589,20 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       requireInput(!Object.hasOwn(target,'by')&&!keys.some(key=>Object.hasOwn(target,key)&&key!=='text'),'ambiguous element target');
       if(!waiting)requireInput(await binding.node.evaluate(node=>node.isConnected),'element detached during iteration');
       el=binding.node;
-    }else el=await pick(frame,target,limit,waiting);
+    } else {
+      const condition=waiting ? string(spec.condition ?? 'visible') : undefined;
+      const click=['click','doubleClick','contextClick'].includes(action);
+      const fill=['type','typeSecret','editContent'].includes(action);
+      if(Array.isArray(target) && (click || fill || condition==='clickable' || condition==='notclickable')) {
+        const deadline=Date.now()+limit;
+        const mode=fill ? 'fill' : condition==='notclickable' ? 'notclickable' : 'click';
+        const ready=await readyAlternative(frame,target,mode,deadline,signal);
+        if(waiting) return;
+        requireInput(ready,'missing actionable target');
+        opts.timeout=remaining(deadline);
+        el=ready;
+      } else el=await pick(frame,target,limit,condition);
+    }
     switch (action) {
       case 'click': return el.click(opts);
       case 'doubleClick': return el.dblclick(opts);
@@ -553,14 +637,22 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       }
       case 'wait': case 'waitFor': {
         const condition = string(spec.condition ?? 'visible');
-        if (condition === 'clickable') return el.click({...opts,trial:true});
-        if (condition === 'notclickable') {
-          const deadline = Date.now()+limit;
-          while (true) {
-            try { await el.click({timeout:Math.min(250,limit),trial:true}); }
-            catch (e) { if (e instanceof errors.TimeoutError) return; throw e; }
-            if (Date.now() >= deadline) throw new BrowserInputError('element is still clickable');
-            await delay(50,undefined,{signal});
+        if (condition === 'clickable' || condition === 'notclickable') {
+          const deadline=Date.now()+limit;
+          const probe=()=>({timeout:Math.min(250,remaining(deadline))});
+          while(true) {
+            signal.throwIfAborted();
+            let ready=false;
+            try {
+              if(await el.isEnabled(probe())) {
+                await el.hover({...probe(),trial:true});
+                ready=true;
+              }
+            } catch(error) {
+              if(!(error instanceof errors.TimeoutError) || Date.now()>=deadline) throw error;
+            }
+            if(ready===(condition==='clickable')) return;
+            await delay(Math.min(50,remaining(deadline)),undefined,{signal});
           }
         }
         const states = {present:'attached',visible:'visible',notpresent:'detached',notvisible:'hidden'} as const;

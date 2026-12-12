@@ -1,3 +1,4 @@
+import {addAbortListener} from 'node:events';
 import {readFileSync, realpathSync, statSync} from 'node:fs';
 import {isAbsolute, relative, resolve, sep} from 'node:path';
 import {parseCsvRows} from '../csv.js';
@@ -96,47 +97,76 @@ function sharedKey(name: string): string {
   return key;
 }
 
-type Wake = (value:unknown) => void;
+type Waiter = {
+  active(now:number):boolean;
+  deliver(value:unknown):void;
+  reject(reason:unknown):void;
+};
+
+function checkWait(timeoutMs:number, signal?:AbortSignal) {
+  signal?.throwIfAborted();
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647)
+    throw new Error('Expected positive bounded timeout in milliseconds');
+}
 
 /** One instance per run. Named rendezvous, queue and variable namespaces are separate. */
 export class SharedState {
   readonly values: Scope = Object.create(null);
   private readonly queues = new Map<string, unknown[]>();
-  private readonly waiting = new Map<string, Set<Wake>>();
+  private readonly waiting = new Map<string, Set<Waiter>>();
   private readonly parties = new Map<string, number>();
 
   private subscribe(key: string, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      signal?.throwIfAborted();
-      if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647)
-        throw new Error('Expected positive bounded timeout in milliseconds');
-      const group = this.waiting.get(key) ?? new Set<Wake>();
+      const deadline = performance.now()+timeoutMs;
+      const group = this.waiting.get(key) ?? new Set<Waiter>();
       this.waiting.set(key, group);
       const cleanup = () => {
         clearTimeout(timer);
-        signal?.removeEventListener('abort', abort);
-        group.delete(wake);
+        listener?.[Symbol.dispose]();
+        group.delete(waiter);
         if (!group.size) {
           this.waiting.delete(key);
           this.parties.delete(key);
         }
       };
-      const wake = (value:unknown) => { cleanup(); resolve(structuredClone(value)); };
-      const abort = () => { cleanup(); reject(signal?.reason); };
-      const timer = setTimeout(() => { cleanup(); reject(new Error(`Shared ${key} timed out`)); }, timeoutMs);
-      signal?.addEventListener('abort', abort, {once:true});
-      group.add(wake);
+      const leave = (reason:unknown) => {
+        waiter.reject(reason);
+        // A broken barrier must not carry participants over to the next generation.
+        if (this.parties.has(key)) {
+          const error = new Error(`Shared ${key} lost a participant`);
+          for (const peer of group) peer.reject(error);
+        }
+      };
+      const timeout = () => leave(new Error(`Shared ${key} timed out`));
+      const waiter:Waiter = {
+        // A producer can run before a delayed timer or earlier in an abort dispatch.
+        active(now) {
+          if (signal?.aborted) leave(signal.reason);
+          else if (now>=deadline) timeout();
+          else return true;
+          return false;
+        },
+        deliver(value) { cleanup(); resolve(value); },
+        reject(reason) { cleanup(); reject(signal?.aborted ? signal.reason : reason); }
+      };
+      const timer = setTimeout(timeout,timeoutMs);
+      const listener = signal && addAbortListener(signal,()=>leave(signal.reason));
+      group.add(waiter);
     });
   }
 
   publish(name: string, value: unknown) {
     name=sharedKey(name);
     this.values[name] = structuredClone(value);
-    this.waiting.get('variable:'+name)?.forEach(wake => wake(value));
+    const now = performance.now();
+    this.waiting.get('variable:'+name)?.forEach(waiter => {
+      if (waiter.active(now)) waiter.deliver(structuredClone(this.values[name]));
+    });
   }
 
   async wait(name: string, timeoutMs: number, signal?: AbortSignal) {
-    signal?.throwIfAborted();
+    checkWait(timeoutMs,signal);
     name=sharedKey(name);
     return Object.hasOwn(this.values,name) ? structuredClone(this.values[name]) : this.subscribe('variable:'+name,timeoutMs,signal);
   }
@@ -153,15 +183,17 @@ export class SharedState {
   push(name: string, value: unknown) {
     checkKey(name);
     const item = structuredClone(value);
-    const next = this.waiting.get('queue:'+name)?.values().next().value;
-    if (next) return next(item);
+    const now = performance.now();
+    for (const waiter of this.waiting.get('queue:'+name) ?? []) {
+      if (waiter.active(now)) return waiter.deliver(item);
+    }
     const queue = this.queues.get(name) ?? [];
     queue.push(item);
     this.queues.set(name,queue);
   }
 
   async pop(name: string, timeoutMs: number, signal?: AbortSignal) {
-    signal?.throwIfAborted();
+    checkWait(timeoutMs,signal);
     checkKey(name);
     const queue = this.queues.get(name);
     if (!queue?.length) return this.subscribe('queue:'+name,timeoutMs,signal);
@@ -171,14 +203,18 @@ export class SharedState {
   }
 
   async barrier(name: string, count: number, timeoutMs: number, signal?: AbortSignal): Promise<void> {
-    signal?.throwIfAborted();
+    checkWait(timeoutMs,signal);
     checkKey(name);
     const key = 'barrier:'+name;
     if (!Number.isSafeInteger(count) || count < 1 || (this.parties.get(key) ?? count) !== count)
       throw new Error(`Invalid or inconsistent barrier size: ${name}`);
     const group = this.waiting.get(key);
     if ((group?.size ?? 0)+1 === count) {
-      group?.forEach(wake => wake(null));
+      const now = performance.now();
+      for (const peer of group ?? []) {
+        if (!peer.active(now)) throw new Error(`Shared ${key} lost a participant`);
+      }
+      group?.forEach(peer => peer.deliver(null));
       return;
     }
     const waiting = this.subscribe(key,timeoutMs,signal);

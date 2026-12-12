@@ -306,6 +306,9 @@ test('split provider settings reject ambiguous routing before any inference',asy
   ]}}});
   const compiler=['--compile-provider','local','--compile-model','writer','--compile-endpoint',base];
   for(const [args,message] of [
+    [['run','--stream'],/provider/],
+    [['run',...compiler,'--runtime-stream'],/runtime-provider/],
+    [['run',...compiler,'--runtime-provider','maxoperf','--runtime-stream'],/Free runtime/],
     [['run',...compiler,'--provider','claude'],/shared provider/],
     [['run',...compiler,'--runtime-api-key-env','SOME_KEY'],/runtime-provider/],
     [['run',...compiler],/Runtime AI requires/],
@@ -333,11 +336,15 @@ test('split endpoints isolate keys, prompts, visual evidence and frozen replay',
     const server=createServer(async(req,res)=>{
       let text='';
       for await(const part of req) text+=part;
-      const {messages,model}=JSON.parse(text);
+      const {messages,model,stream}=JSON.parse(text);
       const content=messages[1].content;
-      calls.push([phase,model,req.headers.authorization,typeof content==='string'?'text':content[1]?.type]);
+      calls.push([phase,model,stream,req.headers.authorization,typeof content==='string'?'text':content[1]?.type]);
       const result=phase==='compile'?{steps:[{click:{role:'button',name:'Buy'}}]}:
         {decision:{schemaVersion:2,kind:'assertion',outcome:'pass',observationId:JSON.parse(content[0].text).evidence.observationId}};
+      if(stream){
+        const part={choices:[{index:0,delta:{content:JSON.stringify(result)},finish_reason:'stop'}]};
+        return res.writeHead(200,{'content-type':'text/event-stream'}).end('data: '+JSON.stringify(part)+'\n\ndata: [DONE]\n\n');
+      }
       res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content:JSON.stringify(result)}}]}));
     });
     await new Promise(done=>server.listen(0,'127.0.0.1',done));
@@ -353,14 +360,14 @@ test('split endpoints isolate keys, prompts, visual evidence and frozen replay',
   const runtime=['--runtime-provider','local','--runtime-model','reader','--runtime-endpoint',await endpoint('runtime'),'--runtime-api-key-env','READER_KEY'];
   const run=(args,env)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run','--trust-tools','--json',...args],{cwd,env:{...process.env,...env},timeout:30000});
   const env={READER_KEY:'read-only-secret'};
-  const first=await run([...compile,...runtime,'--allow-generated'],{...env,WRITER_KEY:'write-only-secret'});
+  const first=await run([...compile,'--compile-stream',...runtime,'--allow-generated'],{...env,WRITER_KEY:'write-only-secret'});
   assert.equal(JSON.parse(first.stdout).completed,1);
   const lock=await readFile(join(cwd,'miniperf.lock.yaml'),'utf8');
   assert.match(lock,/local\/writer/);
   assert.doesNotMatch(lock+first.stdout+first.stderr,/only-secret|local\/reader/);
-  assert.equal(JSON.parse((await run([...runtime,'--frozen'],env)).stdout).completed,1);
-  const visual=['runtime','reader','Bearer read-only-secret','image_url'];
-  assert.deepEqual(calls,[['compile','writer','Bearer write-only-secret','text'],visual,visual]);
+  assert.equal(JSON.parse((await run([...runtime,'--runtime-stream','--frozen'],env)).stdout).completed,1);
+  const visual=stream=>['runtime','reader',stream,'Bearer read-only-secret','image_url'];
+  assert.deepEqual(calls,[['compile','writer',true,'Bearer write-only-secret','text'],visual(false),visual(true)]);
   const {runJourney}=await import('@maxoperf/miniperf');
   const seen=[];
   await rm(join(cwd,'miniperf.lock.yaml'));
