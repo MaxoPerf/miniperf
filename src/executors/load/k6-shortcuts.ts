@@ -28,3 +28,20 @@ export function k6NativeShortcuts(script: string, execution: Record<string, unkn
   else args.push('--iterations', String((iterations || 1) * (vus || 1)));
   return args;
 }
+
+/** After local k6 execution the effective load is keyed by provisioning name.
+ * Keep the original file merge and the executor's numeric arguments intact. */
+export function k6Snapshot(config:Record<string,unknown>,plan:import('../../plan.js').RunPlan) {
+  if(plan.provisioning!=='local')return config;
+  const provider=typeof config.provisioning==='string'?config.provisioning:'local';
+  const scoped=(value:unknown)=>isObject(value)?value:value===undefined?{}:{[provider]:value};
+  const rows=Array.isArray(config.execution)?config.execution:[config.execution];
+  let changed=false;
+  const effective=rows.map((row,index)=>{
+    const step=plan.executions[index];
+    if(!isObject(row)||step?.executor!=='k6'||typeof step.scenario.script!=='string')return row;
+    changed=true;
+    return {...row,concurrency:scoped(row.concurrency),throughput:scoped(row.throughput)};
+  });
+  return changed?{...config,execution:Array.isArray(config.execution)?effective:effective[0]}:config;
+}

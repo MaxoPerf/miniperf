@@ -60,6 +60,12 @@ export default function(){ http.get(${JSON.stringify(url)} + '/' + exec.scenario
       const stderr = native ? await readFile(join(out,native,'stderr.log'),'utf8').catch(()=> '') : '';
       assert.fail([name,error.stdout,error.stderr,stderr].join('\n'));
     }
+    const effective=JSON.parse(await readFile(join(out,'effective.json'),'utf8')).execution;
+    const merged=JSON.parse(await readFile(join(out,'merged.json'),'utf8')).execution;
+    assert.deepEqual(effective.concurrency,settings.concurrency===undefined?{}:{local:settings.concurrency});
+    assert.deepEqual(effective.throughput,{});
+    assert.equal(merged.concurrency,settings.concurrency);
+    assert.ok(!Object.hasOwn(merged,'throughput'));
     if (total!==null) assert.equal(received.length,total,name);
     assert.ok(received.length>0,name);
     assert.deepEqual([...new Set(received)],['/'+scenario+'/tagged'],name);
@@ -68,4 +74,19 @@ export default function(){ http.get(${JSON.stringify(url)} + '/' + exec.scenario
     const rows=(await readFile(join(out,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(JSON.parse);
     assert.ok(rows.some(row=>row.sample_kind==='transaction' && row.outcome==='passed'),name);
   }
+});
+
+test('effective k6 snapshots preserve authored provider maps and leave other executors alone',async()=>{
+  const {k6Snapshot}=await import('../dist/executors/load/k6-shortcuts.js');
+  const workload={concurrency:{custom:3,cloud:40},throughput:15};
+  const plan={provisioning:'local',executions:[
+    {executor:'k6',scenario:{script:'test.js'}},
+    {executor:'k6',scenario:{requests:[]}},
+    {executor:'other',scenario:{script:'test.js'}}
+  ]};
+  const config={provisioning:'custom',execution:[workload,workload,workload]};
+  const result=k6Snapshot(config,plan);
+  assert.deepEqual(result.execution,[{...workload,throughput:{custom:15}},workload,workload]);
+  assert.equal(config.execution[0].throughput,15);
+  assert.equal(k6Snapshot(config,{...plan,provisioning:'cloud'}),config);
 });

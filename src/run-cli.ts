@@ -1,3 +1,4 @@
+import {k6Snapshot} from './executors/load/k6-shortcuts.js';
 import {isJourneyDocument} from './journey/dispatch.js';
 import {takeControlOptions} from './controls/environment.js';
 import {consolidatorPercentiles} from './consolidator-percentiles.js';
@@ -124,6 +125,8 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       entrypoint:projectFile ? resolve(projectFile) : undefined, projectDir: projectFile ? dirname(resolve(projectFile)) : process.cwd(), signal:controller.signal,
     });
     if (termination.signal.aborted) return exitCode;
+    const snapshot=k6Snapshot(config,plan);
+    if(snapshot!==config)artifacts.capture('effective',snapshot);
     terminal?.finish('completed');
     if (plan.provisioning === 'cloud') {
       artifacts.write('info', providerReports ? `Remote test completed · saved ${providerReports.join(', ')}` : 'Detached · remote run continues');
