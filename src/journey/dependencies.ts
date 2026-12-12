@@ -61,6 +61,10 @@ export function dependencyHashes(bundle:Project,plan:Journey) {
     }
   }
   uploads(plan.steps);
+  for(const [name,data] of plan.loopFiles??[]) {
+    pin(name,data.digest);
+    pin(...filePin(root,name));
+  }
   for(const dataset of Object.values(fields(project.datasets??{},'datasets'))){
     if(!dataset||Array.isArray(dataset)||typeof dataset!=='object') continue;
     const file=fields(dataset,'dataset').file;

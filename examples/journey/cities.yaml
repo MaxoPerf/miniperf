@@ -1,0 +1,16 @@
+version: 1
+execution:
+  - scenario: tour
+    concurrency: 2
+scenarios:
+  tour:
+    steps:
+      - for-each: {file: cities.csv, from: 2, to: 3}
+        as: city
+        steps:
+          - if: 'loop.first'
+            then:
+              - assert: '${city.name} === "Rome"'
+            else:
+              - assert: '${city.name} === "Paris"'
+      - assert: '${city.country} === "Peru"'

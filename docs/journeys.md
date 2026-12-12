@@ -815,3 +815,27 @@ Run the [counter example](../examples/journey/counter.yaml) with `node dist/cli.
 `repeat` gives the number of passes. The counter writes the strings `"5"`, `"3"` and `"1"` to a normal variable. The branch runs only on the second pass. Its value stays available after the loop. A zero count leaves the variable unchanged. Use `loop.index` or `loop.number` for temporary numeric positions. A counter requires a literal count, a safe integer start and a nonzero integer step that defaults to one. Avoid using the same name as a temporary index.
 
 When exporting from MaxoPerf, the browser builder converts inclusive numeric ranges into a count and a counter. For example, start 5, end 0 and step −2 give three passes. The export accepts boolean constants, strict string comparisons such as `vars.n === "3"`, and combinations with `!`, `&&` and `||`. Script expressions that read the DOM or call functions require a separate conversion. Review the exported condition before execution. A missing variable stops the test.
+
+### Walk the same CSV rows for each user
+
+Keep [cities.csv](../examples/journey/cities.csv) alongside [cities.yaml](../examples/journey/cities.yaml). From a built checkout, run these commands.
+
+```sh
+node dist/cli.js compile examples/journey/cities.yaml --json
+node dist/cli.js run examples/journey/cities.yaml --frozen --json
+```
+
+Both users check Rome and Paris in order. Expect two completed iterations and zero failures. Use a project dataset instead when each user needs a different record.
+
+```yaml
+- for-each: {file: cities.csv, from: 2, to: 3}
+  as: city
+  steps:
+    - assert: '${city.name} !== "Oslo"'
+```
+
+Rows start at one after the header. Both bounds are inclusive. Omit either bound to continue to that end of the file. Zero as a lower bound starts at the first row. Zero as an upper bound runs no steps. Inside the body, `loop.number` starts at one for the selection. Values stay strings, including leading zeroes.
+
+The file reader assigns the row before checking the upper bound. After this example, `city.name` is Lima, the next record. When the file ends, the last record remains. A header alone leaves the variable unchanged. Array loops restore the previous alias.
+
+Use a literal project-relative path to a UTF-8 comma-separated file with unique column names and matching row widths. Keep all loop files together under 16 MiB. Use synthetic data. Packing a project includes the full file, even rows outside the bounds. Recompile after changing the file. Agents can call `planJourney(file, {explain: true})` to check the selected rows' impact on AI decision counts without printing the rows.

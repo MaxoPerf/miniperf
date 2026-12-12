@@ -204,7 +204,11 @@ function rowsFromFile(root:string, file:unknown): Scope[] {
   const rel=relative(base,path);
   if (isAbsolute(rel) || rel==='..' || rel.startsWith('..'+sep)) throw new Error('Dataset outside project');
   if (!statSync(path).isFile()) throw new Error('Expected regular dataset file');
-  const [names,...rows]=parseCsvRows(readFileSync(path,'utf8').replace(/^\uFEFF/,''),true,'dataset',{skipBlankLines:true});
+  return parseDatasetCsv(readFileSync(path,'utf8'));
+}
+
+export function parseDatasetCsv(text:string):Scope[]{
+  const [names,...rows]=parseCsvRows(text.replace(/^\uFEFF/,''),true,'dataset',{skipBlankLines:true});
   if (!names || new Set(names).size!==names.length) throw new Error('Missing or duplicate CSV column names');
   names.forEach(checkKey);
   return rows.map((row,i)=>{

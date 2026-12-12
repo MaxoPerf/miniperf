@@ -1,3 +1,4 @@
+import {csvWindow} from './data-loop.js';
 import type {Project} from './project.js';
 
 /** One observation can lead to another after a wait or scroll. */
@@ -25,7 +26,7 @@ export function estimateRuntime(plan:Project['plans'][number]){
         value=left===null||right===null?null:Math.max(left,right);
       }else if(row.repeat!==undefined||row['for-each']!==undefined){
         const items=row['for-each'];
-        const times=Array.isArray(items)?items.length:typeof row.repeat==='number'?safe(row.repeat):null;
+        const times=Array.isArray(items)?items.length:typeof row.repeat==='number'?safe(row.repeat):csvWindow(items,plan.loopFiles)?.count??null;
         value=multiply(count((row.steps??row.do) as unknown[]),times);
       }else if(row.transaction!==undefined){
         value=count(row.steps as unknown[]);

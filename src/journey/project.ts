@@ -1,3 +1,4 @@
+import {loadLoopFiles,type LoopFiles} from './data-loop.js';
 import {tunnelNames} from './tunnels.js';
 import {estimateRuntime,sharedBudget} from './decision-budget.js';
 import {readSnapshot,type Pins} from './flow-storage.js';
@@ -24,6 +25,7 @@ export function only(value:Fields, allowed:string[], where:string) {
   for (const key of Object.keys(value)) if (!allowed.includes(key)) throw Error(where+': unsupported option '+key);
 }
 export interface Journey {
+  loopFiles?:LoopFiles;
   name:string; executor:string; scenarioId?:string; flowPins:Pins; pageUses?:ReturnType<typeof resolveFlows>['pageUses']; otherFiles?:Set<string>; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
 }
 
@@ -49,6 +51,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   }
   const scenarios=fields(project.scenarios,'scenarios');
   const plans:Journey[]=[];
+  const cache={files:new Map(),remaining:16*1024*1024};
   const execution=project.execution??Object.keys(scenarios).map(scenario=>({scenario}));
   for(const entry of list(execution,'execution')) {
     const row=fields(entry,'execution entry');
@@ -80,7 +83,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const target=scenario.browser??project.browser??'chrome';
     const browsers=browserOverride??list(scenario.browsers??[typeof target==='string'?target:fields(target,'browser').name??'chrome'],name+'.browsers');
     if(!browsers.length||browsers.some(v=>typeof v!=='string'||!v.trim())||new Set(browsers).size!==browsers.length) throw Error(name+': expected distinct browser names');
-    plans.push({name,executor:row.executor??'journey',flowPins:pins,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
+    plans.push({loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
   }
   if(!plans.length) throw Error('No matching execution');
   return {project,root,plans,file,dependencies};
