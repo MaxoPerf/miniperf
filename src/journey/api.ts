@@ -4,7 +4,7 @@ import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtim
 import {bindAssignment,type Assignment} from './managed.js';
 import {liveDriver} from './live-compile.js';
 import {createTools} from './tools.js';
-import {dependencyHashes} from './dependencies.js';
+import {compilationInputs} from './dependencies.js';
 import {resolve} from 'node:path';
 import {beginCompilation,compileSteps,lockPath,type CompileOptions} from './compile.js';
 import {executeProject} from './engine.js';
@@ -36,7 +36,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   if(options.live&&(preview||frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
   const batch=beginCompilation(bundle.file);
   const generated:string[]=[];
-  const snapshots=bundle.plans.map(plan=>dependencyHashes(bundle,plan));
+  const snapshots=bundle.plans.map(plan=>compilationInputs(bundle,plan));
   const live=options.live?liveDriver(bundle,options):undefined;
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal):undefined;
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
@@ -44,7 +44,8 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     for(const [index,plan] of bundle.plans.entries()) {
       signal.throwIfAborted();
       plan.steps=await compileSteps(plan.steps,{
-        live,onProgress:options.onProgress,dependencyHashes:snapshots[index],file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
+        ...snapshots[index],
+        live,onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
         provider:preview?undefined:compiler?.compile?.bind(compiler),providerId,
         toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
         onProviderActions:id=>generated.push(plan.name+'.'+id)
@@ -55,7 +56,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   if((compiler||live)&&!preview&&!frozen){
     const fresh=readProject(bundle.file,options.scenario,options.browsers,options.directives);
     for(const [index,plan] of fresh.plans.entries()){
-      if(JSON.stringify(dependencyHashes(fresh,plan))!==JSON.stringify(snapshots[index]))
+      if(JSON.stringify(compilationInputs(fresh,plan))!==JSON.stringify(snapshots[index]))
         throw Error('Dependencies changed during compilation. Review and recompile first.');
     }
   }

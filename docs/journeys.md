@@ -308,6 +308,16 @@ scenarios:
 
 The scheduler staggers users over two seconds and admits new iterations for a total of twelve seconds. Use `duration` for a total that includes ramp-up. An explicit `iterations` caps each user's work even if time remains. The rate limits iteration starts across all users and browsers in this execution within one process. Slow iterations can lower throughput. The deadline lets work already in progress finish.
 
+## Keep values between visits
+
+Run [state.yaml](../examples/journey/state.yaml) with the library fixture running. From the checkout root, use `node dist/cli.js run examples/journey/state.yaml --json`. Expect two users and four completed iterations. Each user starts with book ID 0, extracts 17 from the catalog, and sees 17 at the start of their next visit. The reset restores 0 before the next lookup.
+
+- The default `variablesLifetime: iteration` initializes plain variables on every visit. Use `virtualUser` to retain writes made by steps, extractions and hooks within one virtual user. Set it at the project level or override it in a scenario. Recompile a reviewed project after changing the lifetime.
+- A declaration can depend on the current dataset row. Unless a step overwrote it, it still gets its current value on each iteration. A new dataset row never inherits an earlier user's state.
+- Use `resetVariables: [bookId, coupon]` to restore declared defaults for the current iteration. A value created only by extraction or `save` becomes unset. Reading it before another write fails. Specify plain names. Nested paths and reserved scopes are rejected.
+- Use `user.cart` to retain one value independently of the plain variable policy. Neither a reset nor a new iteration clears this explicit user scope. Use shared operations for deliberate coordination across users in one process. A variable reset leaves cookies and browser storage intact.
+
+
 ## Carry a login between API and browser steps
 
 Each user has an API cookie jar and a browser context. To let the browser reuse a login that returns a session cookie, add `cookieTransfer: to-browser` to that request. To call the API with the browser's current cookies, choose `from-browser`. For example, with a service that sets its session on POST and exposes the current account, use the following project.

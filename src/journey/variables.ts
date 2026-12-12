@@ -57,6 +57,23 @@ function visit(value:unknown,scope:Scope,ancestors:Set<object>):unknown {
 
 const readOnly = new Set(['config', 'env', 'secret', 'tunnel', 'run', 'data', 'shared']);
 const reserved = new Set([...readOnly, 'user', 'scenario', 'iteration', 'step', 'flow']);
+// Step writes are distinct from defaults, which may depend on fresh dataset rows.
+const bindings=new WeakMap<Scope,{initial:Map<string,unknown>;written:Set<string>}>();
+export function resetNames(value:unknown):string[]{
+  if(!Array.isArray(value)||value.some(name=>typeof name!=='string'||!/^[A-Za-z_]\w*$/.test(name)||
+    reserved.has(name)||name==='loop'))throw Error('resetVariables expects a list of plain variable names');
+  value.forEach(checkKey);
+  return value;
+}
+export function resetVariables(scope:Scope,names:unknown){
+  const state=bindings.get(scope);
+  if(!state)throw Error('Variable reset requires an active iteration');
+  for(const name of resetNames(names)){
+    if(state.initial.has(name))scope[name]=structuredClone(state.initial.get(name));
+    else delete scope[name];
+    state.written.delete(name);
+  }
+}
 export function assign(scope: Scope, path: string, value: unknown): void {
   const keys = path.split('.');
   keys.forEach(checkKey);
@@ -69,6 +86,7 @@ export function assign(scope: Scope, path: string, value: unknown): void {
     target = mapping(target[key],path);
   }
   target[keys.at(-1)!] = structuredClone(value);
+  if(!reserved.has(keys[0])&&keys[0]!=='loop')bindings.get(scope)?.written.add(keys[0]);
 }
 
 function sharedKey(name: string): string {
@@ -297,6 +315,8 @@ export function createVariables(project:Scope,root:string,options:VariableOption
       for(const key of Object.keys(defaults)) if (reserved.has(key)) throw new Error('Reserved scope: '+key);
       const userValues={...mapping(definitions.user,'variables.user'),...mapping(locals.user,'scenario variables.user')};
       let started=false;
+      const persist=(scenario.variablesLifetime??project.variablesLifetime)==='virtualUser';
+      let prior:Scope|undefined;
       return (iteration:number):Scope=>{
         if (!Number.isSafeInteger(iteration) || iteration<1) throw new Error('Expected positive iteration ID');
         for (const d of datasets) if (!started || d.allocation==='unique-per-iteration') data[d.name]=d.next();
@@ -307,6 +327,16 @@ export function createVariables(project:Scope,root:string,options:VariableOption
           started=true;
         }
         initialize();
+        const initial=new Map(Object.keys(defaults).map(name=>[name,structuredClone(result[name])]));
+        const written=new Set<string>();
+        if(prior){
+          for(const name of bindings.get(prior)!.written)if(Object.hasOwn(prior,name)){
+            result[name]=structuredClone(prior[name]);
+            written.add(name);
+          }
+        }
+        bindings.set(result,{initial,written});
+        if(persist)prior=result;
         return result;
       };
     }

@@ -11,7 +11,7 @@ import {runJourney} from '@maxoperf/miniperf';
 async function fixture(t){
   const root=await mkdtemp(join(process.cwd(),'.assignment-'));
   const traffic=[];
-  const server=createServer((req,res)=>{traffic.push(req.url);res.end('ok');});
+  const server=createServer((req,res)=>{traffic.push(req.url);res.setHeader('X-Result','ok');res.end('ok');});
   await new Promise(done=>server.listen(0,'127.0.0.1',done));
   t.after(()=>{server.close();return rm(root,{recursive:true,force:true});});
   const file=join(root,'shop.yaml'),directory=join(root,'out'),manifestPath=join(root,'assignment.json');
@@ -109,5 +109,39 @@ test('reject invalid or unsafe partitions before dispatching any user',async t=>
   project.scenarios.shop.steps.push({barrier:{name:'stock',count:2}});
   await writeFile(file,stringify(project));
   await assert.rejects(split(),/single worker/i);
+  assert.deepEqual(traffic,[]);
+});
+
+test('managed per-user HTTP extractions persist then reset without sharing or replaying requests',async t=>{
+  const {project,file,traffic,options}=await fixture(t);
+  project.variablesLifetime='virtualUser';
+  project.variables={status:'start'};
+  project.execution[0].iterations=2;
+  const shop=project.scenarios.shop;
+  const base=shop.steps[0].request.url;
+  shop.steps=[{request:{url:base+'/${user.id}/${status}'}},{resetVariables:['status']},
+    {request:{url:base+'/${user.id}/${status}',extract:{status:{header:'X-Result'}}}}];
+  await writeFile(file,stringify(project));
+  await runJourney(file,options);
+  assert.deepEqual(traffic.sort(),['/run-1/1/ok','/run-1/1/start','/run-1/1/start','/run-1/1/start','/run-1/2/start','/run-1/2/start']);
+  traffic.length=0;
+  shop.steps[1].resetVariables=['data'];
+  await writeFile(file,stringify(project));
+  await assert.rejects(runJourney(file,options),/resetVariables/);
+  assert.deepEqual(traffic,[]);
+});
+
+test('changing variable lifetime invalidates reviewed actions before traffic',async t=>{
+  const {project,file,traffic,options}=await fixture(t);
+  project.scenarios.shop.steps.push({ai:'Click CSS #continue'});
+  await writeFile(file,stringify(project));
+  const {compileJourney}=await import('@maxoperf/miniperf');
+  await compileJourney(file,{signal:options.signal});
+  project.variablesLifetime='virtualUser';
+  await writeFile(file,stringify(project));
+  await assert.rejects(runJourney(file,{...options,frozen:true}),/stale/);
+  project.variablesLifetime='acrossUsers';
+  await writeFile(file,stringify(project));
+  await assert.rejects(runJourney(file,options),/variablesLifetime/);
   assert.deepEqual(traffic,[]);
 });

@@ -235,3 +235,16 @@ test('agent compares and pins a scenario only with fresh source and consent',asy
     }
   }
 });
+
+test('agent and SDK agree on frozen per-user variable lifetime',async t=>{
+  const {client,dir}=await setup(t,false);
+  const path='test.yml',file=join(dir,path);
+  const project='variablesLifetime: virtualUser\nscenarios: {main: {steps: [{ai: "Click CSS #continue"}]}}';
+  await writeFile(file,project);
+  const {compileJourney}=await import('@maxoperf/miniperf');
+  await compileJourney(file,{signal:AbortSignal.timeout(10000)});
+  const check=()=>client.callTool({name:'journey_compile',arguments:{path,frozen:true}});
+  assert.equal(body(await check()).frozen,true);
+  await writeFile(file,project.replace('virtualUser','iteration'));
+  assert.equal((await check()).isError,true);
+});

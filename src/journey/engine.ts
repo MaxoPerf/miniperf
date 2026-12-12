@@ -12,7 +12,7 @@ import {setImmediate as yieldLoop} from 'node:timers/promises';
 import {condition} from './conditions.js';
 import {durationMs,isObject} from '../plan.js';
 import {fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
-import {assign,createVariables,interpolate} from './variables.js';
+import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 import {createTools} from './tools.js';
 import {checkedRequest} from './http.js';
 import {launchBrowser,isBrowserStep} from './browser.js';
@@ -115,9 +115,12 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           throw Error('Review browser files and scripts before enabling --trust-tools');
         validateHooks(s.hooks,s.transaction!==undefined?'transaction':'step');
         const sharedAction=Object.keys(sharedFields).find(k=>Object.hasOwn(s,k));
-        const actions=['transaction','if','repeat','for-each','call','ai','request','assert',...Object.keys(sharedFields)];
+        const actions=['resetVariables','transaction','if','repeat','for-each','call','ai','request','assert',...Object.keys(sharedFields)];
         if(actions.filter(k=>Object.hasOwn(s,k)).length+Number(isBrowserStep(s))!==1) throw Error('Expected exactly one step action in '+plan.name);
-        if(s.transaction!==undefined) check(list(s.steps,'steps'));
+        if(s.resetVariables!==undefined){
+          only(s,['id','label','resetVariables','hooks'],'resetVariables');
+          resetNames(s.resetVariables);
+        }else if(s.transaction!==undefined) check(list(s.steps,'steps'));
         else if(s.repeat!==undefined || s['for-each']!==undefined) {
           const reference=(v:unknown)=>typeof v==='string' && /^\$\{[^{}]+\}$/.test(v);
           const each=s['for-each']!==undefined;
@@ -261,7 +264,9 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         await measure('step',transaction,label,()=>hooks.phase('Step',()=>
           hooks.local(s.hooks,'step',async()=>{
             let result:unknown;
-            if(s.request!==undefined) {
+            if(s.resetVariables!==undefined){
+              resetVariables(scope,s.resetVariables);
+            }else if(s.request!==undefined) {
               const spec=fields(resolve(s.request),'request');
               const context=spec.cookieTransfer?(await session()).page.context():undefined;
               const response=await hooks.phase('Request',()=>measure('request',transaction,label,async()=>{

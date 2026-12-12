@@ -68,3 +68,10 @@ export function dependencyHashes(bundle:Project,plan:Journey) {
   }
   return Object.fromEntries(Object.entries(pins).sort(([a],[b])=>a<b?-1:a>b?1:0));
 }
+
+// Keep the lock fingerprint for the historical iteration default.
+export function compilationInputs(bundle:Project,plan:Journey){
+  const lifetime=plan.scenario.variablesLifetime??bundle.project.variablesLifetime;
+  return {dependencyHashes:dependencyHashes(bundle,plan),
+    dependencies:lifetime==='virtualUser'?{variablesLifetime:lifetime}:undefined};
+}

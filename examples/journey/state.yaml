@@ -1,0 +1,24 @@
+version: 1
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: "reader-${user.id}"
+variablesLifetime: virtualUser
+variables:
+  bookId: 0
+execution:
+  - scenario: returnVisit
+    concurrency: 2
+    iterations: 2
+scenarios:
+  returnVisit:
+    steps:
+      - if: '${iteration.id} == 1'
+        then:
+          - assert: '${bookId} == 0'
+        else:
+          - assert: '${bookId} == 17'
+      - resetVariables: [bookId]
+      - assert: '${bookId} == 0'
+      - use: ./lookup.yaml
+      - assert: '${bookId} == 17'

@@ -8,8 +8,8 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {launchBrowser,isBrowserStep} from './browser.js';
 import {browserOptions,mergeHeaders} from './engine.js';
-import {fields,list,type Fields,type Project} from './project.js';
-import {assign,createVariables,interpolate} from './variables.js';
+import {fields,list,only,type Fields,type Project} from './project.js';
+import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 
 type Target={role:'button'|'link';name:string};
 export type LiveEvidence={targets:Target[]};
@@ -36,8 +36,12 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
       const step=fields(value,'live step');
       const key=path+'['+index+']';
       const layers=[...inherited,step.headers];
-      const actions=['ai','transaction','call','request'].filter(k=>Object.hasOwn(step,k));
+      const actions=['resetVariables','ai','transaction','call','request'].filter(k=>Object.hasOwn(step,k));
       if(step.hooks||actions.length+Number(isBrowserStep(step))!==1) throw unsupported();
+      if(step.resetVariables!==undefined){
+        only(step,['id','label','resetVariables'],'resetVariables');
+        resetNames(step.resetVariables);
+      }
       if(step.call!==undefined&&(!options.trustTools||typeof step.call!=='string'))
         throw Error('Review live tool calls before enabling --trust-tools');
       if(step.transaction!==undefined){
@@ -137,6 +141,7 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
     },
     async execute(step:Fields,path:string,generated=false,suggest=false){
       if(generated&&!options.allowGenerated) throw Error('Review cached generated actions before enabling --allow-generated.');
+      if(step.resetVariables!==undefined){resetVariables(scope,step.resetVariables);return;}
       if(step.request!==undefined||step.call!==undefined){
         try {
           let result:unknown;

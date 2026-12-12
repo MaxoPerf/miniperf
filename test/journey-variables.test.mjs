@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync, writeFileSync, rmSync, symlinkSync} from 'node:fs';
 import {join} from 'node:path';
-import {assign, createVariables, interpolate, SharedState} from '../dist/journey/variables.js';
+import {assign, createVariables, interpolate, SharedState, resetVariables} from '../dist/journey/variables.js';
 
 test('references preserve types, avoid recursive expansion and reject unknown or inherited names', () => {
   const scope = {user:{age:20},nested:[false,null,{id:'${secret.bad}'}]};
@@ -128,4 +128,42 @@ test('user-specific variables support dependencies in either declaration order',
   assert.equal(scope.greeting,'Hi Ann Lee');
   assert.equal(scope.host,'local');
   assert.throws(()=>createVariables({variables:{x:'${y}',y:'${x}'}},'.').user(1)(1),/cycle/);
+});
+
+test('virtualUser preserves writes per user, refreshes unmodified rows and resets to current defaults',()=>{
+ const vars=createVariables({variablesLifetime:'virtualUser',
+   datasets:{rows:{allocation:'unique-per-iteration',generate:{id:'${row.id}'}}},
+   variables:{token:'from-${data.rows.id}',fresh:'fresh-${iteration.id}',nested:{value:'start'}}},'.');
+ const alice=vars.user(1),bob=vars.user(2);
+ const first=alice(1);
+ assign(first,'token','alice');
+ assign(first,'nested.value','changed');
+ assign(first,'extra','only-a');
+ assign(first,'step.temp','temp');
+ assign(first,'user.persistent','yes');
+ assign(first,'scenario.temp','temp');
+ const other=bob(1);
+ assert.equal(other.token,'from-2');
+ assert.equal(other.extra,undefined);
+ const second=alice(2);
+ assert.equal(second.token,'alice');
+ assert.equal(second.data.rows.id,3);
+ assert.equal(second.fresh,'fresh-2');
+ assert.equal(second.extra,'only-a');
+ assert.equal(second.nested.value,'changed');
+ assert.deepEqual(second.scenario,{});
+ assert.deepEqual(second.step,{});
+ resetVariables(second,['token','extra','nested']);
+ assert.equal(second.token,'from-3');
+ assert.equal(second.nested.value,'start');
+ assert.equal(second.extra,undefined);
+ assert.equal(second.user.persistent,'yes');
+ const third=alice(3);
+ assert.equal(third.token,'from-4');
+ assert.equal(third.extra,undefined);
+ for(const names of [['user'],['data'],['__proto__'],['config'],['secret'],['step.ref'],'anything'])
+   assert.throws(()=>resetVariables(third,names));
+ const ordinary=vars.user(3,{variablesLifetime:'iteration'});
+ assign(ordinary(1),'extra','local');
+ assert.equal(ordinary(2).extra,undefined);
 });
