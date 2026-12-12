@@ -68,6 +68,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
 | journey-project | 1.1.0 | miniperf | `sha256:8ee436a9d5192f2f1e5e9b99dcebefd18ba14de7ac3caaf78f4b30c89197cb80` | Allow ordered compiled actions with optional child IDs and repeated assertions. |
 | journey-project | 1.0.0 | miniperf | `sha256:3a52462c17ab9dfe7e8747ed632f189c0f169873f0b0f12ca8c116daf3e5a288` | Initial offline structural completion and validation for native journey YAML. |
+| journey-lock | 1.1.0 | miniperf | `sha256:5012024b6ac00cbeec3f87a0578cca2b9fff2ef33d323848a6e36ba3bd61c5b3` | Allow ordered locator alternatives on generated clicks, typing and text assertions. |
 | journey-lock | 1.0.0 | miniperf | `sha256:68bd54e986e3efd2d4aa7f35a01eeac7e0ba12db839df4f482f55168f0f3eb5d` | Compiled actions, source and output hashes, dependency pins, inactive actions and live selections. |
 | journey-bundle | 1.0.0 | miniperf | `sha256:d8d253f7707a4e191c0d737b3e1193be52f051a764faddccd2d182bd4000e8f2` | Portable project files, binding names, entry and reviewed revision. |
 

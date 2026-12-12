@@ -234,3 +234,20 @@ test('mixed pins and repeated assertions select by priority, stop on mismatch an
   await run('.failed').catch(e=>assert.match(e.message,/fail|assert/i));
   assert.deepEqual(samples.filter(s=>s.stepLabel?.startsWith('confirmed.')).map(s=>[s.stepLabel,s.outcome]),[['confirmed.result','failed_assertion']]);
 });
+
+test('generated assertion lists survive frozen locks and reject side effects or undeclared locator variables',async t=>{
+  const {options,lock}=await setup(t);
+  const {inferVersion,validate}=await import('../dist/schemas/index.js');
+  const step={id:'check',ai:{instruction:'Check the order status and receipt',mode:'compiled',action:'assert'}};
+  const output=['status','receipt'].map(value=>({assertText:{locators:[{by:'id',value},{by:'css',value:'.'+value}],expected:'Renewed'}}));
+  for(const unsafe of [{click:{css:'button'}},{type:{css:'input',value:'order'}},
+    {assertText:{locators:[{by:'id',value:'${secret.missing}'}],expected:'Renewed'}}]){
+    await assert.rejects(compileSteps([step],{...options,provider:async()=>[output[0],unsafe]}),/assertions|unsafe/);
+  }
+  const actual=await compileSteps([step],{...options,provider:async()=>output});
+  assert.deepEqual(await compileSteps([step],{...options,frozen:true}),actual);
+  const value=await lock();
+  assert.equal(inferVersion('journey-lock',value),'1.1.0');
+  assert.deepEqual(validate('journey-lock','1.1.0',value),[]);
+  assert.deepEqual(value.scenarios.shop.steps[0].actions,output);
+});

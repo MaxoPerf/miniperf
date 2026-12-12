@@ -1,5 +1,5 @@
 import {maxCompiledActions} from '../journey/twin.js';
-import { archiveSchema, lockSchema } from '../journey/artifacts.js';
+import { archiveSchema, lockSchema, originalLockSchema } from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
@@ -272,9 +272,18 @@ export const journeyContracts = [
       'Initial offline structural completion and validation for native journey YAML.',
   },
   {
+    kind:'lock',version:'1.1.0' as const,
+    schema:{
+      ...z.toJSONSchema(lockSchema,{reused:'ref'}),
+      $id:'urn:miniperf:journey-lock:1.1.0',
+      title:'MiniPerf compilation lock',
+    },
+    changes:'Allow ordered locator alternatives on generated clicks, typing and text assertions.',
+  },
+  {
     kind: 'lock',
     schema: {
-      ...z.toJSONSchema(lockSchema, { reused: 'ref' }),
+      ...z.toJSONSchema(originalLockSchema, { reused: 'ref' }),
       $id: 'urn:miniperf:journey-lock:1.0.0',
       title: 'MiniPerf compilation lock',
     },

@@ -1,3 +1,4 @@
+import {locators,maxCompiledActions} from './twin.js';
 import { z } from 'zod';
 export const selectionAnswer = z.strictObject({
   questionId: z.string().uuid(),
@@ -12,7 +13,7 @@ const selector = z.union([
   z.strictObject({ testId: text }),
   z.strictObject({ text }),
 ]);
-const action = z.union([
+const originalAction = z.union([
   z.strictObject({ go: text }),
   z.strictObject({ click: selector }),
   z.strictObject({
@@ -35,7 +36,13 @@ const action = z.union([
   z.strictObject({ assertText: z.strictObject({ css: text, expected: text }) }),
   z.strictObject({ press: z.strictObject({ css: text, key: text }) }),
 ]);
-export const actions = z.array(action).min(1).max(40);
+const action = z.union([
+  ...originalAction.options,
+  z.strictObject({ click: z.strictObject({ locators }) }),
+  z.strictObject({ type: z.strictObject({ locators, value: text }) }),
+  z.strictObject({ assertText: z.strictObject({ locators, expected: text }) }),
+]);
+export const actions = z.array(action).min(1).max(maxCompiledActions);
 // A model may never emit an executable call. Only a source-owned instruction
 // can add one to a lock, and replay checks it again against the current source.
 export const scheduled = z.strictObject({
@@ -68,6 +75,16 @@ export const lockSchema = z.strictObject({
   version: z.literal(1),
   compiler: text,
   scenarios: z.record(z.string(), scenario),
+});
+// Keep the published 1.0.0 reader available for schema negotiation.
+const originalEntry = entry.extend({
+  actions: z.union([z.array(originalAction).min(1).max(40),z.tuple([scheduled])]),
+});
+export const originalLockSchema = lockSchema.extend({
+  scenarios: z.record(z.string(),scenario.extend({
+    steps:z.array(originalEntry),
+    inactive:z.array(originalEntry).optional(),
+  })),
 });
 const names = z.array(z.string().regex(/^[A-Za-z_]\w*$/)).max(2048);
 export const source = z.strictObject({

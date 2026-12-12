@@ -1087,6 +1087,25 @@ For a mixed sequence, the following example assumes a login form and two configu
 
 Treat inactive forms as project source. They travel with the YAML during exchange. Use variable references for sensitive data. Scripts and nested actions are rejected even when inactive.
 
+### Generate repeated assertions with a provider
+
+If you want a provider to write the checks, leave out `compiled`. Describe each expected result and its selectors. This example uses the library fixture after reserving the book.
+
+```yaml
+- id: check-reservation
+  ai:
+    mode: compiled
+    action: assert
+    instruction: >
+      Check that output#status says Reserved. Try ID reservation-status first,
+      then CSS output#status. Also check that the button says Reserve book.
+      Try ID reserve first, then CSS button#reserve.
+```
+
+Compile and inspect the lock before frozen replay. For this instruction, look for two separate `assertText` entries with the expected text and selector order from the [reviewed example](../examples/journey/twins.yaml). A model can omit a check or choose the wrong selector. Pin the reviewed list in the YAML when you need the exact checks on every run. Generated `action: assert` steps accept text assertions only. A generated click, navigation or input fails validation.
+
+For live compilation, `--allow-generated` permits immediate execution of the generated checks. The compiler sends the instruction and directives without page content. Explicit tool grants remain separate. Interactive selection of a live click target still binds one observed element per decision.
+
 If you originally generated actions with a provider, the lock can retain them under `inactive` while a runtime instruction or an explicit pin is selected. Restore the exact previous instruction, mode, preceding steps and dependencies to reuse that entry. A changed selector or dependency can require compilation again. The same review requirement applies to restored model actions. Commit the reviewed lock with the source. Older builds with a strict lock reader may reject the optional `inactive` field.
 
 ## Answer an ambiguous click during live compilation

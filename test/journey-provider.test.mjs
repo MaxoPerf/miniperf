@@ -248,3 +248,12 @@ test('Claude vision requires one successful result and never accepts intermediat
     await assert.rejects(client.decide('inspect',evidence),/invalid_response/);
   }
 });
+
+test('compile providers return repeated text checks with ordered fallback selectors',async t=>{
+  const steps=['status','receipt'].map(value=>({assertText:{locators:[{by:'id',value},{by:'css',value:'.'+value}],expected:'Renewed'}}));
+  const {options,calls}=await fixture(t,n=>n===1?{steps}:{steps:[{assertText:{locators:[],expected:'Renewed'}}]});
+  const provider=createProvider(options);
+  assert.deepEqual(await provider.compile('Check status and receipt for Renewed'),steps);
+  assert.match(JSON.stringify(calls[0].messages),/ordered alternatives/);
+  await assert.rejects(provider.compile('Check status'),/invalid_response/);
+});

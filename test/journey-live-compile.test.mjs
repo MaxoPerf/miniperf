@@ -326,3 +326,27 @@ live('live review matches declared page maps by URL, literal title and selector 
   assert.deepEqual(result.suggestions[0].matches,[{target:'books.old',by:'label'}]);
   assert.equal(await readFile(lock,'utf8'),baseline);
 });
+
+live('text-only compilation can return repeated checks without observing or clicking the live page',async t=>{
+  const {file,root,lock,options,traffic}=await fixture(t,{id:'confirmed',ai:{
+    action:'assert',instruction:'Check #first and #second for Duplicate using .old as first choice'
+  }});
+  const actions=['first','second'].map(value=>({assertText:{locators:[{by:'css',value:'.old'},{by:'id',value}],expected:'Duplicate'}}));
+  let calls=0;
+  const provider={compile:async(_,tools,page)=>{
+    calls++;
+    assert.equal(page,undefined);
+    return actions;
+  }};
+  await assert.rejects(compileJourney(file,{...options,compileProvider:provider}),/allow-generated/);
+  assert.equal(calls,0);
+  await compileJourney(file,{...options,allowGenerated:true,compileProvider:provider});
+  assert.equal(calls,1);
+  assert.deepEqual(parse(await readFile(lock,'utf8')).scenarios.shop.steps[0].actions,actions);
+  const samples=[];
+  const result=await runJourney(file,{signal:options.signal,frozen:true,allowGenerated:true,trustTools:true,
+    sample:row=>samples.push(row),directory:join(root,'frozen')});
+  assert.equal(result.completed,1);
+  assert.deepEqual(samples.filter(row=>row.label==='confirmed'&&row.sampleKind==='step').map(row=>row.stepLabel),['confirmed.1','confirmed.2']);
+  assert.ok(!traffic.some(([p])=>p==='/cart'));
+});

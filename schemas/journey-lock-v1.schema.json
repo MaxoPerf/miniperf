@@ -315,6 +315,77 @@
             "press"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "click": {
+              "type": "object",
+              "properties": {
+                "locators": {
+                  "$ref": "#/$defs/__schema4"
+                }
+              },
+              "required": [
+                "locators"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "click"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "object",
+              "properties": {
+                "locators": {
+                  "$ref": "#/$defs/__schema4"
+                },
+                "value": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              "required": [
+                "locators",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "assertText": {
+              "type": "object",
+              "properties": {
+                "locators": {
+                  "$ref": "#/$defs/__schema4"
+                },
+                "expected": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              "required": [
+                "locators",
+                "expected"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "assertText"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -385,8 +456,41 @@
           "additionalProperties": false
         }
       ]
+    },
+    "__schema4": {
+      "minItems": 1,
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/__schema5"
+      }
+    },
+    "__schema5": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "string",
+          "enum": [
+            "id",
+            "name",
+            "css",
+            "xpath",
+            "linktext"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        }
+      },
+      "required": [
+        "by",
+        "value"
+      ],
+      "additionalProperties": false
     }
   },
-  "$id": "urn:miniperf:journey-lock:1.0.0",
+  "$id": "urn:miniperf:journey-lock:1.1.0",
   "title": "MiniPerf compilation lock"
 }

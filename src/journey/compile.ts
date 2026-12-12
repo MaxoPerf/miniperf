@@ -200,7 +200,8 @@ function validate(output:unknown, instruction:string, where:string): Entry['acti
       if (!['http:','https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw invalid();
     }
     const spec = Object.values(step)[0];
-    const fields = typeof spec === 'string' ? [spec] : Object.values(spec) as string[];
+    const fields = typeof spec === 'string' ? [spec] : Object.values(spec).flatMap(
+      field=>Array.isArray(field)?field.map(locator=>locator.value as string):[field as string]);
     for (const field of fields) {
       for (const ref of field.match(/\$\{[^}]*\}/g) ?? []) {
         if (!instruction.includes(ref)) throw invalid();
@@ -356,6 +357,10 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       chain.push(()=>{inputHash=prefix=hash([prefix,step]);return true;});
       const pinnedAction=compiledTwin(ai,step.save,mode,where);
       const cached=prior.get(id);
+      const checkIntent=(output:Entry['actions'])=>{
+        if(ai.action==='assert'&&output.some(action=>!('assertText' in action)))
+          throw Error(where+': expected only text assertions for this generated AI check');
+      }
       // A mode switch must never dispatch the old action. Keep it only for exact
       // source, prefix and dependency matches when the author restores that mode.
       if(cached&&(mode==='runtime'||pinnedAction)) inactive.push(cached);
@@ -372,16 +377,15 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
         materialize.push(()=>result.push(active));
         continue;
       }
+      const {ai:_,mode:__,directives:___,instructions:____,...metadata}=step;
+      const group=(steps:Action[])=>({...metadata,transaction:metadata.label??id,steps});
       if(pinnedAction){
-        const {ai:_,mode:__,directives:___,instructions:____,...metadata}=step;
         const grouped=pinnedAction.length>1||pinnedAction[0].id!==undefined;
         const selected=stopped&&target?.child!==undefined?pinnedAction.slice(0,target.child+1):pinnedAction;
         const children=selected.map(({action,id:child},i)=>grouped
           ?{id:id+'.'+(child??i+1),...(ai.action==='read'?{save:step.save}:{}),...action}
           :{...metadata,...action});
-        const active=grouped
-          ?{...metadata,transaction:metadata.label??id,steps:children}
-          :children[0];
+        const active=grouped?group(children):children[0];
         let announced=false;
         jobs.set(pathId,async execute=>{
           if(!announced){progress('pinned');announced=true;}
@@ -422,6 +426,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
             throw Error(where+': modified native compilation lock');
           }
         }
+        if (reuse) checkIntent(cached.actions);
         if (reuse && !(options.step && selected)) {
           compiled = cached;
           progress('cached');
@@ -450,7 +455,8 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
             if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
             const access=names.length?options.toolAccess!(names):undefined;
-            const page=await options.live?.evidence(instruction);
+            // Text checks need no live page or click authority.
+            const page=await options.live?.evidence(instruction,ai.action);
             shared=!!page;
             progress('inferring');
             try {
@@ -464,6 +470,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
             if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
           }
           const resolved = scheduledActions?lockedActions.parse(scheduledActions):validate(output,instruction,where);
+          checkIntent(resolved);
           if(shared&&resolved.length!==1) throw Error(where+': expected one live target');
           progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
           compiled = {id,sourceHash:inputHash??'',provider:provenance,outputHash:hash(answer?[resolved,answer]:resolved),actions:resolved,...(answer?{answer}:{})};
@@ -479,10 +486,9 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
         }
         if(generated) options.onProviderActions?.(id,compiled.provider);
         for (const [i,action] of compiled.actions.entries()) {
-          const {ai:_,mode:__,...metadata} = step;
-          if (i > 0) metadata.id = id+'.'+(i+1);
+          const identity=compiled.actions.length>1?{id:id+'.'+(i+1)}:metadata;
           const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
-          activeSteps.push({...metadata,...active});
+          activeSteps.push({...identity,...active});
         }
         generatedAction=generated;
         resolvedEntry=compiled;
@@ -503,7 +509,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
         advance();
         if((reusable()&&!(options.step&&selected))||native)await dispatch(false);
       });
-      materialize.push(()=>result.push(...activeSteps));
+      materialize.push(()=>result.push(activeSteps.length>1?group(activeSteps):activeSteps[0]));
     }
     return result;
   }

@@ -95,7 +95,7 @@ export function liveDriver(bundle:Project,options:Settings){
             if(options.evaluator.supportsVision===false)throw Error('Runtime AI requires a visual provider');
           }
           runtimeSteps.push(step);
-        }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act')throw unsupported();
+        }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act'&&ai.action!=='assert')throw unsupported();
       }
       if(['scriptEval','storeEval','assertEval','upload','screenshot','switchFrame','repeat','if','for-each','steps','do','then','else'].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
       headers.set(key,layers);
@@ -194,7 +194,11 @@ export function liveDriver(bundle:Project,options:Settings){
       choice={element:selected.element,target,id:selected.id,page:current};
       return {actions:[{click:target}],answer};
     },
-    async evidence(instruction:string):Promise<LiveEvidence>{
+    async evidence(instruction:string,intent?:unknown):Promise<LiveEvidence|undefined>{
+      if(intent==='assert'){
+        if(!options.allowGenerated)throw Error('Review generated checks before enabling --allow-generated.');
+        return;
+      }
       if(!/^(?:click|choose|select|tap|press|activate)\s/i.test(instruction))
         throw Error('A live provider needs an explicit click instruction. Use an assertion or a native step for other actions.');
       if(!options.sharePage||!options.allowGenerated)
