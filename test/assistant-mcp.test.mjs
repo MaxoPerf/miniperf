@@ -223,8 +223,15 @@ test('agent compares and pins a scenario only with fresh source and consent',asy
       assert.equal(await readFile(file,'utf8'),original);
     }else{
       assert.equal(body(result).snapshot,fresh.snapshot);
+      await writeFile(flow,'steps: [{ai: "Click #reviewed"}]');
+      const only='shared.yml';
+      const update=body(await call('flow_compare',{only}));
+      assert.deepEqual(update.changed,[only]);
+      assert.doesNotMatch(JSON.stringify(update),/reviewed/);
+      assert.equal((await call('flow_pin',{revision:update.revision})).isError,true);
+      assert.equal(body(await call('flow_pin',{only,revision:update.revision})).snapshot,update.snapshot);
       await rm(flow);
-      assert.equal(body(await call('flow_resolve')).scenarios[0].flowSnapshot,fresh.snapshot);
+      assert.equal(body(await call('flow_resolve')).scenarios[0].flowSnapshot,update.snapshot);
     }
   }
 });

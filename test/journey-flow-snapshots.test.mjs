@@ -115,13 +115,15 @@ test('Chrome clicks the reviewed page-map target for each consumer in a clean re
   for(const s of Object.values(doc.scenarios)) s.steps.unshift({go:'http://127.0.0.1:'+server.address().port+'/'});
   await write('miniperf.yaml',stringify(doc));
   for(const scenario of ['old','next']){
-    if(scenario==='next') await write('page.yaml','elements: {buy: {css: "#second"}}');
     const {revision}=sdk.previewFlowSnapshot(file,scenario);
     await sdk.pinJourneyFlows(file,scenario,revision);
   }
+  await rm(join(root,'flows'),{recursive:true});
+  await write('page.yaml','elements: {buy: {css: "#second"}}');
+  const repair=sdk.previewFlowSnapshot(file,'next',undefined,'page.yaml');
+  await sdk.pinJourneyFlows(file,'next',repair.revision,undefined,'page.yaml');
   const signal=AbortSignal.timeout(45000);
   await sdk.compileJourney(file,{signal});
-  await rm(join(root,'flows'),{recursive:true});
   await rm(join(root,'page.yaml'));
   const archive=join(root,'bundle.json'),copy=join(root,'restored');
   const {revision}=sdk.previewJourneyBundle(file);
@@ -134,4 +136,45 @@ test('Chrome clicks the reviewed page-map target for each consumer in a clean re
     assert.equal(report.completed,1);
   }
   assert.deepEqual(hits,['/first','/second']);
+});
+
+test('review a single page repair with deleted flow sources and reject revision substitution',async t=>{
+  const {root,file,cli,write}=await fixture(t);
+  const review=(...args)=>cli('--scenario','old','--only','page.yaml',...args);
+  await assert.rejects(review(),/existing pinned/);
+  const original=sdk.previewFlowSnapshot(file,'old');
+  await sdk.pinJourneyFlows(file,'old',original.revision);
+  await write('page.yaml','elements: {buy: {css: "#fixed"}}');
+  const full=sdk.previewFlowSnapshot(file,'old');
+  const preview=await review();
+  assert.equal(preview.snapshot,full.snapshot);
+  assert.notEqual(preview.revision,full.revision);
+  await assert.rejects(review('--apply','--revision',full.revision),/revision/);
+  await assert.rejects(review('--restore',original.snapshot),/without --restore/);
+  await rm(join(root,'flows'),{recursive:true});
+  const diff=await review('--show-source');
+  assert.deepEqual(diff.changed,['page.yaml']);
+  assert.equal(diff.sources.length,1);
+  assert.match(diff.sources[0].before,/#first/);
+  assert.match(diff.sources[0].after,/#fixed/);
+  await write('page.yaml','elements: {buy: {css: "#new"}}');
+  await assert.rejects(review('--apply','--revision',preview.revision),/revision/);
+  const fresh=sdk.previewFlowSnapshot(file,'old',undefined,'page.yaml');
+  const pinned=await review('--apply','--revision',fresh.revision);
+  await rm(join(root,'page.yaml'));
+  assert.equal(pinned.snapshot,fresh.snapshot);
+  assert.deepEqual(pinned.files.filter(f=>f.path!=='page.yaml'),original.files.filter(f=>f.path!=='page.yaml'));
+  await sdk.compileJourney(file,{scenario:'old',signal:new AbortController().signal});
+});
+
+test('one-file pin cannot expand the reviewed dependency graph',async t=>{
+  const {file,write}=await fixture(t);
+  const first=sdk.previewFlowSnapshot(file,'old');
+  await sdk.pinJourneyFlows(file,'old',first.revision);
+  const original=await readFile(file,'utf8');
+  await write('flows/form.yaml','steps: [{use: ./unreviewed.yaml}]');
+  await write('flows/unreviewed.yaml','steps: [{click: shop.buy}]');
+  assert.throws(()=>sdk.previewFlowSnapshot(file,'old',undefined,'flows/form.yaml'),/immutable pin/);
+  assert.throws(()=>sdk.previewFlowSnapshot(file,'old',undefined,'../other'),/existing pinned/);
+  assert.equal(await readFile(file,'utf8'),original);
 });

@@ -31,7 +31,7 @@ export function readProject(file:string,selected?:string,browserOverride?:string
   return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride,temporary);
 }
 
-export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[],temporary?:string[],upstream=false) {
+export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[],temporary?:string[],upstream:boolean|Pins=false) {
   const doc=parseDocument(text,{prettyErrors:false});
   const dependencies=new Map<string,string>();
   const issue=doc.errors[0]??doc.warnings[0];
@@ -60,7 +60,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(row.driver!==undefined && !['playwright','native'].includes(String(row.driver))) throw Error('Unsupported journey driver');
     const scenario=fields(scenarios[name],name);
     only(scenario,['flowSnapshot','steps','headers','variables','browser','browsers','hooks','ai','directives','instructions'],name);
-    const snapshot=!upstream&&scenario.flowSnapshot!==undefined?readSnapshot(root,scenario.flowSnapshot):undefined;
+    const snapshot=typeof upstream==='object'?{pins:upstream,hashes:{}}:
+      !upstream&&scenario.flowSnapshot!==undefined?readSnapshot(root,scenario.flowSnapshot):undefined;
     const {steps,pins,resolution}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
       pins:snapshot?.pins,frozen:!!snapshot,...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
       pages:project.pages as Record<string,string>|undefined

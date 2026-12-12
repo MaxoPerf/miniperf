@@ -175,24 +175,24 @@ export class AssistantService {
     signal.throwIfAborted();
     return executeDebug(current.plan,signal);
   }
-  async compareFlows(path:string,scenario:string,restore?:string) {
+  async compareFlows(path:string,scenario:string,restore?:string,only?:string) {
     try {
       const file=await this.read(path,true);
       const {previewFlowSnapshot}=await import('../journey/pin-flows.js');
-      return previewFlowSnapshot(file.path,scenario,restore);
+      return previewFlowSnapshot(file.path,scenario,restore,only);
     } catch {throw Error('Cannot compare flows. Check the scenario and its dependencies locally.');}
   }
-  async pinFlows(path:string,scenario:string,revision:string,restore:string|undefined,approve:(review:string)=>Promise<boolean>,signal:AbortSignal){
+  async pinFlows(path:string,scenario:string,revision:string,restore:string|undefined,approve:(review:string)=>Promise<boolean>,signal:AbortSignal,only?:string){
     if(!this.allowWrites) throw Error('Enable workspace writes before pinning flows');
-    const review=await this.compareFlows(path,scenario,restore);
+    const review=await this.compareFlows(path,scenario,restore,only);
     if(review.revision!==revision) throw Error('Stale flow revision. Compare again.');
     signal.throwIfAborted();
-    if(!await approve(JSON.stringify({path,scenario,revision,snapshot:review.snapshot,
+    if(!await approve(JSON.stringify({path,scenario,revision,only,snapshot:review.snapshot,
       previous:review.previous,added:review.added,removed:review.removed,changed:review.changed}))) throw Error('Flow update declined');
     const {pinJourneyFlows}=await import('../journey/pin-flows.js');
     const file=await this.read(path,true);
     signal.throwIfAborted();
-    try {return await pinJourneyFlows(file.path,scenario,revision,restore);}
+    try {return await pinJourneyFlows(file.path,scenario,revision,restore,only);}
     catch {throw Error('Cannot update flows. Check local files and compare again.');}
   }
   async resolveFlows(path:string,scenario?:string) {

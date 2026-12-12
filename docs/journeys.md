@@ -490,6 +490,20 @@ Commit the YAML, the reviewed lock and the referenced `flow-snapshots` directory
 
 The runner verifies every digest and uses only the pinned copies, including when upstream files have disappeared. If a copy is missing or damaged, restore it from version control. Data, tools and browser uploads retain their own dependency checks. Project export includes the snapshots currently referenced by scenarios. Keep older snapshot directories in version control for rollback.
 
+### Update a single pinned file
+
+Suppose the shared flow has changed, but you only want a correction to its instructions. After pinning the reader scenario above, edit `examples/journey/style.md`. Choose the exact path in the snapshot manifest, relative to the project file.
+
+```sh
+node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --only style.md --show-source
+node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --only style.md --apply --revision REVISION
+node dist/cli.js compile examples/journey/guidance.yaml --scenario reader
+```
+
+The same command works for a page map or a nested flow. For example, use `--only pages/cart.yaml` to take a selector repair. Every reference to that file in the selected scenario picks up the change. Other scenarios and other pinned files stay unchanged, even if their upstream files have disappeared. Adding or removing dependencies requires a full review. A full preview and a single-file preview have distinct revision tokens. Restore a snapshot separately.
+
+Agents pass the same `only` path to both `flow_compare` and `flow_pin`. The client still needs write access and user confirmation. The [SDK example](../examples/journey/snapshot.mjs) updates one file after removing another upstream dependency.
+
 ### Restore a previous snapshot
 
 Use the old snapshot hash in both commands. The first prints a fresh review revision even when upstream sources are gone. Use that revision in the second command and recompile the selected scenario.

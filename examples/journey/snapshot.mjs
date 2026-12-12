@@ -16,12 +16,12 @@ try {
   assert.deepEqual(first.added,['reserve.yaml','style.md']);
   await pinJourneyFlows(file,'reader',first.revision);
   await writeFile(join(root,'style.md'),'Use the updated library guide.\n');
-  const change=compareFlowSources(file,'reader');
+  await rm(join(root,'reserve.yaml'));
+  const change=compareFlowSources(file,'reader',undefined,'style.md');
   assert.deepEqual(change.changed,['style.md']);
   console.log(change.sources);
-  await pinJourneyFlows(file,'reader',change.revision);
+  await pinJourneyFlows(file,'reader',change.revision,undefined,'style.md');
   await rm(join(root,'style.md'));
-  await rm(join(root,'reserve.yaml'));
   const rollback=previewFlowSnapshot(file,'reader',first.snapshot);
   await pinJourneyFlows(file,'reader',rollback.revision,first.snapshot);
   const [restored]=planJourney(file,{explain:true});

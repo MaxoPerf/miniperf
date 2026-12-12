@@ -37,7 +37,7 @@ function replacePin(text:string,scenario:string,snapshot:string){
   return result;
 }
 
-function prepare(input:string,scenario:string,restore?:string){
+function prepare(input:string,scenario:string,restore?:string,only?:string){
   const file=resolve(input);
   const root=dirname(file);
   if(!scenario||realpathSync(root)!==root||!/[.]ya?ml$/i.test(file)) throw Error('Select one scenario in a local YAML project');
@@ -49,7 +49,17 @@ function prepare(input:string,scenario:string,restore?:string){
   const previous=doc.getIn(['scenarios',scenario,'flowSnapshot']);
   const before:Pins=previous===undefined?Object.create(null):readSnapshot(root,previous).pins;
   let pins:Pins;
-  if(restore!==undefined){
+  if(only!==undefined){
+    if(restore!==undefined||!only||!Object.hasOwn(before,only))
+      throw Error('Select one existing pinned path without --restore');
+    // Validate the old closure before reading a path from the manifest.
+    parseProject(text,file,scenario);
+    const bytes=readBundleFile(root,only,1048576);
+    const content=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+    pins={...before,[only]:{content,sha256:hashBytes(bytes)}};
+    // No disk fallback. A dependency graph change requires a full review.
+    parseProject(text,file,scenario,undefined,undefined,pins);
+  }else if(restore!==undefined){
     pins=readSnapshot(root,restore).pins;
   }else{
     const {plans}=parseProject(text,file,scenario,undefined,undefined,true);
@@ -62,8 +72,8 @@ function prepare(input:string,scenario:string,restore?:string){
   const {snapshot,files}=describePins(pins);
   const updated=previous===snapshot?text:replacePin(text,scenario,snapshot);
   if(restore!==undefined) parseProject(updated,file,scenario);
-  const revision=hashBytes(JSON.stringify([basename(file),hashBytes(bytes),scenario,snapshot,restore??null]));
-  const summary={scenario,previous:typeof previous==='string'?previous:null,snapshot,revision,files,
+  const revision=hashBytes(JSON.stringify([basename(file),hashBytes(bytes),scenario,snapshot,restore??null,...(only===undefined?[]:[only])]));
+  const summary={scenario,...(only===undefined?{}:{only}),previous:typeof previous==='string'?previous:null,snapshot,revision,files,
     added:files.filter(f=>!before[f.path]).map(f=>f.path),
     removed:Object.keys(before).filter(path=>!pins[path]).sort(),
     changed:files.filter(f=>before[f.path]&&before[f.path].sha256!==f.sha256).map(f=>f.path)};
@@ -71,21 +81,21 @@ function prepare(input:string,scenario:string,restore?:string){
 }
 
 /** Review only. No YAML, snapshots or compilation locks are written. */
-export function previewFlowSnapshot(file:string,scenario:string,restore?:string){
-  return prepare(file,scenario,restore).summary;
+export function previewFlowSnapshot(file:string,scenario:string,restore?:string,only?:string){
+  return prepare(file,scenario,restore,only).summary;
 }
 
 // Local review only. The agent surface deliberately has no source-text option.
-export function compareFlowSources(file:string,scenario:string,restore?:string){
-  const {summary,pins,before}=prepare(file,scenario,restore);
+export function compareFlowSources(file:string,scenario:string,restore?:string,only?:string){
+  const {summary,pins,before}=prepare(file,scenario,restore,only);
   const sources=[...summary.added,...summary.removed,...summary.changed].sort().map(path=>({
     path,before:before[path]?.content??null,after:pins[path]?.content??null
   }));
   return {...summary,sources};
 }
 
-export async function pinJourneyFlows(input:string,scenario:string,revision:string,restore?:string){
-  const {file,root,pins,updated,summary,read,bytes}=prepare(input,scenario,restore);
+export async function pinJourneyFlows(input:string,scenario:string,revision:string,restore?:string,only?:string){
+  const {file,root,pins,updated,summary,read,bytes}=prepare(input,scenario,restore,only);
   if(revision!==summary.revision) throw Error('Project or flow revision changed. Review the current preview.');
   if(summary.previous===summary.snapshot) return summary;
   if(!restore) await saveSnapshot(root,pins);
