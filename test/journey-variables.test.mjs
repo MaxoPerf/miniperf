@@ -1,0 +1,131 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync, writeFileSync, rmSync, symlinkSync} from 'node:fs';
+import {join} from 'node:path';
+import {assign, createVariables, interpolate, SharedState} from '../dist/journey/variables.js';
+
+test('references preserve types, avoid recursive expansion and reject unknown or inherited names', () => {
+  const scope = {user:{age:20},nested:[false,null,{id:'${secret.bad}'}]};
+  const result = interpolate({age:'${user.age}',msg:'age-${user.age}',a:['${nested.0}','${nested.1}','${nested.2}']},scope);
+  assert.deepEqual(result,{age:20,msg:'age-20',a:[false,null,{id:'${secret.bad}'}]});
+  result.a[2].id='changed';
+  assert.equal(scope.nested[2].id,'${secret.bad}');
+  for(const path of ['missing','__proto__','user.constructor','nested.toString','user..age'])
+    assert.throws(()=>interpolate('${'+path+'}',scope));
+  assert.throws(()=>interpolate('x${user}',scope),/scalar/);
+  assert.equal(interpolate('$${user.age}',scope),'${user.age}');
+  assert.throws(()=>assign(scope,'user.__proto__.foo',1));
+  assert.throws(()=>assign(scope,'config.key',1));
+});
+
+test('project settings and user data survive iterations, while temporary bindings reset', () => {
+  const project={config:{host:'A',base:'https://${config.host}'},profiles:{qa:{host:'${env.APP}'}},
+    datasets:{users:{rows:[{email:'one'},{email:'two'}]}},
+    variables:{user:{email:'${data.users.email}'},greeting:'Hi ${user.email}',pin:'${secret.PIN}'}};
+  const vars = createVariables(project,'.',{profile:'qa',env:{APP:'shop.example'},secrets:{PIN:'abc123'}});
+  const first=vars.user(1,{variables:{greeting:'Welcome ${user.email}'}}), second=vars.user(2);
+  const scope=first(1);
+  assert.equal(scope.greeting,'Welcome one');
+  assert.equal(second(1).greeting,'Hi two');
+  assert.equal(scope.config.base,'https://shop.example');
+  assert.equal(scope.pin,'abc123');
+  assert.equal(vars.redact('pin=abc123'),'pin=[REDACTED]');
+  assign(scope,'user.address.city','Milan');
+  assign(scope,'name','private');
+  assert.equal(first(2).user.address.city,'Milan');
+  assert.equal(first(2).name,undefined);
+  assert.equal(second(2).user.address,undefined);
+  assert.throws(()=>vars.user(3)(1),/exhausted/);
+  assert.throws(()=>createVariables(project,'.',{profile:'bad'}),/profile/);
+  assert.throws(()=>createVariables({config:{a:'${config.b}',b:'${config.a}'}},'.'),/cycle/);
+});
+
+test('CSV rows are partitioned, quoted and bound inside the project only', t => {
+  const root=mkdtempSync(join(process.cwd(),'.vars-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  writeFileSync(join(root,'users.csv'),'email,id\n"a,a",1\nb,2\nc,3\nd,4');
+  const spec={file:'users.csv',allocation:'unique-per-iteration',exhaustion:'reuse'};
+  const project={datasets:{users:spec}};
+  const a=createVariables(project,root,{partition:{index:0,count:2}}).user(1);
+  const b=createVariables(project,root,{partition:{index:1,count:2}}).user(1);
+  assert.deepEqual([a(1),b(1),a(2),b(2),a(3)].map(s=>s.data.users.email),['a,a','b','c','d','a,a']);
+  spec.file='../package.json';
+  assert.throws(()=>createVariables(project,root),/outside/);
+  symlinkSync(process.cwd(),join(root,'external'),'junction');
+  spec.file='external/package.json';
+  assert.throws(()=>createVariables(project,root),/outside/);
+});
+
+test('shared values, FIFO, barriers, timeouts and cancellation are isolated per run', async () => {
+  const shared=new SharedState();
+  const waiting=shared.wait('ready',1000);
+  shared.publish('ready',false);
+  assert.equal(await waiting,false);
+  assert.equal(shared.increment('n',2),2);
+  assert.equal(shared.increment('n'),3);
+  assert.equal(new SharedState().increment('n'),1);
+  const item=shared.pop('jobs',1000);
+  shared.push('jobs',1);
+  shared.push('jobs',2);
+  assert.equal(await item,1);
+  assert.equal(await shared.pop('jobs',1000),2);
+  await Promise.all([shared.barrier('users',2,1000),shared.barrier('users',2,1000)]);
+  await assert.rejects(shared.wait('absent',1),/timed out/);
+  const cancel=new AbortController();
+  const stopped=shared.pop('jobs',1000,cancel.signal);
+  cancel.abort();
+  await assert.rejects(stopped,{name:'AbortError'});
+  shared.push('jobs',3);
+  assert.equal(await shared.pop('jobs',1000),3);
+});
+
+test('configuration sets can be layered, profiled, overridden and explained', () => {
+  const project={config:{region:'default',url:'https://${config.region}'},
+    profiles:{local:{region:'west',port:80},proxy:{port:443},qa:{extends:['local','proxy'],secure:true}}};
+  const vars=createVariables(project,'.',{profile:'qa'});
+  assert.deepEqual(vars.config,{region:'west',url:'https://west',port:443,secure:true});
+  assert.deepEqual(vars.sources,{region:'profiles.local',url:'config',port:'profiles.proxy',secure:'profiles.qa'});
+  assert.throws(()=>createVariables({profiles:{loop:{extends:'loop'}}},'.',{profile:'loop'}),/cycle/);
+  assert.throws(()=>createVariables({profiles:{qa:{extends:'missing'}}},'.',{profile:'qa'}),/profile/);
+});
+
+test('generated rows respect runner partitions, shared.name aliases and await cancellation', async () => {
+  const project={datasets:{users:{generate:{username:'user-${row.id}',id:'${row.id}'}}},
+    variables:{shared:{done:0},user:{name:'${data.users.username}'}}};
+  const vars=createVariables(project,'.',{partition:{index:1,count:3}});
+  const a=vars.user(1)(1), b=vars.user(2)(1);
+  assert.equal(a.user.name,'user-2');
+  assert.equal(b.data.users.id,5);
+  assert.equal(vars.shared.increment('shared.done'),1);
+  assert.equal(interpolate('${shared.done}',a),1);
+  const queued=vars.shared.wait('value',100);
+  vars.shared.publish('shared.value',{first:true});
+  const result=await queued;
+  result.first=false;
+  assert.equal(interpolate('${shared.value.first}',b),true);
+  await assert.rejects(vars.shared.wait('never',-1),/timeout/);
+  assert.throws(()=>vars.shared.publish('shared.__proto__',{}));
+  await assert.rejects(vars.shared.barrier('stuck',2,1),/timed out/);
+  await vars.shared.barrier('stuck',1,100);
+});
+
+test('rejects invalid scope declarations and bulk credential references', () => {
+  const cyclic={};
+  cyclic.alias=cyclic;
+  assert.throws(()=>interpolate(cyclic,{}),/cyclic/i);
+  for(const key of ['env','secret']) {
+    assert.throws(()=>interpolate('${'+key+'}',{[key]:{token:'private'}}),/named/);
+  }
+  assert.throws(()=>createVariables({datasets:{users:{rows:[1],exhaustion:['reuse']}}},'.'),/Invalid dataset/);
+  assert.throws(()=>createVariables({},'.').user(1,{variables:{shared:{foo:1}}}),/shared/);
+  assert.throws(()=>createVariables({variables:{user:{id:3}}},'.').user(1)(1),/Read-only/);
+});
+
+test('user-specific variables support dependencies in either declaration order', () => {
+  const project={variables:{host:'${config.host}',greeting:'Hi ${user.name}',user:{name:'${user.first} ${user.last}',first:'Ann',last:'Lee'}},config:{host:'local'}};
+  const scope=createVariables(project,'.').user(1)(1);
+  assert.equal(scope.user.name,'Ann Lee');
+  assert.equal(scope.greeting,'Hi Ann Lee');
+  assert.equal(scope.host,'local');
+  assert.throws(()=>createVariables({variables:{x:'${y}',y:'${x}'}},'.').user(1)(1),/cycle/);
+});

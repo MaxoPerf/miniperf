@@ -1,0 +1,117 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expandFlows, resolveFlows } from '../dist/journey/flows.js';
+
+function project(t, files) {
+  const root = mkdtempSync(join(process.cwd(), '.flow-test-'));
+  t.after(() => rmSync(root, { recursive:true, force:true }));
+  for (const [file, content] of Object.entries(files)) {
+    const path = join(root, file);
+    mkdirSync(join(path, '..'), {recursive:true});
+    writeFileSync(path, content);
+  }
+  return root;
+}
+
+test('nested flow calls preserve typed arguments, late-bound variables and scoped AI guidance', t => {
+  const root = project(t, {
+    'flows/login.yaml': [
+      'parameters: {name: string, password: secret, tries: {type: number, default: 2}}',
+      'directives: [Use labels]',
+      'steps:',
+      '  - use: ./form.yaml',
+      '    with: {email: "${name}", pass: "${password}"}',
+      '  - repeat: ${tries}',
+      '    steps:',
+      '      - ai: {instruction: "Find ${name}", directives: [Ignore ads]}'
+    ].join('\n'),
+    'flows/form.yaml': 'steps:\n  - type: {css: "#name", value: "${email}"}\n  - type: {css: "#pass", value: "${pass}"}',
+    'guide.md': 'Test environment only'
+  });
+  const steps = [{transaction:'Login', steps:[{use:'login', mode:'runtime', with:{name:'${user.email}',password:'${secret.LOGIN}'}}]}];
+  const options = {instructions:['guide.md'], directives:['Use English'], temporary:['Try again']};
+  const {steps: result,pins,sources} = resolveFlows(steps, root, options);
+  assert.deepEqual(result[0].steps, [
+    {type:{css:'#name',value:'${user.email}'}}, {type:{css:'#pass',value:'${secret.LOGIN}'}},
+    {repeat:2,steps:[{ai:{instruction:'Find ${user.email}', mode:'runtime', directives:['Test environment only','Use English','Use labels','Ignore ads','Try again']}}]}
+  ]);
+  assert.equal(steps[0].steps[0].use,'login');
+  assert.equal(sources['steps[0].steps[0]'].file,'flows/form.yaml');
+  assert.deepEqual(Object.keys(pins).sort(), ['flows/form.yaml','flows/login.yaml','guide.md']);
+  rmSync(join(root,'flows'),{recursive:true});
+  assert.deepEqual(expandFlows(steps,root,{...options,pins,frozen:true}),result);
+  pins['flows/form.yaml'].content += ' ';
+  assert.throws(()=>expandFlows(steps,root,{...options,pins,frozen:true}), /digest/);
+});
+
+test('Use lines, immutable external lookup and page map bindings', t => {
+  const root=project(t,{
+    'flows/Sign in.yaml':'steps:\n - type: {target: login.email, value: "${NAME}"}\n - type: {target: login.password, value: "${PASS}"}',
+    'pages/login.yaml':'match: {url: "**/login", title: Login}\nelements:\n  email: {css: "#email"}\n  password: {css: "#pass"}'
+  });
+  const options={pages:{login:'pages/login.yaml'}};
+  const result=resolveFlows(['Use Sign in with NAME="Doe, Jane", PASS=secret:PASS'],root,options);
+  assert.deepEqual(result.steps,[{type:{css:'#email',value:'Doe, Jane'}},{type:{css:'#pass',value:'${secret.PASS}'}}]);
+  const ref = 'maxoperf://flows/login@3';
+  assert.deepEqual(expandFlows([{use:ref,with:{NAME:'Doe, Jane',PASS:'${secret.PASS}'}}],root,
+    {...options,pins:{[ref]:result.pins['flows/Sign in.yaml']}}),result.steps);
+});
+
+test('binding diagnostics include the call path without leaking rejected values', t => {
+  const root=project(t,{'flows/signin.yaml':'parameters: {password: secret}\nsteps:\n  - type: {css: "#pw", value: "${password}"}'});
+  for(const arg of [{password:'PRIVATE'},{unknown:'PRIVATE'},{}]){
+    assert.throws(()=>expandFlows([{use:'signin',with:arg}],root),e=>/steps\[0\].*signin.*parameter/i.test(e.message) && !e.message.includes('PRIVATE'));
+  }
+  assert.throws(()=>expandFlows([{use:'signin'}],root,{frozen:true}),/pin/);
+});
+
+test('reject nested cycles, unsafe paths and unsupported use fields', t => {
+  const root=project(t,{'flows/a.yaml':'steps: [{use: b}]','flows/b.yaml':'steps: [{use: a}]'});
+  symlinkSync(join(root,'..'),join(root,'external'));
+  assert.throws(()=>expandFlows([{use:'a'}],root), /flows\/a.yaml.*flows\/b.yaml.*flows\/a.yaml/);
+  assert.throws(()=>expandFlows([{use:'../package.json'}],root), /outside/);
+  assert.throws(()=>expandFlows([{use:'./external/package.json'}],root), /outside/);
+  assert.throws(()=>expandFlows([{use:'a',save:'foo'}],root), /save/);
+});
+
+test('named outputs and source step IDs remain independent across repeated calls', t => {
+  const root=project(t,{'flows/order.yaml':[
+    'outputs: [order]',
+    'steps:',
+    '  - {id: make, call: shop.create, save: order}',
+    '  - go: "https://shop.example/${order.id}"'
+  ].join('\n')});
+  const result=expandFlows([{id:'first', use:'order',save:'a'},{id:'second',use:'order',save:{order:'b'}}],root);
+  assert.deepEqual(result,[
+    {id:'first.make',call:'shop.create',save:'a'}, {go:'https://shop.example/${a.id}'},
+    {id:'second.make',call:'shop.create',save:'b'}, {go:'https://shop.example/${b.id}'},
+  ]);
+  assert.throws(()=>expandFlows([{use:'order',save:{unknown:'b'}}],root), /unknown output/i);
+});
+
+test('scoped variable escapes are not interpreted as parameters and Use does not consume natural AI instructions', t => {
+  const root=project(t,{'flows/greet.yaml':'steps:\n - ai: "Use the welcome message including $\${TOKEN}"'});
+  assert.deepEqual(expandFlows([{use:'greet'}],root),[{ai:'Use the welcome message including $$'+'{TOKEN}'}]);
+});
+
+test('rejects invalid pin, excessive depth and dynamic filesystem paths', t => {
+  const root=project(t,Object.fromEntries(['a','b','c','d','e','f'].map((name,i)=>['flows/'+name+'.yaml','steps: [{use: '+String.fromCharCode(98+i)+'}]'])));
+  assert.throws(()=>expandFlows([{use:'a',sha256:'bad'}],root),/digest/);
+  assert.throws(()=>expandFlows([{use:'a'}],root),/nesting/);
+  assert.throws(()=>expandFlows([{use:'${secret.DYNAMIC}'}],root),/Invalid flow/);
+});
+
+test('AI lines containing "with" still work without an identically named flow', t => {
+  const root=project(t,{});
+  const steps=[{ai:'Use the product with the cheapest price'}];
+  assert.deepEqual(expandFlows(steps,root),steps);
+});
+
+test('step mode takes precedence over flow default and nested IDs are unique', t => {
+  const root=project(t,{'flows/login.yaml':'mode: runtime\nsteps:\n - repeat: 2\n   steps:\n     - id: enter\n       mode: compiled\n       ai: "Click Login"'});
+  const steps=expandFlows([{id:'first',use:'login'},{id:'second',use:'login'}],root);
+  assert.deepEqual(steps.map(s=>s.steps[0].id),['first.enter','second.enter']);
+  assert.deepEqual(steps.map(s=>s.steps[0].ai.mode),['compiled','compiled']);
+});

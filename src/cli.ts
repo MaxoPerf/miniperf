@@ -4,6 +4,10 @@ import {CliArgumentError, helpText, parseArguments} from './arguments.js';
 import {displayNames} from './display-names.js';
 
 async function main(argv: string[]): Promise<number> {
+  if (['plan','compile','run'].includes(argv[0])) {
+    const {journeyCommand}=await import('./journey/cli.js');
+    return journeyCommand(argv[0],argv.slice(1));
+  }
   if (argv[0] === 'tool') {
     const { runPluginTool } = await import('./plugin-tool.js');
     return runPluginTool(argv.slice(1), process.cwd());

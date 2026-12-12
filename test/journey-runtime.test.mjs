@@ -1,0 +1,112 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright-core';
+import {evaluateRuntime} from '../dist/journey/runtime.js';
+
+const executablePath = process.env.MINIPERF_TEST_CHROME;
+const native = {skip: !executablePath && 'Set MINIPERF_TEST_CHROME to a Chrome executable', timeout: 30000};
+const step = action => ({instruction:'Use the selected element', action});
+const decision = (e, body) => ({schemaVersion:2, observationId:e.observationId, ...body});
+const select = (e, name) => decision(e,{kind:'action',op:'click',targetRef:e.elements.find(r=>r.name===name).ref});
+
+test('rejects invalid modes, canceled steps and unsupported origins before inference', async () => {
+  const page={url:()=> 'file:///local'};
+  const decide=async()=>assert.fail();
+  const signal=new AbortController().signal;
+  await assert.rejects(evaluateRuntime(step('submit'),page,decide,signal), /INVALID/);
+  await assert.rejects(evaluateRuntime(step('read'),page,decide,AbortSignal.abort()), /CANCELLED/);
+  await assert.rejects(evaluateRuntime(step('read'),page,decide,signal), /NOT_AUTHORIZED/);
+});
+
+async function shop(t) {
+  const browser = await chromium.launch({executablePath});
+  t.after(()=>browser.close());
+  const page = await browser.newPage();
+  await page.route('https://shop.example/**', route=>route.fulfill({contentType:'text/html',body:`
+    <input type=password value="not-for-ai"><input aria-label="Product" value="sensitive-value">
+    <article data-runtime-ai-redact><span>private data</span></article>
+    <p>1234</p><button onclick="window.count=(window.count||0)+1">Purchase</button>
+    <a href="https://elsewhere.example/">External</a>`}));
+  await page.goto('https://shop.example/');
+  return page;
+}
+
+test('type and read stay local; click is idempotent and evidence is masked',native,async t=>{
+  const page=await shop(t);
+  const receipts=[];
+  const opts={budget:{remaining:3},onReceipt:r=>receipts.push(r)};
+  const signal=new AbortController().signal;
+  const images=[];
+  const choose=async (instruction,e)=>{
+    assert.doesNotMatch(JSON.stringify({instruction,e}),/not-for-ai|sensitive-value|local-input|private data/);
+    assert.ok(e.pngBase64.startsWith('iVBOR'));
+    assert.equal(e.elements.find(r=>r.name==='External').clickable,false);
+    images.push(e.pngBase64);
+    return select(e,e.mode==='act'?'Purchase':'Product');
+  };
+  await evaluateRuntime({...step('type'),input:'local-input'},page,choose,signal,opts);
+  assert.equal(await page.locator('[aria-label]').inputValue(),'local-input');
+  await page.locator('[aria-label]').blur(); // Remove Chromium focus ring before comparing the masked viewport.
+  assert.equal(await evaluateRuntime(step('read'),page,choose,signal,opts),'local-input');
+  assert.equal(images[0]===images[1],true);
+  const click=()=>evaluateRuntime(step('act'),page,choose,signal,{...opts, invocationId:'same-click'});
+  await Promise.all([click(),click()]);
+  assert.equal(await page.evaluate(()=>window.count),1);
+  assert.deepEqual(receipts.map(r=>r.reasonCode),['typed','read','clicked']);
+  assert.doesNotMatch(JSON.stringify(receipts),/local-input|pngBase64|private data/);
+  await assert.rejects(evaluateRuntime(step('act'),page,choose,signal,opts), /BUDGET_EXCEEDED/);
+});
+
+test('rejects stale decisions, out-of-mode actions, stale nodes and cancelled dispatch',native,async t=>{
+  const page=await shop(t);
+  const ctrl=new AbortController();
+  const run=(mode,choose)=>evaluateRuntime(step(mode),page,async(_,e)=>choose(e),ctrl.signal);
+  await assert.rejects(run('act',e=>({...select(e,'Purchase'),observationId:'wrong'})), /TARGET_CHANGED/);
+  await assert.rejects(run('assert',e=>select(e,'Purchase')), /PROVIDER_UNAVAILABLE/);
+  await assert.rejects(run('act',e=>select(e,'External')), /TARGET_CHANGED/);
+  await assert.rejects(run('act',async e=>{
+    await page.locator('button').evaluate(el=>el.replaceWith(el.cloneNode(true)));
+    return select(e,'Purchase');
+  }), /TARGET_CHANGED/);
+  await assert.rejects(run('act',async e=>{ctrl.abort(); return select(e,'Purchase')}), /CANCELLED/);
+  assert.equal(await page.evaluate(()=>window.count),undefined);
+});
+
+test('real visual evidence differs despite identical text and false assertions fail',native,async t=>{
+  const page=await shop(t);
+  const run=async color=>{
+    await page.evaluate(c=>document.body.style.backgroundColor=c,color);
+    return evaluateRuntime(step('assert'),page,async(_,e)=>{
+      const png=await page.screenshot({mask:[page.locator('input, [data-runtime-ai-redact]')],maskColor:'#000',scale:'css'});
+      assert.equal(png.equals(Buffer.from(e.pngBase64,'base64')),true);
+      return decision(e,{kind:'assertion', outcome:color==='red'?'pass':'fail'});
+    },new AbortController().signal);
+  };
+  await run('red');
+  await assert.rejects(run('blue'),{name:'AssertionError',message:'RUNTIME_AI_ASSERTION_FALSE'});
+});
+
+test('wait and scroll reobserve with a shared budget and cancellation stops pending inference',native,async t=>{
+  const page=await shop(t);
+  await page.evaluate(()=>document.body.style.height='3000px');
+  const ctrl=new AbortController();
+  const ids=new Set();
+  const budget={remaining:4};
+  await evaluateRuntime(step('act'),page,async(_,e)=>{
+    ids.add(e.observationId);
+    if(ids.size===1) return decision(e,{kind:'wait',ms:1});
+    if(ids.size===2) return decision(e,{kind:'action',op:'scroll',distancePx:5,direction:'down'});
+    return select(e,'Purchase');
+  },ctrl.signal,{budget});
+  assert.equal(await page.evaluate(()=>scrollY),5);
+  assert.equal(ids.size,3);
+  assert.equal(budget.remaining,1);
+  let interrupted;
+  await assert.rejects(evaluateRuntime(step('assert'),page,async(_,e,signal)=>{
+    interrupted=signal;
+    ctrl.abort();
+    return new Promise(()=>{});
+  },ctrl.signal,{budget}),/CANCELLED/);
+  assert.equal(interrupted.aborted,true);
+  assert.equal(budget.remaining,0);
+});

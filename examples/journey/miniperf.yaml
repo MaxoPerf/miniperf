@@ -1,0 +1,26 @@
+version: 1
+name: Reserve a book
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: "reader-${user.id}"
+tools:
+  catalog: ./catalog.mjs
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - transaction: Reserve
+        steps:
+          - use: ./lookup.yaml
+          - call: catalog.link
+            with:
+              id: ${bookId}
+              origin: ${config.origin}
+            save: url
+          - go: ${url}
+          - id: reserve
+            ai: "Click CSS #reserve"
+          - assertText:
+              css: "#status"
+              expected: Reserved

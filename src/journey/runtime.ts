@@ -1,0 +1,253 @@
+import {AssertionError} from 'node:assert';
+import {createHash, randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import {isDeepStrictEqual} from 'node:util';
+import type {Page} from 'playwright-core';
+import {z} from 'zod';
+
+const mask = 'input,textarea,select,[contenteditable],iframe,frame,object,embed,[data-runtime-ai-redact],[aria-hidden=true]';
+const envelope = {schemaVersion:z.literal(2),observationId:z.string().min(1).max(64)};
+export const decision = z.union([
+  z.strictObject({...envelope,kind:z.literal('assertion'),outcome:z.enum(['pass','fail','uncertain'])}),
+  z.strictObject({...envelope,kind:z.literal('action'),op:z.literal('click'),targetRef:z.string().regex(/^e-[1-9]\d?$/)}),
+  z.strictObject({...envelope,kind:z.literal('action'),op:z.literal('uncertain')}),
+  z.strictObject({...envelope,kind:z.literal('action'),op:z.literal('scroll'),direction:z.enum(['up','down']),distancePx:z.number().int().positive().max(2048)}),
+  z.strictObject({...envelope,kind:z.literal('wait'),ms:z.number().int().min(1).max(3000)}),
+]);
+
+type Decide = (instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>;
+export interface RuntimeOptions {
+  budget?: {remaining:number};
+  invocationId?: string;
+  onReceipt?:(receipt:{invocationId:string; outcome:'passed'|'assertion_failed'|'operational_failure';
+    reasonCode:string; decisions:number; aiMs:number; actionMs:number})=>void;
+}
+
+class RuntimeFailure extends Error {
+  constructor(reason:string) { super('RUNTIME_AI_'+reason); }
+}
+
+// Node identities stay in the page handle. Never send element HTML, URLs, form
+// values, browser handles or page code to the provider.
+function snapshot(maskSelector:string) {
+  const width=innerWidth, height=innerHeight;
+  const view=visualViewport;
+  if (!view || view.scale!==1 || view.offsetLeft || view.offsetTop || width>2048 || height>2048)
+    throw Error('Unsupported viewport');
+  const roles:Record<string,string>={A:'link',BUTTON:'button',IMG:'img',LI:'listitem',ARTICLE:'article',MAIN:'region',
+    INPUT:'textbox',TEXTAREA:'textbox',SELECT:'combobox'};
+  const masks=Array.from(document.querySelectorAll(maskSelector),node=>({node,box:node.getBoundingClientRect()}));
+  if (masks.length>128) throw Error('Too many masks');
+  const targets:HTMLElement[]=[];
+  const elements=[];
+  const candidates=document.querySelectorAll<HTMLElement>('a[href],button,img,h1,h2,h3,h4,h5,h6,li,article,main,[role],input,textarea,select,p,span,td,th,dt,dd,label,output');
+  for(const node of candidates){
+    const field=node.matches('input,textarea,select');
+    if(node.matches('input[type=password],input[type=file],input[type=hidden]') ||
+      node.parentElement?.closest(maskSelector) || node.querySelector(maskSelector) ||
+      node.matches('[aria-hidden=true],[data-runtime-ai-redact],[contenteditable]') ||
+      node.closest('[inert]')) continue;
+    const rect=node.getBoundingClientRect();
+    const x=Math.floor(Math.max(0,rect.left)),y=Math.floor(Math.max(0,rect.top));
+    const w=Math.ceil(Math.min(width,rect.right))-x,h=Math.ceil(Math.min(height,rect.bottom))-y;
+    if(w<=0 || h<=0 || !node.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue;
+    const hit=document.elementFromPoint(x+w/2,y+h/2);
+    if(!hit || !node.contains(hit)) continue;
+    if(masks.some(({node:other,box})=>other!==node && box.width && box.height &&
+      box.right>x && box.left<x+w && box.bottom>y && box.top<y+h)) continue;
+    const editable=node.matches('textarea,input:not([type]),input[type=text],input[type=email],input[type=search],input[type=tel],input[type=url],input[type=number]') &&
+      !node.matches(':disabled,[readonly],[aria-disabled=true]');
+    const link=node.closest('a[href]');
+    const button=node.closest('button');
+    const form=button?.form ?? node.closest('form');
+    const allowed=(url:string)=>{
+      try {
+        const destination=new URL(url,document.baseURI);
+        return ['http:','https:'].includes(destination.protocol) && destination.origin===location.origin &&
+          !destination.username && !destination.password;
+      } catch{return false}
+    };
+    const clickable=!!node.closest('button,a[href],[role=button],[role=link]') &&
+      !node.closest(':disabled,[aria-disabled=true],[download]') &&
+      (!link || (allowed(link.getAttribute('href')!) && ['','_self'].includes(link.getAttribute('target')??''))) &&
+      (!form || (allowed(form.action) && !['dialog'].includes(form.method) &&
+        ['','_self'].includes(button?.formTarget||form.target))) &&
+      (!button?.formAction || allowed(button.formAction)) &&
+      (!document.querySelector('base[target]') || (!form && !link));
+    const role=node.getAttribute('role') || roles[node.tagName] || (/^H[1-6]$/.test(node.tagName)?'heading':'text');
+    const name=node.getAttribute('aria-label') || (field ? node.getAttribute('placeholder') || node.getAttribute('name')
+      : node.getAttribute('alt') || node.innerText);
+    targets.push(node);
+    elements.push({ref:'e-'+targets.length,role:Object.values(roles).includes(role)||['heading','text'].includes(role)?role:'generic',
+      name:(name||'').replace(/[\p{Cc}\p{Cf}]/gu,' ').slice(0,128),bounds:[x,y,w,h],clickable,editable});
+    if(targets.length===96)break;
+  }
+  return {targets,metadata:{viewport:{width,height},elements,epoch:[performance.timeOrigin,scrollX,scrollY,devicePixelRatio],
+    masks:masks.map(({box})=>[box.x,box.y,box.width,box.height])}};
+}
+
+async function capture(page:Page,url:string,deadline:number) {
+  if(page.url()!==url) throw new RuntimeFailure('TARGET_CHANGED');
+  const handle=await page.evaluateHandle(snapshot,mask);
+  try {
+    const metadata=await handle.evaluate(s=>s.metadata);
+    const png=await page.screenshot({mask:[page.locator(mask)],maskColor:'#000',scale:'css',timeout:Math.max(1,deadline-Date.now())});
+    if(png.length>2*1024*1024 || png.readUInt32BE(16)!==metadata.viewport.width || png.readUInt32BE(20)!==metadata.viewport.height)
+      throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+    const verify=await page.evaluateHandle(snapshot,mask);
+    try {
+      if(page.url()!==url || !isDeepStrictEqual(metadata,await verify.evaluate(s=>s.metadata)) ||
+          !await handle.evaluate((s,b)=>s.targets.every((el,i)=>el===b.targets[i]),verify))
+        throw new RuntimeFailure('TARGET_CHANGED');
+    } finally { await verify.dispose(); }
+    return {handle,metadata,png};
+  } catch(error) {
+    await handle.dispose().catch(()=>{});
+    throw error;
+  }
+}
+
+async function inference(decide: Decide, instruction:string, evidence:unknown, signal:AbortSignal){
+  signal.throwIfAborted();
+  let interrupt!:()=>void;
+  const stopped=new Promise<never>((_,reject)=>{interrupt=()=>reject(signal.reason)});
+  signal.addEventListener('abort',interrupt,{once:true});
+  try {
+    return await Promise.race([decide(instruction,evidence,signal),stopped]);
+  } catch (error) {
+    const code=error instanceof Error && 'code' in error ? error.code : undefined;
+    if(code==='timeout')throw new RuntimeFailure('TIMEOUT');
+    if(code==='cancelled')throw new RuntimeFailure('CANCELLED');
+    if(code==='refused'||code==='unsupported_operation')throw new RuntimeFailure('NOT_AUTHORIZED');
+    throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
+  }
+  finally {signal.removeEventListener('abort',interrupt)}
+}
+
+const invocations=new WeakMap<Page,Map<string,{fingerprint:string,result:Promise<unknown>}>>();
+
+/** Deduplicate deliveries for one browser session, including indeterminate writes. */
+export async function evaluateRuntime(ai:Record<string,unknown>,page:Page,decide:Decide,signal:AbortSignal,options:RuntimeOptions={}):Promise<unknown>{
+  const {instruction,input}=ai;
+  const mode=ai.action;
+  if(typeof instruction!=='string'|| !instruction.trim() || instruction.length>2000 ||
+      (mode!=='act'&&mode!=='assert'&&mode!=='type'&&mode!=='read') || (mode==='type'&&typeof input!=='string'))
+    throw new RuntimeFailure('INVALID_STEP');
+  const id=options.invocationId;
+  if(id===undefined) return execute(randomUUID(),mode,instruction,input,page,decide,signal,options);
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(id))throw new RuntimeFailure('INVALID_STEP');
+  const fingerprint=createHash('sha256').update(JSON.stringify([mode,instruction,input])).digest('hex');
+  let ledger=invocations.get(page);
+  if(!ledger)invocations.set(page,ledger=new Map());
+  const previous=ledger.get(id);
+  if(previous){
+    if(previous.fingerprint!==fingerprint)throw new RuntimeFailure('NOT_AUTHORIZED');
+    return previous.result;
+  }
+  const result=execute(id,mode,instruction,input,page,decide,signal,options);
+  ledger.set(id,{fingerprint,result});
+  return result;
+}
+
+async function execute(invocationId:string,mode:string,instruction:string,input:unknown,page:Page,decide:Decide,stop:AbortSignal,options:RuntimeOptions){
+  const deadline=Date.now()+20000;
+  const signal=AbortSignal.any([stop,AbortSignal.timeout(20000)]);
+  let aiMs=0,actionMs=0,decisions=0,dispatched=false;
+  let outcome:'passed'|'assertion_failed'|'operational_failure'='operational_failure';
+  let reasonCode='RUNTIME_AI_EVIDENCE_UNAVAILABLE';
+  try {
+    signal.throwIfAborted();
+    const url=page.url(),parsed=URL.parse(url);
+    if(!parsed || !['https:','http:'].includes(parsed.protocol)||parsed.username || parsed.password)
+      throw new RuntimeFailure('NOT_AUTHORIZED');
+    while(decisions<3) {
+      signal.throwIfAborted();
+      const before=await capture(page,url,deadline);
+      try {
+        signal.throwIfAborted();
+        const observationId=randomUUID();
+        const {viewport,elements}=before.metadata;
+        const evidence={schemaVersion:2,observationId,mode,viewport,elements,pngBase64:before.png.toString('base64')};
+        if(options.budget){
+          if(!Number.isSafeInteger(options.budget.remaining)||options.budget.remaining<1)
+            throw new RuntimeFailure('BUDGET_EXCEEDED');
+          options.budget.remaining--;
+        }
+        decisions++;
+        const started=performance.now();
+        const response=await inference(decide,instruction,structuredClone(evidence),signal)
+          .finally(()=>{aiMs+=performance.now()-started});
+        signal.throwIfAborted();
+        const decoded=decision.safeParse(response);
+        if(!decoded.success)throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
+        const result=decoded.data;
+        if(result.observationId!==observationId)throw new RuntimeFailure('TARGET_CHANGED');
+        if(result.kind==='wait'){
+          await delay(result.ms,undefined,{signal});
+          continue;
+        }
+        if((result.kind==='assertion') !== (mode==='assert'))throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
+        if(result.kind==='assertion'){
+          if(result.outcome==='uncertain')throw new RuntimeFailure('ASSERTION_UNCERTAIN');
+          if(result.outcome==='fail'){
+            outcome='assertion_failed';
+            reasonCode='RUNTIME_AI_ASSERTION_FALSE';
+            throw new AssertionError({message:reasonCode});
+          }
+          outcome='passed';
+          reasonCode='assertion_passed';
+          return;
+        }
+        if(result.op==='uncertain')throw new RuntimeFailure('TARGET_UNCERTAIN');
+        const fresh=await capture(page,url,deadline);
+        try {
+          if(!isDeepStrictEqual(fresh.metadata,before.metadata) || !fresh.png.equals(before.png) ||
+            !await before.handle.evaluate((s,b)=>s.targets.every((el,i)=>el===b.targets[i]),fresh.handle))
+            throw new RuntimeFailure('TARGET_CHANGED');
+          signal.throwIfAborted();
+          if(result.op==='scroll'){
+            if(result.distancePx>viewport.height)throw new RuntimeFailure('TARGET_CHANGED');
+            await page.evaluate(top=>scrollBy({top,behavior:'instant'}),result.distancePx*(result.direction==='down'?1:-1));
+            continue;
+          }
+          const index=elements.findIndex(el=>el.ref===result.targetRef);
+          if(index<0 || (mode==='act'&&!elements[index].clickable) || (mode==='type'&&!elements[index].editable))
+            throw new RuntimeFailure('TARGET_CHANGED');
+          const target=await before.handle.evaluateHandle((s,i)=>s.targets[i],index);
+          try {
+            if(page.url()!==url || !await target.evaluate(el=>el.isConnected))throw new RuntimeFailure('TARGET_CHANGED');
+            signal.throwIfAborted();
+            const start=performance.now();
+            const timeout=Math.max(1,deadline-Date.now());
+            let value:unknown;
+            try {
+              if(mode==='read'){
+                value=await target.evaluate(el=>el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+                  ? el.value : el instanceof HTMLSelectElement ? el.selectedOptions[0]?.text??'' : el.innerText.trim());
+                reasonCode='read';
+              }else{
+                dispatched=true;
+                if(mode==='type')await target.fill(input as string,{timeout});
+                else await target.click({timeout});
+                if(new URL(page.url()).origin!==parsed.origin)throw new RuntimeFailure('ACTION_UNCERTAIN');
+                reasonCode=mode==='type'?'typed':'clicked';
+              }
+              signal.throwIfAborted();
+              outcome='passed';
+              return value;
+            }finally{actionMs+=performance.now()-start}
+          }finally{await target.dispose().catch(()=>{})}
+        }finally{await fresh.handle.dispose().catch(()=>{})}
+      }finally{await before.handle.dispose().catch(()=>{})}
+    }
+    throw new RuntimeFailure('DECISION_LIMIT');
+  }catch(error){
+    if(outcome==='assertion_failed')throw error;
+    const failure=dispatched?new RuntimeFailure('ACTION_UNCERTAIN'):stop.aborted?new RuntimeFailure('CANCELLED')
+      :signal.aborted||Date.now()>=deadline?new RuntimeFailure('TIMEOUT'):error instanceof RuntimeFailure?error:new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+    reasonCode=failure.message;
+    throw failure;
+  }finally{
+    options.onReceipt?.({invocationId,outcome,reasonCode,decisions,aiMs:Math.round(aiMs),actionMs:Math.round(actionMs)});
+  }
+}

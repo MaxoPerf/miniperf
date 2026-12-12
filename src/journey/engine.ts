@@ -1,0 +1,221 @@
+import {randomUUID} from 'node:crypto';
+import {join} from 'node:path';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {LdjsonWriter} from '../ldjson.js';
+import type {SampleObservation} from '../results.js';
+import {fields,list,positive,type Fields,type Journey,type Project} from './project.js';
+import {assign,createVariables,interpolate} from './variables.js';
+import {createTools} from './tools.js';
+import {request,expectsStatus} from './http.js';
+import {launchBrowser,isBrowserStep} from './browser.js';
+import {evaluateRuntime} from './runtime.js';
+import type {createProvider} from './provider.js';
+
+interface RunOptions {
+  directory:string;
+  signal:AbortSignal;
+  profile?:string;
+  secrets?:Record<string,string>;
+  env?:Record<string,string>;
+  trustTools?:boolean;
+  provider?:ReturnType<typeof createProvider>;
+  sample?:(sample:SampleObservation)=>void;
+}
+function mergeHeaders(...sources:unknown[]) {
+  const result:Record<string,string> = Object.create(null);
+  for(const source of sources) for(const [key,value] of Object.entries(fields(source??{},'headers'))) {
+    if(value===null) delete result[key.toLowerCase()];
+    else if(typeof value==='string') result[key.toLowerCase()]=value;
+    else throw Error('Expected a string header');
+  }
+  return result;
+}
+function browserOptions(value:unknown):Fields {
+  if(typeof value==='string'||value===undefined) return {};
+  const {name, ...options}=fields(value,'browser');
+  return options;
+}
+
+export async function executeProject({project,plans,root}:Project,options:RunOptions) {
+  const {signal,provider}=options;
+  const budget={remaining:30};
+  const run={id:randomUUID()};
+  const vars=createVariables(project,root,{profile:options.profile,secrets:options.secrets,env:options.env,run});
+  const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
+  positive(total,'local user count',10000);
+  if(!options.trustTools && (project.tools||project.mcp)) throw Error('Review project tools and enable --trust-tools to execute them');
+  for(const plan of plans) {
+    const opts={...browserOptions(project.browser),...browserOptions(plan.scenario.browser)};
+    if(!options.trustTools && ['executablePath','wsEndpoint','cdp','trace','video','har'].some(k=>k in opts))
+      throw Error('Review browser paths and connections before enabling --trust-tools');
+    if(!plan.steps.length) throw Error(plan.name+' has no steps');
+    function check(steps:unknown[]) {
+      for(const value of steps) {
+        const s=fields(value,'step');
+        if(s.transaction!==undefined||s.repeat!==undefined) check(list(s.steps,'steps'));
+        else if(s.if!==undefined) {check(list(s.then,'then'));check(list(s.else??[],'else'));}
+        else if(s.ai!==undefined) {
+          const ai=fields(s.ai,'runtime action');
+          if(!['act','assert','type','read'].includes(String(ai.action))) throw Error('Expected runtime action act, assert, type or read');
+          if(!provider) throw Error('Runtime AI requires an explicit --provider');
+        } else if(s.call!==undefined) {
+          if(!options.trustTools) throw Error('Tool execution requires --trust-tools');
+        } else if(!['request','publish','await','assert'].some(k=>Object.hasOwn(s,k))&&!isBrowserStep(s)) throw Error('Unsupported step in '+plan.name);
+      }
+    }
+    check(plan.steps);
+  }
+  await mkdir(options.directory,{recursive:true});
+  const writer=await LdjsonWriter.create({directory:options.directory});
+  const receipts:string[]=[];
+  let failed=0,completed=0;
+  async function user(plan:Journey,id:number,browserName:string) {
+    const {name,scenario}=plan;
+    const iteration=vars.user(id,scenario);
+    const cookies=new Map<string,string>();
+    let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
+    const session=async()=>browser??=await launchBrowser(browserName,{...browserOptions(project.browser),...browserOptions(scenario.browser)},signal);
+    const tools=options.trustTools?createTools(project,root,signal):undefined;
+    let scope:Fields={};
+    const resolve=(value:unknown)=>interpolate(value,scope);
+    async function hook(source:unknown,event:string) {
+      if(source===undefined) return;
+      for(const item of list(fields(source,'hooks')[event]??[],event)) {
+        const spec=fields(item,'hook');
+        if(!tools||typeof spec.call!=='string') throw Error('Expected trusted tool hook');
+        const result=await tools.call(spec.call,fields(resolve(spec.with??{}),'hook arguments'),{page:browser?.page,getPage:async()=>(await session()).page,user:scope.user});
+        if(typeof spec.save==='string') assign(scope,spec.save,result);
+      }
+    }
+    async function measure(kind:SampleObservation['sampleKind'],label:string,stepLabel:string|undefined,fn:()=>Promise<unknown>) {
+      const start=performance.now();
+      let error:unknown,code:string|undefined;
+      try {
+        const result=await fn();
+        if(kind==='request') code=String(fields(result,'response').status);
+        return result;
+      } catch(e) {
+        error=e;
+        if(e instanceof Error && 'status' in e) code=String(e.status);
+        throw e;
+      } finally {
+        const sample:SampleObservation={
+          scenarioId:name,scenarioRef:name,executor:'journey',label,stepLabel,sampleKind:kind,
+          timestampMs:Date.now(),elapsedMs:Math.round(performance.now()-start),
+          outcome:error===undefined?'passed':error instanceof Error&&error.name==='AssertionError'?'failed_assertion':'failed_error_code',
+          ...(code?{responseCode:code}:{}),
+          ...(error!==undefined?{error:{code:code??'STEP_FAILED',message:'Journey action failed'}}:{})
+        };
+        await writer.add(sample);
+        options.sample?.(sample);
+      }
+    }
+    async function walk(steps:unknown[],transaction:string,headers:unknown[]) {
+      for(const [index,raw] of steps.entries()) {
+        signal.throwIfAborted();
+        scope.step={};
+        const s=fields(raw,'step');
+        if(s.transaction!==undefined) {
+          const label=String(s.transaction);
+          await measure('transaction',label,undefined,()=>walk(list(s.steps,label),label,[...headers,s.headers]));
+          continue;
+        }
+        if(s.repeat!==undefined) {
+          const count=positive(resolve(s.repeat),'repeat');
+          for(let n=0;n<count;n++) await walk(list(s.steps,'steps'),transaction,headers);
+          continue;
+        }
+        if(s.if!==undefined) {
+          const condition=resolve(s.if);
+          if(typeof condition!=='boolean') throw Error('if requires a boolean value');
+          await walk(list(condition?s.then:s.else??[],'branch'),transaction,headers);
+          continue;
+        }
+        const label=String(s.label??s.id??('Step '+(index+1)));
+        await measure('step',transaction,label,async()=>{
+          await hook(s.hooks,'before');
+          let result:unknown;
+          try {
+            if(s.request!==undefined) {
+              const spec=fields(resolve(s.request),'request');
+              const resolvedHeaders=mergeHeaders(...headers.map(resolve));
+              const response=await measure('request',transaction,label,async()=>{
+                const r=await request(spec,{headers:resolvedHeaders,signal,cookies});
+                if(r.status>=400 && !expectsStatus(spec))
+                  throw Object.assign(Error('HTTP '+r.status),{status:r.status});
+                return r;
+              }) as Awaited<ReturnType<typeof request>>;
+              for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
+              result=response;
+            } else if(typeof s.call==='string' && tools) {
+              result=await tools.call(s.call,fields(resolve(s.with??{}),'tool arguments'),{page:browser?.page,getPage:async()=>(await session()).page,user:scope.user,run});
+            } else if(s.ai!==undefined && provider) {
+              const ai=typeof s.ai==='string'?{instruction:s.ai}:fields(s.ai,'ai');
+              const instruction=[...list(ai.directives??[],'directives'),ai.instruction].join('\n');
+              const active=await session();
+              await active.setHeaders(mergeHeaders(...headers.map(resolve)));
+              await active.settle();
+              result=await evaluateRuntime({...ai,instruction,input:resolve(ai.input)},(await session()).page,provider.decide,signal,{
+                budget,onReceipt:receipt=>receipts.push(JSON.stringify({scenario:name,step:label,userId:id,...receipt}))
+              });
+            } else if(s.publish!==undefined) {
+              const spec=fields(s.publish,'publish');
+              vars.shared.publish(String(spec.name),resolve(spec.value));
+            } else if(s.await!==undefined) {
+              const spec=fields(s.await,'await');
+              result=await vars.shared.wait(String(spec.variable),positive(spec.timeoutMs??30000,'timeoutMs'),signal);
+            } else if(s.assert!==undefined) {
+              if(resolve(s.assert)!==true) throw Object.assign(Error('Assertion failed'),{name:'AssertionError'});
+            } else {
+              const {save,hooks,id,label,headers:stepHeaders,...action}=s;
+              const active=await session();
+              await active.setHeaders(mergeHeaders(...headers.map(resolve),resolve(stepHeaders)));
+              result=await active.execute(fields(resolve(action),'browser action'));
+            }
+            if(typeof s.save==='string') assign(scope,s.save,result);
+            await hook(s.hooks,'after');
+          } catch(e) {
+            await hook(s.hooks,'onFailure');
+            throw e;
+          }
+        });
+      }
+    }
+    try {
+      for(let i=1;i<=plan.iterations;i++) {
+        signal.throwIfAborted();
+        scope=iteration(i);
+        if(i===1) await hook(project.hooks,'beforeUser');
+        await hook(project.hooks,'beforeIteration');
+        await hook(scenario.hooks,'before');
+        const headers=[project.headers,scenario.headers];
+        try {
+          if(plan.steps.every(s=>fields(s,'step').transaction!==undefined)) await walk(plan.steps,name,headers);
+          else await measure('transaction',name,undefined,()=>walk(plan.steps,name,headers));
+          completed++;
+        } catch(e) {
+          failed++;
+          throw e;
+        } finally {
+          await hook(scenario.hooks,'after');
+          await hook(project.hooks,'afterIteration');
+        }
+      }
+    } finally {
+      try { await hook(project.hooks,'afterUser'); }
+      finally { await Promise.all([browser?.close(),tools?.close()]); }
+    }
+  }
+  let id=0;
+  try {
+    const jobs=plans.flatMap(plan=>plan.browsers.flatMap(browser=>
+      Array.from({length:plan.concurrency},()=>user(plan,++id,browser))));
+    const results=await Promise.allSettled(jobs);
+    const rejected=results.find(r=>r.status==='rejected');
+    if(rejected) throw Error(vars.redact(rejected.reason instanceof Error?rejected.reason.message:'Journey failed'));
+    return {users:id,completed,failed,directory:options.directory};
+  } finally {
+    await writer.finalize();
+    if(receipts.length) await writeFile(join(options.directory,run.id+'.ai.ldjson'),receipts.join('\n')+'\n',{flag:'wx',mode:0o600});
+  }
+}

@@ -1,0 +1,451 @@
+import {setTimeout as delay} from 'node:timers/promises';
+import {validateHeaderName, validateHeaderValue} from 'node:http';
+import {chromium, devices, errors, firefox, webkit, type Browser, type BrowserContext, type Frame, type Locator, type Page} from 'playwright-core';
+import {z} from 'zod';
+import {durationMs, isObject} from '../plan.js';
+
+type Spec = Record<string, unknown>;
+const optionsSchema = z.strictObject({
+  headless: z.boolean(), executablePath: z.string().min(1), timeout: z.union([z.number(), z.string()]),
+  viewport: z.strictObject({width:z.number().int().positive(),height:z.number().int().positive()}),
+  locale:z.string(), timezone:z.string(), device:z.string(), permissions:z.array(z.string()),
+  proxy:z.strictObject({server:z.string(), username:z.string().optional(), password:z.string().optional(), bypass:z.string().optional()}),
+  video:z.string().min(1), har:z.string().min(1), trace:z.string().min(1), baseURL:z.string().url(),
+  wsEndpoint:z.string().url(), cdp:z.string().url(), version:z.string().min(1)
+}).partial();
+
+const actions = new Set([
+  'go','openWindow','switchWindow','closeWindow','resizeWindow','maximizeWindow','switchFrame',
+  'click','doubleClick','contextClick','mouseDown','mouseUp','mouseOver','mouseOut','submit',
+  'type','typeSecret','keys','press','select','editContent','drag','wait','waitFor','pauseFor',
+  'assertText','assertValue','assertTitle','assertPageContains','assertEval','read','storeText',
+  'storeValue','storeCookie','setCookie','storeAttribute','storeUrl','storeStorage','storeTitle',
+  'storeString','storeEval','clearCookies','screenshot','scriptEval','echoString',
+  'upload','check','uncheck','scroll','dialog','back','forward','reload','hover'
+]);
+
+export function isBrowserStep(step: Spec): boolean {
+  return typeof step.action === 'string' ? actions.has(step.action) : Object.keys(step).some(k => actions.has(k));
+}
+
+class BrowserInputError extends Error {}
+function requireInput(condition: unknown, detail: string): asserts condition {
+  if (!condition) throw new BrowserInputError(detail);
+}
+function string(value: unknown): string {
+  if (isObject(value) && value.kind === 'literal') value = value.text;
+  requireInput(typeof value === 'string', 'expected a resolved string value');
+  return value;
+}
+function ms(value: unknown): number {
+  const result = durationMs(value);
+  requireInput(result > 0 && result <= 2_147_483_647, 'duration outside supported range');
+  return result;
+}
+
+const keys = ['css','xpath','role','label','placeholder','testId','id','name','linktext','text'];
+function locator(frame: Frame, target: unknown): Locator {
+  if (typeof target === 'string') return frame.locator(target);
+  requireInput(isObject(target), 'missing selector');
+  const selectors = target.by ? [string(target.by)] : keys.filter(key =>
+    target[key] !== undefined && !(key === 'name' && target.role !== undefined));
+  requireInput(selectors.length === 1, 'expected exactly one selector');
+  const key = selectors[0];
+  const s = string(target.by ? target.value : target[key]);
+  requireInput(s.length > 0, 'empty selector');
+  switch (key) {
+    case 'css': return frame.locator('css=' + s);
+    case 'xpath': return frame.locator('xpath=' + s);
+    case 'role': return frame.getByRole(s as Parameters<Frame['getByRole']>[0], {
+      ...(target.name === undefined ? {} : {name:string(target.name)}), exact:true
+    });
+    case 'label': return frame.getByLabel(s,{exact:true});
+    case 'placeholder': return frame.getByPlaceholder(s,{exact:true});
+    case 'testId': return frame.getByTestId(s);
+    case 'text': return frame.getByText(s,{exact:true});
+    case 'linktext': return frame.getByRole('link',{name:s,exact:true});
+    case 'id': case 'name': return frame.locator('[' + key + '=' + JSON.stringify(s) + ']');
+    default: throw new BrowserInputError('unsupported selector');
+  }
+}
+
+async function pick(frame: Frame, target: unknown, timeout: number, wait = false): Promise<Locator> {
+  if (!Array.isArray(target)) return locator(frame,target);
+  requireInput(target.length > 0, 'empty locator fallback list');
+  const choices = target.map(s => locator(frame,s));
+  const any = choices.reduce((first,other) => first.or(other)).first();
+  if (wait) return any;
+  await any.waitFor({state:'attached',timeout});
+  // Prefer authored order to DOM order. Never retry a dispatched interaction on another target.
+  for (const choice of choices) if (await choice.count()) return choice.first();
+  throw new BrowserInputError('selector detached before action');
+}
+
+function address(value:unknown, base?:string):string {
+  let url: URL;
+  try { url = new URL(string(value),base); }
+  catch { throw new BrowserInputError('invalid navigation address'); }
+  requireInput(url.protocol === 'https:' || url.protocol === 'http:' || url.href === 'about:blank', 'unsupported navigation scheme');
+  return url.href;
+}
+
+function mismatch(): never {
+  const error = new Error('browser assertion did not match');
+  error.name = 'AssertionError';
+  throw error;
+}
+
+async function checkUntil(check:()=>Promise<boolean>, timeout:number, signal:AbortSignal) {
+  const deadline = Date.now() + timeout;
+  while (!await check()) {
+    if (Date.now() >= deadline) mismatch();
+    await delay(Math.min(100, deadline - Date.now()), undefined, {signal});
+  }
+}
+
+export async function launchBrowser(name:string, options:Spec, signal:AbortSignal) {
+  signal.throwIfAborted();
+  const normalized = name.toLowerCase();
+  const engine = ['chrome','chromium','edge','msedge'].includes(normalized) ? chromium :
+    normalized === 'firefox' ? firefox : normalized === 'webkit' ? webkit : undefined;
+  requireInput(engine, normalized === 'safari' ? 'Safari requires a WebDriver session' : 'Unsupported browser');
+  const parsed = optionsSchema.safeParse(options);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new BrowserInputError('Invalid browser option: ' +
+      (issue.code === 'unrecognized_keys' ? issue.keys.join(', ') : issue.path.join('.')));
+  }
+  const config = parsed.data;
+  const timeout = ms(config.timeout ?? '15s');
+  requireInput(!config.cdp || engine === chromium,'CDP requires Chromium');
+  requireInput(!(config.cdp && config.wsEndpoint),'choose one remote browser transport');
+  requireInput(!(config.cdp || config.wsEndpoint) || !(config.executablePath || config.headless !== undefined),
+    'remote sessions cannot set launch options');
+  const device = config.device && Object.hasOwn(devices,config.device) ? devices[config.device] : undefined;
+  requireInput(config.device === undefined || device,'unknown browser device');
+  requireInput(engine !== firefox || !device?.isMobile,'Firefox does not support mobile device emulation');
+  const channel = config.executablePath ? undefined : normalized === 'chrome' ? 'chrome' :
+    ['edge','msedge'].includes(normalized) ? 'msedge' : undefined;
+  let browser: Browser;
+  try {
+    browser = config.cdp ? await chromium.connectOverCDP(config.cdp,{timeout}) :
+      config.wsEndpoint ? await engine.connect(config.wsEndpoint,{timeout}) :
+        await engine.launch({channel,executablePath:config.executablePath,headless:config.headless ?? true,timeout});
+  } catch {
+    signal.throwIfAborted();
+    throw new Error('Cannot start ' + normalized + (config.cdp || config.wsEndpoint ?
+      ' session. Check the browser endpoint and transport.' : '. Check the installed browser and executable path.'));
+  }
+  let context: BrowserContext | undefined;
+  let closing:Promise<void> | undefined;
+  let tracing = false;
+  function close():Promise<void> {
+    return closing ??= (async () => {
+      signal.removeEventListener('abort',cancel);
+      try {
+        try {
+          if (tracing) await context?.tracing.stop({path:config.trace});
+        } finally { await context?.close(); }
+      } finally { await browser.close(); }
+    })();
+  }
+  function cancel() { close().catch(() => { /* close() retains the rejection for the owner */ }); }
+  signal.addEventListener('abort',cancel,{once:true});
+  let page: Page;
+  try {
+    signal.throwIfAborted();
+    requireInput(!config.version || browser.version() === config.version,'browser version mismatch');
+    context = await browser.newContext({
+      ...device,
+      viewport:config.viewport ?? device?.viewport,
+      locale:config.locale, timezoneId:config.timezone, permissions:config.permissions, proxy:config.proxy,
+      baseURL:config.baseURL,
+      recordHar:config.har ? {path:config.har,content:'omit'} : undefined,
+      recordVideo:config.video ? {dir:config.video} : undefined
+    });
+    context.setDefaultTimeout(timeout);
+    if (config.trace) {
+      await context.tracing.start({snapshots:true,screenshots:true});
+      tracing = true;
+    }
+    page = await context.newPage();
+    signal.throwIfAborted();
+  } catch (error) {
+    await close();
+    signal.throwIfAborted();
+    if (error instanceof BrowserInputError) throw error;
+    throw new Error('Cannot create browser context. Check device, recording and locale settings.');
+  }
+  const session = context;
+  let frame = page.mainFrame();
+  let firstOrigin: string | undefined;
+  let headers:Record<string,string> = Object.create(null);
+  let intercepting = false;
+  async function setHeaders(input:Record<string,string>) {
+    signal.throwIfAborted();
+    const next:Record<string,string> = Object.create(null);
+    for (const [name,value] of Object.entries(input)) {
+      try {
+        validateHeaderName(name);
+        validateHeaderValue(name,value);
+      } catch { throw new BrowserInputError('invalid browser header'); }
+      requireInput(!/^(host|connection|content-length|transfer-encoding|cookie|proxy-authorization)$/i.test(name),
+        'cannot override a transport or cookie header');
+      next[name.toLowerCase()] = value;
+    }
+    headers = next;
+    if (intercepting || !Object.keys(headers).length) return;
+    await session.route('**/*',async route => {
+      const request = route.request();
+      const current = headers;
+      try {
+        if (!Object.keys(current).length || !firstOrigin || new URL(request.url()).origin !== firstOrigin) {
+          await route.continue();
+          return;
+        }
+        // Header overrides on route.continue also affect redirects. Limit overrides to a single
+        // HTTP hop and let the browser issue any redirected request with its own headers.
+        const response = await route.fetch({
+          headers:{...await request.allHeaders(),...current}, maxRedirects:0, timeout
+        });
+        try { await route.fulfill({response}); }
+        finally { await response.dispose(); }
+      } catch {
+        if (!closing) await route.abort().catch(() => undefined);
+      }
+    });
+    intercepting = true;
+  }
+  let needsSettle = false;
+  async function settle(limit = timeout) {
+    if (!needsSettle) return;
+    // A previous page can already have fired load before a SPA handler starts another navigation.
+    // Wait for a quiet DOM interval, capped for pages with continuous updates.
+    const deadline = Date.now()+Math.min(4000,limit);
+    do {
+      signal.throwIfAborted();
+      const remaining = Math.max(1,deadline-Date.now());
+      try {
+        await frame.waitForLoadState('load',{timeout:remaining});
+        await frame.evaluate(cap => new Promise<void>(resolve => {
+          let quiet:number;
+          const observer = new MutationObserver(reset);
+          const timer = window.setTimeout(finish,cap);
+          function finish() {
+            observer.disconnect();
+            window.clearTimeout(quiet);
+            window.clearTimeout(timer);
+            resolve();
+          }
+          function reset() {
+            window.clearTimeout(quiet);
+            quiet = window.setTimeout(finish,300);
+          }
+          observer.observe(document,{subtree:true,childList:true,characterData:true});
+          reset();
+        }),Math.max(1,deadline-Date.now()));
+        needsSettle = false;
+        return;
+      } catch(error) {
+        if (error instanceof Error && error.message.includes('Execution context was destroyed') && !frame.isDetached()) continue;
+        throw error;
+      }
+    } while (Date.now() < deadline);
+    throw new BrowserInputError('page navigation did not settle');
+  }
+
+  async function perform(action:string, raw:unknown, spec:Spec, limit:number) {
+    const value = isObject(raw) ? undefined : raw;
+    const opts = {timeout:limit};
+    const evaluate = (source:unknown) => frame.evaluate(string(source));
+    switch (action) {
+      case 'go': {
+        const url = address(spec.url ?? value, config.baseURL);
+        if (url !== 'about:blank') firstOrigin ??= new URL(url).origin;
+        await page.goto(url,opts);
+        frame = page.mainFrame();
+        return;
+      }
+      case 'reload': await page.reload(opts); return;
+      case 'back': await page.goBack(opts); return;
+      case 'forward': await page.goForward(opts); return;
+      case 'openWindow': {
+        const url = address(spec.target ?? spec.url ?? value,page.url());
+        if (url !== 'about:blank') firstOrigin ??= new URL(url).origin;
+        page = await session.newPage();
+        frame = page.mainFrame();
+        await page.goto(url,opts);
+        return;
+      }
+      case 'closeWindow': case 'switchWindow': {
+        const pages = session.pages();
+        const target = spec.target ?? value;
+        const index = target === true || target === undefined ? pages.indexOf(page) : Number(target);
+        requireInput(Number.isInteger(index) && pages[index],'window not found');
+        if (action === 'closeWindow') {
+          requireInput(pages.length > 1,'cannot close last window');
+          await pages[index].close();
+          if (page === pages[index]) page = session.pages()[0];
+        } else page = pages[index];
+        frame = page.mainFrame();
+        await page.bringToFront();
+        return;
+      }
+      case 'switchFrame': {
+        const target = spec.target ?? value ?? raw;
+        if (target === 'default') frame = page.mainFrame();
+        else if (target === 'parent') frame = frame.parentFrame() ?? page.mainFrame();
+        else {
+          const el = typeof target === 'string' && /^index=\d+$/.test(target) ?
+            frame.locator('iframe').nth(Number(target.slice(6))) :
+            typeof target === 'string' && target.startsWith('name=') ?
+              frame.locator('iframe[name=' + JSON.stringify(target.slice(5)) + ']') : locator(frame,target);
+          const handle = await el.elementHandle(opts);
+          requireInput(handle,'frame element not found');
+          const child = await handle.contentFrame();
+          await handle.dispose();
+          requireInput(child,'frame not found');
+          frame = child;
+        }
+        return;
+      }
+      case 'resizeWindow': case 'maximizeWindow': {
+        const {width,height} = action === 'resizeWindow' ? spec :
+          await page.evaluate(() => ({width:screen.availWidth,height:screen.availHeight}));
+        requireInput(typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0,'invalid window size');
+        return page.setViewportSize({width,height});
+      }
+      case 'pauseFor': return delay(ms(spec.duration ?? value),undefined,{signal});
+      case 'screenshot': {
+        const path = spec.path ?? spec.name ?? value;
+        return page.screenshot({...opts, ...(typeof path === 'string' ? {path} : {}),fullPage:spec.fullPage === true});
+      }
+      case 'dialog': {
+        const mode = spec.mode ?? value;
+        requireInput(mode === 'accept' || mode === 'dismiss','expected dialog accept or dismiss');
+        const prompt = spec.prompt === undefined ? undefined : string(spec.prompt);
+        page.once('dialog',dialog => mode === 'accept' ? dialog.accept(prompt) : dialog.dismiss());
+        return;
+      }
+      case 'storeCookie': return (await session.cookies(page.url())).find(c => c.name === (spec.cookie ?? value))?.value;
+      case 'setCookie': return session.addCookies([{name:string(spec.cookie),value:string(spec.value),url:address(spec.url ?? page.url())}]);
+      case 'clearCookies': return session.clearCookies();
+      case 'storeUrl': return spec.queryParam === undefined ? page.url() : new URL(page.url()).searchParams.get(string(spec.queryParam));
+      case 'storeTitle': return page.title();
+      case 'storeStorage': {
+        requireInput(spec.area === 'local' || spec.area === 'session','expected local or session storage');
+        return frame.evaluate(({area,key}) => (area === 'local' ? localStorage : sessionStorage).getItem(key),{area:spec.area,key:string(spec.key)});
+      }
+      case 'echoString': return string(spec.text ?? value);
+      case 'storeString': return string(spec.value ?? value);
+      case 'storeEval': return evaluate(spec.expression ?? value);
+      case 'scriptEval': return evaluate('(() => {' + string(spec.code ?? value) + '\n})()');
+      case 'assertEval': if (!await evaluate(spec.expression ?? value)) mismatch(); return;
+      case 'assertTitle': {
+        const expected = string(spec.expected ?? value);
+        return checkUntil(async () => await page.title() === expected,limit,signal);
+      }
+      case 'assertPageContains': {
+        const input = {text:string(spec.text ?? value),regex:spec.match === 'regex',ignoreCase:spec.ignoreCase === true};
+        return checkUntil(async () => (await frame.evaluate(({text,regex,ignoreCase}) => {
+          const content = document.body.innerText;
+          return regex ? new RegExp(text,ignoreCase ? 'i':'').test(content) :
+            ignoreCase ? content.toLowerCase().includes(text.toLowerCase()) : content.includes(text);
+        },input)) !== (spec.negate === true),limit,signal);
+      }
+      case 'drag': {
+        const source = await pick(frame,spec.source,limit);
+        return source.dragTo(await pick(frame,spec.target,limit),opts);
+      }
+    }
+
+    const waiting = action === 'waitFor' || action === 'wait';
+    const target = spec.locators ?? spec.target ?? spec.selector ?? raw;
+    const el = await pick(frame,target,limit,waiting);
+    switch (action) {
+      case 'click': return el.click(opts);
+      case 'doubleClick': return el.dblclick(opts);
+      case 'contextClick': return el.click({...opts,button:'right'});
+      case 'mouseDown': await el.hover(opts); return page.mouse.down();
+      case 'mouseUp': await el.hover(opts); return page.mouse.up();
+      case 'hover': case 'mouseOver': return el.hover(opts);
+      case 'mouseOut': await el.hover(opts); return page.mouse.move(0,0);
+      case 'scroll': return el.scrollIntoViewIfNeeded(opts);
+      case 'check': return el.check(opts);
+      case 'uncheck': return el.uncheck(opts);
+      case 'submit': return el.evaluate(e => {
+        const form = e instanceof HTMLFormElement ? e : (e as HTMLInputElement).form;
+        if (form) form.requestSubmit();
+        else (e as HTMLElement).click();
+      });
+      case 'type': case 'typeSecret': case 'editContent': return el.fill(string(spec.by ? spec.text : spec.value ?? spec.text),opts);
+      case 'keys': case 'press': return el.press(string(spec.key),opts);
+      case 'select': return el.selectOption(string(spec.option ?? spec.value),opts);
+      case 'upload': return el.setInputFiles(Array.isArray(spec.files) ? spec.files.map(string) : string(spec.file ?? spec.path),opts);
+      case 'storeValue': return el.inputValue(opts);
+      case 'storeText': return el.innerText(opts);
+      case 'storeAttribute': return el.getAttribute(string(spec.attribute),opts);
+      case 'read': return spec.attribute ? el.getAttribute(string(spec.attribute),opts) : el.innerText(opts);
+      case 'assertText': case 'assertValue': {
+        const normalize = (s:string) => s.replace(/\s+/g,' ').trim();
+        const expected = normalize(string(spec.expected));
+        return checkUntil(async () => normalize(await (action === 'assertText' ? el.innerText(opts) : el.inputValue(opts))) === expected,limit,signal);
+      }
+      case 'wait': case 'waitFor': {
+        const condition = string(spec.condition ?? 'visible');
+        if (condition === 'clickable') return el.click({...opts,trial:true});
+        if (condition === 'notclickable') {
+          const deadline = Date.now()+limit;
+          while (true) {
+            try { await el.click({timeout:Math.min(250,limit),trial:true}); }
+            catch (e) { if (e instanceof errors.TimeoutError) return; throw e; }
+            if (Date.now() >= deadline) throw new BrowserInputError('element is still clickable');
+            await delay(50,undefined,{signal});
+          }
+        }
+        const states = {present:'attached',visible:'visible',notpresent:'detached',notvisible:'hidden'} as const;
+        requireInput(Object.hasOwn(states,condition),'unknown wait condition');
+        return el.waitFor({...opts,state:states[condition as keyof typeof states]});
+      }
+      default: throw new BrowserInputError('Unsupported browser action');
+    }
+  }
+
+  async function execute(step:Spec):Promise<unknown> {
+    signal.throwIfAborted();
+    requireInput(!closing,'browser session closed');
+    const names = Object.keys(step).filter(k => actions.has(k));
+    const action = typeof step.action === 'string' ? step.action : names[0];
+    requireInput(actions.has(action) && (step.action !== undefined || names.length === 1),'Unsupported or ambiguous browser action');
+    const raw = step.action === undefined ? step[action] : step;
+    const spec = isObject(raw) ? raw : {};
+    const limit = spec.timeout === undefined ? timeout : ms(spec.timeout);
+    const read = action === 'read' || action.startsWith('store') || action.startsWith('assert') || action === 'screenshot';
+    const budget = (action === 'pauseFor' ? ms(spec.duration ?? raw) : limit) + 1000 + (read ? Math.min(limit,4000) : 0);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        (async () => {
+          if (read) await settle(limit);
+          if (!read && !['wait','waitFor','dialog','pauseFor'].includes(action)) needsSettle = true;
+          return perform(action,raw,spec,limit);
+        })(),
+        new Promise<never>((_,reject) => {
+          timer = setTimeout(() => {
+            cancel();
+            reject(new BrowserInputError('deadline exceeded, session closed'));
+          },budget);
+        })
+      ]);
+    } catch (error) {
+      signal.throwIfAborted();
+      // Playwright call logs contain arguments, including typed secrets and URLs.
+      if (error instanceof Error && error.name === 'AssertionError') throw error;
+      const message = error instanceof BrowserInputError ? error.message :
+        error instanceof errors.TimeoutError ? 'timed out after ' + limit + 'ms' :
+        !browser.isConnected() ? 'browser disconnected' : 'failed, check the page and selector';
+      throw new Error('Browser ' + action + ': ' + message);
+    } finally { clearTimeout(timer); }
+  }
+  return {get page() { return page; }, execute, settle, setHeaders, close};
+}

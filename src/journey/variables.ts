@@ -1,0 +1,307 @@
+import {readFileSync, realpathSync, statSync} from 'node:fs';
+import {isAbsolute, relative, resolve, sep} from 'node:path';
+import {parseCsvRows} from '../csv.js';
+
+type Scope = Record<string, unknown>;
+function mapping(value: unknown, label: string): Scope {
+  if (value === undefined) return {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be a mapping`);
+  return value as Scope;
+}
+
+function checkKey(key: string) {
+  if (!key || ['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error('Invalid variable name');
+}
+
+function lookup(scope: Scope, path: string): unknown {
+  if (path === 'env' || path === 'secret') throw new Error('Use a named credential reference');
+  let value: unknown = scope;
+  for (const part of path.split('.')) {
+    checkKey(part);
+    if (!value || typeof value !== 'object' || !Object.hasOwn(value, part)) throw new Error(`Unknown variable: ${path}`);
+    value = (value as Scope)[part];
+  }
+  if (value === undefined || typeof value === 'function') throw new Error(`Missing variable: ${path}`);
+  return value;
+}
+
+/** Only template input is interpreted. Returned data is never parsed a second time. */
+export function interpolate(value: unknown, scope: Scope): unknown {
+  return visit(value,scope,new Set());
+}
+
+function visit(value:unknown,scope:Scope,ancestors:Set<object>):unknown {
+  if (value && typeof value === 'object') {
+    if (ancestors.has(value)) throw new Error('Cyclic template value');
+    if (ancestors.size >= 128) throw new Error('Template nesting exceeds 128');
+    ancestors.add(value);
+    const result = Array.isArray(value)
+      ? value.map(item=>visit(item,scope,ancestors))
+      : Object.fromEntries(Object.entries(value).map(([key,item])=>{
+          checkKey(key);
+          return [key,visit(item,scope,ancestors)];
+        }));
+    ancestors.delete(value);
+    return result;
+  }
+  if (typeof value !== 'string') return value;
+  const exact = /^\$\{([^{}]+)\}$/.exec(value);
+  if (exact) return structuredClone(lookup(scope, exact[1]));
+  return value.replace(/\$\$\{|\$\{([^{}]*)\}/g, (_, key: string | undefined) => {
+    if (key === undefined) return '${';
+    const result = lookup(scope, key);
+    if (typeof result === 'object') throw new Error(`Expected scalar variable: ${key}`);
+    return String(result);
+  });
+}
+
+const readOnly = new Set(['config', 'env', 'secret', 'run', 'data', 'shared']);
+const reserved = new Set([...readOnly, 'user', 'scenario', 'iteration', 'step', 'flow']);
+export function assign(scope: Scope, path: string, value: unknown): void {
+  const keys = path.split('.');
+  keys.forEach(checkKey);
+  if (readOnly.has(keys[0]) || (reserved.has(keys[0]) && (keys.length === 1 || keys[1] === 'id')))
+    throw new Error(`Read-only variable: ${path}`);
+  let target = scope;
+  for (const key of keys.slice(0, -1)) {
+    if (!Object.hasOwn(target, key)) target[key] = {};
+    if (target[key] === undefined) throw new Error(`Missing parent for ${path}`);
+    target = mapping(target[key],path);
+  }
+  target[keys.at(-1)!] = structuredClone(value);
+}
+
+function sharedKey(name: string): string {
+  const key=name.replace(/^shared\./,'');
+  checkKey(key);
+  if (key.includes('.')) throw new Error('Expected a single shared variable name');
+  return key;
+}
+
+type Wake = (value:unknown) => void;
+
+/** One instance per run. Named rendezvous, queue and variable namespaces are separate. */
+export class SharedState {
+  readonly values: Scope = Object.create(null);
+  private readonly queues = new Map<string, unknown[]>();
+  private readonly waiting = new Map<string, Set<Wake>>();
+  private readonly parties = new Map<string, number>();
+
+  private subscribe(key: string, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      signal?.throwIfAborted();
+      if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647)
+        throw new Error('Expected positive bounded timeout in milliseconds');
+      const group = this.waiting.get(key) ?? new Set<Wake>();
+      this.waiting.set(key, group);
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+        group.delete(wake);
+        if (!group.size) {
+          this.waiting.delete(key);
+          this.parties.delete(key);
+        }
+      };
+      const wake = (value:unknown) => { cleanup(); resolve(structuredClone(value)); };
+      const abort = () => { cleanup(); reject(signal?.reason); };
+      const timer = setTimeout(() => { cleanup(); reject(new Error(`Shared ${key} timed out`)); }, timeoutMs);
+      signal?.addEventListener('abort', abort, {once:true});
+      group.add(wake);
+    });
+  }
+
+  publish(name: string, value: unknown) {
+    name=sharedKey(name);
+    this.values[name] = structuredClone(value);
+    this.waiting.get('variable:'+name)?.forEach(wake => wake(value));
+  }
+
+  async wait(name: string, timeoutMs: number, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    name=sharedKey(name);
+    return Object.hasOwn(this.values,name) ? structuredClone(this.values[name]) : this.subscribe('variable:'+name,timeoutMs,signal);
+  }
+
+  increment(name: string, delta = 1): number {
+    name=sharedKey(name);
+    const current = Object.hasOwn(this.values,name) ? this.values[name] : 0;
+    if (typeof current !== 'number' || !Number.isSafeInteger(current) || !Number.isSafeInteger(delta) || !Number.isSafeInteger(current+delta))
+      throw new Error(`Invalid shared counter: ${name}`);
+    this.publish(name,current+delta);
+    return current+delta;
+  }
+
+  push(name: string, value: unknown) {
+    checkKey(name);
+    const item = structuredClone(value);
+    const next = this.waiting.get('queue:'+name)?.values().next().value;
+    if (next) return next(item);
+    const queue = this.queues.get(name) ?? [];
+    queue.push(item);
+    this.queues.set(name,queue);
+  }
+
+  async pop(name: string, timeoutMs: number, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    checkKey(name);
+    const queue = this.queues.get(name);
+    if (!queue?.length) return this.subscribe('queue:'+name,timeoutMs,signal);
+    const value = queue.shift();
+    if (!queue.length) this.queues.delete(name);
+    return value;
+  }
+
+  async barrier(name: string, count: number, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    checkKey(name);
+    const key = 'barrier:'+name;
+    if (!Number.isSafeInteger(count) || count < 1 || (this.parties.get(key) ?? count) !== count)
+      throw new Error(`Invalid or inconsistent barrier size: ${name}`);
+    const group = this.waiting.get(key);
+    if ((group?.size ?? 0)+1 === count) {
+      group?.forEach(wake => wake(null));
+      return;
+    }
+    const waiting = this.subscribe(key,timeoutMs,signal);
+    if (this.waiting.has(key)) this.parties.set(key,count);
+    await waiting;
+  }
+}
+
+export interface VariableOptions {
+  profile?: string;
+  env?: Record<string, string | undefined>;
+  secrets?: Record<string, string>;
+  run?: Scope;
+  /** Zero-based runner partition of the dataset, assigned before starting users. */
+  partition?: {index:number; count:number};
+}
+
+function rowsFromFile(root:string, file:unknown): Scope[] {
+  if (typeof file !== 'string' || !file) throw new Error('Expected dataset file path');
+  const base=realpathSync(root);
+  const path=realpathSync(resolve(base,file));
+  const rel=relative(base,path);
+  if (isAbsolute(rel) || rel==='..' || rel.startsWith('..'+sep)) throw new Error('Dataset outside project');
+  if (!statSync(path).isFile()) throw new Error('Expected regular dataset file');
+  const [names,...rows]=parseCsvRows(readFileSync(path,'utf8').replace(/^\uFEFF/,''),true,'dataset',{skipBlankLines:true});
+  if (!names || new Set(names).size!==names.length) throw new Error('Missing or duplicate CSV column names');
+  names.forEach(checkKey);
+  return rows.map((row,i)=>{
+    if (row.length!==names.length) throw new Error(`Invalid CSV width at row ${i+2}`);
+    return Object.fromEntries(names.map((name,j)=>[name,row[j]]));
+  });
+}
+
+function dataset(name:string, raw:unknown, root:string, partition:Required<VariableOptions>['partition']) {
+  checkKey(name);
+  const spec = mapping(raw,'Dataset '+name);
+  const allocation = spec.allocation ?? 'unique-per-user';
+  const exhaustion = spec.exhaustion ?? 'error';
+  if ((allocation!=='unique-per-user' && allocation!=='unique-per-iteration') ||
+      (exhaustion!=='error' && exhaustion!=='reuse') ||
+      ['rows','file','generate'].filter(k=>Object.hasOwn(spec,k)).length!==1 ||
+      Object.keys(spec).some(k=>!['rows','file','generate','allocation','exhaustion'].includes(k)))
+    throw new Error('Invalid dataset declaration: '+name);
+  const generated=spec.generate===undefined ? undefined : mapping(spec.generate,'Dataset generator');
+  const rows=spec.file===undefined ? spec.rows : rowsFromFile(root,spec.file);
+  if (!generated && !Array.isArray(rows)) throw new Error('Expected dataset rows: '+name);
+  const partitionRows = Array.isArray(rows) ? rows.filter((_,i)=>i%partition.count===partition.index) : [];
+  let cursor=0;
+  return {name,allocation, next() {
+    const index=cursor++;
+    if (generated) return interpolate(generated,{row:{id:index*partition.count+partition.index+1}});
+    if (!partitionRows.length || (index>=partitionRows.length && exhaustion!=='reuse'))
+      throw new Error('Dataset exhausted: '+name);
+    return structuredClone(mapping(partitionRows[index%partitionRows.length],'Dataset row'));
+  }};
+}
+
+// Temporary getters allow forward references. Force all bindings before execution.
+function declare(target:Scope, definitions:Scope, scope:Scope):()=>void {
+  const keys=Object.keys(definitions);
+  for (const name of keys) {
+    checkKey(name);
+    if (Object.hasOwn(target,name)) throw new Error('Read-only variable: '+name);
+    let resolving=false;
+    Object.defineProperty(target,name,{enumerable:true,configurable:true,get(){
+      if (resolving) throw new Error('Variable cycle at '+name);
+      resolving=true;
+      const value=interpolate(definitions[name],scope);
+      Object.defineProperty(target,name,{value,enumerable:true,writable:true,configurable:true});
+      return value;
+    }});
+  }
+  return ()=>{ for (const key of keys) void target[key]; };
+}
+
+export function createVariables(project:Scope,root:string,options:VariableOptions={}) {
+  const partition=options.partition??{index:0,count:1};
+  if (!Number.isSafeInteger(partition.index) || !Number.isSafeInteger(partition.count) ||
+      partition.index<0 || partition.index>=partition.count) throw new Error('Invalid dataset partition');
+  const datasets=Object.entries(mapping(project.datasets,'datasets')).map(([name,spec])=>dataset(name,spec,root,partition));
+  const profiles=mapping(project.profiles,'profiles');
+  const raw={...mapping(project.config,'config')};
+  const sources:Record<string,string>=Object.fromEntries(Object.keys(raw).map(key=>[key,'config']));
+  const active=new Set<string>();
+  const applied=new Set<string>();
+  function apply(name:unknown) {
+    if (typeof name !== 'string' || !Object.hasOwn(profiles,name)) throw new Error('Unknown profile: '+String(name));
+    if (active.has(name)) throw new Error('Profile cycle at '+name);
+    if (applied.has(name)) return;
+    active.add(name);
+    const {extends:parents=[],...values}=mapping(profiles[name],'profile');
+    for (const parent of Array.isArray(parents) ? parents : [parents]) apply(parent);
+    for (const [key,value] of Object.entries(values)) {
+      checkKey(key);
+      raw[key]=value;
+      sources[key]='profiles.'+name;
+    }
+    active.delete(name);
+    applied.add(name);
+  }
+  if (options.profile!==undefined) apply(options.profile);
+  const base={
+    env:Object.freeze({...options.env}),
+    secret:Object.freeze({...options.secrets}),
+    run:Object.freeze(structuredClone(options.run??{})),
+  };
+  const config:Scope={};
+  declare(config,raw,{...base,config})();
+  Object.freeze(config);
+  const shared=new SharedState();
+  const common={...base,config,shared:shared.values};
+  const definitions=mapping(project.variables,'variables');
+  declare(shared.values,mapping(definitions.shared,'variables.shared'),common)();
+  const secrets=Object.values(base.secret).filter(Boolean).sort((a,b)=>b.length-a.length);
+  return {
+    config,sources,shared,
+    redact(text:string) {return secrets.reduce((s,key)=>s.replaceAll(key,'[REDACTED]'),text);},
+    user(id:number,scenario:Scope={}) {
+      if (!Number.isSafeInteger(id) || id<1) throw new Error('Expected positive user ID');
+      const data:Scope={};
+      const user:Scope={id};
+      const locals=mapping(scenario.variables,'scenario variables');
+      if (Object.hasOwn(locals,'shared')) throw new Error('Declare shared variables at project level');
+      const defaults={...definitions,...locals};
+      delete defaults.user;
+      delete defaults.shared;
+      for(const key of Object.keys(defaults)) if (reserved.has(key)) throw new Error('Reserved scope: '+key);
+      const userValues={...mapping(definitions.user,'variables.user'),...mapping(locals.user,'scenario variables.user')};
+      let started=false;
+      return (iteration:number):Scope=>{
+        if (!Number.isSafeInteger(iteration) || iteration<1) throw new Error('Expected positive iteration ID');
+        for (const d of datasets) if (!started || d.allocation==='unique-per-iteration') data[d.name]=d.next();
+        const result:Scope={...common,user,data:{...data},iteration:{id:iteration},scenario:{},flow:{},step:{}};
+        const initialize=declare(result,defaults,result);
+        if (!started) {
+          declare(user,userValues,result)();
+          started=true;
+        }
+        initialize();
+        return result;
+      };
+    }
+  };
+}

@@ -1,0 +1,133 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {expectsStatus,request} from '../dist/journey/http.js';
+
+const context = (headers = {}) => ({headers, signal: new AbortController().signal, cookies: new Map()});
+
+async function fixture(t, handler) {
+  const server = createServer(handler);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return 'http://127.0.0.1:' + server.address().port;
+}
+
+test('journey sends resolved headers, JSON and query, extracts typed values and checks assertions', async t => {
+  let received;
+  const url = await fixture(t, async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    received = {headers:req.headers, url:req.url, method:req.method, body};
+    res.writeHead(201, {'x-request-id':'abc'});
+    res.end('{"orders":[{"id":42}]}');
+  });
+  const result = await request({
+    url, method:'POST', params:{title:'a b'}, json:{item:7}, auth:{bearer:'token'},
+    headers:{'x-team':'new','X-Remove':null},
+    assert:{status:201, contains:'orders'},
+    'assert-jsonpath':[{jsonpath:'$.orders[0].id', validate:true, 'expected-value':'42'}],
+    extract:{orderId:{jsonpath:'$.orders[0].id'}, trace:{header:'X-Request-ID'}},
+    'extract-jsonpath':{fallback:{jsonpath:'$.missing',default:'missing'}},
+  }, context({'X-Team':'old','x-remove':'secret'}));
+  assert.deepEqual(result.extracted, {orderId:42, trace:'abc', fallback:'missing'});
+  assert.equal(received.url, '/?title=a+b');
+  assert.equal(received.method, 'POST');
+  assert.equal(received.body, '{"item":7}');
+  assert.equal(received.headers['content-type'], 'application/json');
+  assert.equal(received.headers['x-team'], 'new');
+  assert.equal(received.headers['x-remove'], undefined);
+  assert.equal(received.headers.authorization,'Bearer token');
+  await assert.rejects(request({url, assert:{status:200}}, context()), {name:'AssertionError',status:201});
+  await assert.rejects(request({url, extract:{bad:'$.absent'}},context()), /missing/i);
+});
+
+test('same-origin redirects preserve session and path restrictions, and another user sees no cookies', async t => {
+  const url = await fixture(t, (req,res) => {
+    if (req.url === '/login') res.writeHead(303, {location:'/orders/show','set-cookie':['sid=alice; Path=/orders', 'hidden=1; Path=/other']});
+    if (req.url === '/orders/logout') res.setHeader('Set-Cookie','sid=; Max-Age=0; Path=/orders');
+    res.end(req.method + ':' + (req.headers.cookie ?? ''));
+  });
+  const user = context();
+  assert.equal((await request({url:url+'/login',method:'POST',form:{a:'b'}},user)).body, 'GET:sid=alice');
+  assert.equal((await request({url:url+'/orders/show'},context())).body, 'GET:');
+  assert.equal((await request({url:url+'/orders2'},user)).body, 'GET:');
+  await request({url:url+'/orders/logout'},user);
+  assert.equal((await request({url:url+'/orders/show'},user)).body, 'GET:');
+});
+
+test('foreign redirect cannot forward scenario or request secrets or replay a private payload', async t => {
+  const received = [];
+  const other = await fixture(t,(req,res) => {received.push(req.headers); res.end('ok');});
+  const first = await fixture(t,(req,res) => {
+    res.writeHead(Number(req.url.slice(1)), {location:other,'set-cookie':'sid=x; Path=/'});
+    res.end();
+  });
+  const ctx = context({'X-Secret':'private',Authorization:'Bearer token'});
+  const spec = {method:'POST',body:'private',headers:{Cookie:'original=x'}};
+  assert.equal((await request({...spec,url:first+'/302'},ctx)).body,'ok');
+  assert.equal(received[0]['x-secret'], undefined);
+  assert.equal(received[0].authorization, undefined);
+  assert.equal(received[0].cookie, undefined);
+  await assert.rejects(request({...spec,url:first+'/307'},ctx), /cross-origin/i);
+  assert.equal((await request({url:first+'/302','follow-redirects':false},ctx)).status,302);
+  assert.equal(received.length,1);
+});
+
+test('reject invalid plans before dispatch, enforce cancellation and a response body deadline', async t => {
+  let calls = 0;
+  const url = await fixture(t, (req,res)=>{calls++; res.write('partial');});
+  await assert.rejects(request({url,unknown:true},context()), /unknown/i);
+  await assert.rejects(request({url, extract:{x:'$.a[?()]'}},context()), /jsonpath/i);
+  await assert.rejects(request({url},{...context(),signal:AbortSignal.abort()}),{name:'AbortError'});
+  assert.equal(calls,0);
+  await assert.rejects(request({url,timeout:'100ms'},context()),{name:'TimeoutError'});
+  assert.equal(calls,1);
+});
+
+test('form and upload bodies use correct encoding and request-specific authentication', async t=>{
+  const received = [];
+  const url = await fixture(t,async (req,res)=>{
+    let body='';
+    for await (const chunk of req) body+=chunk;
+    received.push({body,headers:req.headers});
+    res.end('ok');
+  });
+  const ctx=context();
+  await request({url,method:'POST',form:{text:'A+B', count:1},auth:{username:'a',password:'b'}},ctx);
+  await request({url,method:'PUT',multipart:{note:'ok',file:{filename:'test.txt',content:'Zm9v',encoding:'base64'}}},ctx);
+  assert.equal(received[0].body,'text=A%2BB&count=1');
+  assert.match(received[0].headers['content-type'],/^application\/x-www-form-urlencoded/);
+  assert.equal(received[0].headers.authorization,'Basic YTpi');
+  assert.equal(received[1].headers.authorization,undefined);
+  assert.match(received[1].headers['content-type'],/^multipart\/form-data; boundary=/);
+  assert.match(received[1].body,/filename="test.txt"/);
+  assert.match(received[1].body,/foo/);
+});
+
+test('reject ambiguous cases and invalid header extractors before a mutating request',async t=>{
+  let calls=0;
+  const url=await fixture(t,(_,res)=>{calls++; res.end('ok');});
+  for (const spec of [
+    {extract:{result:{header:'bad header'}}},
+    {extract:{item:'$.a'},'extract-jsonpath':{item:'$.b'}},
+    {followRedirects:true,'follow-redirects':false},
+    {params:{q:1},query:{q:2}},
+  ]) await assert.rejects(request({url,method:'DELETE',...spec},context()));
+  assert.equal(calls,0);
+});
+
+test('only explicit positive status checks acknowledge HTTP error responses', async t=>{
+  const url=await fixture(t,(_,res)=>{res.writeHead(404); res.end('missing');});
+  for (const spec of [{status:404},{assert:{status:404}},{assert:[{subject:'http-code',contains:['404']}]}]) {
+    assert.equal(expectsStatus(spec),true);
+    assert.equal((await request({url,...spec},context())).status,404);
+  }
+  assert.equal(expectsStatus({assert:{contains:'missing'}}),false);
+  assert.equal(expectsStatus({assert:{status:200,not:true}}),false);
+  await assert.rejects(request({url,status:200},context()),{name:'AssertionError',status:404});
+});

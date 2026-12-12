@@ -1,0 +1,61 @@
+import {readFileSync} from 'node:fs';
+import {dirname} from 'node:path';
+import {parseDocument} from 'yaml';
+import {expandFlows} from './flows.js';
+
+export type Fields = Record<string,unknown>;
+export function fields(value:unknown, where:string):Fields {
+  if (!value || Array.isArray(value) || typeof value !== 'object') throw Error(where+' must be a mapping');
+  return value as Fields;
+}
+export function list(value:unknown, where:string):unknown[] {
+  if (!Array.isArray(value)) throw Error(where+' must be a list');
+  return value;
+}
+export function positive(value:unknown, where:string, max=Number.MAX_SAFE_INTEGER):number {
+  if (!Number.isSafeInteger(value) || Number(value)<1 || Number(value)>max) throw Error(where+' must be between 1 and '+max);
+  return Number(value);
+}
+export function only(value:Fields, allowed:string[], where:string) {
+  for (const key of Object.keys(value)) if (!allowed.includes(key)) throw Error(where+': unsupported option '+key);
+}
+export interface Journey {
+  name:string; scenario:Fields; steps:unknown[]; concurrency:number; iterations:number; browsers:string[];
+}
+
+export function readProject(file:string,selected?:string,browserOverride?:string[]) {
+  const doc=parseDocument(readFileSync(file,'utf8'),{prettyErrors:false});
+  const issue=doc.errors[0]??doc.warnings[0];
+  if(issue) throw Error(file+' at offset '+issue.pos[0]+': '+issue.code);
+  const project=fields(doc.toJS({maxAliasCount:50}),'project');
+  only(project,['version','name','execution','scenarios','ai','headers','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages'],'project');
+  if (project.version!==undefined && project.version!==1) throw Error('Unsupported journey version');
+  const root=dirname(file);
+  const scenarios=fields(project.scenarios,'scenarios');
+  const plans:Journey[]=[];
+  const execution=project.execution??Object.keys(scenarios).map(scenario=>({scenario}));
+  for(const entry of list(execution,'execution')) {
+    const row=fields(entry,'execution entry');
+    only(row,['scenario','concurrency','iterations','executor','driver'],'execution');
+    const name=row.scenario;
+    if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw Error('Unknown or empty scenario');
+    if(selected!==undefined && selected!==name) continue;
+    if(row.executor!==undefined && !['browser','http','journey'].includes(String(row.executor))) throw Error('Use the native script entry point for external executors');
+    if(row.driver!==undefined && !['playwright','native'].includes(String(row.driver))) throw Error('Unsupported journey driver');
+    const scenario=fields(scenarios[name],name);
+    only(scenario,['steps','headers','variables','browser','browsers','hooks','ai','directives'],name);
+    const ai={...fields(project.ai??{},'ai'),...fields(scenario.ai??{},'scenario.ai')};
+    const steps=expandFlows(list(scenario.steps,name+'.steps'),root,{
+      mode:ai.mode as string|undefined, pages:project.pages as Record<string,string>|undefined,
+      instructions:project.instructions as string[]|undefined,
+      directives:[...list(project.directives??[],'directives'),...list(scenario.directives??[],'directives')] as string[]
+    });
+    const target=scenario.browser??project.browser??'chrome';
+    const browsers=browserOverride??list(scenario.browsers??[typeof target==='string'?target:fields(target,'browser').name??'chrome'],name+'.browsers');
+    if(!browsers.length||browsers.some(v=>typeof v!=='string'||!v.trim())||new Set(browsers).size!==browsers.length) throw Error(name+': expected distinct browser names');
+    plans.push({name,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),iterations:positive(row.iterations??1,'iterations')});
+  }
+  if(!plans.length) throw Error('No matching execution');
+  return {project,root,plans,file};
+}
+export type Project=ReturnType<typeof readProject>;

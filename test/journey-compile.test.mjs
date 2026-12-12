@@ -1,0 +1,116 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {parse, stringify} from 'yaml';
+import {compileSteps} from '../dist/journey/compile.js';
+
+function setup(t) {
+  const root = mkdtempSync(join(tmpdir(), 'journey-compile-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const controller = new AbortController();
+  const file = join(root, 'cart.yaml');
+  writeFileSync(file, 'scenarios: {}');
+  return {
+    lock: join(root,'cart.lock.yaml'), controller,
+    options:{file,scenario:'cart',frozen:false,signal:controller.signal}
+  };
+}
+
+test('explicit actions compile offline in nested blocks and runtime instructions remain live', async t => {
+  const {options,lock} = setup(t);
+  const runtime = {ai:{instruction:'Does the product show a red dress?',mode:'runtime',action:'assert'}};
+  const source = [{transaction:'Buy',steps:[{ai:'Go to https://shop.example/'},{ai:'Click CSS #buy'},runtime]}];
+  const result = await compileSteps(source, options);
+  assert.deepEqual(result,[{transaction:'Buy',steps:[{go:'https://shop.example/'},{click:{css:'#buy'}},runtime]}]);
+  const before = readFileSync(lock,'utf8');
+  assert.equal(parse(before).version,1);
+  assert.ok(!before.includes('red dress'));
+  assert.deepEqual(await compileSteps(source,{...options,frozen:true}),result);
+  assert.equal(readFileSync(lock,'utf8'),before);
+});
+
+test('offline frozen replay binds prior actions, scenario, dependencies and outputs', async t => {
+  const {options,lock} = setup(t);
+  const frozen = {...options,frozen:true};
+  const steps = [{go:'https://app.example'},{id:'open',ai:'Choose cart'}];
+  const provider = async () => [{click:{role:'button',name:'Cart'}}];
+  await assert.rejects(compileSteps(steps,frozen),/frozen/i);
+  const result = await compileSteps(steps,{...options,provider});
+  await compileSteps(steps,{...options,scenario:'other',provider});
+  assert.deepEqual(await compileSteps(steps,frozen),result);
+  await assert.rejects(compileSteps([{go:'https://other.example'},steps[1]],frozen),/frozen/i);
+  await assert.rejects(compileSteps(steps,{...frozen,dependencies:{flow:'new'}}),/frozen/i);
+  await assert.rejects(compileSteps(steps.slice(0,1),frozen),/frozen/i);
+  const original = readFileSync(lock,'utf8');
+  writeFileSync(lock,original.replace('Cart','Different'));
+  await assert.rejects(compileSteps(steps,frozen),/invalid|digest|modified/i);
+});
+
+test('incremental compilation reuses only applicable actions and compile-on-run always resolves again', async t => {
+  const {options} = setup(t);
+  const calls = [];
+  const provider = async input => {
+    calls.push(input);
+    return [{click:{css:'#confirm'}}];
+  };
+  const lines = [{ai:'Open cart'},{ai:'Confirm order'},{ai:{mode:'compile-on-run',instruction:'Dismiss dialog'}}];
+  await compileSteps(lines,{...options,provider});
+  await compileSteps([lines[0],{ai:'Submit order'},lines[2]],{...options,provider});
+  assert.deepEqual(calls,['Open cart','Confirm order','Dismiss dialog','Submit order','Dismiss dialog']);
+  await assert.rejects(compileSteps(lines,{...options,provider,frozen:true}),/frozen/i);
+  assert.equal(calls.length,5);
+});
+
+test('unsafe outputs, literal credentials, aborts and provider failures cannot publish or leak', async t => {
+  const {options,lock,controller} = setup(t);
+  const source = [{ai:'Open cart'}];
+  await assert.rejects(compileSteps(source,options),/provider/i);
+  for (const actions of [[],[{script:'oops'}],[{go:'https://unexpected.example'}],
+    [{click:{css:'#ok'},call:'hidden'}],[{type:{css:'input',value:'${secret.ACCESS}'}}]]) {
+    await assert.rejects(compileSteps(source,{...options,provider:async()=>actions}),/invalid|unsafe/i);
+  }
+  await assert.rejects(compileSteps([{ai:'Type "private" into the password field'}],{...options,provider:async()=>assert.fail()}),/secret/i);
+  await assert.rejects(compileSteps(source,{...options,provider:async()=>{throw Error('private');}}),e=>!e.message.includes('private'));
+  await assert.rejects(compileSteps(source,{...options,provider:async()=>{controller.abort();return [{click:{css:'#cart'}}];}}),{name:'AbortError'});
+  assert.equal(existsSync(lock),false);
+});
+
+test('rejects mixed executable fields and secrets before provider dispatch',async t=>{
+  const {options,lock}=setup(t);
+  let calls=0;
+  const provider=async()=>{calls++;return [{click:{css:'#save'}}];};
+  for (const step of [
+    {ai:'Select cart',call:'shop.mutate'},
+    {ai:{instruction:'Save',directives:['Authorization: Bearer private']}},
+    {ai:'Look at https://name:password@shop.example/private'},
+    {ai:'Review https://shop.example/login?token=private'}
+  ]) await assert.rejects(compileSteps([step],{...options,provider}),/unsupported|secret/i);
+  assert.equal(calls,0);
+  assert.equal(existsSync(lock),false);
+});
+
+test('rejects obsolete provider work if source changes during compilation',async t=>{
+  const {options,lock}=setup(t);
+  const provider=async()=>{
+    writeFileSync(options.file,'changed');
+    return [{click:{css:'#save'}}];
+  };
+  await assert.rejects(compileSteps([{ai:'Save'}],{...options,provider}),/changed/i);
+  assert.equal(existsSync(lock),false);
+});
+
+test('directive context reaches provider and a cancelled compilation never waits for a stalled provider',async t=>{
+  const {options,controller,lock}=setup(t);
+  let input;
+  const provider=async request=>{
+    input=request;
+    queueMicrotask(()=>controller.abort());
+    return new Promise(()=>{});
+  };
+  const ai={instruction:'Identify cart',directives:['Prefer semantic roles']};
+  await assert.rejects(compileSteps([{ai}],{...options,provider}),{name:'AbortError'});
+  assert.equal(input,'Prefer semantic roles\nIdentify cart');
+  assert.equal(existsSync(lock),false);
+});

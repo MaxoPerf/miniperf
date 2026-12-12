@@ -1,0 +1,7 @@
+name: lookup
+steps:
+  - request:
+      url: ${config.origin}/api/books
+      status: 200
+      extract:
+        bookId: $.books[0].id

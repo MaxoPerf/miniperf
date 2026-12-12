@@ -1,0 +1,265 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { parseDocument } from 'yaml';
+
+type Fields = Record<string, unknown>;
+export interface FlowPin { sha256: string; content: string }
+export interface FlowOptions {
+  /** External Git, package and workspace references must already have been acquired by the caller. */
+  pins?: Record<string, FlowPin>;
+  frozen?: boolean;
+  pages?: Record<string,string>;
+  instructions?: string[];
+  directives?: string[];
+  temporary?: string[];
+  mode?: string;
+}
+export interface FlowSource { file: string; path: string; calls: string[] }
+
+const record = (value:unknown):value is Fields => value !== null && typeof value === 'object' && !Array.isArray(value);
+const own = (obj:Fields,key:string) => Object.hasOwn(obj,key) ? obj[key] : undefined;
+const identifier = /^[A-Za-z_]\w*$/;
+const token = /(?<!\$)\$\{([A-Za-z_]\w*)\}/g;
+const limit = 1024 * 1024;
+
+function strings(value:unknown, label:string):string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every(s => typeof s === 'string' && s.trim())) {
+    throw Error(`${label} must be a list of non-empty strings`);
+  }
+  return value;
+}
+
+function readUse(text:string):Fields | undefined {
+  const match = /^\s*use\s+(.+?)\s*$/i.exec(text);
+  if (!match) return;
+  const [use,...rest] = match[1].split(/\s+with\s+/i);
+  if (!rest.length) return {use};
+  const args:Fields = Object.create(null);
+  const arg = /\s*([A-Za-z_]\w*)\s*=\s*("(?:[^"\\]|\\.)*"|[^",]+?)\s*(,|$)/gy;
+  const input = rest.join(' with ');
+  do {
+    const m = arg.exec(input);
+    if (!m || Object.hasOwn(args,m[1])) throw Error('Invalid or duplicate Use argument');
+    const raw = m[2];
+    const ref = /^(secret|var):([^\s,]+)$/.exec(raw);
+    if (!raw.trim()) throw Error('Empty Use argument');
+    args[m[1]] = ref ? '${'+(ref[1]==='secret'?'secret.':'')+ref[2]+'}' : raw.startsWith('"') ? JSON.parse(raw) : raw;
+    if (!m[3]) break;
+  } while (true);
+  return {use,with:args};
+}
+
+function aliases(flow:Fields, save:unknown):Record<string,string> {
+  const outputs = strings(flow.outputs,'outputs');
+  if (save===undefined) return {};
+  if (!outputs.length) throw Error('Cannot save a flow without declared outputs');
+  const mapping = typeof save==='string' && outputs.length===1 ? {[outputs[0]]:save} : save;
+  if (!record(mapping)) throw Error('Expected save mapping for flow outputs');
+  for (const [name,value] of Object.entries(mapping)) {
+    if (!outputs.includes(name)) throw Error('Unknown output '+name);
+    if (!identifier.test(name) || typeof value!=='string' || !identifier.test(value)) throw Error('Invalid output alias');
+  }
+  if (new Set(Object.values(mapping)).size!==Object.keys(mapping).length) throw Error('Duplicate output alias');
+  return mapping as Record<string,string>;
+}
+
+function bind(value:unknown, args:Fields, outputs:Record<string,string>):unknown {
+  if (typeof value === 'string') {
+    const whole = /^\$\{([A-Za-z_]\w*)\}$/.exec(value);
+    if (whole && Object.hasOwn(args,whole[1])) return args[whole[1]];
+    return value.replace(/(?<!\$)\$\{([A-Za-z_]\w*)(\.[^{}]+)?\}/g,
+      (match,key,suffix)=> Object.hasOwn(outputs,key) ? '${'+outputs[key]+(suffix??'')+'}' : match)
+      .replace(token,(match,key) => {
+      if (!Object.hasOwn(args,key)) return match;
+      if (typeof args[key]==='object') throw Error(`Cannot interpolate structured parameter ${key}`);
+      return String(args[key]);
+    });
+  }
+  if (Array.isArray(value)) return value.map(v=>bind(v,args,outputs));
+  if (record(value)) {
+    const bound = Object.fromEntries(Object.entries(value).map(([k,v])=>[k,bind(v,args,outputs)]));
+    if (typeof value.save==='string' && Object.hasOwn(outputs,value.save)) bound.save=outputs[value.save];
+    if (record(bound.extract)) bound.extract=Object.fromEntries(Object.entries(bound.extract).map(([k,v])=>[Object.hasOwn(outputs,k)?outputs[k]:k,v]));
+    return bound;
+  }
+  return value;
+}
+
+function parameters(flow:Fields, inputs:unknown):Fields {
+  if (!record(inputs)) throw Error('with must be a parameter mapping');
+  const declarations = flow.parameters ?? {};
+  if (!record(declarations)) throw Error('parameters must be a mapping');
+  const specs:Fields = Object.create(null);
+  const writes = new Set<string>();
+  function visit(v:unknown) {
+    if (typeof v==='string') {
+      for (const [,name] of v.matchAll(token)) specs[name]='inferred';
+    } else if (Array.isArray(v)) v.forEach(visit);
+    else if (record(v)) {
+      if (typeof v.save==='string') writes.add(v.save);
+      if (record(v.extract)) Object.keys(v.extract).forEach(name=>writes.add(name));
+      Object.values(v).forEach(visit);
+    }
+  }
+  visit(flow.steps);
+  for (const name of writes) delete specs[name];
+  Object.assign(specs,declarations);
+  for (const name of Object.keys(inputs)) {
+    if (!Object.hasOwn(specs,name)) throw Error(`Unknown parameter ${name}`);
+  }
+  return Object.fromEntries(Object.entries(specs).map(([name,spec])=>{
+    const type = record(spec) ? spec.type : spec;
+    if (!identifier.test(name) || !['inferred','string','number','boolean','secret'].includes(String(type))) {
+      throw Error(`Invalid parameter declaration ${name}`);
+    }
+    const value = Object.hasOwn(inputs,name) ? inputs[name] : record(spec) ? spec.default : undefined;
+    if (value === undefined) throw Error(`Missing parameter ${name}`);
+    const secret = typeof value==='string' && /^\$\{secret\.[^{}\s]+\}$/.test(value);
+    const ref = typeof value==='string' && /^\$\{[^{}\s]+\}$/.test(value);
+    if (type !== 'inferred' && (type==='secret' ? !secret : secret || (!ref && typeof value!==type))) {
+      throw Error(`Invalid parameter ${name}, expected ${type}`);
+    }
+    return [name,value];
+  }));
+}
+
+export function resolveFlows(steps:unknown[], root:string, options:FlowOptions = {}) {
+  const base = realpathSync(root);
+  const pins:Record<string,FlowPin> = Object.create(null);
+  const sources:Record<string,FlowSource> = Object.create(null);
+  const documents = new Map<string,Fields>();
+  const local = (path:string) => {
+    const key = relative(base,path);
+    if (isAbsolute(key) || key==='..' || key.startsWith('..'+sep)) throw Error('Dependency outside project');
+    return key.split(sep).join('/');
+  };
+  function load(ref:string, parent:string, kind:'flow'|'page'|'instruction') {
+    if (typeof ref!=='string' || !ref.trim() || ref.includes('${')) throw Error(`Invalid ${kind} reference`);
+    const named = kind==='flow' && /^[\w -]+$/.test(ref);
+    const external = /^[a-z][a-z0-9+.-]*:/i.test(ref);
+    const path = named ? 'flows/'+ref+'.yaml' : ref;
+    const directory = named || path.startsWith('flows/') ? base : resolve(base,dirname(parent));
+    const key = external ? ref : local(resolve(directory,path));
+    if (pins[key]) return key;
+    const pinned = options.pins && Object.hasOwn(options.pins,key) ? options.pins[key] : undefined;
+    let content:string;
+    if (pinned) {
+      content=pinned.content;
+    } else {
+      if (options.frozen || external) throw Error(`Missing immutable pin for ${key}`);
+      const file = realpathSync(resolve(base,key));
+      local(file);
+      const stats = statSync(file);
+      if (!stats.isFile() || stats.size>limit) throw Error(`Invalid or oversized dependency ${key}`);
+      content = readFileSync(file,'utf8');
+    }
+    if (typeof content!=='string' || Buffer.byteLength(content)>limit) throw Error(`Invalid dependency ${key}`);
+    const sha256 = createHash('sha256').update(content).digest('hex');
+    if (pinned && pinned.sha256!==sha256) throw Error(`Invalid digest for ${key}`);
+    pins[key]={sha256,content};
+    return key;
+  }
+  function document(key:string) {
+    const cached=documents.get(key);
+    if (cached) return cached;
+    const doc = parseDocument(pins[key].content,{prettyErrors:false});
+    if (doc.errors.length || doc.warnings.length) throw Error(`Invalid YAML in ${key} at line ${(doc.errors[0]??doc.warnings[0]).linePos?.[0]?.line??1}`);
+    const data:unknown = doc.toJS({maxAliasCount:0});
+    if (!record(data)) throw Error(`Expected mapping in ${key}`);
+    documents.set(key,data);
+    return data;
+  }
+  function guidance(fields:FlowOptions|Fields, file:string) {
+    const files=strings(fields.instructions,'instructions');
+    return [...files.map(ref=>pins[load(ref,file,'instruction')].content.trim()),...strings(fields.directives,'directives')];
+  }
+  function pageTarget(step:Fields) {
+    for (const action of ['click','type','wait','hover','assert','read']) {
+      const field=step[action];
+      const target=record(field)?field.target:field;
+      if (typeof target!=='string') continue;
+      const [page,element,...extra]=target.split('.');
+      if (!element || extra.length || !options.pages || !Object.hasOwn(options.pages,page)) continue;
+      const map=document(load(options.pages[page],'','page'));
+      const locator=record(map.elements) && own(map.elements,element);
+      if (!record(locator)) throw Error(`Unknown page element ${target}`);
+      const details=record(field)?{...field}:{};
+      delete details.target;
+      if (Object.keys(details).some(key=>Object.hasOwn(locator,key))) throw Error(`Conflicting locator for ${target}`);
+      step[action]={...locator,...details};
+    }
+  }
+
+  let count=0;
+  const temporary = strings(options.temporary,'temporary');
+  function walk(items:unknown[], file:string, stack:string[], directives:string[], mode:unknown, src:string, dst:string, offset=0, prefix=''):unknown[] {
+    const result:unknown[]=[];
+    for (const [index,raw] of items.entries()) {
+      if (++count>10000) throw Error('Flow expansion exceeds 10000 nodes');
+      const path=`${src}[${index}]`;
+      const output=`${dst}[${offset+result.length}]`;
+      try {
+        const step = typeof raw==='string' ? readUse(raw) : record(raw)?{...raw}:undefined;
+        if (!step) { result.push(raw); continue; }
+        if (typeof step.ai==='string' && /^\s*use\s+/i.test(step.ai)) {
+          const name = step.ai.trim().slice(3).trim().split(/\s+with\s+/i)[0];
+          const path = 'flows/'+name+'.yaml';
+          if (/^[\w -]+$/.test(name) &&
+            (Object.hasOwn(options.pins??{},path) || (!options.frozen && existsSync(resolve(base,path))))) {
+            const parsed=readUse(step.ai);
+            delete step.ai;
+            Object.assign(step,parsed);
+          }
+        }
+        if ('use' in step) {
+          for (const key of Object.keys(step)) {
+            if (!['use','with','mode','directives','instructions','id','sha256','save'].includes(key)) throw Error(`Unsupported use option ${key}`);
+          }
+          if (typeof step.use!=='string') throw Error('use expects a flow name');
+          const key=load(step.use,file,'flow');
+          if (step.sha256!==undefined && step.sha256!==pins[key].sha256) throw Error(`Flow digest mismatch for ${key}`);
+          const calls=[...stack,key];
+          if (stack.includes(key)) throw Error('Flow cycle: '+calls.join(' -> '));
+          if (calls.length>5) throw Error('Flow nesting exceeds 5: '+calls.join(' -> '));
+          const flow=document(key);
+          if (!Array.isArray(flow.steps) || !flow.steps.length) throw Error(`Empty steps in ${key}`);
+          let args:Fields;
+          try { args=parameters(flow,step.with??{}); }
+          catch(error) { throw Error(`${key}: ${(error as Error).message}`); }
+          const chosen=step.mode??flow.mode??mode;
+          if (chosen!==undefined && !['auto','runtime','compiled','compile-on-run'].includes(String(chosen))) throw Error(`Invalid mode in ${key}`);
+          const inherited=[...directives,...guidance(flow,key),...guidance(step,file)];
+          const bound=bind(flow.steps,args,aliases(flow,step.save)) as unknown[];
+          const children=walk(bound,key,calls,inherited,chosen,'steps',dst,offset+result.length,prefix+(step.id??output)+'.');
+          result.push(...children);
+          continue;
+        }
+        sources[output]={file,path,calls:stack};
+        if (typeof step.id==='string') step.id=prefix+step.id;
+        if ('ai' in step) {
+          const ai = typeof step.ai==='string'?{instruction:step.ai}:step.ai;
+          if (!record(ai)) throw Error('Invalid AI instruction');
+          const effective=[...directives,...guidance(step,file),...guidance(ai,file),...temporary];
+          if (mode!==undefined || effective.length) {
+            step.ai={...(mode===undefined?{}:{mode:step.mode??mode}),...ai,...(effective.length?{directives:effective}:{})};
+          }
+        }
+        pageTarget(step);
+        for (const body of ['steps','then','else','do']) {
+          if (Array.isArray(step[body])) step[body]=walk(step[body],file,stack,directives,mode,path+'.'+body,output+'.'+body,0,prefix);
+        }
+        result.push(step);
+      } catch(error) {
+        throw Error(`${file?file+':':''}${path}: ${(error as Error).message}`);
+      }
+    }
+    return result;
+  }
+  return {steps:walk(steps,'',[],guidance(options,''),options.mode,'steps','steps'), pins,sources};
+}
+
+export function expandFlows(steps:unknown[],root:string,options?:FlowOptions):unknown[] {
+  return resolveFlows(steps,root,options).steps;
+}
