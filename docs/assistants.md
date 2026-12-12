@@ -85,7 +85,21 @@ Press `a` in the live or saved terminal to explain the current result scope. The
 
 The scriptable built-in interface supports `miniperf assistant author`, `diagnose`, and `explain`. `--results PATH` reads a local KPI file. `author --file PATH` validates the existing project. `author --file PATH --content YAML` prints a validated preview; a separate invocation requires `--apply --confirm --base-digest DIGEST` and the same proposed content to apply it. No traffic is generated.
 
-A provider must be selected explicitly with `--endpoint`, `--model`, `--prompt`, and optionally `--mode local|byo` and `--context`. A local endpoint must be loopback; a BYO endpoint must use HTTPS. The command first prints the exact redacted request and its digest, and exits without sending. To send, repeat the same request with `--send --approve-digest DIGEST`. Supply a credential by naming an environment variable with `--api-key-env NAME`; credentials are never included in the preview. Streaming uses the OpenAI-compatible chat-completions SSE format and supports cancellation. Redaction is best effort, not a substitute for reviewing every outbound context; do not include raw evidence or secrets. No model or remote fallback is chosen automatically.
+Select a provider with `--endpoint`, `--model` and `--prompt`. Use a loopback endpoint for `--mode local` or HTTPS for `--mode byo`. For example, to review a request to your own endpoint, set `MODEL_URL` to its base URL including the API version and `MODEL_NAME` to a model it serves.
+
+```bash
+request=(assistant author --mode byo --endpoint "$MODEL_URL" --model "$MODEL_NAME"
+  --prompt 'Suggest a three-iteration checkout test' --api-key-env MODEL_KEY)
+miniperf "${request[@]}"
+```
+
+The preview shows the redacted request and its digest without sending it. Review the endpoint, model, prompt and any `--context` you added. Keep credentials and raw evidence out of context. Set `MODEL_KEY` through your environment and supply the reviewed digest to send the same request.
+
+```bash
+miniperf "${request[@]}" --send --approve-digest "$REVIEWED_DIGEST"
+```
+
+Changing the endpoint or payload requires a new digest. The client reads an OpenAI-compatible chat completion stream, stops at the first `[DONE]` marker and closes the connection. A stream that stalls or ends without that marker fails. Discard partial text after cancellation or failure. MiniPerf makes no automatic provider substitution.
 
 To ask the model about a specific KPI artifact, combine `diagnose` or `explain` with `--results PATH --include-result-summary` and an explicit provider. The preview shows the exact outbound message. The summary contains the transaction sample count, nonzero failure categories and counts, and p95/p99 in milliseconds. An unavailable breakdown or timing is `null`. The generated summary excludes paths, scenario names, sample labels, free-text errors and raw evidence. The preview also shows any context supplied with `--context`. Omitting `--include-result-summary` keeps the KPI data out of the provider request.
 
@@ -193,13 +207,22 @@ Open [debug.yaml](../examples/journey/debug.yaml). The API returns a reader name
    ```
 
 3. Poll `journey_debug_status` with the same schema version and session ID. Omit the command and revision. At the next pause, check that the first sample returned 200 and `variables` includes `reader` of type `string`. Step again using the latest revision. At step 3 expect one selector match. Zero matches suggests a stale selector. Multiple matches suggest that the selector needs to be more specific.
-4. Send `resume` and poll until the state is `passed` or `failed`. Expect five samples, two variable names and exactly two fixture requests. To reproduce a failure, change the paragraph text in the fixture, restart it and start a fresh debug session. Expect failure at step 5. Stop the fixture with Ctrl+C.
+4. Call `journey_debug_snapshot` with the latest paused revision after `go`. Use the session ID and revision from status in place of these example values.
+
+   ```json
+   {"schemaVersion":"1.0.0","sessionId":"00000000-0000-4000-8000-000000000001","revision":8}
+   ```
+
+   Find the `summary` node with `target: true`. The `details` node should have `expanded: false`. Send `step`, poll again, and request a snapshot at the new revision. The section should now be expanded and its paragraph visible. If the correct element is hidden or disabled, check the preceding actions before changing its selector.
+5. Send `resume` and poll until the state is `passed` or `failed`. Expect five samples, two variable names and exactly two fixture requests. To reproduce a failure, change the paragraph text in the fixture, restart it and start a fresh debug session. Expect failure at step 5. Stop the fixture with Ctrl+C.
+
+Snapshots list up to 128 body descendants in document order. Depth starts at zero for direct children. A node marks `target` only for the current approved selector. Unrecognized tags appear as `other`. A truncated snapshot can omit the target, so check the full match count in status. Visibility describes layout at the pause and does not guarantee a successful click. The snapshot contains no text, input values, URLs, IDs or class names. It cannot run arbitrary selectors. Each new revision invalidates the previous snapshot.
 
 Use `pause` during continuous execution to stop before the next action. An in-flight action can finish. Use `cancel` to interrupt the run. Refresh status after any stale revision response. Each connection owns one session at a time. Closing the connection or reaching the two-minute deadline releases the browser and temporary results. A new approved run replaces the previous terminal status.
 
 This permission is independent of `--allow-local-run` and `--allow-writes`. Use a disposable fixture you own. Each session accepts one scenario with 1–20 steps. Literal GET and `go` URLs must use the configured loopback origin with a simple path and no query. GET supports numeric status checks and top-level JSON field extraction. Each response is limited to 1 MiB. Chrome receives static HTML from a single GET per `go`. Scripts, subresources, cookies, form submissions and redirects are disabled. Use a single tag, class or ID for `click`, `storeText` and `assertText`. The latter accepts literal text or a previously captured variable. The agent sees names, types, selector counts and sample metadata. Bodies, screenshots and variable values stay out of responses. Use the regular CLI for interactive sites, tools and AI steps.
 
-To repeat the installed Codex walkthrough above with browser stepping enabled, append `--browser`. After the repair and transfer checks, Codex creates a second journey and steps through two additional GETs to the repaired path and `/fixture`. It resumes through the click and assertion and verifies all four samples.
+To repeat the installed Codex walkthrough above with browser stepping enabled, append `--browser`. After the repair and transfer checks, Codex creates a second journey and steps through two additional GETs to the repaired path and `/fixture`. It compares snapshots before and after the click, resumes through the assertion and verifies all four samples.
 
 ## Review a compilation with an agent
 

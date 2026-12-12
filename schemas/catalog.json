@@ -4958,6 +4958,168 @@
     "changes": "Initial version of the opt-in cloud transfer tool output."
   },
   {
+    "id": "mcp-journey-debug-snapshot-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-debug-snapshot-input:1.0.0"
+    },
+    "digest": "sha256:e12d34a18df01c6ed3c8a91b64e026db36848bb41e11114f7c24936972d2bea3",
+    "changes": "Initial version of the opt-in browser debug tool input."
+  },
+  {
+    "id": "mcp-journey-debug-snapshot-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "step": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "nodes": {
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "tag": {
+                "type": "string",
+                "enum": [
+                  "main",
+                  "nav",
+                  "header",
+                  "footer",
+                  "article",
+                  "section",
+                  "div",
+                  "span",
+                  "a",
+                  "button",
+                  "input",
+                  "label",
+                  "form",
+                  "select",
+                  "textarea",
+                  "summary",
+                  "details",
+                  "dialog",
+                  "p",
+                  "ul",
+                  "ol",
+                  "li",
+                  "table",
+                  "tr",
+                  "td",
+                  "th",
+                  "h1",
+                  "h2",
+                  "h3",
+                  "h4",
+                  "h5",
+                  "h6",
+                  "img",
+                  "other"
+                ]
+              },
+              "depth": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "visible": {
+                "type": "boolean"
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "target": {
+                "type": "boolean"
+              },
+              "expanded": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tag",
+              "depth",
+              "visible",
+              "disabled",
+              "target"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId",
+        "revision",
+        "step",
+        "truncated",
+        "nodes"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-debug-snapshot-output:1.0.0"
+    },
+    "digest": "sha256:9fd4688f01c22759f07c4c057c8a5f8160427d30e4a5540d28416c1c3fb28d7f",
+    "changes": "Initial version of the opt-in browser debug tool output."
+  },
+  {
     "id": "mcp-journey-debug-start-input",
     "version": "1.0.0",
     "owner": "miniperf",

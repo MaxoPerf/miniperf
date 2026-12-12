@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {parseDocument} from 'yaml';
 import {z} from 'zod';
-import {debugSchemas} from '../schemas/mcp-debug.js';
+import {debugSchemas,debugTags} from '../schemas/mcp-debug.js';
 import {parseProject} from '../journey/project.js';
 import {executeProject} from '../journey/engine.js';
 import {checkedRequest as fetchPage} from '../journey/http.js';
@@ -35,6 +35,7 @@ const source=z.strictObject({
 });
 class DebugError extends Error {}
 type Status=z.infer<typeof debugSchemas.journey_debug_status.output>;
+type Structure=z.infer<typeof debugSchemas.journey_debug_snapshot.output>;
 type Control=z.infer<typeof debugSchemas.journey_debug_control.input>;
 function action(s:z.infer<typeof step>):Status['action']{
   return 'request'in s?'request':'go'in s?'go':'click'in s?'click':'storeText'in s?'storeText':'assertText';
@@ -93,6 +94,12 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
   const ready=new Promise<void>(resolve=>{notify=resolve;});
   let code:string|undefined;
   let navigation:string|undefined;
+  let structure:Structure|undefined;
+  function inspect(revision:number){
+    if(signal.aborted||status.state!=='paused'||!structure||revision!==status.revision||
+       structure.revision!==revision)throw new DebugError('Refresh status and use the latest paused browser revision after a go step.');
+    return structuredClone(structure);
+  }
   const maxResponseBytes=1048576;
   async function run(){
     const directory=await mkdtemp(join(tmpdir(),'mp-step-'));
@@ -134,7 +141,28 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
             if(page&&selector)status.matches=await page.locator(selector).count();
             signal.throwIfAborted();
             if(status.state==='pausing'){
+              // Capture once, before releasing the pause to the client. Never run
+              // agent expressions or accept selectors beyond the approved step.
+              const tree=page&&navigation===undefined&&page.url()!=='about:blank'
+                ?await page.evaluate(({selector,tags})=>{
+                  const nodes:Structure['nodes']=[];
+                  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT);
+                  let node=walker.nextNode() as Element|null;
+                  while(node&&nodes.length<128){
+                    const tag=tags.find(tag=>tag===node!.localName)??'other';
+                    let depth=0;
+                    for(let parent=node.parentElement;parent&&parent!==document.body;parent=parent.parentElement)depth++;
+                    nodes.push({tag,depth,target:!!selector&&node.matches(selector),
+                      visible:node.checkVisibility({visibilityProperty:true})&&node.getClientRects().length>0,
+                      disabled:node.matches(':disabled,[aria-disabled="true"]'),
+                      ...(tag==='details'&&{expanded:node.hasAttribute('open')})});
+                    node=walker.nextNode() as Element|null;
+                  }
+                  return {nodes,truncated:node!==null};
+                },{selector,tags:debugTags}):undefined;
+              signal.throwIfAborted();
               transition('paused');
+              structure=tree&&{...tree,schemaVersion:'1.0.0',sessionId:status.sessionId,step:status.step,revision:status.revision};
               notify();
               await new Promise<void>(resolve=>{
                 release=resolve;
@@ -142,6 +170,7 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
               });
               signal.removeEventListener('abort',resolvePause);
               release=undefined;
+              structure=undefined;
             }
             signal.throwIfAborted();
             navigation='go'in s?s.go:undefined;
@@ -158,6 +187,7 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
   }
   function resolvePause(){release?.();}
   function finish(ok:boolean){
+    structure=undefined;
     transition(deadline.aborted?'expired':signal.aborted?'cancelled':ok?'passed':'failed');
     notify();
   }
@@ -175,7 +205,7 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
     }else throw new DebugError('Command unavailable in this state.');
     return snapshot();
   }
-  return {id:status.sessionId,ready,active,control,snapshot,done};
+  return {id:status.sessionId,ready,active,control,snapshot,inspect,done};
 }
 
 export function registerBrowserDebug(server:McpServer,service:AssistantService,origin:string){
@@ -189,7 +219,7 @@ export function registerBrowserDebug(server:McpServer,service:AssistantService,o
     if(!current||current.id!==id)throw new DebugError('Unknown session.');
     return current;
   }
-  async function reply(fn:()=>Promise<Status>){
+  async function reply<T extends Status|Structure>(fn:()=>Promise<T>){
     try{
       const structuredContent=await fn();
       return {structuredContent,content:[{type:'text' as const,text:JSON.stringify(structuredContent)}]};
@@ -208,7 +238,7 @@ export function registerBrowserDebug(server:McpServer,service:AssistantService,o
       const signal=AbortSignal.any([parent.signal,extra.signal]);
       const {digest,steps}=await review(service,path,origin);
       const answer=await server.server.elicitInput({mode:'form',
-        message:'Allow one two-minute debug run? GET only. Offline Chrome, scripts disabled. Share variable names, types, timings and selector counts. '+JSON.stringify({path,digest,steps}),
+        message:'Allow one two-minute debug run? GET only. Offline Chrome, scripts disabled. Share variable names, types, timings, selector counts and a redacted page structure with visibility and control states. '+JSON.stringify({path,digest,steps}),
         requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Approve once'}},required:['confirm']}
       },{signal});
       if(answer.action!=='accept'||answer.content?.confirm!==true)throw new DebugError('Debug declined.');
@@ -224,6 +254,10 @@ export function registerBrowserDebug(server:McpServer,service:AssistantService,o
     description:'Step once, resume, pause before the next step, or cancel. Use the latest status revision. Poll status after dispatch.',
     inputSchema:control.input,outputSchema:control.output
   },async(input)=>reply(()=>session(input.sessionId).control(input)));
+  server.registerTool('journey_debug_snapshot',{
+    description:'Inspect up to 128 page elements at the current paused revision after go. Includes tag, depth, visibility, disabled state, details expansion and reviewed selector matches. No text or values.',
+    inputSchema:debugSchemas.journey_debug_snapshot.input,outputSchema:debugSchemas.journey_debug_snapshot.output
+  },async({sessionId,revision})=>reply(async()=>session(sessionId).inspect(revision)));
   server.registerTool('journey_debug_status',{
     description:'Read the current step, selector match count, samples and variable names and types. No raw values.',
     inputSchema:status.input,outputSchema:status.output

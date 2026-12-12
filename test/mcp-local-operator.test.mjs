@@ -211,7 +211,7 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
   const target=createServer((req,res)=>{
     seen.push([req.method,req.url,req.headers.cookie]);
     res.setHeader('Set-Cookie','key=never');
-    if(req.url==='/page')return res.end('<img src="/extra"><script>fetch("/js")</script><details><summary>Open</summary><p>private-name</p></details>');
+    if(req.url==='/page')return res.end('<img src="/extra"><script>fetch("/js")</script><details><summary>Open</summary><p>private-name</p></details><input disabled value="private-input"><private-tag id="private-id"></private-tag>'+'<br>'.repeat(150));
     if(req.url==='/wait'){release=()=>res.end();return;}
     if(req.url==='/redirect'){res.writeHead(302,{location:'/extra'});return res.end();}
     res.end(JSON.stringify({name:'private-name'}));
@@ -222,7 +222,7 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
   const {parseMcpOptions}=await import('../dist/mcp.js');
   assert.throws(()=>parseMcpOptions(['--allow-browser-debug',origin]),/explicit --workspace/);
   const local=await connect(t,dir,origin,()=>true);
-  assert.ok(!(await local.client.listTools()).tools.some(tool=>tool.name==='journey_debug_start'));
+  assert.ok(!(await local.client.listTools()).tools.some(tool=>['journey_debug_start','journey_debug_snapshot'].includes(tool.name)));
   const path='run.yaml';
   const save=steps=>writeFile(join(dir,path),JSON.stringify({scenarios:{fixture:{steps}}}));
   const request={request:{url:origin+'/api',extract:{reader:'$.name'}}};
@@ -260,6 +260,9 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
   assert.deepEqual(seen,[]);
   assert.equal(current.state,'paused');
   await denied(start,{path});
+  const view=({sessionId,revision}=current)=>({sessionId,revision});
+  const inspect='journey_debug_snapshot';
+  assert.match(await denied(inspect,view()),/paused browser/);
   const first=current;
   await send('step');
   await denied(control,command('step',first));
@@ -269,7 +272,24 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
   await send('step');await wait('paused');
   assert.equal(current.matches,1);
   assert.equal(current.action,'click');
+  await denied(inspect,view(first));
+  const paused=view();
+  const before=await ok(inspect,paused);
+  assert.equal(before.step,3);
+  assert.equal(before.truncated,true);
+  assert.equal(before.nodes.length,128);
+  assert.doesNotMatch(JSON.stringify(before),/private|Open|page|extra/);
+  assert.deepEqual(before.nodes.filter(n=>n.target).map(n=>n.tag),['summary']);
+  assert.equal(before.nodes.find(n=>n.tag==='p').visible,false);
+  assert.equal(before.nodes.find(n=>n.tag==='input').disabled,true);
+  assert.equal(before.nodes.find(n=>n.tag==='details').expanded,false);
+  await send('step');await wait('paused');
+  await denied(inspect,paused);
+  const after=await ok(inspect,view());
+  assert.equal(after.nodes.find(n=>n.tag==='details').expanded,true);
+  assert.ok(after.nodes.some(n=>n.target&&n.visible&&n.tag==='p'));
   await send('resume');await wait('passed');
+  await denied(inspect,view());
   assert.equal(current.samples.length,5);
   assert.deepEqual(current.variables.map(v=>v.name),['reader','label']);
   assert.deepEqual(seen,[['GET','/api',undefined],['GET','/page',undefined]]);

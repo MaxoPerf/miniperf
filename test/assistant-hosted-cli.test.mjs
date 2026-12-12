@@ -153,3 +153,43 @@ test('hosted CLI uses the reviewed v1 operation over verified loopback TLS', {ti
     } finally { held=undefined; child.kill(); }
   });
 });
+
+test('BYO CLI sends a pinned preview only to the reviewed TLS endpoint',{timeout:45000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'byo-assistant-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const cert=join(dir,'cert.pem'),key=join(dir,'key.pem');
+  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1',
+    '-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore'});
+  const apiKey=randomBytes(32).toString('hex'),calls=[];
+  const server=createServer({cert:await readFile(cert),key:await readFile(key)},async(req,res)=>{
+    let body='';for await(const chunk of req)body+=chunk;
+    calls.push({path:req.url,authorized:req.headers.authorization==='Bearer '+apiKey,body:JSON.parse(body)});
+    res.writeHead(200,{'content-type':'text/event-stream'});
+    res.end('data: {"choices":[{"delta":{"content":"reviewed"}}]}\n\ndata: [DONE]\n\n');
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const base='https://127.0.0.1:'+server.address().port;
+  const invoke=async(path,digest)=>{
+    const child=spawn(process.execPath,[bin,'assistant','author','--mode','byo','--endpoint',base+path,
+      '--api-key-env','FIXTURE_KEY','--model','fixture','--prompt',authorPrompt,
+      ...(digest?['--send','--approve-digest',digest]:[])],{cwd:dir,env:{
+        PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,TMPDIR:dir,HOME:dir,
+        NODE_EXTRA_CA_CERTS:cert,FIXTURE_KEY:apiKey},stdio:['ignore','pipe','pipe']});
+    let stdout='',stderr='';
+    child.stdout.on('data',chunk=>stdout+=chunk);
+    child.stderr.on('data',chunk=>stderr+=chunk);
+    const [code]=await once(child,'close');
+    assert.ok(!(stdout+stderr).includes(apiKey));
+    assert.doesNotMatch(stdout+stderr,/private-prompt-value/);
+    return {code,stdout};
+  };
+  const {preview}=JSON.parse((await invoke('/v1')).stdout);
+  assert.equal((await invoke('/other',preview.digest)).code,1);
+  assert.deepEqual(calls,[]);
+  const result=await invoke('/v1',preview.digest);
+  assert.equal(result.code,0);
+  assert.equal(result.stdout.trim().split('\n').at(-1),'reviewed');
+  assert.deepEqual(calls,[{path:'/v1/chat/completions',authorized:true,body:{
+    model:'fixture',messages:preview.request.messages,stream:true}}]);
+});

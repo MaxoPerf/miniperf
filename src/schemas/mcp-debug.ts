@@ -11,7 +11,18 @@ const output=z.strictObject({
   variables:z.array(z.strictObject({name:z.string(),type:z.string()})),
   samples:z.array(z.strictObject({step:z.int().positive(),outcome:z.string(),elapsedMs:z.number().nullable(),responseCode:z.string().optional()}))
 });
+export const debugTags=['main','nav','header','footer','article','section','div','span','a','button',
+  'input','label','form','select','textarea','summary','details','dialog','p','ul','ol','li','table',
+  'tr','td','th','h1','h2','h3','h4','h5','h6','img','other'] as const;
+const structure=z.strictObject({
+  ...session,revision,step:z.int().positive(),truncated:z.boolean(),
+  nodes:z.array(z.strictObject({
+    tag:z.enum(debugTags),depth:z.int().nonnegative(),visible:z.boolean(),disabled:z.boolean(),
+    target:z.boolean(),expanded:z.boolean().optional()
+  })).max(128)
+});
 export const debugSchemas={
+  journey_debug_snapshot:{input:z.strictObject({...session,revision}),output:structure},
   journey_debug_start:{input:z.strictObject({...version,path:z.string().max(512).regex(/^[a-zA-Z0-9_@./ -]+\.ya?ml$/)}),output},
   journey_debug_status:{input:z.strictObject(session),output},
   journey_debug_control:{input:z.strictObject({...session,revision,command:z.enum(['step','resume','pause','cancel'])}),output}

@@ -42,3 +42,26 @@ test('provider request respects cancellation and never accepts a truncated strea
   const controller=new AbortController(); controller.abort();
   await assert.rejects(sendProviderRequest(options,{approved:true,previewDigest:preview.digest,signal:controller.signal}));
 });
+
+test('provider deadline releases a stalled stream and DONE stops delivery even on an open connection',{timeout:10000},async t=>{
+  const closed=[];
+  const server=createServer((req,res)=>{
+    closed.push(new Promise(resolve=>res.once('close',resolve)));
+    res.writeHead(200,{'content-type':'text/event-stream'});
+    res.write('data: {"choices":[{"delta":{"content":"approved"}}]}\n\n');
+    if(closed.length===2)res.write('data: [DONE]\n\ndata: {"choices":[{"delta":{"content":"late"}}]}\n\n');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const options={mode:'local',endpoint:'http://127.0.0.1:'+server.address().port,model:'fixture',prompt:'hi'};
+  const chunks=[];
+  const send=()=>sendProviderRequest(options,{approved:true,previewDigest:previewProviderRequest(options).digest,
+    timeoutMs:1500,onText:text=>chunks.push(text)});
+  await assert.rejects(send(),error=>['TimeoutError','AbortError'].includes(error.name));
+  assert.deepEqual(chunks,['approved']);
+  await closed[0];
+  assert.deepEqual(await send(),{text:'approved'});
+  await closed[1];
+  assert.equal(closed.length,2);
+  assert.deepEqual(chunks,['approved','approved']);
+});

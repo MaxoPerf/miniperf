@@ -1,0 +1,39 @@
+[
+  {
+    "id": "mcp-journey-debug-snapshot-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "revision": 8
+    }
+  },
+  {
+    "id": "mcp-journey-debug-snapshot-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "revision": 8,
+      "step": 3,
+      "truncated": false,
+      "nodes": [
+        {
+          "tag": "details",
+          "depth": 0,
+          "visible": true,
+          "disabled": false,
+          "target": false,
+          "expanded": false
+        },
+        {
+          "tag": "summary",
+          "depth": 1,
+          "visible": true,
+          "disabled": false,
+          "target": true
+        }
+      ]
+    }
+  }
+]

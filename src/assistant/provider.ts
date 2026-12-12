@@ -43,7 +43,7 @@ export async function sendProviderRequest(options:ProviderOptions, approval:Prov
   const response = await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json',...(approval.apiKey ? {authorization:`Bearer ${approval.apiKey}`} : {})},body:JSON.stringify(body),signal,redirect:'error'});
   if (!response.ok) throw new Error(`Provider returned HTTP ${response.status}`);
   if (!response.body || !response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) throw new Error('Provider did not return an event stream');
-  const decoder = new TextDecoder(); let buffer = '', result = '', done = false;
+  const decoder = new TextDecoder(); let buffer = '', result = '';
   for await (const chunk of response.body) {
     buffer += decoder.decode(chunk,{stream:true});
     if (buffer.length > MAX_INPUT) throw new Error('Provider event exceeds limit');
@@ -51,7 +51,8 @@ export async function sendProviderRequest(options:ProviderOptions, approval:Prov
     for (const event of events) {
       const data = event.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
       if (!data) continue;
-      if (data === '[DONE]') { done = true; continue; }
+      // End the stream at the protocol boundary, even if the server keeps writing.
+      if (data === '[DONE]') return {text:result};
       let parsed: {choices?:{delta?:{content?:unknown}}[]};
       try { parsed = JSON.parse(data); } catch { throw new Error('Invalid provider event'); }
       const content = parsed.choices?.[0]?.delta?.content;
@@ -62,6 +63,5 @@ export async function sendProviderRequest(options:ProviderOptions, approval:Prov
       }
     }
   }
-  if (!done) throw new Error('Provider stream ended without completion');
-  return {text:result};
+  throw new Error('Provider stream ended without completion');
 }

@@ -181,7 +181,7 @@ def run(args, root, server):
             state = tool('journey_debug_start', dict(**mixed, **version), 'Allow one two-minute debug run?')
             assert state['state'] == 'paused' and state['step'] == 1
             session = dict(**version, sessionId=state['sessionId'])
-            for command, expected in [('step', 'paused'), ('step', 'paused'), ('resume', 'passed')]:
+            for command, expected in [('step', 'paused'), ('step', 'paused'), ('step', 'paused'), ('resume', 'passed')]:
                 tool('journey_debug_control', dict(**session, revision=state['revision'], command=command))
                 deadline = time.monotonic() + 15
                 while time.monotonic() < deadline:
@@ -191,8 +191,13 @@ def run(args, root, server):
                     time.sleep(.1)
                 assert state['state'] == expected, state
                 assert state['variables'] == [dict(name='text', type='string')]
-                if state['step'] == 3:
+                if state['state'] == 'paused' and state['step'] in (3, 4):
                     assert state['matches'] == 1
+                    view = tool('journey_debug_snapshot', dict(**session, revision=state['revision']))
+                    assert 'private fixture body' not in json.dumps(view)
+                    expected_tag = 'summary' if state['step'] == 3 else 'p'
+                    assert [n['tag'] for n in view['nodes'] if n['target'] and n['visible']] == [expected_tag]
+                    assert [n['expanded'] for n in view['nodes'] if n['tag'] == 'details'] == [state['step'] == 4]
             assert len(state['samples']) == 4 and server.hits[2:] == [server.healthy, '/fixture']
         print(json.dumps(dict(client=subprocess.check_output(['codex','--version'],env=env,text=True).strip(),
                          hits=server.hits, approvals=len(prompts)-1, declined=1,
