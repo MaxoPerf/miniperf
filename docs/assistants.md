@@ -141,3 +141,16 @@ This profile runs one generated k6 finite cohort at a time. It accepts literal G
 The stdio session owns the child and its private control socket. Closing the connection stops the child and removes its temporary state. A newly connected client may review the workspace again. A new review and approval are required to start a new run. Prior session IDs, review tokens and control revisions cannot be reused after reconnect.
 
 Installed inference providers can serve explicitly approved authoring and diagnosis requests. [SDK contract and CLI selection](inference-providers.md)
+
+## Exercise a repair through Codex
+
+From a built checkout on Linux, use the installed Codex app server, Python 3 and a local OpenAI-compatible model with JSON schema support. The following fixture creates a temporary Codex home, project, HTTP target and project API stand-in. Replace 8080 with your model server port.
+
+```bash
+python3 scripts/ci/codex-journey.py --port 8080 --healthy /ready
+python3 scripts/ci/codex-journey.py --port 8080 --healthy /health
+```
+
+The script drives the installed client through its app-server protocol. It declines the first create request, approves a second one and checks the written project. The first debug request returns 404. The model extracts a replacement path from a supplied service notice. The fixture checks that choice before proposing the edit, applying it with approval, running the same test again and comparing the restored project bytes. The two commands use the same choices with different notices. Expect two HTTP hits per command, first /missing and then the path from the notice. Transfers generate no additional target requests.
+
+The tool sequence and approval decisions are scripted. This verifies the actual client transport and a constrained local inference. It does not measure autonomous tool selection or production authorization. To check a separately installed package, pass `--cli /absolute/path/to/dist/cli.js`.
