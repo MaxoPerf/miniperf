@@ -1,0 +1,8 @@
+outputs: [book, media]
+steps:
+  - use: ./catalog-entry.yaml
+    save: {id: book, format: media}
+  - request:
+      url: ${config.origin}/books/${book}
+      status: 200
+      assert: {contains: Reserve book}

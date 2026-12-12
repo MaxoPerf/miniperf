@@ -1,0 +1,9 @@
+outputs: [id, format]
+steps:
+  - request:
+      url: ${config.origin}/api/books
+      status: 200
+      extract-jsonpath:
+        id: $.books[0].id
+      extract:
+        format: {header: Content-Type}

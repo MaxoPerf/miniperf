@@ -79,29 +79,66 @@ function aliases(flow:Fields, save:unknown):Record<string,string> {
     if (!outputs.includes(name)) throw Error('Unknown output '+name);
     if (!identifier.test(name) || typeof value!=='string' || !identifier.test(value)) throw Error('Invalid output alias');
   }
-  if (new Set(Object.values(mapping)).size!==Object.keys(mapping).length) throw Error('Duplicate output alias');
+  const names=outputs.map(name=>Object.hasOwn(mapping,name)?mapping[name]:name);
+  if (new Set(names).size!==names.length) throw Error('Duplicate output alias');
   return mapping as Record<string,string>;
+}
+
+// Visit authored destinations only. A payload or tool argument named "save"
+// or "extract" is ordinary data and must never rename a flow variable.
+function destinations(steps:unknown, outputs?:Record<string,string>) {
+  const writes=new Set<string>();
+  function rename(name:string) {
+    writes.add(name);
+    return outputs&&Object.hasOwn(outputs,name)?outputs[name]:name;
+  }
+  function visit(list:unknown) {
+    if (!Array.isArray(list)) return;
+    for (const step of list) {
+      if (!record(step)) continue;
+      if (typeof step.save==='string') {
+        const name=rename(step.save);
+        if(outputs) step.save=name;
+      } else if ('use' in step && record(step.save)) {
+        for(const [key,value] of Object.entries(step.save)) if(typeof value==='string') {
+          const name=rename(value);
+          if(outputs) step.save[key]=name;
+        }
+      }
+      if(record(step.request)) {
+        const assigned=new Set<string>();
+        for(const field of ['extract','extract-jsonpath']) {
+          const selectors=step.request[field];
+          if (!record(selectors)) continue;
+          const entries=Object.entries(selectors).map(([name,value])=>{
+            const target=rename(name);
+            if(assigned.has(target)) throw Error('Duplicate HTTP extraction name');
+            assigned.add(target);
+            return [target,value];
+          });
+          if(outputs) step.request[field]=Object.fromEntries(entries);
+        }
+      }
+      for(const field of ['steps','then','else','do']) visit(step[field]);
+    }
+  }
+  visit(steps);
+  return writes;
 }
 
 function bind(value:unknown, args:Fields, outputs:Record<string,string>):unknown {
   if (typeof value === 'string') {
     const whole = /^\$\{([A-Za-z_]\w*)\}$/.exec(value);
     if (whole && Object.hasOwn(args,whole[1])) return args[whole[1]];
-    return value.replace(/(?<!\$)\$\{([A-Za-z_]\w*)(\.[^{}]+)?\}/g,
-      (match,key,suffix)=> Object.hasOwn(outputs,key) ? '${'+outputs[key]+(suffix??'')+'}' : match)
-      .replace(token,(match,key) => {
-      if (!Object.hasOwn(args,key)) return match;
+    return value.replace(/(?<!\$)\$\{([A-Za-z_]\w*)(\.[^{}]+)?\}/g,(match,key,suffix)=>{
+      if (Object.hasOwn(outputs,key)) return '${'+outputs[key]+(suffix??'')+'}';
+      if (suffix || !Object.hasOwn(args,key)) return match;
       if (typeof args[key]==='object') throw Error(`Cannot interpolate structured parameter ${key}`);
       return String(args[key]);
     });
   }
   if (Array.isArray(value)) return value.map(v=>bind(v,args,outputs));
-  if (record(value)) {
-    const bound = Object.fromEntries(Object.entries(value).map(([k,v])=>[k,bind(v,args,outputs)]));
-    if (typeof value.save==='string' && Object.hasOwn(outputs,value.save)) bound.save=outputs[value.save];
-    if (record(bound.extract)) bound.extract=Object.fromEntries(Object.entries(bound.extract).map(([k,v])=>[Object.hasOwn(outputs,k)?outputs[k]:k,v]));
-    return bound;
-  }
+  if (record(value)) return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,bind(v,args,outputs)]));
   return value;
 }
 
@@ -110,14 +147,12 @@ function parameters(flow:Fields, inputs:unknown):Fields {
   const declarations = flow.parameters ?? {};
   if (!record(declarations)) throw Error('parameters must be a mapping');
   const specs:Fields = Object.create(null);
-  const writes = new Set<string>();
+  const writes = destinations(flow.steps);
   function visit(v:unknown) {
     if (typeof v==='string') {
       for (const [,name] of v.matchAll(token)) specs[name]='inferred';
     } else if (Array.isArray(v)) v.forEach(visit);
     else if (record(v)) {
-      if (typeof v.save==='string') writes.add(v.save);
-      if (record(v.extract)) Object.keys(v.extract).forEach(name=>writes.add(name));
       Object.values(v).forEach(visit);
     }
   }
@@ -292,7 +327,10 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           catch(error) { throw Error(`${key}: ${(error as Error).message}`); }
           const chosen=choose(choose(mode,flow.mode,'flow'),step.mode,'call');
           const inherited=[...directives,...guidance(flow,key,'flow'),...guidance(step,file,'call')];
-          const bound=bind(flow.steps,args,aliases(flow,step.save)) as unknown[];
+          const outputs=aliases(flow,step.save);
+          const authored=structuredClone(flow.steps);
+          destinations(authored,outputs);
+          const bound=bind(authored,args,outputs) as unknown[];
           const children=walk(bound,key,calls,inherited,chosen,'steps',dst,offset+result.length,prefix+(step.id??output)+'.');
           result.push(...children);
           continue;

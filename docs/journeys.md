@@ -1104,3 +1104,26 @@ READER=demo-reader miniperf run examples/journey/named.yaml --frozen --secret RE
 ```
 
 The manifest lists `READER`. Bind it separately in every workspace. For multiline calls or special characters, use the explicit `use` and `with` mapping with a named reference such as `PASSWORD: ${secret.READER}`.
+
+## Return API values from nested flows
+
+Use [the catalog scenario](../examples/journey/outputs.yaml) when more than one caller needs the same lookup. The [inner flow](../examples/journey/flows/catalog-entry.yaml) reads the book ID from the JSON body and the media type from a response header. The [outer flow](../examples/journey/flows/find-book.yaml) uses the ID and returns both values under its own names. Each caller chooses the names to keep.
+
+```yaml
+- use: ./flows/find-book.yaml
+  save: {book: selected, media: responseType}
+- request:
+    url: ${config.origin}/books/${selected}
+    headers:
+      X-Catalog-Format: ${responseType}
+    status: 200
+```
+
+Start `node examples/journey/server.mjs` in one terminal. From the checkout root in another terminal, run the commands below.
+
+```sh
+node dist/cli.js compile examples/journey/outputs.yaml
+node dist/cli.js run examples/journey/outputs.yaml --frozen --json
+```
+
+Expect one completed iteration with three successful requests. The final request goes to `/books/17` with `X-Catalog-Format: application/json`. Stop the fixture with Ctrl+C. Both `extract` and `extract-jsonpath` support output names. Avoid assigning the same destination to two outputs, including an output that keeps its original name.

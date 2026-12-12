@@ -136,3 +136,38 @@ test('names and values containing with retain their exact spelling in named call
     assert.throws(()=>expandFlows([{ai:'Use Sign in with Google with '+invalid}],root),e=>!e.message.includes('PRIVATE'));
   }
 });
+
+test('nested flow aliases bind both extraction dialects without rewriting HTTP payloads',t=>{
+  const root=project(t,{
+    'flows/create.yaml':JSON.stringify({outputs:['order','tag'],steps:[
+      {request:{url:'https://shop.example/create',method:'POST',
+        json:{save:'order',extract:{order:'literal'}},
+        'extract-jsonpath':{order:'$.id'},extract:{tag:{header:'etag'}}}},
+      {request:{url:'https://shop.example/${order}',headers:{'if-match':'${tag}'}}}
+    ]}),
+    'flows/checkout.yaml':JSON.stringify({outputs:['created','version'],steps:[
+      {transaction:'checkout',steps:[{use:'create',save:{order:'created',tag:'version'}}]},
+      {go:'https://shop.example/${created}'}
+    ]})
+  });
+  const result=expandFlows([{use:'checkout',save:{created:'purchase',version:'rev'}}],root);
+  assert.deepEqual(result,[
+    {transaction:'checkout',steps:[
+      {request:{url:'https://shop.example/create',method:'POST',
+        json:{save:'order',extract:{order:'literal'}},
+        'extract-jsonpath':{purchase:'$.id'},extract:{rev:{header:'etag'}}}},
+      {request:{url:'https://shop.example/${purchase}',headers:{'if-match':'${rev}'}}}
+    ]},
+    {go:'https://shop.example/${purchase}'}
+  ]);
+});
+
+test('alias collisions fail before extraction and aliased variables do not become inputs',t=>{
+  const root=project(t,{'flows/read.yaml':JSON.stringify({outputs:['item','other'],steps:[
+    {request:{url:'https://shop.example/${id}',extract:{item:'$.id',other:'$.other'}}},
+    {go:'https://shop.example/${item}'}
+  ]})});
+  const call={use:'read',with:{id:'initial'}};
+  assert.throws(()=>expandFlows([{...call,save:{item:'other'}}],root),/duplicate output alias/i);
+  assert.equal(expandFlows([{...call,save:{item:'id'}}],root)[1].go,'https://shop.example/${id}');
+});

@@ -17,7 +17,7 @@ async function fixture(t) {
     else if(req.url==='/account' && req.headers.cookie==='login=test')
       res.writeHead(200,{'content-type':'text/html','set-cookie':'browser=yes; Path=/; HttpOnly'}).end('<main>Welcome</main>');
     else if(req.url==='/verify' && req.headers.cookie?.includes('browser=yes')) res.end('ok');
-    else if(req.url==='/new') res.end('{"id":"product"}');
+    else if(req.url==='/new') res.writeHead(200,{etag:'v1'}).end('{"id":"product"}');
     else if(req.url==='/product') res.end('<button onclick="this.textContent=123">Buy</button>');
     else {res.statusCode=404;res.end('missing');}
   });
@@ -454,4 +454,23 @@ test('a versioned configuration with workload steps stays on the composition pat
     cli:{linter:{'lint-and-exit':true}},execution:[{steps:5,scenario:{script:'example.jmx'}}]});
   await cli('workload.yaml','-n','-o','execution.0.steps=7');
   assert.equal(JSON.parse(await readFile(join(cwd,'results/effective.json'),'utf8')).execution[0].steps,7);
+});
+
+test('frozen nested API flows return JSONPath and header values to the caller',async t=>{
+  const {base,cli,traffic,put}=await fixture(t);
+  await put('lookup.yaml',{outputs:['item','version'],steps:[
+    {request:{url:base+'/new','extract-jsonpath':{item:'$.id'},extract:{version:{header:'etag'}}}}
+  ]});
+  await put('checkout.yaml',{outputs:['order','tag'],steps:[
+    {use:'./lookup.yaml',save:{item:'order',version:'tag'}},
+    {request:{url:base+'/${order}',headers:{'X-Source':'inside-${tag}'}}}
+  ]});
+  await put('miniperf.yaml',{version:1,scenarios:{shop:{steps:[
+    {use:'./checkout.yaml',save:{order:'purchase',tag:'rev'}},
+    {request:{url:base+'/${purchase}',headers:{'X-Source':'after-${rev}'}}}
+  ]}}});
+  await cli('compile');
+  assert.deepEqual(traffic,[]);
+  await cli('run','--frozen');
+  assert.deepEqual(traffic,[['/new',undefined],['/product','inside-v1'],['/product','after-v1']]);
 });
