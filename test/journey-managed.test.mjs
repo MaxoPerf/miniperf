@@ -199,3 +199,17 @@ test('repeat counters write decimal strings, preserve the last value and preflig
   await runJourney(file,options);
   assert.deepEqual(traffic,['/run-1/start','/run-1/5','/run-1/middle','/run-1/1','/run-1/end-1']);
 });
+
+test('broker-bound workers require release and allow frozen partition replay without overrides',async t=>{
+  const {project,file,traffic,options}=await fixture(t);
+  project.execution.forEach(row=>Object.assign(row,{concurrency:2,iterations:1}));
+  await writeFile(file,stringify(project));
+  const assignment={...options.assignment,partition:{index:0,count:2},broker:{path:'unused',handshake:'a'.repeat(64)}};
+  const replay=extra=>runJourney(file,{...options,frozen:true,assignment,...extra});
+  await assert.rejects(replay({}),/release|isolated frozen/i);
+  assignment.releasedAtUnixMs=Date.now();
+  await assert.rejects(replay({trustTools:true}),/isolated frozen/);
+  assert.deepEqual(traffic,[]);
+  assert.equal((await replay({})).completed,2);
+  assert.deepEqual(traffic,['/run-1','/run-1']);
+});

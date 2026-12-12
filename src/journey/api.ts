@@ -133,7 +133,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
   if(assignment?.broker&&(!options.frozen||options.trustTools||options.provider||options.runtimeProvider||
      options.freeRuntime||options.compileProvider||options.browsers||options.directives||options.profile||options.tunnels||
-     options.debug||options.assignment?.partition||bundle.project.tools||bundle.project.hooks||bundle.project.mcp))
+     options.debug||(assignment.partition&&assignment.releasedAtUnixMs===undefined)||bundle.project.tools||bundle.project.hooks||bundle.project.mcp))
     throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
   validateTunnels(bundle,options.tunnels,options.profile);
   const {provider,compileProvider,runtimeProvider,providerId,signal,frozen}=options;
