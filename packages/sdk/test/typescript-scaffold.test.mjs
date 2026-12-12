@@ -73,6 +73,11 @@ test('packed TypeScript scaffold builds independently and a production consumer 
   assert.equal(json(join(plugin, 'tsconfig.json')).compilerOptions.strict, true);
   install(plugin, npm, [sdk]);
   npm(plugin, 'run', 'build');
+  // Resolve the public package as an external customer using the author's compiler.
+  writeFileSync(join(project, 'managed.mts'), readFileSync(join(examples, 'managed.ts')));
+  run(project, join(plugin, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict',
+    '--skipLibCheck', '--module', 'nodenext', '--target', 'es2022',
+    '--typeRoots', join(plugin, 'node_modules/@types'), 'managed.mts');
   // The unshipped compiler and type packages are installed only in the authoring project.
   assert.ok(existsSync(join(plugin, 'node_modules/typescript')));
   assert.ok(existsSync(join(plugin, 'dist/index.d.ts')));

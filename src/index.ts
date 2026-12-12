@@ -30,3 +30,4 @@ export type {JourneyTunnel,TunnelBindings} from './journey/tunnels.js';
 export {probeJourneyProvider} from './journey/probe.js';
 export {compareJourneyCompilation,activateJourneyCompilation} from './journey/activation.js';
 export {importAIInstructions,importAIEditorLines,type AIEditorLine} from './journey/import-ai.js';
+export {managedJourneys,type ManagedApproval,type ManagedScope,type ManagedReview,type ManagedRegistration} from './journey/cloud-run.js';

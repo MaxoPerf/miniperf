@@ -1,0 +1,23 @@
+import {managedJourneys, type ManagedScope, type ManagedRegistration,
+  type ManagedApproval} from '@maxoperf/miniperf';
+import {readFile, writeFile} from 'node:fs/promises';
+
+// Configure the destination independently of the untrusted review document.
+export async function register(scope:ManagedScope, input:ManagedRegistration, path:string) {
+  const review = await managedJourneys(scope).register(input);
+  await writeFile(path, JSON.stringify(review, null, 2)+'\n', {flag:'wx', mode:0o600});
+  return review.test.testId;
+}
+
+export async function preview(scope:ManagedScope, path:string, key:string) {
+  const review:unknown = JSON.parse(await readFile(path, 'utf8'));
+  const {destination, test, confirm} = managedJourneys(scope).preview(review, key);
+  const {revision, testId, users, placement, browsers, estimatedVuHours} = test;
+  return {destination, revision, testId, users, placement, browsers, estimatedVuHours, key, confirm};
+}
+
+// Invoke only in the approved job. Pass the original reviewed digest and key.
+export async function launch(scope:ManagedScope, path:string, approval:ManagedApproval) {
+  const review:unknown = JSON.parse(await readFile(path, 'utf8'));
+  return managedJourneys(scope).launch(review, approval);
+}

@@ -766,6 +766,23 @@ node dist/cli.js "${launch[@]}" --apply --authorize-load --confirm CONFIRM --jso
 
 An accepted request returns a run ID and initial status. Monitor that run in MaxoPerf. If the connection drops, retry with the **same key, destination, credentials, review and confirmation**. A recovered receipt has `replayed: true` and `startsTest: false`, even when the original run was cancelled. A new key can create a second billable run. For a changed release, placement or project, register and review again. If registration succeeded but the local file could not be saved, repeat the registration with its original key and a new output path.
 
+### Register and launch from TypeScript
+
+The [SDK example](../examples/journey/managed.ts) separates registration, review and launch so you can put each in a different CI job. You can also review a CLI file with the SDK or launch an SDK registration from the CLI. Keep the approved origin, account, project, name and token variable in trusted configuration. Never select the server from an imported file.
+
+```ts
+import {register, preview} from './managed.js';
+
+const scope = {origin:'https://api.example.com', account:'account-1',
+  project:'proj-1', name:'cart', tokenEnv:'MAXOPERF_TOKEN'};
+const path = 'cart.review.json';
+await register(scope, {key:'save-cart-001', revision, region:'us-east-1',
+  workers:2, seconds:600}, path);
+console.log(await preview(scope, path, 'run-cart-001'));
+```
+
+Set `revision` to the uploaded SHA-256 digest. The preview needs the configured token variable but sends no network request. Preserve the private file and present the preview to the approver. In the approved job, import `launch` and call `await launch(scope, path, {key:'run-cart-001', confirm:approvedDigest, authorizeLoad:true})`. Supply the digest from the approval record. Computing a fresh digest during launch would bypass human review. Keep the same key on retries and record the returned run ID.
+
 ### Share projects from an editor agent
 
 Start the local stdio server with one workspace and one named MaxoPerf destination. Use the same environment variables as the CLI example above. Supply only the name of the token variable in the server arguments.

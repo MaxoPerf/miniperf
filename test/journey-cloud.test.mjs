@@ -454,3 +454,38 @@ test('register a frozen revision and approve one exact launch with an account-sc
   state.override=(_req,_res,send)=>send(409,{reason:'private-response'});
   await assert.rejects(cli(...run,...consent),e=>/conflict/i.test(e.stderr)&&!e.stderr.includes('private-response'));
 });
+
+test('SDK and CLI share review digests and reject changed approvals before dispatch',async t=>{
+  const {root,origin,state,cli}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_SDK_TEST_TOKEN'};
+  process.env[scope.tokenEnv]=token;
+  t.after(()=>{delete process.env[scope.tokenEnv]});
+  const sdk=managedJourneys(scope);
+  const revision='7'.repeat(64),key='sdk-run-0001';
+  const registration={key:'sdk-save-0001',revision,region:'us-east-1',workers:1,seconds:3600};
+  state.override=(req,res,send)=>{
+    if(req.url.endsWith('/tests'))return send(200,{...state.calls.at(-1).body,users:1,count:1,estimatedVuHours:1,
+      browsers:[],proof:'c'.repeat(64),testId:'tst-0000000001'});
+    return send(201,{status:'allocating',runId:'run-0000000001'});
+  };
+  await assert.rejects(sdk.register({...registration,workers:0}));
+  await assert.rejects(sdk.register({...registration,key:12345678}));
+  assert.equal(state.calls.length,0);
+  const review=await sdk.register(registration);
+  assert.equal(state.calls.length,1);
+  assert.ok(!JSON.stringify(review).includes(token));
+  await writeFile(join(root,'sdk.json'),JSON.stringify(review));
+  const {confirm}=await cli('run','sdk.json','--key',key);
+  assert.equal(sdk.preview(review,key).confirm,confirm);
+  const approval={key,confirm,authorizeLoad:true};
+  await assert.rejects(sdk.launch(review,{...approval,authorizeLoad:'true'}),/authorize/i);
+  await assert.rejects(sdk.launch(review,{...approval,key:key+'2'}),/confirm/i);
+  await assert.rejects(sdk.launch({...review,test:{...review.test,revision:stale}},approval),/confirm/i);
+  await assert.rejects(managedJourneys({...scope,account:'other'}).launch(review,approval),/destination/i);
+  assert.equal(state.calls.length,1);
+  assert.equal((await sdk.launch(review,approval)).runId,'run-0000000001');
+  assert.equal(state.calls.length,2);
+  assert.equal(state.calls.at(-1).headers['idempotency-key'],key);
+  assert.equal(state.calls.at(-1).body.authorized,true);
+});
