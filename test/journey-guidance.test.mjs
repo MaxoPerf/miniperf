@@ -81,3 +81,50 @@ test('workspace defaults and explicit step overrides are explained and invalid i
   await write('miniperf.yaml',project);
   assert.throws(()=>sdk.planJourney(file),/mode/);
 });
+
+test('offline decision estimate expands flows, loops, branches and every configured browser',async t=>{
+  const {file,write,cli}=await fixture(t);
+  const steps=[{transaction:'reserve',steps:[{repeat:2,do:[{if:'ready',then:[
+    {use:'./inner.yaml',mode:'runtime',id:'active'}
+  ],else:[{use:'./inner.yaml',mode:'compiled',id:'alternative'}]}]}]},
+    {'for-each':[1,2,3],as:'row',steps:[{mode:'runtime',ai:'Check item'}]}];
+  await write('miniperf.yaml',{execution:[{scenario:'shop',concurrency:100,iterations:10}],
+    scenarios:{shop:{steps,browsers:['chrome','firefox']}}});
+  const result=await cli('plan','--explain');
+  assert.deepEqual(result.scenarios[0].runtimeAI,{perIteration:7,initialDecisions:14000,decisionsPerStep:3,peakDemand:42000,runBudget:{decisionsPerRun:30,status:'initial-demand-over-limit',maxDecisions:30}});
+  const one=sdk.planJourney(file,{explain:true,browsers:['chrome']})[0];
+  assert.equal(one.runtimeAI.initialDecisions,7000);
+  assert.equal(one.runtimeAI.peakDemand,21000);
+  await assert.rejects(readFile(file.replace('.yaml','.lock.yaml')),{code:'ENOENT'});
+});
+
+test('unknown repetition and finite precision never produce a false zero or rounded decision budget',async t=>{
+  const {file,write}=await fixture(t);
+  async function estimate(steps,pacing={}){
+    await write('miniperf.yaml',{execution:[{scenario:'a',...pacing}],scenarios:{a:{ai:{mode:'runtime'},steps}}});
+    return sdk.planJourney(file,{explain:true})[0].runtimeAI;
+  }
+  const check={ai:'Check order'};
+  const dynamic={repeat:'${rows}',steps:[check]};
+  assert.equal((await estimate([dynamic])).peakDemand,null);
+  assert.equal((await estimate([{repeat:0,steps:[dynamic]}])).peakDemand,0);
+  assert.equal((await estimate([{...dynamic,steps:[{ai:'Click #cart',mode:'compiled'}]}])).initialDecisions,0);
+  assert.deepEqual(await estimate([check],{duration:'1m'}),{perIteration:1,initialDecisions:null,decisionsPerStep:3,peakDemand:null,runBudget:{decisionsPerRun:30,status:'unknown',maxDecisions:30}});
+  assert.equal((await estimate([check],{iterations:Number.MAX_SAFE_INTEGER})).peakDemand,null);
+  assert.equal((await estimate([check],{iterations:10,duration:'1m'})).peakDemand,30);
+});
+
+test('all selected executions share one decision limit',async t=>{
+  const {file,write}=await fixture(t);
+  const scenario={steps:[{ai:'Inspect',mode:'runtime'}]};
+  const plan=iterations=>write('miniperf.yaml',{scenarios:{a:scenario,b:scenario},
+    execution:['a','b'].map(scenario=>({scenario,iterations}))});
+  await plan(5);
+  const budget=()=>sdk.planJourney(file,{explain:true})[0].runtimeAI.runBudget;
+  assert.equal(budget().status,'within-limit');
+  await plan(6);
+  assert.equal(budget().status,'follow-ups-may-exceed-limit');
+  await plan(16);
+  assert.equal(budget().status,'initial-demand-over-limit');
+  assert.equal(sdk.planJourney(file,{explain:true,scenario:'b'})[0].runtimeAI.runBudget.status,'follow-ups-may-exceed-limit');
+});

@@ -15,7 +15,7 @@ type CompileSettings=Settings & {onQuestion?:import('./questions.js').QuestionHa
 
 type PlanOptions=Selection & {explain?:boolean;showGuidance?:boolean};
 export function planJourney(path:string,options:PlanOptions & {explain:true}):ReturnType<typeof explainProject>;
-export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<typeof summarizeProject>[number] & Partial<Pick<ReturnType<typeof explainProject>[number],'resolution'>>>;
+export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<typeof summarizeProject>[number] & Partial<Pick<ReturnType<typeof explainProject>[number],'resolution'|'runtimeAI'>>>;
 export function planJourney(path:string,options:PlanOptions={}) {
   if(options.showGuidance&&!options.explain) throw Error('Use --explain with --show-guidance');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);

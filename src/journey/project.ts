@@ -1,3 +1,4 @@
+import {estimateRuntime,sharedBudget} from './decision-budget.js';
 import {readSnapshot,type Pins} from './flow-storage.js';
 import {parsePacing} from './pacing.js';
 import {readFileSync} from 'node:fs';
@@ -90,8 +91,12 @@ export function countSteps(steps:unknown[]):number {
 }
 
 export function explainProject(bundle:Project,showGuidance=false){
-  return summarizeProject(bundle).map((summary,index)=>({...summary,
+  const summaries=summarizeProject(bundle);
+  const estimates=bundle.plans.map(estimateRuntime);
+  const runBudget=sharedBudget(estimates);
+  return summaries.map((summary,index)=>({...summary,
     ...(bundle.plans[index].scenario.flowSnapshot?{flowSnapshot:bundle.plans[index].scenario.flowSnapshot}:{}),
+    runtimeAI:{...estimates[index],runBudget},
     resolution:bundle.plans[index].resolution.map(({guidance,...item})=>({
       ...item,guidance:guidance.map(({text,...origin})=>showGuidance?{...origin,text}:origin)
     }))

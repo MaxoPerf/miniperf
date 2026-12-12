@@ -1,3 +1,4 @@
+import {decisionsPerStep} from './decision-budget.js';
 import {AssertionError} from 'node:assert';
 import {createHash, randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -179,7 +180,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
     const url=page.url(),parsed=URL.parse(url);
     if(!parsed || !['https:','http:'].includes(parsed.protocol)||parsed.username || parsed.password)
       throw new RuntimeFailure('NOT_AUTHORIZED');
-    while(decisions<3) {
+    while(decisions<decisionsPerStep) {
       signal.throwIfAborted();
       const before=await capture(page,url,deadline);
       try {

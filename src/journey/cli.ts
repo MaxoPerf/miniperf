@@ -12,7 +12,7 @@ import {planJourney,compileJourney,runJourney} from './api.js';
 import {createProvider} from './provider.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
-  --explain             Show AI mode and guidance sources in the plan
+  --explain             Show modes, guidance sources and estimated runtime decisions
   --show-guidance       Include raw guidance text with --explain
   --directive TEXT      Append a temporary AI directive (repeatable)
   --preview             Compile offline without writing a lock
@@ -82,11 +82,17 @@ export async function journeyCommand(command:string,args:string[]) {
       planJourney(file,{...selection,showGuidance:v['show-guidance']});
     if(v.json) console.log(JSON.stringify({scenarios:summary}));
     else for(const s of summary) {
-      console.log(s.name+' · '+s.steps+' steps · '+s.concurrency+' users per browser'+
-      (s.iterations===null?'':' × '+s.iterations+' iterations')+
+      const quantity=(n:number|null,noun:string)=>(n??'unknown')+' '+noun+(n===1?'':'s');
+      console.log(s.name+' · '+quantity(s.steps,'step')+' · '+quantity(s.concurrency,'user')+' per browser'+
+      (s.iterations===null?'':' × '+quantity(s.iterations,'iteration'))+
       (s.rampMs?' · ramp '+s.rampMs+' ms':'')+
       (s.durationMs?' · duration '+s.durationMs+' ms':'')+
       (s.arrivalRate?' · '+s.arrivalRate+' starts/s':'')+' · '+s.browsers.join(', '));
+      if(s.runtimeAI){
+        const {initialDecisions,peakDemand,perIteration}=s.runtimeAI;
+        console.log('  Runtime AI · '+quantity(perIteration,'step')+' per user iteration · '+
+          quantity(initialDecisions,'initial decision')+' · '+quantity(peakDemand,'decision')+' at peak demand');
+      }
       for(const item of s.resolution??[]){
         const {source}=item;
         const chain=source.calls.map(f=>JSON.stringify(f)).join(' → ')||'project';
@@ -97,6 +103,8 @@ export async function journeyCommand(command:string,args:string[]) {
         }
       }
     }
+    const budget=summary[0]?.runtimeAI?.runBudget;
+    if(!v.json&&budget) console.log('Shared runtime AI limit · '+budget.decisionsPerRun+' decisions per run · '+budget.status);
     return 0;
   }
   const ipcOptions=takeControlOptions();

@@ -1,3 +1,4 @@
+import {decisionsPerRun} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,localFile} from './dependencies.js';
@@ -88,7 +89,7 @@ function checkShared(action:string,spec:Fields) {
 
 export async function executeProject({project,plans,root}:Project,options:RunOptions,assignment?:{runId:string;runnerId:string}) {
   const {signal,provider}=options;
-  const budget={remaining:30};
+  const budget={remaining:decisionsPerRun};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
   const predicates=new Map<Fields,ReturnType<typeof condition>>();
   const sharedSteps=new Map<Fields,string>();

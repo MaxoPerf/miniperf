@@ -194,6 +194,7 @@ test('flow_resolve gives the agent source paths and mode precedence without prom
   const result=body(await resolveFlow('test.yml'));
   assert.doesNotMatch(JSON.stringify(result),/private/i);
   const item=result.scenarios[0].resolution[0];
+  assert.equal(result.scenarios[0].runtimeAI.runBudget.maxDecisions,0);
   assert.equal(item.source.file,'shared.yml');
   assert.equal(item.id,'buy.submit');
   assert.equal(item.modeSource,'call');

@@ -391,3 +391,33 @@ test('installed compiler uses only explicitly bound keys in split mode',{skip:pr
     await rm(lock);
   }
 });
+
+test('two concurrent Chrome users exhaust the same limit shown by the offline plan',{
+  skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000
+},async t=>{
+  const {base,cwd,put}=await fixture(t);
+  const {planJourney,runJourney}=await import('@maxoperf/miniperf');
+  const file=join(cwd,'miniperf.yaml'),directory=join(cwd,'out');
+  await put('miniperf.yaml',{browser:{executablePath:process.env.MINIPERF_TEST_CHROME},
+    execution:[{scenario:'shop',concurrency:2}],
+    scenarios:{shop:{steps:[{go:base+'/product'},
+      {repeat:16,steps:[{ai:{mode:'runtime',action:'assert',instruction:'Check the product'}}]}
+    ]}}});
+  const [{runtimeAI}]=planJourney(file,{explain:true});
+  assert.equal(runtimeAI.initialDecisions,32);
+  assert.equal(runtimeAI.runBudget.maxDecisions,30);
+  const calls=new Set();
+  await assert.rejects(runJourney(file,{signal:t.signal,directory,trustTools:true,
+    runtimeProvider:{async decide(_,e){
+      calls.add(e.observationId);
+      return {schemaVersion:2,observationId:e.observationId,kind:'assertion',outcome:'pass'};
+    }}
+  }),/RUNTIME_AI_BUDGET_EXCEEDED/);
+  assert.equal(calls.size,30);
+  const log=(await readdir(directory)).find(name=>name.endsWith('.ai.ldjson'));
+  const receipts=(await readFile(join(directory,log),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
+  assert.equal(new Set(receipts.map(r=>r.userId)).size,2);
+  assert.equal(receipts.reduce((n,r)=>n+r.decisions,0),30);
+  assert.equal(receipts.filter(r=>r.outcome==='passed').length,30);
+  assert.ok(receipts.some(r=>r.reasonCode==='RUNTIME_AI_BUDGET_EXCEEDED'&&r.decisions===0));
+});

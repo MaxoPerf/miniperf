@@ -49,7 +49,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     return reply.action==='accept'&&reply.content?.confirm===true;
   },extra.signal)));
   server.registerTool('flow_resolve',{
-    description:'Inspect expanded AI steps, nested flow paths, effective modes and ordered guidance sources. Omits prompt and directive text. No execution or inference.',
+    description:'Inspect expanded AI steps, nested flow paths, effective modes, estimated runtime decisions and ordered guidance sources. Omits prompt and directive text. No execution or inference.',
     inputSchema:{path:z.string().min(1),scenario:z.string().optional()}
   },async ({path,scenario})=>wrap(()=>service.resolveFlows(path,scenario)));
   server.registerTool('journey_compile',{description:'Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock.',inputSchema:{path:z.string().min(1),scenario:z.string().optional(),frozen:z.boolean().default(false)}},async ({path,scenario,frozen})=>wrap(()=>service.previewCompilation(path,frozen,scenario)));

@@ -567,3 +567,19 @@ Frozen replay needs only the evaluator. For a single invocation with trusted mod
 For authenticated endpoints, add `--compile-api-key-env WRITER_KEY` and `--runtime-api-key-env READER_KEY` to the corresponding commands. Each accepts the name of an environment variable. Installed agents in split mode can still use their saved login. MiniPerf only passes an agent API key when explicitly bound in that mode. SDK callers can set `inheritAgentKey: false` on each installed agent adapter.
 
 Use the original `--provider` group or SDK `provider` for one shared adapter. Mixing shared and separate settings fails before inference. A missing runtime provider stops a mixed run before compilation. A failed runtime decision never falls back to the compiler.
+
+## Estimate runtime AI usage offline
+
+From the checkout root, run `node dist/cli.js plan examples/journey/providers.yaml --explain --json`. No browser or provider is needed. The SDK returns the same estimate from `planJourney(file, {explain:true})`. An agent can call the local MCP tool `flow_resolve`. Read `runtimeAI` on each execution.
+
+| Field | What it counts |
+| --- | --- |
+| `perIteration` | Runtime steps for one user on one browser, taking the larger branch at each condition |
+| `initialDecisions` | One decision per such step across users, browsers and configured iterations |
+| `decisionsPerStep` | The runtime limit, currently three observations including any follow-up after waiting or scrolling |
+| `peakDemand` | Initial decisions multiplied by that limit, before applying the shared run limit |
+| `runBudget` | One budget shared by every selected execution. Read it once. Its status compares combined demand with the limit and `maxDecisions` bounds actual decisions. |
+
+For example, five runtime steps × 100 users × ten iterations × two browsers would require 10,000 initial decisions and up to 30,000 including follow-ups. The engine allows **30 decisions total per run**, so this plan exceeds the limit. Reduce the workload or use reviewed compiled actions for repeated checks. The next runtime evaluation after exhaustion fails with `RUNTIME_AI_BUDGET_EXCEEDED`. Shared flows and literal loops count each invocation. Shorter branches, deadlines and early failures can reduce actual usage. A duration without an iteration count, a data-dependent loop or an unsafe integer can make an estimate unknown (`null`). An empty loop contributes zero.
+
+Count decisions separately from compiler requests, tool calls, provider round trips and charges. The estimate does not reserve capacity or check a hosted allowance.
