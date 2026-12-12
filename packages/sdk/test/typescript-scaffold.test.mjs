@@ -61,6 +61,7 @@ test('packed TypeScript scaffold builds independently and a production consumer 
   assert.match(run(project, join(examples, 'snapshot.mjs')), /Restored [a-f0-9]{64} first\.submit/);
   assert.match(run(project, join(examples, 'edit-flow.mjs')), /demo\.yaml:5:9 now resolves to 2 AI steps/);
   assert.match(run(project, join(examples, 'repair.mjs')), /Updated cart\.buy and preserved cart\.cancel/);
+  assert.match(run(project, join(examples, 'editor.mjs')), /pick maps from row 3 to YAML line \d+\. other belongs to gate/);
   const draft = JSON.parse(run(project, cliBin, 'project', 'import-ai', join(examples, 'reserve.txt'), '--output', 'reserve.yaml', '--json'));
   assert.deepEqual(draft.lines.map(row => row.line), [2, 3, 4, 5, 6]);
   run(project, cliBin, 'compile', 'reserve.yaml');

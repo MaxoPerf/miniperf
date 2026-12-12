@@ -136,3 +136,23 @@ test('imported branches execute exactly once each on their own visit during live
   await replay();
   assert.deepEqual(traffic,['/visit/first','/visit/later','/visit/first','/visit/later']);
 });
+
+test('imported pin wins over the instruction and a changed editor pin invalidates frozen replay',native,async t=>{
+  const {importAIEditorLines}=await import('@maxoperf/miniperf');
+  const {file,save,traffic,origin,options,replay}=await fixture(t);
+  const draft=(value,executionMode='compiled')=>parse(importAIEditorLines([
+    {lineId:'go',text:'Open '+origin+'/visit/pin'},
+    {lineId:'pick',text:'Click button "Apple"',executionMode,pin:[{by:'css',value}]}
+  ]).yaml).scenarios.main.steps;
+  const steps=draft('button:nth-of-type(2)');
+  await save([...steps,{assertTitle:{expected:'B'}}]);
+  await compileJourney(file,options);
+  await replay();
+  assert.deepEqual(traffic,['/visit/pin','/visit/pin']);
+  await save([...draft('button:first-of-type'),{assertTitle:{expected:'B'}}]);
+  await assert.rejects(replay(),/stale/i);
+  assert.deepEqual(traffic,['/visit/pin','/visit/pin']);
+  await save(draft('button:nth-of-type(2)','runtime'));
+  const {planJourney}=await import('@maxoperf/miniperf');
+  assert.equal(planJourney(file,{explain:true})[0].resolution.find(row=>row.id==='pick').compiled,'inactive');
+});

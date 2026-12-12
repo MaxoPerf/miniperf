@@ -57,6 +57,27 @@ console.log(lines.map(item => item.line)); // [1, 1]
 
 The SDK returns YAML in memory. The CLI writes YAML to a new file and returns only the line map with `--json`. A block and an inline action can share a line number. Transaction headings and Else separators have no independent step ID. IDs use the text and occurrence number, so renumbering or inserting unrelated lines preserves them. Review identical lines if you insert a duplicate. This imports plain text. Existing MaxoPerf pins, compilation answers, line IDs and manual edits require separate migration.
 
+### Import structured editor rows
+
+When you have the original editor rows, pass one scenario at a time to `importAIEditorLines`. Run [the editor example](../examples/journey/editor.mjs) with `node examples/journey/editor.mjs`. It maps the third input row to its YAML position without starting a browser. The example is an editor fragment. Add navigation before running any browser actions.
+
+```js
+import { importAIEditorLines } from '@maxoperf/miniperf';
+
+const draft = importAIEditorLines([{
+  lineId: 'pick',
+  text: 'Click Reserve',
+  executionMode: 'compiled',
+  guidance: ['Use the catalog'],
+  pin: [{ by: 'id', value: 'reserve' }],
+}]);
+console.log(draft.lines); // [{ line: 1, id: 'pick' }]
+```
+
+Supply one expanded row per header or action. Put the transaction name, nesting depth and execution mode in `transaction`, `depth` and `executionMode`. Use unique IDs with up to 64 letters, digits, underscores or hyphens. The output scenario is named `main`. Keep your scenario ID and source revision alongside the draft. The `lines` array maps one-based input positions to YAML step IDs. The `separators` array maps each Else or Otherwise row to the ID of its parent If. Save both maps before editing.
+
+Guidance becomes step directives. A reviewed pin on a Click instruction becomes a compiled action and takes precedence over the text. In runtime mode that action stays inactive. Inspect the locators and mode before compiling. Other pins, skipped rows, resets, open flow edits, saved answers and unknown metadata stop the import. Keep the original revision for those cases. An imported draft has no compilation history or reviewed lock.
+
 ## Run a project by filename
 
 The CLI recognizes a local YAML or JSON file with a top-level `version: 1` and `steps` in a named scenario. Put the file first, followed by any run options. These two forms use the same runner. Choose one to avoid sending traffic twice.

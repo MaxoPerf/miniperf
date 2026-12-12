@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { locators } from './twin.js';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -30,11 +32,43 @@ function splitBlock(text: string) {
   return [];
 }
 
+const editorLine = z.strictObject({
+  lineId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .regex(/^[^\0\r\n]+$/),
+  transaction: z.string().trim().min(1).max(2000).optional(),
+  depth: z.number().int().min(0).max(4).optional(),
+  executionMode: z.enum(['auto', 'runtime', 'compiled']).optional(),
+  guidance: z.array(z.string().trim().min(1).max(500)).max(10).optional(),
+  pin: locators.optional(),
+  skip: z.literal(false).optional(),
+  reset: z.literal(false).optional(),
+  scenarioId: z.string().min(1).max(128).optional(),
+  answers: z.array(z.never()).max(0).optional(),
+});
+export type AIEditorLine = z.input<typeof editorLine>;
+
+/** Import a single expanded editor scenario. Never discard unknown metadata. */
+export function importAIEditorLines(input: readonly AIEditorLine[]) {
+  if (!Array.isArray(input) || input.length > 10000) fail(1, 'Expected at most 10000 editor rows.');
+  return convert(input);
+}
+
 /** Pure source conversion. No dependency reads, inference or browser actions. */
 export function importAIInstructions(raw: string) {
   if (Buffer.byteLength(raw) > limit || raw.includes('\0')) fail(1, 'Use a UTF-8 document up to 1 MiB.');
+  const { yaml, lines } = convert(raw);
+  return { yaml, lines };
+}
+
+function convert(input: string | readonly AIEditorLine[]) {
   const steps: Step[] = [];
   const lines: { line: number; id: string }[] = [];
+  const separators: { line: number; id: string; parentId: string }[] = [];
   const occurrences = new Map<string, number>();
   const frames: Frame[] = [{ body: steps, line: 1 }];
   function close(depth: number) {
@@ -43,17 +77,21 @@ export function importAIInstructions(raw: string) {
       if (!ended.body.length) fail(ended.line, 'Expected an indented body.');
     }
   }
-  function append(text: string, depth: number, line: number) {
+  function append(text: string, depth: number, line: number, row?: AIEditorLine) {
     if (depth > 4 || !frames[depth]) fail(line, 'Indent only under a block, at most four levels.');
     if (text.length > 8192 || lines.length >= 10000)
       fail(line, 'Split long instructions into smaller projects.');
     const body = frames[depth].body;
-    const prefix = /^@(runtime|compiled)\s+(.+)$/i.exec(text);
-    const mode = prefix?.[1].toLowerCase();
+    const prefix = row ? null : /^@(runtime|compiled)\s+(.+)$/i.exec(text);
+    const mode = row?.executionMode ?? prefix?.[1].toLowerCase();
+    const guidance = row?.guidance ?? [];
+    for (const entry of guidance) assertSafePrompt(entry, 'AI instructions line ' + line);
+    const metadata = guidance.length ? { directives: guidance } : {};
     const instruction = prefix?.[2] ?? text;
     if (instruction.startsWith('@')) fail(line, 'Expected @compiled or @runtime followed by an instruction.');
     if (/^(if|repeat|else|otherwise)\b/i.test(instruction)) {
-      if (mode) fail(line, 'Put the mode on an action inside the block.');
+      if (row?.pin || guidance.length || (mode && mode !== 'auto'))
+        fail(line, 'Put the mode on an action inside the block.');
       const [header, child] = splitBlock(instruction);
       if (!header) fail(line, 'End the block header with a colon.');
       const nested: Step[] = [];
@@ -62,9 +100,10 @@ export function importAIInstructions(raw: string) {
         const prior = body.at(-1);
         if (!prior || !Object.hasOwn(prior, 'if') || prior.else)
           fail(line, 'Expected a matching If at this depth.');
+        if (row) separators.push({ line, id: row.lineId, parentId: String(prior.id) });
         prior.else = nested;
       } else if (repeat && Number.isSafeInteger(Number(repeat[1]))) {
-        body.push({ id: identify(header, line), repeat: Number(repeat[1]), steps: nested });
+        body.push({ id: identify(header, line, row), repeat: Number(repeat[1]), steps: nested });
       } else if (/^if\s+/i.test(header)) {
         const predicate = header.slice(2).trim();
         try {
@@ -72,13 +111,14 @@ export function importAIInstructions(raw: string) {
         } catch {
           fail(line, 'Use a native boolean expression after If.');
         }
-        body.push({ id: identify(header, line), if: predicate, then: nested });
+        body.push({ id: identify(header, line, row), if: predicate, then: nested });
       } else fail(line, 'Expected Repeat N times, If, Otherwise or Else.');
       frames.push({ body: nested, line });
+      if (child && row) fail(line, 'Expand inline editor blocks into individual rows.');
       if (child) append(child, depth + 1, line);
       return;
     }
-    const id = identify(instruction, line);
+    const id = identify(instruction, line, row);
     if (/^use(?:\s|$)/i.test(instruction)) {
       assertSafePrompt(
         instruction.replace(/\b([a-z_]\w*)\s*=\s*secret:[\w.-]+(?=\s*(?:,|$))/gi, '$1'),
@@ -91,7 +131,8 @@ export function importAIInstructions(raw: string) {
         fail(line, 'Check the flow name and arguments.');
       }
       if (!call) fail(line, 'Expected a flow name.');
-      body.push({ id, ...call, ...(mode ? { mode } : {}) });
+      if (row?.pin) fail(line, 'A flow cannot have a click pin.');
+      body.push({ id, ...metadata, ...call, ...(mode ? { mode } : {}) });
       return;
     }
     assertSafePrompt(instruction, 'AI instructions line ' + line);
@@ -103,9 +144,19 @@ export function importAIInstructions(raw: string) {
       else if (/^(click|select|tap|scroll)\s/i.test(instruction)) ai.action = 'act';
       else fail(line, 'Use an explicit runtime assertion or action. Author type and read in YAML.');
     }
-    body.push({ id, ai });
+    if (row?.pin) {
+      if (!/^click\s/i.test(instruction)) fail(line, 'A locator pin needs an explicit Click instruction.');
+      ai.action = 'act';
+      ai.compiled = { click: { locators: row.pin } };
+    }
+    body.push({ id, ...metadata, ai });
   }
-  function identify(text: string, line: number) {
+  function identify(text: string, line: number, row?: AIEditorLine) {
+    if (row) {
+      const id = row.lineId;
+      lines.push({ line, id });
+      return id;
+    }
     const hash = createHash('sha256').update(text).digest('hex').slice(0, 20);
     const occurrence = (occurrences.get(hash) ?? 0) + 1;
     occurrences.set(hash, occurrence);
@@ -113,28 +164,59 @@ export function importAIInstructions(raw: string) {
     lines.push({ line, id });
     return id;
   }
-  for (const [index, source] of raw.split(/\r?\n/).entries()) {
-    const line = index + 1;
-    if (!source.trim()) continue;
-    if (source.length > 8192) fail(line, 'Shorten the source line.');
-    if (source.trimStart().startsWith('#')) {
-      close(0);
-      if (frames[0].body !== steps && !frames[0].body.length) fail(frames[0].line, 'Empty transaction.');
-      const transaction = source.trim().replace(/^#+\s*/, '');
-      if (!transaction) fail(line, 'Expected a transaction name.');
-      const body: Step[] = [];
-      steps.push({ transaction, steps: body });
-      frames[0] = { body, line };
-      continue;
-    }
-    const unnumbered = source.replace(/^(\s*)(?:step\s*)?\d+\s*[:.)][ \t]?/i, '$1');
-    const spaces = unnumbered.match(/^[ \t]*/)![0].replaceAll('\t', '  ').length;
-    if (spaces % 2 || !unnumbered.trim()) fail(line, 'Use two spaces per level and a nonempty instruction.');
-    close(spaces / 2);
-    append(unnumbered.trim(), spaces / 2, line);
+  function heading(transaction: string, line: number) {
+    close(0);
+    if (frames[0].body !== steps && !frames[0].body.length) fail(frames[0].line, 'Empty transaction.');
+    if (!transaction) fail(line, 'Expected a transaction name.');
+    const body: Step[] = [];
+    steps.push({ transaction, steps: body });
+    frames[0] = { body, line };
   }
+  if (typeof input !== 'string') {
+    const seen = new Set<string>();
+    let transaction: string | undefined;
+    let bytes = 0;
+    for (const [index, candidate] of input.entries()) {
+      const line = index + 1;
+      const parsed = editorLine.safeParse(candidate);
+      if (!parsed.success)
+        fail(line, 'Unsupported editor row. Check metadata, pins, skips and saved answers.');
+      const row = parsed.data;
+      if (row.scenarioId !== input[0].scenarioId) fail(line, 'Import one scenario at a time.');
+      if (seen.has(row.lineId)) fail(line, 'Duplicate editor line ID.');
+      seen.add(row.lineId);
+      bytes += Buffer.byteLength(JSON.stringify(row));
+      if (bytes > limit) fail(line, 'Split the editor draft into smaller projects.');
+      if (transaction !== (row.transaction ?? 'Main')) {
+        transaction = row.transaction ?? 'Main';
+        heading(transaction, line);
+      }
+      const depth = row.depth ?? 0;
+      close(depth);
+      append(row.text, depth, line, row);
+    }
+  } else
+    for (const [index, source] of input.split(/\r?\n/).entries()) {
+      const line = index + 1;
+      if (!source.trim()) continue;
+      if (source.length > 8192) fail(line, 'Shorten the source line.');
+      if (source.trimStart().startsWith('#')) {
+        heading(source.trim().replace(/^#+\s*/, ''), line);
+        continue;
+      }
+      const unnumbered = source.replace(/^(\s*)(?:step\s*)?\d+\s*[:.)][ \t]?/i, '$1');
+      const spaces = unnumbered.match(/^[ \t]*/)![0].replaceAll('\t', '  ').length;
+      if (spaces % 2 || !unnumbered.trim())
+        fail(line, 'Use two spaces per level and a nonempty instruction.');
+      close(spaces / 2);
+      append(unnumbered.trim(), spaces / 2, line);
+    }
   close(-1);
-  return { yaml: stringify({ version: 1, scenarios: { main: { steps } } }, { lineWidth: 0 }), lines };
+  return {
+    yaml: stringify({ version: 1, scenarios: { main: { steps } } }, { lineWidth: 0 }),
+    lines,
+    separators,
+  };
 }
 
 const help = 'miniperf project import-ai FILE --output NEW.yaml [--json]';

@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'no
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
-import { importAIInstructions } from '../dist/index.js';
+import { importAIInstructions, importAIEditorLines } from '../dist/index.js';
 
 const example = readFileSync('examples/journey/reserve.txt', 'utf8');
 test('numbered instructions keep grouping, source positions and distinct stable identities', () => {
@@ -91,4 +91,66 @@ test('CLI imports without inference, does not overwrite and compiles the example
   const compiled = cli('compile', 'demo.yaml', '--json');
   assert.equal(compiled.status, 0, compiled.stderr);
   assert.equal(parse(readFileSync(join(dir, 'demo.lock.yaml'), 'utf8')).scenarios.main.steps.length, 3);
+});
+
+test('structured drafts retain original identities, explicit guidance and reviewed click locators', async () => {
+  const source = [
+    { lineId: 'L0', text: 'Repeat 2 times:', transaction: 'Buy' },
+    {
+      lineId: 'L1',
+      text: 'Click Reserve',
+      transaction: 'Buy',
+      depth: 1,
+      guidance: ['Use the catalog'],
+      pin: [{ by: 'id', value: 'the-book' }],
+    },
+    { lineId: 'L2', text: 'Check availability', executionMode: 'runtime', transaction: 'Buy', depth: 1 },
+    { lineId: 'L3', text: 'Use Checkout', transaction: 'Pay', guidance: ['Only once'] },
+  ];
+  const draft = importAIEditorLines(source);
+  const [buy, pay] = parse(draft.yaml).scenarios.main.steps;
+  assert.equal(buy.steps[0].id, 'L0');
+  assert.deepEqual(buy.steps[0].steps[0], {
+    id: 'L1',
+    directives: ['Use the catalog'],
+    ai: {
+      instruction: 'Click Reserve',
+      compiled: { click: { locators: source[1].pin } },
+      action: 'act',
+    },
+  });
+  assert.equal(buy.steps[0].steps[1].ai.mode, 'runtime');
+  assert.deepEqual(pay.steps, [{ id: 'L3', use: 'Checkout', directives: ['Only once'] }]);
+  assert.deepEqual(
+    draft.lines.map((l) => l.id),
+    source.map((l) => l.lineId),
+  );
+  for (const change of [
+    { lineId: 'L1' },
+    { text: '@runtime Click #button' },
+    { skip: true },
+    { answers: [{ questionId: 'q', optionId: 'o', label: 'PRIVATE' }] },
+    { flowEditOf: 'L0' },
+    { scenarioId: 'other' },
+    { depth: 3 },
+    { text: 'If true: Click #x' },
+    { pin: source[1].pin },
+    { reset: true },
+    { edited: true },
+  ]) {
+    assert.throws(
+      () => importAIEditorLines([...source.slice(0, 2), { ...source[2], ...change }]),
+      (e) => /line 3/.test(e.message) && !e.message.includes('PRIVATE'),
+    );
+  }
+});
+
+test('structured alternate branch provenance points to its owning If', () => {
+  const { separators } = importAIEditorLines([
+    { lineId: 'gate', text: 'If true:' },
+    { lineId: 'yes', text: 'Click #yes', depth: 1 },
+    { lineId: 'alternate', text: 'Otherwise:' },
+    { lineId: 'no', text: 'Click #no', depth: 1 },
+  ]);
+  assert.deepEqual(separators, [{ line: 3, id: 'alternate', parentId: 'gate' }]);
 });
