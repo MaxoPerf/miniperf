@@ -1,6 +1,6 @@
 # How a native journey runs
 
-This guide follows the development version of miniperf from a YAML document to a local result. Start with the [library walkthrough](journeys.md) if you want to run the example first. Source links refer to the matching repository checkout. When working from an installed package, use the public exports from `@maxoperf/miniperf`.
+This guide follows the development version of miniperf from a YAML document to a local result. Start with the [library walkthrough](journeys.md) if you want to run the example first. Source links point to the compiler snapshot described here. The packaged JavaScript is under `dist/journey`. When working from an installed package, use the public exports from `@maxoperf/miniperf`.
 
 ## Trace one step from YAML to a measurement
 
@@ -23,11 +23,11 @@ CLI or SDK
                             local results → optional external report
 ```
 
-1. [CLI dispatch](../src/journey/cli.ts) parses options. [The SDK](../src/journey/api.ts) calls the same planner, compiler and execution functions. Use `planJourney` to inspect the requested workload. A plan summary alone cannot establish that selectors will match a page.
-2. [Project loading](../src/journey/project.ts) selects scenarios and browser matrices. [Flow expansion](../src/journey/flows.ts) resolves nested calls, binds parameters and carries directives into AI instructions. Give repeated flow calls distinct IDs so a developer can address the same expanded leaf after inserting a step.
-3. [Dependency discovery](../src/journey/dependencies.ts) includes flow pins, datasets, literal uploads and [local tool imports](../src/journey/tool-pins.ts). A file containing a tool is executable code. A hash can detect changes but cannot establish whether the author is trustworthy. Review external packages and dynamic dependencies separately.
-4. [Compilation](../src/journey/compile.ts) resolves deterministic actions, reuses matching entries or asks an explicitly configured provider. In the example, `Click CSS #reserve` produces a click without inference. A runtime instruction stays in the plan until the browser has a live observation.
-5. [Execution](../src/journey/engine.ts) validates the plan before scheduling. An instruction can produce several actions, each measured at execution. Compare the expanded plan with the lock before interpreting a change in sample counts.
+1. [CLI dispatch](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/cli.ts) parses options. [The SDK](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/api.ts) calls the same planner, compiler and execution functions. Use `planJourney` to inspect the requested workload. A plan summary alone cannot establish that selectors will match a page.
+2. [Project loading](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/project.ts) selects scenarios and browser matrices. [Flow expansion](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/flows.ts) resolves nested calls, binds parameters and carries directives into AI instructions. Give repeated flow calls distinct IDs so a developer can address the same expanded leaf after inserting a step.
+3. [Dependency discovery](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/dependencies.ts) includes flow pins, datasets, literal uploads and [local tool imports](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/tool-pins.ts). A file containing a tool is executable code. A hash can detect changes but cannot establish whether the author is trustworthy. Review external packages and dynamic dependencies separately.
+4. [Compilation](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/compile.ts) resolves deterministic actions, reuses matching entries or asks an explicitly configured provider. In the example, `Click CSS #reserve` produces a click without inference. A runtime instruction stays in the plan until the browser has a live observation.
+5. [Execution](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/engine.ts) validates the plan before scheduling. An instruction can produce several actions, each measured at execution. Compare the expanded plan with the lock before interpreting a change in sample counts.
 
 ## Understand a changed lock
 
@@ -47,25 +47,25 @@ A frozen compile prevents new compilation work. Runtime AI, HTTP calls, browser 
 
 ## Scheduling and state
 
-[The pacer](../src/journey/pacing.ts) controls admission per scenario. Two browsers with concurrency three create six virtual users. Each has a separate cookie map, variable scope, optional tool registry and lazily opened browser. Iterations for a user run sequentially. The same browser can retain session state between iterations.
+[The pacer](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/pacing.ts) controls admission per scenario. Two browsers with concurrency three create six virtual users. Each has a separate cookie map, variable scope, optional tool registry and lazily opened browser. Iterations for a user run sequentially. The same browser can retain session state between iterations.
 
-[Variables](../src/journey/variables.ts) resolve against the active scope. Use explicit shared operations for coordination within a process. Do not rely on an in-memory queue or barrier to synchronize separate machines. [HTTP execution](../src/journey/http.ts) and [browser execution](../src/journey/browser.ts) have separate session state. [Cookie transfer](journeys.md#carry-a-login-between-api-and-browser-steps) is opt-in.
+[Variables](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/variables.ts) resolve against the active scope. Use explicit shared operations for coordination within a process. Do not rely on an in-memory queue or barrier to synchronize separate machines. [HTTP execution](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/http.ts) and [browser execution](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/browser.ts) have separate session state. [Cookie transfer](journeys.md#carry-a-login-between-api-and-browser-steps) is opt-in.
 
 When an iteration fails, that user's loop exits. The engine waits for the other user jobs to settle before reporting a rejection. Use a shared abort signal for cancellation. Inspect results even after a rejection because earlier samples may have been written.
 
 ## Runtime AI and extensions
 
-[The runtime evaluator](../src/journey/runtime.ts) captures evidence with a fresh observation ID. [Provider adapters](../src/journey/provider.ts) return structured decisions. The evaluator checks the ID before using the response. A stale target can fail the step. Inspect the live page before retrying an action with side effects. Screenshots may contain private content. Choose an appropriate provider and use synthetic accounts.
+[The runtime evaluator](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/runtime.ts) captures evidence with a fresh observation ID. [Provider adapters](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/provider.ts) return structured decisions. The evaluator checks the ID before using the response. A stale target can fail the step. Inspect the live page before retrying an action with side effects. Screenshots may contain private content. Choose an appropriate provider and use synthetic accounts.
 
-[The tool registry](../src/journey/tools.ts) supplies named calls to steps, hooks and explicitly authorized AI tools. [External adapters](../src/journey/tool-external.ts) cross process or network boundaries. Treat permission to run a local extension as permission to execute its code with your account's access. Start with [a small extension](journeys.md#extend-the-test).
+[The tool registry](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/tools.ts) supplies named calls to steps, hooks and explicitly authorized AI tools. [External adapters](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/tool-external.ts) cross process or network boundaries. Treat permission to run a local extension as permission to execute its code with your account's access. Start with [a small extension](journeys.md#extend-the-test).
 
-[Hook dispatch](../src/journey/hooks.ts) wraps run, user, iteration, transaction, step, request, tool, decision and browser phases. Project after-hooks run during cleanup. Scenario after-hooks also run on failure. Local step and transaction after-hooks run on success. Use teardown for unconditional cleanup. Keep it idempotent and avoid depending on a live browser after cancellation. A cleanup error can accompany the original failure.
+[Hook dispatch](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/hooks.ts) wraps run, user, iteration, transaction, step, request, tool, decision and browser phases. Project after-hooks run during cleanup. Scenario after-hooks also run on failure. Local step and transaction after-hooks run on success. Use teardown for unconditional cleanup. Keep it idempotent and avoid depending on a live browser after cancellation. A cleanup error can accompany the original failure.
 
 ## Results and exchanges
 
 Transaction, step and request samples describe overlapping work. Adding the three elapsed times double counts nested actions. The writer finalizes results during cleanup. AI decisions can also produce a separate receipt file. Read [result semantics](results.md) before comparing populations.
 
-[The report reader](../src/journey/local-report.ts) reconciles local counts and removes raw messages from the external summary. [Project exchange](../src/journey/exchange.ts) handles source bundles separately. [Cloud commands](../src/journey/cloud.ts) use explicit previews and reviewed digests. A report upload associates external observations with a revision. It cannot certify which code ran. See [the MaxoPerf walkthrough](journeys.md#exchange-projects-with-maxoperf) for conflict recovery.
+[The report reader](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/local-report.ts) reconciles local counts and removes raw messages from the external summary. [Project exchange](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/exchange.ts) handles source bundles separately. [Cloud commands](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/cloud.ts) use explicit previews and reviewed digests. A report upload associates external observations with a revision. It cannot certify which code ran. See [the MaxoPerf walkthrough](journeys.md#exchange-projects-with-maxoperf) for conflict recovery.
 
 ## Verify a compiler change
 
