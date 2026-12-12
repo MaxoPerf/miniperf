@@ -15,7 +15,7 @@ const result=allowance.extend({code:z.literal('ok'),decision});
 const unavailable=()=>Error('Free runtime unavailable. Check the API origin or select another runtime provider.');
 const exhausted=(reset:string)=>Object.assign(Error('Free runtime allowance exhausted. Reset '+reset+'. Choose another runtime provider or retry after reset.'),{code:'free_exhausted'});
 
-export function freeOrigin(origin='https://api.maxoperf.com'){
+export function freeOrigin(origin='https://app.maxoperf.com'){
   const url=URL.parse(origin);
   if(!url||url.username||url.password||url.href!==url.origin+'/'||
       !(url.protocol==='https:'||url.protocol==='http:'&&['127.0.0.1','[::1]','localhost'].includes(url.hostname)))

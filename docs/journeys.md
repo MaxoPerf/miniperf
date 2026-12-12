@@ -594,7 +594,7 @@ node dist/cli.js run examples/journey/free-runtime.yaml \
   --runtime-provider maxoperf --runtime-endpoint http://127.0.0.1:3000 --json
 ```
 
-Replace the example origin with the API you trust. A remote origin must use HTTPS. Omitting the endpoint selects `https://api.maxoperf.com`. This [example](../examples/journey/free-runtime.yaml) clicks the button locally, checks the exact status text, then sends one visual check to the evaluator. The browser stays on your computer. No test upload, login, API key, card or fleet allocation is involved. A separate compiler can still use `--compile-provider`.
+Replace the example origin with the API you trust. A remote origin must use HTTPS. Omitting the endpoint selects `https://app.maxoperf.com`. This [example](../examples/journey/free-runtime.yaml) clicks the button locally, checks the exact status text, then sends one visual check to the evaluator. The browser stays on your computer. No test upload, login, API key, card or fleet allocation is involved. A separate compiler can still use `--compile-provider`.
 
 ```js
 import {runJourney} from '@maxoperf/miniperf';

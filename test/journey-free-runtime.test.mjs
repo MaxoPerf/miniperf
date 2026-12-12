@@ -56,6 +56,7 @@ test('free runtime binds nested instructions without sending local input or logi
 });
 
 test('rejects unsafe origins, tool grants and mismatched admission before sharing evidence',async t=>{
+  assert.equal(freeOrigin(),'https://app.maxoperf.com/v1/miniperf/runtime/');
   for(const origin of ['http://example.org','https://user:pass@example.org','https://example.org/api','https://example.org?x','https://example.org#key'])
     assert.throws(()=>freeOrigin(origin),/HTTPS/);
   const {calls,open}=await setup(t,()=>({...allowance,code:'admitted',execution:'f'.repeat(64),token,expiresAt:allowance.resetAt}));
