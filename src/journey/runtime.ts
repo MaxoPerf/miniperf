@@ -86,6 +86,17 @@ function snapshot(maskSelector:string) {
     masks:masks.map(({box})=>[box.x,box.y,box.width,box.height])}};
 }
 
+// Reuse the runtime visibility, masking and destination policy for the
+// compiler without creating a screenshot or serializing other page fields.
+export async function visibleClickTargets(page:Page){
+  const handle=await page.evaluateHandle(snapshot,mask);
+  try {
+    return await handle.evaluate(({metadata})=>metadata.elements
+      .filter(el=>el.clickable&&(el.role==='button'||el.role==='link'))
+      .map(({role,name})=>({role,name})));
+  } finally {await handle.dispose();}
+}
+
 async function capture(page:Page,url:string,deadline:number) {
   if(page.url()!==url) throw new RuntimeFailure('TARGET_CHANGED');
   const handle=await page.evaluateHandle(snapshot,mask);

@@ -273,3 +273,12 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
     url=next;
   }
 }
+
+/** Shared status policy for live compilation and measured requests. */
+export async function checkedRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,step?:Record<string,unknown>){
+  const response=await request(input,ctx,browser);
+  if(step) step.response={status:response.status};
+  if(response.status>=400&&!expectsStatus(input))
+    throw Object.assign(Error('HTTP '+response.status),{status:response.status});
+  return response;
+}

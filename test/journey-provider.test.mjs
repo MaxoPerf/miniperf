@@ -204,3 +204,14 @@ test('all CLI adapters use approved host calls without launching their own tools
   }
   assert.equal(count,6);
 });
+
+test('live compilation exposes bounded target IDs and refuses an unknown selection',async t=>{
+  const {options,calls}=await fixture(t,n=>({target:n===1?'t1':'t7'}));
+  const provider=createProvider(options);
+  const target={role:'button',name:'Reserve'};
+  const page={targets:[target]};
+  assert.deepEqual(await provider.compile('Reserve a book',undefined,page),[{click:target}]);
+  assert.deepEqual(calls[0].response_format.json_schema.schema.properties.target.enum,['t1','unresolved']);
+  assert.deepEqual(JSON.parse(calls[0].messages[1].content).targets,[{id:'t1',...target}]);
+  await assert.rejects(provider.compile('Reserve a book',undefined,page),/invalid_response/);
+});

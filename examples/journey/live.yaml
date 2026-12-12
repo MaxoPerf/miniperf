@@ -1,0 +1,12 @@
+version: 1
+name: Live library
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: reserve
+        ai: Click Reserve book
+      - assertText:
+          css: "#status"
+          expected: Reserved

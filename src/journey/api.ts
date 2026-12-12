@@ -1,3 +1,4 @@
+import {liveDriver} from './live-compile.js';
 import {createTools} from './tools.js';
 import {dependencyHashes} from './dependencies.js';
 import {resolve} from 'node:path';
@@ -8,7 +9,7 @@ import {readProject,summarizeProject,type Project} from './project.js';
 type Selection={scenario?:string;browsers?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Settings=Selection & Pick<Runtime,'provider'|'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
-type CompileSettings=Settings & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
+type CompileSettings=Settings & {live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
 
 export function planJourney(path:string,options:Selection={}) {
   return summarizeProject(readProject(resolve(path),options.scenario,options.browsers));
@@ -17,24 +18,27 @@ export function planJourney(path:string,options:Selection={}) {
 async function prepare(bundle:Project,options:CompileSettings) {
   const {step,until,changed,preview,signal,providerId,frozen=false}=options;
   if((step!==undefined||until!==undefined)&&bundle.plans.length!==1) throw Error('Select one scenario with --scenario');
+  if(options.sharePage&&!options.live) throw Error('--share-page requires --live');
+  if(options.live&&(preview||frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
   const batch=beginCompilation(bundle.file);
   const generated:string[]=[];
   const snapshots=bundle.plans.map(plan=>dependencyHashes(bundle,plan));
+  const live=options.live?liveDriver(bundle,options):undefined;
   const tools=options.trustTools&&options.provider&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal):undefined;
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
   try {
     for(const [index,plan] of bundle.plans.entries()) {
       signal.throwIfAborted();
       plan.steps=await compileSteps(plan.steps,{
-        onProgress:options.onProgress,dependencyHashes:snapshots[index],file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
+        live,onProgress:options.onProgress,dependencyHashes:snapshots[index],file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
         provider:preview?undefined:options.provider?.compile,providerId,
         toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
         onProviderActions:id=>generated.push(plan.name+'.'+id)
       },batch);
     }
-  } finally {await tools?.close();}
-  // Re-read dependencies after asynchronous inference, before allowing any traffic.
-  if(options.provider&&!preview&&!frozen){
+  } finally {await Promise.all([live?.close(),tools?.close()]);}
+  // Live compilation can already have side effects. Check again before publishing the lock.
+  if((options.provider||live)&&!preview&&!frozen){
     const fresh=readProject(bundle.file,options.scenario,options.browsers);
     for(const [index,plan] of fresh.plans.entries()){
       if(JSON.stringify(dependencyHashes(fresh,plan))!==JSON.stringify(snapshots[index]))

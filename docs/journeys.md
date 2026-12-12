@@ -54,7 +54,7 @@ node ../../dist/cli.js compile --provider local --endpoint http://127.0.0.1:8080
 
 A schema-valid model reply can contain extra actions. Review each target and effect. The CLI requires frozen replay for provider-generated actions unless you explicitly opt into immediate execution with `--allow-generated`. Runtime AI steps still require a provider at execution time and send browser evidence. Supply only the required environment bindings with repeated `--secret NAME` and `--env NAME`. Use `--api-key-env NAME` for a provider credential.
 
-This development path supports local iteration and duration plans. Distributed control, automatic live-page compilation, hosted guest inference, and deployed project synchronization still require separate qualification. The existing config-file CLI remains available for external script workloads.
+This development path supports local iteration and duration plans. Distributed control, full live-page compiler coverage, hosted guest inference, and deployed project synchronization still require separate qualification. The existing config-file CLI remains available for external script workloads.
 
 ## Start from a browser
 
@@ -85,6 +85,45 @@ Add `--progress` to see which instructions compile locally, reuse a cached actio
 Discovery checks executables on PATH. It cannot verify authentication. Codex and Claude adapters accept visual evidence. The agy and Cursor adapters currently handle compilation only. Doctor checks local prerequisites without contacting a provider or launching a project tool.
 
 Use one selector at a time. Choose a single scenario with `--scenario` in a multi-scenario project. Select a leaf by unique ID, path or one-based ordinal. The ordinal counts all leaves, including non-AI steps in both branches. A step selection needs a current prefix. Use `--until` to rebuild prerequisites. Finish partial work with a full compile before frozen replay. Preview can use deterministic or cached actions and fails if inference is required.
+
+## Compile against a live browser
+
+Use a disposable target with synthetic data. **Live compilation executes steps.** It can issue requests, click buttons and change server state before a lock is written. A later failure preserves the previous lock but cannot reverse earlier actions. Inspect the target before you retry.
+
+Start the [library server](../examples/journey/server.mjs) as above. From the repository root, compile [the browser example](../examples/journey/live.yaml) once and check the lock before running it.
+
+```sh
+node dist/cli.js compile examples/journey/live.yaml --live --progress
+node dist/cli.js run examples/journey/live.yaml --frozen --json
+```
+
+On the first compile, Chrome opens the library page. The compiler matches `Click Reserve book` to one visible button by accessible name, clicks it and checks the status. Look for `role: button` and `name: Reserve book` in `examples/journey/live.lock.yaml`. The replay opens a new session and repeats the reservation. Both commands work without an inference account.
+
+To let a model choose a target, change the instruction to `Select the reservation button` and point the command at your running local model. Replace MODEL with its served model name.
+
+```sh
+node dist/cli.js compile examples/journey/live.yaml --live --progress \
+  --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL \
+  --share-page --allow-generated
+```
+
+- `--share-page` permits sending accessible button and link names to the selected provider. Labels may contain personal data. The live target list omits input values, raw HTML and screenshots. Instructions, directives and results from explicitly granted AI tools are separate inputs.
+- `--allow-generated` permits the compiler to act on a provider selection, including previously generated actions from a lock. For a new provider selection, begin the instruction with click, choose, select, tap, press or activate. The provider chooses an ID from the unique visible targets allowed by the runtime masking and link policy. If the page replaces that element before the reply arrives, compilation stops. Use an explicit locator when labels repeat.
+- `--trust-tools` separately authorizes reviewed tools, executable paths and remote browser connections. Check the destination and tool sources first.
+
+Select one scenario and one browser with `--scenario` and `--browsers` when needed. The compiler runs one pass through the selected steps, regardless of load settings. Partial compilation replays prerequisites. Live mode supports linear browser and API actions, transactions, expanded flows, extraction, headers and trusted calls. Use ordinary compilation for branches, loops, runtime AI, lifecycle hooks, frame switches, file actions and browser scripts. Preview and frozen compilation cannot be combined with live mode.
+
+The SDK uses the same path. This example operates on the original exact-name instruction.
+
+```js
+import {compileJourney} from '@maxoperf/miniperf';
+
+await compileJourney('examples/journey/live.yaml', {
+  live: true,
+  signal: AbortSignal.timeout(30000),
+  onProgress: ({path,decision}) => console.error(path,decision)
+});
+```
 
 ## Use the Node API
 

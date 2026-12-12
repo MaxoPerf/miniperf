@@ -1,3 +1,4 @@
+import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {constants, closeSync, fstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
@@ -12,9 +13,10 @@ export interface CompileProgress {
   scenario:string;
   path:string;
   mode:typeof modes[number];
-  decision:'native'|'cached'|'inferring'|'generated'|'runtime';
+  decision:'live'|'native'|'cached'|'inferring'|'generated'|'runtime';
 }
 export interface CompileOptions {
+  live?:ReturnType<typeof liveDriver>;
   onProgress?:(event:CompileProgress)=>void;
   file: string;
   scenario: string;
@@ -25,7 +27,7 @@ export interface CompileOptions {
   step?: string;
   until?: string;
   changed?: boolean;
-  provider?: (instruction:string,tools?:JourneyToolAccess) => Promise<unknown[]>;
+  provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence) => Promise<unknown[]>;
   toolAccess?: (names:string[])=>JourneyToolAccess;
   providerId?: string;
   onProviderActions?: (id:string,provider:string)=>void;
@@ -274,6 +276,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
           prefix = hash([prefix,k]);
           copy[k] = await visit(step[k] as unknown[],pathId+'.'+k);
         }
+        if(!children.length) await options.live?.execute(copy,pathId);
         result.push(copy);
         continue;
       }
@@ -319,6 +322,11 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
         if (options.step && !stopped) throw Error(where+': stale prerequisite. Compile through this step with --until first.');
         let output = deterministic(instruction);
         let provenance = 'native';
+        if(!output&&options.live){
+          output=await options.live.resolveClick(instruction);
+          if(output) provenance='live';
+        }
+        let shared=false;
         if (!output) {
           if (!provider || options.preview) throw Error(where+': ambiguous instruction requires a compile provider or an explicit action');
           const directives = ai.directives ?? [];
@@ -329,27 +337,42 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
           if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
           if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
           const access=names.length?options.toolAccess!(names):undefined;
+          const page=await options.live?.evidence(instruction);
+          shared=!!page;
           progress('inferring');
           try {
-            output = await infer(text=>provider(text,access),prompt,signal);
+            output = await infer(text=>provider(text,access,page),prompt,signal);
           } catch {
             signal.throwIfAborted();
             throw Error(where+': compile provider failed');
           }
           signal.throwIfAborted();
           provenance = options.providerId ?? 'provider';
-          if (!provenance.trim() || provenance==='native') throw Error(where+': invalid compile provider identity');
+          if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
         }
         const resolved = validate(output,instruction,where);
-        progress(provenance==='native'?'native':'generated');
+        if(shared&&resolved.length!==1) throw Error(where+': expected one live target');
+        progress(provenance==='native'?'native':provenance==='live'?'live':'generated');
         compiled = {id,sourceHash:inputHash,provider:provenance,outputHash:hash(resolved),actions:resolved};
       }
-      if(compiled.provider!=='native') options.onProviderActions?.(id,compiled.provider);
+      const generated=compiled.provider!=='native'&&compiled.provider!=='live';
+      if(compiled.provider==='live'){
+        const click=compiled.actions[0];
+        const expected=/^click (?:the )?(.+)$/i.exec(instruction)?.[1].replace(/^"(.+)"$/,'$1');
+        if(compiled.actions.length!==1||!('click' in click)||!('role' in click.click)||
+          !['button','link'].includes(click.click.role)||click.click.name!==expected)
+          throw Error(where+': modified live compilation lock');
+      }
+      if(generated) options.onProviderActions?.(id,compiled.provider);
       entries.push(compiled);
       prefix = hash([prefix,compiled.outputHash]);
       for (const [i,action] of compiled.actions.entries()) {
         const {ai:_,mode:__,...metadata} = step;
         if (i > 0) metadata.id = id+'.'+(i+1);
+        if(options.live){
+          session.checkSource();
+          await options.live.execute({...metadata,...action},pathId,generated);
+        }
         result.push({...metadata,...action});
       }
     }

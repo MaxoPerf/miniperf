@@ -12,7 +12,7 @@ import {durationMs,isObject} from '../plan.js';
 import {fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
 import {assign,createVariables,interpolate} from './variables.js';
 import {createTools} from './tools.js';
-import {request,expectsStatus} from './http.js';
+import {checkedRequest} from './http.js';
 import {launchBrowser,isBrowserStep} from './browser.js';
 import {evaluateRuntime} from './runtime.js';
 import type {createProvider} from './provider.js';
@@ -28,7 +28,7 @@ interface RunOptions {
   provider?:ReturnType<typeof createProvider>;
   sample?:(sample:SampleObservation)=>void;
 }
-function mergeHeaders(...sources:unknown[]) {
+export function mergeHeaders(...sources:unknown[]) {
   const result:Record<string,string> = Object.create(null);
   for(const source of sources) for(const [key,value] of Object.entries(fields(source??{},'headers'))) {
     if(value===null) delete result[key.toLowerCase()];
@@ -37,7 +37,7 @@ function mergeHeaders(...sources:unknown[]) {
   }
   return result;
 }
-function browserOptions(value:unknown):Fields {
+export function browserOptions(value:unknown):Fields {
   if(typeof value==='string'||value===undefined) return {};
   const {name, ...options}=fields(value,'browser');
   return options;
@@ -259,13 +259,9 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               const context=spec.cookieTransfer?(await session()).page.context():undefined;
               const response=await hooks.phase('Request',()=>measure('request',transaction,label,async()=>{
                 const step=fields(scope.step,'step');
-                const r=await request(spec,{headers:mergeHeaders(...headers.map(resolve)),headerOverrides:step.headers,
-                  signal,cookies,maxResponseBytes:options.maxResponseBytes},context);
-                step.response={status:r.status};
-                if(r.status>=400 && !expectsStatus(spec))
-                  throw Object.assign(Error('HTTP '+r.status),{status:r.status});
-                return r;
-              })) as Awaited<ReturnType<typeof request>>;
+                return checkedRequest(spec,{headers:mergeHeaders(...headers.map(resolve)),headerOverrides:step.headers,
+                  signal,cookies,maxResponseBytes:options.maxResponseBytes},context,step);
+              })) as Awaited<ReturnType<typeof checkedRequest>>;
               for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
               result=response;
             } else if(typeof s.call==='string' && tools) {

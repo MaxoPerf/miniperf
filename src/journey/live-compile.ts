@@ -1,0 +1,163 @@
+import type {ElementHandle} from 'playwright-core';
+import {visibleClickTargets} from './runtime.js';
+import {checkedRequest} from './http.js';
+import {createTools} from './tools.js';
+import {randomUUID} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
+import {launchBrowser,isBrowserStep} from './browser.js';
+import {browserOptions,mergeHeaders} from './engine.js';
+import {fields,list,type Fields,type Project} from './project.js';
+import {assign,createVariables,interpolate} from './variables.js';
+
+type Target={role:'button'|'link';name:string};
+export type LiveEvidence={targets:Target[]};
+type Settings={
+  signal:AbortSignal;trustTools?:boolean;allowGenerated?:boolean;sharePage?:boolean;
+  profile?:string;env?:Record<string,string>;secrets?:Record<string,string>;
+};
+
+// The browser is intentionally opt-in. Never infer a control-flow path or replay
+// an interrupted action in order to recover a missing target.
+export function liveDriver({plans,project,root}:Project,options:Settings){
+  if(plans.length!==1||plans[0].browsers.length!==1)
+    throw Error('Live compilation requires one scenario and one browser. Select --scenario and --browsers.');
+  const plan=plans[0];
+  const config={...browserOptions(project.browser),...browserOptions(plan.scenario.browser)};
+  if(!options.trustTools&&['executablePath','wsEndpoint','cdp'].some(key=>key in config))
+    throw Error('Review the live browser connection before enabling --trust-tools');
+  const unsupported=()=>Error('Live compilation requires a linear journey without hooks, runtime decisions, scripts, files or frame switches.');
+  if(project.hooks||plan.scenario.hooks||['recording','trace','video','har'].some(key=>key in config)) throw unsupported();
+  const headers=new Map<string,unknown[]>();
+  function preflight(steps:unknown[],path:string,inherited:unknown[]){
+    for(const [index,value] of steps.entries()){
+      const step=fields(value,'live step');
+      const key=path+'['+index+']';
+      const layers=[...inherited,step.headers];
+      const actions=['ai','transaction','call','request'].filter(k=>Object.hasOwn(step,k));
+      if(step.hooks||actions.length+Number(isBrowserStep(step))!==1) throw unsupported();
+      if(step.call!==undefined&&(!options.trustTools||typeof step.call!=='string'))
+        throw Error('Review live tool calls before enabling --trust-tools');
+      if(step.transaction!==undefined){
+        preflight(list(step.steps,'transaction'),key+'.steps',layers);
+        continue;
+      }
+      if(step.ai!==undefined){
+        const ai=typeof step.ai==='string'?{}:fields(step.ai,'ai');
+        if((ai.mode??step.mode)==='runtime'||(ai.action!==undefined&&ai.action!=='act')) throw unsupported();
+      }
+      if(['scriptEval','storeEval','assertEval','upload','screenshot','switchFrame','repeat','if','for-each','steps','do','then','else'].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
+      headers.set(key,layers);
+    }
+  }
+  preflight(plan.steps,'steps',[project.headers,plan.scenario.headers]);
+  const run={id:randomUUID()};
+  const cookies=new Map<string,string>();
+  const vars=createVariables(project,root,{profile:options.profile,env:options.env,secrets:options.secrets,run});
+  const tools=options.trustTools?createTools(project,root,options.signal):undefined;
+  const scope=vars.user(1,plan.scenario)(1);
+  const resolve=(v:unknown)=>interpolate(v,scope);
+  const sensitive=[...Object.values(options.env??{}),...Object.values(options.secrets??{})].filter(Boolean);
+  let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
+  async function session(){
+    return browser??=await launchBrowser(plan.browsers[0],config,options.signal);
+  }
+  async function observe(){
+    const active=await session();
+    await active.settle();
+    const page=active.page;
+    const tree=await page.locator('body').ariaSnapshot({timeout:5000}).catch(()=>{throw Error('Live page snapshot unavailable');});
+    if(tree.length>524288) throw Error('Live page snapshot exceeds the observation limit');
+    const all:Target[]=[];
+    for(const match of tree.matchAll(/^\s*- (button|link) ("(?:[^"\\]|\\.)*")/gm)){
+      let name:string;
+      try{name=JSON.parse(match[2]);}catch{continue;}
+      if(!name||name.length>120||/[\x00-\x1f]|\$\{|https?:|@|bearer |password|token[:=]/i.test(name)||
+         sensitive.some(s=>name.includes(s))) continue;
+      all.push({role:match[1] as Target['role'],name});
+      if(all.length>200) throw Error('Too many live targets. Use an explicit browser action.');
+    }
+    const targets=all.filter(t=>all.filter(u=>isDeepStrictEqual(t,u)).length===1);
+    return {all,targets,page,url:page.url()};
+  }
+  let pending:Awaited<ReturnType<typeof observe>>|undefined;
+  const handles:ElementHandle[]=[];
+  async function release(){
+    await Promise.allSettled(handles.splice(0).map(h=>h.dispose()));
+  }
+  return {
+    async resolveClick(instruction:string){
+      const match=/^click (?:the )?(.+)$/i.exec(instruction);
+      if(!match) return;
+      const name=match[1].replace(/^"(.+)"$/,'$1');
+      const {all}=await observe();
+      const matches=all.filter(item=>item.name===name);
+      if(matches.length>1) throw Error('Ambiguous live target. Supply an explicit selector.');
+      if(matches.length===1) return [{click:matches[0]}];
+    },
+    async evidence(instruction:string):Promise<LiveEvidence>{
+      if(!/^(?:click|choose|select|tap|press|activate)\s/i.test(instruction))
+        throw Error('A live provider needs an explicit click instruction. Use an assertion or a native step for other actions.');
+      if(!options.sharePage||!options.allowGenerated)
+        throw Error('Review page sharing and generated actions before enabling --share-page and --allow-generated.');
+      pending=await observe();
+      const visible=await visibleClickTargets(pending.page);
+      pending.targets=pending.targets.filter(t=>visible.some(v=>isDeepStrictEqual(t,v)));
+      if(!pending.targets.length) throw Error('No unique live target. Supply an explicit browser action.');
+      const {page,targets}=pending;
+      for(const {role,name} of targets){
+        const elements=await page.getByRole(role,{name,exact:true}).elementHandles();
+        if(elements.length!==1) throw Error('Ambiguous or changed live target');
+        handles.push(elements[0]);
+      }
+      return {targets:structuredClone(targets)};
+    },
+    async execute(step:Fields,path:string,generated=false){
+      if(generated&&!options.allowGenerated) throw Error('Review cached generated actions before enabling --allow-generated.');
+      if(step.request!==undefined||step.call!==undefined){
+        try {
+          let result:unknown;
+          if(step.request!==undefined){
+            const spec=fields(resolve(step.request),'request');
+            const context=spec.cookieTransfer?(await session()).page.context():undefined;
+            const response=await checkedRequest(spec,{headers:mergeHeaders(...headers.get(path)!.slice(0,-1).map(resolve)),
+              signal:options.signal,cookies},context);
+            for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
+            result=response;
+          }else{
+            result=await tools!.call(step.call as string,fields(resolve(step.with??{}),'tool arguments'),
+              {page:browser?.page,getPage:async()=>(await session()).page,user:scope.user,run});
+          }
+          if(typeof step.save==='string') assign(scope,step.save,result);
+        }catch(error){
+          options.signal.throwIfAborted();
+          throw Error(path+': '+vars.redact(error instanceof Error?error.message:'Live action failed'));
+        }
+        return;
+      }
+      const active=await session();
+      const {id,label,hooks,headers:_,save,directives,instructions,...action}=step;
+      await active.setHeaders(mergeHeaders(...headers.get(path)!.map(resolve)));
+      if(pending){
+        const current=await observe();
+        if(current.page!==pending.page||current.url!==pending.url||!isDeepStrictEqual(current.all,pending.all)||
+           !pending.targets.some(t=>isDeepStrictEqual(action.click,t))) throw Error('Invalid or changed live target. Review the current page.');
+        const index=pending.targets.findIndex(t=>isDeepStrictEqual(action.click,t));
+        const {role,name}=pending.targets[index];
+        const visible=await visibleClickTargets(current.page);
+        if(!visible.some(t=>isDeepStrictEqual(action.click,t))) throw Error('Unavailable or changed live target');
+        const target=handles[index];
+        const same=await current.page.getByRole(role,{name,exact:true})
+          .evaluate((node,original)=>node===original,target,{timeout:1500}).catch(()=>false);
+        if(!same) throw Error('Invalid or changed live target. Review the current page.');
+        pending=undefined;
+        try {await active.clickObserved(target);}
+        finally {await release();}
+        if(typeof save==='string') assign(scope,save,undefined);
+        return;
+      }
+      const result=await active.execute(fields(resolve(action),'live browser action'));
+      if(typeof save==='string') assign(scope,save,result);
+    },
+    async close(){await release();await Promise.all([browser?.close(),tools?.close()]);}
+  };
+}

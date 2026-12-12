@@ -3,7 +3,7 @@ import {constants, copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile} fro
 import {join, parse, resolve, sep} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {validateHeaderName, validateHeaderValue} from 'node:http';
-import {chromium, devices, errors, firefox, webkit, type Browser, type BrowserContext, type Frame, type Locator, type Page} from 'playwright-core';
+import {chromium, devices, errors, firefox, webkit, type Browser, type ElementHandle, type BrowserContext, type Frame, type Locator, type Page} from 'playwright-core';
 import {z} from 'zod';
 import {durationMs, isObject} from '../plan.js';
 
@@ -555,5 +555,13 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       throw new Error('Browser ' + action + ': ' + message);
     } finally { clearTimeout(timer); }
   }
-  return {get page() { return page; }, execute, settle, setHeaders, close};
+  // A locator can transparently retarget after a render. A live provider
+  // decision applies only to the element observed before inference.
+  async function clickObserved(element:ElementHandle) {
+    signal.throwIfAborted();
+    needsSettle=true;
+    try {await element.click({timeout});}
+    catch {signal.throwIfAborted(); throw Error('Unavailable or changed live target. Check effects before retrying.');}
+  }
+  return {get page() { return page; }, execute, settle, setHeaders, clickObserved, close};
 }
