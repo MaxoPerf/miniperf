@@ -1,3 +1,4 @@
+import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {constants, closeSync, fstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {join, parse as parsePath} from 'node:path';
@@ -17,7 +18,8 @@ export interface CompileOptions {
   step?: string;
   until?: string;
   changed?: boolean;
-  provider?: (instruction:string) => Promise<unknown[]>;
+  provider?: (instruction:string,tools?:JourneyToolAccess) => Promise<unknown[]>;
+  toolAccess?: (names:string[])=>JourneyToolAccess;
   providerId?: string;
   onProviderActions?: (id:string,provider:string)=>void;
   mode?: typeof modes[number];
@@ -287,8 +289,12 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
           if (!Array.isArray(directives) || directives.some(d=>typeof d!=='string')) throw Error(where+': invalid directives');
           const prompt = [...directives,instruction].join('\n');
           assertSafePrompt(prompt,where);
+          const names=ai.tools??[];
+          if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
+          if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
+          const access=names.length?options.toolAccess!(names):undefined;
           try {
-            output = await infer(provider,prompt,signal);
+            output = await infer(text=>provider(text,access),prompt,signal);
           } catch {
             signal.throwIfAborted();
             throw Error(where+': compile provider failed');

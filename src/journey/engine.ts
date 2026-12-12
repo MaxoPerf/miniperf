@@ -1,3 +1,4 @@
+import {createPacer} from './pacing.js';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -84,6 +85,7 @@ function checkShared(action:string,spec:Fields) {
 export async function executeProject({project,plans,root}:Project,options:RunOptions) {
   const {signal,provider}=options;
   const budget={remaining:30};
+  const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
   const predicates=new Map<Fields,ReturnType<typeof condition>>();
   const sharedSteps=new Map<Fields,string>();
   const run={id:randomUUID()};
@@ -134,6 +136,10 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         } else if(s.ai!==undefined) {
           const ai=fields(s.ai,'runtime action');
           if(!['act','assert','type','read'].includes(String(ai.action))) throw Error('Expected runtime action act, assert, type or read');
+          if(ai.tools!==undefined) {
+            if(!Array.isArray(ai.tools)||ai.tools.some(n=>typeof n!=='string')) throw Error('Expected a list of AI tools');
+            if(ai.tools.length&&!options.trustTools) throw Error('Runtime AI tools require --trust-tools');
+          }
           if(!provider) throw Error('Runtime AI requires an explicit --provider');
         } else if(s.call!==undefined) {
           if(!options.trustTools) throw Error('Tool execution requires --trust-tools');
@@ -146,7 +152,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   const writer=await LdjsonWriter.create({directory:options.directory});
   const receipts:string[]=[];
   let failed=0,completed=0;
-  async function user(plan:Journey,id:number,browserName:string) {
+  async function user(plan:Journey,id:number,browserName:string,pacer:ReturnType<typeof createPacer>,index:number) {
     const {name,scenario}=plan;
     const iteration=vars.user(id,scenario);
     const cookies=new Map<string,string>();
@@ -255,7 +261,11 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               const active=await session();
               await active.setHeaders(mergeHeaders(...headers.map(resolve)));
               await active.settle();
-              result=await evaluateRuntime({...ai,instruction,input:resolve(ai.input)},(await session()).page,provider.decide,signal,{
+              const access=Array.isArray(ai.tools)&&ai.tools.length
+                ?tools!.aiAccess(ai.tools,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
+                :undefined;
+              result=await evaluateRuntime({...ai,instruction,input:resolve(ai.input)},active.page,
+                (prompt,evidence,stepSignal)=>provider.decide(prompt,evidence,stepSignal,access),signal,{
                 budget,onReceipt:receipt=>receipts.push(JSON.stringify({scenario:name,step:label,userId:id,...receipt}))
               });
             } else if(sharedSteps.has(s)) {
@@ -293,10 +303,12 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         });
       }
     }
+    let started=false;
     try {
-      for(let i=1;i<=plan.iterations;i++) {
+      for(let i=1;await pacer.admit(index,i);i++) {
         signal.throwIfAborted();
         scope=iteration(i);
+        started=true;
         if(i===1) await hook(project.hooks,'beforeUser');
         await hook(project.hooks,'beforeIteration');
         await hook(scenario.hooks,'before');
@@ -314,14 +326,17 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         }
       }
     } finally {
-      try { await hook(project.hooks,'afterUser'); }
+      try { if(started) await hook(project.hooks,'afterUser'); }
       finally { await Promise.all([browser?.close(),tools?.close()]); }
     }
   }
   let id=0;
   try {
-    const jobs=plans.flatMap(plan=>plan.browsers.flatMap(browser=>
-      Array.from({length:plan.concurrency},()=>user(plan,++id,browser))));
+    const jobs=plans.flatMap(plan=>{
+      const pacer=createPacer(plan.pacing,plan.concurrency*plan.browsers.length,signal);
+      let index=0;
+      return plan.browsers.flatMap(browser=>Array.from({length:plan.concurrency},()=>user(plan,++id,browser,pacer,index++)));
+    });
     const results=await Promise.allSettled(jobs);
     const rejected=results.find(r=>r.status==='rejected');
     if(rejected) throw Error(vars.redact(rejected.reason instanceof Error?rejected.reason.message:'Journey failed'));

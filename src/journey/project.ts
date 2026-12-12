@@ -1,3 +1,4 @@
+import {parsePacing} from './pacing.js';
 import {readFileSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {parseDocument} from 'yaml';
@@ -20,7 +21,7 @@ export function only(value:Fields, allowed:string[], where:string) {
   for (const key of Object.keys(value)) if (!allowed.includes(key)) throw Error(where+': unsupported option '+key);
 }
 export interface Journey {
-  name:string; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; iterations:number; browsers:string[];
+  name:string; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
 }
 
 export function readProject(file:string,selected?:string,browserOverride?:string[]) {
@@ -41,7 +42,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const execution=project.execution??Object.keys(scenarios).map(scenario=>({scenario}));
   for(const entry of list(execution,'execution')) {
     const row=fields(entry,'execution entry');
-    only(row,['scenario','concurrency','iterations','executor','driver'],'execution');
+    only(row,['scenario','concurrency','iterations','ramp-up','hold-for','duration','arrivalRate','executor','driver'],'execution');
     const name=row.scenario;
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw Error('Unknown or empty scenario');
     if(selected!==undefined && selected!==name) continue;
@@ -63,7 +64,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const browsers=browserOverride??list(scenario.browsers??[typeof target==='string'?target:fields(target,'browser').name??'chrome'],name+'.browsers');
     if(!browsers.length||browsers.some(v=>typeof v!=='string'||!v.trim())||new Set(browsers).size!==browsers.length) throw Error(name+': expected distinct browser names');
     const flowHashes=Object.fromEntries(Object.entries(pins).map(([key,pin])=>[key,pin.sha256]));
-    plans.push({name,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),iterations:positive(row.iterations??1,'iterations')});
+    plans.push({name,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
   }
   if(!plans.length) throw Error('No matching execution');
   return {project,root,plans,file,dependencies};
@@ -80,5 +81,5 @@ export function countSteps(steps:unknown[]):number {
 }
 
 export function summarizeProject(bundle:Project) {
-  return bundle.plans.map(({name,browsers,concurrency,iterations,steps})=>({name,browsers,concurrency,iterations,steps:countSteps(steps)}));
+  return bundle.plans.map(({name,browsers,concurrency,pacing,steps})=>({name,browsers,concurrency,...pacing,steps:countSteps(steps)}));
 }

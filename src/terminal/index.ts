@@ -17,7 +17,7 @@ export type TerminalFilter = 'all' | SampleOutcome;
 export type TerminalWindow = 'run' | 'latest' | 'last30s' | number;
 export type TerminalStatus = 'starting' | 'running' | 'stopping' | 'completed' | 'failed' | 'saved';
 export interface TerminalPanel { id: string; title: string; render(selection: PanelSelection, signal: AbortSignal): string | Promise<string>; dispose?(): void | Promise<void> }
-export interface TerminalState { runVerdict?:InspectionVerdict; aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; tier?: SampleKind; window?: TerminalWindow; selectedId?: string; evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceNotice?: string; evidenceError?: string; detail?: boolean; explain?:boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number }
+export interface TerminalState { hasControls?:boolean; runVerdict?:InspectionVerdict; aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; tier?: SampleKind; window?: TerminalWindow; selectedId?: string; evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceNotice?: string; evidenceError?: string; detail?: boolean; explain?:boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number }
 export interface TerminalControlTarget { registrationId?: string; canRefreshObservation?: boolean; actorId: string; runId: string; sessionId: string; runnerId: string; scenarioId: string; revision: number | undefined; observed?: unknown; observationError?: string; capabilities: readonly {kind: string; unit?: string; direction?: 'increase-only'}[] }
 export interface TerminalControls { refreshRevisions?():Promise<void>; refreshSnapshots?(timeoutMs?:number):Promise<void>; targets(): readonly TerminalControlTarget[]; command(actorId: string, command: ControlCommand): Promise<RegistryReceipt>; subscribe?(listener: (event: ControlEvent) => void): () => void }
 export interface TerminalOptions { runVerdict?:InspectionVerdict; initialFilter?: TerminalFilter; initialTier?: SampleKind; onExit?: (reason:'quit'|'interrupt') => void; evidenceNotice?: string; controls?: TerminalControls; aggregator: ResultAggregator; input?: NodeJS.ReadStream; output?: NodeJS.WriteStream; onStop?: () => void; evidence?: () => readonly ErrorBodyItem[]; evidenceEnabled?: boolean; panels?: readonly TerminalPanel[] }
@@ -188,7 +188,7 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
   if (columns >= 80) hints.push('e exchange');
   if (columns >= 120) {
     hints.push(',/. second','p panel');
-    if (state.status !== 'saved') hints.push('c controls');
+    if (state.hasControls && state.status !== 'saved') hints.push('c controls');
   }
   while (hints.length>2 && width([...hints,leave].join('  '))>columns) hints.pop();
   const footerKeys = [...hints,leave].join('  ');
@@ -196,7 +196,7 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
   const footer=lines.pop()!; return [...lines.slice(0,rows-1),footer].map(line=>fit(line,columns)).join('\n');
 }
 
-function keyboardHelp(query: string, status: TerminalStatus, columns: number, rows: number): string {
+function keyboardHelp(hasControls:boolean, query: string, status: TerminalStatus, columns: number, rows: number): string {
   const keys = [
     '↑/↓ or k/j   Select a scenario',
     'f            Cycle the outcome filter',
@@ -209,7 +209,7 @@ function keyboardHelp(query: string, status: TerminalStatus, columns: number, ro
     '[ / ]        Scroll the selected detail pane',
     'p            Cycle extension panels',
   ];
-  if (status !== 'saved') keys.push('c            Open workload controls');
+  if (hasControls && status !== 'saved') keys.push('c            Open workload controls');
   keys.push(status === 'running' || status === 'starting' ? 'q            Confirm stopping the run' : 'q            Exit the view');
   const matches = keys.filter(line => line.toLowerCase().includes(query.toLowerCase()));
   const content = ['Keyboard help', `Search bindings  ${query || '(type to filter)'}`, '', ...(matches.length ? matches : ['No matching bindings.'])];
@@ -238,12 +238,12 @@ export function attachTerminal(options: TerminalOptions) {
       if ((detail || explain) && scenario && !scenario.multipleExecutors && exchangeScope(window,filter) && options.evidenceEnabled) {
         try { evidence = options.evidence?.(); } catch(error) { evidenceError=error instanceof Error ? error.message : String(error); }
       }
-      base = renderScope({aggregator:options.aggregator,runVerdict:options.runVerdict,status,filter,tier,window,selectedId,evidence,evidenceError,
+      base = renderScope({hasControls:Boolean(options.controls),aggregator:options.aggregator,runVerdict:options.runVerdict,status,filter,tier,window,selectedId,evidence,evidenceError,
         evidenceEnabled:options.evidenceEnabled,evidenceNotice:options.evidenceNotice,detail,explain,detailScroll,evidenceIndex,panelText},
         index,output.columns || 80,output.rows || 24);
     }
     let view = controls.open ? controls.lines(output.rows || 24).map(line=>fit(line,output.columns || 80)).join('\n') : base;
-    if (helpOpen) view = keyboardHelp(helpQuery,status,output.columns || 80,output.rows || 24);
+    if (helpOpen) view = keyboardHelp(Boolean(options.controls),helpQuery,status,output.columns || 80,output.rows || 24);
     const frame=confirmStop ? view.split('\n').slice(0,-1).concat('Stop the running test? y confirm · n cancel').join('\n') : view;
     if(frame!==lastFrame){
       const painted = styled ? frame.split('\n').map((line, index) => {
@@ -301,7 +301,7 @@ export function attachTerminal(options: TerminalOptions) {
       return;
     }
     if(controls.open){controls.key(value);return;}
-    if(value==='c' && status!=='saved'){controls.show();return;}
+    if(options.controls && value==='c' && status!=='saved'){controls.show();return;}
     if(value==='q'){if(status==='completed'||status==='failed'||status==='saved'){options.onExit?.('quit');}else if(status==='running'||status==='starting'){confirmStop=true;render();}return;}
     if (value === '?') { helpOpen = true; helpQuery = ''; render(); return; }
     if (['\x1b[A','k','\x1b[B','j'].includes(value)) {

@@ -1,3 +1,4 @@
+import {createTools} from './tools.js';
 import {dependencyHashes} from './dependencies.js';
 import {resolve} from 'node:path';
 import {compileSteps,lockPath,type CompileOptions} from './compile.js';
@@ -6,7 +7,7 @@ import {readProject,summarizeProject,type Project} from './project.js';
 
 type Selection={scenario?:string;browsers?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
-type Settings=Selection & Pick<Runtime,'provider'|'signal'> & {providerId?:string;frozen?:boolean};
+type Settings=Selection & Pick<Runtime,'provider'|'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
 type CompileSettings=Settings & Pick<CompileOptions,'step'|'until'|'changed'|'preview'>;
 
 export function planJourney(path:string,options:Selection={}) {
@@ -18,14 +19,19 @@ async function prepare(bundle:Project,options:CompileSettings) {
   if((step!==undefined||until!==undefined)&&bundle.plans.length!==1) throw Error('Select one scenario with --scenario');
   const generated:string[]=[];
   const snapshots=bundle.plans.map(plan=>dependencyHashes(bundle,plan));
-  for(const [index,plan] of bundle.plans.entries()) {
-    signal.throwIfAborted();
-    plan.steps=await compileSteps(plan.steps,{
-      dependencyHashes:snapshots[index],file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
-      provider:preview?undefined:options.provider?.compile,providerId,
-      onProviderActions:id=>generated.push(plan.name+'.'+id)
-    });
-  }
+  const tools=options.trustTools&&options.provider&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal):undefined;
+  const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
+  try {
+    for(const [index,plan] of bundle.plans.entries()) {
+      signal.throwIfAborted();
+      plan.steps=await compileSteps(plan.steps,{
+        dependencyHashes:snapshots[index],file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
+        provider:preview?undefined:options.provider?.compile,providerId,
+        toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
+        onProviderActions:id=>generated.push(plan.name+'.'+id)
+      });
+    }
+  } finally {await tools?.close();}
   // Re-read dependencies after asynchronous inference, before allowing any traffic.
   if(options.provider&&!preview&&!frozen){
     const fresh=readProject(bundle.file,options.scenario,options.browsers);
@@ -47,7 +53,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
 export async function runJourney(path:string,options:Settings & Runtime & {allowGenerated?:boolean}) {
   const bundle=readProject(resolve(path),options.scenario,options.browsers);
   const {provider,providerId,signal,frozen}=options;
-  const generated=await prepare(bundle,{provider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers});
+  const generated=await prepare(bundle,{provider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
   if(generated.length&&!frozen&&!options.allowGenerated) {
     throw Error('Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
   }

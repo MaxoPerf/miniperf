@@ -109,3 +109,81 @@ test('frozen run checks only the selected flow, tool and data files before traff
   await assert.rejects(run('other'),/rows.csv/);
   assert.equal(traffic.length,1);
 });
+
+test('AI calls only opted-in tools in both compilation and live evaluation', {skip:!process.env.MINIPERF_TEST_CHROME},async t=>{
+  const {base,cwd,put}=await fixture(t);
+  const {compileJourney,runJourney}=await import('@maxoperf/miniperf');
+  const path=join(cwd,'miniperf.yaml');
+  await put('catalog.mjs','export const count=({phase})=>({count:1,phase});');
+  await put('miniperf.yaml',{
+    browser:{executablePath:process.env.MINIPERF_TEST_CHROME},
+    tools:{catalog:{module:'catalog.mjs',functions:{count:{ai:true}}}},
+    scenarios:{shop:{steps:[
+      {go:base+'/product'},
+      {ai:{instruction:'Find the purchase button on the catalog page',tools:['catalog.count']}},
+      {ai:{mode:'runtime',action:'assert',instruction:'Verify a single purchase',tools:['catalog.count']}}
+    ]}}
+  });
+  const phases=[];
+  const consult=async (access,phase)=>{
+    assert.deepEqual(access.names,['catalog.count']);
+    assert.deepEqual(await access.call('catalog.count',{phase}),{phase,count:1});
+    phases.push(phase);
+  };
+  const provider={
+    async compile(prompt,access){
+      await consult(access,'compile');
+      return [{click:{role:'button',name:'Buy'}}];
+    },
+    async decide(prompt,evidence,signal,access){
+      await consult(access,'runtime');
+      return {schemaVersion:2,observationId:evidence.observationId,kind:'assertion',outcome:'pass'};
+    }
+  };
+  const settings={signal:new AbortController().signal,provider,providerId:'fixture'};
+  await assert.rejects(compileJourney(path,settings),/trust-tools/i);
+  assert.deepEqual(phases,[]);
+  await compileJourney(path,{...settings,trustTools:true});
+  await runJourney(path,{...settings,directory:join(cwd,'out'),trustTools:true,frozen:true});
+  assert.deepEqual(phases,['compile','runtime']);
+});
+
+test('native run ramps a finite cohort, bounds admission rate and drains users',async t=>{
+  const {base,cli,put,traffic}=await fixture(t);
+  await put('miniperf.yaml',{execution:[{scenario:'demo',iterations:2,concurrency:2,'ramp-up':'100ms',arrivalRate:10}],
+    scenarios:{demo:{steps:[{request:{url:base+'/new'}}]}}});
+  const result=await cli('run','--json');
+  assert.equal(JSON.parse(result.stdout).completed,4);
+  assert.equal(traffic.length,4);
+});
+
+test('init generates an executable browser or API starter without replacing a file',async t=>{
+  const {base,cli,cwd,traffic}=await fixture(t);
+  await cli('init','--url',base+'/new','--type','api');
+  const file=join(cwd,'miniperf.yaml');
+  const source=await readFile(file,'utf8');
+  assert.match(source,/request:/);
+  assert.equal(traffic.length,0);
+  await assert.rejects(cli('init'),/already exists/);
+  assert.equal(await readFile(file,'utf8'),source);
+  await cli('run','--json');
+  assert.equal(traffic.length,1);
+  await cli('init','--type','browser','--url',base+'/product','--output','page.yaml');
+  assert.equal(JSON.parse((await cli('plan','page.yaml','--json')).stdout).scenarios[0].steps,1);
+  await assert.rejects(cli('init','--url','https://user:pass@example.test','--output','bad.yaml'),/credentials/);
+});
+
+test('native run uses a live TTY only interactively and restores the terminal', {skip:process.platform!=='linux'},async t=>{
+  const {base,cwd,put}=await fixture(t);
+  await put('miniperf.yaml',{scenarios:{inventory:{steps:[{request:{url:base+'/new'}}]}}});
+  const run=async flags=>promisify(execFile)('script',['-qec','stty cols 160 rows 32; node "$CLI" run '+flags,'/dev/null'],
+    {cwd,env:{...process.env,CLI:resolve('dist/cli.js')},timeout:20000});
+  const {stdout}=await run('');
+  assert.ok(stdout.includes('\x1b[?1049h'));
+  assert.match(stdout,/inventory/);
+  assert.doesNotMatch(stdout,/c controls/);
+  assert.match(stdout,/completed/i);
+  assert.ok(stdout.includes('\x1b[?1049l'));
+  assert.doesNotMatch((await run('--plain')).stdout,/\x1b/);
+  assert.equal(JSON.parse((await run('--json')).stdout).completed,1);
+});

@@ -17,7 +17,22 @@ node ../../dist/cli.js compile
 node ../../dist/cli.js run --frozen --trust-tools --json
 ```
 
-Stop the fixture with Ctrl+C. The run prints a JSON summary with one completed iteration and the directory containing the measured LDJSON samples. Remove `--json` to see individual outcomes. For a different project, give the YAML file as the first argument after the command.
+Stop the fixture with Ctrl+C. The run prints a JSON summary with one completed iteration and the directory containing the measured LDJSON samples. Use `--plain` to stream individual outcomes. For a different project, give the YAML file as the first argument after the command.
+
+## Start your own project
+
+From the checkout root, with the fixture running, try an isolated API check. The starter writes a new file without contacting the target. It refuses to overwrite an existing project.
+
+```sh
+node dist/cli.js init --type api --url http://127.0.0.1:41417/record --output smoke.yaml
+node dist/cli.js plan smoke.yaml
+node dist/cli.js run smoke.yaml
+```
+
+Choose `--type browser` to start with a navigation. Open the YAML and add assertions before using it as a regression test.
+
+In an interactive terminal, `run` opens the live dashboard. Use the arrow keys to select a scenario, `t` to switch between transactions, steps and requests, `f` to filter by outcome and `w` to change the time window. Press `a` to explain the current selection, `?` for searchable help or `q` then `y` to stop. The dashboard closes automatically on completion. Use `--json` for agents and CI.
+
 
 ## What happened
 
@@ -37,7 +52,7 @@ node ../../dist/cli.js compile --provider local --endpoint http://127.0.0.1:8080
 
 A schema-valid model reply can contain extra actions. Review each target and effect. The CLI requires frozen replay for provider-generated actions unless you explicitly opt into immediate execution with `--allow-generated`. Runtime AI steps still require a provider at execution time and send browser evidence. Supply only the required environment bindings with repeated `--secret NAME` and `--env NAME`. Use `--api-key-env NAME` for a provider credential.
 
-This development path supports local, finite iteration plans. Distributed control, automatic live-page compilation, hosted guest inference, and managed project synchronization still require separate qualification. The existing config-file CLI remains available for external script workloads.
+This development path supports local iteration and duration plans. Distributed control, automatic live-page compilation, hosted guest inference, and managed project synchronization still require separate qualification. The existing config-file CLI remains available for external script workloads.
 
 ## Start from a browser
 
@@ -161,3 +176,49 @@ To create a file through MCP, start the server with `--allow-writes` and call `p
 Commit the YAML, its dependencies and the reviewed lock together. Compilation records per-scenario hashes for resolved flows, instruction files, page maps, declared dataset files and directly referenced tools. A change to one flow invalidates its consumers. Use `compile --scenario NAME` to refresh a selected lock, then inspect the diff. A changed CSV affects every scenario because datasets are loaded at project scope.
 
 The lock identifies direct inputs. It cannot capture the contents of a remote service, an interpreter found on PATH or every transitive import. Use package-manager locks and a pinned execution environment as well. Keep credentials outside the source and use named bindings. A hash comparison detects drift but cannot establish who approved a lock.
+
+## Let AI consult a tool
+
+Grant only the methods a step needs. This example lets a compiler and a runtime evaluator consult the same inventory server. Supply the actual server file and a provider with visual support for the second step.
+
+```yaml
+mcp:
+  servers:
+    warehouse: {command: node, args: [warehouse.mjs]}
+tools:
+  inventory:
+    mcp: warehouse
+    functions:
+      lookup: {ai: true}
+scenarios:
+  stock:
+    steps:
+      - go: https://example.test/items
+      - ai:
+          instruction: Select the first in-stock title
+          tools: [inventory.lookup]
+      - ai:
+          mode: runtime
+          action: assert
+          instruction: Verify that the selected item is still in stock
+          tools: [inventory.lookup]
+```
+
+Choose `--provider` and add `--trust-tools` during compilation and runtime only after reviewing the project. Each method needs both a function grant and a per-step request. The provider can request up to four calls during one inference. Repeated requests with identical arguments are refused by the provider adapter. Review any side effects before retrying a failed step. Tool results can reach the selected model. Keep private data out of results even with credential filtering. Frozen replay reuses compiled actions and still allows explicitly configured runtime decisions. Preview never calls a tool.
+
+## Schedule local load
+
+```yaml
+execution:
+  - scenario: catalog
+    concurrency: 4
+    ramp-up: 2s
+    hold-for: 10s
+    arrivalRate: 5
+scenarios:
+  catalog:
+    steps:
+      - request: {url: http://127.0.0.1:41417/record, status: 200}
+```
+
+The scheduler staggers users over two seconds and admits new iterations for a total of twelve seconds. Use `duration` for a total that includes ramp-up. An explicit `iterations` caps each user's work even if time remains. The rate limits iteration starts across all users and browsers in this execution within one process. Slow iterations can lower throughput. The deadline lets work already in progress finish.

@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
-import {link,lstat,open,unlink} from 'node:fs/promises';
-import {basename,dirname,join,resolve} from 'node:path';
+import {lstat} from 'node:fs/promises';
+import {outputExists,publish,startURL} from './starter.js';
+import {resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import type {Page} from 'playwright-core';
 import {stringify} from 'yaml';
@@ -12,15 +13,6 @@ const help = `miniperf record URL --output FILE [--browser NAME] [--executable P
   Keep credentials out of the URL. Ordinary field values are saved in the project.
   Use --private to replace all typed values with named secret references.
   Press Enter or Ctrl+C in the terminal, or close the tab, to save.`;
-
-function startURL(value:string) {
-  let url:URL;
-  try {url=new URL(value);} catch {throw Error('Expected an HTTP or HTTPS URL');}
-  if (!['http:','https:'].includes(url.protocol) || url.username || url.password ||
-      /password|passwd|secret|token|key|auth|session|code|credential/i.test([...url.searchParams.keys(),url.hash].join(' ')))
-    throw Error('Use an HTTP or HTTPS starting URL without credentials or sensitive parameters');
-  return url.href;
-}
 
 function install({binding,privateValues}:{binding:string;privateValues:boolean}) {
   if (window!==window.top) return;
@@ -76,23 +68,6 @@ const outgoing=z.union([
 ]);
 // Treat page-controlled dollar expressions as literal text on replay.
 const literal=(s:string)=>s.replaceAll('${',()=> '$${');
-
-function outputExists() {return Error('Recording output already exists. Choose a new file.');}
-
-async function publish(output:string,content:string) {
-  const temp=join(dirname(output),'.'+basename(output)+'.'+randomUUID()+'.tmp');
-  const file=await open(temp,'wx',0o600);
-  try {
-    try {await file.writeFile(content);} finally {await file.close();}
-    // Publish only complete data and never replace a file or symlink created while recording.
-    await link(temp,output);
-  } catch(error) {
-    if ((error as NodeJS.ErrnoException).code==='EEXIST') throw outputExists();
-    throw error;
-  } finally {
-    await unlink(temp).catch(error=>{if(error.code!=='ENOENT') throw error;});
-  }
-}
 
 export async function recordPage(page:Page,url:string,privateValues=false,browser='chrome') {
   const start=startURL(url);

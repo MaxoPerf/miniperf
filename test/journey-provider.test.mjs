@@ -99,3 +99,108 @@ test('scoped agent environment, stdin-only requests and cleanup', {skip:process.
   assert.deepEqual(await client.compile('private-task'),[{click:{css:'#submit'}}]);
   assert.deepEqual(await readdir(join(root,'.cache','miniperf','agents')),[]);
 });
+
+const lookup={tool:{name:'shop.lookup',args:{id:5,filters:{stock:true,country:'ES'}}}};
+const finalSteps={steps:[{click:{css:'#order'}}]};
+
+test('host tools serve compile and runtime while preserving the original evidence',async t=>{
+  const {options,calls}=await fixture(t,n=>[lookup,finalSteps,lookup,{decision}][n-1]);
+  const provider=createProvider({...options,apiKey:'private-provider-key'});
+  const callsToHost=[];
+  const access={names:['shop.lookup'],call:async (name,args)=>{
+    callsToHost.push([name,structuredClone(args)]);
+    args.id=6;
+    return {sku:'test-sku'};
+  }};
+  assert.deepEqual(await provider.compile('click #order',access),finalSteps.steps);
+  assert.deepEqual(await provider.decide('inspect',evidence,undefined,access),decision);
+  assert.deepEqual(callsToHost,Array(2).fill([lookup.tool.name,lookup.tool.args]));
+  const payloads=calls.map(c=>c.messages.at(-1).content);
+  const texts=payloads.map(p=>JSON.parse(typeof p==='string'?p:p[0].text));
+  assert.deepEqual(texts[0].tools,['shop.lookup']);
+  assert.deepEqual(texts[1].toolResults,[{...lookup.tool,result:{sku:'test-sku'}}]);
+  assert.deepEqual(texts[2].toolResults,[]);
+  assert.deepEqual(texts[2].evidence,texts[3].evidence);
+  assert.deepEqual(payloads[2][1],payloads[3][1]);
+  assert.ok(!JSON.stringify(texts).includes('private-provider-key'));
+});
+
+test('rejects unauthorized, ambiguous and duplicate requests before calling the host again',async t=>{
+  const replies=[lookup,{...lookup,...finalSteps},{tool:{...lookup.tool,args:['bad']}},
+    {tool:{...lookup.tool,args:{data:{constructor:1}}}},lookup,
+    {tool:{name:lookup.tool.name,args:{filters:{country:'ES',stock:true},id:5}}}];
+  const {options,calls}=await fixture(t,n=>replies[n-1]);
+  let count=0;
+  const provider=createProvider(options);
+  const access={names:['shop.lookup'],call:async ()=>++count};
+  await assert.rejects(provider.compile('test',{...access,names:['shop.find']}),/refused/);
+  for (let i=0;i<3;i++) await assert.rejects(provider.compile('test',access),/invalid_response/);
+  await assert.rejects(provider.compile('test',access),/refused/);
+  assert.equal(count,1);
+  assert.equal(calls.length,6);
+});
+
+test('host invocation errors stop immediately and private results never enter the conversation',async t=>{
+  const {options,calls}=await fixture(t,()=>lookup);
+  const provider=createProvider({...options,apiKey:'private-value'});
+  for(const call of [
+    async()=>{throw Error('private-value');},
+    async()=>({nested:[{password:'private-content'}]}),
+    async()=>({data:'contains private-value'}),
+    async()=>({value:'X'.repeat(17000)})
+  ]) await assert.rejects(provider.compile('test',{names:['shop.lookup'],call}),/unavailable|refused|limit_exceeded/);
+  assert.equal(calls.length,4);
+  assert.doesNotMatch(JSON.stringify(calls.map(c=>c.messages)),/private-value|private-content/);
+});
+
+test('bounded host loop limits arguments, distinct calls and time waiting on a host',async t=>{
+  const {options,calls}=await fixture(t,n=>({tool:{name:'shop.lookup',args:{id:n===1?'x'.repeat(8300):n}}}));
+  const provider=createProvider(options);
+  let count=0;
+  const access={names:['shop.lookup'],call:async()=>++count};
+  await assert.rejects(provider.compile('test',access),/limit_exceeded/);
+  assert.equal(count,0);
+  await assert.rejects(provider.compile('test',access),/limit_exceeded/);
+  assert.equal(count,4);
+  assert.equal(calls.length,6);
+  const step=new AbortController();
+  const blocked=()=>new Promise(()=>setImmediate(()=>step.abort()));
+  await assert.rejects(provider.decide('test',evidence,step.signal,{...access,call:blocked}),/timeout/);
+  assert.equal(calls.length,7);
+});
+
+test('all CLI adapters use approved host calls without launching their own tools',{skip:process.platform==='win32'},async t=>{
+  const {mkdtemp, writeFile, rm}=await import('node:fs/promises');
+  const {resolve,join}=await import('node:path');
+  const root=await mkdtemp(resolve('.provider-agent-'));
+  const saved={PATH:process.env.PATH,HOME:process.env.HOME};
+  t.after(async()=>{
+    Object.assign(process.env,saved);
+    await rm(root,{recursive:true,force:true});
+  });
+  const script=`#!/usr/bin/env node
+    let text='';
+    for await(const c of process.stdin) text+=c;
+    const agy=process.argv[1].endsWith('/agy');
+    if(agy) text=JSON.parse(text).message.content;
+    else if(process.argv.includes('stream-json')) text=JSON.parse(text).message.content[0].text;
+    const input=JSON.parse(text.trim().split('\\n').at(-1));
+    if(input.tools.length!==1||input.tools[0]!=='shop.lookup')process.exit(1);
+    const answer=input.toolResults.length===0 ? ${JSON.stringify(lookup)} :
+      input.toolResults[0].result.sku!=='test-sku' ? null :
+      input.evidence ? {decision:${JSON.stringify(decision)}} : ${JSON.stringify(finalSteps)};
+    const response=JSON.stringify(answer);
+    console.log(agy?JSON.stringify({event:'result',result:{response}}):response);
+  `;
+  process.env.PATH=root+':'+saved.PATH;
+  process.env.HOME=root;
+  let count=0;
+  const access={names:['shop.lookup'],call:async()=>{count++;return {sku:'test-sku'};}};
+  for (const name of ['codex','claude','cursor','agy']) {
+    await writeFile(join(root,name==='cursor'?'cursor-agent':name),script,{mode:0o700});
+    const client=createProvider({provider:name,signal:new AbortController().signal});
+    assert.deepEqual(await client.compile('click #order',access),finalSteps.steps);
+    if(name==='codex'||name==='claude') assert.deepEqual(await client.decide('inspect',evidence,undefined,access),decision);
+  }
+  assert.equal(count,6);
+});

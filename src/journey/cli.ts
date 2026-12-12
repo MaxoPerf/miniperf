@@ -1,3 +1,5 @@
+import {attachTerminal} from '../terminal/index.js';
+import {ResultAggregator} from '../results.js';
 import {parseArgs} from 'node:util';
 import {resolve,dirname,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -22,6 +24,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --allow-generated      Execute model-generated actions without frozen replay
   --trust-tools         Allow the project's tools and hooks to execute
   --output DIR          Save measured samples to this directory
+  --plain               Stream outcomes instead of opening the terminal dashboard
   --json                Write machine-readable output`;
 
 function bindings(names:string[]=[]){
@@ -34,7 +37,7 @@ function bindings(names:string[]=[]){
 export async function journeyCommand(command:string,args:string[]) {
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
-    help:{...flag,short:'h'},json:flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
+    help:{...flag,short:'h'},json:flag,plain:flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
     secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
@@ -47,7 +50,11 @@ export async function journeyCommand(command:string,args:string[]) {
   if(command==='plan'){
     const summary=planJourney(file,selection);
     if(v.json) console.log(JSON.stringify({scenarios:summary}));
-    else for(const s of summary) console.log(s.name+' · '+s.steps+' steps · '+s.concurrency+' users × '+s.iterations+' iterations per browser · '+s.browsers.join(', '));
+    else for(const s of summary) console.log(s.name+' · '+s.steps+' steps · '+s.concurrency+' users per browser'+
+      (s.iterations===null?'':' × '+s.iterations+' iterations')+
+      (s.rampMs?' · ramp '+s.rampMs+' ms':'')+
+      (s.durationMs?' · duration '+s.durationMs+' ms':'')+
+      (s.arrivalRate?' · '+s.arrivalRate+' starts/s':'')+' · '+s.browsers.join(', '));
     return 0;
   }
   const controller=new AbortController();
@@ -58,16 +65,31 @@ export async function journeyCommand(command:string,args:string[]) {
   try {
     const key=v['api-key-env'];
     const provider=!v.preview&&v.provider?createProvider({provider:v.provider,signal,model:v.model,endpoint:v.endpoint,apiKey:key?bindings([key])[key]:undefined}):undefined;
-    const settings={...selection,signal,frozen:v.frozen,provider,providerId:v.provider?[v.provider,v.model].filter(Boolean).join('/'):undefined};
+    const settings={...selection,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:bindings(v.env),frozen:v.frozen,provider,providerId:v.provider?[v.provider,v.model].filter(Boolean).join('/'):undefined};
     if(command==='compile'){
       const {steps,scenarios}=await compileJourney(file,{...settings,preview:v.preview,step:v.step,until:v.until,changed:v.changed});
       console.log(v.json?JSON.stringify({steps,scenarios}):'Compiled '+steps+' steps');
       return 0;
     }
     const directory=resolve(v.output??join(dirname(file),'.miniperf','results',randomUUID()));
-    const result=await runJourney(file,{...settings,directory,profile:v.profile,allowGenerated:v['allow-generated'],
-      trustTools:v['trust-tools'],secrets:bindings(v.secret),env:bindings(v.env),
-      sample:v.json?undefined:s=>console.log(s.scenarioRef+' · '+(s.stepLabel??s.label)+' · '+s.outcome+' · '+s.elapsedMs+' ms')});
+    const interactive=!v.json&&!v.plain&&process.stdin.isTTY&&process.stdout.isTTY;
+    const aggregator=new ResultAggregator();
+    const terminal=interactive?attachTerminal({aggregator,onStop:stop}):undefined;
+    const result=await (async()=>{
+      try {
+        terminal?.refresh();
+        const report=await runJourney(file,{...settings,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+          sample:v.json?undefined:s=>{
+            if(terminal) {aggregator.add(s);terminal.refresh();}
+            else console.log(s.scenarioRef+' · '+(s.stepLabel??s.label)+' · '+s.outcome+' · '+s.elapsedMs+' ms');
+          }});
+        terminal?.finish('completed');
+        return report;
+      } catch(error) {
+        terminal?.finish('failed');
+        throw error;
+      } finally {terminal?.dispose();}
+    })();
     console.log(v.json?JSON.stringify(result):'Completed '+result.completed+' iterations. Results: '+directory);
     return 0;
   } finally {process.off('SIGINT',stop);process.off('SIGTERM',stop);}

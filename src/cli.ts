@@ -4,6 +4,7 @@ import {CliArgumentError, helpText, parseArguments} from './arguments.js';
 import {displayNames} from './display-names.js';
 
 async function main(argv: string[]): Promise<number> {
+  if (argv[0] === 'init') return (await import('./journey/starter.js')).initCommand(argv.slice(1));
   if (argv[0] === 'record') return (await import('./journey/record.js')).recordCommand(argv.slice(1));
   if (argv[0] === 'doctor') return (await import('./journey/doctor.js')).doctorCommand(argv.slice(1));
   if (argv[0] === 'ai' && argv[1] === 'discover') return (await import('./journey/doctor.js')).discoverCommand(argv.slice(2));
