@@ -1,0 +1,73 @@
+[
+  {
+    "id": "mcp-journey-debug-start-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "path": "test.yaml"
+    }
+  },
+  {
+    "id": "mcp-journey-debug-start-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "state": "paused",
+      "revision": 2,
+      "step": 1,
+      "total": 2,
+      "action": "request",
+      "variables": [],
+      "samples": []
+    }
+  },
+  {
+    "id": "mcp-journey-debug-status-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "sessionId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  {
+    "id": "mcp-journey-debug-status-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "state": "paused",
+      "revision": 2,
+      "step": 1,
+      "total": 2,
+      "action": "request",
+      "variables": [],
+      "samples": []
+    }
+  },
+  {
+    "id": "mcp-journey-debug-control-input",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "revision": 2,
+      "command": "step"
+    }
+  },
+  {
+    "id": "mcp-journey-debug-control-output",
+    "version": "1.0.0",
+    "value": {
+      "schemaVersion": "1.0.0",
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "state": "paused",
+      "revision": 2,
+      "step": 1,
+      "total": 2,
+      "action": "request",
+      "variables": [],
+      "samples": []
+    }
+  }
+]

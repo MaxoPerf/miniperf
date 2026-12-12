@@ -1,0 +1,13 @@
+version: 1
+scenarios:
+  profile:
+    steps:
+      - request:
+          url: http://127.0.0.1:8080/user.json
+          status: 200
+          extract: {reader: "$.name"}
+      - go: http://127.0.0.1:8080/profile.html
+      - click: {css: summary}
+      - storeText: {css: p}
+        save: displayed
+      - assertText: {css: p, expected: "${reader}"}

@@ -154,3 +154,31 @@ python3 scripts/ci/codex-journey.py --port 8080 --healthy /health
 The script drives the installed client through its app-server protocol. It declines the first create request, approves a second one and checks the written project. The first debug request returns 404. The model extracts a replacement path from a supplied service notice. The fixture checks that choice before proposing the edit, applying it with approval, running the same test again and comparing the restored project bytes. The two commands use the same choices with different notices. Expect two HTTP hits per command, first /missing and then the path from the notice. Transfers generate no additional target requests.
 
 The tool sequence and approval decisions are scripted. This verifies the actual client transport and a constrained local inference. It does not measure autonomous tool selection or production authorization. To check a separately installed package, pass `--cli /absolute/path/to/dist/cli.js`.
+
+## Step through a mixed journey
+
+Start a fixture from the package root with `node examples/journey/debug-fixture.mjs`. Install Google Chrome and launch a fresh stdio server from your MCP client. Set the workspace to the absolute path of the directory containing the [fixture server](../examples/journey/debug-fixture.mjs).
+
+```toml
+[mcp_servers.miniperf]
+command = "miniperf"
+args = ["mcp", "--workspace", "/absolute/path/to/examples/journey", "--allow-browser-debug", "http://127.0.0.1:8080"]
+```
+
+Open [debug.yaml](../examples/journey/debug.yaml). The API returns a reader name. A click reveals the profile, then the test stores the displayed name and compares it with the API result. The browser stays open between steps.
+
+1. Call `journey_debug_start` with `{"schemaVersion":"1.0.0","path":"debug.yaml"}`. Review the target URLs and actions in the client. On approval, expect `paused` at step 1 with no traffic. Editing the source during review invalidates approval.
+2. Send `journey_debug_control` with the session ID and revision from that result. For example, replace the ID and revision in the following request with the returned values.
+
+   ```json
+   {"schemaVersion":"1.0.0","sessionId":"00000000-0000-4000-8000-000000000001","revision":2,"command":"step"}
+   ```
+
+3. Poll `journey_debug_status` with the same schema version and session ID. Omit the command and revision. At the next pause, check that the first sample returned 200 and `variables` includes `reader` of type `string`. Step again using the latest revision. At step 3 expect one selector match. Zero matches suggests a stale selector. Multiple matches suggest that the selector needs to be more specific.
+4. Send `resume` and poll until the state is `passed` or `failed`. Expect five samples, two variable names and exactly two fixture requests. To reproduce a failure, change the paragraph text in the fixture, restart it and start a fresh debug session. Expect failure at step 5. Stop the fixture with Ctrl+C.
+
+Use `pause` during continuous execution to stop before the next action. An in-flight action can finish. Use `cancel` to interrupt the run. Refresh status after any stale revision response. Each connection owns one session at a time. Closing the connection or reaching the two-minute deadline releases the browser and temporary results. A new approved run replaces the previous terminal status.
+
+This permission is independent of `--allow-local-run` and `--allow-writes`. Use a disposable fixture you own. Each session accepts one scenario with 1–20 steps. Literal GET and `go` URLs must use the configured loopback origin with a simple path and no query. GET supports numeric status checks and top-level JSON field extraction. Each response is limited to 1 MiB. Chrome receives static HTML from a single GET per `go`. Scripts, subresources, cookies, form submissions and redirects are disabled. Use a single tag, class or ID for `click`, `storeText` and `assertText`. The latter accepts literal text or a previously captured variable. The agent sees names, types, selector counts and sample metadata. Bodies, screenshots and variable values stay out of responses. Use the regular CLI for interactive sites, tools and AI steps.
+
+To repeat the installed Codex walkthrough above with browser stepping enabled, append `--browser`. After the repair and transfer checks, Codex creates a second journey and steps through two additional GETs to the repaired path and `/fixture`. It resumes through the click and assertion and verifies all four samples.

@@ -232,6 +232,8 @@ scenarios:
 
 Call `journey_debug` with `{"schemaVersion":"1.0.0","path":"check.yaml"}`. Review the exact requests in the approval prompt. The second request should fail because it lacks the required reader header. Change its expected status to 401 to test access denial, then run again. The report lists each attempt in order with its outcome and elapsed milliseconds. It excludes response bodies.
 
+For API extraction and Chrome actions in the same session, [step through a mixed journey](assistants.md#step-through-a-mixed-journey). This uses a separate permission and an offline browser.
+
 The debug command accepts one scenario with up to ten literal GET requests to the configured origin. It disables redirects and cookies, caps each response at 1 MiB and allows 15 seconds for execution. For custom headers, browser actions, inference or tools, use the CLI or Node API. The MCP run operator has a separate local workload contract.
 
 ## Keep edits reviewable

@@ -46,3 +46,4 @@ jobs:
           node_modules/.bin/playwright-core install ffmpeg
           chrome="$(command -v google-chrome)"
           MINIPERF_TEST_CHROME="$chrome" node --test --test-concurrency=2 --test-reporter=./scripts/ci/require-all-tests.mjs test/journey-*.test.mjs
+          MINIPERF_TEST_CHROME="$chrome" node --test --test-name-pattern="browser debug" --test-reporter=./scripts/ci/require-all-tests.mjs test/mcp-local-operator.test.mjs

@@ -7,6 +7,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,8 +22,17 @@ class Fixture(BaseHTTPRequestHandler):
             assert self.headers.get('Authorization') == 'Bearer fixture-only'
             self.reply(self.server.bundle)
             return
+        assert not self.headers.get('Authorization') and not self.headers.get('Cookie')
         self.server.hits.append(self.path)
-        self.send_response(200 if self.path == self.server.healthy else 404)
+        if self.path == '/fixture':
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'<details><summary>Open</summary><p>private fixture body</p></details>')
+            return
+        if self.path == self.server.healthy:
+            self.reply(dict(message='private fixture body'))
+            return
+        self.send_response(404)
         self.end_headers()
         self.wfile.write(b'private fixture body')
 
@@ -74,6 +84,8 @@ def run(args, root, server):
     flags = [str(args.cli.resolve()), 'mcp', '--workspace', str(project), '--allow-writes',
              '--allow-local-run', origin, '--allow-cloud', '--origin', origin, '--account',
              'account-1', '--project', 'proj-1', '--name', 'library', '--token-env', 'FIXTURE_TOKEN']
+    if args.browser:
+        flags.extend(['--allow-browser-debug', origin])
     (home / 'config.toml').write_text(
         '[mcp_servers.miniperf]\ncommand = ' + json.dumps(shutil.which('node')) +
         '\nargs = ' + json.dumps(flags) + '\nenv = { FIXTURE_TOKEN = "fixture-only" }\n')
@@ -158,6 +170,29 @@ def run(args, root, server):
             assert result['applied'] and not result['startsTest']
         assert (project / 'copy/smoke.yaml').read_text() == fixed
         assert server.hits == ['/missing', server.healthy]
+        if args.browser:
+            mixed = dict(path='mixed.yaml')
+            steps = [dict(request=dict(url=origin + server.healthy, extract=dict(text='$.message'))),
+                     dict(go=origin + '/fixture'), dict(click=dict(css='summary')),
+                     dict(assertText=dict(css='p', expected='${text}'))]
+            tool('project_create', dict(**mixed, content=json.dumps(dict(scenarios=dict(check=dict(steps=steps))))),
+                 'Create the proposed journey?')
+            state = tool('journey_debug_start', dict(**mixed, **version), 'Allow one two-minute debug run?')
+            assert state['state'] == 'paused' and state['step'] == 1
+            session = dict(**version, sessionId=state['sessionId'])
+            for command, expected in [('step', 'paused'), ('step', 'paused'), ('resume', 'passed')]:
+                tool('journey_debug_control', dict(**session, revision=state['revision'], command=command))
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    state = tool('journey_debug_status', session)
+                    if state['state'] not in ('running', 'pausing'):
+                        break
+                    time.sleep(.1)
+                assert state['state'] == expected, state
+                assert state['variables'] == [dict(name='text', type='string')]
+                if state['step'] == 3:
+                    assert state['matches'] == 1
+            assert len(state['samples']) == 4 and server.hits[2:] == [server.healthy, '/fixture']
         print(json.dumps(dict(client=subprocess.check_output(['codex','--version'],env=env,text=True).strip(),
                          hits=server.hits, approvals=len(prompts)-1, declined=1,
                          revision=result['revision'], restored=True)))
@@ -178,6 +213,7 @@ if __name__ == '__main__':
     if not __debug__:
         raise RuntimeError('Assertions must be enabled')
     parser = argparse.ArgumentParser()
+    parser.add_argument('--browser', action='store_true', help='Also step through a static Chrome fixture')
     parser.add_argument('--port', type=int, required=True, help='Local model HTTP port')
     parser.add_argument('--healthy', choices=['/ready', '/health'], default='/ready')
     parser.add_argument('--model', default='local')

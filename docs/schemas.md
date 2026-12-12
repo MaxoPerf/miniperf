@@ -42,6 +42,12 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | mcp-cloud-preview-output | 1.0.0 | miniperf | `sha256:2b81db0e4192228fca28340f5e105507f299af617a687c2287b1827374b4038d` | Initial version of the opt-in cloud transfer tool output. |
 | mcp-cloud-apply-input | 1.0.0 | miniperf | `sha256:2f565d833a4ae8c2c67823f43f47db00ea57aead49435ce80fd65655eca5a12e` | Initial version of the opt-in cloud transfer tool input. |
 | mcp-cloud-apply-output | 1.0.0 | miniperf | `sha256:14436da0654ff0d9eae3d1820bdfdffdaa0e5fac881d104d346339e47a6f29f0` | Initial version of the opt-in cloud transfer tool output. |
+| mcp-journey-debug-start-input | 1.0.0 | miniperf | `sha256:a60c169ec87a14bd3ba3e047ffb5dfbfdd6f9c71889648d433441eb8b78c324d` | Initial version of the opt-in browser debug tool input. |
+| mcp-journey-debug-start-output | 1.0.0 | miniperf | `sha256:6aa34f2d330618df3423e1d38d84469e7f17e174d62193bf41002f5f7d2eb100` | Initial version of the opt-in browser debug tool output. |
+| mcp-journey-debug-status-input | 1.0.0 | miniperf | `sha256:2f830ddb8300603157475a34031d9b9d51fc7eb4c05d4cfabeb46829d017f958` | Initial version of the opt-in browser debug tool input. |
+| mcp-journey-debug-status-output | 1.0.0 | miniperf | `sha256:23a082d9342ea24752679fb5a289ac0cd58912f6efdf929b95be2299cebeb9ae` | Initial version of the opt-in browser debug tool output. |
+| mcp-journey-debug-control-input | 1.0.0 | miniperf | `sha256:9a07e59055b6a95ef828a7e8cf520ab6bf1290f51594532ad39eb5a07211ae82` | Initial version of the opt-in browser debug tool input. |
+| mcp-journey-debug-control-output | 1.0.0 | miniperf | `sha256:bf6bdd3affb0d7a35901d6ad9e0fa0557989bb1800a4e41a02cc38535637ee0a` | Initial version of the opt-in browser debug tool output. |
 | live-control-config | 1.0.0 | miniperf | `sha256:2cdb95e49b9ef17002baf6711b41d6ba05448c73fbdaba75c6bc32a13a267776` | Initial explicit control configuration |
 | cohort-control-config | 1.0.0 | miniperf | `sha256:d3868763294017d98d5ced8a94316bd3d04e10cd539a7f04ecb1623abd0ee9b4` | Initial explicit control configuration |
 | vegeta-cohort-control-config | 1.0.0 | miniperf | `sha256:c32436ff36e0c24bbb563d77773b1e279153160e54687ba4173a12ea077e2531` | Initial explicit control configuration |

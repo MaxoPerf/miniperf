@@ -163,7 +163,7 @@ async function publishHar(dir:string,raw:string) {
   } finally { await rm(raw,{force:true}); }
 }
 
-export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string) {
+export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>) {
   signal.throwIfAborted();
   const normalized = name.toLowerCase();
   const engine = ['chrome','chromium','edge','msedge'].includes(normalized) ? chromium :
@@ -256,6 +256,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     requireInput(!config.version || browser.version() === config.version,'browser version mismatch');
     context = await browser.newContext({
       ...device,
+      ...(fixture?{offline:true,serviceWorkers:"block" as const,acceptDownloads:false,javaScriptEnabled:false}:{}),
       viewport:config.viewport ?? device?.viewport,
       locale:config.locale, timezoneId:config.timezone, permissions:config.permissions, proxy:config.proxy,
       baseURL:config.baseURL,
@@ -269,6 +270,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       tracing = true;
     }
     page = await context.newPage();
+    if(fixture) await fixture(page);
     signal.throwIfAborted();
   } catch (error) {
     try { await close(); }
@@ -328,6 +330,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       const remaining = Math.max(1,deadline-Date.now());
       try {
         await frame.waitForLoadState('load',{timeout:remaining});
+        // Offline fixtures disable the page timers used by the SPA observer.
+        if(fixture){needsSettle=false;return;}
         await frame.evaluate(cap => new Promise<void>(resolve => {
           let quiet:number;
           const observer = new MutationObserver(reset);

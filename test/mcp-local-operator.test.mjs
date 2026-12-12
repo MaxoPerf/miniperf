@@ -40,10 +40,10 @@ function eofTransport(options) {
     async close(){if(child.exitCode===null&&child.signalCode===null)child.kill('SIGTERM');},
   };
 }
-async function connect(t,workspace,origin,decide,tmp) {
+async function connect(t,workspace,origin,decide,tmp,flags=[]) {
   const client=new Client({name:'operator-test-client',version:'1'},{capabilities:{elicitation:{form:{}}}});
   client.setRequestHandler(ElicitRequestSchema,async prompt=>await decide(prompt.params.message)?{action:'accept',content:{confirm:true}}:{action:'decline'});
-  const options={command:process.execPath,args:[cli,'mcp','--workspace',workspace,...(origin?['--allow-local-run',origin]:[])],cwd:workspace,stderr:'pipe',
+  const options={command:process.execPath,args:[cli,'mcp','--workspace',workspace,...flags,...(origin?['--allow-local-run',origin]:[])],cwd:workspace,stderr:'pipe',
     env:{PATH:process.env.PATH,...(process.env.MINIPERF_K6_PATH&&{MINIPERF_K6_PATH:process.env.MINIPERF_K6_PATH}),...(tmp&&{TMPDIR:tmp})}};
   const transport=tmp?eofTransport(options):new StdioClientTransport(options);
   await client.connect(transport);
@@ -200,4 +200,98 @@ test('journey debug runs only the approved GET projection and reports failed ste
   const passed=JSON.parse((await call('journey_debug',{path})).content[0].text);
   assert.equal(passed.passed,true);
   assert.deepEqual(passed.samples.map(s=>s.responseCode),['302','404']);
+});
+
+test('browser debug binds consent and revisions, pauses in a mixed native journey, and closes on EOF',
+  {skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mp-fixture-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  let release;
+  const seen=[];
+  const target=createServer((req,res)=>{
+    seen.push([req.method,req.url,req.headers.cookie]);
+    res.setHeader('Set-Cookie','key=never');
+    if(req.url==='/page')return res.end('<img src="/extra"><script>fetch("/js")</script><details><summary>Open</summary><p>private-name</p></details>');
+    if(req.url==='/wait'){release=()=>res.end();return;}
+    if(req.url==='/redirect'){res.writeHead(302,{location:'/extra'});return res.end();}
+    res.end(JSON.stringify({name:'private-name'}));
+  });
+  target.listen(0,'127.0.0.1');await once(target,'listening');
+  t.after(()=>{target.closeAllConnections();target.close();});
+  const origin='http://127.0.0.1:'+target.address().port;
+  const {parseMcpOptions}=await import('../dist/mcp.js');
+  assert.throws(()=>parseMcpOptions(['--allow-browser-debug',origin]),/explicit --workspace/);
+  const local=await connect(t,dir,origin,()=>true);
+  assert.ok(!(await local.client.listTools()).tools.some(tool=>tool.name==='journey_debug_start'));
+  const path='run.yaml';
+  const save=steps=>writeFile(join(dir,path),JSON.stringify({scenarios:{fixture:{steps}}}));
+  const request={request:{url:origin+'/api',extract:{reader:'$.name'}}};
+  const go={go:origin+'/page'};
+  const steps=[request,go,{click:{css:'summary'}},{storeText:{css:'p'},save:'label'},
+    {assertText:{css:'p',expected:'${reader}'}}];
+  const prompts=[];
+  let consent=false,change=false;
+  const {ok,denied,endInput,pid}=await connect(t,dir,null,async message=>{
+    prompts.push(message);
+    if(change)await save([go]);
+    return consent;
+  },dir,['--allow-browser-debug',origin]);
+  const start='journey_debug_start',control='journey_debug_control',status='journey_debug_status';
+  for(const bad of [{go:origin+'/x?a=1'},{go:'http://example.test/'},{use:'file.yaml'},{call:'exec'},
+    {request:{url:origin+'/api',method:'POST'}},{assertText:{css:'p',expected:'${env.TOKEN}'}}]){
+    await save([go,bad]);
+    assert.match(await denied(start,{path}),/Expected one/);
+  }
+  assert.equal(prompts.length,0);
+  await save(steps);
+  assert.match(await denied(start,{path}),/declined/);
+  consent=change=true;
+  assert.match(await denied(start,{path}),/changed/);
+  change=false;
+  await save(steps);
+  let current=await ok(start,{path});
+  const command=(command,{sessionId,revision}=current)=>({command,sessionId,revision});
+  const send=async name=>current=await ok(control,command(name));
+  const wait=async state=>{
+    current=await until(()=>ok(status,{sessionId:current.sessionId}),s=>[state,'failed','cancelled','passed'].includes(s.state));
+    assert.equal(current.state,state,JSON.stringify(current));
+    assert.doesNotMatch(JSON.stringify(current),/private-name/);
+  };
+  assert.deepEqual(seen,[]);
+  assert.equal(current.state,'paused');
+  await denied(start,{path});
+  const first=current;
+  await send('step');
+  await denied(control,command('step',first));
+  await wait('paused');
+  assert.equal(current.step,2);
+  assert.deepEqual(current.variables,[{name:'reader',type:'string'}]);
+  await send('step');await wait('paused');
+  assert.equal(current.matches,1);
+  assert.equal(current.action,'click');
+  await send('resume');await wait('passed');
+  assert.equal(current.samples.length,5);
+  assert.deepEqual(current.variables.map(v=>v.name),['reader','label']);
+  assert.deepEqual(seen,[['GET','/api',undefined],['GET','/page',undefined]]);
+  await save([{go:origin+'/redirect'}]);
+  current=await ok(start,{path});
+  await denied(status,{sessionId:first.sessionId});
+  await send('resume');await wait('failed');
+  assert.equal(seen.at(-1)[1],'/redirect');
+  await save([{request:{url:origin+'/wait'}},request]);
+  current=await ok(start,{path});
+  await send('resume');
+  await until(()=>release,Boolean);
+  await send('pause');release();
+  await wait('paused');
+  assert.equal(current.step,2);
+  await send('cancel');
+  assert.equal(current.state,'cancelled');
+  await save([go,request]);
+  current=await ok(start,{path});
+  await send('step');await wait('paused');
+  endInput();
+  await until(()=>{try{process.kill(pid,0);return false;}catch{return true;}},Boolean);
+  assert.equal(seen.at(-1)[1],'/page');
+  assert.deepEqual((await readdir(dir)).filter(n=>n.startsWith('mp-step-')),[]);
 });

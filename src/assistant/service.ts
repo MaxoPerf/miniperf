@@ -160,6 +160,7 @@ export class AssistantService {
     } finally {await unlink(temp);}
     return {created:true,digest:digest(content)};
   }
+  debugSource(path:string){return this.read(path,true);}
   async debugJourney(path:string,origin:string,signal:AbortSignal,approve:(summary:string)=>Promise<boolean>){
     const {debugPlan,executeDebug}=await import('./journey-debug.js');
     const review=async()=>{
