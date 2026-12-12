@@ -1,3 +1,4 @@
+import {isJourneyDocument} from './journey/dispatch.js';
 import {takeControlOptions} from './controls/environment.js';
 import {consolidatorPercentiles} from './consolidator-percentiles.js';
 import { randomUUID } from 'node:crypto';
@@ -56,6 +57,8 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       defaults:options.noSystemConfigs ? standaloneDefaults : defaults, baseFilesBeforeDefaults:before, baseFiles:after,
       generated:input.generated.map(item => item.config), aliases:options.aliases, overrides:options.overrides,
     });
+    if(isJourneyDocument(compiled.config))
+      throw Error('Supply only one native project. Use miniperf run with the journey file directly.');
     const settings = mapping(compiled.config.settings, 'settings');
     const directory = settings['artifacts-dir'];
     if (directory !== undefined && typeof directory !== 'string') throw new Error('settings.artifacts-dir must be a path');

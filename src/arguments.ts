@@ -35,6 +35,7 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf ai discover                       Find installed agent commands
   miniperf ai probe                          Preview a synthetic provider check
   miniperf record URL --output FILE          Record a browser journey
+  miniperf project.yaml [run options]        Run a versioned scenario steps project
   miniperf plan|compile|run [project.yaml]   Prepare and execute native journeys
   miniperf inspect DIR   Inspect a saved run. Select samples with --tier=transaction|step|request
   miniperf assistant     Author tests and inspect results

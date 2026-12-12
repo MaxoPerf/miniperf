@@ -421,3 +421,37 @@ test('two concurrent Chrome users exhaust the same limit shown by the offline pl
   assert.equal(receipts.filter(r=>r.outcome==='passed').length,30);
   assert.ok(receipts.some(r=>r.reasonCode==='RUNTIME_AI_BUDGET_EXCEEDED'&&r.decisions===0));
 });
+
+test('a positional v1 step project uses the native run path and accepts run flags',async t=>{
+  const {base,cli,traffic,put}=await fixture(t);
+  await cli('init','--url',base+'/new','--output','smoke.yaml');
+  const result=await cli('smoke.yaml','--json','--output','positional');
+  assert.equal(JSON.parse(result.stdout).completed,1);
+  assert.deepEqual(traffic.map(([url])=>url),['/new']);
+  await put('api.json',JSON.stringify({version:1,scenarios:{shop:{steps:[{request:{url:base+'/product'}}]}}}));
+  await cli('api.json');
+  assert.deepEqual(traffic.map(([url])=>url),['/new','/product']);
+});
+
+test('native projects cannot silently consume overlay aliases, unsupported versions or extra files',async t=>{
+  const {base,cli,traffic,put}=await fixture(t);
+  const scenarios={smoke:{steps:[{request:{url:base+'/new'}}]}};
+  await put('one.yaml',{version:1,scenarios});
+  await put('two.yaml',{version:2,scenarios});
+  await put('extra.yml',{settings:{env:{A:'example'}}});
+  await put('parent.yaml',{'included-configs':['one.yaml']});
+  await assert.rejects(cli('-n','parent.yaml'),e=>e.code===1&&/only one native project/.test(e.stdout));
+  await assert.rejects(cli('two.yaml'),/Unsupported journey version/);
+  for(const args of [['one.yaml','extra.yml'],['one.yaml','-lint'],['one.yaml','-o','execution.0.iterations=2'],['-lint','one.yaml'],['extra.yml','one.yaml']]){
+    await assert.rejects(cli(...args),/only one native project|Unknown option|Expected one project file/);
+  }
+  assert.equal(traffic.length,0);
+});
+
+test('a versioned configuration with workload steps stays on the composition path',async t=>{
+  const {cli,cwd,put}=await fixture(t);
+  await put('workload.yaml',{version:1,settings:{'artifacts-dir':'results','check-updates':false},
+    cli:{linter:{'lint-and-exit':true}},execution:[{steps:5,scenario:{script:'example.jmx'}}]});
+  await cli('workload.yaml','-n','-o','execution.0.steps=7');
+  assert.equal(JSON.parse(await readFile(join(cwd,'results/effective.json'),'utf8')).execution[0].steps,7);
+});

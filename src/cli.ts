@@ -37,12 +37,21 @@ async function main(argv: string[]): Promise<number> {
     await runMcpServer(parseMcpOptions(argv.slice(1)));
     return 0;
   }
+  const first=argv[0];
+  const positional=first&&!first.startsWith('-')&&/\.(?:ya?ml|json)$/i.test(first);
+  if(positional&&(await import('./journey/dispatch.js')).isJourneyFile(first)){
+    const {journeyCommand}=await import('./journey/cli.js');
+    return journeyCommand('run',argv);
+  }
   const options = parseArguments(argv);
   if (options.help) { process.stdout.write(helpText); return 0; }
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   if (options.version) {
     process.stdout.write(`miniperf ${pkg.version}\n`); return 0;
   }
+  const rest=positional?options.configFiles.slice(1):options.configFiles;
+  if(rest.length&&rest.some((await import('./journey/dispatch.js')).isJourneyFile))
+    throw new CliArgumentError('Supply only one native project, followed by its run options.');
   const {runCli} = await import('./run-cli.js');
   return runCli(options,pkg.version);
 }
