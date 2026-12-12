@@ -10,6 +10,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === 'record') return (await import('./journey/record.js')).recordCommand(argv.slice(1));
   if (argv[0] === 'doctor') return (await import('./journey/doctor.js')).doctorCommand(argv.slice(1));
   if (argv[0] === 'ai' && argv[1] === 'discover') return (await import('./journey/doctor.js')).discoverCommand(argv.slice(2));
+  if (argv[0] === 'ai' && argv[1] === 'probe') return (await import('./journey/probe.js')).probeCommand(argv.slice(2));
   if (['plan','compile','run'].includes(argv[0])) {
     const {journeyCommand}=await import('./journey/cli.js');
     return journeyCommand(argv[0],argv.slice(1));

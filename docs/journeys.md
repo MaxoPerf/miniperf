@@ -84,6 +84,46 @@ Add `--progress` to see which instructions compile locally, reuse a cached actio
 
 Discovery checks executables on PATH. It cannot verify authentication. Codex and Claude adapters accept visual evidence. The agy and Cursor adapters currently handle compilation only. Doctor checks local prerequisites without contacting a provider or launching a project tool.
 
+### Check a model before sharing a project
+
+Use `ai discover` to find an installed agent. Use `ai probe` to check one capability with generated data. The default preview stays offline. The `--send` flag authorizes inference, which can incur charges. The probe does not load a journey, open a page or run project tools. An installed agent uses its own credentials and service configuration. The turn limits below count MiniPerf requests to the adapter. An agent may make additional internal requests.
+
+Replace MODEL with a model your local server serves. Inspect the preview before repeating the command with `--send`.
+
+```sh
+node dist/cli.js ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check vision --json
+node dist/cli.js ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check vision --json --send
+```
+
+| Check | Maximum turns | What earns a pass |
+| --- | ---: | --- |
+| `compile` | 1 | Return one click with the exact generated selector. The click is never executed. |
+| `vision` | 2 | Distinguish two generated red and blue tiles in random order and return each decision with its observation ID. |
+| `tools` | 2 | Ask the host for a synthetic selector and use the exact returned value. No MCP connection is required. |
+| `parallel` | 2 | Answer two simultaneous compile requests with their own selectors. A provider may queue them internally. |
+
+For an installed CLI, try `node dist/cli.js ai probe --provider codex --check compile`. For a compatible HTTPS gateway, use `--provider byo --endpoint URL --model MODEL --api-key-env MY_KEY`. Supply the variable name only. The output omits the credential, endpoint and raw reply. A failed check exits with code 1. Check the account and credential for `unauthorized`, capacity for `rate_limited` and the selected role for `unsupported_operation`. If `tools` returns `invalid_response` and `toolCalled: false`, the model failed to request a usable host tool. Test a different model before relying on its tool use. The CLI never switches providers automatically.
+
+Agents should inspect `status`, require `passed` for the intended capability and keep `preview` separate from success. A pass applies to that request and configuration. It cannot certify sustained throughput, streaming, the user's MCP service or the correctness of a real test. Get authorization for each paid or external check.
+
+```js
+import {probeJourneyProvider} from '@maxoperf/miniperf';
+
+const config = {
+  provider: 'local',
+  endpoint: 'http://127.0.0.1:8080/v1',
+  model: 'MODEL',
+  signal: AbortSignal.timeout(30000)
+};
+const preview = await probeJourneyProvider(config, 'compile');
+console.log(preview.data, preview.maxTurns);
+if (process.env.ALLOW_PROBE === 'yes') {
+  const result = await probeJourneyProvider(config, 'compile', true);
+  if (result.status !== 'passed') throw Error(result.status);
+}
+```
+
+
 Use one selector at a time. Choose a single scenario with `--scenario` in a multi-scenario project. Select a leaf by unique ID, path or one-based ordinal. The ordinal counts all leaves, including non-AI steps in both branches. A step selection needs a current prefix. Use `--until` to rebuild prerequisites. Finish partial work with a full compile before frozen replay. Preview can use deterministic or cached actions and fails if inference is required.
 
 ## Compile against a live browser

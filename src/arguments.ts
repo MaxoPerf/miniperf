@@ -33,6 +33,7 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf init [--type api|browser]         Write miniperf.yaml without sending traffic
   miniperf doctor [project.yaml]            Check a journey's local prerequisites
   miniperf ai discover                       Find installed agent commands
+  miniperf ai probe                          Preview a synthetic provider check
   miniperf record URL --output FILE          Record a browser journey
   miniperf plan|compile|run [project.yaml]   Prepare and execute native journeys
   miniperf inspect DIR   Inspect a saved run. Select samples with --tier=transaction|step|request
