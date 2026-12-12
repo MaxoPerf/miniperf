@@ -1,3 +1,4 @@
+import {selectionAnswer,type SelectionAnswer} from './questions.js';
 import {compiledTwin} from './twin.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
@@ -14,7 +15,7 @@ export interface CompileProgress {
   scenario:string;
   path:string;
   mode:typeof modes[number];
-  decision:'pinned'|'live'|'native'|'cached'|'inferring'|'generated'|'runtime';
+  decision:'answered'|'pinned'|'live'|'native'|'cached'|'inferring'|'generated'|'runtime';
 }
 export interface CompileOptions {
   live?:ReturnType<typeof liveDriver>;
@@ -54,7 +55,7 @@ const action = z.union([
 ]);
 export const actions = z.array(action).min(1).max(40);
 const entry = z.strictObject({
-  id:text, sourceHash:text, outputHash:text, provider:text, actions
+  id:text, sourceHash:text, outputHash:text, provider:text, actions, answer:selectionAnswer.optional()
 });
 const hashes = z.record(text.regex(/^[^\x00-\x1f]+$/),z.string().regex(/^(?:sha256:)?[0-9a-f]{64}$/));
 const scenario = z.strictObject({sourceHash:text, steps:z.array(entry),inactive:z.array(entry).optional(),dependencyHashes:hashes.optional()});
@@ -81,7 +82,7 @@ function readLock(path:string): Lock {
     for (const {steps:active,inactive=[]} of Object.values(lock.scenarios)) {
       const steps=[...active,...inactive];
       if (new Set(steps.map(step=>step.id)).size !== steps.length ||
-          steps.some(step=>step.outputHash !== hash(step.actions))) throw Error();
+          steps.some(step=>step.outputHash !== hash(step.answer?[step.actions,step.answer]:step.actions)||!!step.answer&&step.provider!=='live')) throw Error();
     }
     return lock;
   } catch (error) {
@@ -341,8 +342,11 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
         if (options.step && !stopped) throw Error(where+': stale prerequisite. Compile through this step with --until first.');
         let output = deterministic(instruction);
         let provenance = 'native';
+        let answer:SelectionAnswer|undefined;
         if(!output&&options.live){
-          output=await options.live.resolveClick(instruction);
+          const clicked=await options.live.resolveClick(instruction,pathId);
+          output=clicked?.actions;
+          answer=clicked?.answer;
           if(output) provenance='live';
         }
         let shared=false;
@@ -371,15 +375,16 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
         }
         const resolved = validate(output,instruction,where);
         if(shared&&resolved.length!==1) throw Error(where+': expected one live target');
-        progress(provenance==='native'?'native':provenance==='live'?'live':'generated');
-        compiled = {id,sourceHash:inputHash,provider:provenance,outputHash:hash(resolved),actions:resolved};
+        progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
+        compiled = {id,sourceHash:inputHash,provider:provenance,outputHash:hash(answer?[resolved,answer]:resolved),actions:resolved,...(answer?{answer}:{})};
       }
       const generated=compiled.provider!=='native'&&compiled.provider!=='live';
       if(compiled.provider==='live'){
         const click=compiled.actions[0];
         const expected=/^click (?:the )?(.+)$/i.exec(instruction)?.[1].replace(/^"(.+)"$/,'$1');
         if(compiled.actions.length!==1||!('click' in click)||!('role' in click.click)||
-          !['button','link'].includes(click.click.role)||click.click.name!==expected)
+          !['button','link'].includes(click.click.role)||click.click.name!==expected||
+          compiled.answer&&compiled.answer.label!==click.click.role+' #'+compiled.answer.optionId)
           throw Error(where+': modified live compilation lock');
       }
       if(generated) options.onProviderActions?.(id,compiled.provider);
@@ -388,11 +393,12 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       for (const [i,action] of compiled.actions.entries()) {
         const {ai:_,mode:__,...metadata} = step;
         if (i > 0) metadata.id = id+'.'+(i+1);
+        const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
         if(options.live){
           session.checkSource();
-          await options.live.execute({...metadata,...action},pathId,generated);
+          await options.live.execute({...metadata,...active},pathId,generated);
         }
-        result.push({...metadata,...action});
+        result.push({...metadata,...active});
       }
     }
     return result;

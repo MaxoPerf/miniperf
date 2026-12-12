@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {join,resolve} from 'node:path';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {stringify,parse} from 'yaml';
@@ -25,13 +25,15 @@ async function fixture(t,...steps){
       `<script>async function refresh(){
          if(await (await fetch('/change')).text()==='true'){
            const target=document.querySelector('button');
+           const second=document.getElementById('second');
+           second.replaceWith(second.cloneNode(true));
            target.replaceWith(target.cloneNode(true));
            await fetch('/replaced');
          }else setTimeout(refresh,100);
       } window.onload=refresh;</script>`+
       '<input value="private-field"><p>private-body</p><button onclick="location.href=\'/cart\'">Reserve</button>'+
       '<div style="margin:24px"><button data-runtime-ai-redact>Private</button></div><a href="https://example.invalid/">External</a>'+
-      '<a href="/help">Help</a><button>Duplicate</button><button>Duplicate</button>');
+      '<a href="/help">Help</a><button id="first">Duplicate</button><button id="second" onclick="location.href=\'/cart\'">Duplicate</button>');
   });
   await new Promise(done=>server.listen(0,'127.0.0.1',done));
   t.after(async()=>{server.closeAllConnections();server.close();await rm(root,{recursive:true,force:true});});
@@ -144,4 +146,76 @@ live('a read-only instruction cannot be converted into a provider click',async t
   await assert.rejects(compileJourney(file,{...options,sharePage:true,allowGenerated:true,provider}),/click instruction/);
   assert.equal(calls,0);
   assert.equal(traffic.filter(([p])=>p==='/cart').length,0);
+});
+
+live('an SDK answer is tied to one question and the resulting click replays frozen',async t=>{
+  const {file,lock,root,options,traffic}=await fixture(t,{ai:'Click Duplicate'},{assertText:{css:'h1',expected:'Cart'}});
+  let questions=0;
+  const onQuestion=async q=>{
+    questions++;
+    assert.equal(q.path,'steps[1]');
+    assert.deepEqual(q.options,[{id:'first',label:'button #first'},{id:'second',label:'button #second'}]);
+    assert.doesNotMatch(JSON.stringify(q),/private|external|https?:/i);
+    return {questionId:q.id,optionId:'second'};
+  };
+  await compileJourney(file,{...options,onQuestion});
+  const entry=parse(await readFile(lock,'utf8')).scenarios.shop.steps[0];
+  assert.equal(entry.answer.optionId,'second');
+  assert.equal(questions,1);
+  assert.equal(traffic.filter(([p])=>p==='/').length,1);
+  assert.equal(traffic.filter(([p])=>p==='/cart').length,1);
+  await runJourney(file,{frozen:true,signal:options.signal,trustTools:true,directory:join(root,'out')});
+  assert.equal(traffic.filter(([p])=>p==='/cart').length,2);
+  assert.equal(questions,1);
+});
+
+live('a stale question or a replaced DOM control blocks dispatch and publication',async t=>{
+  const {file,lock,options,traffic,replace}=await fixture(t,{ai:'Click Duplicate'});
+  await assert.rejects(compileJourney(file,{...options,onQuestion:async()=>({questionId:'old',optionId:'second'})}),/stale/);
+  await assert.rejects(compileJourney(file,{...options,onQuestion:async q=>{
+    await replace();
+    return {questionId:q.id,optionId:'second'};
+  }}),/changed live target/);
+  assert.equal(traffic.filter(([p])=>p==='/cart').length,0);
+  await assert.rejects(readFile(lock),{code:'ENOENT'});
+});
+
+live('CLI answers through JSON stdin without restarting the live session',async t=>{
+  const {root,traffic}=await fixture(t,{ai:'Click Duplicate'},{assertText:{css:'h1',expected:'Cart'}});
+  const child=spawn(process.execPath,[resolve('dist/cli.js'),'compile','--live','--ask','--json','--trust-tools'],{cwd:root,timeout:25000});
+  t.after(()=>child.kill());
+  let error='',output='',sent=false;
+  child.stdout.on('data',data=>output+=data);
+  child.stderr.on('data',data=>{
+    error+=data;
+    if(!sent&&error.includes('\n')){
+      const row=error.split('\n').find(line=>line.startsWith('{"question":')&&line.endsWith('}'));
+      if(!row)return;
+      const {question}=JSON.parse(row);
+      sent=true;
+      child.stdin.end(JSON.stringify({questionId:question.id,optionId:'second'})+'\n');
+    }
+  });
+  const result=await new Promise((ok,fail)=>{child.on('close',ok);child.on('error',fail);});
+  assert.equal(result,0,error);
+  assert.equal(JSON.parse(output).steps,3);
+  assert.ok(sent);
+  assert.equal(traffic.filter(([p])=>p==='/').length,1);
+  assert.equal(traffic.filter(([p])=>p==='/cart').length,1);
+});
+
+live('closing the answer channel aborts compilation without an action or a lock',async t=>{
+  const {root,lock,traffic}=await fixture(t,{ai:'Click Duplicate'});
+  const child=spawn(process.execPath,[resolve('dist/cli.js'),'compile','--live','--ask','--json','--trust-tools'],{cwd:root,timeout:25000});
+  t.after(()=>child.kill());
+  let error='';
+  child.stderr.on('data',data=>{
+    error+=data;
+    if(error.includes('"question"')) child.stdin.end();
+  });
+  const result=await new Promise((ok,fail)=>{child.on('close',ok);child.on('error',fail);});
+  assert.equal(result,1,error);
+  assert.match(error,/input closed/);
+  assert.equal(traffic.filter(([p])=>p==='/cart').length,0);
+  await assert.rejects(readFile(lock),{code:'ENOENT'});
 });

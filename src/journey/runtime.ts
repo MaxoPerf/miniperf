@@ -88,6 +88,14 @@ function snapshot(maskSelector:string) {
 
 // Reuse the runtime visibility, masking and destination policy for the
 // compiler without creating a screenshot or serializing other page fields.
+export async function eligibleClick(page:Page,element:import('playwright-core').ElementHandle){
+  const handle=await page.evaluateHandle(snapshot,mask);
+  try {
+    return await handle.evaluate(({metadata,targets},node)=>metadata.elements.some((item,index)=>
+      targets[index]===node&&item.clickable&&(item.role==='button'||item.role==='link')),element);
+  } finally {await handle.dispose();}
+}
+
 export async function visibleClickTargets(page:Page){
   const handle=await page.evaluateHandle(snapshot,mask);
   try {

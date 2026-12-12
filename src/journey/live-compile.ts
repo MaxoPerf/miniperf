@@ -1,5 +1,6 @@
+import {chooseTarget,type QuestionHandler} from './questions.js';
 import type {ElementHandle} from 'playwright-core';
-import {visibleClickTargets} from './runtime.js';
+import {eligibleClick,visibleClickTargets} from './runtime.js';
 import {checkedRequest} from './http.js';
 import {createTools} from './tools.js';
 import {randomUUID} from 'node:crypto';
@@ -12,7 +13,7 @@ import {assign,createVariables,interpolate} from './variables.js';
 type Target={role:'button'|'link';name:string};
 export type LiveEvidence={targets:Target[]};
 type Settings={
-  signal:AbortSignal;trustTools?:boolean;allowGenerated?:boolean;sharePage?:boolean;
+  onQuestion?:QuestionHandler;signal:AbortSignal;trustTools?:boolean;allowGenerated?:boolean;sharePage?:boolean;
   profile?:string;env?:Record<string,string>;secrets?:Record<string,string>;
 };
 
@@ -80,19 +81,40 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
     return {all,targets,page,url:page.url()};
   }
   let pending:Awaited<ReturnType<typeof observe>>|undefined;
+  let choice:{element:ElementHandle;target:Target;id:string;page:Awaited<ReturnType<typeof observe>>} | undefined;
   const handles:ElementHandle[]=[];
   async function release(){
     await Promise.allSettled(handles.splice(0).map(h=>h.dispose()));
   }
   return {
-    async resolveClick(instruction:string){
+    async resolveClick(instruction:string,path:string){
       const match=/^click (?:the )?(.+)$/i.exec(instruction);
       if(!match) return;
       const name=match[1].replace(/^"(.+)"$/,'$1');
-      const {all}=await observe();
-      const matches=all.filter(item=>item.name===name);
-      if(matches.length>1) throw Error('Ambiguous live target. Supply an explicit selector.');
-      if(matches.length===1) return [{click:matches[0]}];
+      const current=await observe();
+      const matches=current.all.filter(item=>item.name===name);
+      if(matches.length===1) return {actions:[{click:matches[0]}]};
+      if(matches.length<2) return;
+      const ambiguous=()=>Error('Ambiguous live target. Supply an explicit selector or use --ask with uniquely identified controls.');
+      if(!options.onQuestion||matches.length>10) throw ambiguous();
+      const choices=[];
+      for(const role of new Set(matches.map(item=>item.role))){
+        const elements=await current.page.getByRole(role,{name,exact:true}).elementHandles();
+        handles.push(...elements);
+        for(const element of elements){
+          if(!await eligibleClick(current.page,element)) throw ambiguous();
+          const id=await element.getAttribute('id');
+          if(!id||!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(id)||sensitive.some(s=>id.includes(s))||
+            await current.page.locator('#'+id).count()!==1) throw ambiguous();
+          choices.push({id,role,element});
+        }
+      }
+      if(choices.length!==matches.length) throw ambiguous();
+      const answer=await chooseTarget(path,choices,options.onQuestion,options.signal);
+      const selected=choices.find(c=>c.id===answer.optionId)!;
+      const target={role:selected.role,name};
+      choice={element:selected.element,target,id:selected.id,page:current};
+      return {actions:[{click:target}],answer};
     },
     async evidence(instruction:string):Promise<LiveEvidence>{
       if(!/^(?:click|choose|select|tap|press|activate)\s/i.test(instruction))
@@ -137,6 +159,20 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
       const active=await session();
       const {id,label,hooks,headers:_,save,directives,instructions,...action}=step;
       await active.setHeaders(mergeHeaders(...headers.get(path)!.map(resolve)));
+      if(choice){
+        const {page:before,target,id,element}=choice;
+        const current=await observe();
+        const match=current.page.getByRole(target.role,{name:target.name,exact:true}).and(current.page.locator('#'+id));
+        if(current.page!==before.page||current.url!==before.url||!isDeepStrictEqual(current.all,before.all)||
+           !isDeepStrictEqual(action.click,{...target,elementId:id})||
+           !await match.evaluate((node,original)=>node===original,element,{timeout:1500}).catch(()=>false)||
+           !await eligibleClick(current.page,element)) throw Error('Invalid or changed live target. Review the current page.');
+        choice=undefined;
+        options.signal.throwIfAborted();
+        try {await active.clickObserved(element);}
+        finally {await release();}
+        return;
+      }
       if(pending){
         const current=await observe();
         if(current.page!==pending.page||current.url!==pending.url||!isDeepStrictEqual(current.all,pending.all)||

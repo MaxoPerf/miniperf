@@ -1,0 +1,8 @@
+version: 1
+scenarios:
+  editions:
+    steps:
+      - go: http://127.0.0.1:41417/choose
+      - id: choose-edition
+        ai: Click Reserve
+      - assertText: {css: output, expected: Hardcover}

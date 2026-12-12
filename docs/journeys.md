@@ -519,3 +519,30 @@ Change `mode` to `runtime` and repeat the plan and compile commands. The plan no
 Treat inactive forms as project source. They travel with the YAML during exchange. Use variable references for sensitive data. Scripts and nested actions are rejected even when inactive.
 
 If you originally generated actions with a provider, the lock can retain them under `inactive` while a runtime instruction or an explicit pin is selected. Restore the exact previous instruction, mode, preceding steps and dependencies to reuse that entry. A changed selector or dependency can require compilation again. The same review requirement applies to restored model actions. Commit the reviewed lock with the source. Older builds with a strict lock reader may reject the optional `inactive` field.
+
+## Answer an ambiguous click during live compilation
+
+Two buttons in [the editions example](../examples/journey/choose.yaml) have the same accessible name. The library fixture gives each a distinct element ID. Start the fixture with `node examples/journey/server.mjs`, then run this command from another terminal at the repository root.
+
+```sh
+node dist/cli.js compile examples/journey/choose.yaml --live --ask --step choose-edition
+```
+
+Choose the number next to `button #hardcover`. The current browser stays open while you decide. The compiler checks the question ID, page, matching controls and original element again before the click. An invalid reply, cancelled question or changed target stops compilation. Check for effects from earlier steps before starting a new session.
+
+Complete the remaining steps offline and replay the reviewed lock.
+
+```sh
+node dist/cli.js compile examples/journey/choose.yaml
+node dist/cli.js run examples/journey/choose.yaml --frozen --json
+```
+
+The live command and the explicit replay each perform one reservation in this fixture. The lock records the selected element ID and question. A frozen click requires the recorded ID, role and accessible name to match together. Use `--step` with `--live --ask` to replace a previous answer.
+
+### Connect an agent
+
+Use [the SDK callback example](../examples/journey/answer.mjs) to answer from a local policy. With the fixture still running, try `node examples/journey/answer.mjs examples/journey/choose.yaml`. The example accepts only the expected choice on the designated step.
+
+For a child process, add `--json` to the live command. Read newline-delimited question objects from stderr. For each `question`, write a single JSON line to stdin containing `questionId` copied from its `id` and `optionId` copied from the approved option. Keep stdout separate for the final command result. Close stdin to cancel a pending question.
+
+Questions are opt-in. The local handler sees element IDs and roles, which can contain application-specific information. Use trusted handlers and fixture data. The compiler requires two to ten eligible controls with distinct simple HTML IDs. Supply an explicit selector for other cases. This path handles ambiguous click names. It does not forward the question to the model.

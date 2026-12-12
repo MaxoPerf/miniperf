@@ -60,9 +60,15 @@ function locator(frame: Frame, target: unknown): Locator {
   switch (key) {
     case 'css': return frame.locator('css=' + s);
     case 'xpath': return frame.locator('xpath=' + s);
-    case 'role': return frame.getByRole(s as Parameters<Frame['getByRole']>[0], {
-      ...(target.name === undefined ? {} : {name:string(target.name)}), exact:true
-    });
+    case 'role': {
+      const byRole=frame.getByRole(s as Parameters<Frame['getByRole']>[0], {
+        ...(target.name === undefined ? {} : {name:string(target.name)}), exact:true
+      });
+      if(target.elementId===undefined) return byRole;
+      const id=string(target.elementId);
+      requireInput(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(id),'invalid element ID');
+      return byRole.and(frame.locator('#'+id));
+    }
     case 'label': return frame.getByLabel(s,{exact:true});
     case 'placeholder': return frame.getByPlaceholder(s,{exact:true});
     case 'testId': return frame.getByTestId(s);

@@ -1,6 +1,13 @@
 import {createServer} from 'node:http';
 
 createServer((req,res)=>{
+  if(req.url==='/choose') {
+    res.writeHead(200,{'content-type':'text/html'}).end(`
+      <button id="paperback" onclick="document.querySelector('output').textContent='Paperback'">Reserve</button>
+      <button id="hardcover" onclick="document.querySelector('output').textContent='Hardcover'">Reserve</button>
+      <output>Available</output>`);
+    return;
+  }
   if(req.url!=='/record' && !req.headers['x-reader']) {res.writeHead(401).end();return;}
   if(req.url==='/api/books') {
     res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({books:[{id:17}]}));

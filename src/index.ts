@@ -22,3 +22,4 @@ export {externalReport} from './journey/local-report.js';
 
 export type {CompileProgress} from './journey/compile.js';
 export {previewFlowSnapshot,compareFlowSources,pinJourneyFlows} from './journey/pin-flows.js';
+export type {CompileQuestion,QuestionHandler,SelectionAnswer} from './journey/questions.js';

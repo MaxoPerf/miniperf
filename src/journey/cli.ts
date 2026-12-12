@@ -1,3 +1,4 @@
+import {terminalQuestions} from './questions.js';
 import {takeControlOptions} from '../controls/environment.js';
 import {serveControlIpc} from '../controls/ipc.js';
 import {ActiveControlRegistry,FileRevisionStore} from '../controls/registry.js';
@@ -18,6 +19,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --step ID             Compile one AI leaf by ID, path or ordinal
   --until ID            Compile through a leaf in one scenario
   --changed             Recompile changed steps
+  --ask                 Resolve ambiguous live clicks locally via stdin
   --live                Execute one browser scenario once during compilation
   --share-page          Send accessible button and link names to the compile provider
   --progress            Stream AI compilation decisions on stderr
@@ -48,10 +50,11 @@ export async function journeyCommand(command:string,args:string[]) {
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
     explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
-    help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
+    ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
     secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
+  if(v.ask&&(command!=='compile'||!v.live)) throw Error('Use --ask with compile --live');
   if(v.help){console.log(help);return 0;}
   if(positionals.length>1) throw Error('Expected one project file');
   const file=resolve(positionals[0]??'miniperf.yaml');
@@ -95,7 +98,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const settings={...selection,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:bindings(v.env),frozen:v.frozen,provider,providerId:v.provider?[v.provider,v.model].filter(Boolean).join('/'):undefined};
     if(command==='compile'){
       const {steps,scenarios}=await compileJourney(file,{
-        ...settings,live:v.live,sharePage:v['share-page'],allowGenerated:v['allow-generated'],profile:v.profile,
+        ...settings,onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live,sharePage:v['share-page'],allowGenerated:v['allow-generated'],profile:v.profile,
         preview:v.preview,step:v.step,until:v.until,changed:v.changed,
         onProgress:v.progress?event=>console.error(v.json?JSON.stringify(event):
           JSON.stringify(event.scenario)+' · '+event.path+' · '+event.mode+' · '+event.decision):undefined
