@@ -122,9 +122,24 @@ export async function resolveNativeTool(name:NativeToolName,options:NativeToolOp
   if (!manifest) throw new PrerequisiteError(`No managed ${name} distribution for ${process.platform}/${process.arch}; configure an installed executable`);
   if (!supported(name,manifest.version)) throw new PrerequisiteError(`Managed ${name} version is unsupported`);
   const cacheDir=options.cacheDir ?? join(env.XDG_CACHE_HOME || join(homedir(),'.cache'),'miniperf','tools');
-  let urls=[manifest.url];
-  if (options.mirror) { try { urls=[new URL(basename(new URL(manifest.url).pathname),options.mirror.endsWith('/')?options.mirror:`${options.mirror}/`).href,manifest.url]; } catch { throw new PrerequisiteError('Invalid native tool mirror'); } }
+  const urls=nativeDownloadUrls(manifest,options.mirror);
   const runtime = java && manifest.executable.toLowerCase().endsWith('.jar') ? jarRuntime(java) : undefined;
   const result=await installTool({name,version:manifest.version,sha256:manifest.sha256,urls,cacheDir,versionArgs:args[name],expectedVersion:manifest.version,versionPattern:patterns[name],archive:{format:manifest.format,executable:manifest.executable},offline:options.downloadsDisabled || downloadsDisabled(env),proxy:options.proxy,signal:options.signal,probeEnv:env,probeRuntime:runtime});
   return {path:runtime?.path ?? result.path, prefixArgs:runtime ? [...runtime.args,result.path] : [], version:result.version,source:'managed',env};
+}
+
+// An explicit distribution must never acquire fallback hosts from the built-in catalog.
+export function nativeDownloadUrls(manifest: NativeManifest, mirror?: string): string[] {
+  const urls = new Set<string>();
+  if (mirror) {
+    try {
+      const file = basename(new URL(manifest.url).pathname);
+      urls.add(new URL(file, mirror.endsWith('/') ? mirror : mirror + '/').href);
+    } catch { throw new PrerequisiteError('Invalid native tool mirror'); }
+  }
+  urls.add(manifest.url);
+  if (manifest === jmeter || manifest === jmeterJar) {
+    urls.add('https://archive.apache.org/dist/jmeter/binaries/' + basename(new URL(manifest.url).pathname));
+  }
+  return [...urls];
 }
