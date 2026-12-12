@@ -591,7 +591,8 @@ class NativeLoad implements LifecycleInstance {
           if (event.kind === 'exchange') {
             if (this.config.captureErrorBodies === true) {
               const decode = (body: {prefix:string; length:number} | null) => body === null ? null : Buffer.from(body.prefix,'base64');
-              await this.evidence(context,{...event,timestamp:event.timestampMs,duration:event.elapsedMs,
+              // Both Python hooks capture HTTP requests. Molotov scenario failures have their own transaction records.
+              await this.evidence(context,{...event,sampleKind:'request',timestamp:event.timestampMs,duration:event.elapsedMs,
                 requestBody:decode(event.requestBody),requestBodyBytes:event.requestBody?.length,
                 responseBody:decode(event.responseBody),responseBodyBytes:event.responseBody?.length,source:`${this.id}-hook`});
             }

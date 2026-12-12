@@ -76,6 +76,16 @@ Supported local adapters capture and redact failed HTTP exchanges by default. To
 
 The error stream groups failures by second and identity and records how many samples they represent. The separate evidence snapshot can contain the status, headers and bounded body text of a representative exchange. An error count of 100 does not imply 100 retained bodies. A missing body can mean the format never recorded it, capture was disabled, or the payload was unsuitable for text display. Use the error counts for rates and use the captured exchange to investigate a particular failure.
 
+For a saved Locust or Molotov run, set `DIR` to the artifact directory and inspect the request tier.
+
+```sh
+miniperf inspect "$DIR" --tier=request --filter=failed_error_code --show-evidence
+```
+
+A captured HTTP 503 appears with its request label and status. For a Locust response check that failed on HTTP 200, switch to `--filter=failed_assertion`. A Molotov scenario assertion belongs to `--tier=transaction` and has no HTTP exchange of its own. If the request body or response is unavailable, check whether the client streamed it. MiniPerf leaves unread response bytes for your script.
+
+Both Python hooks mark new failed exchanges with `sample_kind: request`. Keep the [scoped snapshot and its companion file](terminal.md) together when copying the run. Older captures without a tier retain their original transaction scope.
+
 ## Run the aggregation example
 
 From a built checkout, run `node examples/result-aggregator.mjs`. The example creates two independent workers' observations, merges their distributions with `ResultAggregator.merge`, requests four views with `snapshot`, and evaluates a failure criterion against the complete run. Its 19 fast passes and one slow 503 yield a 10 ms p95 and 1000 ms p99. The assertion-only selection is empty and its two percentiles are null. [Runnable example](../examples/result-aggregator.mjs)

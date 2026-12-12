@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
+import {promisify} from 'node:util';
 import {once} from 'node:events';
 import {mkdtemp, writeFile, readFile, readdir, rm} from 'node:fs/promises';
 import {createServer} from 'node:http';
@@ -26,7 +27,20 @@ async function run(t, executor, scriptSource, origin, id, capture, concurrency =
   const bodies = files.find(x => x.startsWith('maxoperf-error-bodies.'));
   assert.equal(Boolean(bodies), capture);
   const rows = async prefix => (await readFile(join(artifacts, files.find(x => x.startsWith(prefix))), 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
-  const evidence = bodies ? JSON.parse(await readFile(join(artifacts,bodies),'utf8')) : [];
+  const scoped = files.find(x => x.startsWith('miniperf-scoped-error-bodies.v1.'));
+  assert.equal(Boolean(scoped), capture);
+  if (capture) {
+    assert.equal(scoped,bodies.replace('maxoperf-error-bodies.','miniperf-scoped-error-bodies.v1.'));
+    assert.deepEqual(JSON.parse(await readFile(join(artifacts,bodies),'utf8')),[]);
+  }
+  const evidence = scoped ? JSON.parse(await readFile(join(artifacts,scoped),'utf8')) : [];
+  assert.ok(evidence.every(row=>row.sample_kind==='request'));
+  const inspect = async tier => JSON.parse((await promisify(execFile)(process.execPath,
+    ['dist/cli.js','inspect',artifacts,'--tier='+tier,'--show-evidence'],{signal:t.signal})).stdout);
+  const requests = await inspect('request');
+  assert.ok(requests.summary.knownFailures>0);
+  assert.deepEqual(requests.evidence,evidence.map(row=>({...row,evidence_match:'error_group'})));
+  assert.deepEqual((await inspect('transaction')).evidence,[]);
   return {evidence:evidence.filter(x => x.role==='first'), kpis:await rows('maxoperf-kpi'), errors:await rows('maxoperf-errors')};
 }
 

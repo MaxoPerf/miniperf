@@ -70,13 +70,14 @@ test('Locust generated header assertions isolate response headers, preserve stat
       assert.ok(kpis.some(k=>k.label===url&&k.outcome===outcome&&k.count===1&&k.response_code_counts['200']===1),url);
     }
     const errors=await readFile(join(out,'maxoperf-errors.ldjson'),'utf8');
-    const captured=(await readdir(out)).find(name=>name.startsWith('maxoperf-error-bodies.'));
+    const captured=(await readdir(out)).find(name=>name.startsWith('miniperf-scoped-error-bodies.v1.'));
     const evidence=await readFile(join(out,captured),'utf8');
     assert.match(errors,/Assertion failed on headers/);
     assert.doesNotMatch(errors+evidence+JSON.stringify(kpis),/private-cookie|private-pattern/);
     const failures=JSON.parse(evidence).filter(e=>e.role==='first');
     assert.equal(failures.length,requests.length-1);
     for(const entry of failures){
+      assert.equal(entry.sample_kind,'request');
       assert.equal(entry.response.status,200);
       assert.equal(entry.response.headers['Set-Cookie'],'[REDACTED]');
     }
