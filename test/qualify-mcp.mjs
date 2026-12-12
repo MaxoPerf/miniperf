@@ -1,0 +1,13 @@
+import {after} from 'node:test';
+import assert from 'node:assert/strict';
+import {catalog} from '../scripts/agent-tools.mjs';
+import {exercised} from './mcp-client.mjs';
+import './assistant-mcp.test.mjs';
+import './journey-cloud.test.mjs';
+import './mcp-local-operator.test.mjs';
+
+after(async()=>{
+  const {names}=await catalog();
+  assert.deepEqual(names.filter(name=>!exercised.has(name)),[],
+    'Each discovered tool needs a successful call through a real MCP client');
+});

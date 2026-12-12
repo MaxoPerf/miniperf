@@ -8,7 +8,7 @@ import {mkdtemp,readFile,readdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {Client} from './mcp-client.mjs';
 import {ElicitRequestSchema} from '@modelcontextprotocol/sdk/types.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 

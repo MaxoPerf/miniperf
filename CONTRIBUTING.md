@@ -35,7 +35,7 @@ Implement the behavior once in the shared engine. Keep validation, defaults, per
 
 For example, a new header option needs a target that records inherited and overridden headers. Check that the plan accepts the YAML, the SDK and CLI send one effective value, and a rejected configuration sends no traffic. For partitioned runs, compare total requests across workers with the local total.
 
-For a production code change, copy the [feature parity table](.github/pull_request_template.md) into the PR description. Use `changed`, `verified unchanged` or `out of scope` and give specific evidence or a reason in the final column. Mark missing checks `unverified` while drafting. The PR check flags incomplete rows when the change is ready for review. Reviewers verify the evidence itself, including whether each exception is justified.
+For every change, including docs, examples and tests, copy the [feature parity table](.github/pull_request_template.md) into the PR description. Use `changed`, `verified unchanged` or `out of scope` and give specific evidence or a reason in the final column. Mark missing checks `unverified` while drafting. The PR check flags incomplete rows when the change is ready for review. Reviewers verify the evidence itself, including whether each exception is justified.
 
 ## Preserve compatibility and trust
 
@@ -54,8 +54,16 @@ npm run check:schemas -- --base origin/main
 npm run check:parity
 ```
 
-`npm test` rebuilds the packages. When running either check separately, build first. After changing schema sources, run `npm run build` and `node scripts/generate-schemas.mjs`, inspect the generated diff and rerun the checks. Preserve published files under `schemas/history` and `schemas/fixtures`. If an MCP contract changes, run `npm run docs:tools` after building, review the permission and schema changes, update `agent-skill/SKILL.md` and add a real client test. The parity check compares the built-in MCP tool catalog with the agent skill. Behavioral tests still need to exercise the tools.
+`npm test` rebuilds the packages. When running either check separately, build first. After changing schema sources, run `npm run build` and `node scripts/generate-schemas.mjs`, inspect the generated diff and rerun the checks. Preserve published files under `schemas/history` and `schemas/fixtures`. If an MCP contract changes, run `npm run docs:tools` after building, review the permission and schema changes, update `agent-skill/SKILL.md` and add a real client test. The parity check compares the built-in MCP tool catalog with the agent skill. The Linux native job also runs `npm run test:mcp` with `MINIPERF_K6_PATH` and `MINIPERF_TEST_CHROME` pointing to k6 and Chrome. This runs the client suites in [the MCP qualification entry point](test/qualify-mcp.mjs) and fails on skips or any discovered tool without a successful client call. Add new suites there and use [the test client](test/mcp-client.mjs). Only tool names are counted. Assert the actual effects and error cases in each suite.
 
 Follow the relevant [CI workflows](https://github.com/MaxoPerf/miniperf/actions) for browser, native executor, desktop and container changes. Ordinary tests may skip unavailable dependencies. With the full prerequisites installed, `npm run test:qualification` fails on skipped or unfinished tests. Report commands, versions, failures and skips. Identify fixtures and simulations separately from real provider and managed runs. Request maintainer verification when a restricted environment is needed.
 
 Update user guides, internals, command help and runnable examples alongside behavior changes. Include prerequisites, expected output, a failure and how to recover. Run the examples you changed and link the results in the PR.
+
+## Review and support a change
+
+Ask a reviewer to reproduce the failure from a clean checkout and check the same fixture after the fix. For a regression, keep the smallest reproducer in the suite and record the affected versions, cause, fix and verification in the issue or change notes. Resolve correctness, compatibility, consent, accessibility and data loss findings before release.
+
+For long runs and external integrations, identify who owns each process, connection and temporary file. Bound retries, memory, disk use and shutdown time. Test interruption, unavailable dependencies and partial results. A failed transfer must leave a clear status and a safe recovery path. Show enough information in structured output to diagnose the failure while keeping secrets and private payloads out of logs. Keep local diagnostics usable offline.
+
+For changes to managed execution, include version compatibility, migration order, operational metrics, alerts and a rollback drill in the MaxoPerf change. State how an older client or worker behaves. Exercise real target effects and compare final results after retries. Distinguish tests on local infrastructure from hosted qualification. Publish breaking changes with migration instructions.

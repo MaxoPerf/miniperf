@@ -2,14 +2,6 @@ name: Feature parity
 on:
   pull_request:
     types: [opened, reopened, synchronize, edited, ready_for_review]
-    paths:
-      - 'src/**'
-      - 'packages/**'
-      - 'native/**'
-      - 'schemas/**'
-      - 'agent-skill/**'
-      - 'package.json'
-      - 'Dockerfile'
 permissions:
   contents: read
 jobs:

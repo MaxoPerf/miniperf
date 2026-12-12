@@ -27,7 +27,7 @@
 - [ ] `npm test`
 - [ ] `npm run check:schemas -- --base origin/main` with the actual PR base
 - [ ] `npm run check:parity` after building
-- [ ] Relevant native, browser, package and integration checks
+- [ ] Relevant native, browser, package and integration checks including `npm run test:mcp` for MCP changes
 - [ ] Updated help, guides, internals and runnable examples verified
 
 ## Compatibility and safety

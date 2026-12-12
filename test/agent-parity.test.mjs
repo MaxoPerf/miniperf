@@ -19,12 +19,18 @@ test('discovery, packaged reference, operator instructions and client tests cove
   assert.ok(skill.includes('](references/tools.md)'));
   assert.ok(await read('agent-skill/references/tools.md')===text,
     'MCP discovery changed. Run npm run docs:tools after building and review permissions and contracts.');
-  const clients=await Promise.all(['assistant-mcp','mcp-local-operator','journey-cloud'].map(file=>read('test/'+file+'.test.mjs')));
-  for(const name of names){
-    assert.ok(skill.includes('`'+name+'`'),'Add operator guidance for '+name);
-    assert.ok(clients.some(source=>source.includes("'"+name+"'")||source.includes('"'+name+'"')),
-      'Add client coverage for '+name+' and include the suite here');
-  }
+  for(const name of names)assert.ok(skill.includes('`'+name+'`'),'Add operator guidance for '+name);
+});
+
+test('CI requires the real client suites and includes docs and tests in parity review',async()=>{
+  const workflow=parse(await read('.github/workflows/native.yml'));
+  assert.ok(workflow.jobs['selected-native'].steps.some(step=>step.run==='npm run test:mcp'));
+  const scripts=JSON.parse(await read('package.json')).scripts;
+  assert.match(scripts['test:mcp'],/require-all-tests.mjs test\/qualify-mcp.mjs/);
+  const review=parse(await read('.github/workflows/feature-parity.yml')).on.pull_request;
+  assert.equal(review.paths,undefined);
+  assert.equal(review['paths-ignore'],undefined);
+  assert.ok(review.types.includes('edited')&&review.types.includes('ready_for_review'));
 });
 
 test('default MCP serves trusted installed guidance and validates the documented example offline',async t=>{

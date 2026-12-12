@@ -232,7 +232,7 @@ test('push binds the reviewed head sequence even when the previous content retur
 });
 
 async function agent(t,setup,settings={}){
-  const {Client}=await import('@modelcontextprotocol/sdk/client/index.js');
+  const {Client}=await import('./mcp-client.mjs');
   const {StdioClientTransport}=await import('@modelcontextprotocol/sdk/client/stdio.js');
   const {ElicitRequestSchema}=await import('@modelcontextprotocol/sdk/types.js');
   const {root,origin,target}=setup;
