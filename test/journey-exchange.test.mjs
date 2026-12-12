@@ -188,3 +188,43 @@ scenarios:
   assert.doesNotMatch(JSON.stringify(report),/private-value|privateDestination/);
   assert.doesNotMatch(JSON.stringify(await sdk.inspectFrozenJourneyBundle(archive)),/Fill field|Read city|delivery form/);
 });
+
+test('mixed load exchange preserves YAML and k6 source without executing the script or adding adjacent files',async t=>{
+  const {dir,cli}=await workspace(t);
+  const source=`# source
+execution:
+  - {scenario: catalog, concurrency: 1, iterations: 2}
+  - {executor: k6, scenario: purchase, concurrency: 1, iterations: 2}
+scenarios:
+  catalog: {requests: ['http://127.0.0.1:1/catalog']}
+  purchase: {script: purchase.js}
+`;
+  const script="throw new Error('must never execute while packing')";
+  await writeFile(join(dir,'load.yaml'),source);
+  await writeFile(join(dir,'purchase.js'),script);
+  const {assets,revision}=await cli('project','pack','load.yaml');
+  assert.deepEqual(assets.map(a=>a.path),['load.yaml','purchase.js']);
+  await cli('project','pack','load.yaml','--revision',revision,'--output','load.json');
+  await cli('project','unpack','load.json','--revision',revision,'--output','restored');
+  assert.equal(await readFile(join(dir,'restored/load.yaml'),'utf8'),source);
+  assert.equal(await readFile(join(dir,'restored/purchase.js'),'utf8'),script);
+  for(const bad of [
+    source.replace('catalog,','catalog, duration: 4,'),
+    source.replace('executor: k6','executor: k6, env: {PATH: bad}'),
+    source.replace('concurrency: 1','concurrency: 10000'),
+    source.replace('/catalog','/${secret.PASS}'),
+    source.replace("['http://127.0.0.1:1/catalog']", "[{url: /, headers: {Cookie: 'secret'}}]"),
+  ]){
+    await writeFile(join(dir,'load.yaml'),bad);
+    await assert.rejects(cli('project','pack','load.yaml'));
+  }
+  await writeFile(join(dir,'load.yaml'),source);
+  await writeFile(join(dir,'purchase.js'),'changed');
+  await assert.rejects(cli('project','pack','load.yaml','--revision',revision,'--output','changed.json'),/revision/);
+  await writeFile(join(dir,'purchase.js'),"const password = 'private'");
+  await assert.rejects(cli('project','pack','load.yaml'),/private material/);
+  for(const name of ['../purchase.js','ignored.txt','/purchase.js']){
+    await writeFile(join(dir,'load.yaml'),source.replace('purchase.js',name));
+    await assert.rejects(cli('project','pack','load.yaml'));
+  }
+});

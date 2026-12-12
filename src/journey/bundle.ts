@@ -1,3 +1,4 @@
+import {parse as parseYaml} from 'yaml';
 import {createHash} from 'node:crypto';
 import {closeSync,constants,fstatSync,lstatSync,openSync,readSync,realpathSync} from 'node:fs';
 import {basename,dirname,resolve} from 'node:path';
@@ -75,6 +76,60 @@ export function readBundleFile(root:string,name:string,remaining:number,uses?:Se
   } finally {closeSync(fd);}
 }
 
+// Standard load files share the portable manifest with journeys. Read only
+// explicitly referenced scripts, never the surrounding directory or a module.
+function loadScripts(source:Buffer,entry:string){
+  let config;
+  try {config=parseYaml(source.toString('utf8'),{maxAliasCount:100,logLevel:'silent'});}
+  catch {return;}
+  if(!config||typeof config!=='object'||'version' in config||!Array.isArray(config.execution)||
+      !config.scenarios||typeof config.scenarios!=='object'||
+      !Object.values(config.scenarios).some(v=>v&&typeof v==='object'&&('requests' in v||'script' in v)))return;
+  const scripts=new Set<string>(),names=new Set<string>();
+  const invalid=():never=>{throw Error('Use named JMeter requests or a local k6 .js file with explicit concurrency and iterations.');};
+  const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
+  function strings(v:unknown,env=false){
+    if(!record(v))return invalid();
+    for(const [key,value] of Object.entries(v)){
+      if(privateField.test(key))reject(entry);
+      if(typeof value!=='string'||(env&&!/^(TARGET|TEST_[A-Z0-9_]+)$/.test(key)))invalid();
+    }
+  }
+  let users=0;
+  if(!record(config.scenarios)||Object.keys(config).some(k=>k!=='execution'&&k!=='scenarios')||
+    !config.execution.length||config.execution.length>100)invalid();
+  for(const row of config.execution){
+    const name=row?.scenario;
+    if(typeof name!=='string'||!name||name.trim()!==name||name.length>256||
+      Object.keys(row).some(k=>!['scenario','executor','iterations','concurrency','env'].includes(k))||names.has(name)||!Object.hasOwn(config.scenarios,name)||
+      ![row.concurrency,row.iterations].every(n=>Number.isSafeInteger(n)&&n>0))invalid();
+    users+=row.concurrency;
+    if(users>10000)invalid();
+    names.add(name);
+    const scenario=config.scenarios[name];
+    if(row.executor==='k6'){
+      const path=scenario?.script;
+      if(typeof path!=='string'||!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,180}\.js$/.test(path)||
+          Object.keys(scenario).length!==1)invalid();
+      if(row.env!==undefined)strings(row.env,true);
+      scripts.add(path);
+    }else{
+      if((row.executor!==undefined&&row.executor!=='jmeter')||row.env!==undefined||
+        !Array.isArray(scenario?.requests)||!scenario.requests.length||Object.keys(scenario).length!==1)invalid();
+      for(const request of scenario.requests){
+        if(typeof request==='string')continue;
+        if(!record(request)||typeof request.url!=='string')invalid();
+        for(const [key,value] of Object.entries(request)){
+          if(key==='headers')strings(value);
+          else if(!['url','label','method','body'].includes(key)||typeof value!=='string')invalid();
+        }
+      }
+    }
+  }
+  if(names.size!==Object.keys(config.scenarios).length)invalid();
+  return scripts;
+}
+
 /** Snapshot source bytes and static dependencies without resolving credentials or loading tools. */
 export function bundleJourney(file:string) {
   file=resolve(file);
@@ -84,6 +139,17 @@ export function bundleJourney(file:string) {
   const uses=new Set<string>();
   const source=readBundleFile(root,entry,16*1024*1024,uses);
   let remaining=16*1024*1024-source.length;
+  const scripts=loadScripts(source,entry);
+  if(scripts){
+    const files=Object.fromEntries([entry,...scripts].sort().map(name=>{
+      const bytes=name===entry?source:readBundleFile(root,name,remaining,uses);
+      if(bytes.includes(0)||!Buffer.from(bytes.toString('utf8')).equals(bytes))throw Error('Expected UTF-8 project file: '+name);
+      if(uses.size||/\$\{(?:secret|env)\./.test(bytes.toString('utf8')))throw Error('Load archives do not support journey bindings.');
+      if(name!==entry)remaining-=bytes.length;
+      return [name,bytes.toString('base64')];
+    }));
+    return {entry,files,bindings:{secret:[],env:[]}};
+  }
   const bundle=parseProject(source.toString('utf8'),file);
   const {project,plans}=bundle;
 

@@ -671,6 +671,40 @@ The [SDK example](../examples/journey/exchange.mjs) performs the same round trip
 
 The manifest includes referenced project files and an existing compilation lock. The bundle preserves comments and binary files using base64. It is readable by anyone holding the file. A digest detects byte changes but cannot identify its publisher. Review the code before running it. Bind named credentials on the new machine and install external dependencies separately. The scanner can reject common credential patterns but cannot recognize every sensitive value. Bundles accept up to 512 files and 16 MiB of decoded data.
 
+## Package JMeter requests and k6 together
+
+The [mixed example](../examples/mixed-load/load.yaml) runs one user per scenario for two iterations each. JMeter reads the request list. k6 runs [purchase.js](../examples/mixed-load/purchase.js) with the target from its execution row. Both point to the local library fixture.
+
+```yaml
+execution:
+  - scenario: catalog
+    concurrency: 1
+    iterations: 2
+  - scenario: purchase
+    executor: k6
+    concurrency: 1
+    iterations: 2
+    env:
+      TARGET: http://127.0.0.1:41417
+scenarios:
+  catalog:
+    requests:
+      - url: http://127.0.0.1:41417/record
+        label: Browse
+  purchase:
+    script: purchase.js
+```
+
+Preview the files and revision without starting a load test.
+
+```bash
+node dist/cli.js project pack examples/mixed-load/load.yaml --json
+```
+
+You should see only `load.yaml` and `purchase.js`. Packing reads the script without running it. Changing either file changes the revision. Keep each script beside the YAML. Use self-contained scripts and review their contents before sharing. Only `TARGET` and `TEST_*` string values are supported in the k6 environment. Keep secrets out of both files.
+
+For a managed run, replace both loopback URLs with a target you control that the worker can reach. Preview the new revision. Follow [project exchange](#exchange-projects-with-maxoperf) using `examples/mixed-load/load.yaml` and a fresh name such as `mixed`. At [registration](#register-and-launch-a-managed-revision), use `--workers 1` and omit synchronized start and runtime AI options. This development path requires a worker certified for both load executors. The preview should show two users. Check the revision and destination before authorizing traffic.
+
 ## Prepare a report without sending test traffic
 
 Run `node dist/cli.js project report RESULTS_DIRECTORY --output report.json` against a completed native journey. Add `--json` for machine-readable output. The SDK equivalent is `await externalReport(directory)`. The reader verifies the local KPI and error files, reconciles the outcome counts and emits per-second buckets with hashed labels. It omits raw messages, recordings and model responses. Hashed labels can still be correlated across reports.

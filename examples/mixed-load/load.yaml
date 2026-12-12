@@ -1,0 +1,17 @@
+execution:
+  - scenario: catalog
+    concurrency: 1
+    iterations: 2
+  - scenario: purchase
+    executor: k6
+    concurrency: 1
+    iterations: 2
+    env:
+      TARGET: http://127.0.0.1:41417
+scenarios:
+  catalog:
+    requests:
+      - url: http://127.0.0.1:41417/record
+        label: Browse
+  purchase:
+    script: purchase.js
