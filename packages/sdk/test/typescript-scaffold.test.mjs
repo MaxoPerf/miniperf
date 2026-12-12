@@ -57,6 +57,7 @@ test('packed TypeScript scaffold builds independently and a production consumer 
   const cliBin = join(project, 'node_modules', cliName, 'dist/cli.js');
   const examples = join(project, 'node_modules', cliName, 'examples/journey');
   assert.match(run(project, join(examples, 'snapshot.mjs')), /Restored [a-f0-9]{64} first\.submit/);
+  assert.match(run(project, join(examples, 'repair.mjs')), /Updated cart\.buy and preserved cart\.cancel/);
   const guidance = JSON.parse(run(project, cliBin, 'plan', join(examples, 'guidance.yaml'), '--explain', '--json'));
   assert.equal(guidance.scenarios[0].resolution[0].modeSource, 'call');
   const plugin = join(dir, 'measured-plugin');

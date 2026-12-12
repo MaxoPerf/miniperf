@@ -35,19 +35,19 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
 export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   const service = await AssistantService.create(options.workspace,{allowWrites:options.allowWrites,allowEvidenceDetails:options.allowEvidenceDetails});
   const server = new McpServer({name:'miniperf',version:'1.0.0'});
-  const flowInputs={only:z.string().min(1).optional().describe('Refresh only this pinned path, keeping other dependencies frozen. Mutually exclusive with restore.'),path:z.string().min(1),scenario:z.string().min(1),restore:z.string().regex(/^[a-f0-9]{64}$/).optional()};
+  const flowInputs={element:z.string().min(1).optional().describe('Refresh one named page locator such as shop.buy. Omit only and restore.'),only:z.string().min(1).optional().describe('Refresh only this pinned path, keeping other dependencies frozen. Mutually exclusive with restore.'),path:z.string().min(1),scenario:z.string().min(1),restore:z.string().regex(/^[a-f0-9]{64}$/).optional()};
   server.registerTool('flow_compare',{
     description:'Preview one scenario against upstream flow, instruction and page map files or a local snapshot. Returns hashes and changed paths without file contents.',
     inputSchema:flowInputs
-  },async ({path,scenario,restore,only})=>wrap(()=>service.compareFlows(path,scenario,restore,only)));
+  },async ({path,scenario,restore,only,element})=>wrap(()=>service.compareFlows(path,scenario,restore,only,element)));
   if(options.allowWrites) server.registerTool('flow_pin',{
     description:'After flow_compare, save a reviewed snapshot and update one scenario with client confirmation. Does not compile or run.',
     inputSchema:{...flowInputs,revision:z.string().regex(/^[a-f0-9]{64}$/)}
-  },async ({path,scenario,revision,restore,only},extra)=>wrap(()=>service.pinFlows(path,scenario,revision,restore,async review=>{
+  },async ({path,scenario,revision,restore,only,element},extra)=>wrap(()=>service.pinFlows(path,scenario,revision,restore,async review=>{
     const reply=await server.server.elicitInput({mode:'form',message:'Save flow snapshot and edit the selected scenario? '+review,
       requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Pin reviewed dependencies'}},required:['confirm']}},{signal:extra.signal});
     return reply.action==='accept'&&reply.content?.confirm===true;
-  },extra.signal,only)));
+  },extra.signal,only,element)));
   server.registerTool('flow_resolve',{
     description:'Inspect expanded AI steps, nested flow paths, effective modes, estimated runtime decisions and ordered guidance sources. Omits prompt and directive text. No execution or inference.',
     inputSchema:{path:z.string().min(1),scenario:z.string().optional()}

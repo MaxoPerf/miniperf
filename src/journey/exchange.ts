@@ -135,7 +135,7 @@ export async function restoreJourney(bundle:ReturnType<typeof checked>,destinati
   }
 }
 
-const help=`miniperf project pin-flows [project.yaml] --scenario NAME [--restore SNAPSHOT | --only PINNED_PATH] [--show-source] [--apply --revision SHA256]
+const help=`miniperf project pin-flows [project.yaml] --scenario NAME [--restore SNAPSHOT | --only PINNED_PATH | --element PAGE.NAME] [--show-source] [--apply --revision SHA256]
 miniperf project pack [project.yaml] [--output FILE --revision SHA256]
 miniperf project inspect BUNDLE
 miniperf project report RESULTS_DIRECTORY [--output FILE]
@@ -145,7 +145,7 @@ Use --json for automation. No command starts a test.`;
 
 export async function exchangeCommand(args:string[]){
   const {positionals:[action,path,local,...extra],values}=parseArgs({args,allowPositionals:true,options:{
-    only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
+    element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
     json:{type:'boolean'},help:{type:'boolean',short:'h'},output:{type:'string',short:'o'},revision:{type:'string'}
   }});
   if(!action||values.help){console.log(help);return 0;}
@@ -153,26 +153,30 @@ export async function exchangeCommand(args:string[]){
   const entry='miniperf.yaml';
   if(extra.length||local!==undefined&&action!=='diff'||output===''||revision==='') throw Error(help);
   if(action==='pin-flows'){
-    const {scenario,apply,restore,only}=values;
+    const {scenario,apply,restore,only,element}=values;
     if(output||!scenario||Boolean(apply)!==Boolean(revision)) throw Error(help);
     const {previewFlowSnapshot,compareFlowSources,pinJourneyFlows}=await import('./pin-flows.js');
     if(values['show-source']){
       if(apply) throw Error('Review source separately before applying.');
-      console.log(JSON.stringify(compareFlowSources(path??entry,scenario,restore,only),null,values.json?0:2));
+      console.log(JSON.stringify(compareFlowSources(path??entry,scenario,restore,only,element),null,values.json?0:2));
       return 0;
     }
-    const result=revision?await pinJourneyFlows(path??entry,scenario,revision,restore,only):
-      previewFlowSnapshot(path??entry,scenario,restore,only);
+    const result=revision?await pinJourneyFlows(path??entry,scenario,revision,restore,only,element):
+      previewFlowSnapshot(path??entry,scenario,restore,only,element);
     if(values.json) console.log(JSON.stringify(result));
     else{
       console.log((apply?'Pinned ':'Preview ')+JSON.stringify(scenario)+' · '+result.snapshot);
+      if(result.element){
+        console.log(JSON.stringify(result.element)+' · '+result.uses+(result.uses===1?' reference':' references'));
+        console.log('Selector '+result.previousStamp+' → '+result.stamp);
+      }
       for(const field of ['added','changed','removed'] as const)
         for(const name of result[field]) console.log(field+' '+JSON.stringify(name));
       if(!apply) console.log('To apply, repeat with --apply --revision '+result.revision);
     }
     return 0;
   }
-  if(values.only!==undefined||values['show-source']||values.scenario!==undefined||values.apply||values.restore!==undefined) throw Error(help);
+  if(values.element!==undefined||values.only!==undefined||values['show-source']||values.scenario!==undefined||values.apply||values.restore!==undefined) throw Error(help);
   if(action==='report'&&path&&!revision){
     const report=await externalReport(resolve(path));
     if(output) await publish(resolve(output),JSON.stringify(report)+'\n');

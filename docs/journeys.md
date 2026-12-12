@@ -772,3 +772,28 @@ scenarios:
 The explicit name chooses the locator. The `match` fields describe the observed page for review. They do not restrict navigation or select a map at runtime. Check the URL and title separately if your test requires those assertions.
 
 The [SDK example](../examples/journey/page-map.mjs) opts in with `suggestPages: true`. Suggestions cover unique, eligible AI clicks on buttons and links by accessible name or a simple CSS ID. Manual steps, pinned actions, masked controls and bound tunnel origins are excluded. Numeric and ID-like path components become `*`. Query strings and fragments are dropped. Inspect the remaining host, path, title and labels for private data before sharing. Resolve conflicting suggestions by hand. The compiler never applies or uploads them automatically.
+
+### Repair one named page element
+
+Suppose a teammate fixed the Buy button and changed Cancel in the same page map. Your test needs the Buy fix now. Run [the SDK example](../examples/journey/repair.mjs) with `node examples/journey/repair.mjs` to try this in a temporary project. It needs no browser, provider or account.
+
+For your own project, first [pin the scenario](#pin-a-scenario-to-a-reviewed-flow-version) while its locators still work. Use the names from your YAML in place of `buyer` and `cart.buy`. When the upstream map changes, inspect the affected steps and preview the proposed snapshot.
+
+```sh
+node dist/cli.js plan shop.yaml --scenario buyer --explain
+node dist/cli.js project pin-flows shop.yaml --scenario buyer --element cart.buy --show-source
+```
+
+The plan lists expanded step paths, including nested flow calls. The preview reports the number of references, old and new locator hashes and a revision for approval. The optional `--show-source` prints the full old and proposed map locally. Verify that only the intended selector changed. To keep selector text out of logs, omit this option.
+
+```sh
+node dist/cli.js project pin-flows shop.yaml --scenario buyer --element cart.buy --apply --revision REVISION
+node dist/cli.js compile shop.yaml --scenario buyer
+node dist/cli.js run shop.yaml --scenario buyer --frozen
+```
+
+All explicit references to `cart.buy` in this scenario take the new locator. Other locators, match rules, manual selectors and other scenarios retain their reviewed values. You can delete the upstream files after applying the update. Keep the new snapshot directory with your project. To undo the change, [restore the previous snapshot](#restore-a-previous-snapshot).
+
+Agents can read `pageUses` in `flow_resolve`. Pass the same `element` to `flow_compare` and `flow_pin` with the returned revision and client confirmation. The agent receives hashes and paths without the selector source. The SDK equivalents are `previewPageElement(file, scenario, element)` and `pinPageElement(file, scenario, element, revision)`.
+
+Use a static named selector or an ordered list such as `buy: {locators: [{by: id, value: buy}, {by: css, value: ".buy"}]}`. A repair replaces the ordered list as a unit. The list supports `id`, `name`, `css`, `xpath` and `linktext`. If the element is missing, unreferenced or shared under another binding, inspect the source and review the full dependency change. If the revision is stale, compare again. Never reuse an approval from a whole-file update.

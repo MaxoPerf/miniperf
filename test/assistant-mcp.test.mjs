@@ -248,3 +248,24 @@ test('agent and SDK agree on frozen per-user variable lifetime',async t=>{
   await writeFile(file,project.replace('virtualUser','iteration'));
   assert.equal((await check()).isError,true);
 });
+
+test('agent refreshes only the reviewed element and sees stamps without locator text',async t=>{
+  const {client,dir}=await setup(t,true);
+  const page=join(dir,'shop.yaml');
+  await writeFile(join(dir,'test.yml'),'pages: {shop: shop.yaml}\nscenarios: {main: {steps: [{click: shop.buy},{click: shop.cancel}]}}');
+  await writeFile(page,'elements: {buy: {css: "#private"}, cancel: {css: "#stay"}}');
+  const call=(name,args={})=>client.callTool({name,arguments:{path:'test.yml',scenario:'main',...args}});
+  const initial=body(await call('flow_compare'));
+  assert.equal(body(await call('flow_pin',{revision:initial.revision})).snapshot,initial.snapshot);
+  const before=body(await call('flow_resolve')).scenarios[0].pageUses;
+  await writeFile(page,'elements: {buy: {css: "#changed"}, cancel: {css: "#unapproved"}}');
+  const element='shop.buy';
+  const review=body(await call('flow_compare',{element}));
+  assert.equal(review.previousStamp,before[0].stamp);
+  assert.equal((await call('flow_pin',{revision:review.revision,element:'shop.cancel'})).isError,true);
+  assert.equal(body(await call('flow_pin',{revision:review.revision,element})).snapshot,review.snapshot);
+  const after=body(await call('flow_resolve')).scenarios[0].pageUses;
+  assert.equal(after[0].stamp,review.stamp);
+  assert.deepEqual(after[1],before[1]);
+  assert.doesNotMatch(JSON.stringify({before,after,review}),/#private|#stay|#changed|#unapproved/);
+});

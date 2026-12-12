@@ -18,7 +18,7 @@ type CompileSettings=Settings & {suggestPages?:boolean;onQuestion?:import('./que
 
 type PlanOptions=Selection & {profile?:string;explain?:boolean;showGuidance?:boolean};
 export function planJourney(path:string,options:PlanOptions & {explain:true}):ReturnType<typeof explainProject>;
-export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<typeof summarizeProject>[number] & Partial<Pick<ReturnType<typeof explainProject>[number],'resolution'|'runtimeAI'|'tunnels'>>>;
+export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<typeof summarizeProject>[number] & Partial<Pick<ReturnType<typeof explainProject>[number],'resolution'|'runtimeAI'|'tunnels'|'pageUses'>>>;
 export function planJourney(path:string,options:PlanOptions={}) {
   if(options.showGuidance&&!options.explain) throw Error('Use --explain with --show-guidance');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);

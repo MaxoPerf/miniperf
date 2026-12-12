@@ -1,7 +1,7 @@
 import {z} from 'zod';
 
 const text=z.string().min(1).max(8192);
-const locators=z.array(z.strictObject({
+export const locators=z.array(z.strictObject({
   by:z.enum(['id','name','css','xpath','linktext']),value:text
 })).min(1).max(100);
 const target=z.union([

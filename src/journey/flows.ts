@@ -138,6 +138,8 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
   const pins:Record<string,FlowPin> = Object.create(null);
   const sources:Record<string,FlowSource> = Object.create(null);
   const resolution:Resolution[]=[];
+  const pageUses:{file:string;target:string;path:string;stamp:string}[]=[];
+  const otherFiles=new Set<string>();
   const documents = new Map<string,Fields>();
   const local = (path:string) => {
     const key = relative(base,path);
@@ -152,6 +154,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     const path = named ? 'flows/'+ref+'.yaml' : ref;
     const directory = named || path.startsWith('flows/') ? base : resolve(base,dirname(parent));
     const key = external ? ref : local(resolve(directory,path));
+    if(kind!=='page')otherFiles.add(key);
     if (pins[key]) return key;
     const pinned = options.pins && Object.hasOwn(options.pins,key) ? options.pins[key] : undefined;
     let content:string;
@@ -199,7 +202,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
       throw Error('Invalid AI mode in '+scope);
     return {mode,modeSource:scope};
   }
-  function pageTarget(step:Fields) {
+  function pageTarget(step:Fields,path:string) {
     for (const action of ['click','doubleClick','contextClick','mouseDown','mouseUp','mouseOver','mouseOut','submit',
       'type','typeSecret','keys','press','select','editContent','wait','waitFor','hover','assert','read',
       'assertText','assertValue','storeText','storeValue','storeAttribute','upload','check','uncheck']) {
@@ -208,9 +211,12 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
       if (typeof target!=='string') continue;
       const [page,element,...extra]=target.split('.');
       if (!element || extra.length || !options.pages || !Object.hasOwn(options.pages,page)) continue;
-      const map=document(load(options.pages[page],'','page'));
+      const file=load(options.pages[page],'','page');
+      const map=document(file);
       const locator=record(map.elements) && own(map.elements,element);
       if (!record(locator)) throw Error(`Unknown page element ${target}`);
+      const stamp=createHash('sha256').update(JSON.stringify(Object.entries(locator).sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
+      pageUses.push({file,target,path,stamp});
       const details=record(field)?{...field}:{};
       delete details.target;
       if (Object.keys(details).some(key=>Object.hasOwn(locator,key))) throw Error(`Conflicting locator for ${target}`);
@@ -279,7 +285,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
               ...(effective.length?{directives:effective.map(item=>item.text)}:{})};
           }
         }
-        pageTarget(step);
+        pageTarget(step,output);
         for (const body of ['steps','then','else','do']) {
           if (Array.isArray(step[body])) step[body]=walk(step[body],file,stack,directives,mode,path+'.'+body,output+'.'+body,0,prefix);
         }
@@ -294,7 +300,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
   const scenario=options.scenario??{};
   const common=[...guidance(shared,'','workspace'),...guidance(options,'','project'),...guidance(scenario,'','scenario')];
   const mode=choose(choose(choose(undefined,shared.mode,'workspace'),options.mode,'project'),scenario.mode,'scenario');
-  return {steps:walk(steps,'',[],common,mode,'steps','steps'),pins,sources,resolution};
+  return {steps:walk(steps,'',[],common,mode,'steps','steps'),pins,sources,resolution,pageUses,otherFiles};
 }
 
 export function expandFlows(steps:unknown[],root:string,options?:FlowOptions):unknown[] {

@@ -24,7 +24,7 @@ export function only(value:Fields, allowed:string[], where:string) {
   for (const key of Object.keys(value)) if (!allowed.includes(key)) throw Error(where+': unsupported option '+key);
 }
 export interface Journey {
-  name:string; executor:string; scenarioId?:string; flowPins:Pins; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
+  name:string; executor:string; scenarioId?:string; flowPins:Pins; pageUses?:ReturnType<typeof resolveFlows>['pageUses']; otherFiles?:Set<string>; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
 }
 
 export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[]) {
@@ -66,7 +66,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     }
     const snapshot=typeof upstream==='object'?{pins:upstream,hashes:{}}:
       !upstream&&scenario.flowSnapshot!==undefined?readSnapshot(root,scenario.flowSnapshot):undefined;
-    const {steps,pins,resolution}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
+    const {steps,pins,resolution,pageUses,otherFiles}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
       pins:snapshot?.pins,frozen:!!snapshot,...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
       pages:project.pages as Record<string,string>|undefined
     });
@@ -80,7 +80,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const target=scenario.browser??project.browser??'chrome';
     const browsers=browserOverride??list(scenario.browsers??[typeof target==='string'?target:fields(target,'browser').name??'chrome'],name+'.browsers');
     if(!browsers.length||browsers.some(v=>typeof v!=='string'||!v.trim())||new Set(browsers).size!==browsers.length) throw Error(name+': expected distinct browser names');
-    plans.push({name,executor:row.executor??'journey',flowPins:pins,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
+    plans.push({name,executor:row.executor??'journey',flowPins:pins,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
   }
   if(!plans.length) throw Error('No matching execution');
   return {project,root,plans,file,dependencies};
@@ -102,6 +102,7 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
   const runBudget=sharedBudget(estimates);
   return summaries.map((summary,index)=>({...summary,
     ...(bundle.plans[index].scenario.flowSnapshot?{flowSnapshot:bundle.plans[index].scenario.flowSnapshot}:{}),
+    pageUses:bundle.plans[index].pageUses??[],
     tunnels:tunnelNames(bundle,bundle.plans[index],profile),
     runtimeAI:{...estimates[index],runBudget},
     resolution:bundle.plans[index].resolution.map(({guidance,...item})=>({
