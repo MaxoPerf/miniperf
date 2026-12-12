@@ -458,6 +458,40 @@ node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --apply -
 
 Open **Local results** on the MaxoPerf project page to inspect totals, failures and percentile timings. Anyone with project viewing access can inspect these external summaries. The revision associates a report with a snapshot. It cannot prove which code produced the samples. Transfers never start a managed test or allocate runners.
 
+### Share projects from an editor agent
+
+Start the local stdio server with one workspace and one named MaxoPerf destination. Use the same environment variables as the CLI example above. Supply only the name of the token variable in the server arguments.
+
+```bash
+node dist/cli.js mcp --workspace "$PWD" --allow-cloud \
+  --origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" \
+  --name library --token-env MAXOPERF_TOKEN
+```
+
+This enables read-only comparisons. Add `--allow-writes` to enable `cloud_apply` and the local editing tools. Use a client that supports MCP form elicitation and shows the confirmation to a human. Access to cloud transfers and permission to run local HTTP tests are independent.
+
+Call `cloud_preview` with one of these inputs. Paths are relative to the workspace.
+
+| Goal | Tool arguments |
+| --- | --- |
+| Compare both copies | `{"schemaVersion":"1.0.0","action":"diff","path":"miniperf.yaml"}` |
+| Publish reviewed files | `{"schemaVersion":"1.0.0","action":"push","path":"miniperf.yaml"}` |
+| Download into a new directory | `{"schemaVersion":"1.0.0","action":"pull","path":"library-copy"}` |
+| Share an external report | `{"schemaVersion":"1.0.0","action":"upload-results","path":"results"}` |
+
+For synchronization, compare first, choose which copy to keep and preview that direction. Add `at` with a full revision hash to compare, pull or attach results to that exact revision. A push always checks the latest head. Pull accepts a fresh directory name at the workspace root with letters, digits, underscores or dashes.
+
+Review the destination, revision, file counts and binding counts. Inspect actual source, comments, datasets and tool code locally before authorizing a push. For a report, check the project revision and report digest. Confirm the revision matches the run yourself. MiniPerf cannot establish that relationship from the local results alone.
+
+For a write, pass the returned ID to `cloud_apply` as `{"schemaVersion":"1.0.0","previewId":"REPLACE_WITH_PREVIEW_ID"}`. Read the client prompt before approving. The server checks the files and remote state again after approval. Each ID lasts five minutes, works once in the same session and expires when you request another preview. If approval fails or the connection closes during a write, compare the destination again before retrying. No transfer starts a test.
+
+The [Node MCP client example](../examples/journey/cloud-agent.mjs) runs from a built checkout. It starts a scoped server for each invocation. The second command requests interactive confirmation before sending files.
+
+```bash
+node examples/journey/cloud-agent.mjs diff examples/journey/miniperf.yaml library
+node examples/journey/cloud-agent.mjs push examples/journey/miniperf.yaml library --apply
+```
+
 ### Reproduce a run after the project changes
 
 Save the 64-character revision from the original push receipt. If a teammate updates the project, use that saved value for REVISION below. These commands compare your current files to the selected revision, inspect its contents and restore them into a new directory.

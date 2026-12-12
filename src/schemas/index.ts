@@ -6,6 +6,7 @@ import type { SampleKind } from '../results.js';
 import {readGauges, type GaugeRow} from '../kpi-gauges.js';
 import { outcomeSegmentErrors } from '../outcome-segments.js';
 import { mcpReadToolSchema } from '@maxoperf/miniperf-sdk';
+import {cloudSchemas} from './mcp-cloud.js';
 import {operatorSchemas} from './mcp-operator.js';
 import {z} from 'zod';
 import { controlSchemas } from './control-config.js';
@@ -224,14 +225,14 @@ for (const version of ['1.0.0', '1.1.0'] as const) {
   const registrationSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:native-control-registration:${version}`, title: 'Native control capability declaration', type: 'object', properties: { capabilities: { type: 'array', items: { type: 'object', properties: {kind: str, unit: str, ...(version === '1.1.0' ? {direction: { enum: ['increase-only'], 'x-since': '1.1.0' }} : {})}, required: ['kind'], additionalProperties: true } } }, required: ['capabilities'], additionalProperties: true };
   entries.push({ id: 'native-control-registration', version, owner: 'miniperf-sdk', producers: ['native adapters'], consumers: ['control registry'], schema: registrationSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(registrationSchema)).digest('hex')}`, changes: version === '1.0.0' ? 'Initial capability declaration' : 'Add optional direction restriction' });
 }
-for (const [tool, shapes] of Object.entries(operatorSchemas)) {
+for (const [tool, shapes] of Object.entries({...operatorSchemas,...cloudSchemas})) {
   for (const [direction, shape] of Object.entries(shapes)) {
     const id = 'mcp-'+tool.replaceAll('_','-')+'-'+direction;
     const schema = {...z.toJSONSchema(shape), $id:'urn:miniperf:'+id+':1.0.0'};
     entries.push({id,version:'1.0.0',owner:'miniperf',producers:[direction==='input'?'MCP client':'local MCP server'],
       consumers:[direction==='input'?'local MCP server':'MCP client'],schema,
       digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
-      changes:'Initial version of the opt-in local operator tool '+direction+'.'});
+      changes:'Initial version of the opt-in '+(tool.startsWith('cloud_')?'cloud transfer':'local operator')+' tool '+direction+'.'});
   }
 }
 for (const item of controlSchemas) entries.push({ ...item, owner:'miniperf', producers:['configuration authors'], consumers:['load adapter'], digest:`sha256:${createHash('sha256').update(JSON.stringify(item.schema)).digest('hex')}`, changes:'Initial explicit control configuration' });

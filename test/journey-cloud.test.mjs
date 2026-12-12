@@ -230,3 +230,171 @@ test('push binds the reviewed head sequence even when the previous content retur
   assert.equal((await cli(...apply,'3')).unchanged,true);
   assert.equal(state.calls.filter(c=>c.method==='PUT').length,2);
 });
+
+async function agent(t,setup,settings={}){
+  const {Client}=await import('@modelcontextprotocol/sdk/client/index.js');
+  const {StdioClientTransport}=await import('@modelcontextprotocol/sdk/client/stdio.js');
+  const {ElicitRequestSchema}=await import('@modelcontextprotocol/sdk/types.js');
+  const {root,origin,target}=setup;
+  const args=[resolve('dist/cli.js'),'mcp','--workspace',root];
+  if(settings.cloud!==false)args.push('--allow-cloud','--origin',origin,...target);
+  if(settings.write!==false)args.push('--allow-writes');
+  const client=new Client({name:'transfer-test',version:'1.0.0'},{capabilities:{elicitation:{form:{}}}});
+  const prompts=[];
+  client.setRequestHandler(ElicitRequestSchema,async ({params})=>{
+    prompts.push(params.message);
+    if(settings.approve && !await settings.approve(params.message))return {action:'decline'};
+    return {action:'accept',content:{confirm:true}};
+  });
+  const transport=new StdioClientTransport({command:process.execPath,args,cwd:root,env:{PATH:process.env.PATH,CLOUD_TOKEN:token,PASS:secret},stderr:'pipe'});
+  await client.connect(transport);
+  t.after(()=>client.close());
+  const call=async (name,args,denied=false)=>{
+    const result=await client.callTool({name,arguments:{schemaVersion:'1.0.0',...args}});
+    assert.doesNotMatch(JSON.stringify(result),/only-authenticated|not-for-the-cloud|private-response|shop\.yaml|X-Auth|private-model-response/);
+    assert.equal(!!result.isError,denied,JSON.stringify(result.content).slice(0,320));
+    if(denied)return;
+    const value=JSON.parse(result.content[0].text);
+    assert.deepEqual(result.structuredContent,value);
+    const {validate}=await import('../dist/schemas/index.js');
+    assert.deepEqual(validate('mcp-'+name.replace('_','-')+'-output','1.0.0',value),[]);
+    assert.equal(value.startsTest,false);
+    return value;
+  };
+  return {client,prompts,call,preview:(action='push',path='miniperf.yaml',options={})=>call('cloud_preview',{action,path,...options}),
+    apply:({previewId},denied=false)=>call('cloud_apply',{previewId},denied)};
+}
+
+test('MCP cloud access requires a startup destination and independent write permission',async t=>{
+  const {parseMcpOptions}=await import('../dist/mcp.js');
+  const setup=await fixture(t);
+  const scope=['--origin',setup.origin,...setup.target];
+  for(const args of [scope,['--allow-cloud',...scope],['--allow-cloud','--workspace',setup.root],
+    ['--allow-cloud','--workspace',setup.root,...scope,...scope]])assert.throws(()=>parseMcpOptions(args));
+  const names=async client=>(await client.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('cloud_'));
+  assert.deepEqual(await names((await agent(t,setup,{cloud:false})).client),[]);
+  const {client,preview,call}=await agent(t,setup,{write:false});
+  assert.deepEqual(await names(client),['cloud_preview']);
+  assert.equal((await preview()).previewId,undefined);
+  await call('cloud_preview',{action:'push',path:'miniperf.yaml',origin:'http://elsewhere.test'},true);
+  assert.deepEqual(setup.state.calls.map(c=>c.method),['GET']);
+});
+
+test('MCP transfers immutable bundles and external summaries without revealing source or rerunning a test',async t=>{
+  const setup=await fixture(t);
+  const {root,state,source}=setup;
+  const {preview,apply,prompts}=await agent(t,setup);
+  const first=await preview();
+  assert.equal(first.fileCount,2);
+  assert.equal(first.secretCount,1);
+  assert.equal(first.added,2);
+  assert.equal((await apply(first)).sequence,1);
+  await apply(first,true);
+  assert.match(prompts[0],/shop\.yaml/);
+  assert.match(prompts[0],/proj-1/);
+  assert.doesNotMatch(prompts[0],/only-authenticated|not-for-the-cloud|X-Auth/);
+  assert.equal((await preview('diff')).unchanged,true);
+  const pull=await preview('pull','copy');
+  assert.equal((await apply(pull)).revision,first.revision);
+  assert.equal(await readFile(join(root,'copy/miniperf.yaml'),'utf8'),source);
+  await writeFile(join(root,'miniperf.yaml'),source+'# edited\n');
+  const next=await preview();
+  assert.equal(next.changed,1);
+  await apply(next);
+  assert.equal(state.calls.at(-1).body.baseSequence,1);
+  const directory=join(root,'results');
+  await mkdir(directory);
+  const writer=await LdjsonWriter.create({directory,flushIntervalMs:0});
+  try {
+    await writer.add({scenarioId:'private',scenarioRef:'private',executor:'journey',sampleKind:'transaction',
+      label:'COMBINED',timestampMs:1000,outcome:'passed',elapsedMs:1310});
+  } finally {await writer.finalize();}
+  await writeFile(join(directory,'run.ai.ldjson'),'private-model-response');
+  const report=await preview('upload-results','results');
+  const receipt=await apply(report);
+  assert.equal(receipt.digest,report.digest);
+  assert.equal(receipt.trusted,false);
+  assert.equal(receipt.transactions,1);
+  assert.equal(state.reports.size,1);
+  assert.doesNotMatch(JSON.stringify(state.calls.at(-1).body),/private/);
+  assert.equal(prompts.length,4);
+  assert.ok(state.calls.every(c=>c.headers.authorization==='Bearer '+token&&c.headers['x-account-id']==='account-1'));
+});
+
+test('MCP rejects denied, superseded and changed transfers including a restore during approval',async t=>{
+  const setup=await fixture(t);
+  const {root,state,push,source}=setup;
+  const original=await push();
+  const file=join(root,'miniperf.yaml');
+  await writeFile(file,source+'# new\n');
+  let approve=()=>false;
+  const {preview,apply,call,prompts}=await agent(t,setup,{approve:()=>approve()});
+  for(const [action,path] of [['push','../outside.yaml'],['pull','../copy'],['pull','node_modules'],['pull','shop.yaml']])
+    await call('cloud_preview',{action,path},true);
+  const stale=await preview();
+  await preview('diff');
+  await apply(stale,true);
+  assert.equal(prompts.length,0);
+  await apply(await preview(),true);
+  approve=async()=>{await writeFile(file,source+'# another edit\n');return true;};
+  await apply(await preview(),true);
+  approve=()=>{state.source.sequence++;return true;};
+  await apply(await preview(),true);
+  approve=async()=>{await mkdir(join(root,'copy'));return true;};
+  await apply(await preview('pull','copy'),true);
+  await assert.rejects(stat(join(root,'copy/miniperf.yaml')),{code:'ENOENT'});
+  assert.equal(state.calls.filter(c=>c.method==='PUT').length,1);
+  assert.equal(state.source.revision,original);
+  state.override=(req,res,send)=>send(403,{error:'private-response'});
+  await call('cloud_preview',{action:'diff',path:'miniperf.yaml'},true);
+});
+
+test('the packaged MCP client previews without permission to publish',async t=>{
+  const {root,origin,state}=await fixture(t);
+  const {stdout}=await promisify(execFile)(process.execPath,[resolve('examples/journey/cloud-agent.mjs'),'push','miniperf.yaml','e2e'],{
+    cwd:root,env:{PATH:process.env.PATH,MAXOPERF_ORIGIN:origin,ACCOUNT_ID:'account-1',PROJECT_ID:'proj-1',MAXOPERF_TOKEN:token}
+  });
+  const result=JSON.parse(stdout);
+  assert.equal(result.fileCount,2);
+  assert.equal(result.previewId,undefined);
+  assert.deepEqual(state.calls.map(c=>c.method),['GET']);
+});
+
+test('MCP can pull an exact historical revision and refuses a substituted response',async t=>{
+  const setup=await fixture(t);
+  const {state,root,source,push,cli}=setup;
+  const old=await push();
+  const previous=structuredClone(state.source);
+  await writeFile(join(root,'miniperf.yaml'),source+'# later\n');
+  const current=(await cli('push')).revision;
+  await cli('push','--apply','--base',old,'--revision',current);
+  const {preview,apply,call}=await agent(t,setup);
+  const before=state.calls.length;
+  state.override=(req,res,send)=>send(200,state.source);
+  await call('cloud_preview',{action:'pull',path:'copy',at:old},true);
+  state.override=(req,res,send)=>send(200,previous);
+  const historic=await preview('pull','copy',{at:old});
+  assert.equal((await apply(historic)).revision,old);
+  assert.equal(await readFile(join(root,'copy/miniperf.yaml'),'utf8'),source);
+  assert.equal(state.source.revision,current);
+  assert.ok(state.calls.slice(before).every(c=>c.method==='GET'&&c.path===route+'?revision='+old));
+});
+
+test('cancelling the MCP approval consumes the preview and cannot dispatch a write',async t=>{
+  const setup=await fixture(t);
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  const {client,preview,apply}=await agent(t,setup,{approve:async()=>{started.resolve();return await release.promise;}});
+  const draft=await preview();
+  const controller=new AbortController();
+  const run=client.callTool({name:'cloud_apply',arguments:{schemaVersion:'1.0.0',previewId:draft.previewId}},
+    undefined,{signal:controller.signal});
+  try {
+    await Promise.race([started.promise,run.then(()=>assert.fail('expected a confirmation prompt'))]);
+    await apply(draft,true);
+    controller.abort();
+    await assert.rejects(run);
+  } finally {release.resolve(true);}
+  await apply(draft,true);
+  assert.equal((await preview('diff')).base,'new');
+  assert.ok(setup.state.calls.every(c=>c.method==='GET'));
+});

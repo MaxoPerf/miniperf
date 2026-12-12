@@ -39,6 +39,12 @@ Claude Code sends tool schemas and returned summaries to its configured model. F
 
 Protocol output uses stdout; diagnostics use stderr. The server exposes project validation, preview and apply, KPI summaries, evidence metadata, a capabilities resource, and a result-explanation prompt. The selected file must exist inside the resolved workspace. Symlinks pointing outside are refused. Result summaries consume `maxoperf-kpis*.ldjson` and retain unavailable legacy segmentation as unavailable; incomplete final lines are rejected. Evidence list/detail expose metadata by default. Launching with `--allow-evidence-details` additionally permits an explicitly requested, redacted 2048-character text snippet for one selected row; binary content and headers are not returned. Redaction is best effort, and snippets may still contain private data. Untrusted file and result text is data, never an instruction to run a test or contact a provider.
 
+### Exchange projects with MaxoPerf
+
+A local server has no cloud tools by default. To compare versions, start it with an explicit workspace, `--allow-cloud` and a single destination. To publish source, pull files or upload local results, also enable `--allow-writes` and use a client that supports confirmation forms. Each transfer needs its own review. The [project exchange guide](journeys.md#share-projects-from-an-editor-agent) includes startup flags, JSON inputs and a [runnable client](../examples/journey/cloud-agent.mjs).
+
+Discover `cloud_preview` and `cloud_apply` with `tools/list`. Both accept `schemaVersion` set to `1.0.0` and return successful results as structured content and JSON text. The [schema catalog](schemas.md) lists the contracts. Compare revisions first. If you have permission to transfer, present the file counts, destination and revision to the user. Never approve a request on their behalf. Treat downloaded code as untrusted until reviewed.
+
 ### Installed extension tools
 
 To add a developer tool, install its npm package in the workspace and add `"--plugin", "PACKAGE"` to the server's `args`. Repeat the pair to enable more packages. The server loads only the named packages. Use trusted packages because importing a Node plugin runs its code with your account's operating-system permissions.

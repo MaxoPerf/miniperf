@@ -1,3 +1,4 @@
+import type {CloudScope} from './journey/cloud.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -8,15 +9,24 @@ import { AssistantService } from './assistant/service.js';
 const filter = z.object({scenarioId:z.string().optional(),scenarioRef:z.string().optional(),executor:z.string().optional(),label:z.string().optional(),sampleKind:z.enum(['transaction','step','request']).optional(),stepLabel:z.string().optional(),outcome:z.enum(['all','passed','failed_error_code','failed_assertion']).optional(),fromMs:z.number().int().optional(),toMs:z.number().int().optional()}).strict();
 const text = (value:unknown) => ({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 const wrap = async (fn:()=>Promise<unknown>) => { try { return text(await fn()); } catch (error) { return {isError:true,...text({error:error instanceof Error ? error.message : 'Operation failed'})}; } };
-interface McpOptions {workspace:string; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; plugins?:readonly string[]}
-export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN]';
+interface McpOptions {workspace:string; cloud?:CloudScope; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; plugins?:readonly string[]}
+export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN] [--allow-cloud --origin URL --account ID --project ID --name NAME --token-env VARIABLE]';
 export function parseMcpOptions(args: readonly string[]): McpOptions {
   let workspace: string | undefined, allowLocalRun: string | undefined;
   const plugins: string[] = [];
+  const scope:Partial<CloudScope>={};
+  let cloud=false;
   let allowWrites = false, allowEvidenceDetails = false;
   for (let i=0; i<args.length; i++) {
     const flag = args[i];
-    if (flag === '--allow-writes') allowWrites = true;
+    if(flag==='--allow-cloud'&&!cloud) cloud=true;
+    else if(['--origin','--account','--project','--name','--token-env'].includes(flag)){
+      const key=flag.slice(2) as keyof CloudScope;
+      const value=args[++i];
+      if(!value||value.startsWith('-')||scope[key]!==undefined) throw new CliArgumentError(mcpUsage);
+      scope[key]=value;
+    }
+    else if (flag === '--allow-writes') allowWrites = true;
     else if (flag === '--allow-evidence-details') allowEvidenceDetails = true;
     else if (flag === '--workspace' || flag === '--plugin' || flag === '--allow-local-run') {
       const value = args[++i];
@@ -30,7 +40,9 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
     } else throw new CliArgumentError(mcpUsage);
   }
   if(allowLocalRun!==undefined && workspace===undefined)throw new CliArgumentError('Local run access requires an explicit --workspace');
-  return {workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
+  if(cloud?(!workspace||Object.keys(scope).length!==5):Object.keys(scope).length>0)
+    throw new CliArgumentError('Cloud access requires --allow-cloud, explicit --workspace and one complete cloud destination. '+mcpUsage);
+  return {...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
 }
 export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   const service = await AssistantService.create(options.workspace,{allowWrites:options.allowWrites,allowEvidenceDetails:options.allowEvidenceDetails});
@@ -71,7 +83,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   server.registerTool('results_explain',{description:'Compute a bounded filtered summary from local sample observations.',inputSchema:{path:z.string().min(1),filter:filter.optional()}},async ({path,filter})=>wrap(()=>service.results(path,filter)));
   server.registerTool('evidence_list',{description:'List selected failed-exchange metadata, without raw bodies.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1)}},async ({path,scenarioId})=>wrap(()=>service.evidence(path,scenarioId)));
   server.registerTool('evidence_detail',{description:'Read selected failed-exchange metadata; body snippets require explicit session access.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1),index:z.number().int().nonnegative(),includeBody:z.boolean().optional()}},async ({path,scenarioId,index,includeBody})=>wrap(()=>service.evidence(path,scenarioId,index,includeBody)));
-  server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,writesEnabled:options.allowWrites === true,trafficControl:options.allowLocalRun!==undefined,hosted:false,evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
+  server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,writesEnabled:options.allowWrites === true,trafficControl:options.allowLocalRun!==undefined,hosted:false,...(options.cloud?{cloudPreview:true,cloudApply:options.allowWrites===true}:{}),evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
   server.registerPrompt('explain_results',{description:'Explain a selected result cohort using a local results summary.',argsSchema:{question:z.string()}},({question})=>({messages:[{role:'user',content:{type:'text',text:`Explain the results with precise units and state missing evidence. User question: ${question}`}}]}));
   await registerPluginTools(server,service,options.workspace,options.plugins ?? [],filter);
   if(options.allowLocalRun!==undefined) {
@@ -98,12 +110,16 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     }));
     server.server.onclose=()=>{session.abort();void close().catch(()=>{process.exitCode=1;});};
   }
+  if(options.cloud) {
+    const {registerCloud}=await import('./assistant/cloud.js');
+    registerCloud(server,service,options.cloud,options.allowWrites===true);
+  }
   return server;
 }
 export async function runMcpServer(options: McpOptions): Promise<void> {
   const server = await createMcpServer(options);
   await server.connect(new StdioServerTransport());
-  if(options.allowLocalRun!==undefined) {
+  if(options.allowLocalRun!==undefined||options.cloud) {
     const stop=()=>{void server.close().catch(()=>{process.exitCode=1;});};
     const cleanup=server.server.onclose;
     server.server.onclose=()=>{

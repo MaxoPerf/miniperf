@@ -219,6 +219,21 @@ export class AssistantService {
       throw Error('Cannot compile journey. Check the project and its dependencies locally.');
     }
   }
+  async transferPath(path:string,action:'push'|'pull'|'diff'|'upload-results') {
+    if(action==='pull'){
+      if(!/^[a-zA-Z0-9_-][a-zA-Z0-9_-]{0,99}$/.test(path)||
+          /^(node_modules|con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(path)||await realpath(this.root)!==this.root)
+        throw Error('Choose a new directory in the workspace root.');
+      const out=join(this.root,path);
+      try {await lstat(out);} catch(error) {
+        if((error as NodeJS.ErrnoException).code==='ENOENT') return out;
+        throw error;
+      }
+      throw Error('Output already exists.');
+    }
+    if(action!=='upload-results'&&!/\.ya?ml$/i.test(path)) throw Error('Expected a YAML project.');
+    return this.path(path,true);
+  }
   async projectManifest(path:string){
     try {
       if(!/\.ya?ml$/i.test(path)) throw Error();

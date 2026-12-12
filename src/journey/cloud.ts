@@ -33,7 +33,9 @@ const receipt=z.object({revision:sha,digest:sha,sequence:z.int().positive()});
 const envelope=z.object({revision:sha,digest:sha.optional(),sequence:z.int().positive().optional(),payload:z.object({revision:sha}).passthrough()});
 class CloudError extends Error {}
 
-function target(v:Options) {
+export type CloudScope=Required<Pick<Options,'origin'|'account'|'project'|'name'|'token-env'>>;
+export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSignal) {
+  if(v.at!==undefined&&!sha.safeParse(v.at).success) throw Error('Invalid selected revision.');
   const {account,project,name,origin}=v;
   const id=/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$/;
   if(!account||!project||!name||!id.test(account)||!id.test(project)||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(name))
@@ -53,7 +55,7 @@ function target(v:Options) {
     const max=write?65536:24*1024*1024;
     try {
       const response=await fetch(endpoint+(report?'/reports':!write&&v.at?'?revision='+v.at:''),{
-        method:write?'PUT':'GET',redirect:'error',signal:AbortSignal.timeout(30000),
+        method:write?'PUT':'GET',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(30000),...(signal?[signal]:[])]),
         headers:{Authorization:'Bearer '+token,'X-Account-Id':destination.account,Accept:'application/json',
           ...(write?{'Content-Type':'application/json'}:{})},
         body:write?JSON.stringify(body):undefined
@@ -107,11 +109,18 @@ function target(v:Options) {
       throw Error('Cloud receipt mismatch. Verify the destination before retrying.');
     return result.data;
   }
-  return {destination,read,write};
+  function push(local:Bundle,base:string,baseSequence?:number) {
+    const {revision}=local.summary;
+    return write({base:base==='new'?null:base,...(baseSequence?{baseSequence}:{}),payload:{...local.payload,revision}},revision,revision);
+  }
+  function upload(report:Awaited<ReturnType<typeof externalReport>>,revision:string) {
+    return write({revision,payload:report},revision,report.contentSha256,true);
+  }
+  return {destination,read,push,upload};
 }
 
 type Bundle=ReturnType<typeof checked>;
-function changes(previous:Bundle|null,next:Bundle) {
+export function changes(previous:Bundle|null,next:Bundle) {
   const before=new Map(previous?.summary.assets.map(a=>[a.path,a.sha256]));
   const after=new Map(next.summary.assets.map(a=>[a.path,a.sha256]));
   return {
@@ -121,7 +130,7 @@ function changes(previous:Bundle|null,next:Bundle) {
   };
 }
 
-function manifest(bundle:Bundle) {
+export function manifest(bundle:Bundle) {
   const {bindings}=bundle.summary;
   const missing=(keys:string[])=>keys.filter(key=>!Object.hasOwn(process.env,key));
   const localReferences=Object.entries(bundle.payload.files).filter(([,data])=>
@@ -152,7 +161,7 @@ export async function cloudCommand(args:string[]):Promise<number> {
   if(sequence!==undefined && (direction!=='push'||!v.apply||v.base==='new'||
       !/^[1-9][0-9]*$/.test(sequence)||!Number.isSafeInteger(Number(sequence))))
     throw Error('Use --base-sequence with the positive sequence from the push preview for an existing project.');
-  const cloud=target(v);
+  const cloud=cloudTarget(v);
   const local=direction==='push'||direction==='diff'||action==='sync'?journeyBundle(path??'miniperf.yaml'):null;
   const report=direction==='upload-results'?await externalReport(path):null;
   const remote=await cloud.read();
@@ -207,7 +216,7 @@ export async function cloudCommand(args:string[]):Promise<number> {
   if(report) {
     const digest=report.contentSha256;
     if(v.apply&&v.digest!==digest) throw Error('Review the report and supply its current --digest SHA256.');
-    const saved=v.apply?await cloud.write({revision,payload:report},revision,digest,true):undefined;
+    const saved=v.apply?await cloud.upload(report,revision):undefined;
     return show({digest,provenance:report.provenance,trusted:report.trusted,sequence:saved?.sequence,
       transactions:report.transaction.count,steps:report.step.count,requests:report.request.count});
   }
@@ -221,6 +230,6 @@ export async function cloudCommand(args:string[]):Promise<number> {
   if(!unchanged&&sequence!==undefined&&Number(sequence)!==remote?.sequence)
     throw Error('Revision conflict. The cloud sequence changed. Preview the push again.');
   const saved=v.apply&&!unchanged
-    ?await cloud.write({base:base==='new'?null:base,...(sequence?{baseSequence:Number(sequence)}:{}),payload:{...local.payload,revision}},revision,revision):undefined;
+    ?await cloud.push(local,base,sequence?Number(sequence):undefined):undefined;
   return show({...manifest(local),...changes(remote,local),unchanged,sequence:saved?.sequence});
 }

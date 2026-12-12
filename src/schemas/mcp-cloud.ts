@@ -1,0 +1,25 @@
+import {z} from 'zod';
+
+const version={schemaVersion:z.literal('1.0.0')};
+const hash=z.string().regex(/^[0-9a-f]{64}$/);
+const previewId=z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+const count=z.int().nonnegative();
+const selection={
+  action:z.enum(['diff','push','pull','upload-results']),
+  path:z.string().min(1).max(512).regex(/^[a-zA-Z0-9_@./ -]+$/),
+  at:hash.optional()
+};
+const result={
+  ...version,...selection,startsTest:z.literal(false),
+  destination:z.strictObject({origin:z.string(),account:z.string(),project:z.string(),name:z.string()}),
+  base:z.union([hash,z.literal('new')]),baseSequence:z.int().positive().optional(),revision:hash,
+  fileCount:count.optional(),bytes:count.optional(),environmentCount:count.optional(),secretCount:count.optional(),
+  localReferenceCount:count.optional(),added:count.optional(),removed:count.optional(),changed:count.optional(),
+  unchanged:z.boolean().optional(),digest:hash.optional(),transactions:count.optional(),
+  steps:count.optional(),requests:count.optional(),provenance:z.literal('external').optional(),trusted:z.literal(false).optional()
+};
+
+export const cloudSchemas={
+  cloud_preview:{input:z.strictObject({...version,...selection}),output:z.strictObject({...result,previewId:previewId.optional()})},
+  cloud_apply:{input:z.strictObject({...version,previewId}),output:z.strictObject({...result,applied:z.literal(true),sequence:z.int().positive().optional()})}
+};

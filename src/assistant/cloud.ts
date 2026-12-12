@@ -1,0 +1,129 @@
+import {randomUUID} from 'node:crypto';
+import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
+import type {z} from 'zod';
+import {cloudSchemas} from '../schemas/mcp-cloud.js';
+import {changes,cloudTarget,manifest,type CloudScope} from '../journey/cloud.js';
+import {journeyBundle,restoreJourney} from '../journey/exchange.js';
+import {externalReport} from '../journey/local-report.js';
+import type {AssistantService} from './service.js';
+
+const schemaVersion='1.0.0' as const;
+type Request=z.infer<typeof cloudSchemas.cloud_preview.input>;
+class ReviewError extends Error {}
+function response(value:object){
+  const structuredContent={schemaVersion,startsTest:false,...value};
+  return {structuredContent,content:[{type:'text' as const,text:JSON.stringify(structuredContent)}]};
+}
+
+// Only the process owner chooses the destination and credential source. Never
+// retain bundle contents or authentication material in an approval record.
+async function prepare(service:AssistantService,scope:CloudScope,input:Request,signal:AbortSignal){
+  const {action,path,at}=input;
+  if(action==='push'&&at)throw new ReviewError('Push requires the current head.');
+  const cloud=cloudTarget({...scope,at},signal);
+  const remote=await cloud.read();
+  signal.throwIfAborted();
+  const base=remote?.summary.revision??'new';
+  const baseSequence=remote?.sequence;
+  const target={action,path,base,baseSequence,at,destination:cloud.destination};
+  if(!remote&&(action==='pull'||action==='upload-results'))throw new ReviewError('Project revision not found.');
+  const file=await service.transferPath(path,action);
+  if(action==='upload-results'){
+    const report=await externalReport(file);
+    return {
+      summary:{...target,revision:base,digest:report.contentSha256,transactions:report.transaction.count,
+        steps:report.step.count,requests:report.request.count,provenance:'external',trusted:false},
+      review:'Send aggregated external results, including histograms. No raw samples or evidence files.',
+      apply:()=>cloud.upload(report,base)
+    };
+  }
+  if(action==='push'&&remote&&baseSequence===undefined)
+    throw new ReviewError('The destination did not supply a head sequence.');
+  const bundle=action==='pull'?remote!:journeyBundle(file);
+  const {assets,revision,bindings,localReferences}=manifest(bundle);
+  const diff=changes(action==='pull'?null:remote,bundle);
+  const summary={...target,revision,fileCount:assets.length,bytes:assets.reduce((n,f)=>n+f.size,0),
+    environmentCount:bindings.env.length,secretCount:bindings.secret.length,
+    localReferenceCount:localReferences.length,added:diff.added.length,removed:diff.removed.length,
+    changed:diff.changed.length,unchanged:base===revision&&action!=='pull'};
+  const review=action==='diff'?'':(action==='pull'?'Save untrusted files in a new directory. Inspect before use.':
+    'Publish complete source including tools, datasets, locks and comments. Check files for secrets first.')+
+    ' Files '+JSON.stringify(assets.map(a=>a.path))+' Removed '+JSON.stringify(diff.removed)+
+    ' Local connections '+JSON.stringify(localReferences);
+  async function apply(){
+    if(action==='pull'){
+      await restoreJourney(bundle,file,revision);
+      return {revision};
+    }
+    if(action!=='push')throw new ReviewError('Diff is read-only.');
+    if(summary.unchanged)return {revision,sequence:baseSequence};
+    return cloud.push(bundle,base,baseSequence);
+  }
+  return {summary,review,apply};
+}
+
+export function registerCloud(server:McpServer,service:AssistantService,scope:CloudScope,writes:boolean){
+  scope=Object.freeze({...scope});
+  const {destination}=cloudTarget(scope);
+  const session=new AbortController();
+  const previous=server.server.onclose;
+  let pending:{id:string;input:Request;key:string;expires:number}|undefined;
+  let busy=false;
+  server.server.onclose=()=>{session.abort();pending=undefined;previous?.();};
+  async function exclusive(operation:()=>Promise<object>){
+    if(busy)return {isError:true,...response({error:'A cloud operation is already pending.'})};
+    busy=true;
+    try{return response(await operation());}
+    catch(error){
+      return {isError:true,...response({error:error instanceof ReviewError?error.message:
+        'Transfer unconfirmed. Verify the destination, permissions and workspace files before previewing again.'})};
+    }finally{busy=false;}
+  }
+  server.registerTool('cloud_preview',{
+    description:'Compare with the configured project without writing. Use push or diff with a workspace YAML file, pull with a new root directory name, or upload-results with a results directory. Optional at selects a prior revision except on push. Preview replaces any previous approval.',
+    inputSchema:cloudSchemas.cloud_preview.input,outputSchema:cloudSchemas.cloud_preview.output
+  },async (input,extra)=>exclusive(async()=>{
+    pending=undefined;
+    const signal=AbortSignal.any([session.signal,extra.signal]);
+    const {summary}=await prepare(service,scope,input,signal);
+    signal.throwIfAborted();
+    if(writes&&input.action!=='diff')
+      pending={id:randomUUID(),input,key:JSON.stringify(summary),expires:Date.now()+300000};
+    return {...summary,previewId:pending?.id};
+  }));
+  if(!writes)return;
+  server.registerTool('cloud_apply',{
+    description:'Request client approval for the latest cloud_preview. One use within five minutes. Never starts a test.',
+    inputSchema:cloudSchemas.cloud_apply.input,outputSchema:cloudSchemas.cloud_apply.output
+  },async ({previewId},extra)=>exclusive(async()=>{
+    const approval=pending;
+    pending=undefined;
+    const signal=AbortSignal.any([session.signal,extra.signal]);
+    if(!approval||approval.id!==previewId)throw new ReviewError('Preview this transfer again.');
+    const current=async()=>{
+      const plan=await prepare(service,scope,approval.input,signal);
+      signal.throwIfAborted();
+      if(Date.now()>=approval.expires||JSON.stringify(plan.summary)!==approval.key)
+        throw new ReviewError('Preview expired or project changed. Preview this transfer again.');
+      return plan;
+    };
+    const {review,summary}=await current();
+    if(review.length>16000)throw new ReviewError('File list exceeds approval limit. Review with the CLI.');
+    const reply=await server.server.elicitInput({mode:'form',
+      message:[
+        'Approve '+summary.action+' for '+JSON.stringify(summary.path)+'? No test will run.',
+        'MaxoPerf project '+destination.origin+' · '+destination.account+' / '+destination.project+' / '+destination.name,
+        'Revision '+summary.revision,
+        ...(summary.action==='push'?['Previous cloud revision '+summary.base+' · sequence '+(summary.baseSequence??0)]:[]),
+        ...('digest' in summary?['Report '+summary.digest+' · '+summary.transactions+' transactions, '+summary.requests+' requests']:
+          [summary.fileCount+' files, '+summary.bytes+' bytes · '+summary.added+' added, '+summary.changed+' changed, '+summary.removed+' removed']),
+        review
+      ].join('\n'),
+      requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Approve this transfer'}},required:['confirm']}
+    },{signal});
+    if(reply.action!=='accept'||reply.content?.confirm!==true)throw new ReviewError('Transfer declined.');
+    const plan=await current();
+    const receipt=await plan.apply();
+    return {...plan.summary,...receipt,applied:true};
+  }));
+}
