@@ -273,6 +273,8 @@ From a built Git checkout with npm's cache populated, run `bash scripts/ci/journ
 
 Read each matrix row as one writer and one reader. A reader must validate every shared historical fixture, reject an unsupported archive version and a wrong digest, preserve the unversioned YAML and lock bytes, and replay the restored flow with one loopback GET. An older reader can run that flow even if its schema catalog lacks the editor schema. A newer lock containing a scheduled tool call requires a compatible reader. The script checks that the old reader stops before the tool runs and that the current reader executes it once with explicit trust.
 
+The `ordered` receipt tests the grammar boundary directly. The previous installation compiles a one-action mapping. The current CLI accepts the frozen lock. When the current compiler replaces that mapping with two ordered checks, the older worker must reject the new source before its first request and leave the lock intact. Upgrade all readers before using list syntax in a shared project. Existing projects can keep the original mapping for a single action.
+
 ### Use the supervisor runtime broker
 
 This Linux worker integration is for operators testing a pinned MiniPerf release. Use [managed runtime approval](journeys.md#approve-managed-runtime-ai) with the matching MaxoPerf API.

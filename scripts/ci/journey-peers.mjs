@@ -106,10 +106,13 @@ try {
         const entry = schemas.catalog.find(matches);
         if (!entry) {
           assert.equal(reader, 'previous');
+          // These exact contracts postdate the pinned reader. Other missing
+          // identities still fail, including a new version of an old contract.
           assert.ok(
-            ['journey-project', 'journey-lock', 'journey-bundle'].includes(
-              row.id,
+            /^(?:journey-(?:project|lock)@1\.[01]\.0|journey-bundle@1\.0\.0|mcp-journey-(?:ai-debug-(?:control|start|status)|debug-snapshot)-(?:input|output)@1\.0\.0)$/.test(
+              row.id + '@' + row.version,
             ),
+            'Unexpected missing peer contract ' + row.id + '@' + row.version,
           );
           assert.throws(
             () => schemas.validate(row.id, row.version, row.value),
@@ -207,6 +210,69 @@ try {
     }
   }
   assert.equal(new Set(receipt.matrix.map((r) => r.revision)).size, 1);
+  // The runner must refuse a new action list before any earlier request
+  // is dispatched. The former one-action mapping remains portable.
+  const checks = join(root, 'checks');
+  await mkdir(checks);
+  const checkFile = join(checks, 'miniperf.yaml');
+  const pins = [
+    {
+      assertText: {
+        locators: [
+          { by: 'id', value: 'stock' },
+          { by: 'css', value: 'output' },
+        ],
+        expected: '3',
+      },
+    },
+    {
+      assertText: {
+        locators: [
+          { by: 'id', value: 'title' },
+          { by: 'css', value: 'h1' },
+        ],
+        expected: 'Books',
+      },
+    },
+  ];
+  const document = (compiled) =>
+    JSON.stringify({
+      scenarios: {
+        stock: {
+          steps: [
+            { request: { url } },
+            {
+              ai: {
+                action: 'assert',
+                mode: 'compiled',
+                instruction: 'Check stock and title',
+                compiled,
+              },
+            },
+          ],
+        },
+      },
+    });
+  await writeFile(checkFile, document(pins[0]));
+  await cli('previous', checks, 'compile');
+  await cli('current', checks, 'compile', '--frozen');
+  const legacyLock = await digest(join(checks, 'miniperf.lock.yaml'));
+  await writeFile(checkFile, document(pins));
+  await cli('current', checks, 'compile');
+  const orderedLock = await digest(join(checks, 'miniperf.lock.yaml'));
+  assert.notEqual(legacyLock, orderedLock);
+  await assert.rejects(
+    cli('previous', checks, 'run', '--frozen'),
+    /ai\.compiled must be one supported browser action/,
+  );
+  assert.deepEqual(hits, []);
+  assert.equal(await digest(join(checks, 'miniperf.lock.yaml')), orderedLock);
+  receipt.ordered = {
+    legacyLock,
+    orderedLock,
+    previous: 'rejected',
+    requests: 0,
+  };
   // Earlier compilers cannot represent a scheduled tool. Refuse before any module code runs.
   const tools = join(root, 'scheduled');
   await mkdir(tools);

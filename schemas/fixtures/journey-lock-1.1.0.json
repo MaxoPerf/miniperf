@@ -1,0 +1,55 @@
+[
+  {
+    "id": "journey-lock",
+    "version": "1.1.0",
+    "value": {
+      "version": 1,
+      "compiler": "1.0.0",
+      "scenarios": {
+        "reserve": {
+          "sourceHash": "sha256:3a1349d6dc3e61d80095cb1891641505c1788cee9f38054b6683c0265731a2db",
+          "steps": [
+            {
+              "id": "check-reservation",
+              "sourceHash": "sha256:b5229feceb7fc266b299d5766a058f5885639fd833f28e273337411660d9361e",
+              "provider": "provider",
+              "outputHash": "sha256:ffad8f3857b64ff6c32e47f9d2623110f309e3baf1fe025c394ab461f8faa3d1",
+              "actions": [
+                {
+                  "assertText": {
+                    "locators": [
+                      {
+                        "by": "id",
+                        "value": "reservation-status"
+                      },
+                      {
+                        "by": "css",
+                        "value": "output#status"
+                      }
+                    ],
+                    "expected": "Reserved"
+                  }
+                },
+                {
+                  "assertText": {
+                    "locators": [
+                      {
+                        "by": "id",
+                        "value": "reserve"
+                      },
+                      {
+                        "by": "css",
+                        "value": "button#reserve"
+                      }
+                    ],
+                    "expected": "Reserve book"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+]

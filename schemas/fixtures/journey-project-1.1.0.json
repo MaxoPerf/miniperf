@@ -1,0 +1,84 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.1.0",
+    "value": {
+      "version": 1,
+      "scenarios": {
+        "reserve": {
+          "steps": [
+            {
+              "go": "http://127.0.0.1:41417/record"
+            },
+            {
+              "id": "reserve-book",
+              "ai": {
+                "mode": "compiled",
+                "action": "act",
+                "instruction": "Click the Reserve book button",
+                "compiled": [
+                  {
+                    "click": {
+                      "locators": [
+                        {
+                          "by": "id",
+                          "value": "reserve"
+                        },
+                        {
+                          "by": "css",
+                          "value": "button#reserve"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "check-reservation",
+              "ai": {
+                "mode": "compiled",
+                "action": "assert",
+                "instruction": "Verify the status and the Reserve book button label",
+                "compiled": [
+                  {
+                    "id": "status",
+                    "assertText": {
+                      "locators": [
+                        {
+                          "by": "id",
+                          "value": "reservation-status"
+                        },
+                        {
+                          "by": "css",
+                          "value": "output#status"
+                        }
+                      ],
+                      "expected": "Reserved"
+                    }
+                  },
+                  {
+                    "id": "button",
+                    "assertText": {
+                      "locators": [
+                        {
+                          "by": "id",
+                          "value": "reserve"
+                        },
+                        {
+                          "by": "css",
+                          "value": "button#reserve"
+                        }
+                      ],
+                      "expected": "Reserve book"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]
