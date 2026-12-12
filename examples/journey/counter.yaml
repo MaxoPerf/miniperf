@@ -1,0 +1,13 @@
+version: 1
+scenarios:
+  counter:
+    steps:
+      - repeat: 3
+        counter: {name: n, start: 5, step: -2}
+        steps:
+          - if: '${n} === "3"'
+            then:
+              - assert: 'loop.number === 2'
+            else:
+              - assert: 'loop.number !== 2'
+      - assert: '${n} === "1"'

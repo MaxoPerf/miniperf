@@ -797,3 +797,21 @@ All explicit references to `cart.buy` in this scenario take the new locator. Oth
 Agents can read `pageUses` in `flow_resolve`. Pass the same `element` to `flow_compare` and `flow_pin` with the returned revision and client confirmation. The agent receives hashes and paths without the selector source. The SDK equivalents are `previewPageElement(file, scenario, element)` and `pinPageElement(file, scenario, element, revision)`.
 
 Use a static named selector or an ordered list such as `buy: {locators: [{by: id, value: buy}, {by: css, value: ".buy"}]}`. A repair replaces the ordered list as a unit. The list supports `id`, `name`, `css`, `xpath` and `linktext`. If the element is missing, unreferenced or shared under another binding, inspect the source and review the full dependency change. If the revision is stale, compare again. Never reuse an approval from a whole-file update.
+
+### Keep a counter after a loop
+
+Run the [counter example](../examples/journey/counter.yaml) with `node dist/cli.js run examples/journey/counter.yaml --frozen --json`. It needs no provider or browser. Expect one completed iteration with zero failures.
+
+```yaml
+- repeat: 3
+  counter: {name: n, start: 5, step: -2}
+  steps:
+    - if: '${n} === "3"'
+      then:
+        - assert: 'loop.number === 2'
+- assert: '${n} === "1"'
+```
+
+`repeat` gives the number of passes. The counter writes the strings `"5"`, `"3"` and `"1"` to a normal variable. The branch runs only on the second pass. Its value stays available after the loop. A zero count leaves the variable unchanged. Use `loop.index` or `loop.number` for temporary numeric positions. A counter requires a literal count, a safe integer start and a nonzero integer step that defaults to one. Avoid using the same name as a temporary index.
+
+When exporting from MaxoPerf, the browser builder converts inclusive numeric ranges into a count and a counter. For example, start 5, end 0 and step −2 give three passes. The export accepts boolean constants, strict string comparisons such as `vars.n === "3"`, and combinations with `!`, `&&` and `||`. Script expressions that read the DOM or call functions require a separate conversion. Review the exported condition before execution. A missing variable stops the test.

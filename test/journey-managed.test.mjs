@@ -175,3 +175,27 @@ test('timed worker rejects missing, stale and invalid release clocks before traf
   await assert.rejects(cli({MAXOPERF_RUN_START_RELEASED_AT:'1e3'},'--frozen','--worker-partition','0/2'),/release/i);
   assert.deepEqual(traffic,[]);
 });
+
+test('repeat counters write decimal strings, preserve the last value and preflight invalid bounds', async t=>{
+  const {project,file,traffic,options,entries,put}=await fixture(t);
+  await put([entries[0]]);
+  project.execution.length=1;
+  const base=project.scenarios.shop.steps[0].request.url;
+  const get=path=>({request:{url:base+'/'+path}});
+  const loop={repeat:3,counter:{name:'n',start:5,step:-2},steps:[
+    {if:'n === "3"',then:[get('middle')],else:[get('${n}')]}
+  ]};
+  const steps=[get('start'),loop,{repeat:0,counter:{name:'n',start:10},steps:[get('never')]},get('end-${n}')];
+  project.scenarios.shop.steps=steps;
+  for(const counter of [{name:'loop',start:1},{name:'n',start:1,step:0},{name:'n',start:1.5},
+    {name:'n',start:Number.MAX_SAFE_INTEGER},{name:'n',start:0,other:'bad'}]){
+    steps[1]={...loop,counter};
+    await writeFile(file,stringify(project));
+    await assert.rejects(runJourney(file,options),/counter|variable/i);
+    assert.deepEqual(traffic,[]);
+  }
+  steps[1]=loop;
+  await writeFile(file,stringify(project));
+  await runJourney(file,options);
+  assert.deepEqual(traffic,['/run-1/start','/run-1/5','/run-1/middle','/run-1/1','/run-1/end-1']);
+});

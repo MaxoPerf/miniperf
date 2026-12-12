@@ -54,6 +54,23 @@ function repeatCount(value:unknown) {
   return value;
 }
 
+// A counter is a normal variable write, unlike the temporary zero-based index.
+// Compute endpoints exactly so a large stride cannot silently round the last value.
+function repeatCounter(row:Fields){
+  if(row.counter===undefined)return;
+  const spec=fields(row.counter,'counter');
+  only(spec,['name','start','step'],'counter');
+  const [name]=resetNames([spec.name]);
+  const start=spec.start,step=spec.step===undefined?1:spec.step;
+  if(row.index===name||typeof start!=='number'||typeof step!=='number'||
+     !Number.isSafeInteger(start)||!Number.isSafeInteger(step)||step===0)
+    throw Error('Expected a distinct counter with integer start and nonzero integer step');
+  const count=repeatCount(row.repeat);
+  const last=BigInt(start)+BigInt(step)*BigInt(Math.max(0,count-1));
+  if(!Number.isSafeInteger(Number(last)))throw Error('Unsafe counter range');
+  return {name,start:BigInt(start),step:BigInt(step)};
+}
+
 function loopAliases(step:Fields) {
   const aliases = step['for-each']!==undefined ? [step.as??'item',step.index] : [undefined,step.index];
   const names = aliases.map(key=>{
@@ -126,8 +143,9 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         else if(s.repeat!==undefined || s['for-each']!==undefined) {
           const reference=(v:unknown)=>typeof v==='string' && /^\$\{[^{}]+\}$/.test(v);
           const each=s['for-each']!==undefined;
-          only(s,['id','label','steps','do','index',...(each?['for-each','as']:['repeat'])],'loop');
+          only(s,['id','label','steps','do','index',...(each?['for-each','as']:['repeat','counter'])],'loop');
           loopAliases(s);
+          repeatCounter(s);
           if(!each && !reference(s.repeat)) repeatCount(s.repeat);
           if(each && !Array.isArray(s['for-each']) && !reference(s['for-each'])) throw Error('Expected array for for-each');
           if(s.steps!==undefined && s.do!==undefined) throw Error('Ambiguous loop body');
@@ -220,6 +238,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     let loopTicks=0;
     async function loop(s:Fields,transaction:string,headers:unknown[]) {
       const [alias,index]=loopAliases(s);
+      const counter=repeatCounter(s);
       const items=alias?list(resolve(s['for-each']),'for-each'):undefined;
       const count=items?.length??repeatCount(resolve(s.repeat));
       const body=list(s.steps??s.do,'steps');
@@ -232,6 +251,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           // Yield even for an empty body or nested, synchronous control steps.
           if(++loopTicks%256===0) await yieldLoop(undefined,{signal});
           scope.loop={index:i,number:i+1,count,first:i===0,last:i===count-1,parent:saved.get('loop')};
+          if(counter)assign(scope,counter.name,String(counter.start+BigInt(i)*counter.step));
           if(alias && items) scope[alias]=items[i];
           if(index) scope[index]=i;
           await walk(body,transaction,headers);
