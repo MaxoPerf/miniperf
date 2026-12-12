@@ -9,12 +9,17 @@ import { AssistantService } from './assistant/service.js';
 const filter = z.object({scenarioId:z.string().optional(),scenarioRef:z.string().optional(),executor:z.string().optional(),label:z.string().optional(),sampleKind:z.enum(['transaction','step','request']).optional(),stepLabel:z.string().optional(),outcome:z.enum(['all','passed','failed_error_code','failed_assertion']).optional(),fromMs:z.number().int().optional(),toMs:z.number().int().optional()}).strict();
 const text = (value:unknown) => ({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 const wrap = async (fn:()=>Promise<unknown>) => { try { return text(await fn()); } catch (error) { return {isError:true,...text({error:error instanceof Error ? error.message : 'Operation failed'})}; } };
-interface McpOptions {workspace:string; cloud?:CloudScope; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; allowBrowserDebug?:string; plugins?:readonly string[]}
-export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN] [--allow-browser-debug ORIGIN] [--allow-cloud --origin URL --account ID --project ID --name NAME --token-env VARIABLE]';
+interface McpOptions {workspace:string; cloud?:CloudScope; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; allowBrowserDebug?:string; browserScripts?:readonly string[]; plugins?:readonly string[]}
+export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN] [--allow-browser-debug ORIGIN [--allow-browser-scripts [--debug-asset /PATH]...]] [--allow-cloud --origin URL --account ID --project ID --name NAME --token-env VARIABLE]';
+function validDebugAsset(path:string){
+  return path.length<=256&&/^\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:m?js|css|json)$/.test(path);
+}
 export function parseMcpOptions(args: readonly string[]): McpOptions {
   let allowBrowserDebug:string|undefined, workspace: string | undefined, allowLocalRun: string | undefined;
   const plugins: string[] = [];
   const scope:Partial<CloudScope>={};
+  let scripts=false;
+  const assets:string[]=[];
   let cloud=false;
   let allowWrites = false, allowEvidenceDetails = false;
   for (let i=0; i<args.length; i++) {
@@ -28,6 +33,12 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
     }
     else if (flag === '--allow-writes') allowWrites = true;
     else if (flag === '--allow-evidence-details') allowEvidenceDetails = true;
+    else if(flag==='--allow-browser-scripts'&&!scripts) scripts=true;
+    else if(flag==='--debug-asset'){
+      const path=args[++i];
+      if(!path||assets.length>=16||assets.includes(path)||!validDebugAsset(path))throw new CliArgumentError(mcpUsage);
+      assets.push(path);
+    }
     else if(flag==='--allow-browser-debug'){
       const value=args[++i];
       if(!value||value.startsWith('-')||allowBrowserDebug) throw new CliArgumentError(mcpUsage);
@@ -44,12 +55,17 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
       else throw new CliArgumentError('Only one MCP workspace may be specified');
     } else throw new CliArgumentError(mcpUsage);
   }
+  if((scripts&&!allowBrowserDebug)||(assets.length&&!scripts))throw new CliArgumentError(mcpUsage);
   if((allowBrowserDebug||allowLocalRun!==undefined) && workspace===undefined)throw new CliArgumentError('Local run access requires an explicit --workspace');
   if(cloud?(!workspace||Object.keys(scope).length!==5):Object.keys(scope).length>0)
     throw new CliArgumentError('Cloud access requires --allow-cloud, explicit --workspace and one complete cloud destination. '+mcpUsage);
-  return {...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
+  return {...(scripts&&{browserScripts:assets}),...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
 }
 export async function createMcpServer(options: McpOptions): Promise<McpServer> {
+  if(options.browserScripts!==undefined&&(!options.workspace||!options.allowBrowserDebug||
+    !Array.isArray(options.browserScripts)||options.browserScripts.length>16||
+    new Set(options.browserScripts).size!==options.browserScripts.length||
+    options.browserScripts.some(path=>typeof path!=='string'||!validDebugAsset(path))))throw new CliArgumentError(mcpUsage);
   const service = await AssistantService.create(options.workspace,{allowWrites:options.allowWrites,allowEvidenceDetails:options.allowEvidenceDetails});
   const server = new McpServer({name:'miniperf',version:'1.0.0'});
   const compilationInputs={path:z.string().min(1).max(512).regex(/\.ya?ml$/i),bundle:z.string().min(1).max(512).regex(/\.json$/i),scenario:z.string().min(1).max(256).optional()};
@@ -105,7 +121,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   server.registerTool('results_explain',{description:'Compute a bounded filtered summary from local sample observations.',inputSchema:{path:z.string().min(1),filter:filter.optional()}},async ({path,filter})=>wrap(()=>service.results(path,filter)));
   server.registerTool('evidence_list',{description:'List selected failed-exchange metadata, without raw bodies.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1)}},async ({path,scenarioId})=>wrap(()=>service.evidence(path,scenarioId)));
   server.registerTool('evidence_detail',{description:'Read selected failed-exchange metadata; body snippets require explicit session access.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1),index:z.number().int().nonnegative(),includeBody:z.boolean().optional()}},async ({path,scenarioId,index,includeBody})=>wrap(()=>service.evidence(path,scenarioId,index,includeBody)));
-  server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,writesEnabled:options.allowWrites === true,trafficControl:options.allowLocalRun!==undefined,hosted:false,...(options.allowBrowserDebug?{browserDebug:true}:{}),...(options.cloud?{cloudPreview:true,cloudApply:options.allowWrites===true}:{}),evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
+  server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,writesEnabled:options.allowWrites === true,trafficControl:options.allowLocalRun!==undefined,hosted:false,...(options.allowBrowserDebug?{browserDebug:true}:{}),...(options.browserScripts?{browserScripts:true}:{}),...(options.cloud?{cloudPreview:true,cloudApply:options.allowWrites===true}:{}),evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
   server.registerPrompt('explain_results',{description:'Explain a selected result cohort using a local results summary.',argsSchema:{question:z.string()}},({question})=>({messages:[{role:'user',content:{type:'text',text:`Explain the results with precise units and state missing evidence. User question: ${question}`}}]}));
   await registerPluginTools(server,service,options.workspace,options.plugins ?? [],filter);
   if(options.allowLocalRun!==undefined) {
@@ -134,7 +150,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   }
   if(options.allowBrowserDebug){
     const {registerBrowserDebug}=await import('./assistant/browser-debug.js');
-    registerBrowserDebug(server,service,options.allowBrowserDebug);
+    registerBrowserDebug(server,service,options.allowBrowserDebug,options.browserScripts);
   }
   if(options.cloud) {
     const {registerCloud}=await import('./assistant/cloud.js');

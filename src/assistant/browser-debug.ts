@@ -41,7 +41,44 @@ function action(s:z.infer<typeof step>):Status['action']{
   return 'request'in s?'request':'go'in s?'go':'click'in s?'click':'storeText'in s?'storeText':'assertText';
 }
 
-async function review(service:AssistantService,path:string,origin:string){
+function readStructure({selector,tags}:{selector?:string;tags:typeof debugTags}){
+  const nodes:Structure['nodes']=[];
+  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT);
+  let node=walker.nextNode() as Element|null;
+  while(node&&nodes.length<128){
+    const tag=tags.find(tag=>tag===node!.localName)??'other';
+    let depth=0;
+    for(let parent=node.parentElement;parent&&parent!==document.body;parent=parent.parentElement)depth++;
+    nodes.push({tag,depth,target:!!selector&&node.matches(selector),
+      visible:node.checkVisibility({visibilityProperty:true})&&node.getClientRects().length>0,
+      disabled:node.matches(':disabled,[aria-disabled="true"]'),
+      ...(tag==='details'&&{expanded:node.hasAttribute('open')})});
+    node=walker.nextNode() as Element|null;
+  }
+  return {nodes,truncated:node!==null};
+}
+
+// Scripted fixtures can replace page globals. Keep the inspector in a
+// separate JS world and pass the approved selector as data.
+async function inspectPage(page:import('playwright-core').Page,selector:string|undefined,scripts:boolean){
+  const input={selector,tags:debugTags};
+  if(!scripts)return page.evaluate(readStructure,input);
+  const cdp=await page.context().newCDPSession(page);
+  try{
+    const {frameTree}=await cdp.send('Page.getFrameTree');
+    const {executionContextId}=await cdp.send('Page.createIsolatedWorld',{
+      frameId:frameTree.frame.id,worldName:'MiniPerf inspector'
+    });
+    const {result,exceptionDetails}=await cdp.send('Runtime.callFunctionOn',{
+      executionContextId,functionDeclaration:readStructure.toString(),
+      arguments:[{value:input}],returnByValue:true
+    });
+    if(exceptionDetails)throw new DebugError('Browser snapshot unavailable.');
+    return result.value as ReturnType<typeof readStructure>;
+  }finally{await cdp.detach().catch(()=>{});}
+}
+
+async function review(service:AssistantService,path:string,origin:string,assets?:readonly string[]){
   try{
     const file=await service.debugSource(path);
     const doc=parseDocument(file.text,{prettyErrors:false});
@@ -73,18 +110,24 @@ async function review(service:AssistantService,path:string,origin:string){
       }
       if(names.size>32)throw Error();
     }
-    const digest=createHash('sha256').update(JSON.stringify([file.path,file.text,origin])).digest('hex');
+    const digest=createHash('sha256').update(JSON.stringify([file.path,file.text,origin,assets])).digest('hex');
     const bundle=parseProject(JSON.stringify(project),file.path);
     bundle.plans[0].scenario.browser={name:'chrome',timeout:'5s'};
-    return {bundle,digest,steps:scenario.steps,names};
-  }catch{throw new DebugError('Expected one workspace scenario with 1–20 approved fixture GET or static Chrome steps. Check paths, variables and selectors.');}
+    return {bundle,digest,steps:scenario.steps,names,assets,origin};
+  }catch{throw new DebugError('Expected one workspace scenario with 1–20 approved fixture GET or Chrome steps. Check paths, variables and selectors.');}
 }
 
 function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
   const stop=new AbortController();
   const deadline=AbortSignal.timeout(120000);
   const signal=AbortSignal.any([parent,deadline,stop.signal]);
-  const {steps,names}=plan;
+  const {steps,names,assets,origin}=plan;
+  const scripts=assets!==undefined;
+  const cache=new Map<string,{body:string;contentType:string}>();
+  const policy=scripts
+    ? "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+origin+"; style-src 'unsafe-inline' "+origin+
+      "; connect-src "+origin+"; worker-src 'none'; form-action 'none'; base-uri 'none'"
+    : "sandbox; default-src 'none'; form-action 'none'; base-uri 'none'";
   const status:Status={schemaVersion:'1.0.0',sessionId:randomUUID(),revision:1,state:'pausing',
     step:1,total:steps.length,action:action(steps[0]),variables:[],samples:[]};
   const snapshot=()=>structuredClone(status);
@@ -101,6 +144,24 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
     return structuredClone(structure);
   }
   const maxResponseBytes=1048576;
+  // The route handler may still be waiting on HTTP when Chrome gives up.
+  const downloads=new AbortController();
+  const downloadSignal=AbortSignal.any([signal,downloads.signal]);
+  const get=(url:string)=>fetchPage({url,cookies:false,followRedirects:false,status:200},
+    {signal:downloadSignal,cookies:new Map(),headers:{},maxResponseBytes});
+  async function loadAssets(){
+    for(const path of assets??[]){
+      const url=origin+path;
+      if(cache.has(url)) continue;
+      const response=await get(url);
+      downloadSignal.throwIfAborted();
+      const contentType=response.headers['content-type']?.split(';')[0].trim().toLowerCase();
+      const allowed=path.endsWith('.json')?['application/json']:path.endsWith('.css')?['text/css']:
+        ['application/javascript','text/javascript'];
+      if(!allowed.includes(contentType))throw Error('Unexpected debug asset type');
+      cache.set(url,{contentType,body:response.body});
+    }
+  }
   async function run(){
     const directory=await mkdtemp(join(tmpdir(),'mp-step-'));
     try{
@@ -114,20 +175,29 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
           }
         },
         debug:{
+          scripts,
           async fixture(page){
-            // Chrome stays offline. The native HTTP client supplies one reviewed
-            // main-frame response per go. No cookies, scripts, redirects or subresources.
+            page.once('close',()=>downloads.abort());
+            // Only reviewed navigation triggers native HTTP. Page requests can
+            // read the preloaded assets but can never cause another asset GET.
             await page.context().route('**/*',async route=>{
               try{
                 const req=route.request();
-                if(!navigation||req.url()!==navigation||req.method()!=='GET'||!req.isNavigationRequest()||
-                  req.frame()!==page.mainFrame())return await route.abort();
+                if(req.method()!=='GET'||req.frame()!==page.mainFrame())return await route.abort();
+                if(!req.isNavigationRequest()){
+                  const asset=cache.get(req.url());
+                  if(!asset)return await route.abort();
+                  return await route.fulfill({...asset,headers:{
+                    'access-control-allow-origin':'*','x-content-type-options':'nosniff'
+                  }});
+                }
+                if(!navigation||req.url()!==navigation)return await route.abort();
                 const url=navigation;
                 navigation=undefined;
-                const response=await fetchPage({url,cookies:false,followRedirects:false,status:200},
-                  {signal,cookies:new Map(),headers:{},maxResponseBytes});
+                await loadAssets();
+                const response=await get(url);
                 await route.fulfill({body:response.body,contentType:'text/html; charset=utf-8',
-                  headers:{'content-security-policy':"sandbox; default-src 'none'; form-action 'none'; base-uri 'none'"}});
+                  headers:{'content-security-policy':policy}});
               }catch{await route.abort().catch(()=>{});}
             });
           },
@@ -144,22 +214,7 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
               // Capture once, before releasing the pause to the client. Never run
               // agent expressions or accept selectors beyond the approved step.
               const tree=page&&navigation===undefined&&page.url()!=='about:blank'
-                ?await page.evaluate(({selector,tags})=>{
-                  const nodes:Structure['nodes']=[];
-                  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT);
-                  let node=walker.nextNode() as Element|null;
-                  while(node&&nodes.length<128){
-                    const tag=tags.find(tag=>tag===node!.localName)??'other';
-                    let depth=0;
-                    for(let parent=node.parentElement;parent&&parent!==document.body;parent=parent.parentElement)depth++;
-                    nodes.push({tag,depth,target:!!selector&&node.matches(selector),
-                      visible:node.checkVisibility({visibilityProperty:true})&&node.getClientRects().length>0,
-                      disabled:node.matches(':disabled,[aria-disabled="true"]'),
-                      ...(tag==='details'&&{expanded:node.hasAttribute('open')})});
-                    node=walker.nextNode() as Element|null;
-                  }
-                  return {nodes,truncated:node!==null};
-                },{selector,tags:debugTags}):undefined;
+                ?await inspectPage(page,selector,scripts):undefined;
               signal.throwIfAborted();
               transition('paused');
               structure=tree&&{...tree,schemaVersion:'1.0.0',sessionId:status.sessionId,step:status.step,revision:status.revision};
@@ -183,7 +238,11 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
           }
         }
       });
-    }finally{await rm(directory,{force:true,recursive:true});}
+    }finally{
+      downloads.abort();
+      cache.clear();
+      await rm(directory,{force:true,recursive:true});
+    }
   }
   function resolvePause(){release?.();}
   function finish(ok:boolean){
@@ -208,7 +267,8 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
   return {id:status.sessionId,ready,active,control,snapshot,inspect,done};
 }
 
-export function registerBrowserDebug(server:McpServer,service:AssistantService,origin:string){
+export function registerBrowserDebug(server:McpServer,service:AssistantService,origin:string,paths?:readonly string[]){
+  const assets=paths?.slice();
   origin=checkedOrigin(origin);
   const parent=new AbortController();
   let current:ReturnType<typeof launch>|undefined;
@@ -229,20 +289,22 @@ export function registerBrowserDebug(server:McpServer,service:AssistantService,o
   }
   const {journey_debug_start:start,journey_debug_control:control,journey_debug_status:status}=debugSchemas;
   server.registerTool('journey_debug_start',{
-    description:'Review one local fixture journey and pause before step 1. Static offline Chrome and literal GET only. Expires after two minutes.',
+    description:'Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. '+(assets?'JavaScript enabled. ':'Scripts disabled. ')+'Expires after two minutes.',
     inputSchema:start.input,outputSchema:start.output
   },async({path},extra)=>reply(async()=>{
     if(starting||current?.active())throw new DebugError('A session is already pending.');
     starting=true;
     try{
       const signal=AbortSignal.any([parent.signal,extra.signal]);
-      const {digest,steps}=await review(service,path,origin);
+      const {digest,steps}=await review(service,path,origin,assets);
       const answer=await server.server.elicitInput({mode:'form',
-        message:'Allow one two-minute debug run? GET only. Offline Chrome, scripts disabled. Share variable names, types, timings, selector counts and a redacted page structure with visibility and control states. '+JSON.stringify({path,digest,steps}),
+        message:'Allow one two-minute debug run? GET only. Offline Chrome. '+
+          (assets?'Run JavaScript from this trusted fixture. The first go fetches these assets once. '+JSON.stringify(assets.map(path=>origin+path))+'. ':'Scripts disabled. ')+
+          'Share variable names, types, timings, selector counts and a redacted page structure with visibility and control states. '+JSON.stringify({path,digest,steps}),
         requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Approve once'}},required:['confirm']}
       },{signal});
       if(answer.action!=='accept'||answer.content?.confirm!==true)throw new DebugError('Debug declined.');
-      const checked=await review(service,path,origin);
+      const checked=await review(service,path,origin,assets);
       if(checked.digest!==digest)throw new DebugError('Project changed after review.');
       signal.throwIfAborted();
       current=launch(checked,signal);

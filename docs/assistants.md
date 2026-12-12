@@ -224,6 +224,29 @@ This permission is independent of `--allow-local-run` and `--allow-writes`. Use 
 
 To repeat the installed Codex walkthrough above with browser stepping enabled, append `--browser`. After the repair and transfer checks, Codex creates a second journey and steps through two additional GETs to the repaired path and `/fixture`. It compares snapshots before and after the click, resumes through the assertion and verifies all four samples.
 
+### Step through a JavaScript click handler
+
+Use this opt-in mode with a disposable local app you trust. It runs page JavaScript. Keep the default static mode for untrusted fixtures. A pause stops the journey before the next step. Timers and page code can still run. A snapshot records the page at the pause and stays fixed until you advance.
+
+Start `node examples/journey/debug-fixture.mjs` from the checkout root. Give your MCP client the following server arguments, replacing the workspace path with your checkout's example directory.
+
+```toml
+[mcp_servers.miniperf]
+command = "miniperf"
+args = ["mcp", "--workspace", "/absolute/path/to/examples/journey",
+  "--allow-browser-debug", "http://127.0.0.1:8080", "--allow-browser-scripts",
+  "--debug-asset", "/profile.js", "--debug-asset", "/user.json"]
+```
+
+1. Call `journey_debug_start` with `{"schemaVersion":"1.0.0","path":"debug-interactive.yaml"}`. Review the JavaScript permission, both asset URLs and all steps. Declining sends no traffic.
+2. Step through `go`. The fixture should see one GET each for `/profile.js`, `/user.json` and `/interactive.html`. Use `journey_debug_snapshot` with the latest paused revision and check that the button is enabled.
+3. Step through the click. The handler reads the cached JSON and disables the button. Check the new snapshot for `disabled: true`, then resume. The final assertion checks the displayed name. Expect three passed samples and no additional fixture requests.
+4. To reproduce a missing dependency, remove the `/user.json` argument pair and restart the MCP server. The page cannot fetch the missing data. Expect the assertion to fail. Stop the fixture when finished.
+
+The first approved navigation preloads every listed asset once, including unused assets. Supply up to 16 distinct simple paths ending in `.js`, `.mjs`, `.css` or `.json` on the same origin. Serve each with its matching content type and keep each response within 1 MiB. Redirects fail. A fresh session fetches fresh bytes. Approval covers the paths and script execution, so review what the fixture serves.
+
+Chrome stays offline with an isolated page origin. Page GETs can read the cached assets. The native client sends only the reviewed GETs without page credentials. Scripts cannot use these routes for live API writes, external requests or authenticated sessions. Use the regular CLI for those workflows. For a repeatable Codex check, append `--scripts` to the [repair walkthrough](#exercise-a-repair-through-codex).
+
 ## Review a compilation with an agent
 
 Use the local MCP server with a workspace containing the project and the saved bundle. The read-only tool `compilation_compare` takes these arguments.

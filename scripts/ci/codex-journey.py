@@ -24,10 +24,21 @@ class Fixture(BaseHTTPRequestHandler):
             return
         assert not self.headers.get('Authorization') and not self.headers.get('Cookie')
         self.server.hits.append(self.path)
+        if self.server.scripts and self.path == '/fixture.js':
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/javascript')
+            self.end_headers()
+            self.wfile.write(b'''document.querySelector("summary").onclick = () => {
+                document.querySelector("p").textContent = "private fixture body";
+            };''')
+            return
         if self.path == '/fixture':
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b'<details><summary>Open</summary><p>private fixture body</p></details>')
+            if self.server.scripts:
+                self.wfile.write(b'<details><summary>Open</summary><p>pending</p></details><script src="/fixture.js"></script>')
+            else:
+                self.wfile.write(b'<details><summary>Open</summary><p>private fixture body</p></details>')
             return
         if self.path == self.server.healthy:
             self.reply(dict(message='private fixture body'))
@@ -86,6 +97,8 @@ def run(args, root, server):
              'account-1', '--project', 'proj-1', '--name', 'library', '--token-env', 'FIXTURE_TOKEN']
     if args.browser:
         flags.extend(['--allow-browser-debug', origin])
+        if args.scripts:
+            flags.extend(['--allow-browser-scripts', '--debug-asset', '/fixture.js'])
     (home / 'config.toml').write_text(
         '[mcp_servers.miniperf]\ncommand = ' + json.dumps(shutil.which('node')) +
         '\nargs = ' + json.dumps(flags) + '\nenv = { FIXTURE_TOKEN = "fixture-only" }\n')
@@ -198,7 +211,8 @@ def run(args, root, server):
                     expected_tag = 'summary' if state['step'] == 3 else 'p'
                     assert [n['tag'] for n in view['nodes'] if n['target'] and n['visible']] == [expected_tag]
                     assert [n['expanded'] for n in view['nodes'] if n['tag'] == 'details'] == [state['step'] == 4]
-            assert len(state['samples']) == 4 and server.hits[2:] == [server.healthy, '/fixture']
+            assets = ['/fixture.js'] if args.scripts else []
+            assert len(state['samples']) == 4 and server.hits[2:] == [server.healthy, *assets, '/fixture']
         print(json.dumps(dict(client=subprocess.check_output(['codex','--version'],env=env,text=True).strip(),
                          hits=server.hits, approvals=len(prompts)-1, declined=1,
                          revision=result['revision'], restored=True)))
@@ -220,14 +234,18 @@ if __name__ == '__main__':
         raise RuntimeError('Assertions must be enabled')
     parser = argparse.ArgumentParser()
     parser.add_argument('--browser', action='store_true', help='Also step through a static Chrome fixture')
+    parser.add_argument('--scripts', action='store_true', help='Use a local click handler in the browser fixture')
     parser.add_argument('--port', type=int, required=True, help='Local model HTTP port')
     parser.add_argument('--healthy', choices=['/ready', '/health'], default='/ready')
     parser.add_argument('--model', default='local')
     parser.add_argument('--cli', type=Path, default=Path('dist/cli.js'))
     options = parser.parse_args()
+    if options.scripts:
+        options.browser = True
     signal.signal(signal.SIGALRM, timeout)
     with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         server.hits, server.bundle, server.healthy = [], None, options.healthy
+        server.scripts = options.scripts
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             run(options, Path(temp), server)

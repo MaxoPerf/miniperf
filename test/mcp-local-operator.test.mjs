@@ -315,3 +315,133 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
   assert.equal(seen.at(-1)[1],'/page');
   assert.deepEqual((await readdir(dir)).filter(n=>n.startsWith('mp-step-')),[]);
 });
+
+test('scripted browser debug executes reviewed assets offline and blocks unlisted traffic',
+  {skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mp-script-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const seen=[];
+  const target=createServer((req,res)=>{
+    seen.push([req.method,req.url,req.headers.cookie,req.headers.authorization]);
+    if(req.url==='/app')return res.end(`<button>Load</button><p>waiting</p><img src="/extra">
+      <script src="/other.js"></script><script src="/app.js"></script>`);
+    if(req.url==='/app.js'){
+      res.setHeader('content-type','text/javascript');
+      return res.end(`document.createTreeWalker=()=>{throw Error('page instrumentation')};
+        const button=document.querySelector('button');
+        button.onclick=async()=>{
+          await Promise.allSettled([fetch('/unexpected'),fetch('/data.json?query=x'),
+            fetch('/data.json',{method:'POST'}),fetch('/data.json',{headers:{authorization:'Bearer fixture'}})]);
+          const value=await (await fetch('/data.json')).json();
+          document.querySelector('p').textContent=value.name;
+          button.disabled=true;
+        }`);
+    }
+    if(req.url==='/data.json'){
+      res.setHeader('content-type','application/json');
+      return res.end('{"name":"private-result"}');
+    }
+    if(req.url==='/redirect.js'){res.writeHead(302,{location:'/other.js'});return res.end();}
+    res.writeHead(404);res.end();
+  });
+  target.listen(0,'127.0.0.1');await once(target,'listening');
+  t.after(()=>{target.closeAllConnections();target.close();});
+  const origin='http://127.0.0.1:'+target.address().port;
+  const {parseMcpOptions}=await import('../dist/mcp.js');
+  const scope=['--workspace',dir,'--allow-browser-debug',origin];
+  assert.throws(()=>parseMcpOptions(['--workspace',dir,'--allow-browser-scripts']));
+  assert.throws(()=>parseMcpOptions([...scope,'--debug-asset','/app.js']));
+  for(const path of ['//example.com/a.js','/../app.js','/app.js?q=1','https://other.invalid/app.js','/x.html'])
+    assert.throws(()=>parseMcpOptions([...scope,'--allow-browser-scripts','--debug-asset',path]));
+  const steps=[{go:origin+'/app'},{click:{css:'button'}},{assertText:{css:'p',expected:'private-result'}}];
+  await writeFile(join(dir,'app.yaml'),JSON.stringify({scenarios:{app:{steps}}}));
+  const flags=['--allow-browser-debug',origin,'--allow-browser-scripts','--debug-asset','/app.js','--debug-asset','/data.json'];
+  let approve=false;
+  const peer=await connect(t,dir,null,message=>{
+    assert.match(message,/JavaScript/);assert.match(message,/app\.js/);assert.match(message,/data\.json/);
+    return approve;
+  },dir,flags);
+  const start='journey_debug_start',path='app.yaml';
+  assert.match(await peer.denied(start,{path}),/declined/);
+  approve=true;
+  const initial=await peer.ok(start,{path});
+  assert.equal(initial.state,'paused');assert.deepEqual(seen,[]);
+  const sessionId=initial.sessionId;
+  async function step(state,command,expected){
+    await peer.ok('journey_debug_control',{sessionId,revision:state.revision,command});
+    const result=await until(()=>peer.ok('journey_debug_status',{sessionId}),s=>!['pausing','running'].includes(s.state));
+    assert.equal(result.state,expected,JSON.stringify(result));
+    assert.doesNotMatch(JSON.stringify(result),/private-result/);
+    return result;
+  }
+  const opened=await step(initial,'step','paused');
+  const clicked=await step(opened,'step','paused');
+  const snapshot=await peer.ok('journey_debug_snapshot',{sessionId,revision:clicked.revision});
+  assert.doesNotMatch(JSON.stringify(snapshot),/private-result|Bearer|unexpected/);
+  assert.equal(snapshot.nodes.find(n=>n.tag==='button').disabled,true);
+  await step(clicked,'resume','passed');
+  assert.deepEqual(seen.map(r=>r[1]).sort(),['/app','/app.js','/data.json']);
+  assert.ok(seen.every(([method,,cookie,auth])=>method==='GET'&&!cookie&&!auth));
+  const redirect=await connect(t,dir,null,()=>true,dir,[...flags,'--debug-asset','/redirect.js']);
+  const run=await redirect.ok(start,{path});
+  await redirect.ok('journey_debug_control',{sessionId:run.sessionId,revision:run.revision,command:'resume'});
+  const ended=await until(()=>redirect.ok('journey_debug_status',{sessionId:run.sessionId}),s=>s.state==='failed'||s.state==='passed');
+  assert.equal(ended.state,'failed');
+  assert.ok(seen.some(row=>row[1]==='/redirect.js'));
+  assert.ok(!seen.some(row=>row[1]==='/other.js'));
+});
+
+test('scripted browser example reads cached data and fails without its reviewed JSON asset',
+  {skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mp-interactive-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const fixture=spawn(process.execPath,[resolve('examples/journey/debug-fixture.mjs'),'0'],
+    {stdio:['ignore','pipe','inherit']});
+  const exit=once(fixture,'exit');
+  t.after(async()=>{fixture.kill();await exit;});
+  let log='';
+  fixture.stdout.on('data',data=>{log+=data;});
+  const origin=await until(()=>log.match(/Listening on (http:\/\/127\.0\.0\.1:\d+)\n/)?.[1],Boolean);
+  const path='debug-interactive.yaml';
+  const example=await readFile(join('examples/journey',path),'utf8');
+  await writeFile(join(dir,path),example.replace('http://127.0.0.1:8080',origin));
+  for(const includeData of [true,false]){
+    const flags=['--allow-browser-debug',origin,'--allow-browser-scripts','--debug-asset','/profile.js'];
+    if(includeData)flags.push('--debug-asset','/user.json');
+    const peer=await connect(t,dir,null,()=>true,dir,flags);
+    const {sessionId,revision}=await peer.ok('journey_debug_start',{path});
+    await peer.ok('journey_debug_control',{sessionId,revision,command:'resume'});
+    const result=await until(()=>peer.ok('journey_debug_status',{sessionId}),s=>['failed','passed'].includes(s.state));
+    assert.equal(result.state,includeData?'passed':'failed');
+    assert.equal(result.samples.length,3);
+    assert.equal(result.samples[2].outcome,includeData?'passed':'failed_assertion');
+    assert.doesNotMatch(JSON.stringify(result),/Sam/);
+  }
+  assert.deepEqual(log.trim().split('\n').slice(1),[
+    'GET /profile.js','GET /user.json','GET /interactive.html','GET /profile.js','GET /interactive.html'
+  ]);
+});
+
+test('scripted browser navigation timeout releases an unfinished asset fetch and prevents later GETs',
+  {skip:!process.env.MINIPERF_TEST_CHROME,timeout:30000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mp-slow-script-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const seen=[];
+  let disconnected=false;
+  const server=createServer((req,res)=>{
+    seen.push(req.url);
+    res.on('close',()=>{disconnected=true;});
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  await writeFile(join(dir,'slow.yaml'),JSON.stringify({scenarios:{slow:{steps:[{go:origin+'/app'}]}}}));
+  const peer=await connect(t,dir,null,()=>true,dir,['--allow-browser-debug',origin,'--allow-browser-scripts',
+    '--debug-asset','/slow.js','--debug-asset','/next.js']);
+  const {sessionId,revision}=await peer.ok('journey_debug_start',{path:'slow.yaml'});
+  await peer.ok('journey_debug_control',{sessionId,revision,command:'resume'});
+  await until(()=>peer.ok('journey_debug_status',{sessionId}),s=>s.state==='failed');
+  for(let i=0;i<20&&!disconnected;i++)await delay(50);
+  assert.equal(disconnected,true);
+  assert.deepEqual(seen,['/slow.js']);
+});

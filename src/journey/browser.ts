@@ -180,7 +180,7 @@ export function validateBrowser(name:string,options:Spec) {
   return {normalized,engine,config,timeout,device,channel};
 }
 
-export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>) {
+export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false) {
   signal.throwIfAborted();
   const {normalized,engine,config,timeout,device,channel}=validateBrowser(name,options);
   const recording=config.recording;
@@ -253,7 +253,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     requireInput(!config.version || browser.version() === config.version,'browser version mismatch');
     context = await browser.newContext({
       ...device,
-      ...(fixture?{offline:true,serviceWorkers:"block" as const,acceptDownloads:false,javaScriptEnabled:false}:{}),
+      ...(fixture?{offline:true,serviceWorkers:"block" as const,acceptDownloads:false,javaScriptEnabled:fixtureScripts}:{}),
       viewport:config.viewport ?? device?.viewport,
       locale:config.locale, timezoneId:config.timezone, permissions:config.permissions, proxy:config.proxy,
       baseURL:config.baseURL,
@@ -328,8 +328,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       const remaining = Math.max(1,deadline-Date.now());
       try {
         await frame.waitForLoadState('load',{timeout:remaining});
-        // Offline fixtures disable the page timers used by the SPA observer.
-        if(fixture){needsSettle=false;return;}
+        // Static fixtures disable the page timers used by the SPA observer.
+        if(fixture&&!fixtureScripts){needsSettle=false;return;}
         await frame.evaluate(cap => new Promise<void>(resolve => {
           let quiet:number;
           const observer = new MutationObserver(reset);

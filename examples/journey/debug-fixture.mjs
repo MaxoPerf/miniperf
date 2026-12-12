@@ -1,10 +1,22 @@
 import {createServer} from 'node:http';
 
-createServer((req,res)=>{
+const server=createServer((req,res)=>{
   console.log(req.method, req.url);
   if(req.method==='GET' && req.url==='/user.json'){
     res.writeHead(200,{'content-type':'application/json'});
     return res.end(JSON.stringify({name:'Sam'}));
+  }
+  if(req.method==='GET' && req.url==='/profile.js'){
+    res.writeHead(200,{'content-type':'text/javascript'});
+    return res.end(`document.querySelector('button').onclick=async()=>{
+      const profile=await (await fetch('/user.json')).json();
+      document.querySelector('p').textContent=profile.name;
+      document.querySelector('button').disabled=true;
+    };`);
+  }
+  if(req.method==='GET' && req.url==='/interactive.html'){
+    res.writeHead(200,{'content-type':'text/html'});
+    return res.end('<button>Load profile</button><p>Waiting</p><script src="/profile.js"></script>');
   }
   if(req.method==='GET' && req.url==='/profile.html'){
     res.writeHead(200,{'content-type':'text/html'});
@@ -12,4 +24,7 @@ createServer((req,res)=>{
   }
   res.writeHead(404);
   res.end();
-}).listen(8080,'127.0.0.1',()=>console.log('Listening on http://127.0.0.1:8080'));
+});
+server.listen(Number(process.argv[2]??8080),'127.0.0.1',()=>{
+  console.log('Listening on http://127.0.0.1:'+server.address().port);
+});

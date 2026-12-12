@@ -22,6 +22,7 @@ import {checkRuntimeStep,runRuntimeStep,type Evaluator} from './runtime-step.js'
 
 interface RunOptions {
   debug?:{
+    scripts?:boolean;
     fixture:NonNullable<Parameters<typeof launchBrowser>[4]>;
     beforeStep:(index:number,page?:import('playwright-core').Page)=>Promise<void>;
     afterStep:(scope:Fields)=>void;
@@ -187,7 +188,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
       try {
         return await hooks.phase('Browser',async()=>browser=await launchBrowser(browserName,
           browserConfiguration(project,scenario).options,signal,
-          options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture));
+          options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts));
       } finally {opening=false;}
     }
     async function measure(kind:SampleObservation['sampleKind'],label:string,stepLabel:string|undefined,fn:()=>Promise<unknown>) {
@@ -237,6 +238,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           continue;
         }
         const label=String(s.label??s.id??('Step '+(index+1)));
+        if(options.debug?.scripts) await browser?.settle();
         if(options.debug) await options.debug.beforeStep(index,browser?.page);
         await measure('step',transaction,label,()=>hooks.phase('Step',()=>
           hooks.local(s.hooks,'step',async()=>{
