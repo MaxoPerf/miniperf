@@ -735,6 +735,37 @@ node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --apply -
 
 Open **Local results** on the MaxoPerf project page to inspect totals, failures and percentile timings. Anyone with project viewing access can inspect these external summaries. The revision associates a report with a snapshot. It cannot prove which code produced the samples. Transfers never start a managed test or allocate runners.
 
+### Register and launch a managed revision
+
+These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts HTTP, browser and mixed journeys without runtime AI, tools, tunnels or external variable bindings. The provider must have a certified MiniPerf release and managed execution configured.
+
+**Save the test without running it.** Replace `REVISION` with the full digest of the uploaded project. Choose fresh request keys for each new registration and launch. The examples below use fixed keys to demonstrate retries. Each key needs 8 to 128 letters, digits, underscores or dashes.
+
+```bash
+set -euo pipefail
+register=(cloud register "${target[@]}" --revision REVISION --region us-east-1
+          --workers 2 --seconds 600 --key save-cart-001 --output cart.review.json)
+node dist/cli.js "${register[@]}"
+node dist/cli.js "${register[@]}" --apply
+```
+
+The first command previews your choices locally. The second asks MaxoPerf to inspect the stored bytes and register the test. The requested duration limits execution. Each scenario must have enough users for every worker. Multi-worker registrations use a 30-second synchronized start window. The server may increase worker size for browser concurrency. The CLI writes a new private review file without overwriting an existing file. Keep this file outside the sources you publish.
+
+**Review the load.** Inspect the exact uploaded project and confirm that you have permission to exercise every destination, including redirects. Check the user count, browser selection, duration limit, region, account, project and worker count. Estimated virtual user hours cover the maximum requested duration and do not quote a price.
+
+```bash
+launch=(cloud run cart.review.json "${target[@]}" --key run-cart-001)
+node dist/cli.js "${launch[@]}" --json
+```
+
+The preview makes no network request. Its `confirm` digest covers the parsed review, destination and launch key. Changing any of them requires another preview. Give an agent a read-only review step first. Require explicit permission before it issues the following command, which can start billable load. Replace `CONFIRM` with the reviewed digest.
+
+```bash
+node dist/cli.js "${launch[@]}" --apply --authorize-load --confirm CONFIRM --json
+```
+
+An accepted request returns a run ID and initial status. Monitor that run in MaxoPerf. If the connection drops, retry with the **same key, destination, credentials, review and confirmation**. A recovered receipt has `replayed: true` and `startsTest: false`, even when the original run was cancelled. A new key can create a second billable run. For a changed release, placement or project, register and review again. If registration succeeded but the local file could not be saved, repeat the registration with its original key and a new output path.
+
 ### Share projects from an editor agent
 
 Start the local stdio server with one workspace and one named MaxoPerf destination. Use the same environment variables as the CLI example above. Supply only the name of the token variable in the server arguments.

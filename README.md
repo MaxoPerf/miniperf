@@ -3,6 +3,7 @@
 miniperf runs performance and functional tests from YAML on your machine. Use the terminal to follow each scenario, compare passed and failed transaction timings, and inspect captured HTTP failures. The CLI writes the same versioned result format across executors.
 
 [Run a native HTTP and browser journey](docs/journeys.md)
+[Register and launch a reviewed revision in MaxoPerf](docs/journeys.md#register-and-launch-a-managed-revision)
 [Trace a journey through the compiler and execution engine](docs/journey-internals.md)
 
 [Choose an executor and check its result format](docs/executors.md)
