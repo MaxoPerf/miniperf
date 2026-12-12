@@ -4,10 +4,10 @@ import {checked,journeyBundle,restoreJourney} from './exchange.js';
 import {externalReport} from './local-report.js';
 
 const help=`miniperf cloud push [project.yaml] [--apply --revision SHA256 --base new|PREVIOUS_SHA256]
-miniperf cloud pull [--apply --revision SHA256 --output NEW_DIRECTORY]
-miniperf cloud diff [project.yaml]
+miniperf cloud pull [--at REVISION] [--apply --revision SHA256 --output NEW_DIRECTORY]
+miniperf cloud diff [project.yaml] [--at REVISION]
 miniperf cloud sync [project.yaml] [--direction push|pull] [same options as push or pull]
-miniperf cloud upload-results RESULTS_DIRECTORY [--apply --revision PROJECT_SHA256 --digest REPORT_SHA256]
+miniperf cloud upload-results RESULTS_DIRECTORY [--at REVISION] [--apply --revision PROJECT_SHA256 --digest REPORT_SHA256]
 
 Required for all commands
   --origin URL --account ID --project ID --name NAME --token-env VARIABLE
@@ -19,7 +19,7 @@ const str={type:'string'} as const, flag={type:'boolean'} as const;
 function parse(args:string[]) {
   try {
     const parsed=parseArgs({args,tokens:true,allowPositionals:true,options:{
-      origin:str,account:str,project:str,name:str,'token-env':str,revision:str,digest:str,
+      at:str,origin:str,account:str,project:str,name:str,'token-env':str,revision:str,digest:str,
       base:str,direction:str,output:{...str,short:'o'},apply:flag,json:flag,help:{...flag,short:'h'}
     }});
     const names=parsed.tokens.filter(t=>t.kind==='option').map(t=>t.name);
@@ -52,7 +52,7 @@ function target(v:Options) {
     const write=body!==undefined;
     const max=write?65536:24*1024*1024;
     try {
-      const response=await fetch(endpoint+(report?'/reports':''),{
+      const response=await fetch(endpoint+(report?'/reports':!write&&v.at?'?revision='+v.at:''),{
         method:write?'PUT':'GET',redirect:'error',signal:AbortSignal.timeout(30000),
         headers:{Authorization:'Bearer '+token,'X-Account-Id':destination.account,Accept:'application/json',
           ...(write?{'Content-Type':'application/json'}:{})},
@@ -89,12 +89,15 @@ function target(v:Options) {
   }
   async function read() {
     const result=await request();
-    if(result===null) return null;
+    if(result===null){
+      if(v.at) throw Error('Selected cloud revision not found. Check the revision and destination.');
+      return null;
+    }
     const parsed=envelope.safeParse(result);
     if(!parsed.success) throw Error('Invalid cloud project response.');
     const {revision,...payload}=parsed.data.payload;
     const bundle=checked(payload);
-    if(revision!==parsed.data.revision||revision!==bundle.summary.revision||
+    if(v.at!==undefined&&revision!==v.at||revision!==parsed.data.revision||revision!==bundle.summary.revision||
         parsed.data.digest!==undefined&&revision!==parsed.data.digest) throw Error('Cloud project revision mismatch.');
     return bundle;
   }
@@ -133,6 +136,10 @@ export async function cloudCommand(args:string[]):Promise<number> {
   if(extra.length||!['diff','sync','push','pull','upload-results'].includes(action)) throw Error(help);
   const direction=action==='sync'?v.direction??'diff':action;
   if(action!=='sync'&&v.direction!==undefined||action==='sync'&&!['push','pull','diff'].includes(direction)) throw Error(help);
+  if(v.at!==undefined){
+    if(direction==='push'||!sha.safeParse(v.at).success) throw Error('Use --at with a full revision for pull, diff or upload-results.');
+    if(v.apply&&v.revision!==v.at) throw Error('Apply must confirm the selected revision with --revision.');
+  }
   if(v.apply&&direction==='diff') throw Error('Diff is read-only. For sync --apply choose --direction push or pull.');
   if(action==='pull'&&path!==undefined||direction!=='pull'&&v.output!==undefined||
       direction!=='push'&&v.base!==undefined||direction!=='upload-results'&&v.digest!==undefined) throw Error(help);
@@ -149,7 +156,7 @@ export async function cloudCommand(args:string[]):Promise<number> {
   const revision=(direction==='pull'||report?remote:local)?.summary.revision;
   if(!revision) throw Error('Cloud project not found. Check the destination or push a project first.');
   if(v.revision!==undefined&&revision!==v.revision) throw Error('Project revision changed. Preview again before applying.');
-  const summary={action,direction,destination:cloud.destination,base,revision,apply:v.apply??false,startsTest:false};
+  const summary={action,direction,destination:cloud.destination,base,revision,...(v.at?{selectedRevision:v.at}:{}),apply:v.apply??false,startsTest:false};
   function show(detail:ReturnType<typeof manifest> & ReturnType<typeof changes> & {
     sequence?:number;unchanged?:boolean;output?:string;
   } | {
@@ -162,8 +169,8 @@ export async function cloudCommand(args:string[]):Promise<number> {
     }
     const {origin,account,project,name}=summary.destination;
     console.log((summary.apply?'Applied':'Preview')+' · '+direction+' · '+origin+' · '+account+'/'+project+'/'+name);
-    console.log('Cloud revision before transfer  '+base);
-    let approve='--apply --revision '+revision;
+    console.log((v.at?'Selected cloud revision  ':'Cloud revision before transfer  ')+base);
+    let approve=(v.at?'--at '+v.at+' ':'')+'--apply --revision '+revision;
     if('digest' in detail) {
       console.log('External report · '+detail.transactions+' transactions · '+detail.steps+' steps · '+detail.requests+' requests');
       console.log('Report SHA256  '+detail.digest);

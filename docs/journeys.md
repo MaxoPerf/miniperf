@@ -408,6 +408,27 @@ node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --apply -
 
 Open **Local results** on the MaxoPerf project page to inspect totals, failures and percentile timings. Anyone with project viewing access can inspect these external summaries. The revision associates a report with a snapshot. It cannot prove which code produced the samples. Transfers never start a managed test or allocate runners.
 
+### Reproduce a run after the project changes
+
+Save the 64-character revision from the original push receipt. If a teammate updates the project, use that saved value for REVISION below. These commands compare your current files to the selected revision, inspect its contents and restore them into a new directory.
+
+```bash
+node dist/cli.js cloud diff examples/journey/miniperf.yaml "${target[@]}" --at REVISION --json
+node dist/cli.js cloud pull "${target[@]}" --at REVISION
+node dist/cli.js cloud pull "${target[@]}" --at REVISION --apply --revision REVISION --output original-copy
+```
+
+With JSON output, `selectedRevision` identifies the requested cloud version. On a diff, `revision` identifies your local files. Inspect the restored source, lock and named bindings before a frozen run. A missing version or a response containing a different version stops the transfer. Restoring a copy leaves the current cloud version unchanged.
+
+If you finished the local run before that update, attach its results to the original version. Preview first, then confirm the same project revision and report digest.
+
+```bash
+node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVISION
+node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVISION --apply --revision REVISION --digest DIGEST
+```
+
+Omit `--at` when pushing changes. A push checks the latest cloud version against the reviewed base.
+
 ## Trace shared instructions and AI mode
 
 From the checkout root, inspect the [guidance example](../examples/journey/guidance.yaml). Planning expands the [reservation flow](../examples/journey/reserve.yaml) and reads the [workspace instructions](../examples/journey/style.md) without opening a browser, executing tools or contacting a model.

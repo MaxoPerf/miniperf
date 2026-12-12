@@ -180,3 +180,34 @@ test('report preview and upload pin approved project and content, excluding priv
   assert.equal(payload.transaction.count,1);
   assert.doesNotMatch(JSON.stringify(payload),/private/);
 });
+
+test('historical reads bind the selected revision and never silently use the latest project',async t=>{
+  const {root,state,cli,human,push,source}=await fixture(t);
+  const old=await push();
+  const previous=structuredClone(state.source);
+  await writeFile(join(root,'miniperf.yaml'),source+'# later\n');
+  const current=(await cli('push')).revision;
+  await cli('push','--apply','--base',old,'--revision',current);
+  const before=state.calls.length;
+  await assert.rejects(cli('push','--at',old),/--at/);
+  await assert.rejects(cli('sync','--direction','push','--at',old),/--at/);
+  await assert.rejects(cli('pull','--at','bad'),/--at/);
+  await assert.rejects(cli('pull','--at',old,'--apply','--revision',current,'--output','copy'),/confirm/);
+  assert.equal(state.calls.length,before);
+  state.override=(req,res,send)=>send(200,state.source);
+  const pull=()=>cli('pull','--at',old,'--apply','--revision',old,'--output','copy');
+  await assert.rejects(pull(),/revision mismatch/);
+  state.override=(req,res,send)=>send(404,{});
+  await assert.rejects(pull(),/revision not found/);
+  await assert.rejects(stat(join(root,'copy')),{code:'ENOENT'});
+  state.override=(req,res,send)=>send(200,previous);
+  const diff=await cli('diff','--at',old);
+  assert.equal(diff.selectedRevision,old);
+  assert.equal(diff.revision,current);
+  assert.deepEqual(diff.changed,['miniperf.yaml']);
+  assert.ok((await human('pull','--at',old)).includes('--at '+old+' --apply --revision '+old));
+  assert.equal((await pull()).revision,old);
+  assert.equal(await readFile(join(root,'copy/miniperf.yaml'),'utf8'),source);
+  assert.equal(state.source.revision,current);
+  assert.ok(state.calls.slice(before).every(c=>c.method==='GET'&&c.path===route+'?revision='+old));
+});
