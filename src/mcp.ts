@@ -52,6 +52,19 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
 export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   const service = await AssistantService.create(options.workspace,{allowWrites:options.allowWrites,allowEvidenceDetails:options.allowEvidenceDetails});
   const server = new McpServer({name:'miniperf',version:'1.0.0'});
+  const compilationInputs={path:z.string().min(1).max(512).regex(/\.ya?ml$/i),bundle:z.string().min(1).max(512).regex(/\.json$/i),scenario:z.string().min(1).max(256).optional()};
+  server.registerTool('compilation_compare',{
+    description:'Compare a saved project compilation to the current workspace offline. Returns revision hashes and change counts only.',
+    inputSchema:compilationInputs
+  },async ({path,bundle,scenario},extra)=>wrap(()=>service.compareCompilation(path,bundle,scenario,extra.signal)));
+  if(options.allowWrites)server.registerTool('compilation_activate',{
+    description:'After compilation_compare, back up this project to a new workspace JSON file and activate reviewed frozen actions. Requires client confirmation. No test execution.',
+    inputSchema:{...compilationInputs,revision:z.string().regex(/^[a-f0-9]{64}$/),backup:z.string().min(1).max(106)}
+  },async ({path,bundle,scenario,revision,backup},extra)=>wrap(()=>service.activateCompilation(path,bundle,scenario,revision,backup,async summary=>{
+    const reply=await server.server.elicitInput({mode:'form',message:'Back up project files and replace the compilation lock? Review actions locally before approval. '+summary,
+      requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Activate reviewed compilation'}},required:['confirm']}},{signal:extra.signal});
+    return reply.action==='accept'&&reply.content?.confirm===true;
+  },extra.signal)));
   const flowInputs={element:z.string().min(1).optional().describe('Refresh one named page locator such as shop.buy. Omit only and restore.'),only:z.string().min(1).optional().describe('Refresh only this pinned path, keeping other dependencies frozen. Mutually exclusive with restore.'),path:z.string().min(1),scenario:z.string().min(1),restore:z.string().regex(/^[a-f0-9]{64}$/).optional()};
   server.registerTool('flow_compare',{
     description:'Preview one scenario against upstream flow, instruction and page map files or a local snapshot. Returns hashes and changed paths without file contents.',

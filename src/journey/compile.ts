@@ -125,7 +125,11 @@ export function beginCompilation(file:string) {
 }
 
 function publish(path:string,latest:Lock) {
-  const content = stringify(latest,{lineWidth:0});
+  publishCompilation(path,stringify(latest,{lineWidth:0}));
+}
+
+/** Publish a frozen-verified replacement exactly as reviewed, including key order. */
+export function publishCompilation(path:string,content:string) {
   if (Buffer.byteLength(content) > 4_194_304) throw Error('Compilation lock exceeds 4 MiB');
   const temp = path+'.'+randomUUID()+'.tmp';
   try {

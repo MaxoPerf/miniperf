@@ -176,6 +176,32 @@ export class AssistantService {
     signal.throwIfAborted();
     return executeDebug(current.plan,signal);
   }
+  async compareCompilation(path:string,bundle:string,scenario:string|undefined,signal:AbortSignal){
+    try{
+      const {compareJourneyCompilation}=await import('../journey/activation.js');
+      const file=await this.read(path,true);
+      const archive=await this.path(bundle,true);
+      const review=await compareJourneyCompilation(file.path,archive,{scenario,signal});
+      const {revision,active,local,changes}=review;
+      return {revision,local,active,bundle:review.bundle,scenarios:review.scenarios.length,changedSteps:changes.length};
+    }catch{throw Error('Cannot compare compilations. Check the workspace bundle and frozen dependencies locally.');}
+  }
+  async activateCompilation(path:string,bundle:string,scenario:string|undefined,revision:string,backup:string,
+    approve:(message:string)=>Promise<boolean>,signal:AbortSignal){
+    if(!this.allowWrites||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}\.json$/.test(backup))
+      throw Error('Enable workspace writes and choose a new JSON backup name at the workspace root.');
+    const review=await this.compareCompilation(path,bundle,scenario,signal);
+    if(revision!==review.revision)throw Error('Stale activation revision. Compare again.');
+    signal.throwIfAborted();
+    if(!await approve(JSON.stringify({path,bundle,scenario,backup,review})))throw Error('Activation declined.');
+    try{
+      const {activateJourneyCompilation}=await import('../journey/activation.js');
+      const file=await this.read(path,true);
+      const archive=await this.path(bundle,true);
+      await activateJourneyCompilation(file.path,archive,{scenario,revision,backup:join(this.root,backup),signal});
+      return {...review,backup,applied:true};
+    }catch{throw Error('Cannot activate this compilation. Check the backup name and compare again.');}
+  }
   async compareFlows(path:string,scenario:string,restore?:string,only?:string,element?:string) {
     try {
       const file=await this.read(path,true);

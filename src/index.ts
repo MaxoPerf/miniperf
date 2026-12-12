@@ -28,3 +28,4 @@ export type {FreeRuntimeOptions} from './journey/free-runtime.js';
 export type {PageSuggestion} from './journey/page-suggestions.js';
 export type {JourneyTunnel,TunnelBindings} from './journey/tunnels.js';
 export {probeJourneyProvider} from './journey/probe.js';
+export {compareJourneyCompilation,activateJourneyCompilation} from './journey/activation.js';

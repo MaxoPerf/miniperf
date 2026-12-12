@@ -182,3 +182,15 @@ Use `pause` during continuous execution to stop before the next action. An in-fl
 This permission is independent of `--allow-local-run` and `--allow-writes`. Use a disposable fixture you own. Each session accepts one scenario with 1–20 steps. Literal GET and `go` URLs must use the configured loopback origin with a simple path and no query. GET supports numeric status checks and top-level JSON field extraction. Each response is limited to 1 MiB. Chrome receives static HTML from a single GET per `go`. Scripts, subresources, cookies, form submissions and redirects are disabled. Use a single tag, class or ID for `click`, `storeText` and `assertText`. The latter accepts literal text or a previously captured variable. The agent sees names, types, selector counts and sample metadata. Bodies, screenshots and variable values stay out of responses. Use the regular CLI for interactive sites, tools and AI steps.
 
 To repeat the installed Codex walkthrough above with browser stepping enabled, append `--browser`. After the repair and transfer checks, Codex creates a second journey and steps through two additional GETs to the repaired path and `/fixture`. It resumes through the click and assertion and verifies all four samples.
+
+## Review a compilation with an agent
+
+Use the local MCP server with a workspace containing the project and the saved bundle. The read-only tool `compilation_compare` takes these arguments.
+
+```json
+{"path":"miniperf.yaml","bundle":"known-good.json","scenario":"browse"}
+```
+
+It returns the comparison revision, project hashes and counts of scenarios and changed steps. Review the [detailed comparison locally](journeys.md#compare-and-restore-compiled-actions) before granting approval. The agent receives no source or generated action values from this tool.
+
+With `--allow-writes`, pass the same arguments to `compilation_activate` and add `revision` from the comparison and `backup` such as `before-switch.json`. Use a new filename in the workspace root with letters, digits, hyphens or underscores before the extension. The MCP client must confirm the operation. A changed project, stale revision, declined prompt or existing backup prevents replacement. To undo, compare the backup and repeat with a fresh revision and another backup name.

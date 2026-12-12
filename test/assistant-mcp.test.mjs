@@ -269,3 +269,43 @@ test('agent refreshes only the reviewed element and sees stamps without locator 
   assert.deepEqual(after[1],before[1]);
   assert.doesNotMatch(JSON.stringify({before,after,review}),/#private|#stay|#changed|#unapproved/);
 });
+
+test('agent activation binds the archive, workspace, client decision and exclusive backup',async t=>{
+  const {compileJourney,packJourney,previewJourneyBundle}=await import('@maxoperf/miniperf');
+  for(const allow of [false,true]){
+    const {dir,client}=await setup(t,allow);
+    const file=join(dir,'test.yml'),lock=join(dir,'test.lock.yaml');
+    const source='scenarios: {main: {steps: [{id: internal, ai: Pick a private option}]}}';
+    await writeFile(file,source);
+    const compile=async id=>compileJourney(file,{compileProvider:{compile:async()=>[{click:{css:'#private-'+id}}]},signal:AbortSignal.timeout(10000)});
+    await compile('original');
+    const expected=previewJourneyBundle(file);
+    await packJourney(file,join(dir,'saved.json'),expected.revision);
+    await rm(lock);
+    await compile('later');
+    const before=await readFile(lock,'utf8');
+    const call=(name,args={})=>client.callTool({name,arguments:{path:'test.yml',bundle:'saved.json',...args}});
+    const preview=body(await call('compilation_compare'));
+    assert.equal(preview.changedSteps,1);
+    assert.doesNotMatch(JSON.stringify(preview),/private|internal/);
+    const activate=(args={})=>call('compilation_activate',{revision:preview.revision,backup:'old.json',...args});
+    assert.equal((await activate({backup:'escape/old.json'})).isError,true);
+    assert.equal((await activate({bundle:'escape/bundle.json'})).isError,true);
+    await writeFile(file,source+'\n');
+    assert.equal((await activate()).isError,true);
+    await writeFile(file,source);
+    const response=await activate();
+    if(!allow){
+      assert.match(body(response).error,/declined/);
+      assert.equal(await readFile(lock,'utf8'),before);
+      await assert.rejects(readFile(join(dir,'old.json')),{code:'ENOENT'});
+    }else{
+      assert.equal(body(response).applied,true);
+      assert.deepEqual(previewJourneyBundle(file),expected);
+      assert.equal((await activate()).isError,true);
+      const rollback=body(await call('compilation_compare',{bundle:'old.json'}));
+      assert.equal(body(await activate({bundle:'old.json',backup:'next.json',revision:rollback.revision})).applied,true);
+      assert.equal(await readFile(lock,'utf8'),before);
+    }
+  }
+});

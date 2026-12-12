@@ -243,3 +243,16 @@ The stdio host fixes the origin, account, project, name and token variable at st
 4. A lost response can leave the outcome unknown. Inspect the destination before retrying. Repeating an unchanged push leaves the head alone. Duplicate report submissions return the existing receipt. A second pull must use a fresh directory.
 
 The [agent walkthrough](journeys.md#share-projects-from-an-editor-agent) uses the matching development API. Source is visible to the destination project’s editors. Descriptive metadata such as filenames is visible to the client during approval. Review the project before authorizing transfer.
+
+## Verify a compilation before activation
+
+The activation service reconstructs the reviewed archive and current project in separate private directories. It checks the candidate with frozen compilation, stages the selected scenario records in the local copy, then checks the result against the local dependencies. Both checks run without credentials or inference. Inactive alternatives stay inactive. A partial compilation cannot supply a complete frozen record.
+
+The review digest binds the local project, archive, scenario selection and resulting project. Apply recomputes it, creates the backup exclusively, then checks the workspace again before replacing the adjacent lock by rename. A whole-project rollback restores the original serialized lock when all records match. Selecting a scenario may reformat the lock. The entry YAML and other project files stay in place. Use one writer per project. If the last check fails, the backup may already exist. Inspect it before retrying.
+
+Run the activation and assistant tests with a built checkout. Set `MINIPERF_TEST_CHROME` to a Chrome executable for the live test. It chooses each of two identically labelled buttons, saves the answers and verifies which clicks navigate during frozen playback. The comparison and activation themselves must make zero requests.
+
+```bash
+node --test test/journey-activation.test.mjs test/assistant-mcp.test.mjs
+node --test --test-name-pattern='activate and roll back' test/journey-live-compile.test.mjs
+```

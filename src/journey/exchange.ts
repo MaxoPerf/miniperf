@@ -64,7 +64,7 @@ export async function packJourney(file:string,output:string,revision:string){
   return summary;
 }
 
-async function load(path:string){
+export async function loadJourneyArchive(path:string){
   const fd=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
   try {
     const stat=await fd.stat();
@@ -87,12 +87,12 @@ async function load(path:string){
 }
 
 export async function inspectJourneyBundle(path:string){
-  return (await load(path)).summary;
+  return (await loadJourneyArchive(path)).summary;
 }
 
 export async function inspectFrozenJourneyBundle(path:string,revision?:string,signal=AbortSignal.timeout(30000)){
   signal.throwIfAborted();
-  const bundle=await load(path);
+  const bundle=await loadJourneyArchive(path);
   const {summary}=bundle;
   if(revision!==undefined) verify(summary.revision,revision);
   const root=await mkdtemp(join(await realpath(tmpdir()),'mp-inspect-'));
@@ -129,7 +129,7 @@ async function restore({entry,files}:Payload,root:string){
 }
 
 export async function unpackJourney(path:string,destination:string,revision:string){
-  return restoreJourney(await load(path),destination,revision);
+  return restoreJourney(await loadJourneyArchive(path),destination,revision);
 }
 
 export async function restoreJourney(bundle:ReturnType<typeof checked>,destination:string,revision:string){
@@ -154,6 +154,7 @@ export async function restoreJourney(bundle:ReturnType<typeof checked>,destinati
 const help=`miniperf project pin-flows [project.yaml] --scenario NAME [--restore SNAPSHOT | --only PINNED_PATH | --element PAGE.NAME] [--show-source] [--apply --revision SHA256]
 miniperf project pack [project.yaml] [--output FILE --revision SHA256]
 miniperf project inspect BUNDLE [--frozen [--revision SHA256]]
+miniperf project activate BUNDLE [project.yaml] [--scenario NAME] [--show-source] [--apply --revision SHA256 --backup NEW_FILE]
 miniperf project report RESULTS_DIRECTORY [--output FILE]
 miniperf project diff BUNDLE [project.yaml]
 miniperf project unpack BUNDLE --output NEW_DIRECTORY --revision SHA256
@@ -161,14 +162,25 @@ Use --json for automation. No command starts a test.`;
 
 export async function exchangeCommand(args:string[]){
   const {positionals:[action,path,local,...extra],values}=parseArgs({args,allowPositionals:true,options:{
-    frozen:{type:'boolean'},element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
+    backup:{type:'string'},frozen:{type:'boolean'},element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
     json:{type:'boolean'},help:{type:'boolean',short:'h'},output:{type:'string',short:'o'},revision:{type:'string'}
   }});
   if(!action||values.help){console.log(help);return 0;}
   const {output,revision}=values;
   const entry='miniperf.yaml';
-  if(extra.length||local!==undefined&&action!=='diff'||output===''||revision==='') throw Error(help);
+  if(extra.length||local!==undefined&&action!=='diff'&&action!=='activate'||output===''||revision==='') throw Error(help);
   if(values.frozen&&action!=='inspect') throw Error(help);
+  if(action==='activate'){
+    const {apply,backup,scenario}=values;
+    if(!path||output||values.element!==undefined||values.only!==undefined||values.restore!==undefined||
+      (apply?(!revision||!backup||values['show-source']):revision!==undefined||backup!==undefined))throw Error(help);
+    const {compareJourneyCompilation,activateJourneyCompilation}=await import('./activation.js');
+    const result=apply?await activateJourneyCompilation(local??entry,path,{scenario,revision:revision!,backup:backup!}):
+      await compareJourneyCompilation(local??entry,path,{scenario,showSource:values['show-source']});
+    console.log(JSON.stringify(result,null,values.json?0:2));
+    return 0;
+  }
+  if(values.backup!==undefined)throw Error(help);
   if(action==='pin-flows'){
     const {scenario,apply,restore,only,element}=values;
     if(output||!scenario||Boolean(apply)!==Boolean(revision)) throw Error(help);

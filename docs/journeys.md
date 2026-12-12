@@ -1007,3 +1007,32 @@ await compileJourney('examples/journey/mixed.yaml', {
   onRuntimeReceipt: receipt => console.error(JSON.stringify(receipt))
 });
 ```
+
+## Compare and restore compiled actions
+
+Suppose a new compilation of `browse` clicks the wrong button. You saved the earlier project with `project pack` as `known-good.json`. To switch back to its reviewed actions and compiler answers while keeping your current YAML, compare the two versions first.
+
+```bash
+miniperf project activate known-good.json miniperf.yaml --scenario browse --json
+miniperf project activate known-good.json miniperf.yaml --scenario browse --show-source
+```
+
+The default comparison lists changed step IDs, their active or inactive state and their input and output hashes. Use `--show-source` privately to review selectors, literal values, provider names and answers. It can expose sensitive data. Check the bundle came from a trusted source. A valid digest alone gives no information about its author.
+
+Copy the **comparison** field `revision` into the next command. Use a fresh JSON filename for the backup.
+
+```bash
+miniperf project activate known-good.json miniperf.yaml --scenario browse --apply --revision REVIEWED_HASH --backup before-switch.json
+miniperf compile miniperf.yaml --scenario browse --frozen
+```
+
+Activation backs up the current project and replaces its compilation lock. It never calls an AI provider, runs the test or opens a browser. The returned `active` hash identifies the resulting project. Keep the backup private because it contains project files. Use the same preview and apply commands with `before-switch.json` and a new backup filename to reverse the change. Omit `--scenario` in both commands to select all scheduled scenarios in the archive.
+
+If the instructions, earlier actions or dependencies no longer match, activation stops. Either recompile against your edits or use `project unpack` to restore the complete earlier project into a new directory. Use unpack for an incomplete backup or one without a lock, too. The [SDK example](../examples/journey/activate.mjs) accepts the same inputs in two calls.
+
+```bash
+node examples/journey/activate.mjs miniperf.yaml known-good.json browse
+node examples/journey/activate.mjs miniperf.yaml known-good.json browse REVIEWED_HASH before-switch.json
+```
+
+See [agent approval](assistants.md#review-a-compilation-with-an-agent) and [how activation checks the lock](journey-internals.md#verify-a-compilation-before-activation).

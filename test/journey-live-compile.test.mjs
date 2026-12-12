@@ -263,3 +263,35 @@ live('manual, pinned, masked and sensitive clicks are excluded from suggestions'
   const result=await compileJourney(file,{...options,secrets:{VALUE:'SENSITIVE'},suggestPages:true});
   assert.deepEqual(result.suggestions,[]);
 });
+
+live('activate and roll back a compiler answer offline, then replay each choice in Chrome',async t=>{
+  const {compareJourneyCompilation,activateJourneyCompilation,previewJourneyBundle,packJourney}=await import('@maxoperf/miniperf');
+  const {file,lock,root,options,traffic}=await fixture(t,{id:'book',ai:'Click Duplicate'});
+  const first=join(root,'a.json'),backup=join(root,'b.json');
+  const answers=[];
+  const answer=optionId=>compileJourney(file,{...options,onQuestion:async q=>{
+    answers.push(optionId);
+    return {questionId:q.id,optionId};
+  }});
+  await answer('first');
+  await packJourney(file,first,previewJourneyBundle(file).revision);
+  await rm(lock);
+  await answer('second');
+  const second=previewJourneyBundle(file);
+  const hits=()=>traffic.filter(([p])=>p==='/cart').length;
+  async function activate(path,save,optionId){
+    const previous=traffic.length;
+    const review=await compareJourneyCompilation(file,path,{showSource:true});
+    assert.equal(review.changes[0].after.answer.optionId,optionId);
+    await activateJourneyCompilation(file,path,{revision:review.revision,backup:save});
+    assert.equal(traffic.length,previous);
+    await runJourney(file,{frozen:true,signal:options.signal,trustTools:true,directory:join(root,optionId)});
+  }
+  assert.equal(hits(),1);
+  await activate(first,backup,'first');
+  assert.equal(hits(),1);
+  await activate(backup,join(root,'c.json'),'second');
+  assert.equal(hits(),2);
+  assert.deepEqual(previewJourneyBundle(file),second);
+  assert.deepEqual(answers,['first','second']);
+});
