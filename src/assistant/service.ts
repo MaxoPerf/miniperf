@@ -222,6 +222,11 @@ export class AssistantService {
     try {return await pinJourneyFlows(file.path,scenario,revision,restore,only,element);}
     catch {throw Error('Cannot update flows. Check local files and compare again.');}
   }
+  async projectTools(path:string) {
+    const file=await this.read(path,true);
+    const {toolCatalog}=await import('../journey/tool-catalog.js');
+    return toolCatalog(file.text);
+  }
   async resolveFlows(path:string,scenario?:string) {
     const file=await this.read(path,true);
     try {

@@ -1,0 +1,21 @@
+version: 1
+mcp:
+  servers:
+    warehouse:
+      command: node
+      args: [warehouse.mjs]
+tools:
+  inventory:
+    mcp: warehouse
+    timeoutMs: 10000
+    functions:
+      lookup:
+        parameters: [sku]
+        ai: true
+scenarios:
+  stock:
+    steps:
+      - call: inventory.lookup
+        with: {sku: book}
+        save: available
+      - assert: {expression: "available.quantity > 0"}

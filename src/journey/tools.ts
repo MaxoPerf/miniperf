@@ -3,6 +3,7 @@ import {createRequire} from 'node:module';
 import {isAbsolute, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {types} from 'node:util';
+import {ListToolsResultSchema,type Tool as McpTool} from '@modelcontextprotocol/sdk/types.js';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -11,11 +12,11 @@ import {callExternal,toolFile} from './tool-external.js';
 
 type Fields = Record<string, unknown>;
 const strings = z.record(z.string(),z.string());
-const serverSchema = z.union([
+export const serverSchema = z.union([
   z.strictObject({command:z.string().min(1), args:z.array(z.string()).optional(), env:strings.optional()}),
   z.strictObject({url:z.url({protocol:/^https?$/}), headers:strings.optional()})
 ]);
-const toolSchema = z.strictObject({
+export const toolSchema = z.strictObject({
   module:z.string().min(1).optional(),
   package:z.string().regex(/^(?:@[\w.-]+\/)?[\w-][\w.-]*$/).optional(),
   mcp:z.string().min(1).optional(),
@@ -120,6 +121,17 @@ export function aiJson(value:unknown, sensitive:Set<string>,limit:number):string
   return json;
 }
 
+export function collectCredentials(secrets:Set<string>,...sources:unknown[]) {
+  for(const source of sources) {
+    if(source&&typeof source==='object') for(const [key,value] of Object.entries(source)) {
+      if(privateKey.test(key)&&typeof value==='string'&&value) {
+        secrets.add(value);
+        secrets.add(value.replace(/^(?:bearer|basic)\s+/i,''));
+      }
+    }
+  }
+}
+
 /** Per-user registry. Only construct after the caller has granted project tool execution. */
 export function createTools(project:Fields, root:string, signal:AbortSignal) {
   const workspace=realpathSync(root);
@@ -145,6 +157,31 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
     const connected=client.connect(transport,{signal:active,timeout}).then(()=>client);
     clients.set(alias,connected);
     return connected;
+  }
+
+  // Only for explicitly requested discovery. Do not cache or compile a server's
+  // output schemas while inspecting its advertised capabilities.
+  async function discover(alias:string,timeout:number) {
+    const signal=AbortSignal.any([active,AbortSignal.timeout(timeout)]);
+    try {
+      const client=await interruptible(signal,()=>connect(alias,timeout));
+      const methods:McpTool[]=[];
+      const seen=new Set<string>();
+      let cursor:string|undefined;
+      do {
+        signal.throwIfAborted();
+        const page=await client.request({method:'tools/list',params:cursor===undefined?{}:{cursor}},
+          ListToolsResultSchema,{signal,timeout});
+        if(methods.length+page.tools.length>512) throw Error();
+        methods.push(...page.tools);
+        cursor=page.nextCursor;
+        if(cursor!==undefined){
+          if(seen.has(cursor)||seen.size>=15) throw Error();
+          seen.add(cursor);
+        }
+      } while(cursor!==undefined);
+      return {version:client.getServerVersion()?.version,methods};
+    } catch {throw Error('MCP discovery failed. Check connectivity, server limits and credentials.');}
   }
 
   async function invoke(namespace:string,method:string,tool:Tool,args:Fields,ctx:Fields,aborted:AbortSignal,ai:boolean) {
@@ -247,14 +284,7 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
       const {tool,method}=grant;
       if(own(own(tool.functions,method),'ai')!==true) throw denied();
       const server=tool.mcp?own(own(project.mcp,'servers'),tool.mcp):undefined;
-      for(const source of [tool.headers,own(server,'headers'),own(server,'env')]) {
-        if(source&&typeof source==='object') for(const [key,value] of Object.entries(source)) {
-          if(privateKey.test(key)&&typeof value==='string'&&value) {
-            secrets.add(value);
-            secrets.add(value.replace(/^(?:bearer|basic)\s+/i,''));
-          }
-        }
-      }
+      collectCredentials(secrets,tool.headers,own(server,'headers'),own(server,'env'));
       grants.set(name,grant);
     }
     for(const name of grants.keys()) {
@@ -305,5 +335,5 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
     }
     return closing;
   }
-  return {call,aiAccess,close};
+  return {call,aiAccess,discover,close};
 }

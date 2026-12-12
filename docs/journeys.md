@@ -288,6 +288,37 @@ Commit the YAML, its dependencies and the reviewed lock together. Compilation re
 
 Local imports must use literal paths. The lock cannot capture the contents of a remote service, an interpreter found on PATH, generated code or the complete package tree. Use package-manager locks and a pinned execution environment as well. Keep credentials outside the source and use named bindings. A hash comparison detects drift but cannot establish who approved a lock.
 
+## Inspect project tools
+
+Start with the [inventory project](../examples/journey/inventory.yaml) and its [stdio server](../examples/journey/warehouse.mjs). In a built checkout, run these commands from the example directory.
+
+```sh
+cd examples/journey
+node ../../dist/cli.js project tools inventory.yaml
+node ../../dist/cli.js project tools inventory.yaml --json
+```
+
+Look for `inventory.lookup(sku)`, a 10-second timeout and AI eligibility. The offline catalog reads declarations only. You can inspect a project before installing its modules, starting a browser or supplying credentials. The [local agent](assistants.md#inspect-a-project-before-editing) can read the same catalog.
+
+Review the server command, arguments, environment and source before connecting. For HTTP servers check the destination and headers. Connecting can run arbitrary startup code or transmit credentials. Give the **tool namespace** (`inventory`) even when the server has a different name (`warehouse`).
+
+```sh
+node ../../dist/cli.js project tools inventory.yaml --connect inventory --trust-tools --json
+```
+
+This starts one server and lists methods without calling them. Check for `server.version` of `1.0.0`, a required string input named `sku` and an empty `server.missing` array. A missing declared method produces a report and exit code 1. Check spelling and server version before changing the grant. Discovery stops on repeated cursors, beyond 16 pages or 512 methods, or after the shorter of the configured timeout and 30 seconds.
+
+- A `functions` map restricts direct calls. Extra methods appear as blocked. Omitting the map permits dynamic direct calls and grants no AI access.
+- `ai: true` makes a method eligible. [Grant it to a specific step](#let-ai-consult-a-tool) and explicitly trust execution when running.
+- Compare advertised inputs manually. Discovery checks method presence. It cannot verify parameter compatibility, effects or results. Treat names from the server as untrusted and keep secrets out of identifiers.
+
+To exercise the reviewed example, compile and run it. The server returns three copies of the book. The assertion fails if the saved quantity is zero.
+
+```sh
+node ../../dist/cli.js compile inventory.yaml
+node ../../dist/cli.js run inventory.yaml --trust-tools --frozen --json
+```
+
 ## Let AI consult a tool
 
 Grant only the methods a step needs. This example lets a compiler and a runtime evaluator consult the same inventory server. Supply the actual server file and a provider with visual support for the second step.

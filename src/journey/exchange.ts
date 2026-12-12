@@ -152,6 +152,7 @@ export async function restoreJourney(bundle:ReturnType<typeof checked>,destinati
 }
 
 const help=`miniperf project pin-flows [project.yaml] --scenario NAME [--restore SNAPSHOT | --only PINNED_PATH | --element PAGE.NAME] [--show-source] [--apply --revision SHA256]
+miniperf project tools [project.yaml] [--connect NAMESPACE --trust-tools]
 miniperf project pack [project.yaml] [--output FILE --revision SHA256]
 miniperf project inspect BUNDLE [--frozen [--revision SHA256]]
 miniperf project activate BUNDLE [project.yaml] [--scenario NAME] [--show-source] [--apply --revision SHA256 --backup NEW_FILE]
@@ -161,6 +162,7 @@ miniperf project unpack BUNDLE --output NEW_DIRECTORY --revision SHA256
 Use --json for automation. No command starts a test.`;
 
 export async function exchangeCommand(args:string[]){
+  if(args[0]==='tools') return (await import('./tool-catalog.js')).toolCommand(args.slice(1));
   const {positionals:[action,path,local,...extra],values}=parseArgs({args,allowPositionals:true,options:{
     backup:{type:'string'},frozen:{type:'boolean'},element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
     json:{type:'boolean'},help:{type:'boolean',short:'h'},output:{type:'string',short:'o'},revision:{type:'string'}

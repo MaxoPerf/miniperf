@@ -152,6 +152,7 @@ def run(args, root, server):
         assert not (project / path['path']).exists()
         tool('project_create', create, 'Create the proposed journey?')
         assert tool('project_validate', path)['valid']
+        assert tool('project_tools', path) == dict(connected=False, tools=[])
         assert tool('journey_compile', path)['preview']
         debug = {**path, **version}
         failed = tool('journey_debug', debug, 'Run these GET requests')

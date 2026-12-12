@@ -1,0 +1,229 @@
+import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { parseDocument } from 'yaml';
+import { isObject } from '../plan.js';
+import { collectCredentials, createTools, serverSchema, toolSchema } from './tools.js';
+
+const help = 'miniperf project tools [project.yaml] [--json] [--connect NAMESPACE --trust-tools]';
+const invalid = () =>
+  Error('Cannot inspect tools. Check the project, identifiers and server declarations.');
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+function id(name: string) {
+  if (
+    !/^[\w-]+(?:\.[\w-]+)*$/.test(name) ||
+    name.length > 128 ||
+    ['constructor', 'prototype', '__proto__'].includes(name)
+  )
+    throw invalid();
+  return name;
+}
+function bounded<T>(result: T) {
+  if (Buffer.byteLength(JSON.stringify(result)) > 256 * 1024)
+    throw Error('Tool inventory exceeds the response limit.');
+  return result;
+}
+
+// Never expand a flow, resolve a binding, load a module or contact a server to list declarations.
+function parse(text: string) {
+  try {
+    if (Buffer.byteLength(text) > 1048576) throw invalid();
+    const doc = parseDocument(text, { prettyErrors: false });
+    if (doc.errors.length || doc.warnings.length) throw invalid();
+    const project: unknown = doc.toJS({ maxAliasCount: 50 });
+    if (
+      !isObject(project) ||
+      !isObject(project.scenarios) ||
+      (project.version !== undefined && project.version !== 1)
+    )
+      throw invalid();
+    const definitions = project.tools ?? {};
+    if (!isObject(definitions) || Object.keys(definitions).length > 256) throw invalid();
+    const servers =
+      isObject(project.mcp) && isObject(project.mcp.servers) ? project.mcp.servers : {};
+    const secrets = new Set<string>();
+    const tools = Object.keys(definitions)
+      .sort()
+      .map((namespace) => {
+        if (id(namespace).includes('.')) throw invalid();
+        const config = definitions[namespace];
+        const tool = toolSchema.parse(typeof config === 'string' ? { module: config } : config);
+        const server = tool.mcp
+          ? serverSchema.parse(Object.hasOwn(servers, tool.mcp) ? servers[tool.mcp] : undefined)
+          : undefined;
+        collectCredentials(secrets, tool.headers, server && ('command' in server ? server.env : server.headers));
+        const source = server
+          ? 'command' in server
+            ? 'mcp-stdio'
+            : 'mcp-http'
+          : tool.module
+            ? 'module'
+            : tool.package
+              ? 'package'
+              : tool.command
+                ? 'command'
+                : tool.python
+                  ? 'python'
+                  : 'http';
+        const methods = Object.entries(tool.functions ?? {})
+          .map(([name, spec]) => ({
+            name: id(namespace + '.' + id(name)),
+            parameters: spec.parameters?.map(id) ?? null,
+            ai: spec.ai === true,
+          }))
+          .sort((a, b) => compare(a.name, b.name));
+        return {
+          namespace,
+          source,
+          page: !!tool.inject,
+          timeoutMs: tool.timeoutMs ?? 60000,
+          dynamic: !tool.functions,
+          methods,
+        };
+      });
+    function check(value: string) {
+      for (const secret of secrets) if (secret && value.includes(secret)) throw invalid();
+      return value;
+    }
+    for (const tool of tools) {
+      check(tool.namespace);
+      for (const method of tool.methods) {
+        check(method.name);
+        method.parameters?.forEach(check);
+      }
+    }
+    return { project, tools, check };
+  } catch {
+    throw invalid();
+  }
+}
+
+export function toolCatalog(text: string) {
+  return bounded({ connected: false as const, tools: parse(text).tools });
+}
+
+async function discover(text: string, root: string, namespace: string) {
+  const { project, tools, check } = parse(text);
+  const target = tools.find((t) => t.namespace === namespace);
+  if (!target || !target.source.startsWith('mcp-'))
+    throw Error('Select one declared MCP namespace.');
+  const alias = (project.tools as Record<string, { mcp: string }>)[namespace].mcp;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const registry = createTools(project, root, controller.signal);
+  process.on('SIGINT', cancel);
+  process.on('SIGTERM', cancel);
+  try {
+    const remote = await registry.discover(alias, Math.min(target.timeoutMs, 30000));
+    const seen = new Set<string>();
+    const methods = remote.methods
+      .map((tool) => {
+        const name = check(id(namespace + '.' + id(tool.name)));
+        if (seen.has(name)) throw invalid();
+        seen.add(name);
+        const declaration = target.methods.find((m) => m.name === name);
+        const schema = tool.inputSchema;
+        const inputs = Object.entries(schema.properties ?? {})
+          .map(([key, value]) => {
+            const type =
+              isObject(value) &&
+              typeof value.type === 'string' &&
+              ['boolean', 'object', 'array', 'number', 'integer', 'string', 'null'].includes(
+                value.type,
+              )
+                ? value.type
+                : 'unknown';
+            return { name: check(id(key)), type, required: schema.required?.includes(key) ?? false };
+          })
+          .sort((a, b) => compare(a.name, b.name));
+        return {
+          name,
+          inputs,
+          allowed: target.dynamic || !!declaration,
+          ai: declaration?.ai === true,
+        };
+      })
+      .sort((a, b) => compare(a.name, b.name));
+    const missing = target.methods.map((m) => m.name).filter((name) => !seen.has(name));
+    const version =
+      remote.version && /^\d+(?:\.\d+){0,3}$/.test(remote.version) && remote.version.length <= 40
+        ? check(remote.version)
+        : null;
+    return bounded({
+      connected: true as const,
+      tools: [target],
+      server: { version, methods, missing },
+    });
+  } finally {
+    try {
+      await registry.close();
+    } finally {
+      process.off('SIGINT', cancel);
+      process.off('SIGTERM', cancel);
+    }
+  }
+}
+
+export async function toolCommand(args: string[]) {
+  const flag = { type: 'boolean' } as const;
+  const { values: v, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      json: flag,
+      connect: { type: 'string' },
+      'trust-tools': flag,
+      help: { ...flag, short: 'h' },
+    },
+  });
+  if (v.help) {
+    console.log(
+      help +
+        '\nOffline by default. Connecting can run a project command or send configured headers.',
+    );
+    return 0;
+  }
+  if (
+    positionals.length > 1 ||
+    v.connect === '' ||
+    Boolean(v.connect) !== Boolean(v['trust-tools'])
+  )
+    throw Error(help);
+  const path = resolve(positionals[0] ?? 'miniperf.yaml');
+  const text = await readFile(path, 'utf8');
+  const result = v.connect ? await discover(text, dirname(path), v.connect) : toolCatalog(text);
+  const server = result.connected ? result.server : undefined;
+  if (v.json) console.log(JSON.stringify(result));
+  else {
+    if (!result.tools.length) console.log('No project tools declared.');
+    for (const t of result.tools) {
+      console.log(
+        t.namespace + ' · ' + t.source + ' · ' + t.timeoutMs + 'ms' + (t.page ? ' · page' : ''),
+      );
+      if (t.dynamic) console.log('  Dynamic methods, AI disabled');
+      for (const m of t.methods)
+        console.log(
+          '  ' +
+            m.name +
+            '(' +
+            (m.parameters?.join(', ') ?? '…') +
+            ')' +
+            (m.ai ? ' · AI eligible' : ''),
+        );
+    }
+    if (server) {
+      console.log('Advertised by MCP ' + (server.version ?? ''));
+      for (const m of server.methods)
+        console.log(
+          '  ' +
+            m.name +
+            '(' +
+            m.inputs.map((i) => i.name + (i.required ? '' : '?') + ': ' + i.type).join(', ') +
+            ')' +
+            (m.allowed ? '' : ' · blocked'),
+        );
+      for (const name of server.missing) console.log('  Missing ' + name);
+    }
+  }
+  return server?.missing.length ? 1 : 0;
+}

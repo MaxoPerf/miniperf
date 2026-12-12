@@ -175,3 +175,101 @@ test('AI boundary rejects unsafe data without reading getters, executing invalid
   assert.equal(state.count,invalid.length);
   assert.equal(read,false);
 });
+
+test('tool catalog lists approved signatures offline and contacts only a trusted selected MCP server',async t=>{
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const {readFile}=await import('node:fs/promises');
+  const root=await workspace(t);
+  const cli=(...args)=>promisify(execFile)(process.execPath,[join(process.cwd(),'dist/cli.js'),'project','tools','--json',...args],{cwd:root,timeout:15000});
+  await writeFile(join(root,'server.mjs'),`
+    import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
+    import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
+    import {writeFileSync} from 'node:fs';
+    import {z} from 'zod';
+    writeFileSync('started','yes');
+    const server=new McpServer({name:'fixture',version:'1.2.3'});
+    server.registerTool('quantity',{description:'never-print-this',inputSchema:{sku:z.string().describe('never-print-this')}},()=>{
+      writeFileSync('called','yes');return {content:[]};
+    });
+    server.registerTool('hidden',{},()=>({content:[]}));
+    await server.connect(new StdioServerTransport());
+  `);
+  const config={tools:{stock:{mcp:'local',functions:{quantity:{ai:true},missing:{}}},custom:'./never-print-this.mjs'},
+    mcp:{servers:{local:{command:process.execPath,args:['server.mjs'],env:{PRIVATE:'never-print-this'}}}},
+    scenarios:{demo:{steps:[{call:'stock.quantity'}]}}};
+  await writeFile(join(root,'miniperf.yaml'),JSON.stringify(config));
+  const result=await cli();
+  assert.equal(JSON.parse(result.stdout).connected,false);
+  assert.doesNotMatch(result.stdout,/never-print-this/);
+  await assert.rejects(cli('--connect','stock'),/trust-tools/);
+  await assert.rejects(cli('--connect','custom','--trust-tools'),/MCP/);
+  await assert.rejects(readFile(join(root,'started')),{code:'ENOENT'});
+  const mismatch=await cli('--connect','stock','--trust-tools').then(()=>assert.fail(),e=>e);
+  assert.equal(mismatch.code,1);
+  assert.doesNotMatch(mismatch.stdout+mismatch.stderr,/never-print-this/);
+  const {server}=JSON.parse(mismatch.stdout);
+  assert.equal(server.version,'1.2.3');
+  assert.deepEqual(server.missing,['stock.missing']);
+  assert.deepEqual(server.methods.map(m=>[m.name,m.allowed,m.ai]),[['stock.hidden',false,false],['stock.quantity',true,true]]);
+  assert.deepEqual(server.methods[1].inputs,[{name:'sku',type:'string',required:true}]);
+  delete config.tools.stock.functions.missing;
+  await writeFile(join(root,'miniperf.yaml'),JSON.stringify(config));
+  assert.deepEqual(JSON.parse((await cli('--connect','stock','--trust-tools')).stdout).server.missing,[]);
+  assert.equal(await readFile(join(root,'started'),'utf8'),'yes');
+  await assert.rejects(readFile(join(root,'called')),{code:'ENOENT'});
+});
+
+test('tool catalog follows authenticated HTTP pages once and tears down on repeated cursors',async t=>{
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const {Server}=await import('@modelcontextprotocol/sdk/server/index.js');
+  const {ListToolsRequestSchema}=await import('@modelcontextprotocol/sdk/types.js');
+  const root=await workspace(t);
+  for(const mode of ["normal","repeat","echo"]){
+    const repeat=mode==="repeat";
+    const calls=[];
+    const server=new Server({name:'remote',version:'2.3.0'},{capabilities:{tools:{}}});
+    server.setRequestHandler(ListToolsRequestSchema,async ({params})=>{
+      const second=params?.cursor==='second';
+      calls.push(second?'second':'first');
+      return {tools:[{name:second?'read':mode==='echo'?'echo-do-not-print':'write',description:'do-not-print',inputSchema:{type:'object',
+        properties:{id:{type:'integer',default:99989}}}}],...(!second||repeat?{nextCursor:'second'}:{})};
+    });
+    const transport=new StreamableHTTPServerTransport({sessionIdGenerator:()=>crypto.randomUUID()});
+    await server.connect(transport);
+    let stopped=false;
+    const listener=createServer((req,res)=>{
+      if(req.headers.authorization!=='Bearer do-not-print'){res.writeHead(401).end();return;}
+      if(req.method==='DELETE') stopped=true;
+      void transport.handleRequest(req,res);
+    });
+    listener.listen(0,'127.0.0.1');
+    await once(listener,'listening');
+    try{
+      const data={scenarios:{demo:{steps:[{call:'shop.read'}]}},tools:{shop:{mcp:'api'}},mcp:{servers:{
+        api:{url:'http://127.0.0.1:'+listener.address().port+'/mcp',headers:{Authorization:'Bearer do-not-print'}}
+      }}};
+      await writeFile(join(root,'miniperf.yaml'),JSON.stringify(data));
+      const result=await promisify(execFile)(process.execPath,[join(process.cwd(),'dist/cli.js'),
+        'project','tools','--connect','shop','--trust-tools','--json'],{cwd:root,timeout:15000}).catch(e=>e);
+      assert.doesNotMatch(result.stdout+result.stderr,/do-not-print|99989|127\.0\.0\.1/);
+      if(mode==='echo'){
+        assert.equal(result.code,1);
+        assert.match(result.stderr,/Cannot inspect tools/);
+      }else if(repeat){
+        assert.equal(result.code,1);
+        assert.match(result.stderr,/MCP discovery failed/);
+      }else{
+        const {server:remote}=JSON.parse(result.stdout);
+        assert.deepEqual(remote.methods.map(m=>[m.name,m.allowed,m.ai]),[['shop.read',true,false],['shop.write',true,false]]);
+      }
+      assert.equal(stopped,true);
+      assert.deepEqual(calls,['first','second']);
+    }finally{
+      listener.close();
+      listener.closeAllConnections();
+      await server.close();
+    }
+  }
+});

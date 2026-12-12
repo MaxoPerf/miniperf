@@ -78,6 +78,10 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
       requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Pin reviewed dependencies'}},required:['confirm']}},{signal:extra.signal});
     return reply.action==='accept'&&reply.content?.confirm===true;
   },extra.signal,only,element)));
+  server.registerTool('project_tools',{
+    description:'List declared tool signatures, source types and AI eligibility offline. Does not connect, execute or grant permission.',
+    inputSchema:{path:z.string().min(1)}
+  },async ({path})=>wrap(()=>service.projectTools(path)));
   server.registerTool('flow_resolve',{
     description:'Inspect expanded AI steps, nested flow paths, effective modes, estimated runtime decisions and ordered guidance sources. Omits prompt and directive text. No execution or inference.',
     inputSchema:{path:z.string().min(1),scenario:z.string().optional()}

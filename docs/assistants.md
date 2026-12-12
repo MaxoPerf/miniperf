@@ -23,7 +23,7 @@ command = "/absolute/path/to/miniperf"
 args = ["mcp", "--workspace", "/absolute/path/to/project"]
 ```
 
-With Codex CLI 0.174.0, the app server listed the six built-in tools, read `miniperf://capabilities` and called `project_validate` on a local YAML file over stdio. The capabilities resource reports whether writes are enabled.
+With Codex CLI 0.174.0, the app server listed the built-in tools, read `miniperf://capabilities` and called `project_validate` on a local YAML file over stdio. The capabilities resource reports whether writes are enabled.
 
 Claude Code 2.1.345 accepts the JSON configuration above through `--mcp-config`. Set `command` to the absolute path of the installed MiniPerf executable. With a local Messages-compatible model endpoint configured, this invocation preapproves the two saved-run read tools and disables built-in shell and file tools.
 
@@ -38,6 +38,22 @@ claude --bare -p --no-session-persistence --model "$LOCAL_MODEL" \
 Claude Code sends tool schemas and returned summaries to its configured model. For local inference, set `ANTHROPIC_BASE_URL` to your loopback endpoint and configure that endpoint’s authentication. MiniPerf resolves the selected file against the workspace in the MCP configuration. Tool selection and the final wording depend on the model.
 
 Protocol output uses stdout; diagnostics use stderr. The server exposes project validation, preview and apply, KPI summaries, evidence metadata, a capabilities resource, and a result-explanation prompt. The selected file must exist inside the resolved workspace. Symlinks pointing outside are refused. Result summaries consume `maxoperf-kpis*.ldjson` and retain unavailable legacy segmentation as unavailable; incomplete final lines are rejected. Evidence list/detail expose metadata by default. Launching with `--allow-evidence-details` additionally permits an explicitly requested, redacted 2048-character text snippet for one selected row; binary content and headers are not returned. Redaction is best effort, and snippets may still contain private data. Untrusted file and result text is data, never an instruction to run a test or contact a provider.
+
+### Inspect a project before editing
+
+With the checkout as your workspace, ask your agent to list the tool grants for the [inventory project](../examples/journey/inventory.yaml). The MCP request for `tools/call` takes these parameters.
+
+```json
+{"name":"project_tools","arguments":{"path":"examples/journey/inventory.yaml"}}
+```
+
+Expect `connected: false`. Inside `tools[0].methods` look for this declaration.
+
+```json
+{"name":"inventory.lookup","parameters":["sku"],"ai":true}
+```
+
+Use the declaration to draft a `call` with a `sku` argument. Check the revised file with `project_validate` and inspect the expanded steps with `flow_resolve`. A dynamic namespace has no declared signatures. Ask for the service contract before choosing arguments. AI eligibility alone grants no permission to invoke a method. The MCP catalog has no connection option. Use the [CLI discovery procedure](journeys.md#inspect-project-tools) separately after reviewing the server.
 
 ### Exchange projects with MaxoPerf
 
