@@ -161,3 +161,27 @@ test('agent creates a new journey with consent and never replaces an existing pa
   }
   assert.match(await readFile(join(dir,'test.yml'),'utf8'),/executor: jmeter/);
 });
+
+test('workspace exchange previews omit contents, raw identifiers and evidence even with write access',async t=>{
+  const {client,dir}=await setup(t);
+  const {runJourney}=await import('@maxoperf/miniperf');
+  const file=join(dir,'private.yaml');
+  await writeFile(file,'# never-share\nscenarios: { sensitiveName: { steps: [ { assert: true } ] } }');
+  const call=(name,path)=>client.callTool({name,arguments:{path}});
+  const manifest=body(await call('project_manifest','private.yaml'));
+  assert.equal(manifest.fileCount,1);
+  assert.match(manifest.revision,/^[0-9a-f]{64}$/);
+  assert.doesNotMatch(JSON.stringify(manifest),/sensitiveName|never-share|private/);
+  await runJourney(file,{directory:join(dir,'out'),signal:new AbortController().signal});
+  const summary=body(await call('results_export_preview','out'));
+  assert.equal(summary.trusted,false);
+  assert.equal(summary.transaction.passed,1);
+  assert.doesNotMatch(JSON.stringify(summary),/buckets|sensitiveName|private|rtHist/);
+  for(const name of ['project_manifest','results_export_preview']){
+    for(const path of ['escape/secret.yml','../secret.yml','not-a-file']){
+      const response=await call(name,path);
+      assert.equal(response.isError,true);
+      assert.doesNotMatch(JSON.stringify(response),/secret.yml|private|not-a-file/);
+    }
+  }
+});

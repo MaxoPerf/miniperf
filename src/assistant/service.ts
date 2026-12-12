@@ -190,6 +190,24 @@ export class AssistantService {
       throw Error('Cannot compile journey. Check the project and its dependencies locally.');
     }
   }
+  async projectManifest(path:string){
+    try {
+      if(!/\.ya?ml$/i.test(path)) throw Error();
+      const {previewJourneyBundle}=await import('../journey/exchange.js');
+      const {revision,assets,bindings}=previewJourneyBundle(await this.path(path,true));
+      return {revision,fileCount:assets.length,bytes:assets.reduce((n,f)=>n+f.size,0),
+        secretCount:bindings.secret.length,environmentCount:bindings.env.length};
+    } catch {throw Error('Cannot preview this workspace project. Review it locally with project pack.');}
+  }
+  async externalSummary(path:string){
+    try {
+      const {externalReport}=await import('../journey/local-report.js');
+      const {schemaVersion,provenance,trusted,contentSha256,transaction,step,request}=
+        await externalReport(await this.path(path,true));
+      const summary=({rtHist:_,...stats}:typeof transaction)=>stats;
+      return {schemaVersion,provenance,trusted,contentSha256,transaction:summary(transaction),step:summary(step),request:summary(request)};
+    } catch {throw Error('Cannot prepare a report from this workspace results directory.');}
+  }
   async validateContent(content: string): Promise<Validation> {
     return (await this.inspect({path:join(this.root, '<input>'), text:content}, content)).validation;
   }

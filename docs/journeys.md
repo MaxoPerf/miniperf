@@ -300,3 +300,33 @@ A successful request exposes `step.response.status` to `afterRequest`. Request t
 | Tool, Decision | Around a direct tool step or runtime AI evaluation |
 
 Project `after` hooks run during cleanup even if work fails. Scenario, transaction and leaf `hooks` accept `before`, `after`, `onFailure`, `onCancel` and `teardown`. Scenario `after` runs on every exit. Leaf and transaction `after` run on success. Use `teardown` for unconditional cleanup. Project `onFailure`, `onCancel` and `teardown` apply once to the whole run. Hook calls run in declaration order. Cancellation gives each cleanup list a fresh registry with a five-second deadline. Keep cleanup idempotent and avoid relying on an open browser after cancellation.
+
+## Move a project between local workspaces
+
+From the repository root, review the exact files and binding names first.
+
+```sh
+node dist/cli.js project pack examples/journey/miniperf.yaml --json
+```
+
+Check the source, referenced data and tools before sharing. Supply the reviewed digest in place of REVISION. The second pack checks that the bytes still match. Inspect and compare the bundle before you unpack it into a new directory.
+
+```sh
+node dist/cli.js project pack examples/journey/miniperf.yaml --output library.json --revision REVISION
+node dist/cli.js project inspect library.json
+node dist/cli.js project diff library.json examples/journey/miniperf.yaml
+node dist/cli.js project unpack library.json --output other-workspace --revision REVISION
+node dist/cli.js plan other-workspace/miniperf.yaml
+```
+
+The [SDK example](../examples/journey/exchange.mjs) performs the same round trip. Run it with the YAML path alone to preview. Pass an existing output directory and reviewed revision as the next two arguments to write the bundle and another workspace.
+
+The manifest includes referenced project files and an existing compilation lock. The bundle preserves comments and binary files using base64. It is readable by anyone holding the file. A digest detects byte changes but cannot identify its publisher. Review the code before running it. Bind named credentials on the new machine and install external dependencies separately. The scanner can reject common credential patterns but cannot recognize every sensitive value. Bundles accept up to 512 files and 16 MiB of decoded data.
+
+## Prepare a report without sending test traffic
+
+Run `node dist/cli.js project report RESULTS_DIRECTORY --output report.json` against a completed native journey. Add `--json` for machine-readable output. The SDK equivalent is `await externalReport(directory)`. The reader verifies the local KPI and error files, reconciles the outcome counts and emits per-second buckets with hashed labels. It omits raw messages, recordings and model responses. Hashed labels can still be correlated across reports.
+
+The report marks its provenance as external and untrusted. These commands work offline. Publishing to a MaxoPerf workspace and starting a managed run remain separate integration work.
+
+For a local agent, use the read-only MCP tool `project_manifest` with a workspace-relative YAML path. It returns a revision, byte size, file count and binding counts. Use `results_export_preview` with a relative results directory to get the report identity, provenance and summary statistics. Both tools omit source, filenames and raw evidence. The CLI handles writing the reviewed files.

@@ -1,0 +1,178 @@
+import {createHash} from 'node:crypto';
+import {constants} from 'node:fs';
+import {mkdir,open,rm,writeFile} from 'node:fs/promises';
+import {dirname,join,resolve} from 'node:path';
+import {parseArgs} from 'node:util';
+import {z} from 'zod';
+import {bundleJourney} from './bundle.js';
+import {externalReport} from './local-report.js';
+import {publish} from './starter.js';
+
+const names=z.array(z.string().regex(/^[A-Za-z_]\w*$/)).max(2048);
+const source=z.strictObject({
+  version:z.literal(1),
+  entry:z.string().regex(/^[^/]+\.ya?ml$/i),
+  bindings:z.strictObject({secret:names,env:names}),
+  files:z.record(z.string(),z.string())
+});
+type Payload=z.infer<typeof source>;
+const digest=(bytes:string|Buffer)=>createHash('sha256').update(bytes).digest('hex');
+
+function checked(data:unknown) {
+  const parsed=source.safeParse(data);
+  if(!parsed.success) throw Error('Invalid project bundle');
+  const {version,entry,files,bindings}=parsed.data;
+  if(Object.keys(files).length!==Object.keys((data as Payload).files).length) throw Error('Invalid bundle file key');
+  const paths=Object.keys(files).sort();
+  if(!Object.hasOwn(files,entry)||paths.length>512) throw Error('Missing entry or excessive bundle files');
+  const seen=new Set<string>();
+  let total=0;
+  const assets=paths.map(path=>{
+    const parts=path.split('/');
+    const normalized=path.toLowerCase();
+    if(path.length>512 || seen.has(normalized)||parts.some(part=>
+      !/^[\p{L}\p{N}_@-][\p{L}\p{N}_.@ -]{0,199}$/u.test(part)||/[ .]$/.test(part)||
+      /^(?:node_modules|package\.json|__proto__|constructor|prototype)$/i.test(part)||
+      /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part))) throw Error('Unsafe or duplicate bundle path');
+    seen.add(normalized);
+    const bytes=Buffer.from(files[path],'base64');
+    total+=bytes.length;
+    if(total>16*1024*1024||bytes.toString('base64')!==files[path]) throw Error('Invalid or oversized bundle content');
+    return {path,size:bytes.length,sha256:digest(bytes)};
+  });
+  const manifest={version,entry,bindings,assets};
+  return {payload:parsed.data,summary:{...manifest,revision:digest(JSON.stringify(manifest))}};
+}
+
+export function previewJourneyBundle(file:string){
+  return checked({version:1,...bundleJourney(resolve(file))}).summary;
+}
+
+function verify(actual:string,expected:string|undefined){
+  if(actual!==expected) throw Error('Project revision mismatch. Review the current manifest and pass --revision SHA256.');
+}
+
+export async function packJourney(file:string,output:string,revision:string){
+  const {payload,summary}=checked({version:1,...bundleJourney(resolve(file))});
+  verify(summary.revision,revision);
+  await publish(resolve(output),JSON.stringify({...payload,revision})+'\n');
+  return summary;
+}
+
+async function load(path:string){
+  const fd=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  try {
+    const stat=await fd.stat();
+    if(!stat.isFile()||stat.size>24*1024*1024) throw Error();
+    const bytes=Buffer.alloc(stat.size);
+    for(let offset=0;offset<bytes.length;){
+      const {bytesRead}=await fd.read(bytes,offset,bytes.length-offset,offset);
+      if(!bytesRead) throw Error();
+      offset+=bytesRead;
+    }
+    const after=await fd.stat();
+    if(after.size!==stat.size||after.ctimeMs!==stat.ctimeMs) throw Error();
+    const raw=JSON.parse(bytes.toString('utf8'));
+    const {revision,...content}=raw;
+    const bundle=checked(content);
+    verify(bundle.summary.revision,revision);
+    return bundle;
+  } catch {throw Error('Invalid project bundle or revision');}
+  finally {await fd.close();}
+}
+
+export async function inspectJourneyBundle(path:string){
+  return (await load(path)).summary;
+}
+
+export async function diffJourneyBundle(file:string,path:string){
+  const remote=await inspectJourneyBundle(path);
+  const local=previewJourneyBundle(file);
+  const previous=new Map(remote.assets.map(asset=>[asset.path,asset.sha256]));
+  const next=new Map(local.assets.map(asset=>[asset.path,asset.sha256]));
+  return {
+    local:local.revision,bundle:remote.revision,
+    added:[...next.keys()].filter(key=>!previous.has(key)),
+    removed:[...previous.keys()].filter(key=>!next.has(key)),
+    changed:[...next.keys()].filter(key=>previous.has(key)&&previous.get(key)!==next.get(key)),
+    bindings:local.bindings
+  };
+}
+
+async function restore({entry,files}:Payload,root:string){
+  for(const [path,content] of Object.entries(files)){
+    const target=join(root,path);
+    await mkdir(dirname(target),{recursive:true,mode:0o700});
+    await writeFile(target,Buffer.from(content,'base64'),{flag:'wx',mode:0o600});
+  }
+  return previewJourneyBundle(join(root,entry));
+}
+
+export async function unpackJourney(path:string,destination:string,revision:string){
+  const {payload,summary}=await load(path);
+  verify(summary.revision,revision);
+  const root=resolve(destination);
+  // Reserve a new private directory. Never merge with an existing checkout.
+  await mkdir(root,{mode:0o700}).catch(error=>{
+    if(error.code==='EEXIST') throw Error('Output already exists. Choose a new directory.');
+    throw error;
+  });
+  try {
+    const rebuilt=await restore(payload,root);
+    verify(rebuilt.revision,revision);
+    return summary;
+  } catch {
+    await rm(root,{recursive:true,force:true});
+    throw Error('Could not reconstruct project bundle. Check its referenced files and bindings.');
+  }
+}
+
+const help=`miniperf project pack [project.yaml] [--output FILE --revision SHA256]
+miniperf project inspect BUNDLE
+miniperf project report RESULTS_DIRECTORY [--output FILE]
+miniperf project diff BUNDLE [project.yaml]
+miniperf project unpack BUNDLE --output NEW_DIRECTORY --revision SHA256
+Use --json for automation. No command starts a test.`;
+
+export async function exchangeCommand(args:string[]){
+  const {positionals:[action,path,local,...extra],values}=parseArgs({args,allowPositionals:true,options:{
+    json:{type:'boolean'},help:{type:'boolean',short:'h'},output:{type:'string',short:'o'},revision:{type:'string'}
+  }});
+  if(!action||values.help){console.log(help);return 0;}
+  const {output,revision}=values;
+  const entry='miniperf.yaml';
+  if(extra.length||local!==undefined&&action!=='diff'||output===''||revision==='') throw Error(help);
+  if(action==='report'&&path&&!revision){
+    const report=await externalReport(resolve(path));
+    if(output) await publish(resolve(output),JSON.stringify(report)+'\n');
+    if(values.json) console.log(JSON.stringify(report));
+    else {
+      console.log('External results · '+report.contentSha256);
+      for(const key of ['transaction','step','request'] as const){
+        const tier=report[key];
+        console.log(key+' · '+tier.count+' samples · '+tier.passed+' passed · p95 '+(tier.p95Ms===null?'unavailable':tier.p95Ms+' ms'));
+      }
+      if(output) console.log('Saved '+output);
+    }
+    return 0;
+  }
+  if(Boolean(output)!==Boolean(revision)) throw Error(help);
+  if(action==='diff'&&path&&!output){
+    const changes=await diffJourneyBundle(local??entry,path);
+    console.log(JSON.stringify(changes,null,values.json?0:2));
+    return 0;
+  }
+  const summary=action==='pack'?
+    output&&revision?await packJourney(path??entry,output,revision):previewJourneyBundle(path??entry)
+    :action==='inspect'&&path&&!output?await inspectJourneyBundle(path)
+    :action==='unpack'&&path&&output&&revision?await unpackJourney(path,output,revision):null;
+  if(!summary) throw Error(help);
+  if(values.json) console.log(JSON.stringify(summary));
+  else {
+    console.log(summary.entry+' · '+summary.revision);
+    for(const asset of summary.assets) console.log('  '+asset.path+' · '+asset.size+' bytes');
+    for(const [key,names] of Object.entries(summary.bindings)) if(names.length) console.log(key+' bindings · '+names.join(', '));
+    if(output) console.log('Saved '+output);
+  }
+  return 0;
+}

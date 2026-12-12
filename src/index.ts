@@ -17,3 +17,5 @@ export { evaluateRuntimeAssertion, type RuntimeAssertionOptions, type RuntimeAss
 export {planJourney,compileJourney,runJourney} from './journey/api.js';
 export {createProvider as createJourneyProvider,type JourneyProviderOptions} from './journey/provider.js';
 export {editJourney,inspectJourney} from './journey/edits.js';
+export {previewJourneyBundle,packJourney,inspectJourneyBundle,diffJourneyBundle,unpackJourney} from './journey/exchange.js';
+export {externalReport} from './journey/local-report.js';
