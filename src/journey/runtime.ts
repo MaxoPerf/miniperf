@@ -1,3 +1,4 @@
+import {PNG} from 'pngjs';
 import {decisionsPerStep} from './decision-budget.js';
 import {AssertionError} from 'node:assert';
 import {createHash, randomUUID} from 'node:crypto';
@@ -112,10 +113,10 @@ async function capture(page:Page,url:string,deadline:number) {
   const handle=await page.evaluateHandle(snapshot,mask);
   try {
     const metadata=await handle.evaluate(s=>s.metadata);
-    // Chromium can paint a transient focus ring one pixel outside the masked
-    // input after fill. Hide only that outline during capture, preserving focus.
-    const style=metadata.elements.some(element=>element.editable)
-      ?'input:focus,textarea:focus,select:focus{outline:none!important}':undefined;
+    // Glyph antialiasing and focus outlines can spill outside a rectangular
+    // mask. Suppress the underlying paint only during capture. Keep the opaque
+    // masks and the exact comparison of all pixels and target identities.
+    const style=mask+'{transition:none!important;opacity:0!important;outline:none!important}';
     const png=await page.screenshot({mask:[page.locator(mask)],maskColor:'#000',scale:'css',style,timeout:Math.max(1,deadline-Date.now())});
     if(png.length>2*1024*1024 || png.readUInt32BE(16)!==metadata.viewport.width || png.readUInt32BE(20)!==metadata.viewport.height)
       throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
@@ -125,7 +126,22 @@ async function capture(page:Page,url:string,deadline:number) {
           !await handle.evaluate((s,b)=>s.targets.every((el,i)=>el===b.targets[i]),verify))
         throw new RuntimeFailure('TARGET_CHANGED');
     } finally { await verify.dispose(); }
-    return {handle,metadata,png};
+    if(!metadata.masks.length) return {handle,metadata,png};
+    // Chromium sometimes leaves a subpixel fringe one pixel outside the
+    // compositor mask. Cover that fringe in the actual evidence before use.
+    const image=PNG.sync.read(png);
+    const black=Buffer.from([0,0,0,255]);
+    for(const [x,y,w,h] of metadata.masks){
+      if(w<=0||h<=0)continue;
+      const left=Math.max(0,Math.floor(x)-1),right=Math.min(image.width,Math.ceil(x+w)+1);
+      if(right<=left)continue;
+      const bottom=Math.min(image.height,Math.ceil(y+h)+1);
+      for(let row=Math.max(0,Math.floor(y)-1);row<bottom;row++)
+        image.data.fill(black,4*(row*image.width+left),4*(row*image.width+right));
+    }
+    const masked=PNG.sync.write(image);
+    if(masked.length>2*1024*1024)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+    return {handle,metadata,png:masked};
   } catch(error) {
     await handle.dispose().catch(()=>{});
     throw error;

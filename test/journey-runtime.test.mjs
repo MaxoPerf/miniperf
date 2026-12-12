@@ -1,3 +1,4 @@
+import {PNG} from 'pngjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
@@ -77,8 +78,14 @@ test('real visual evidence differs despite identical text and false assertions f
   const run=async color=>{
     await page.evaluate(c=>document.body.style.backgroundColor=c,color);
     return evaluateRuntime(step('assert'),page,async(_,e)=>{
-      const png=await page.screenshot({mask:[page.locator('input, [data-runtime-ai-redact]')],maskColor:'#000',scale:'css'});
-      assert.equal(png.equals(Buffer.from(e.pngBase64,'base64')),true);
+      const raw=PNG.sync.read(await page.screenshot({scale:'css'}));
+      const actual=PNG.sync.read(Buffer.from(e.pngBase64,'base64'));
+      const boxes=await page.locator('input, article').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()));
+      for(const {left,right,top,bottom} of boxes){
+        for(let y=top-1;y<=bottom;y++)for(let x=left-1;x<=right;x++)
+          raw.data.writeUInt32BE(255,4*(y*raw.width+x));
+      }
+      assert.equal(raw.data.equals(actual.data),true);
       return decision(e,{kind:'assertion', outcome:color==='red'?'pass':'fail'});
     },new AbortController().signal);
   };
@@ -122,4 +129,16 @@ test('masked input focus outlines cannot invalidate an adjacent read, but visibl
   assert.equal(await read(()=>input.evaluate(el=>el.style.outline='4px solid red')),'local-only');
   assert.equal(await input.evaluate(el=>el===document.activeElement&&getComputedStyle(el).outlineWidth==='4px'),true);
   await assert.rejects(read(()=>page.evaluate(()=>document.body.style.backgroundColor='green')),/TARGET_CHANGED/);
+});
+
+test('redacted text cannot paint outside its mask or change evidence through a shadow',native,async t=>{
+  const page=await shop(t);
+  const article=page.locator('article');
+  await article.evaluate(el=>el.style.textShadow='0 30px red');
+  const read=()=>evaluateRuntime(step('read'),page,async(_,e)=>{
+    await article.evaluate(el=>el.style.textShadow='0 30px blue');
+    return select(e,'Product');
+  },new AbortController().signal);
+  assert.equal(await read(),'sensitive-value');
+  assert.match(await article.evaluate(el=>getComputedStyle(el).textShadow),/0, 0, 255/);
 });
