@@ -1,3 +1,5 @@
+import {brokerStep} from './broker.js';
+import type {RuntimeOptions} from './runtime.js';
 import {checkLoop,createLoop} from './loops.js';
 import {decisionsPerRun} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
@@ -158,7 +160,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   const partition=assignment?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const {predicates,sharedSteps}=checkProject({project,plans},{
-    trustTools:options.trustTools,evaluator:typeof provider?.decide==='function',workers:partition.count
+    trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',workers:partition.count
   });
   await mkdir(options.directory,{recursive:true});
   const writer=await LdjsonWriter.create({directory:options.directory,
@@ -253,7 +255,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               result=response;
             } else if(typeof s.call==='string' && tools) {
               result=await hooks.phase('Tool',()=>tools.call(s.call as string,fields(resolve(s.with??{}),'tool arguments'),{page:browser?.page,getPage:async()=>(await session()).page,user:scope.user,run}));
-            } else if(s.ai!==undefined && provider) {
+            } else if(s.ai!==undefined && (provider||assignment?.broker)) {
               const node=plan.runtimeNodes?.get(s);
               if(!node)throw Error('Missing compiled runtime identity');
               const ai=typeof s.ai==='string'?{instruction:s.ai}:fields(s.ai,'ai');
@@ -263,13 +265,16 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               const access=Array.isArray(ai.tools)&&ai.tools.length
                 ?tools!.aiAccess(ai.tools,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
                 :undefined;
-              result=await hooks.phase('Decision',()=>runRuntimeStep(ai,resolve(ai.input),active,provider,signal,access,{
-                budget,onReceipt:receipt=>{
-                  const row={scenario:name,...node,userId:id,iteration:iterationNumber,browser:browserName,...receipt};
-                  receipts.push(JSON.stringify({...row,step:label}));
-                  options.onRuntimeReceipt?.(row);
-                }
-              }));
+              const record:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
+                const row={scenario:name,...node,userId:id,iteration:iterationNumber,browser:browserName,...receipt};
+                receipts.push(JSON.stringify({...row,step:label}));
+                options.onRuntimeReceipt?.(row);
+              };
+              const execute=(evaluator:Evaluator,managed?:RuntimeOptions)=>
+                runRuntimeStep(ai,resolve(ai.input),active,evaluator,signal,access,{budget,onReceipt:record,...managed});
+              result=await hooks.phase('Decision',()=>assignment?.broker
+                ?brokerStep(assignment.broker,assignment.runId,assignment.runnerId,node,active.page,signal,record,execute)
+                :execute(provider!));
             } else if(sharedSteps.has(s)) {
               const action=sharedSteps.get(s)!;
               const spec=fields(resolve(s[action]),action);

@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {parseScenarioManifest} from '../scenario-manifest.js';
 import type {Project} from './project.js';
 
-export interface Assignment {runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
+export interface Assignment {broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
 
 function validate(assignment:Assignment) {
   const epoch=assignment.releasedAtUnixMs;
@@ -64,5 +64,5 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
       throw Error('Managed manifest does not match journey execution '+executionIndex);
     plan.scenarioId=scenarioId;
   }
-  return {runId,runnerId,partition,releasedAtUnixMs};
+  return {runId,runnerId,partition,releasedAtUnixMs,broker:input.broker};
 }

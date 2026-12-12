@@ -19,6 +19,8 @@ export const decision = z.union([
 
 type Decide = (instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>;
 export interface RuntimeOptions {
+  acquire?:()=>()=>void;
+  requiredOrigin?:string;
   checkSource?:()=>void;
   budget?: {remaining:number};
   invocationId?: string;
@@ -26,7 +28,7 @@ export interface RuntimeOptions {
     reasonCode:string; decisions:number; aiMs:number; actionMs:number})=>void;
 }
 
-class RuntimeFailure extends Error {
+export class RuntimeFailure extends Error {
   constructor(reason:string) { super('RUNTIME_AI_'+reason); }
 }
 
@@ -165,6 +167,7 @@ async function inference(decide: Decide, instruction:string, evidence:unknown, s
   try {
     return await Promise.race([decide(instruction,evidence,signal),stopped]);
   } catch (error) {
+    if(error instanceof RuntimeFailure)throw error;
     const code=error instanceof Error && 'code' in error ? error.code : undefined;
     if(code==='free_exhausted')throw new RuntimeFailure('FREE_ALLOWANCE_EXHAUSTED');
     if(code==='timeout')throw new RuntimeFailure('TIMEOUT');
@@ -213,7 +216,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
   try {
     signal.throwIfAborted();
     const url=page.url(),parsed=URL.parse(url);
-    if(!parsed || !['https:','http:'].includes(parsed.protocol)||parsed.username || parsed.password)
+    if(!parsed || (options.requiredOrigin&&parsed.origin!==options.requiredOrigin) || !['https:','http:'].includes(parsed.protocol)||parsed.username || parsed.password)
       throw new RuntimeFailure('NOT_AUTHORIZED');
     while(decisions<decisionsPerStep) {
       signal.throwIfAborted();
@@ -265,7 +268,10 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
           checkSource();
           if(result.op==='scroll'){
             if(result.distancePx>viewport.height)throw new RuntimeFailure('TARGET_CHANGED');
-            await page.evaluate(top=>scrollBy({top,behavior:'instant'}),result.distancePx*(result.direction==='down'?1:-1));
+            const release=options.acquire?.();
+            try{
+              await page.evaluate(top=>scrollBy({top,behavior:'instant'}),result.distancePx*(result.direction==='down'?1:-1));
+            }finally{release?.()}
             continue;
           }
           const index=elements.findIndex(el=>el.ref===result.targetRef);
@@ -276,8 +282,9 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
             if(page.url()!==url || !await target.evaluate(el=>el.isConnected))throw new RuntimeFailure('TARGET_CHANGED');
             signal.throwIfAborted();
             checkSource();
+            const release=options.acquire?.();
             const start=performance.now();
-            const timeout=Math.max(1,deadline-Date.now());
+            const timeout=Math.min(options.acquire?2000:20000,Math.max(1,deadline-Date.now()));
             let value:unknown;
             try {
               if(mode==='read'){
@@ -294,7 +301,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
               signal.throwIfAborted();
               outcome='passed';
               return value;
-            }finally{actionMs+=performance.now()-start}
+            }finally{release?.();actionMs+=performance.now()-start}
           }finally{await target.dispose().catch(()=>{})}
         }finally{await fresh.handle.dispose().catch(()=>{})}
       }finally{await before.handle.dispose().catch(()=>{})}

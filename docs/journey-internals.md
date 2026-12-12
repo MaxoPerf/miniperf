@@ -272,3 +272,16 @@ For a separate model check, build MiniPerf and start a local structured chat end
 From a built Git checkout with npm's cache populated, run `bash scripts/ci/journey-peers.sh > peers.json`. The script needs the Git history containing the previous revision pinned in the script. It builds that revision and installs two independent production CLI and SDK pairs offline. The receipt includes package hashes because both development builds can advertise the same package version.
 
 Read each matrix row as one writer and one reader. A reader must validate every shared historical fixture, reject an unsupported archive version and a wrong digest, preserve the unversioned YAML and lock bytes, and replay the restored flow with one loopback GET. An older reader can run that flow even if its schema catalog lacks the editor schema. A newer lock containing a scheduled tool call requires a compatible reader. The script checks that the old reader stops before the tool runs and that the current reader executes it once with explicit trust.
+
+### Use the supervisor runtime broker
+
+This Linux worker integration is for operators testing a pinned MiniPerf release. Customer registration still rejects managed runtime AI projects. Use a configured local evaluator when authoring them.
+
+The supervisor launches a single frozen worker with its run ID, runner ID and scenario manifest. It supplies a private Unix socket and one handshake secret through `MAXOPERF_RUNTIME_AI_SOCKET` and `MAXOPERF_RUNTIME_AI_HANDSHAKE`. The CLI consumes both before reading environment bindings or starting a browser. Keep both out of YAML, saved configurations and logs. The signed HTTP credential stays in the supervisor.
+
+1. For each runtime visit MiniPerf opens a connection. It presents the handshake, browser ID and [step ID](journeys.md#match-runtime-decisions-to-yaml). It checks the returned run, runner, action, operation and allowed page origin before sending an observation.
+2. The supervisor receives masked screenshots and bounded metadata. It resolves the approved instruction on the server. No local instruction text, typed value or read result travels in the decision request. Review visible page content for sensitive data. This version requires an empty variable reference list and disables tool and provider overrides.
+3. A wait or scroll requests a new observation with a fresh attempt ID. All decisions share the same invocation ID and a 20-second deadline. A protected action acquires a shared lock on the supervisor fence. The supervisor removes the fence before draining active actions. The worker caps a managed click or fill at two seconds.
+4. MiniPerf waits for a completion acknowledgment. If the broker cannot confirm delivery, the run fails with `RUNTIME_AI_RECEIPT_UNCONFIRMED`. Inspect the application and broker records before retrying. An earlier browser action might already have succeeded.
+
+Run `node --test test/journey-broker.test.mjs` after building on Linux with `/usr/bin/flock`. These checks use a local socket and exercise mismatched grants, response limits, concurrent lock exclusion and an unconfirmed receipt.

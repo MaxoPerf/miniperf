@@ -8,6 +8,7 @@ import {ResultAggregator} from '../results.js';
 import {parseArgs} from 'node:util';
 import {resolve,dirname,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {takeBroker} from './broker.js';
 import {assignmentFromEnv} from './managed.js';
 import {planJourney,compileJourney,runJourney} from './api.js';
 import {createProvider} from './provider.js';
@@ -71,7 +72,12 @@ export async function journeyCommand(command:string,args:string[]) {
   if(v.help){console.log(help);return 0;}
   if(positionals.length>1) throw Error('Expected one project file');
   const file=resolve(positionals[0]??'miniperf.yaml');
+  const broker=takeBroker();
   const assignment=command==='run'?assignmentFromEnv():undefined;
+  if(broker){
+    if(!assignment)throw Error('Runtime broker requires a managed assignment');
+    assignment.broker=broker;
+  }
   if(v['worker-partition']!==undefined){
     const match=/^(0|[1-9]\d*)\/([1-9]\d*)$/.exec(v['worker-partition']);
     if(!assignment||!match) throw Error('Expected managed worker partition INDEX/COUNT');

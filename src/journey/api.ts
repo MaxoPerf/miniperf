@@ -123,6 +123,10 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(options.assignment?.partition!==undefined&&(!options.frozen||options.browsers!==undefined))
     throw Error('Worker partitions require frozen replay with project browsers');
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
+  if(assignment?.broker&&(!options.frozen||options.trustTools||options.provider||options.runtimeProvider||
+     options.freeRuntime||options.compileProvider||options.browsers||options.directives||options.profile||options.tunnels||
+     options.debug||options.assignment?.partition||bundle.project.tools||bundle.project.hooks||bundle.project.mcp))
+    throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
   validateTunnels(bundle,options.tunnels,options.profile);
   const {provider,compileProvider,runtimeProvider,providerId,signal,frozen}=options;
   if(provider&&(compileProvider||runtimeProvider)) throw Error('Choose a shared provider or separate providers');
@@ -133,7 +137,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   const evaluator=runtimeProvider??provider;
   if(runtimeProvider&&typeof runtimeProvider.decide!=='function') throw Error('Evaluator must implement decide');
   if(bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'))){
-    if(!options.freeRuntime&&typeof evaluator?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
+    if(!assignment?.broker&&!options.freeRuntime&&typeof evaluator?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
     if(evaluator?.supportsVision===false) throw Error('Runtime AI requires a visual provider');
   }
   const generated=await prepare(bundle,{provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
