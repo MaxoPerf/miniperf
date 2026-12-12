@@ -241,7 +241,7 @@ export class AssistantService {
     try {
       const bundle=parseProject(file.text,file.path,scenario);
       for(const plan of bundle.plans) {
-        plan.steps=await compileSteps(plan.steps,{file:file.path,scenario:plan.name,...compilationInputs(bundle,plan),frozen,preview:true,signal:new AbortController().signal});
+        plan.steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,file:file.path,scenario:plan.name,...compilationInputs(bundle,plan),frozen,preview:true,signal:new AbortController().signal});
       }
       return {preview:true,frozen,scenarios:redact(summarizeProject(bundle))};
     } catch(error) {

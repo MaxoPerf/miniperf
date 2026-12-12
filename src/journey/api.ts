@@ -47,7 +47,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   try {
     for(const [index,plan] of bundle.plans.entries()) {
       signal.throwIfAborted();
-      plan.steps=await compileSteps(plan.steps,{
+      plan.steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,
         ...snapshots[index],
         live,onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
         provider:preview?undefined:compiler?.compile?.bind(compiler),providerId,

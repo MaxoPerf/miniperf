@@ -1,4 +1,5 @@
 import {selectionAnswer,type SelectionAnswer} from './questions.js';
+import {aiJson,toolSchema} from './tools.js';
 import {compiledTwin} from './twin.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
@@ -30,6 +31,8 @@ export interface CompileOptions {
   until?: string;
   changed?: boolean;
   provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence) => Promise<unknown[]>;
+  projectTools?: unknown;
+  trustTools?: boolean;
   toolAccess?: (names:string[])=>JourneyToolAccess;
   providerId?: string;
   onProviderActions?: (id:string,provider:string)=>void;
@@ -57,8 +60,15 @@ const action = z.union([
   z.strictObject({press:z.strictObject({css:text,key:text})}),
 ]);
 export const actions = z.array(action).min(1).max(40);
+// A model may never emit an executable call. Only a source-owned instruction
+// can add one to a lock, and replay checks it again against the current source.
+const scheduled=z.strictObject({
+  call:text,
+  with:z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_-]*$/),z.union([z.string().max(8192),z.number(),z.boolean(),z.null()]))
+});
+const lockedActions=z.union([actions,z.tuple([scheduled])]);
 const entry = z.strictObject({
-  id:text, sourceHash:text, outputHash:text, provider:text, actions, answer:selectionAnswer.optional()
+  id:text, sourceHash:text, outputHash:text, provider:text, actions:lockedActions, answer:selectionAnswer.optional()
 });
 const hashes = z.record(text.regex(/^[^\x00-\x1f]+$/),z.string().regex(/^(?:sha256:)?[0-9a-f]{64}$/));
 const scenario = z.strictObject({sourceHash:text, steps:z.array(entry),inactive:z.array(entry).optional(),dependencyHashes:hashes.optional()});
@@ -139,6 +149,34 @@ export function publishCompilation(path:string,content:string) {
     writeFileSync(temp,content,{flag:'wx',mode:0o600});
     renameSync(temp,path);
   } finally { rmSync(temp,{force:true}); }
+}
+
+function scheduledCall(instruction:string, grants:unknown, definitions:unknown, where:string) {
+  if(!/^call\s+[\w-]+\./i.test(instruction))return;
+  const match=/^call\s+([\w-]+(?:\.[\w-]+)+)(?:\s+with\b([\s\S]*))?$/i.exec(instruction);
+  if(!match)throw Error(where+': invalid scheduled tool arguments');
+  const [,name,source]=match;
+  const [namespace,...parts]=name.split('.');
+  const method=parts.join('.');
+  const denied=()=>Error(where+': expected an exact AI tool grant for the scheduled call');
+  if(!Array.isArray(grants)||grants.length!==1||grants[0]!==name||
+      !isMap(definitions)||!Object.hasOwn(definitions,namespace)||Object.hasOwn(Object.prototype,method)) throw denied();
+  const result=toolSchema.safeParse(definitions[namespace]);
+  if(!result.success||!result.data.functions||!Object.hasOwn(result.data.functions,method))throw denied();
+  const grant=result.data.functions[method];
+  if(grant.ai!==true)throw denied();
+  try{
+    if(instruction.length>8192)throw Error();
+    const args=source===undefined?{}:JSON.parse(source);
+    // Reject duplicate keys that JSON.parse would silently collapse.
+    if(source!==undefined)parse(source,{maxAliasCount:0,uniqueKeys:true});
+    if(!isMap(args)||Object.keys(args).some(key=>Object.hasOwn(Object.prototype,key)))throw Error();
+    aiJson(args,new Set(),8192);
+    const params=grant.parameters;
+    if(params&&(params.length!==Object.keys(args).length||new Set(params).size!==params.length||
+      params.some(key=>!Object.hasOwn(args,key))))throw Error();
+    return [scheduled.parse({call:name,with:args})] as const;
+  }catch{throw Error(where+': use a JSON object with the declared scalar tool arguments');}
 }
 
 function deterministic(line:string): unknown[] | undefined {
@@ -363,6 +401,10 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
         continue;
       }
       assertSafePrompt(instruction,where);
+      const scheduledActions=scheduledCall(instruction,ai.tools,options.projectTools,where);
+      if(scheduledActions&&options.live&&!options.trustTools)
+        throw Error(where+': review live tool calls before enabling --trust-tools');
+      const native=scheduledActions?[...scheduledActions]:deterministic(instruction);
       const selected=stopped;
       const activeSteps:Action[]=[];
       let resolvedEntry:Entry|undefined;
@@ -378,8 +420,11 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
         let compiled:Entry;
         const reuse = cached && reusable();
         if (reuse) {
-          validate(cached.actions,instruction,where);
-          if (cached.provider==='native' && !isDeepStrictEqual(cached.actions,deterministic(instruction))) {
+          if(scheduledActions){
+            if(cached.provider!=='native'||!isDeepStrictEqual(cached.actions,scheduledActions))
+              throw Error(where+': modified scheduled tool call');
+          }else validate(cached.actions,instruction,where);
+          if (cached.provider==='native' && !isDeepStrictEqual(cached.actions,native)) {
             throw Error(where+': modified native compilation lock');
           }
         }
@@ -389,7 +434,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
         } else {
           if (frozen) throw stale(where);
           if (options.step && !selected) throw Error(where+': stale prerequisite. Compile through this step with --until first.');
-          let output = deterministic(instruction);
+          let output = native;
           let provenance = 'native';
           let answer:SelectionAnswer|undefined;
           if(!output&&options.live&&!execute)
@@ -424,7 +469,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
             provenance = options.providerId ?? 'provider';
             if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
           }
-          const resolved = validate(output,instruction,where);
+          const resolved = scheduledActions?lockedActions.parse(scheduledActions):validate(output,instruction,where);
           if(shared&&resolved.length!==1) throw Error(where+': expected one live target');
           progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
           compiled = {id,sourceHash:inputHash??'',provider:provenance,outputHash:hash(answer?[resolved,answer]:resolved),actions:resolved,...(answer?{answer}:{})};
@@ -462,7 +507,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       jobs.set(pathId,dispatch);
       if(options.live)known.push(async()=>{
         advance();
-        if((reusable()&&!(options.step&&selected))||deterministic(instruction))await dispatch(false);
+        if((reusable()&&!(options.step&&selected))||native)await dispatch(false);
       });
       materialize.push(()=>result.push(...activeSteps));
     }

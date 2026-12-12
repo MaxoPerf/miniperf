@@ -336,3 +336,17 @@ test('project_tools exposes offline signatures without importing code or forward
   assert.equal(bad.isError,true);
   assert.doesNotMatch(JSON.stringify(bad),/do-not-show|private.mjs/);
 });
+
+test('agent previews future calls without starting the server or publishing a lock',async t=>{
+  const {client,dir}=await setup(t);
+  const path='inventory.yaml';
+  const example=join(process.cwd(),'examples','journey');
+  await writeFile(join(dir,path),await readFile(join(example,path)));
+  await writeFile(join(dir,'warehouse.mjs'),"import fs from 'node:fs'; fs.writeFileSync(new URL('started',import.meta.url),'yes');");
+  const reply=await client.callTool({name:'journey_compile',arguments:{path}});
+  assert.equal(reply.isError,undefined);
+  assert.equal(body(reply).scenarios[0].steps,4);
+  assert.doesNotMatch(JSON.stringify(reply),/book|lookup/);
+  for(const name of ['started','inventory.lock.yaml'])
+    await assert.rejects(readFile(join(dir,name)),{code:'ENOENT'});
+});

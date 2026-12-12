@@ -319,6 +319,32 @@ node ../../dist/cli.js compile inventory.yaml
 node ../../dist/cli.js run inventory.yaml --trust-tools --frozen --json
 ```
 
+## Compile a tool call for replay
+
+The [inventory example](../examples/journey/inventory.yaml) calls the warehouse twice per user iteration. The first step calls the function directly. The second lookup uses an explicit AI instruction that the compiler can resolve locally.
+
+```yaml
+- ai:
+    instruction: 'Call inventory.lookup with {"sku":"book"}'
+    tools: [inventory.lookup]
+  save: checked
+- assert: {expression: "checked.quantity > 0"}
+```
+
+Open `inventory.lock.yaml` after compilation. The native entry records one `call: inventory.lookup` with `sku: book`. Ordinary compilation and preview for this instruction need no inference, start no server and leave the quantity unknown. At execution the regular tool handler runs the function and assigns the result to `checked`. A frozen run still needs access to the server.
+
+| Operation | Inventory lookups for the example |
+| --- | ---: |
+| `project tools`, including connected discovery | 0 |
+| Agent `journey_compile` preview | 0 |
+| `compile inventory.yaml` | 0 |
+| `compile inventory.yaml --live --trust-tools` | 2 |
+| `run inventory.yaml --frozen --trust-tools` | 2 |
+
+Use exactly one method in `tools` and set `ai: true` on its declaration. Supply named scalar values in a JSON object with unique keys matching any declared parameter list. Omit `with` for a no-argument method. Keep sensitive data out of instructions and locks. Use a direct YAML `call` for structured arguments or private bindings. A model cannot add an executable call to the lock. Editing the method or arguments in the lock fails source verification even if you recompute the output digest. Recompile from the reviewed YAML with a MiniPerf version that understands tool actions.
+
+When the compiler needs a tool's answer to decide what action to generate, follow the next section. Such a consultation can have effects during ordinary compilation.
+
 ## Let AI consult a tool
 
 Grant only the methods a step needs. This example lets a compiler and a runtime evaluator consult the same inventory server. Supply the actual server file and a provider with visual support for the second step.
