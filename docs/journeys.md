@@ -546,3 +546,24 @@ Use [the SDK callback example](../examples/journey/answer.mjs) to answer from a 
 For a child process, add `--json` to the live command. Read newline-delimited question objects from stderr. For each `question`, write a single JSON line to stdin containing `questionId` copied from its `id` and `optionId` copied from the approved option. Keep stdout separate for the final command result. Close stdin to cancel a pending question.
 
 Questions are opt-in. The local handler sees element IDs and roles, which can contain application-specific information. Use trusted handlers and fixture data. The compiler requires two to ten eligible controls with distinct simple HTML IDs. Supply an explicit selector for other cases. This path handles ambiguous click names. It does not forward the question to the model.
+
+## Choose separate models for compilation and runtime
+
+Try the [reservation test](../examples/journey/providers.yaml) with the library server running. The compiler receives the instruction to press a button. A browser assertion checks the result before the runtime evaluator receives a screenshot and observation metadata. Choose an evaluator that accepts images. The installed agy and Cursor adapters currently support compilation only.
+
+In `examples/journey`, substitute your local model names and endpoints for the two example servers. Both must accept structured chat completions. Review the generated actions in `providers.lock.yaml` between commands.
+
+```sh
+node ../../dist/cli.js compile providers.yaml \
+  --compile-provider local --compile-model writer \
+  --compile-endpoint http://127.0.0.1:8080/v1
+node ../../dist/cli.js run providers.yaml --frozen \
+  --runtime-provider local --runtime-model reader \
+  --runtime-endpoint http://127.0.0.1:8081/v1
+```
+
+Frozen replay needs only the evaluator. For a single invocation with trusted models, pass both groups to `run` and use `--allow-generated` in place of `--frozen`. The [SDK example](../examples/journey/providers.mjs) does this with `runJourney`. Run it with `node providers.mjs`. An existing matching lock skips compilation. Supply `compileProvider.compile` or `runtimeProvider.decide` directly to integrate your own callbacks. Set `providerId` to identify the compiler in the lock. Keep secrets out of that label.
+
+For authenticated endpoints, add `--compile-api-key-env WRITER_KEY` and `--runtime-api-key-env READER_KEY` to the corresponding commands. Each accepts the name of an environment variable. Installed agents in split mode can still use their saved login. MiniPerf only passes an agent API key when explicitly bound in that mode. SDK callers can set `inheritAgentKey: false` on each installed agent adapter.
+
+Use the original `--provider` group or SDK `provider` for one shared adapter. Mixing shared and separate settings fails before inference. A missing runtime provider stops a mixed run before compilation. A failed runtime decision never falls back to the compiler.

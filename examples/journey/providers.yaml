@@ -1,0 +1,12 @@
+version: 1
+browser: {name: chrome}
+scenarios:
+  reserve:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - ai: Find and press the button named "Reserve book"
+      - assertText: {css: "#status", expected: Reserved}
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: Check that the reservation status reads Reserved

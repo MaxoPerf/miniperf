@@ -297,3 +297,97 @@ test('a concurrent edit to a later scenario supersedes the whole pending batch',
   assert.match(winner,/#winner/);
   assert.equal(await readFile(lock,'utf8'),winner);
 });
+
+test('split provider settings reject ambiguous routing before any inference',async t=>{
+  const {base,cwd,put,cli,traffic}=await fixture(t);
+  await put('miniperf.yaml',{scenarios:{shop:{steps:[
+    {ai:'Find the purchase button on the catalog page'},
+    {ai:{action:'assert',mode:'runtime',instruction:'Check confirmation'}}
+  ]}}});
+  const compiler=['--compile-provider','local','--compile-model','writer','--compile-endpoint',base];
+  for(const [args,message] of [
+    [['run',...compiler,'--provider','claude'],/shared provider/],
+    [['run',...compiler,'--runtime-api-key-env','SOME_KEY'],/runtime-provider/],
+    [['run',...compiler],/Runtime AI requires/],
+    [['run',...compiler,'--runtime-provider','agy'],/visual provider/],
+    [['run','--runtime-provider','claude'],/compile provider/],
+    [['compile','--preview','--runtime-provider','codex'],/do not apply/],
+    [['plan',...compiler],/do not apply/]
+  ]) await assert.rejects(cli(...args),error=>message.test(error.stderr));
+  const {runJourney}=await import('@maxoperf/miniperf');
+  const settings={directory:join(cwd,'out'),signal:t.signal,compileProvider:{compile:assert.fail}};
+  const run=extra=>runJourney(join(cwd,'miniperf.yaml'),{...settings,...extra});
+  await assert.rejects(run({provider:{compile:assert.fail}}),/shared provider/);
+  await assert.rejects(run({runtimeProvider:{compile:assert.fail}}),/implement decide/);
+  await assert.rejects(run({}),/Runtime AI requires/);
+  assert.deepEqual(traffic,[]);
+  assert.deepEqual(await readdir(cwd),['miniperf.yaml']);
+});
+
+test('split endpoints isolate keys, prompts, visual evidence and frozen replay',{
+  skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000
+},async t=>{
+  const {base,cwd,put}=await fixture(t);
+  const calls=[];
+  async function endpoint(phase){
+    const server=createServer(async(req,res)=>{
+      let text='';
+      for await(const part of req) text+=part;
+      const {messages,model}=JSON.parse(text);
+      const content=messages[1].content;
+      calls.push([phase,model,req.headers.authorization,typeof content==='string'?'text':content[1]?.type]);
+      const result=phase==='compile'?{steps:[{click:{role:'button',name:'Buy'}}]}:
+        {decision:{schemaVersion:2,kind:'assertion',outcome:'pass',observationId:JSON.parse(content[0].text).evidence.observationId}};
+      res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content:JSON.stringify(result)}}]}));
+    });
+    await new Promise(done=>server.listen(0,'127.0.0.1',done));
+    t.after(()=>server.close());
+    return 'http://127.0.0.1:'+server.address().port+'/v1';
+  }
+  await put('miniperf.yaml',{browser:{executablePath:process.env.MINIPERF_TEST_CHROME},scenarios:{shop:{steps:[
+    {go:base+'/product'},{ai:'Find the purchase button on the catalog page'},
+    {assertText:{css:'button',expected:'123'}},
+    {ai:{action:'assert',mode:'runtime',instruction:'Check confirmation'}}
+  ]}}});
+  const compile=['--compile-provider','local','--compile-model','writer','--compile-endpoint',await endpoint('compile'),'--compile-api-key-env','WRITER_KEY'];
+  const runtime=['--runtime-provider','local','--runtime-model','reader','--runtime-endpoint',await endpoint('runtime'),'--runtime-api-key-env','READER_KEY'];
+  const run=(args,env)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run','--trust-tools','--json',...args],{cwd,env:{...process.env,...env},timeout:30000});
+  const env={READER_KEY:'read-only-secret'};
+  const first=await run([...compile,...runtime,'--allow-generated'],{...env,WRITER_KEY:'write-only-secret'});
+  assert.equal(JSON.parse(first.stdout).completed,1);
+  const lock=await readFile(join(cwd,'miniperf.lock.yaml'),'utf8');
+  assert.match(lock,/local\/writer/);
+  assert.doesNotMatch(lock+first.stdout+first.stderr,/only-secret|local\/reader/);
+  assert.equal(JSON.parse((await run([...runtime,'--frozen'],env)).stdout).completed,1);
+  const visual=['runtime','reader','Bearer read-only-secret','image_url'];
+  assert.deepEqual(calls,[['compile','writer','Bearer write-only-secret','text'],visual,visual]);
+  const {runJourney}=await import('@maxoperf/miniperf');
+  const seen=[];
+  await rm(join(cwd,'miniperf.lock.yaml'));
+  await runJourney(join(cwd,'miniperf.yaml'),{signal:t.signal,directory:join(cwd,'out'),trustTools:true,allowGenerated:true,
+    compileProvider:{async compile(){seen.push('compile');return [{click:{role:'button',name:'Buy'}}];}},
+    runtimeProvider:{async decide(_,e){seen.push('runtime');return {schemaVersion:2,kind:'assertion',outcome:'pass',observationId:e.observationId};}}
+  });
+  assert.deepEqual(seen,['compile','runtime']);
+});
+
+test('installed compiler uses only explicitly bound keys in split mode',{skip:process.platform==='win32'},async t=>{
+  const {cwd,put}=await fixture(t);
+  await put('miniperf.yaml',{scenarios:{shop:{steps:[{ai:'Find the purchase button on the catalog page'}]}}});
+  await writeFile(join(cwd,'codex'),`#!/usr/bin/env node
+    process.stdin.resume();
+    const key=process.env.CODEX_API_KEY;
+    console.log(JSON.stringify({steps:[{click:{css:key==='bound'?'#bound':key?'#inherited':'#clean'}}]}));
+  `,{mode:0o700});
+  const env={...process.env,PATH:cwd+':'+process.env.PATH,HOME:cwd,CODEX_API_KEY:'ambient',COMPILER_KEY:'bound'};
+  for(const [args,target] of [
+    [['--compile-provider','codex'],'#clean'],
+    [['--compile-provider','codex','--compile-api-key-env','COMPILER_KEY'],'#bound'],
+    [['--provider','codex'],'#inherited']
+  ]){
+    await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',...args],{cwd,env,timeout:30000});
+    const lock=join(cwd,'miniperf.lock.yaml');
+    assert.ok((await readFile(lock,'utf8')).includes(target));
+    await rm(lock);
+  }
+});

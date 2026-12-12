@@ -9,7 +9,8 @@ import {explainProject,readProject,summarizeProject,type Project} from './projec
 
 type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
-type Settings=Selection & Pick<Runtime,'provider'|'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
+type Provider=Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & {supportsVision?:boolean};
+type Settings=Selection & {provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
 type CompileSettings=Settings & {onQuestion?:import('./questions.js').QuestionHandler;live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
 
 type PlanOptions=Selection & {explain?:boolean;showGuidance?:boolean};
@@ -22,6 +23,9 @@ export function planJourney(path:string,options:PlanOptions={}) {
 }
 
 async function prepare(bundle:Project,options:CompileSettings) {
+  if(options.provider&&options.compileProvider) throw Error('Choose a shared provider or separate providers');
+  const compiler=options.compileProvider??options.provider;
+  if(options.compileProvider&&typeof options.compileProvider.compile!=='function') throw Error('Compiler must implement compile');
   const {step,until,changed,preview,signal,providerId,frozen=false}=options;
   if((step!==undefined||until!==undefined)&&bundle.plans.length!==1) throw Error('Select one scenario with --scenario');
   if(options.onQuestion&&!options.live) throw Error('Compiler questions require live compilation');
@@ -31,21 +35,21 @@ async function prepare(bundle:Project,options:CompileSettings) {
   const generated:string[]=[];
   const snapshots=bundle.plans.map(plan=>dependencyHashes(bundle,plan));
   const live=options.live?liveDriver(bundle,options):undefined;
-  const tools=options.trustTools&&options.provider&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal):undefined;
+  const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal):undefined;
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
   try {
     for(const [index,plan] of bundle.plans.entries()) {
       signal.throwIfAborted();
       plan.steps=await compileSteps(plan.steps,{
         live,onProgress:options.onProgress,dependencyHashes:snapshots[index],file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
-        provider:preview?undefined:options.provider?.compile,providerId,
+        provider:preview?undefined:compiler?.compile?.bind(compiler),providerId,
         toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
         onProviderActions:id=>generated.push(plan.name+'.'+id)
       },batch);
     }
   } finally {await Promise.all([live?.close(),tools?.close()]);}
   // Live compilation can already have side effects. Check again before publishing the lock.
-  if((options.provider||live)&&!preview&&!frozen){
+  if((compiler||live)&&!preview&&!frozen){
     const fresh=readProject(bundle.file,options.scenario,options.browsers,options.directives);
     for(const [index,plan] of fresh.plans.entries()){
       if(JSON.stringify(dependencyHashes(fresh,plan))!==JSON.stringify(snapshots[index]))
@@ -58,21 +62,29 @@ async function prepare(bundle:Project,options:CompileSettings) {
 }
 
 export async function compileJourney(path:string,options:CompileSettings) {
+  if('runtimeProvider' in options&&options.runtimeProvider!==undefined) throw Error('Runtime providers require run');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   const generated=await prepare(bundle,options);
   const scenarios=summarizeProject(bundle);
   return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated};
 }
 
-export async function runJourney(path:string,options:Settings & Runtime & {allowGenerated?:boolean;assignment?:Assignment}) {
+export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'> & {runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment}) {
   if(options.controls&&!options.assignment) throw Error('Journey controls require a managed assignment');
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
-  const {provider,providerId,signal,frozen}=options;
-  const generated=await prepare(bundle,{provider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
+  const {provider,compileProvider,runtimeProvider,providerId,signal,frozen}=options;
+  if(provider&&(compileProvider||runtimeProvider)) throw Error('Choose a shared provider or separate providers');
+  const evaluator=runtimeProvider??provider;
+  if(runtimeProvider&&typeof runtimeProvider.decide!=='function') throw Error('Evaluator must implement decide');
+  if(bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'))){
+    if(typeof evaluator?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
+    if(evaluator.supportsVision===false) throw Error('Runtime AI requires a visual provider');
+  }
+  const generated=await prepare(bundle,{provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
   if(generated.length&&!frozen&&!options.allowGenerated) {
     throw Error('Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
   }
-  return executeProject(bundle,options,assignment);
+  return executeProject(bundle,{...options,provider:evaluator},assignment);
 }

@@ -27,7 +27,7 @@ interface RunOptions {
   secrets?:Record<string,string>;
   env?:Record<string,string>;
   trustTools?:boolean;
-  provider?:ReturnType<typeof createProvider>;
+  provider?:Pick<ReturnType<typeof createProvider>,'decide'> & {supportsVision?:boolean};
   sample?:(sample:SampleObservation)=>void;
 }
 export function mergeHeaders(...sources:unknown[]) {
@@ -150,7 +150,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
             if(!Array.isArray(ai.tools)||ai.tools.some(n=>typeof n!=='string')) throw Error('Expected a list of AI tools');
             if(ai.tools.length&&!options.trustTools) throw Error('Runtime AI tools require --trust-tools');
           }
-          if(!provider) throw Error('Runtime AI requires an explicit --provider');
+          if(typeof provider?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
         } else if(s.call!==undefined) {
           if(!options.trustTools) throw Error('Tool execution requires --trust-tools');
         }

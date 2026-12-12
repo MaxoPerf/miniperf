@@ -27,7 +27,9 @@ const help = `miniperf plan|compile|run [project.yaml]
   --browsers LIST       Comma-separated browser matrix
   --profile NAME        Select configuration profile
   --frozen              Require reviewed AI actions without recompiling
-  --provider NAME       Explicit provider for compilation or runtime
+  --provider NAME       Use the same provider for both phases
+  --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
+  --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
   --endpoint URL        Inference API base URL
   --model NAME          Inference model
   --api-key-env NAME    Read provider key from this environment variable
@@ -51,6 +53,8 @@ export async function journeyCommand(command:string,args:string[]) {
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
     explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
     ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
+    'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
+    'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
     secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
@@ -62,6 +66,17 @@ export async function journeyCommand(command:string,args:string[]) {
   const selected=v.step!==undefined||v.until!==undefined;
   if(command!=='compile'&&(selected||v.changed||v.preview||v.progress||v.live||v['share-page'])) throw Error('Use compile for partial selection, progress or preview');
   if(command!=='plan'&&(v.explain||v['show-guidance'])) throw Error('Use plan for --explain and --show-guidance');
+  function role(prefix:''|'compile-'|'runtime-'){
+    const provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
+    const fields=[provider,model,endpoint,key];
+    if(fields.every(value=>value===undefined)) return;
+    if(command==='plan'||(prefix==='runtime-'&&command!=='run')) throw Error('Provider options do not apply to '+command);
+    if(!provider||fields.some(value=>value!==undefined&&!value.trim())) throw Error('Supply --'+prefix+'provider and nonempty settings');
+    if(key&&!/^[a-zA-Z_]\w*$/.test(key)) throw Error('Invalid provider key binding');
+    return {provider,model,endpoint,key};
+  }
+  const shared=role(''),compiler=role('compile-'),runtime=role('runtime-');
+  if(shared&&(compiler||runtime)) throw Error('Choose a shared provider or separate providers');
   if(command==='plan'){
     const summary=v.explain?planJourney(file,{...selection,explain:true,showGuidance:v['show-guidance']}):
       planJourney(file,{...selection,showGuidance:v['show-guidance']});
@@ -93,9 +108,18 @@ export async function journeyCommand(command:string,args:string[]) {
   process.on('SIGINT',stop);
   process.on('SIGTERM',stop);
   try {
-    const key=v['api-key-env'];
-    const provider=!v.preview&&v.provider?createProvider({provider:v.provider,signal,model:v.model,endpoint:v.endpoint,apiKey:key?bindings([key])[key]:undefined}):undefined;
-    const settings={...selection,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:bindings(v.env),frozen:v.frozen,provider,providerId:v.provider?[v.provider,v.model].filter(Boolean).join('/'):undefined};
+    const configure=(config:ReturnType<typeof role>)=>{
+      if(!config) return;
+      const {key,...options}=config;
+      const apiKey=key?(v.preview?'preview':bindings([key])[key]):undefined;
+      if(key&&!apiKey) throw Error('Empty provider key binding');
+      const client=createProvider({...options,signal,apiKey,inheritAgentKey:config===shared});
+      if(!v.preview) return client;
+    };
+    const source=shared??compiler;
+    const settings={...selection,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:bindings(v.env),
+      frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:configure(runtime),
+      providerId:source?[source.provider,source.model].filter(Boolean).join('/'):undefined};
     if(command==='compile'){
       const {steps,scenarios}=await compileJourney(file,{
         ...settings,onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live,sharePage:v['share-page'],allowGenerated:v['allow-generated'],profile:v.profile,

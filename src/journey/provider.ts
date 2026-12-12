@@ -16,6 +16,8 @@ export interface JourneyProviderOptions {
   model?:string;
   endpoint?:string;
   apiKey?:string;
+  /** Disable inherited agent API keys when separating provider credentials. */
+  inheritAgentKey?:boolean;
   signal:AbortSignal;
   timeoutMs?:number;
 }
@@ -137,7 +139,8 @@ async function agent(command:string,options:JourneyProviderOptions,signal:AbortS
       if(process.env[key]) env[key]=process.env[key];
     }
     const credential=command==='codex'?'CODEX_API_KEY':command==='claude'?'ANTHROPIC_API_KEY':command==='cursor-agent'?'CURSOR_API_KEY':undefined;
-    if(credential && (options.apiKey||process.env[credential])) env[credential]=options.apiKey||process.env[credential];
+    const key=options.apiKey??(credential&&options.inheritAgentKey!==false?process.env[credential]:undefined);
+    if(credential&&key) env[credential]=key;
     signal.throwIfAborted();
     const child=spawn(command,args,{cwd:dir,env,detached:process.platform!=='win32',stdio:['pipe','pipe','ignore']});
     const closed=new Promise<number|null>(resolve=>child.once('close',resolve));
@@ -233,6 +236,7 @@ export function createProvider(options:JourneyProviderOptions) {
     }
   }
   return {
+    supportsVision:command!=='agy'&&command!=='cursor-agent',
     async compile(instruction:string,access?:JourneyToolAccess,page?:LiveEvidence):Promise<unknown[]> {
       if(page){
         const targets=page.targets.map(({role,name},i)=>({id:'t'+(i+1),role,name}));
