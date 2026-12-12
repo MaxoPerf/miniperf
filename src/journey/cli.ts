@@ -9,7 +9,7 @@ import {parseArgs} from 'node:util';
 import {resolve,dirname,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {takeBroker} from './broker.js';
-import {assignmentFromEnv,takePublicEnv} from './managed.js';
+import {assignmentFromEnv,readManagedSecrets,takePublicEnv} from './managed.js';
 import {planJourney,compileJourney,runJourney} from './api.js';
 import {createProvider} from './provider.js';
 
@@ -60,6 +60,9 @@ function bindings(names:string[]=[]){
 }
 
 export async function journeyCommand(command:string,args:string[]) {
+  const secretFd=process.env.MAXOPERF_SECRET_FD;
+  delete process.env.MAXOPERF_SECRET_FD;
+  if(secretFd!==undefined&&secretFd!=='3')throw Error('Invalid managed secret descriptor');
   const publicEnv=takePublicEnv();
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
@@ -73,17 +76,18 @@ export async function journeyCommand(command:string,args:string[]) {
   if(v['evaluate-runtime']&&(command!=='compile'||!v.live)) throw Error('Use --evaluate-runtime with compile --live');
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
   if(v.ask&&(command!=='compile'||!v.live)) throw Error('Use --ask with compile --live');
-  if(v.help){console.log(help);return 0;}
+  if(v.help&&!secretFd){console.log(help);return 0;}
   if(positionals.length>1) throw Error('Expected one project file');
   const file=resolve(positionals[0]??'miniperf.yaml');
   const broker=takeBroker();
   const assignment=command==='run'?assignmentFromEnv():undefined;
-  if(publicEnv||broker){
+  if(secretFd&&broker)throw Error('Managed secret bindings cannot be used with a runtime broker');
+  if(publicEnv||broker||secretFd){
     // Public bindings and broker grants are reviewed together. Permit output
     // and worker controls, never a local override of the reviewed inputs.
     const allowed=['frozen','json','plain','progress','output','worker-partition'];
     if(!assignment||!v.frozen||Object.keys(v).some(name=>!allowed.includes(name)))
-      throw Error('Managed public environment or runtime broker requires an isolated frozen assignment');
+      throw Error('Managed public environment, secret bindings or runtime broker require an isolated frozen assignment');
     if(broker)assignment.broker=broker;
   }
   if(v['worker-partition']!==undefined){
@@ -166,7 +170,8 @@ export async function journeyCommand(command:string,args:string[]) {
     const free=runtime?.provider==='maxoperf';
     if(free&&(runtime.key||runtime.model||runtime.stream)) throw Error('Free runtime does not accept a model or API key, or streaming');
     const source=shared??compiler;
-    const settings={...selection,tunnels:v.tunnel||v.expose?cliTunnels(v.tunnel,v.expose):undefined,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:publicEnv??bindings(v.env),
+    const settings={...selection,tunnels:v.tunnel||v.expose?cliTunnels(v.tunnel,v.expose):undefined,signal,trustTools:v['trust-tools'],secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:bindings(v.secret),
+      env:v.preview?{}:publicEnv??bindings(v.env),
       frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
       freeRuntime:free?{origin:runtime.endpoint,onUsage:(usage:{remaining:number;freeRemaining:number;resetAt:string})=>
         console.error(v.json?JSON.stringify({runtimeAI:usage}):'Free decisions remaining '+usage.freeRemaining+' · run remaining '+usage.remaining+' · reset '+usage.resetAt)}:undefined,

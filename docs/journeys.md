@@ -871,7 +871,7 @@ Open **Local results** on the MaxoPerf project page to inspect totals, failures 
 
 ### Register and launch a managed revision
 
-These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools, tunnels or secret bindings. Frozen journeys can use [public environment values](#register-public-environment-values), including journeys with [approved runtime AI](#approve-managed-runtime-ai). For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools or tunnels. Deterministic journeys can reference [workspace secrets](#register-workspace-secrets). Frozen journeys can use [public environment values](#register-public-environment-values), including journeys with [approved runtime AI](#approve-managed-runtime-ai). For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
 
 **Save the test without running it.** Replace `REVISION` with the full digest of the uploaded project. Choose fresh request keys for each new registration and launch. The examples below use fixed keys to demonstrate retries. Each key needs 8 to 128 letters, digits, underscores or dashes.
 
@@ -977,6 +977,84 @@ const preview = client.preview(review, 'run-site-sdk-001');
 
 Show the approver `review.test.publicEnv` alongside the resolved target and `preview.confirm`. The confirmation digest covers every value. Keep the review and the approved digest together.
 
+### Register workspace secrets
+
+Use `cloud register --secret-refs FILE` with a deterministic HTTP, browser or mixed journey on a matching MaxoPerf server and worker release. You can also supply [public environment values](#register-public-environment-values). Load plans and journeys that evaluate AI at runtime cannot use managed secret references.
+
+**Approval pins each name to a workspace secret ID.** MaxoPerf rechecks authorization when the worker starts and resolves the latest value for that ID. A rotation under the same ID can therefore change the credential used by a later launch. Switching to a different ID requires a fresh registration and launch approval.
+
+#### Use a token on one request
+
+Save this as `catalog.yaml`. The request sends a bearer token to one endpoint and stops at redirects.
+
+```yaml
+version: 1
+scenarios:
+  catalog:
+    steps:
+      - request:
+          method: GET
+          url: "${env.SITE}/api/books"
+          auth:
+            bearer: "${secret.CATALOG_TOKEN}"
+          followRedirects: false
+          status: 200
+```
+
+For local replay, use your local secret manager to supply `CATALOG_TOKEN` to the process. Set `SITE` to an authorized HTTPS origin without a trailing slash. The CLI flags take the variable names.
+
+```bash
+node dist/cli.js compile catalog.yaml
+node dist/cli.js run catalog.yaml --frozen --env SITE --secret CATALOG_TOKEN --json
+```
+
+[Upload the compiled project](#exchange-projects-with-maxoperf) with `catalog.yaml` as its entry. For managed execution, save `../catalog.refs.json` outside the project. Replace the example ID with the ID of an existing secret in the destination workspace.
+
+```json
+{"CATALOG_TOKEN":"sec-0123456789"}
+```
+
+- Match every `${secret.NAME}` in the frozen journey and its shared flows exactly, including case. Omit the option if there are no secret bindings.
+- Supply 1–32 unique names matching `^[A-Za-z_][A-Za-z0-9_]{0,63}$`. Each name has at most 64 ASCII characters. The names `__proto__`, `prototype` and `constructor` are reserved.
+- Each ID must match `^sec-[a-f0-9]{10}$`. Never paste a secret value into this file, the public map, YAML or a review.
+
+Use the [public map](#register-public-environment-values) at `../site.public.json` with just `SITE` set to the authorized catalog origin. Keep the same Bash `target` array as for the upload. Replace `REVISION` with the uploaded digest.
+
+```bash
+save=(cloud register "${target[@]}" --revision REVISION --region us-east-1
+      --workers 1 --seconds 600 --key save-catalog-001 --output catalog.review.json
+      --public-env ../site.public.json --secret-refs ../catalog.refs.json)
+node dist/cli.js "${save[@]}" --json
+```
+
+Check the workspace, ID, public origin and every request that uses the token. An approved test can send the credential to its target. After review, save the test and preview the launch.
+
+```bash
+node dist/cli.js "${save[@]}" --apply --json
+node dist/cli.js cloud run catalog.review.json "${target[@]}" --key run-catalog-001 --json
+```
+
+The launch preview reads the saved references. Check `test.secretRefs` and `test.publicEnv` before [authorizing load](#register-and-launch-a-managed-revision). Only registration takes `--secret-refs`. If access fails, verify the workspace, secret ID and permissions. Keep values out of troubleshooting logs. See [worker delivery](journey-internals.md#follow-a-workspace-secret-into-the-worker) for the transfer limit.
+
+#### Register workspace secrets with the SDK
+
+The optional `secretRefs` field on `ManagedRegistration` accepts a `Record<string, string>` of names to IDs. Use the same [trusted scope](#register-and-launch-from-typescript) and revision. Choose this registration or the CLI example above.
+
+```ts
+import { managedJourneys } from '@maxoperf/miniperf';
+
+const client = managedJourneys(scope);
+const review = await client.register({
+  key: 'save-catalog-sdk-001', revision, region: 'us-east-1', workers: 1, seconds: 600,
+  publicEnv: { SITE: 'https://library.example' },
+  secretRefs: { CATALOG_TOKEN: 'sec-0123456789' }
+});
+const preview = client.preview(review, 'run-catalog-sdk-001');
+const { secretRefs, publicEnv } = preview.test;
+```
+
+Present the IDs and public destinations together for approval. Retain the private review file and approved digest for the launch job. The SDK needs no access to the catalog token value.
+
 ### Check a launch without starting work
 
 Use the original launch key and registration review. You can check the current status even if you lost the response before saving the run ID.
@@ -989,7 +1067,7 @@ node dist/cli.js cloud status cart.review.json "${target[@]}" --key run-cart-001
 * `found: false` means no committed receipt was visible. The launch may still be pending. Check again with the same key. A fresh key can start another billable run.
 * A changed review, missing access or unavailable API produces an error. Preserve the review and key while you resolve it.
 
-This command never supplies load authorization. It reads the receipt through `POST /v1/projects/{projectId}/miniperf/receipts` and always reports `startsTest: false` on success. A lookup needs the same actor, account, project and reviewed settings, including any public environment values and runtime AI policy. Keep the token in the configured environment variable.
+This command never supplies load authorization. It reads the receipt through `POST /v1/projects/{projectId}/miniperf/receipts` and always reports `startsTest: false` on success. A lookup needs the same actor, account, project and reviewed settings, including any public environment values, workspace secret references or runtime AI policy. Keep the token in the configured environment variable.
 
 ### Cancel a managed run
 
@@ -1013,7 +1091,7 @@ MiniPerf checks the receipt again before sending `POST /v1/runs/{runId}/cancel`.
 
 ### Approve managed runtime AI
 
-Use this path on a MaxoPerf installation with the matching inspector, worker and runtime broker. Compile and upload your journey first. Review every runtime step, including steps in shared flows. Inspect the pages for sensitive information before allowing the broker to send redacted browser evidence to the configured model. Masking cannot detect every secret.
+Use this path on a MaxoPerf installation with the matching inspector, worker and runtime broker. Keep workspace secret references out of runtime AI journeys. Compile and upload your journey first. Review every runtime step, including steps in shared flows. Inspect the pages for sensitive information before allowing the broker to send redacted browser evidence to the configured model. Masking cannot detect every secret.
 
 #### Try a mixed reservation journey locally
 

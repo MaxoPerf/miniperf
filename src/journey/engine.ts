@@ -13,9 +13,9 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {LdjsonWriter} from '../ldjson.js';
 import type {SampleObservation} from '../results.js';
 import {condition} from './conditions.js';
-import {durationMs,isObject} from '../plan.js';
+import {isObject} from '../plan.js';
 import {browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
-import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
+import {assign,createVariables,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
 import {createTools} from './tools.js';
 import {checkedRequest} from './http.js';
 import {launchBrowser,isBrowserStep} from './browser.js';
@@ -68,7 +68,7 @@ const sharedFields:Record<string,string[]>={
 
 function sharedTimeout(spec:Fields) {
   if (spec.timeout!==undefined && spec.timeoutMs!==undefined) throw Error('Use either timeout or timeoutMs');
-  return positive(spec.timeoutMs??durationMs(spec.timeout??'30s'),'timeoutMs',2147483647);
+  return positive(spec.timeoutMs??resolvedDuration(spec.timeout??'30s','shared timeout'),'timeoutMs',2147483647);
 }
 
 function checkShared(action:string,spec:Fields) {
@@ -164,6 +164,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
 
 export async function executeProject({project,plans,root}:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>) {
   const {signal,provider}=options;
+  const managedSecrets=assignment&&Object.keys(options.secrets??{}).length>0;
   const trace=assignment?.trace?traceSession(assignment.trace):undefined;
   const budget={remaining:decisionsPerRun};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
@@ -210,7 +211,8 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         return result;
       } catch(e) {
         error=e;
-        if(e instanceof Error && 'status' in e) code=String(e.status);
+        if(e instanceof Error && 'status' in e && typeof e.status==='number'&&Number.isInteger(e.status)&&e.status>=100&&e.status<=599)
+          code=String(e.status);
         throw e;
       } finally {
         const sample:SampleObservation={
@@ -393,6 +395,12 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
       return {users:localUsers,completed,failed,directory:options.directory,...(options.drainSignal?.aborted?{drained:true}:{})};
     });
   } catch(error) {
+    // A server can echo transformed credentials in arbitrary fields, including
+    // object keys and queue names. Never forward dynamic diagnostics to a worker log.
+    if(managedSecrets){
+      const kind=error instanceof Error&&error.name==='AssertionError'?'assertion':'action';
+      throw Error('Managed journey '+kind+' failed. Check the failed step and response code in the results.');
+    }
     throw Error(vars.redact(error instanceof Error?error.message:'Journey failed'));
   } finally {
     try {await runTools?.close();} finally {await writer.finalize();}

@@ -1,6 +1,8 @@
 import {parsePublicEnv} from './public-env.js';
 import {parseTraceConfig,type TraceConfig} from './trace.js';
+import {fstatSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
+import {Socket} from 'node:net';
 import {parseScenarioManifest} from '../scenario-manifest.js';
 import type {Project} from './project.js';
 
@@ -31,6 +33,51 @@ export function takePublicEnv():Record<string,string>|undefined {
     if(JSON.stringify(env)!==raw)throw Error();
     return env;
   } catch {throw Error('Invalid managed public environment');}
+}
+
+const maxSecretBytes=65536;
+
+export function parseSecretBindings(bytes:Buffer):Record<string,string> {
+  try {
+    if(bytes.length>maxSecretBytes)throw Error();
+    const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+    const values=JSON.parse(raw);
+    if(!values||typeof values!=='object'||Array.isArray(values))throw Error();
+    const keys=Object.keys(values).sort();
+    if(!keys.length||keys.length>32)throw Error();
+    for(const key of keys){
+      const value=values[key];
+      if(!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(key)||['__proto__','prototype','constructor'].includes(key)||
+          typeof value!=='string'||!value||value.includes('\0'))throw Error();
+    }
+    // A round trip also rejects duplicate keys, alternate escapes and trailing data.
+    if(JSON.stringify(values,keys)!==raw)throw Error();
+    return values;
+  } catch {throw Error('Invalid managed secret bindings');}
+}
+
+// A Node supervisor's extra stdio pipe is a socket pair on Unix. Never accept
+// a file path or a caller-selected descriptor, even with a valid JSON payload.
+export async function readManagedSecrets(signal:AbortSignal):Promise<Record<string,string>> {
+  const bytes=Buffer.alloc(maxSecretBytes);
+  let pipe:Socket|undefined;
+  try {
+    const fd=fstatSync(3);
+    if(!fd.isSocket()&&!fd.isFIFO())throw Error();
+    pipe=new Socket({fd:3,readable:true,writable:false,signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])});
+    let size=0;
+    for await(const chunk of pipe){
+      try {
+        if(size+chunk.length>bytes.length)throw Error();
+        size+=chunk.copy(bytes,size);
+      } finally {chunk.fill(0);}
+    }
+    return parseSecretBindings(bytes.subarray(0,size));
+  } catch {throw Error('Invalid managed secret bindings');}
+  finally {
+    pipe?.destroy();
+    bytes.fill(0);
+  }
 }
 
 export function assignmentFromEnv():Assignment|undefined {

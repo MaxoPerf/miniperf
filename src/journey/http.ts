@@ -3,7 +3,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {fetch, FormData, parseCookie, Headers, type BodyInit} from 'undici';
 import {z} from 'zod';
 import type {BrowserContext} from 'playwright-core';
-import {durationMs} from '../plan.js';
+import {resolvedDuration} from './variables.js';
 import type {TraceSession} from './trace.js';
 
 type Context = {trace?:TraceSession; headerOverrides?:unknown; maxResponseBytes?:number; headers: Record<string,string|null>; signal: AbortSignal; cookies: Map<string,string>};
@@ -193,7 +193,7 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
     throw Error('Duplicate HTTP query parameter in params and query');
   if (Object.keys(spec.extract ?? {}).some(key => Object.hasOwn(spec['extract-jsonpath'] ?? {}, key)))
     throw Error('Duplicate HTTP extraction name');
-  const timeout = durationMs(spec.timeout ?? '30s');
+  const timeout = resolvedDuration(spec.timeout ?? '30s','HTTP timeout');
   if (timeout < 1 || timeout > 2147483647) throw Error('Invalid HTTP timeout');
   const signal = AbortSignal.any([ctx.signal,AbortSignal.timeout(Math.ceil(timeout))]);
   let url = httpUrl(spec.url);

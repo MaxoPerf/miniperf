@@ -7,7 +7,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {validateHeaderName, validateHeaderValue} from 'node:http';
 import {chromium, devices, errors, firefox, webkit, type Browser, type ElementHandle, type BrowserContext, type Frame, type Locator, type Page} from 'playwright-core';
 import {optionsSchema,browserActions} from './declarations.js';
-import {durationMs, isObject} from '../plan.js';
+import {resolvedDuration} from './variables.js';
+import {isObject} from '../plan.js';
 
 type Spec = Record<string, unknown>;
 const actions = new Set<string>(browserActions);
@@ -26,7 +27,7 @@ function string(value: unknown): string {
   return value;
 }
 function ms(value: unknown): number {
-  const result = durationMs(value);
+  const result = resolvedDuration(value,'browser');
   requireInput(result > 0 && result <= 2_147_483_647, 'duration outside supported range');
   return result;
 }

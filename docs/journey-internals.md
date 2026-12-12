@@ -130,9 +130,20 @@ The project archive lists environment names. Values come from a separate [regist
 
 A matching supervisor can supply the public map alongside a [runtime broker grant](#use-the-supervisor-runtime-broker). The worker uses the map to resolve ordinary steps such as `go: "${env.SITE}/cart"` during frozen replay. Local `--env` and provider overrides cannot replace the assignment. Changing the map or the runtime policy invalidates the previous launch confirmation.
 
-If an older archive omitted a bare condition operand such as `env.SITE` or `secret.PIN`, pack the source again. Check the names and approve the new revision. Projects that already listed every binding keep their revision. A secret reference still requires local execution.
+If an older archive omitted a bare condition operand such as `env.SITE` or `secret.PIN`, pack the source again. Check the names and approve the new revision. Projects that already listed every binding keep their revision.
 
 After building, run `node --test test/journey-{cloud,frozen-env,public-env}.test.mjs` in Bash. The tests exercise registration and receipt checks, shared flows, tampered manifests and the managed CLI on a loopback server.
+
+### Follow a workspace secret into the worker
+
+A deterministic journey can use [workspace secret references](journeys.md#register-workspace-secrets) on a matching MaxoPerf release. The archive declares names such as `CATALOG_TOKEN`. Registration maps those names to the IDs of secrets in the destination workspace. The review, launch confirmation and receipt lookup carry the same mapping. Secret values stay out of these records.
+
+1. At worker launch, MaxoPerf checks authorization again. The supervisor uses the worker grant to obtain the current values for the approved IDs. A rotated secret retains its ID. Do not rely on the same credential version across launches.
+2. The supervisor sends one compact JSON object through a private pipe or socket on child file descriptor 3. `MAXOPERF_SECRET_FD=3` identifies the descriptor. Secret values stay out of command arguments and environment variables.
+3. The worker accepts a map of sorted names to nonempty strings without NUL characters. The encoded object must fit in **65,536 UTF-8 bytes**, including JSON punctuation and escaping. The writer must close its end after the JSON object. A trailing newline, duplicate key or read timeout prevents replay.
+4. The frozen journey resolves `${secret.CATALOG_TOKEN}` from the delivered map. Public values such as `${env.SITE}` can arrive separately through `MAXOPERF_PUBLIC_ENV`. A managed secret grant cannot accompany a runtime AI broker grant.
+
+If a worker cannot start, verify the approved IDs, workspace access and worker release. Check the descriptor setup and encoded byte count without logging the grant or payload. Setting `MAXOPERF_SECRET_FD` by hand does not create the private channel. For local replay, use `--secret NAME`.
 
 ### Trace managed HTTP and browser requests
 

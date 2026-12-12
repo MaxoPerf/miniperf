@@ -1,7 +1,15 @@
 import {addAbortListener} from 'node:events';
 import {readFileSync, realpathSync, statSync} from 'node:fs';
 import {isAbsolute, relative, resolve, sep} from 'node:path';
+import {durationMs} from '../plan.js';
 import {parseCsvRows} from '../csv.js';
+
+// A resolved value can be an echoed credential (including an encoded one).
+// The general configuration parser includes the original input in its errors.
+export function resolvedDuration(value:unknown,field:string){
+  try {return durationMs(value);}
+  catch {throw Error('Invalid '+field+' duration');}
+}
 
 type Scope = Record<string, unknown>;
 function mapping(value: unknown, label: string): Scope {

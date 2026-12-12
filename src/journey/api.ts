@@ -138,9 +138,15 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(options.assignment?.partition!==undefined&&(!options.frozen||options.browsers!==undefined))
     throw Error('Worker partitions require frozen replay with project browsers');
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
-  if(assignment?.broker&&(!options.frozen||options.trustTools||options.provider||options.runtimeProvider||
-     options.freeRuntime||options.compileProvider||options.browsers||options.directives||options.profile||options.tunnels||
-     options.debug||(assignment.partition&&assignment.releasedAtUnixMs===undefined)||bundle.project.tools||bundle.project.hooks||bundle.project.mcp))
+  const overrides=!options.frozen||options.trustTools||options.provider||options.runtimeProvider||
+    options.freeRuntime||options.compileProvider||options.browsers||options.directives||options.profile||options.tunnels||
+    options.debug||bundle.project.tools||bundle.project.hooks||bundle.project.mcp;
+  // A managed secret must only enter deterministic replay. In particular,
+  // debug callbacks receive the entire scope and live AI can observe the page.
+  const runtime=bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'));
+  if(assignment&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
+    throw Error('Managed secrets require isolated frozen replay without AI providers, tools, debug or project overrides');
+  if(assignment?.broker&&(overrides||(assignment.partition&&assignment.releasedAtUnixMs===undefined)))
     throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
   validateTunnels(bundle,options.tunnels,options.profile);
   const {provider,compileProvider,runtimeProvider,providerId,signal,frozen}=options;
@@ -151,7 +157,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   }
   const evaluator=runtimeProvider??provider;
   if(runtimeProvider&&typeof runtimeProvider.decide!=='function') throw Error('Evaluator must implement decide');
-  if(bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'))){
+  if(runtime){
     if(!assignment?.broker&&!options.freeRuntime&&typeof evaluator?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
     if(evaluator?.supportsVision===false) throw Error('Runtime AI requires a visual provider');
   }

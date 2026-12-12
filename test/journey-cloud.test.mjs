@@ -837,3 +837,69 @@ test('one approval binds public values and runtime AI through registration, repl
   check(state.calls.at(-1).body);
   for(const call of state.calls.slice(before))assert.equal(call.headers['idempotency-key'],key);
 });
+
+test('cloud secret references bind IDs to registration, approval and receipt without resolving credentials',async t=>{
+  const {root,origin,state,cli,human}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_SECRET_TEST_TOKEN'};
+  process.env[scope.tokenEnv]=token;
+  t.after(()=>{delete process.env[scope.tokenEnv]});
+  const sdk=managedJourneys(scope);
+  const secretRefs={PASS:'sec-0123456789',API:'sec-abcdef1234'};
+  const key='launch-secrets',revision='a'.repeat(64),publicEnv={SITE:'https://shop.example'};
+  const runtime={origins:[publicEnv.SITE],modes:['assert'],maxDecisions:2,shareEvidence:true};
+  const registration={key:'save-secrets',revision,region:'us-east-1',workers:1,seconds:3600,publicEnv};
+  const save=['register','--revision',revision,'--region',registration.region,'--workers','1','--seconds','3600',
+    '--output','review.json','--key',registration.key,'--secret-refs','refs.json','--public-env','public.json'];
+  await writeFile(join(root,'public.json'),JSON.stringify(publicEnv));
+  await writeFile(join(root,'refs.json'),JSON.stringify({PASS:secret}));
+  await assert.rejects(cli(...save,'--apply'),e=>/secret-refs/.test(e.stderr)&&!e.stderr.includes(secret)&&!e.stdout.includes(secret));
+  for(const refs of [null,{},[],{PASS:secret},{PASS:1},{PASS:'sec-abcdef123'},{PASS:'sec-ABCDEF1234'},
+    {PASS:'sec-01234567890'},Object.fromEntries(Array.from({length:33},(_,i)=>['A'+i,secretRefs.API])),
+    ...['1A','bad.key','BAD-KEY','A'.repeat(65),'constructor','__proto__','prototype'].map(k=>({[k]:secretRefs.API}))])
+    await assert.rejects(sdk.register({...registration,secretRefs:refs}),e=>!e.message.includes(secret));
+  await writeFile(join(root,'refs.json'),JSON.stringify(secretRefs));
+  await assert.rejects(sdk.register({...registration,secretRefs,runtime}),/runtime AI/);
+  await assert.rejects(cli(...save,'--runtime-origin',publicEnv.SITE,'--runtime-mode','assert','--max-decisions','2',
+    '--share-evidence','--apply'),/runtime AI/);
+  assert.deepEqual(Object.keys((await cli(...save)).secretRefs),['API','PASS']);
+  assert.equal(state.calls.length,0);
+
+  let returned;
+  state.override=(req,_res,send)=>{
+    if(req.url.endsWith('/tests'))return send(200,{...state.calls.at(-1).body,users:1,count:1,estimatedVuHours:1,
+      browsers:['chrome'],proof:'c'.repeat(64),testId:'tst-0000000001',secretRefs:returned});
+    if(req.url.endsWith('/receipts'))return send(200,{found:false});
+    return send(201,{status:'allocating',runId:'run-0000000001'});
+  };
+  const changed={...secretRefs,PASS:'sec-1111111111'};
+  for(returned of [undefined,changed,{PASS:secret}]){
+    await assert.rejects(sdk.register({...registration,secretRefs}),e=>/receipt/i.test(e.message)&&!e.message.includes(secret));
+  }
+  returned=secretRefs;
+  await assert.rejects(sdk.register(registration),/receipt/i);
+  await cli(...save,'--apply');
+  assert.deepEqual(state.calls.at(-1).body.secretRefs,secretRefs);
+  const raw=await readFile(join(root,'review.json'),'utf8');
+  assert.ok(!raw.includes(secret));
+  const review=JSON.parse(raw);
+  assert.deepEqual(review.test.secretRefs,secretRefs);
+  const run=['run','review.json','--key',key];
+  const summary=await human(...run);
+  for(const item of ['secret references','PASS',secretRefs.PASS,'API',secretRefs.API])assert.ok(summary.includes(item),item);
+  const {confirm}=await cli(...run);
+  const change=refs=>({...review,test:{...review.test,secretRefs:refs}});
+  assert.equal(sdk.preview(change(secretRefs),key).confirm,confirm);
+  const before=state.calls.length;
+  assert.throws(()=>sdk.preview({...review,test:{...review.test,runtime}},key),/review/i);
+  for(const refs of [undefined,changed])
+    await assert.rejects(sdk.launch(change(refs),{key,confirm,authorizeLoad:true}),/confirm/i);
+  await assert.rejects(cli(...run,'--secret-refs','refs.json'));
+  assert.equal(state.calls.length,before);
+  await cli(...run,'--apply','--confirm',confirm,'--authorize-load');
+  assert.deepEqual(state.calls.at(-1).body.miniPerf.secretRefs,secretRefs);
+  assert.deepEqual(state.calls.at(-1).body.miniPerf.publicEnv,publicEnv);
+  await sdk.status(review,key);
+  assert.deepEqual(state.calls.at(-1).body.secretRefs,secretRefs);
+  assert.ok(state.calls.every(call=>!JSON.stringify(call.body).includes(secret)));
+});
