@@ -134,8 +134,8 @@ test('aborting a running k6 workload stops its native process and retains observ
   const instance=await loadExecutors.k6.create({...common(f),scenario:{script}},context);
   const run=runSchedule([{modules:[instance]}],{signal:controller.signal,context,checkIntervalMs:25});
   const deadline=Date.now()+10000;
-  while (!events.length && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,25));
-  assert.ok(events.length);
+  while (!events.some(e=>e.kind==='observation') && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,25));
+  assert.ok(events.some(e=>e.kind==='observation'));
   const start=Date.now(); controller.abort(new Error('cancel fixture'));
   await assert.rejects(run,/cancel fixture/);
   assert.ok(Date.now()-start < 5000);

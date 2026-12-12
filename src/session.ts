@@ -180,7 +180,10 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
           else if (projected.kind==='observation') sharedResults.add(projected as unknown as SampleObservation);
         }
         if (phase==='result') return;
-        if (event.kind === 'diagnostic') options.log?.(String(event.message ?? 'Native diagnostic'));
+        if (event.kind === 'diagnostic') {
+          const log=event.severity==='warning' ? options.warning ?? options.log : options.log;
+          log?.(String(event.message ?? 'Native diagnostic'));
+        }
         if (event.kind !== 'failed-exchange' && event.kind !== 'diagnostic') {
           for (const reporter of reporters) await reporter.onSample?.(event, context);
           if (!['functional-case','replay-aggregate','replay-error','replay-unclassified'].includes(event.kind)) samples++;

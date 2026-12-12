@@ -213,7 +213,7 @@ class NativeLoad implements LifecycleInstance {
   async prepare(): Promise<void> {
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','scenario-ref','scenarioRef','artifactStem','env','runId','sessionId','runnerId','live-control','delay','start-at','concurrency','iterations','hold-for','ramp-up','throughput'];
     if (this.id === 'jmeter') accepted.push('scenarioCatalog','fileSearchPaths','functionalMode');
-    if (this.id === 'k6') accepted.push('steps');
+    if (this.id === 'k6') accepted.push('steps','load-source');
     if (this.id === 'molotov') accepted.push('processes','fail-on-error');
     const unknown=Object.keys(this.config).filter(key => !accepted.includes(key));
     if (unknown.length) throw new Error(`Unsupported execution options: ${unknown.join(', ')}`);
@@ -274,6 +274,8 @@ class NativeLoad implements LifecycleInstance {
     if(this.id==='jmeter') this.rampBinding=await bindRampJmeter(this.owner.signal,this.dir);
     this.samplePath = join(this.dir, this.id === 'jmeter' ? 'samples.jtl' : 'samples.jsonl');
     const script = scenario.script;
+    if (this.id==='k6' && this.config['load-source']!==undefined && script===undefined)
+      throw Error('k6 load-source requires a native scenario script');
     if (this.config['live-control'] !== undefined) {
       const problems=validateLiveControlConfig({...this.config,executor:this.id});if(problems.length)throw new Error(problems.join('; '));
       if (!this.owner.registerControl) throw new Error('Live control requires a control registry');
@@ -301,7 +303,18 @@ class NativeLoad implements LifecycleInstance {
       const projectDir = typeof this.config.projectDir === 'string' ? this.config.projectDir : (this.owner.provenance?.source ?? process.cwd());
       this.script = isAbsolute(script) ? script : resolve(projectDir, script); this.native = true;
       const source = await readFile(this.script);
-      if (this.id === 'k6') this.k6Args.unshift(...k6NativeShortcuts(source.toString('utf8'), this.config));
+      if (this.id === 'k6') {
+        const warnings:string[]=[];
+        const schedule=k6NativeShortcuts(source.toString('utf8'),this.config,message=>warnings.push(message));
+        if (this.config['load-source']==='script' && this.k6Args.some(arg=>/^--(?:vus|stage|duration|iterations)(?:=|$)|^-[usdi]/.test(arg)))
+          throw Error('Remove native load flags from modules.k6.cmdline when using load-source: script');
+        this.k6Args.unshift(...schedule);
+        // Keep user flags, paths and environment values out of the diagnostics.
+        for (const message of warnings)
+          await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:'k6',severity:'warning',message});
+        await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:'k6',
+          message:schedule.length?'Native k6 schedule '+schedule.join(' '):'Native k6 schedule supplied by the script'});
+      }
       if (this.id === 'jmeter') {
         await this.prepareJmeterPlugins('',settings,[],source.toString('utf8'));
         if(this.config.iterations!==undefined) {

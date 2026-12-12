@@ -24,7 +24,7 @@ const lanes = [
   {file:'test/jmeter-mqtt.test.mjs',pattern:'^native JMeter MQTT',min:1},
   {file:'test/load-jmeter-cli.test.mjs',min:2},
   {file:'test/load-k6-control.test.mjs',min:2},
-  {file:'test/k6-native-shortcuts.test.mjs',min:2},
+  {file:'test/k6-native-shortcuts.test.mjs',min:5},
   {file:'test/k6-results.test.mjs',min:3},
   {file:'test/mixed-final-native.test.mjs',min:2},
   {file:'test/jmeter-vegeta-tiers.test.mjs',min:1},

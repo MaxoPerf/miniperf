@@ -41,6 +41,8 @@ test('real k6 entry script receives YAML shortcuts and keeps its externally cont
   for (const [name,settings,script,scenario,total] of [
     ['plain',{concurrency:2,iterations:3},'export const options='+JSON.stringify(plain),'default',6],
     ['imported',{},'export {options} from "./options.js"','default',1],
+    ['owned-import',{'load-source':'script'},'export {options} from "./options.js"','authored',4],
+    ['explicit-yaml',{'load-source':'yaml',iterations:2},'// externally-controlled\nexport const options='+JSON.stringify(plain),'default',2],
     ['comment',{iterations:1},'// externally-controlled\nexport const options='+JSON.stringify(plain),'authored',4],
     ['control',{concurrency:4,iterations:3},'export const options='+JSON.stringify(owned),'controlled',null],
   ]) {
@@ -62,8 +64,13 @@ export default function(){ http.get(${JSON.stringify(url)} + '/' + exec.scenario
     }
     const effective=JSON.parse(await readFile(join(out,'effective.json'),'utf8')).execution;
     const merged=JSON.parse(await readFile(join(out,'merged.json'),'utf8')).execution;
-    assert.deepEqual(effective.concurrency,settings.concurrency===undefined?{}:{local:settings.concurrency});
-    assert.deepEqual(effective.throughput,{});
+    if (settings['load-source']==='script') {
+      assert.equal(effective['load-source'],'script');
+      assert.ok(!Object.hasOwn(effective,'concurrency')&&!Object.hasOwn(effective,'throughput'));
+    } else {
+      assert.deepEqual(effective.concurrency,settings.concurrency===undefined?{}:{local:settings.concurrency});
+      assert.deepEqual(effective.throughput,{});
+    }
     assert.equal(merged.concurrency,settings.concurrency);
     assert.ok(!Object.hasOwn(merged,'throughput'));
     if (total!==null) assert.equal(received.length,total,name);
@@ -84,9 +91,74 @@ test('effective k6 snapshots preserve authored provider maps and leave other exe
     {executor:'k6',scenario:{requests:[]}},
     {executor:'other',scenario:{script:'test.js'}}
   ]};
+  const owned={execution:[{'load-source':'script',scenario:'example'}]};
+  assert.deepEqual(k6Snapshot(owned,plan),owned);
   const config={provisioning:'custom',execution:[workload,workload,workload]};
   const result=k6Snapshot(config,plan);
   assert.deepEqual(result.execution,[{...workload,throughput:{custom:15}},workload,workload]);
   assert.equal(config.execution[0].throughput,15);
   assert.equal(k6Snapshot(config,{...plan,provisioning:'cloud'}),config);
+});
+
+test('native k6 explains precedence and rejects unrepresentable schedules before launching',()=>{
+  const warnings=[];
+  const describe=settings=>k6NativeShortcuts('',settings,message=>warnings.push(message));
+  assert.deepEqual(describe({'hold-for':'5s','ramp-up':'2s',iterations:4,concurrency:3}),
+    ['--stage','2s:3','--stage','3s:3']);
+  assert.match(warnings.pop(),/Ignoring iterations.*ramp-up/);
+  assert.deepEqual(describe({concurrency:3,iterations:4}),['--vus','3','--iterations','12']);
+  assert.equal(warnings.length,0);
+  for (const [options,reason] of [
+    [{'ramp-up':'2s','hold-for':'1s'},/hold-for includes ramp-up/],
+    [{'ramp-up':'0.5s'},/ramp-up/],
+    [{'hold-for':'500ms'},/hold-for/],
+    [{'load-source':'script',iterations:1},/remove YAML settings iterations/],
+    [{'load-source':'default'},/load-source/],
+    [{concurrency:-1},/concurrency/],
+    [{iterations:-1},/iterations/],
+    [{concurrency:3,iterations:Number.MAX_SAFE_INTEGER},/safe integer/],
+  ]) assert.throws(()=>describe(options),reason);
+  assert.deepEqual(k6NativeShortcuts('externally-controlled',{'ramp-up':'3s','hold-for':'1s'},m=>warnings.push(m)),[]);
+  assert.match(warnings.pop(),/scenarios own the schedule/);
+});
+
+test('native k6 CLI records the effective schedule, warns about ignored load and retains failed HTTP counts',{
+  skip:!process.env.MINIPERF_NATIVE_K6_BINARY && 'Requires native k6',timeout:30000
+},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'k6-load-report-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const hits=[];
+  const server=createServer((req,res)=>{hits.push(req.url);res.writeHead(req.url==='/bad'?503:200);res.end('test');});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const base='http://127.0.0.1:'+server.address().port;
+  await writeFile(join(dir,'work.js'),`import http from 'k6/http';import {sleep} from 'k6';
+    export default function(){http.get('${base}/ok');http.get('${base}/bad');sleep(0.2);}`);
+  async function launch(load,name,cmdline='--env PRIVATE=private-flag-value'){
+    const out=join(dir,name);
+    await writeFile(join(dir,'run.json'),JSON.stringify({
+      settings:{'artifacts-dir':out},modules:{k6:{path:process.env.MINIPERF_NATIVE_K6_BINARY,cmdline}},
+      execution:[{executor:'k6',scenario:'example',...load}],scenarios:{example:{script:'work.js'}}
+    }));
+    await exec(process.execPath,[cli,'-n','run.json'],{cwd:dir,env:{...process.env,HOME:dir},signal:t.signal});
+    return out;
+  }
+  await assert.rejects(launch({'ramp-up':'2s','hold-for':'1s'},'invalid'),error=>error.code===1&&/hold-for includes ramp-up/.test(error.stdout));
+  await assert.rejects(launch({'load-source':'script'},'conflict','--vus=3'),error=>error.code===1&&/Remove native load flags/.test(error.stdout));
+  assert.deepEqual(hits,[]);
+  const out=await launch({iterations:99,throughput:20,steps:2,'hold-for':'1.2s'},'hold');
+  const log=await readFile(join(out,'miniperf.log'),'utf8');
+  assert.match(log,/WARNING.*Ignoring iterations.*hold-for/);
+  assert.match(log,/WARNING.*throughput and steps/);
+  assert.match(log,/WARNING.*rounds down to 1s/);
+  assert.match(log,/Native k6 schedule --duration 1s/);
+  assert.doesNotMatch(log,/private-flag-value/);
+  assert.ok(hits.length>0&&hits.length<198);
+  const rows=(await readFile(join(out,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(JSON.parse);
+  for(const [path,outcome] of [['/ok','passed'],['/bad','failed_error_code']]){
+    const count=hits.filter(hit=>hit===path).length;
+    assert.ok(count>0);
+    assert.equal(rows.filter(row=>row.label===base+path&&row.outcome===outcome).reduce((n,row)=>n+row.count,0),count);
+  }
 });

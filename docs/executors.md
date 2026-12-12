@@ -81,7 +81,60 @@ For a custom Siege configuration, set `rc-file: custom.rc` on the execution. Bot
 
 ApacheBench uses the first request and requires GET. Keep-alive defaults to enabled. A request setting overrides the scenario setting. The timeout rounds up to whole seconds. A hold duration replaces the fixed request count. For exact status per request in mixed runs, use the [instrumented binary](../examples/apachebench/README.md).
 
+## Choose the k6 schedule
+
+For a native k6 project, decide where to define the workload. Use `load-source: script` to keep scenarios, arrival rates and stages in JavaScript. This works even if the script imports its options. Save this project as `load.yaml` beside `work.js` and run `miniperf load.yaml` with k6 on your path.
+
+```yaml
+execution:
+  - executor: k6
+    scenario: checkout
+    load-source: script
+scenarios:
+  checkout:
+    script: work.js
+```
+
+```js
+import http from 'k6/http';
+
+export const options = {
+  scenarios: {
+    checkout: {executor: 'shared-iterations', vus: 2, iterations: 4}
+  }
+};
+
+export default function () {
+  http.get('http://127.0.0.1:8080/health');
+}
+```
+
+Expect four requests in total. With script scheduling, remove execution-level load fields and native scheduling flags from `modules.k6.cmdline`. MiniPerf passes no load shortcuts. Native k6 configuration and environment variables still apply.
+
+To take control from YAML, replace the execution block with this one. Expect twelve total iterations, with three virtual users sharing the work.
+
+```yaml
+execution:
+  - executor: k6
+    scenario: checkout
+    load-source: yaml
+    concurrency: 3
+    iterations: 4
+```
+
+| YAML settings added to this execution | Native k6 arguments |
+| --- | --- |
+| None | `--vus 3 --iterations 12` |
+| `hold-for: 5s` | `--vus 3 --duration 5s` |
+| `ramp-up: 2s` and `hold-for: 5s` | `--stage 2s:3 --stage 3s:3` |
+
+For this adapter the hold includes the ramp. Timed runs ignore iterations. Durations round down to whole seconds. A positive duration below one second or a negative second stage fails before launch. The run log prints the schedule arguments MiniPerf generates and warns about ignored or rounded settings. YAML `throughput` and `steps` have no native shortcut. Define those profiles in the script and select script scheduling.
+
+If you omit `load-source`, the compatibility behavior applies. A literal `externally-controlled` anywhere in the entry file, even in a comment, leaves scheduling to k6. Otherwise MiniPerf uses YAML shortcuts, defaulting to one iteration per configured virtual user. The explicit selector applies only to native scripts. Generated HTTP workloads have their own load settings.
+
 ## k6 HTTP metrics
+
+A nonzero k6 exit fails the run after MiniPerf drains observations. Look for the native exit code and artifact directory in the error message. A failed HTTP response can still appear in a successful process. Set thresholds or failure criteria to enforce your policy.
 
 The live reader uses each native HTTP duration point’s status and expected-response tag. For example, an explicitly accepted 418 contributes to both `rc418` and `succ`. A native error or an unexpected response contributes to `fail`. A missing verdict stays unavailable.
 
