@@ -27,6 +27,7 @@ async function fixture(t) {
       headers: req.headers,
       body: Buffer.concat(chunks).toString(),
     });
+    if (req.url === '/converted') res.setHeader('Set-Cookie', 'visit=1; Path=/');
     res.writeHead(req.url === '/soap/decline' ? 503 : 200).end();
   });
   server.listen(0, '127.0.0.1');
@@ -145,7 +146,11 @@ test('each relative URL resolves against its scenario address, including after a
   const { loadExecutors } = await import('../dist/executors/load.js');
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-base-address-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const context = { signal: new AbortController().signal, emit: async () => {}, reportFailure: () => {} };
+  const context = {
+    signal: new AbortController().signal,
+    emit: async () => {},
+    reportFailure: () => {},
+  };
   const scenario = {
     'default-address': 'http://example.test/api/',
     requests: ['first/page', 'https://other.example.test/other', 'second?page=2'],
@@ -168,4 +173,80 @@ test('each relative URL resolves against its scenario address, including after a
     (await make({ ...scenario, 'default-address': 'file:///tmp/' })).prepare(context),
     /default-address/,
   );
+});
+
+test('converted JMX runs its original iteration count and request headers', native, async (t) => {
+  const { dir, host, received, cli, outcomes } = await fixture(t);
+  const source = `<?xml version="1.0"?>
+<jmeterTestPlan><hashTree><TestPlan testname="Demo" enabled="true"/><hashTree>
+<ThreadGroup testname="visits" enabled="true">
+<stringProp name="ThreadGroup.num_threads">1</stringProp>
+<stringProp name="ThreadGroup.ramp_time">0</stringProp>
+<elementProp name="ThreadGroup.main_controller" elementType="LoopController">
+<stringProp name="LoopController.loops">2</stringProp></elementProp></ThreadGroup><hashTree>
+<CookieManager enabled="true"/><hashTree/>
+<CacheManager enabled="true"/><hashTree/>
+<DNSCacheManager enabled="true"/><hashTree/>
+<HeaderManager enabled="true"><collectionProp name="HeaderManager.headers">
+<elementProp name="" elementType="Header"><stringProp name="Header.name">X-Source</stringProp>
+<stringProp name="Header.value">jmx</stringProp></elementProp></collectionProp></HeaderManager><hashTree/>
+<HTTPSamplerProxy testname="landing" enabled="true">
+<stringProp name="HTTPSampler.protocol">http</stringProp>
+<stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
+<stringProp name="HTTPSampler.port">${host.split(':')[1]}</stringProp>
+<stringProp name="HTTPSampler.path">/converted</stringProp>
+<stringProp name="HTTPSampler.method">GET</stringProp>
+</HTTPSamplerProxy><hashTree/></hashTree></hashTree></hashTree></jmeterTestPlan>`;
+  await writeFile(join(dir, 'source.jmx'), source);
+  await cli('converters/jmx2yaml.js', ['source.jmx', '-q', '-o', 'plan.yml']);
+  await cli('cli.js', ['-n', 'plan.yml', 'report.json']);
+  assert.deepEqual(
+    received.map((r) => r.headers.cookie),
+    [undefined, 'visit=1'],
+  );
+  assert.deepEqual(
+    received.map((r) => [r.url, r.headers['x-source']]),
+    Array(2).fill(['/converted', 'jmx']),
+  );
+  assert.deepEqual(await outcomes(), { passed: 2, failed_error_code: 0, failed_assertion: 0 });
+});
+
+test('generated JMeter ramps respect finite iterations and include ramp time in scheduled runs', async (t) => {
+  const { loadExecutors } = await import('../dist/executors/load.js');
+  const dir = await mkdtemp(join(tmpdir(), 'generated-ramp-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const context = {
+    signal: new AbortController().signal,
+    emit: async () => {},
+    reportFailure: () => {},
+  };
+  async function generate(name, options) {
+    const artifactsDir = join(dir, name);
+    const task = await loadExecutors.jmeter.create(
+      { scenario: { requests: ['http://127.0.0.1/'] }, scenarioId: name, artifactsDir, ...options },
+      context,
+    );
+    await task.prepare(context);
+    const files = await readdir(artifactsDir, { recursive: true });
+    return readFile(
+      join(
+        artifactsDir,
+        files.find((f) => f.endsWith('generated.jmx')),
+      ),
+      'utf8',
+    );
+  }
+  const finite = await generate('finite', { 'ramp-up': '2s', iterations: 3 });
+  assert.match(finite, /ThreadGroup\.ramp_time">2</);
+  assert.match(finite, /LoopController\.loops">3</);
+  assert.doesNotMatch(finite, /ThreadGroup\.scheduler">true/);
+  const timed = await generate('timed', { 'ramp-up': '2s', 'hold-for': '3s' });
+  assert.match(timed, /ThreadGroup\.duration">5</);
+  assert.match(timed, /LoopController\.loops">-1</);
+  assert.match(await generate('ramp', { 'ramp-up': '2s' }), /ThreadGroup\.duration">2</);
+  assert.match(
+    await generate('zero', { 'ramp-up': '0s', 'hold-for': '0s' }),
+    /LoopController\.loops">1</,
+  );
+  await assert.rejects(generate('short', { 'ramp-up': '0.5s' }), /whole seconds/);
 });

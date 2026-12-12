@@ -76,10 +76,16 @@ function k6Script(reqs: Request[], concurrency: number, iterations: number, hold
   const options = maxVUs !== undefined ? {scenarios:{miniperf:{executor:'externally-controlled',vus:concurrency,maxVUs,duration:`${durationMs(hold)}ms`}}} : hold === undefined ? {vus:concurrency,iterations} : {vus:concurrency,duration:`${durationMs(hold)}ms`};
   return `import http from 'k6/http';\nexport const options = ${JSON.stringify(options)};\nexport default function(){\n${reqs.map(r => `{ const result = http.request(${JSON.stringify(r.method)},${JSON.stringify(r.url)},${JSON.stringify(r.body ?? null)},{headers:${JSON.stringify(r.headers)},tags:{name:${JSON.stringify(r.label)}}}); ${capture ? `if (result.status === 0 || result.status >= 400) console.log('MP_CAPTURE:' + JSON.stringify({timestamp: Date.now(), duration:result.timings.duration,label:${JSON.stringify(r.label)},method:result.request.method,url:result.request.url,requestHeaders:result.request.headers,requestBody:result.request.body,responseHeaders:result.headers,responseBody:result.body,status:result.status,message:result.error || ('Response code: ' + result.status)}));` : ''} }`).join('\n')}\n}\n`;
 }
-function jmeterScript(samplers: string, concurrency: number, iterations: number | undefined, hold: unknown, threadGroup?:string): string {
-  const duration = hold === undefined ? '' : `<boolProp name="ThreadGroup.scheduler">true</boolProp><stringProp name="ThreadGroup.duration">${durationMs(hold)/1000}</stringProp>`;
-  const loops = String(iterations ?? (hold === undefined ? 1 : -1));
-  const defaultGroup=`<ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Load" enabled="true"><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop" enabled="true"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">${loops}</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">${concurrency}</stringProp><stringProp name="ThreadGroup.ramp_time">0</stringProp>${duration}</ThreadGroup>`;
+function jmeterScript(samplers: string, concurrency: number, iterations: number | undefined, hold: unknown, threadGroup?:string, ramp?:unknown): string {
+  const rampSeconds = durationMs(ramp)/1000;
+  const holdSeconds = threadGroup === undefined ? durationMs(hold)/1000 : 0;
+  const seconds = rampSeconds + holdSeconds;
+  if (!Number.isSafeInteger(rampSeconds) || !Number.isSafeInteger(holdSeconds) || seconds > 2147483647)
+    throw new Error('Generated JMeter ramp and hold must use whole seconds within the 32-bit duration limit');
+  const scheduled = holdSeconds > 0 || (rampSeconds > 0 && iterations === undefined);
+  const duration = scheduled ? `<boolProp name="ThreadGroup.scheduler">true</boolProp><stringProp name="ThreadGroup.duration">${seconds}</stringProp>` : '';
+  const loops = String(iterations ?? (scheduled ? -1 : 1));
+  const defaultGroup=`<ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Load" enabled="true"><stringProp name="ThreadGroup.on_sample_error">continue</stringProp><elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop" enabled="true"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">${loops}</stringProp></elementProp><stringProp name="ThreadGroup.num_threads">${concurrency}</stringProp><stringProp name="ThreadGroup.ramp_time">${rampSeconds}</stringProp>${duration}</ThreadGroup>`;
   return `<?xml version="1.0" encoding="UTF-8"?><jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3"><hashTree><TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Plan" enabled="true"><boolProp name="TestPlan.functional_mode">false</boolProp><boolProp name="TestPlan.serialize_threadgroups">false</boolProp><elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="Variables" enabled="true"><collectionProp name="Arguments.arguments"/></elementProp></TestPlan><hashTree>${threadGroup ?? defaultGroup}<hashTree>${samplers}</hashTree></hashTree></hashTree></jmeterTestPlan>`;
 }
 function concurrencyGroup(target:string, hold:unknown):string {
@@ -326,9 +332,9 @@ class NativeLoad implements LifecycleInstance {
       return;
     }
     if (this.id === 'molotov' || this.id === 'locust') throw new Error(`${this.id} requires a native scenario script`);
-    if (this.config['ramp-up'] !== undefined || (this.config.throughput !== undefined && !urlProfile)) throw new Error('Unsupported generated load setting');
-    if (this.id === 'k6' && this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported for k6');
     const ordinaryJmeter = this.id === 'jmeter' && !urlProfile && !this.jmeterControl;
+    if ((!ordinaryJmeter && this.config['ramp-up'] !== undefined) || (this.config.throughput !== undefined && !urlProfile)) throw new Error('Unsupported generated load setting');
+    if (this.id === 'k6' && this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported for k6');
     const concurrency = ordinaryJmeter ? generatedJmeterConcurrency(this.config.concurrency)
       : urlProfile?.feedback ? 1 : integer(this.config.concurrency,1,'concurrency');
     const iterations = integer(this.config.iterations,1,'iterations');
@@ -353,7 +359,7 @@ class NativeLoad implements LifecycleInstance {
       const hold = this.config['hold-for'];
       const threadGroup=urlProfile?.feedback ? concurrencyGroup(String(this.config.concurrency),hold) : undefined;
       const plan=this.jmeterControl ? jmeterControlScript(samplers,concurrency,hold)
-        : jmeterScript(samplers,concurrency,this.config.iterations === undefined ? undefined : iterations,hold,threadGroup);
+        : jmeterScript(samplers,concurrency,this.config.iterations === undefined ? undefined : iterations,hold,threadGroup,this.config['ramp-up']);
       await writeFile(this.script,plan);
     }
   }
@@ -389,6 +395,8 @@ class NativeLoad implements LifecycleInstance {
     }
     const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,'--no-usage-report',...this.k6Args,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterPluginDir ? [`-Jsearch_paths=${this.jmeterPluginDir}`] : []),...(this.jmeterControl ? [`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
     if (this.locustControl) args.push('--miniperf-local-users');
+    if (this.id === 'jmeter' && !this.native && mapping(this.config.scenario,'scenario')['use-dns-cache-mgr'] === true)
+      args.push('-Dsun.net.inetaddr.ttl=0');
     if (this.jmeterProperties) args.push('-q',this.jmeterProperties);
     if (this.rampBinding) args.push(...this.rampBinding.args);
     // Match the native KPI listener: a parent transaction contributes one row in both JTL formats.

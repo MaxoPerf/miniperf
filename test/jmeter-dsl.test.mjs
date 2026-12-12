@@ -133,3 +133,15 @@ test('the CLI rejects an indirect include cycle before starting native JMeter', 
   const files=await readdir(artifacts,{recursive:true});
   assert.ok(files.every(path=>!path.endsWith('.jtl') && !path.endsWith('.jmx')));
 });
+
+test('HTTP session managers honor explicit flags only at the thread group boundary', () => {
+  const requests=['http://127.0.0.1/'];
+  const options={'store-cookie':false,'store-cache':false,'use-dns-cache-mgr':false};
+  assert.equal(jmeterRequestTree({requests,...options}),jmeterRequestTree({requests}));
+  for (const key of Object.keys(options)) {
+    assert.throws(()=>jmeterRequestTree({requests,[key]:'false'}),/must be boolean/);
+    assert.throws(()=>jmeterRequestTree({requests,protocol:'grpc',[key]:true}),/HTTP scenario/);
+  }
+  assert.throws(()=>jmeterRequestTree({requests:[{'include-scenario':'child'}]},
+    {child:{requests,'store-cookie':true}}),/Unsupported generated scenario/);
+});

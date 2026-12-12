@@ -109,7 +109,18 @@ export interface JmeterTreeOptions {
 export function jmeterRequestTree(scenario: Obj, catalog: Obj = {}, options: JmeterTreeOptions = {}): string {
   const name = Object.keys(catalog).find(key => catalog[key] === scenario);
   const initial = scenario.variables === undefined ? '' : element('Arguments','ArgumentsPanel','Variables',variableArguments(scenario.variables));
-  return initial + scenarioTree(scenario, catalog, name ? [name] : [], scenario.headers, undefined, options);
+  // Session managers belong to the thread group. Included scenarios cannot replace them.
+  const {'store-cache':cache, 'store-cookie':cookies, 'use-dns-cache-mgr':dns, ...root} = scenario;
+  if (scenario.protocol !== undefined && scenario.protocol !== 'http' && [cache,cookies,dns].some(v=>v !== undefined))
+    throw new Error('Session managers require an HTTP scenario');
+  let managers = '';
+  if (flag(cache,false,'store-cache')) managers += element('CacheManager','CacheManagerGui','Cache',
+    bool('clearEachIteration',true) + bool('useExpires',true));
+  if (flag(cookies,false,'store-cookie')) managers += element('CookieManager','CookiePanel','Cookies',
+    bool('CookieManager.clearEachIteration',false) + prop('CookieManager.implementation','org.apache.jmeter.protocol.http.control.HC4CookieHandler'));
+  if (flag(dns,false,'use-dns-cache-mgr')) managers += element('DNSCacheManager','DNSCachePanel','DNS',
+    '<collectionProp name="DNSCacheManager.servers"/>' + bool('DNSCacheManager.clearEachIteration',false) + bool('DNSCacheManager.isCustomResolver',false));
+  return initial + managers + scenarioTree(root, catalog, name ? [name] : [], scenario.headers, undefined, options);
 }
 
 export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inputs: JmeterCsvInputs & Pick<JmeterTreeOptions,"protocolHandlers"|"mqttMinimumChecks"|"requireGrpcDescriptor"> & {protocolArtifactsDir?: string}) {
