@@ -11,6 +11,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --step ID             Compile one AI leaf by ID, path or ordinal
   --until ID            Compile through a leaf in one scenario
   --changed             Recompile changed steps
+  --progress            Stream AI compilation decisions on stderr
   --scenario NAME       Select one scenario
   --browsers LIST       Comma-separated browser matrix
   --profile NAME        Select configuration profile
@@ -37,7 +38,7 @@ function bindings(names:string[]=[]){
 export async function journeyCommand(command:string,args:string[]) {
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
-    help:{...flag,short:'h'},json:flag,plain:flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
+    help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
     secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
@@ -46,7 +47,7 @@ export async function journeyCommand(command:string,args:string[]) {
   const file=resolve(positionals[0]??'miniperf.yaml');
   const selection={scenario:v.scenario,browsers:v.browsers?.split(',')};
   const selected=v.step!==undefined||v.until!==undefined;
-  if(command!=='compile'&&(selected||v.changed||v.preview)) throw Error('Use compile for partial selection or preview');
+  if(command!=='compile'&&(selected||v.changed||v.preview||v.progress)) throw Error('Use compile for partial selection, progress or preview');
   if(command==='plan'){
     const summary=planJourney(file,selection);
     if(v.json) console.log(JSON.stringify({scenarios:summary}));
@@ -67,7 +68,11 @@ export async function journeyCommand(command:string,args:string[]) {
     const provider=!v.preview&&v.provider?createProvider({provider:v.provider,signal,model:v.model,endpoint:v.endpoint,apiKey:key?bindings([key])[key]:undefined}):undefined;
     const settings={...selection,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:bindings(v.env),frozen:v.frozen,provider,providerId:v.provider?[v.provider,v.model].filter(Boolean).join('/'):undefined};
     if(command==='compile'){
-      const {steps,scenarios}=await compileJourney(file,{...settings,preview:v.preview,step:v.step,until:v.until,changed:v.changed});
+      const {steps,scenarios}=await compileJourney(file,{
+        ...settings,preview:v.preview,step:v.step,until:v.until,changed:v.changed,
+        onProgress:v.progress?event=>console.error(v.json?JSON.stringify(event):
+          JSON.stringify(event.scenario)+' · '+event.path+' · '+event.mode+' · '+event.decision):undefined
+      });
       console.log(v.json?JSON.stringify({steps,scenarios}):'Compiled '+steps+' steps');
       return 0;
     }

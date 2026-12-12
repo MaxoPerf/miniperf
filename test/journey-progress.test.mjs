@@ -1,0 +1,33 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {stringify} from 'yaml';
+import {compileJourney} from '@maxoperf/miniperf';
+
+test('SDK and CLI explain compile decisions without echoing instructions',async t=>{
+  const cwd=await mkdtemp(join(process.cwd(),'.journey-'));
+  t.after(()=>rm(cwd,{recursive:true,force:true}));
+  const file=join(cwd,'miniperf.yaml');
+  await writeFile(file,stringify({scenarios:{cart:{steps:[
+    {ai:'Click #private'},
+    {ai:'Choose order'},
+    {ai:{instruction:'Check order',mode:'runtime'}}
+  ]}}}));
+  const events=[];
+  await compileJourney(file,{signal:new AbortController().signal,onProgress:event=>events.push(event),
+    provider:{compile:async()=>{
+      assert.equal(events.at(-1)?.decision,'inferring');
+      return [{click:{css:'#private'}}];
+    }}});
+  assert.deepEqual(events.map(e=>e.decision),['native','inferring','generated','runtime']);
+  assert.doesNotMatch(JSON.stringify(events),/private|Choose|Check/);
+  const {stdout,stderr}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile','--frozen','--progress','--json'],{cwd});
+  assert.equal(JSON.parse(stdout).steps,3);
+  const stream=stderr.trim().split('\n').map(line=>JSON.parse(line));
+  assert.deepEqual(stream.map(e=>e.decision),['cached','cached','runtime']);
+  assert.deepEqual(stream.map(e=>e.path),['steps[0]','steps[1]','steps[2]']);
+  assert.doesNotMatch(stderr,/private|Choose|Check/);
+});

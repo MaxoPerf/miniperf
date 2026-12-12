@@ -8,7 +8,14 @@ import {z} from 'zod';
 
 const compiler = '1.0.0';
 const modes = ['auto','compiled','compile-on-run','runtime'] as const;
+export interface CompileProgress {
+  scenario:string;
+  path:string;
+  mode:typeof modes[number];
+  decision:'native'|'cached'|'inferring'|'generated'|'runtime';
+}
 export interface CompileOptions {
+  onProgress?:(event:CompileProgress)=>void;
   file: string;
   scenario: string;
   frozen: boolean;
@@ -81,15 +88,38 @@ function readLock(path:string): Lock {
   }
 }
 
-// A concurrent scenario can finish while the provider runs. Merge only the current
-// scenario and reject a superseded compile instead of overwriting newer output.
-function publish(path:string, name:string, before:Lock, next:z.infer<typeof scenario>) {
-  const latest = readLock(path);
-  const old = latest.scenarios[name];
-  if (latest.compiler !== compiler) throw Error('Incompatible compilation lock version');
-  if (isDeepStrictEqual(old,next)) return;
-  if (!isDeepStrictEqual(old,before.scenarios[name])) throw Error('Compilation superseded by a newer lock');
-  latest.scenarios[name] = next;
+// Keep all selected scenarios in memory until the project and its dependencies
+// have been checked again. A failed provider must leave the reviewed lock intact.
+export function beginCompilation(file:string) {
+  const path=lockPath(file);
+  const source=readFileSync(file);
+  const before=readLock(path);
+  const staged=new Map<string,Lock['scenarios'][string]>();
+  function checkSource(){
+    if(!source.equals(readFileSync(file))) throw Error('Project changed during compilation');
+  }
+  return {
+    file,before,checkSource,
+    stage(name:string,next:Lock['scenarios'][string]){staged.set(name,next);},
+    commit(){
+      checkSource();
+      if(!staged.size) return;
+      const latest=readLock(path);
+      if(latest.compiler!==compiler) throw Error('Incompatible compilation lock version');
+      let changed=false;
+      for(const [name,next] of staged){
+        const old=latest.scenarios[name];
+        if(isDeepStrictEqual(old,next)) continue;
+        if(!isDeepStrictEqual(old,before.scenarios[name])) throw Error('Compilation superseded by a newer lock');
+        latest.scenarios[name]=next;
+        changed=true;
+      }
+      if(changed) publish(path,latest);
+    }
+  };
+}
+
+function publish(path:string,latest:Lock) {
   const content = stringify(latest,{lineWidth:0});
   if (Buffer.byteLength(content) > 4_194_304) throw Error('Compilation lock exceeds 4 MiB');
   const temp = path+'.'+randomUUID()+'.tmp';
@@ -195,15 +225,15 @@ function dependencyDrift(before:Record<string,string>, after:Record<string,strin
 }
 
 /** Compile before resolving any user, dataset or secret values. */
-export async function compileSteps(steps:unknown[], options:CompileOptions): Promise<unknown[]> {
+export async function compileSteps(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>): Promise<unknown[]> {
   const {file,scenario:name,frozen,signal,provider} = options;
   signal.throwIfAborted();
   if (!name || Object.hasOwn(Object.prototype,name)) throw Error('Invalid compile scenario name');
   const target=selection(steps,options);
   let stopped=false;
-  const path = lockPath(file);
-  const source = readFileSync(file);
-  const lock = readLock(path);
+  const session=batch??beginCompilation(file);
+  if(session.file!==file) throw Error('Compilation project mismatch');
+  const lock=session.before;
   if (lock.compiler !== compiler) throw Error('Incompatible compilation lock version');
   const previous = lock.scenarios[name];
   const dependencies = Object.entries(options.dependencyHashes??{}).sort(([a],[b])=>a<b?-1:a>b?1:0);
@@ -257,12 +287,17 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
       const instruction = ai.instruction.trim();
       const mode = ai.mode ?? step.mode ?? options.mode ?? 'auto';
       if (!modes.some(value=>value === mode)) throw Error(where+': invalid AI mode');
+      function progress(decision:CompileProgress['decision']){
+        options.onProgress?.({scenario:name,path:pathId,mode:mode as CompileProgress['mode'],decision});
+        signal.throwIfAborted();
+      }
       const id = step.id ?? pathId;
       if (typeof id !== 'string' || !id || ids.has(id)) throw Error(where+': invalid or duplicate AI step id');
       ids.add(id);
       const inputHash = hash([prefix,step]);
       prefix = inputHash;
       if (mode === 'runtime') {
+        progress('runtime');
         result.push({...step,ai:{...ai,mode}});
         continue;
       }
@@ -278,6 +313,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
       }
       if (reuse && !(options.step && stopped)) {
         compiled = cached;
+        progress('cached');
       } else {
         if (frozen) throw stale(where);
         if (options.step && !stopped) throw Error(where+': stale prerequisite. Compile through this step with --until first.');
@@ -293,6 +329,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
           if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
           if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
           const access=names.length?options.toolAccess!(names):undefined;
+          progress('inferring');
           try {
             output = await infer(text=>provider(text,access),prompt,signal);
           } catch {
@@ -304,6 +341,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
           if (!provenance.trim() || provenance==='native') throw Error(where+': invalid compile provider identity');
         }
         const resolved = validate(output,instruction,where);
+        progress(provenance==='native'?'native':'generated');
         compiled = {id,sourceHash:inputHash,provider:provenance,outputHash:hash(resolved),actions:resolved};
       }
       if(compiled.provider!=='native') options.onProviderActions?.(id,compiled.provider);
@@ -320,7 +358,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
 
   const result = await visit(steps,'steps');
   signal.throwIfAborted();
-  if (!source.equals(readFileSync(file))) throw Error('Project changed during compilation');
+  session.checkSource();
   if (frozen && hasAi && (!previous || previous.steps.length !== entries.length)) throw stale(name);
   if (!frozen && !options.preview && (hasAi || previous || pinned)) {
     // Preserve the reviewed tail only if neither source nor compiled prefix changed.
@@ -329,10 +367,11 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
     const unchanged = partial && previous?.sourceHash===sourceHash &&
       isDeepStrictEqual(previous.dependencyHashes??{},dependencyHashes) &&
       entries.every((item,i)=>isDeepStrictEqual(previous.steps[i],item));
-    if (!unchanged) publish(path,name,lock,{
+    if (!unchanged) session.stage(name,{
       sourceHash:partial?'partial:'+sourceHash:sourceHash,
       steps:entries,...(pinned?{dependencyHashes}:{})
     });
   }
+  if(!batch) session.commit();
   return result;
 }

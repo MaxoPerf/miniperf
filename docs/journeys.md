@@ -36,6 +36,8 @@ In an interactive terminal, `run` opens the live dashboard. Use the arrow keys t
 
 ## What happened
 
+[Follow the compiler, execution engine and result writer](journey-internals.md) for a source-level walkthrough.
+
 1. The loader expanded [lookup.yaml](../examples/journey/lookup.yaml) inside the Reserve transaction. The request extracts the first book ID into the current user's iteration.
 2. The [catalog function](../examples/journey/catalog.mjs) receives that ID and the configured origin. Its return value becomes the variable `url`. Only enable `--trust-tools` for projects whose executable tools, MCP servers and browser settings you trust. Local modules run with the privileges of the CLI process.
 3. The browser opened the returned address. The fixture requires an X-Reader header on both the API and browser requests. Browser overrides apply to the first navigated origin.
@@ -67,6 +69,8 @@ Recording captures the initial URL, clicks, text, Enter and selections in the pr
 
 ## Diagnose and compile incrementally
 
+The CLI and SDK stage all selected scenarios before replacing the lock file. If inference fails, a dependency changes during inference or another compile supersedes the proposed actions, the failed batch publishes no edits. A provider or tool may already have performed work. Check its effects before retrying.
+
 ```sh
 node ../../dist/cli.js doctor --json
 node ../../dist/cli.js ai discover --json
@@ -75,6 +79,8 @@ node ../../dist/cli.js compile --until reserve
 node ../../dist/cli.js compile --changed
 node ../../dist/cli.js compile --frozen
 ```
+
+Add `--progress` to see which instructions compile locally, reuse a cached action, call a provider or defer to runtime. With `--progress --json`, stderr carries one JSON event per decision and stdout carries the final summary. The SDK equivalent is `compileJourney(file, { signal, onProgress: event => console.error(event) })`. Each event contains the scenario name, expanded step path, selected mode and decision. A provider call emits `inferring` before dispatch and `generated` after validation. Wait for successful completion before using the lock.
 
 Discovery checks executables on PATH. It cannot verify authentication. Codex and Claude adapters accept visual evidence. The agy and Cursor adapters currently handle compilation only. Doctor checks local prerequisites without contacting a provider or launching a project tool.
 

@@ -1,14 +1,14 @@
 import {createTools} from './tools.js';
 import {dependencyHashes} from './dependencies.js';
 import {resolve} from 'node:path';
-import {compileSteps,lockPath,type CompileOptions} from './compile.js';
+import {beginCompilation,compileSteps,lockPath,type CompileOptions} from './compile.js';
 import {executeProject} from './engine.js';
 import {readProject,summarizeProject,type Project} from './project.js';
 
 type Selection={scenario?:string;browsers?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Settings=Selection & Pick<Runtime,'provider'|'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
-type CompileSettings=Settings & Pick<CompileOptions,'step'|'until'|'changed'|'preview'>;
+type CompileSettings=Settings & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
 
 export function planJourney(path:string,options:Selection={}) {
   return summarizeProject(readProject(resolve(path),options.scenario,options.browsers));
@@ -17,6 +17,7 @@ export function planJourney(path:string,options:Selection={}) {
 async function prepare(bundle:Project,options:CompileSettings) {
   const {step,until,changed,preview,signal,providerId,frozen=false}=options;
   if((step!==undefined||until!==undefined)&&bundle.plans.length!==1) throw Error('Select one scenario with --scenario');
+  const batch=beginCompilation(bundle.file);
   const generated:string[]=[];
   const snapshots=bundle.plans.map(plan=>dependencyHashes(bundle,plan));
   const tools=options.trustTools&&options.provider&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal):undefined;
@@ -25,11 +26,11 @@ async function prepare(bundle:Project,options:CompileSettings) {
     for(const [index,plan] of bundle.plans.entries()) {
       signal.throwIfAborted();
       plan.steps=await compileSteps(plan.steps,{
-        dependencyHashes:snapshots[index],file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
+        onProgress:options.onProgress,dependencyHashes:snapshots[index],file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
         provider:preview?undefined:options.provider?.compile,providerId,
         toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
         onProviderActions:id=>generated.push(plan.name+'.'+id)
-      });
+      },batch);
     }
   } finally {await tools?.close();}
   // Re-read dependencies after asynchronous inference, before allowing any traffic.
@@ -40,6 +41,8 @@ async function prepare(bundle:Project,options:CompileSettings) {
         throw Error('Dependencies changed during compilation. Review and recompile first.');
     }
   }
+  signal.throwIfAborted();
+  batch.commit();
   return generated;
 }
 

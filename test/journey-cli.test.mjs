@@ -248,3 +248,52 @@ test('upload resolves relative to YAML in a different directory',{skip:!process.
   await cli('compile','project/cart.yaml');
   await cli('run','project/cart.yaml','--frozen','--trust-tools');
 });
+
+test('compile publishes no scenario if a later provider fails or changes a dependency',async t=>{
+  const {cwd,put}=await fixture(t);
+  const {compileJourney}=await import('@maxoperf/miniperf');
+  const path=join(cwd,'miniperf.yaml');
+  const lock=join(cwd,'miniperf.lock.yaml');
+  await put('rows.csv','id\n1\n');
+  await put('miniperf.yaml',{datasets:{rows:{file:'rows.csv'}},scenarios:{
+    first:{steps:[{ai:'Click #start'}]},
+    second:{steps:[{ai:'Choose cart'}]}
+  }});
+  const compile=fn=>compileJourney(path,{signal:new AbortController().signal,provider:{compile:fn}});
+  await assert.rejects(compile(async()=>{throw Error('offline');}),/provider failed/);
+  await assert.rejects(readFile(lock),{code:'ENOENT'});
+  await assert.rejects(compile(async()=>{
+    await put('rows.csv','id\n2\n');
+    return [{click:{css:'#cart'}}];
+  }),/Dependencies changed/);
+  await assert.rejects(readFile(lock),{code:'ENOENT'});
+  await compile(async()=>[{click:{css:'#cart'}}]);
+  const reviewed=await readFile(lock,'utf8');
+  assert.match(reviewed,/first:/);
+  assert.match(reviewed,/second:/);
+  await put('rows.csv','id\n3\n');
+  await assert.rejects(compile(async()=>{throw Error('offline');}),/provider failed/);
+  assert.equal(await readFile(lock,'utf8'),reviewed);
+});
+
+test('a concurrent edit to a later scenario supersedes the whole pending batch',async t=>{
+  const {cwd,put}=await fixture(t);
+  const {compileJourney}=await import('@maxoperf/miniperf');
+  const path=join(cwd,'miniperf.yaml');
+  const lock=join(cwd,'miniperf.lock.yaml');
+  const signal=new AbortController().signal;
+  await put('miniperf.yaml',{scenarios:{
+    first:{steps:[{ai:'Choose cart'}]},
+    second:{steps:[{ai:'Choose delivery'}]}
+  }});
+  let winner;
+  await assert.rejects(compileJourney(path,{signal,provider:{async compile(instruction){
+    if(instruction==='Choose cart'){
+      await compileJourney(path,{signal,scenario:'second',provider:{compile:async()=>[{click:{css:'#winner'}}]}});
+      winner=await readFile(lock,'utf8');
+    }
+    return [{click:{css:'#old'}}];
+  }}}),/superseded/);
+  assert.match(winner,/#winner/);
+  assert.equal(await readFile(lock,'utf8'),winner);
+});

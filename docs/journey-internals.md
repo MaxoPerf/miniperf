@@ -1,0 +1,80 @@
+# How a native journey runs
+
+This guide follows the development version of miniperf from a YAML document to a local result. Start with the [library walkthrough](journeys.md) if you want to run the example first. Source links refer to the matching repository checkout. When working from an installed package, use the public exports from `@maxoperf/miniperf`.
+
+## Trace one step from YAML to a measurement
+
+```text
+CLI or SDK
+    │
+    ├── plan ─── read YAML → expand flows → summarize scenarios
+    │
+    ├── compile ── select steps → check dependencies → resolve AI → publish lock
+    │
+    └── run ─── prepare and check actions → schedule virtual users
+                                               │
+                              ┌────────────────┼────────────────┐
+                              HTTP          browser         user tools
+                                               │
+                                     runtime decisions
+                              └────────────────┼────────────────┘
+                                 samples and decision receipts
+                                               │
+                            local results → optional external report
+```
+
+1. [CLI dispatch](../src/journey/cli.ts) parses options. [The SDK](../src/journey/api.ts) calls the same planner, compiler and execution functions. Use `planJourney` to inspect the requested workload. A plan summary alone cannot establish that selectors will match a page.
+2. [Project loading](../src/journey/project.ts) selects scenarios and browser matrices. [Flow expansion](../src/journey/flows.ts) resolves nested calls, binds parameters and carries directives into AI instructions. Give repeated flow calls distinct IDs so a developer can address the same expanded leaf after inserting a step.
+3. [Dependency discovery](../src/journey/dependencies.ts) includes flow pins, datasets, literal uploads and [local tool imports](../src/journey/tool-pins.ts). A file containing a tool is executable code. A hash can detect changes but cannot establish whether the author is trustworthy. Review external packages and dynamic dependencies separately.
+4. [Compilation](../src/journey/compile.ts) resolves deterministic actions, reuses matching entries or asks an explicitly configured provider. In the example, `Click CSS #reserve` produces a click without inference. A runtime instruction stays in the plan until the browser has a live observation.
+5. [Execution](../src/journey/engine.ts) validates the plan before scheduling. An instruction can produce several actions, each measured at execution. Compare the expanded plan with the lock before interpreting a change in sample counts.
+
+## Understand a changed lock
+
+The adjacent lock has one entry per compiled scenario. It records the scenario source digest, dependency hashes and ordered AI entries. Each AI entry includes its identifier, input digest, provider, generated actions and output digest. The input digest incorporates previous actions. Changing a navigation step can invalidate later instructions even when their wording stays the same.
+
+A compile stages selected scenarios until inference and dependency checks finish. It checks the current lock again and writes the new document through a temporary file and rename. This protects the previous document if a later scenario fails. Use one writer per project in CI. The local check and rename do not provide a cross-process file lock.
+
+| Symptom | Inspect | Recovery |
+| --- | --- | --- |
+| Frozen dependency drift | Changed paths in the diagnostic | Restore the reviewed files or compile again and review the diff |
+| Stale prerequisite | Earlier actions in the selected scenario | Compile through the affected step with `--until`, then finish the full scenario |
+| Superseded compilation | Another writer's lock change | Keep both source revisions, reconcile edits and rerun the preview |
+| Inference required offline | Unresolved instruction and inherited directives | Write an explicit action or review the provider before enabling inference |
+| Generated actions require review | Actions and provider in the lock | Inspect targets and typed values, then replay with `--frozen` |
+
+A frozen compile prevents new compilation work. Runtime AI, HTTP calls, browser actions and trusted tools can still run. For a provider-free test, check for runtime instructions too. Never rely on a failed compile to undo a tool's external effects.
+
+## Scheduling and state
+
+[The pacer](../src/journey/pacing.ts) controls admission per scenario. Two browsers with concurrency three create six virtual users. Each has a separate cookie map, variable scope, optional tool registry and lazily opened browser. Iterations for a user run sequentially. The same browser can retain session state between iterations.
+
+[Variables](../src/journey/variables.ts) resolve against the active scope. Use explicit shared operations for coordination within a process. Do not rely on an in-memory queue or barrier to synchronize separate machines. [HTTP execution](../src/journey/http.ts) and [browser execution](../src/journey/browser.ts) have separate session state. [Cookie transfer](journeys.md#carry-a-login-between-api-and-browser-steps) is opt-in.
+
+When an iteration fails, that user's loop exits. The engine waits for the other user jobs to settle before reporting a rejection. Use a shared abort signal for cancellation. Inspect results even after a rejection because earlier samples may have been written.
+
+## Runtime AI and extensions
+
+[The runtime evaluator](../src/journey/runtime.ts) captures evidence with a fresh observation ID. [Provider adapters](../src/journey/provider.ts) return structured decisions. The evaluator checks the ID before using the response. A stale target can fail the step. Inspect the live page before retrying an action with side effects. Screenshots may contain private content. Choose an appropriate provider and use synthetic accounts.
+
+[The tool registry](../src/journey/tools.ts) supplies named calls to steps, hooks and explicitly authorized AI tools. [External adapters](../src/journey/tool-external.ts) cross process or network boundaries. Treat permission to run a local extension as permission to execute its code with your account's access. Start with [a small extension](journeys.md#extend-the-test).
+
+[Hook dispatch](../src/journey/hooks.ts) wraps run, user, iteration, transaction, step, request, tool, decision and browser phases. Project after-hooks run during cleanup. Scenario after-hooks also run on failure. Local step and transaction after-hooks run on success. Use teardown for unconditional cleanup. Keep it idempotent and avoid depending on a live browser after cancellation. A cleanup error can accompany the original failure.
+
+## Results and exchanges
+
+Transaction, step and request samples describe overlapping work. Adding the three elapsed times double counts nested actions. The writer finalizes results during cleanup. AI decisions can also produce a separate receipt file. Read [result semantics](results.md) before comparing populations.
+
+[The report reader](../src/journey/local-report.ts) reconciles local counts and removes raw messages from the external summary. [Project exchange](../src/journey/exchange.ts) handles source bundles separately. [Cloud commands](../src/journey/cloud.ts) use explicit previews and reviewed digests. A report upload associates external observations with a revision. It cannot certify which code ran. See [the MaxoPerf walkthrough](journeys.md#exchange-projects-with-maxoperf) for conflict recovery.
+
+## Verify a compiler change
+
+From the repository root with dependencies installed, run the focused contracts. They use local fixtures and controlled provider responses.
+
+```sh
+npm run build
+node --test test/journey-compile.test.mjs test/journey-progress.test.mjs
+node --test --test-name-pattern='publishes no scenario|pending batch' test/journey-cli.test.mjs
+```
+
+Check that a provider failure preserves the previous lock, a newer scenario survives an older reply and progress events omit prompts. These checks cover local behavior. A hosted release also needs an independent round trip against its deployed API and a separate managed execution check.
