@@ -33,7 +33,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
       [],
       name + ': ' + errors(project).slice(0, 4).join(', '),
     );
-    assert.equal(inferVersion(id, project), ['twins.yaml','named-twins.yaml'].includes(name)?'1.1.0':'1.0.0');
+    assert.equal(inferVersion(id, project), ['twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0');
   }
   assert.ok(count >= 20);
 });

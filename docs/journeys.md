@@ -871,7 +871,7 @@ Open **Local results** on the MaxoPerf project page to inspect totals, failures 
 
 ### Register and launch a managed revision
 
-These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools, tunnels or secret bindings. Deterministic journeys can use [public environment values](#register-public-environment-values) on a matching server release. For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools, tunnels or secret bindings. Frozen journeys can use [public environment values](#register-public-environment-values), including journeys with [approved runtime AI](#approve-managed-runtime-ai). For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
 
 **Save the test without running it.** Replace `REVISION` with the full digest of the uploaded project. Choose fresh request keys for each new registration and launch. The examples below use fixed keys to demonstrate retries. Each key needs 8 to 128 letters, digits, underscores or dashes.
 
@@ -904,7 +904,7 @@ An accepted request returns a run ID and initial status. Monitor that run in Max
 
 ### Register public environment values
 
-Use `cloud register --public-env FILE` to run the same frozen journey against a different site. This requires a matching MaxoPerf server release and a deterministic journey. Load plans and journeys with runtime AI cannot use this option.
+Use `cloud register --public-env FILE` to run the same frozen journey against a different site. This requires a matching MaxoPerf server and worker release. Use it with deterministic journeys or [combine it with runtime AI approval](#approve-managed-runtime-ai). Load plans cannot use this option.
 
 **Values appear in plaintext in the registration review and the saved run configuration.** Only include information you can share with everyone who can read either. Keep passwords, tokens, cookies, signed URLs and other secrets out of the map. The CLI reads your MaxoPerf credential separately through `--token-env`.
 
@@ -989,7 +989,7 @@ node dist/cli.js cloud status cart.review.json "${target[@]}" --key run-cart-001
 * `found: false` means no committed receipt was visible. The launch may still be pending. Check again with the same key. A fresh key can start another billable run.
 * A changed review, missing access or unavailable API produces an error. Preserve the review and key while you resolve it.
 
-This command never supplies load authorization. It reads the receipt through `POST /v1/projects/{projectId}/miniperf/receipts` and always reports `startsTest: false` on success. A lookup needs the same actor, account, project and reviewed settings, including any runtime AI policy. Keep the token in the configured environment variable.
+This command never supplies load authorization. It reads the receipt through `POST /v1/projects/{projectId}/miniperf/receipts` and always reports `startsTest: false` on success. A lookup needs the same actor, account, project and reviewed settings, including any public environment values and runtime AI policy. Keep the token in the configured environment variable.
 
 ### Cancel a managed run
 
@@ -1015,33 +1015,71 @@ MiniPerf checks the receipt again before sending `POST /v1/runs/{runId}/cancel`.
 
 Use this path on a MaxoPerf installation with the matching inspector, worker and runtime broker. Compile and upload your journey first. Review every runtime step, including steps in shared flows. Inspect the pages for sensitive information before allowing the broker to send redacted browser evidence to the configured model. Masking cannot detect every secret.
 
-For example, to check a cart page without permitting an AI click, use an assertion.
+#### Try a mixed reservation journey locally
+
+The [reservation example](../examples/journey/managed-reservation.yaml) makes an HTTP request with a public reader label, then opens the library in Chrome. A compiled click reserves the book. Two ordered `assertText` actions check the status and button label. The first deliberately tries an outdated ID before the CSS selector `output#status`. Finally, a runtime AI assertion checks the visual placement of the status.
+
+Start `node examples/journey/server.mjs` in another terminal. Compile the example from the repository root. To run it, use a MaxoPerf installation with [accountless evaluation](#use-maxoperf-runtime-ai-without-an-account) configured. This sends redacted browser evidence to the selected evaluator. Use only a test page you are authorized to share.
+
+```bash
+node dist/cli.js compile examples/journey/managed-reservation.yaml
+SITE=http://127.0.0.1:41417 READER=demo node dist/cli.js run \
+  examples/journey/managed-reservation.yaml --frozen --env SITE --env READER \
+  --runtime-provider maxoperf --runtime-endpoint http://127.0.0.1:3000 --json
+```
+
+For managed execution, host the fixture where workers can reach it. Use the registration procedure below with both public inputs, for example `{"READER":"demo","SITE":"https://library.example"}`. Approve the actual library origin and keep the mode at `assert`. The reader label is public. Never replace it with a credential.
+
+#### Combine a public site with an AI assertion
+
+In this example, the worker opens a cart using the public `SITE` value. The runtime model can check for a total without permission to click. Save this as `cart.yaml`.
 
 ```yaml
+version: 1
 scenarios:
   cart:
     browsers: [chrome]
     steps:
-      - go: https://shop.example/cart
+      - go: "${env.SITE}/cart"
       - ai:
           mode: runtime
           action: assert
           instruction: Check that the order summary shows a total
 ```
 
-Replace the example origin with a site you control in both the YAML and the command. Use the uploaded revision for this file. Keep the same destination flags you used to upload it.
+Keep **managed AI instructions and directives static** and within 2,000 characters in total per step, including guidance inherited from shared flows. Use `${env.SITE}` in ordinary journey steps such as `go` or an HTTP request. A prompt such as `Check the total on ${env.SITE}` contains a variable reference and cannot be used for managed evaluation.
+
+Save `../cart.public.json` outside the project. Replace the example origin here and in the approval command with a site you control.
+
+```json
+{"SITE":"https://shop.example"}
+```
+
+**Review these choices independently.** `SITE` sets the navigation destination. The runtime policy lists eligible origins separately through `--runtime-origin` and limits what AI can do through `--runtime-mode`. If the cart redirects to a separate sign-in origin, the browser can navigate there, but the AI step cannot evaluate that page without explicit approval. Inspect the redirect before deciding whether to grant access. Never derive the list of approved origins automatically from the map.
+
+Public values appear in plaintext in the saved metadata and review file. Keep secrets out of the [map](#validate-the-map), instructions and page. With `--share-evidence`, visible page content can reach the model even after masking.
+
+Compile `cart.yaml` and [upload the project](#exchange-projects-with-maxoperf). Use that upload's `REVISION` and Bash `target` array. Preview registration first.
 
 ```bash
 review=(cloud register "${target[@]}" --revision REVISION --region us-east-1
   --workers 1 --seconds 600 --key save-runtime-001 --output runtime.review.json
+  --public-env ../cart.public.json
   --runtime-origin https://shop.example --runtime-mode assert
   --max-decisions 3 --share-evidence)
-node dist/cli.js "${review[@]}"
+node dist/cli.js "${review[@]}" --json
+```
+
+Check the values, origins, modes and decision budget. Save the test and preview the launch using the resulting review file.
+
+```bash
 node dist/cli.js "${review[@]}" --apply
 node dist/cli.js cloud run runtime.review.json "${target[@]}" --key run-runtime-001
 ```
 
-The last command previews the run. Review the origins, modes, evidence sharing and budget alongside the load before using the confirmation command above. Each origin must include the scheme and optional port. Omit paths, wildcards and trailing slashes. Repeat `--runtime-origin` for each additional site. These origins restrict AI observations and actions. They do not filter ordinary HTTP requests or browser navigation.
+The preview starts no traffic. The launch digest covers both `test.publicEnv` and `test.runtime`. A changed value or policy requires a fresh registration and launch review. Use the [launch approval procedure](#register-and-launch-a-managed-revision) with `runtime.review.json` and `run-runtime-001` only after reviewing the load and evidence sharing.
+
+Each origin must include the scheme and optional port. Omit paths, wildcards and trailing slashes. Repeat `--runtime-origin` for each additional site. Review ordinary HTTP requests and browser navigation separately, since these origins do not filter that traffic.
 
 - `--runtime-mode assert` permits assertions and reading. Add `--runtime-mode act` to allow clicks and typing.
 - Use a duration of at most 86,398 seconds. The 1–30 decision cap covers all workers, users and iterations together. For two workers, set the cart execution to `concurrency: 2` and supply `--workers 2` when registering. Each execution must have at least as many users as workers. The CLI requests synchronized start and the service issues a separate broker credential to each worker. Budget at least one decision per runtime step per worker and allow for all iterations. A wait or scroll can require another decision. Budget exhaustion can stop an evaluation before the journey finishes.
@@ -1093,15 +1131,27 @@ const result = await cancel(scope, path, {
 console.log(result.runId, result.status);
 ```
 
-For the runtime cart example, pass the same explicit policy when registering with the [TypeScript helper](../examples/journey/managed.ts). The preview returns `runtime` so reviewers can see exactly what the launch digest covers.
+#### Review public values and runtime AI together in TypeScript
+
+For the [cart example](#combine-a-public-site-with-an-ai-assertion), supply both `publicEnv` and `runtime` when registering. Use the same trusted `scope` and uploaded `revision` as above. Replace both example origins after checking them independently. This saves a separate test if you already registered the CLI example.
 
 ```ts
-await register(scope, {
-  key:'save-runtime-001', revision, region:'us-east-1', workers:1, seconds:600,
-  runtime:{origins:['https://shop.example'], modes:['assert'], maxDecisions:3, shareEvidence:true}
-}, 'runtime.review.json');
-console.log(await preview(scope, 'runtime.review.json', 'run-runtime-001'));
+import { managedJourneys } from '@maxoperf/miniperf';
+
+const client = managedJourneys(scope);
+const review = await client.register({
+  key: 'save-cart-sdk-001', revision, region: 'us-east-1', workers: 1, seconds: 600,
+  publicEnv: { SITE: 'https://shop.example' },
+  runtime: {
+    origins: ['https://shop.example'], modes: ['assert'],
+    maxDecisions: 3, shareEvidence: true
+  }
+});
+const approval = client.preview(review, 'run-cart-sdk-001');
+const { publicEnv, runtime, placement, users } = approval.test;
 ```
+
+Show the reviewer `publicEnv`, `runtime`, `placement` and `users` alongside the destination and revision. Preserve the full review and record the approved `approval.confirm` with its launch key. Keep the review out of public CI logs. Launch uses the saved `publicEnv` values even if the original map file or local `SITE` variable changes.
 
 ### Share projects from an editor agent
 

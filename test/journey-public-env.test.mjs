@@ -63,7 +63,7 @@ test('managed frozen CLI binds only assigned values and refuses conflicting runt
     executionIndex: 0, artifactStem: '00-scn-0000000001',
   }] }));
   const cli = (extra, ...args) => promisify(execFile)(process.execPath, [
-    resolve('dist/cli.js'), 'run', file, '--json', '--output', join(root, 'out'), ...args,
+    resolve('dist/cli.js'), 'run', file, '--json', '--output', join(root, extra.MAXOPERF_RUNTIME_AI_SOCKET ? 'broker' : 'out'), ...args,
   ], { cwd: root, env: {
     ...process.env, MAXOPERF_RUN_ID: 'run-1', MAXOPERF_RUNNER_ID: 'worker-1',
     MAXOPERF_SCENARIO_MANIFEST: manifest, MAXOPERF_PUBLIC_ENV: '{"TARGET":"assigned"}',
@@ -75,7 +75,8 @@ test('managed frozen CLI binds only assigned values and refuses conflicting runt
     [{}, ['--frozen', '--env', 'TARGET']],
     [{}, ['--frozen', '--runtime-provider', 'maxoperf']],
     [{}, []],
-    [{ MAXOPERF_RUNTIME_AI_HANDSHAKE: 'a'.repeat(64), MAXOPERF_RUNTIME_AI_SOCKET: '/unused' }, ['--frozen']],
+    [{}, ['--frozen', '--secret', 'TARGET']],
+    [{}, ['--frozen', '--trust-tools']],
   ]) {
     await assert.rejects(cli(extra, ...args), error => {
       assert.match(error.stderr + error.stdout, /public environment|NOT_AUTHORIZED/i);
@@ -87,4 +88,44 @@ test('managed frozen CLI binds only assigned values and refuses conflicting runt
   const { stdout } = await cli({}, '--frozen');
   assert.equal(JSON.parse(stdout).completed, 1);
   assert.deepEqual(traffic, ['/assigned']);
+  if (process.platform === 'linux') {
+    // A broker can be assigned to a mixed journey with deterministic steps.
+    // These steps need no decision, so the socket must stay unused.
+    await cli({ MAXOPERF_RUNTIME_AI_HANDSHAKE: 'a'.repeat(64), MAXOPERF_RUNTIME_AI_SOCKET: '/unused' },
+      '--frozen');
+    assert.deepEqual(traffic, ['/assigned', '/assigned']);
+  }
+});
+
+test('broker CLI refuses local overrides before resolving ambient values or reading the project', {
+  skip: process.platform !== 'linux',
+}, async t => {
+  const { journeyCommand } = await import('../dist/journey/cli.js');
+  const managed = {
+    MAXOPERF_RUN_ID: 'run-1', MAXOPERF_RUNNER_ID: 'worker-1', MAXOPERF_SCENARIO_MANIFEST: '/unused',
+    MAXOPERF_RUNTIME_AI_HANDSHAKE: 'a'.repeat(64), MAXOPERF_RUNTIME_AI_SOCKET: '/unused',
+  };
+  const names = [...Object.keys(managed), 'MAXOPERF_PUBLIC_ENV'];
+  const saved = new Map(names.map(key => [key, process.env[key]]));
+  t.after(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  for (const args of [
+    [], ['--env', 'UNASSIGNED'], ['--secret', 'PRIVATE'], ['--trust-tools'],
+    ['--provider', 'local'], ['--compile-provider', 'local'], ['--runtime-provider', 'maxoperf'],
+    ['--api-key-env', 'PRIVATE'], ['--allow-generated'], ['--directive', 'override'],
+    ['--profile', 'alternate'], ['--browsers', 'chrome'], ['--tunnel', 'db=PRIVATE'],
+    ['--expose', 'api=8080'], ['--scenario', 'shop'],
+  ]) {
+    Object.assign(process.env, managed, { MAXOPERF_PUBLIC_ENV: '{"TARGET":"assigned"}' });
+    await assert.rejects(journeyCommand('run', args.length ? ['--frozen', ...args] : []),
+      /isolated frozen assignment/);
+    assert.equal(process.env.MAXOPERF_PUBLIC_ENV, undefined);
+    assert.equal(process.env.MAXOPERF_RUNTIME_AI_HANDSHAKE, undefined);
+  }
+  Object.assign(process.env, managed);
+  await assert.rejects(journeyCommand('run', ['--frozen', '--env', 'UNASSIGNED']), /isolated frozen assignment/);
 });

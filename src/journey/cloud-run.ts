@@ -61,7 +61,7 @@ const test=z.strictObject({
   revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
   name:z.string(),users:count,count,placement,estimatedVuHours:z.number().nonnegative(),
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
-}).refine(r=>(!r.runtime||(!r.publicEnv&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
+}).refine(r=>(!r.runtime||(r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
   &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8);
 const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strictObject({
   origin:z.string(),account:z.string(),project:z.string(),name:z.string()
@@ -70,9 +70,9 @@ const receipt=z.strictObject({replayed:z.boolean(),runId:z.string().regex(/^run-
 
 const registration=z.strictObject({
   revision:hash,region,workers:count,seconds:z.int().min(1).max(86400),key:z.string(),runtime:runtimePolicy.optional(),
-  /** Public values are visible in plaintext. Never pass secrets. Incompatible with runtime AI. */
+  /** Public values are visible in plaintext. Never pass secrets. Review together with the evidence policy when using runtime AI. */
   publicEnv:publicBindings.optional()
-}).refine(r=>!r.runtime||(!r.publicEnv&&r.workers<=r.runtime.maxDecisions&&r.seconds<=86398));
+}).refine(r=>!r.runtime||(r.workers<=r.runtime.maxDecisions&&r.seconds<=86398));
 export type ManagedRegistration=z.infer<typeof registration>;
 export type ManagedReview=z.infer<typeof file>;
 export type ManagedCancelMode='graceful'|'kill';
@@ -212,7 +212,6 @@ export async function managedCommand(action:'register'|'run'|'status'|'cancel',p
     const workers=number(v.workers,10000,'workers'), seconds=number(v.seconds,86400,'seconds');
     const requested=placementFor(v.region,workers,seconds);
     const runtime=readRuntime(v,workers,seconds);
-    if(runtime&&v['public-env']!==undefined)throw Error('Cannot combine --public-env with runtime AI.');
     const publicEnv=v['public-env']===undefined?undefined:await loadPublicEnv(v['public-env']);
     if(publicEnv&&(v.apply||v.json))console.error(publicWarning);
     const body={name,revision:v.revision,placement:requested,...(runtime&&{runtime}),...(publicEnv&&{publicEnv})};

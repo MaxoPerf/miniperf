@@ -85,7 +85,14 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
   // destinations are resolved by the worker from the same frozen revision.
   if(brokerNodes) for(const plan of plans) for(const [step,{stepId:id,mode}] of plan.runtimeNodes??[]){
     const ai=fields(fields(step,'runtime step').ai,'runtime action');
-    brokerNodes.push({id,mode,refs:[],instruction:runtimeInstruction(ai),
+    // Managed evaluations have no value bindings. Check the effective text,
+    // including inherited guidance, and preserve escaped literals verbatim.
+    const instruction=runtimeInstruction(ai);
+    if(!instruction.trim()||instruction.length>2000)
+      throw Error('Managed runtime AI requires 1–2000 characters including inherited instructions.');
+    if(instruction.replaceAll('$$','').includes('${'))
+      throw Error('Managed runtime AI requires static instructions and directives. Keep variable references in worker inputs.');
+    brokerNodes.push({id,mode,refs:[],instruction,
       ...(mode==='type'?{input:'worker'}:{}),...(mode==='read'?{variable:'worker'}:{})});
   }
   const executions=plans.map((plan,index)=>({

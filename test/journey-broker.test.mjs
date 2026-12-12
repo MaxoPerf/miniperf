@@ -1,11 +1,14 @@
+import {libraryRequest} from '../examples/journey/server.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
-import {mkdtemp,rm,writeFile,unlink} from 'node:fs/promises';
-import {join} from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {copyFile,mkdtemp,rm,writeFile,unlink} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {createServer as httpServer} from 'node:http';
+import {promisify} from 'node:util';
+import {execFile,spawnSync} from 'node:child_process';
 import {brokerStep,takeBroker} from '../dist/journey/broker.js';
 
 const linux={skip:process.platform!=='linux'};
@@ -24,7 +27,7 @@ async function fixture(t){
     createInterface({input:socket}).on('error',error=>{if(error.code!=='ECONNRESET')throw error}).on('line',line=>{
       const frame=JSON.parse(line);
       frames.push(frame);
-      const reply=frame.operation==='evaluate'?{decision:{kind:'wait',ms:1}}:
+      const reply=state.reply?state.reply(frame):frame.operation==='evaluate'?{decision:{kind:'wait',ms:1}}:
         frame.operation==='complete'?state.ack:state.hello;
       socket.write(JSON.stringify(reply)+'\n');
     });
@@ -34,7 +37,7 @@ async function fixture(t){
   t.after(async()=>{server.close();await rm(root,{recursive:true,force:true})});
   const page={url:()=>origin+'/private'};
   const run=fn=>brokerStep(broker,'run','worker',node,page,new AbortController().signal,r=>records.push(r),fn);
-  return {state,run,frames,records,fence:path+'.fence'};
+  return {state,run,frames,records,root,broker,fence:path+'.fence'};
 }
 
 test('the handshake is consumed before any browser or user binding sees it',linux,()=>{
@@ -82,4 +85,54 @@ test('bounded observations share one invocation and a lost acknowledgment never 
   assert.notEqual(a.body.attemptId,b.body.attemptId);
   assert.deepEqual([a.body.decisionIndex,b.body.decisionIndex],[0,1]);
   assert.doesNotMatch(JSON.stringify([a,b,end]),/private|handshake/);
+});
+
+test('broker checks the resolved origin of a managed public URL before receiving evidence', {
+  skip: process.platform !== 'linux' || !process.env.MINIPERF_TEST_CHROME,
+  timeout: 60000,
+}, async t => {
+  const {root,broker,state,frames}=await fixture(t);
+  const calls=[];
+  const server=httpServer((req,res)=>{
+    if(req.url==='/favicon.ico')return res.writeHead(204).end();
+    calls.push([req.url,req.headers['x-reader']]);
+    libraryRequest(req,res);
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>server.close());
+  const target='http://127.0.0.1:'+server.address().port;
+  const manifest=resolve(root,'manifest.json');
+  await writeFile(manifest,JSON.stringify({version:1,scenarios:[{
+    executor:'journey',scenarioRef:'reserve',scenarioId:'scn-0000000001',executionIndex:0,artifactStem:'00-scn-0000000001',
+  }]}));
+  await copyFile('examples/journey/managed-reservation.yaml',join(root,'shop.yaml'));
+  await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile','shop.yaml'],{cwd:root});
+  let approved=origin;
+  state.reply=frame=>{
+    if(frame.operation==='evaluate')return {decision:{
+      schemaVersion:2,observationId:frame.body.observation.observationId,kind:'assertion',outcome:'pass',
+    }};
+    if(frame.operation==='complete')return {accepted:true};
+    return {...grant,node:{id:frame.stepId,mode:'assert',op:'assert',refs:[],origins:[approved]}};
+  };
+  const run=out=>promisify(execFile)(process.execPath,[
+    resolve('dist/cli.js'),'run','shop.yaml','--frozen','--json','--output',out,
+  ],{cwd:root,timeout:25000,env:{
+    ...process.env, MAXOPERF_RUN_ID:'run', MAXOPERF_RUNNER_ID:'worker', MAXOPERF_SCENARIO_MANIFEST:manifest,
+    MAXOPERF_RUNTIME_AI_SOCKET:resolve(broker.path), MAXOPERF_RUNTIME_AI_HANDSHAKE:broker.handshake,
+    MAXOPERF_PUBLIC_ENV:JSON.stringify({READER:'private-sentinel',SITE:target}),
+  }});
+  await assert.rejects(run('denied'),/RUNTIME_AI_NOT_AUTHORIZED/);
+  assert.deepEqual(frames.map(f=>f.operation),[undefined]);
+  approved=target;
+  const {stdout}=await run('approved');
+  assert.equal(JSON.parse(stdout).completed,1);
+  assert.deepEqual(frames.map(f=>f.operation),[undefined,undefined,'evaluate','complete']);
+  const visit=[['/api/books','private-sentinel'],['/record',undefined]];
+  assert.deepEqual(calls,[...visit,...visit]);
+  assert.equal(frames[2].origin,target);
+  assert.deepEqual(frames[2].body.values,{});
+  assert.equal(frames[3].body.outcome,'passed');
+  assert.doesNotMatch(JSON.stringify(frames)+stdout,/private-sentinel/);
 });

@@ -128,6 +128,8 @@ Use a fresh output directory per worker. Assign every execution once, using its 
 
 The project archive lists environment names. Values come from a separate [registration file](journeys.md#register-public-environment-values). The registration, review, launch confirmation and receipt lookup use the same sorted map. The worker receives one canonical JSON string in `MAXOPERF_PUBLIC_ENV`. MiniPerf removes the variable before reading other bindings, validates the encoding and passes the map into the journey's `env` scope. A key such as `PATH` cannot change the worker's executable search path.
 
+A matching supervisor can supply the public map alongside a [runtime broker grant](#use-the-supervisor-runtime-broker). The worker uses the map to resolve ordinary steps such as `go: "${env.SITE}/cart"` during frozen replay. Local `--env` and provider overrides cannot replace the assignment. Changing the map or the runtime policy invalidates the previous launch confirmation.
+
 If an older archive omitted a bare condition operand such as `env.SITE` or `secret.PIN`, pack the source again. Check the names and approve the new revision. Projects that already listed every binding keep their revision. A secret reference still requires local execution.
 
 After building, run `node --test test/journey-{cloud,frozen-env,public-env}.test.mjs` in Bash. The tests exercise registration and receipt checks, shared flows, tampered manifests and the managed CLI on a loopback server.
@@ -309,20 +311,22 @@ This Linux worker integration is for operators testing a pinned MiniPerf release
 
 For a synchronized group, each worker has its own supervisor and broker credential. Fleet checks that every grant describes the same approved step catalog. Workers consume a single decision budget in MaxoPerf and use the same release timestamp to schedule load.
 
-Each supervisor launches one frozen worker with its run ID, runner ID and scenario manifest. It supplies a private Unix socket and one handshake secret through `MAXOPERF_RUNTIME_AI_SOCKET` and `MAXOPERF_RUNTIME_AI_HANDSHAKE`. The CLI consumes both before reading environment bindings or starting a browser. Keep both out of YAML, saved configurations and logs. The signed HTTP credential stays in the supervisor.
+Each supervisor launches one frozen worker with its run ID, runner ID and scenario manifest. It supplies a private Unix socket and one handshake secret through `MAXOPERF_RUNTIME_AI_SOCKET` and `MAXOPERF_RUNTIME_AI_HANDSHAKE`. The CLI removes the handshake and socket settings from the process environment before starting a browser. Keep both out of YAML, saved configurations and logs. The signed HTTP credential stays in the supervisor.
 
 1. For each runtime visit MiniPerf opens a connection. It presents the handshake, browser ID and [step ID](journeys.md#match-runtime-decisions-to-yaml). It checks the returned run, runner, action, operation and allowed page origin before sending an observation.
 2. The supervisor receives masked screenshots and bounded metadata. It resolves the approved instruction on the server. No local instruction text, typed value or read result travels in the decision request. Review visible page content for sensitive data. This version requires an empty variable reference list and disables tool and provider overrides.
 3. A wait or scroll requests a new observation with a fresh attempt ID. All decisions share the same invocation ID and a 20-second deadline. A protected action acquires a shared lock on the supervisor fence. The supervisor removes the fence before draining active actions. The worker caps a managed click or fill at two seconds.
 4. MiniPerf waits for a completion acknowledgment. If the broker cannot confirm delivery, the run fails with `RUNTIME_AI_RECEIPT_UNCONFIRMED`. Inspect the application and broker records before retrying. An earlier browser action might already have succeeded.
 
-Run `node --test test/journey-broker.test.mjs` after building on Linux with `/usr/bin/flock`. These checks use a local socket and exercise mismatched grants, response limits, concurrent lock exclusion and an unconfirmed receipt.
+For the [public cart example](journeys.md#combine-a-public-site-with-an-ai-assertion), the origin check uses the page's actual origin after navigation. The broker grant supplies the allowed origins independently of `SITE`. The worker sends no public environment map in its decision request. Values rendered on the page can still appear in the evidence. Keep secrets out of the map and review the destination before allowing evidence sharing.
+
+Run `node --test test/journey-broker.test.mjs` after building on Linux with `/usr/bin/flock`. These checks use a local socket and exercise mismatched grants, response limits, concurrent lock exclusion and an unconfirmed receipt. Set `MINIPERF_TEST_CHROME` to an installed Chrome executable to include the loopback browser check. It tries a public URL with a mismatched origin first, then repeats the assertion with the correct origin. Only the approved origin should produce an evaluation request.
 
 ### What the managed inspector sends to the broker
 
 Ordinary frozen inspection exposes step IDs, modes and source paths. An isolated inspector in the managed image also reads the reviewed instructions. It verifies the archive revision, restores the project and checks the compilation lock before deriving both views from the same expanded steps. Each occurrence of a shared flow gets its own step ID.
 
-The private catalog contains the instruction with inherited directives. Keep it out of logs, result artifacts and user-facing inspection receipts. A type step carries the marker `input: worker` and a read step carries `variable: worker`. The worker resolves the actual text and destination from the frozen source. These markers never become form values or variable names in the journey.
+Managed instructions and directives must be static. Resolve public inputs in ordinary HTTP or browser steps. The private catalog contains the instruction with inherited directives. Keep it out of logs, result artifacts and user-facing inspection receipts. A type step carries the marker `input: worker` and a read step carries `variable: worker`. The worker resolves the actual text and destination from the frozen source. These markers never become form values or variable names in the journey.
 
 Run `node --test test/journey-exchange.test.mjs` after building to check revision binding, repeated flows and separation of the two views. The internal inspector is available to the paired worker image. The registration proof binds the reviewed policy and archive. A changed policy requires a fresh registration.
 

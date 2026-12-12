@@ -13,7 +13,7 @@ export async function preview(scope:ManagedScope, path:string, key:string) {
   const review:unknown = JSON.parse(await readFile(path, 'utf8'));
   const {destination, test, confirm} = managedJourneys(scope).preview(review, key);
   const {revision, testId, users, placement, browsers, estimatedVuHours} = test;
-  return {destination, runtime:test.runtime, revision, testId, users, placement, browsers, estimatedVuHours, key, confirm};
+  return {destination, publicEnv:test.publicEnv, runtime:test.runtime, revision, testId, users, placement, browsers, estimatedVuHours, key, confirm};
 }
 
 // Invoke only in the approved job. Pass the original reviewed digest and key.

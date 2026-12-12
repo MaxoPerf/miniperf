@@ -78,11 +78,13 @@ export async function journeyCommand(command:string,args:string[]) {
   const file=resolve(positionals[0]??'miniperf.yaml');
   const broker=takeBroker();
   const assignment=command==='run'?assignmentFromEnv():undefined;
-  if(publicEnv&&(!assignment||!v.frozen||v.env||broker||v.provider||v['compile-provider']||v['runtime-provider']))
-    throw Error('Managed public environment requires a frozen assignment without --env, provider or runtime broker');
-  if(broker){
-    if(!assignment)throw Error('Runtime broker requires a managed assignment');
-    assignment.broker=broker;
+  if(publicEnv||broker){
+    // Public bindings and broker grants are reviewed together. Permit output
+    // and worker controls, never a local override of the reviewed inputs.
+    const allowed=['frozen','json','plain','progress','output','worker-partition'];
+    if(!assignment||!v.frozen||Object.keys(v).some(name=>!allowed.includes(name)))
+      throw Error('Managed public environment or runtime broker requires an isolated frozen assignment');
+    if(broker)assignment.broker=broker;
   }
   if(v['worker-partition']!==undefined){
     const match=/^(0|[1-9]\d*)\/([1-9]\d*)$/.exec(v['worker-partition']);

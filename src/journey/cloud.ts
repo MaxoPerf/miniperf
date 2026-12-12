@@ -20,6 +20,7 @@ miniperf cloud cancel REVIEW.json --key ORIGINAL_LAUNCH_KEY [--mode graceful|kil
 Required for all commands
   --origin URL --account ID --project ID --name NAME --token-env VARIABLE
 
+Journeys can combine public values and runtime AI in one review. Load scripts support neither option.
 Preview first, review the destination and file list, then repeat with --apply.
 Use --json for automation. Only cloud run with explicit approval starts billable load.`;
 

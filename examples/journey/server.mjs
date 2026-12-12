@@ -1,6 +1,7 @@
 import {createServer} from 'node:http';
+import {pathToFileURL} from 'node:url';
 
-createServer((req,res)=>{
+export function libraryRequest(req,res){
   if(req.url==='/covers'||req.url==='/covers-reversed'){
     const colors=req.url==='/covers'?['blue','red']:['red','blue'];
     res.writeHead(200,{'content-type':'text/html'}).end('<body style="margin:0">'+colors.map(color=>
@@ -24,4 +25,7 @@ createServer((req,res)=>{
       <button id="reserve" onclick="document.querySelector('#status').textContent='Reserved'">Reserve book</button>
       <output id="status">Available</output>`);
   } else res.writeHead(404).end();
-}).listen(41417,'127.0.0.1',()=>console.log('Library ready at http://127.0.0.1:41417'));
+}
+
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href)
+  createServer(libraryRequest).listen(41417,'127.0.0.1',()=>console.log('Library ready at http://127.0.0.1:41417'));

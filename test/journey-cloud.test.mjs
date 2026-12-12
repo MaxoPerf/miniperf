@@ -718,7 +718,7 @@ test('register and review exact public bindings, then use them for launch and re
   assert.deepEqual(Object.keys((await cli(...save)).publicEnv),['REGION','VARIANT']);
   assert.match(await human(...save),/plaintext/i);
   await assert.rejects(cli(...save,'--runtime-origin','https://shop.example','--runtime-mode','act',
-    '--max-decisions','2','--share-evidence','--apply'),/runtime/i);
+    '--max-decisions','2','--apply'),/share-evidence/i);
   assert.equal(state.calls.length,0);
 
   let returned;
@@ -755,7 +755,7 @@ test('register and review exact public bindings, then use them for launch and re
   assert.deepEqual(state.calls.at(-1).body.publicEnv,publicEnv);
 });
 
-test('reject invalid, oversized and runtime public bindings before sending or printing values',async t=>{
+test('reject invalid and oversized public bindings before sending or printing values',async t=>{
   const {root,origin,state,cli}=await fixture(t);
   const {managedJourneys}=await import('../dist/index.js');
   const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_INVALID_ENV_TEST_TOKEN'};
@@ -768,10 +768,72 @@ test('reject invalid, oversized and runtime public bindings before sending or pr
     ...['1A','bad.key','BAD-KEY','A'.repeat(65),'constructor','__proto__','prototype'].map(k=>({[k]:secret}))])
     await assert.rejects(sdk.register({...registration,publicEnv}),e=>!e.message.includes(secret));
   const runtime={origins:['https://shop.example'],modes:['assert'],maxDecisions:2,shareEvidence:true};
-  await assert.rejects(sdk.register({...registration,runtime,publicEnv:{REGION:'eu'}}));
+  await assert.rejects(sdk.register({...registration,runtime,publicEnv:{REGION:''}}));
   await writeFile(join(root,'public.json'),JSON.stringify({constructor:secret}));
   await assert.rejects(cli('register','--revision',registration.revision,'--region',registration.region,'--workers','1',
     '--seconds','60','--key',registration.key,'--output','review.json','--public-env','public.json','--apply'),
     e=>/public-env/.test(e.stderr)&&!e.stderr.includes(secret)&&!e.stdout.includes(secret));
   assert.equal(state.calls.length,0);
+});
+
+test('one approval binds public values and runtime AI through registration, replay and lookup',async t=>{
+  const {root,origin,state,cli,human}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_COMBINED_TEST_TOKEN'};
+  process.env[scope.tokenEnv]=token;
+  t.after(()=>{delete process.env[scope.tokenEnv]});
+  const sdk=managedJourneys(scope);
+  const key='launch-combined',revision='a'.repeat(64);
+  const publicEnv={SITE:'https://shop.example',REGION:'eu'};
+  const runtime={origins:[publicEnv.SITE],modes:['assert'],maxDecisions:2,shareEvidence:true};
+  const registration={key:'save-combined',revision,region:'us-east-1',workers:1,seconds:3600,runtime,publicEnv};
+  const save=['register','--revision',revision,'--region',registration.region,'--workers','1','--seconds','3600',
+    '--output','review.json','--key',registration.key,'--public-env','public.json','--runtime-origin',publicEnv.SITE,
+    '--runtime-mode','assert','--max-decisions','2','--share-evidence'];
+  await writeFile(join(root,'public.json'),JSON.stringify(publicEnv));
+  const check=fields=>{
+    assert.deepEqual(fields.runtime,runtime);
+    assert.deepEqual(fields.publicEnv,publicEnv);
+  };
+  check(await cli(...save));
+  assert.equal(state.calls.length,0);
+  const receipt={status:'allocating',runId:'run-0000000001'};
+  let override={},first;
+  state.override=(req,res,send)=>{
+    if(req.url.endsWith('/tests'))return send(200,{...state.calls.at(-1).body,users:1,count:1,estimatedVuHours:1,
+      browsers:['chrome'],proof:'c'.repeat(64),testId:'tst-0000000001',...override});
+    if(req.url.endsWith('/receipts'))return send(200,{found:true,...receipt});
+    if(first){
+      res.setHeader('idempotent-replayed','true');
+      return send(200,receipt);
+    }
+    first=state.calls.at(-1);
+    return send(201,receipt);
+  };
+  const changed=[{runtime:undefined},{runtime:{...runtime,maxDecisions:3}},
+    {publicEnv:undefined},{publicEnv:{...publicEnv,REGION:'us'}}];
+  for(override of [...changed,{browsers:[]}]){
+    await assert.rejects(sdk.register(registration),/receipt/i);
+  }
+  override={};
+  const review=await sdk.register(registration);
+  check(review.test);
+  assert.deepEqual((await cli(...save,'--apply')).test,review.test);
+  const run=['run','review.json','--key',key];
+  const {confirm}=sdk.preview(review,key);
+  const summary=await human(...run);
+  for(const item of ['plaintext','REGION','eu','evidence',publicEnv.SITE,'2 decisions',confirm])assert.ok(summary.includes(item),item);
+  const approval={key,confirm,authorizeLoad:true};
+  const before=state.calls.length;
+  for(const patch of changed){
+    await assert.rejects(sdk.launch({...review,test:{...review.test,...patch}},approval),/confirm/i);
+  }
+  assert.equal(state.calls.length,before);
+  assert.equal((await cli(...run,'--apply','--confirm',confirm,'--authorize-load')).startsTest,true);
+  check(first.body.miniPerf);
+  assert.deepEqual(await sdk.launch(review,approval),{...receipt,replayed:true,startsTest:false});
+  assert.deepEqual(state.calls.at(-1).body,first.body);
+  assert.deepEqual(await sdk.status(review,key),{...receipt,found:true,startsTest:false});
+  check(state.calls.at(-1).body);
+  for(const call of state.calls.slice(before))assert.equal(call.headers['idempotency-key'],key);
 });

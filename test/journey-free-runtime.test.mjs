@@ -1,3 +1,4 @@
+import {libraryRequest} from '../examples/journey/server.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -31,7 +32,7 @@ async function setup(t,respond){
   t.after(()=>{server.closeAllConnections();server.close();});
   const origin='http://127.0.0.1:'+server.address().port;
   const usage=[];
-  return {calls,usage,open:(p=project)=>admitFreeRuntime(p,{origin,onUsage:u=>usage.push(u)},t.signal)};
+  return {calls,usage,origin,open:(p=project)=>admitFreeRuntime(p,{origin,onUsage:u=>usage.push(u)},t.signal)};
 }
 
 test('free runtime binds nested instructions without sending local input or login credentials',async t=>{
@@ -77,4 +78,42 @@ test('never retries or follows redirects when free capacity is exhausted or unre
     await assert.rejects(open(),e=>/unavailable|exhausted.*2027-01-02/.test(e.message)&&!e.message.includes('private-detail'));
     assert.equal(calls.length,1);
   }
+});
+
+test('the managed reservation example also runs locally against an accountless evaluator', {
+  skip: !process.env.MINIPERF_TEST_CHROME || process.platform !== 'linux',
+  timeout: 60000,
+}, async t=>{
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const {resolve,join}=await import('node:path');
+  const {tmpdir}=await import('node:os');
+  const {copyFile,mkdtemp,rm}=await import('node:fs/promises');
+  const root=await mkdtemp(join(tmpdir(),'reservation-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const file='managed-reservation.yaml';
+  await copyFile(resolve('examples/journey',file),join(root,file));
+  const requests=[];
+  const library=createServer((req,res)=>{
+    if(req.url==='/favicon.ico')return res.writeHead(204).end();
+    requests.push([req.url,req.headers['x-reader']]);
+    libraryRequest(req,res);
+  });
+  library.listen(0,'127.0.0.1');
+  await once(library,'listening');
+  t.after(()=>library.close());
+  const {calls,origin}=await setup(t,body=>body.observation?{
+    ...allowance,remaining:29,freeRemaining:8,code:'ok',
+    decision:{schemaVersion:2,observationId:body.observation.observationId,kind:'assertion',outcome:'pass'}
+  }:undefined);
+  const cli=resolve('dist/cli.js');
+  const run=promisify(execFile);
+  await run(process.execPath,[cli,'compile',file],{cwd:root});
+  const env={...process.env,SITE:'http://127.0.0.1:'+library.address().port,READER:'local-reader-label'};
+  const {stdout}=await run(process.execPath,[cli,'run',file,'--frozen','--env','SITE','--env','READER',
+    '--runtime-provider','maxoperf','--runtime-endpoint',origin,'--json'],{cwd:root,env,timeout:25000});
+  assert.equal(JSON.parse(stdout).completed,1);
+  assert.deepEqual(requests,[['/api/books',env.READER],['/record',undefined]]);
+  assert.deepEqual(calls.map(c=>c.url.split('/').pop()),['admit','evaluate','cancel']);
+  assert.doesNotMatch(JSON.stringify(calls)+stdout,/local-reader-label/);
 });
