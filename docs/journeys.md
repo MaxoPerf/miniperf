@@ -871,7 +871,7 @@ Open **Local results** on the MaxoPerf project page to inspect totals, failures 
 
 ### Register and launch a managed revision
 
-These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools or tunnels. Deterministic journeys can reference [workspace secrets](#register-workspace-secrets). Frozen journeys can use [public environment values](#register-public-environment-values), including journeys with [approved runtime AI](#approve-managed-runtime-ai). For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools. Deterministic journeys can reference [workspace secrets](#register-workspace-secrets) and [active workspace tunnels](#register-workspace-tunnels). Frozen journeys can use [public environment values](#register-public-environment-values), including journeys with [approved runtime AI](#approve-managed-runtime-ai). For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
 
 **Save the test without running it.** Replace `REVISION` with the full digest of the uploaded project. Choose fresh request keys for each new registration and launch. The examples below use fixed keys to demonstrate retries. Each key needs 8 to 128 letters, digits, underscores or dashes.
 
@@ -1055,6 +1055,82 @@ const { secretRefs, publicEnv } = preview.test;
 
 Present the IDs and public destinations together for approval. Retain the private review file and approved digest for the launch job. The SDK needs no access to the catalog token value.
 
+### Register workspace tunnels
+
+Use `cloud register --tunnel-refs FILE` to route a deterministic HTTP, browser or mixed journey through an **existing active tunnel** in the project's workspace. This requires matching MaxoPerf server and worker releases. Registration never opens a tunnel or exposes a local port. Keep the tunnel connected throughout the run.
+
+You can combine tunnel references with [public values](#register-public-environment-values) and [workspace secrets](#register-workspace-secrets). Load plans and journeys with runtime AI cannot use managed tunnel references.
+
+#### Use the same alias locally and in MaxoPerf
+
+Save this as `library.yaml`. The request uses the alias `library`. Keep the request path in YAML.
+
+```yaml
+version: 1
+scenarios:
+  browse:
+    steps:
+      - request:
+          method: GET
+          url: "${tunnel.library}/choose"
+          followRedirects: false
+          status: 200
+```
+
+For a local check, start `node examples/journey/server.mjs` in another terminal. Planning should list `library` as a required tunnel. The local run uses loopback and sends one request without publishing the fixture.
+
+```bash
+node dist/cli.js plan library.yaml --explain
+node dist/cli.js compile library.yaml
+LIBRARY=http://127.0.0.1:41417 node dist/cli.js run library.yaml --frozen --tunnel library=LIBRARY --json
+```
+
+[Upload the compiled project](#exchange-projects-with-maxoperf) with `library.yaml` as the entry. Save `../library.tunnels.json` outside the project. Replace the sample ID and origin with the pair from your active workspace tunnel. Verify that the service behind it serves `/choose` and that you have permission to test it.
+
+```json
+{"library":{"id":"tun-0123456789","origin":"https://library.example"}}
+```
+
+- Supply exactly the aliases used across the frozen journey and its flows. Omit the option for a project with no tunnels. The map accepts 1–32 unique, case-sensitive aliases. Each must match `^[A-Za-z_][A-Za-z0-9_-]{0,62}$` and fit in 63 ASCII characters. The names `__proto__`, `prototype` and `constructor` are reserved.
+- Each entry has exactly two fields. Use an `id` matching `^tun-[a-f0-9]{10}$` and a canonical HTTPS `origin` up to 2,048 characters. Use a lowercase host. Omit wildcards, credentials, the default port, trailing slash, path, query and fragment. Keep tunnel tokens out of the file.
+- The [worker's map of aliases to origins](journey-internals.md#follow-a-workspace-tunnel-into-the-worker) must fit in 8,192 UTF-8 bytes of compact, sorted JSON. This limit excludes the tunnel IDs.
+
+Use the same Bash `target` array as for upload and replace `REVISION` with the uploaded digest. Preview the alias, ID and origin before saving.
+
+```bash
+save=(cloud register "${target[@]}" --revision REVISION --region us-east-1
+      --workers 1 --seconds 600 --key save-library-001 --output library.review.json
+      --tunnel-refs ../library.tunnels.json)
+node dist/cli.js "${save[@]}" --json
+```
+
+After reviewing the destination, register the test and preview its launch.
+
+```bash
+node dist/cli.js "${save[@]}" --apply --json
+node dist/cli.js cloud run library.review.json "${target[@]}" --key run-library-001 --json
+```
+
+Check `test.tunnelRefs` before [authorizing load](#register-and-launch-a-managed-revision). Pass `--tunnel-refs` only during registration. The launch uses the reviewed mapping. MaxoPerf checks the workspace, active state and exact origin at registration, launch and worker bootstrap. You can register before connecting the tunnel client. Launch and worker bootstrap also check whether the client is online. A local preview cannot verify connectivity. If the ID or origin changes, register again with a fresh key, then review the new launch. If the tunnel disconnects, restore it and [check the existing run](#check-a-launch-without-starting-work) before retrying.
+
+#### Register a tunnel with the SDK
+
+The optional `tunnelRefs` field on `ManagedRegistration` accepts a `Record<string, { id: string, origin: string }>`. Use your [trusted SDK scope](#register-and-launch-from-typescript) and uploaded revision. Choose this registration or the CLI registration above.
+
+```ts
+import { managedJourneys } from '@maxoperf/miniperf';
+
+const client = managedJourneys(scope);
+const review = await client.register({
+  key: 'save-library-sdk-001', revision, region: 'us-east-1', workers: 1, seconds: 600,
+  tunnelRefs: { library: { id: 'tun-0123456789', origin: 'https://library.example' } }
+});
+const preview = client.preview(review, 'run-library-sdk-001');
+const { tunnelRefs, publicEnv, secretRefs } = preview.test;
+```
+
+Show the reviewer all resolved destinations, public inputs and secret IDs together. If a request carries a credential, verify the service at the other end of the tunnel before approving. The launch digest covers the complete mapping.
+
 ### Check a launch without starting work
 
 Use the original launch key and registration review. You can check the current status even if you lost the response before saving the run ID.
@@ -1067,7 +1143,7 @@ node dist/cli.js cloud status cart.review.json "${target[@]}" --key run-cart-001
 * `found: false` means no committed receipt was visible. The launch may still be pending. Check again with the same key. A fresh key can start another billable run.
 * A changed review, missing access or unavailable API produces an error. Preserve the review and key while you resolve it.
 
-This command never supplies load authorization. It reads the receipt through `POST /v1/projects/{projectId}/miniperf/receipts` and always reports `startsTest: false` on success. A lookup needs the same actor, account, project and reviewed settings, including any public environment values, workspace secret references or runtime AI policy. Keep the token in the configured environment variable.
+This command never supplies load authorization. It reads the receipt through `POST /v1/projects/{projectId}/miniperf/receipts` and always reports `startsTest: false` on success. A lookup needs the same actor, account, project and reviewed settings, including any public environment values, workspace secret or tunnel references, or runtime AI policy. Keep the token in the configured environment variable.
 
 ### Cancel a managed run
 
@@ -1091,7 +1167,7 @@ MiniPerf checks the receipt again before sending `POST /v1/runs/{runId}/cancel`.
 
 ### Approve managed runtime AI
 
-Use this path on a MaxoPerf installation with the matching inspector, worker and runtime broker. Keep workspace secret references out of runtime AI journeys. Compile and upload your journey first. Review every runtime step, including steps in shared flows. Inspect the pages for sensitive information before allowing the broker to send redacted browser evidence to the configured model. Masking cannot detect every secret.
+Use this path on a MaxoPerf installation with the matching inspector, worker and runtime broker. Keep workspace secret and tunnel references out of runtime AI journeys. Compile and upload your journey first. Review every runtime step, including steps in shared flows. Inspect the pages for sensitive information before allowing the broker to send redacted browser evidence to the configured model. Masking cannot detect every secret.
 
 #### Try a mixed reservation journey locally
 
@@ -1611,6 +1687,8 @@ The client first sends a fresh run identifier and hashes of up to 256 distinct r
 With `--json`, usage events go to stderr and the run summary goes to stdout. `remaining` is the run budget and `freeRemaining` is the currently available free capacity. Daily capacity is shared by clients at the same network address and subject to a global limit. `resetAt` is UTC. The client closes its short-lived session when the run finishes. If capacity runs out, wait for the reset or explicitly select another evaluator. MiniPerf never buys additional capacity, retries a decision or switches providers on your behalf.
 
 ## Reach a local application through a named tunnel
+
+For a managed run, [register an active workspace tunnel](#register-workspace-tunnels). The following commands configure local execution.
 
 Use `${tunnel.library}` wherever a journey needs the library origin. The [example](../examples/journey/tunnel.yaml) clicks Reserve and checks the result. Keep the fixture running in one terminal and try this from the checkout root in another.
 

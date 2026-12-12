@@ -1,3 +1,4 @@
+import {parseTunnelOrigins} from './tunnels.js';
 import {parsePublicEnv} from './public-env.js';
 import {parseTraceConfig,type TraceConfig} from './trace.js';
 import {fstatSync} from 'node:fs';
@@ -23,16 +24,24 @@ function validate(assignment:Assignment) {
 
 // Consume the supervisor envelope once. Only named journey bindings should
 // receive its contents, never ambient lookups or child processes.
-export function takePublicEnv():Record<string,string>|undefined {
-  const raw=process.env.MAXOPERF_PUBLIC_ENV;
-  delete process.env.MAXOPERF_PUBLIC_ENV;
+function takeBindings(name:string,limit:number,parse:(value:unknown)=>Record<string,string>,message:string){
+  const raw=process.env[name];
+  delete process.env[name];
   if(raw===undefined)return;
   try {
-    if(Buffer.byteLength(raw)>4096)throw Error();
-    const env=parsePublicEnv(JSON.parse(raw));
-    if(JSON.stringify(env)!==raw)throw Error();
-    return env;
-  } catch {throw Error('Invalid managed public environment');}
+    if(Buffer.byteLength(raw)>limit)throw Error();
+    const bindings=parse(JSON.parse(raw));
+    if(JSON.stringify(bindings)!==raw)throw Error();
+    return bindings;
+  } catch {throw Error(message);}
+}
+
+export function takePublicEnv(){
+  return takeBindings('MAXOPERF_PUBLIC_ENV',4096,parsePublicEnv,'Invalid managed public environment');
+}
+
+export function takeTunnelOrigins(){
+  return takeBindings('MAXOPERF_TUNNEL_ORIGINS',8192,parseTunnelOrigins,'Invalid managed tunnel origins');
 }
 
 const maxSecretBytes=65536;

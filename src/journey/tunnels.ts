@@ -15,6 +15,27 @@ function check(name:string){
   if(!valid.test(name)||['__proto__','prototype','constructor'].includes(name)) throw Error('Invalid tunnel name');
 }
 
+/** Managed assignments bind a fixed origin for each reviewed tunnel alias. */
+export function parseTunnelOrigins(value:unknown):Record<string,string>{
+  const invalid=()=>Error('Invalid managed tunnel origins');
+  if(!value||typeof value!=='object'||Array.isArray(value))throw invalid();
+  const prototype=Object.getPrototypeOf(value);
+  if(prototype!==Object.prototype&&prototype!==null)throw invalid();
+  const names=Object.keys(value);
+  if(!names.length||names.length>32||Reflect.ownKeys(value).length!==names.length)throw invalid();
+  const origins:Record<string,string>={};
+  for(const name of names.sort()){
+    check(name);
+    const item=Object.getOwnPropertyDescriptor(value,name)?.value;
+    if(typeof item!=='string'||item.length>2048)throw invalid();
+    const url=URL.parse(item);
+    if(url?.protocol!=='https:'||url.origin!==item||url.hostname.includes('*'))throw invalid();
+    origins[name]=item;
+  }
+  if(Buffer.byteLength(JSON.stringify(origins))>8192)throw invalid();
+  return origins;
+}
+
 export function tunnelNames({project}:Project,plan:Journey,profile?:string){
   const names=new Set<string>(),seen=new WeakSet<object>();
   function visit(value:unknown){
@@ -64,9 +85,9 @@ export function cliTunnels(bindings:string[]=[],ports:string[]=[]){
   return result;
 }
 
-export function validateTunnels(bundle:Project,bindings:TunnelBindings={},profile?:string){
+export function validateTunnels(bundle:Project,bindings:TunnelBindings={},profile?:string,managed=false){
   const required=new Set(bundle.plans.flatMap(plan=>tunnelNames(bundle,plan,profile)));
-  for(const name of required) if(!Object.hasOwn(bindings,name)) throw Error('Missing tunnel '+name+'. Supply --tunnel '+name+'=ENV_NAME');
+  for(const name of required) if(!Object.hasOwn(bindings,name)) throw Error('Missing tunnel '+name+(managed?' in reviewed assignment':'. Supply --tunnel '+name+'=ENV_NAME'));
   for(const [name,value] of Object.entries(bindings)){
     check(name);
     if(!required.has(name)) throw Error('Unused tunnel binding '+name);

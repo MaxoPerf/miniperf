@@ -12,6 +12,7 @@ miniperf cloud upload-results RESULTS_DIRECTORY [--at REVISION] [--apply --revis
 miniperf cloud register --revision SHA256 --region REGION --workers N --seconds N --key REQUEST_ID --output REVIEW.json [--apply]
   [--public-env FILE]  JSON map of nonsecret values, visible in plaintext in the cloud and review
   [--secret-refs FILE]  JSON map of names to MaxoPerf secret IDs only, unavailable with runtime AI
+  [--tunnel-refs FILE]  JSON map of aliases to {id, origin} for HTTPS tunnels, unavailable with runtime AI
   [--runtime-origin ORIGIN ... --runtime-mode act|assert ... --max-decisions N --share-evidence]
 miniperf cloud run REVIEW.json --key REQUEST_ID [--apply --confirm SHA256 --authorize-load]
 
@@ -21,7 +22,7 @@ miniperf cloud cancel REVIEW.json --key ORIGINAL_LAUNCH_KEY [--mode graceful|kil
 Required for all commands
   --origin URL --account ID --project ID --name NAME --token-env VARIABLE
 
-Journeys can combine public values and runtime AI in one review. Load scripts cannot use public values, secret references or runtime AI.
+Journeys can combine public values and runtime AI in one review. Load scripts cannot use public values, secret references, tunnel references or runtime AI.
 Preview first, review the destination and file list, then repeat with --apply.
 Use --json for automation. Only cloud run with explicit approval starts billable load.`;
 
@@ -29,7 +30,7 @@ const str={type:'string'} as const, flag={type:'boolean'} as const;
 function parse(args:string[]) {
   try {
     const parsed=parseArgs({args,tokens:true,allowPositionals:true,options:{
-      'public-env':str,'secret-refs':str,'runtime-origin':{...str,multiple:true},'runtime-mode':{...str,multiple:true},'max-decisions':str,'share-evidence':flag,
+      'public-env':str,'secret-refs':str,'tunnel-refs':str,'runtime-origin':{...str,multiple:true},'runtime-mode':{...str,multiple:true},'max-decisions':str,'share-evidence':flag,
       mode:str,workers:str,seconds:str,key:str,region:str,confirm:str,'authorize-load':flag,
       at:str,origin:str,account:str,project:str,name:str,'token-env':str,revision:str,digest:str,
       base:str,'base-sequence':str,direction:str,output:{...str,short:'o'},apply:flag,json:flag,help:{...flag,short:'h'}
@@ -180,10 +181,10 @@ export async function cloudCommand(args:string[]):Promise<number> {
   const {positionals:[action,path,...extra],values:v}=parse(args);
   if(!action||v.help){console.log(help);return 0;}
   const runtime=['runtime-origin','runtime-mode','max-decisions','share-evidence'];
-  const managed=[...runtime,'public-env','secret-refs','mode','workers','seconds','region','key','confirm','authorize-load'];
+  const managed=[...runtime,'public-env','secret-refs','tunnel-refs','mode','workers','seconds','region','key','confirm','authorize-load'];
   if(action==='register'||action==='run'||action==='cancel'||action==='status'){
     const allowed=['origin','account','project','name','token-env','json','key',...(action==='status'?[]:['apply']),
-      ...(action==='status'?[]:action==='cancel'?['mode','confirm']:action==='run'?['confirm','authorize-load']:[...runtime,'public-env','secret-refs','revision','region','workers','seconds','output'])];
+      ...(action==='status'?[]:action==='cancel'?['mode','confirm']:action==='run'?['confirm','authorize-load']:[...runtime,'public-env','secret-refs','tunnel-refs','revision','region','workers','seconds','output'])];
     if(extra.length||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);
     const {managedCommand}=await import('./cloud-run.js');
     return managedCommand(action,path,v,cloudTarget(v));

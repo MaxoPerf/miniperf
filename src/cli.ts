@@ -4,6 +4,16 @@ import {CliArgumentError, helpText, parseArguments} from './arguments.js';
 import {displayNames} from './display-names.js';
 
 async function main(argv: string[]): Promise<number> {
+  const first=argv[0];
+  const positional=first&&!first.startsWith('-')&&/\.(?:ya?ml|json)$/i.test(first);
+  if(positional&&(await import('./journey/dispatch.js')).isJourneyFile(first)){
+    const {journeyCommand}=await import('./journey/cli.js');
+    return journeyCommand('run',argv);
+  }
+  if (process.env.MAXOPERF_TUNNEL_ORIGINS !== undefined && first !== 'run') {
+    delete process.env.MAXOPERF_TUNNEL_ORIGINS;
+    throw new CliArgumentError('Managed tunnel origins require a frozen journey run');
+  }
   if (argv[0] === 'cloud') return (await import('./journey/cloud.js')).cloudCommand(argv.slice(1));
   if (argv[0] === 'project') return (await import('./journey/exchange.js')).exchangeCommand(argv.slice(1));
   if (argv[0] === 'init') return (await import('./journey/starter.js')).initCommand(argv.slice(1));
@@ -36,12 +46,6 @@ async function main(argv: string[]): Promise<number> {
     if (argv.length === 2 && ['--help','-h'].includes(argv[1])) { process.stdout.write(mcpUsage+'\n'); return 0; }
     await runMcpServer(parseMcpOptions(argv.slice(1)));
     return 0;
-  }
-  const first=argv[0];
-  const positional=first&&!first.startsWith('-')&&/\.(?:ya?ml|json)$/i.test(first);
-  if(positional&&(await import('./journey/dispatch.js')).isJourneyFile(first)){
-    const {journeyCommand}=await import('./journey/cli.js');
-    return journeyCommand('run',argv);
   }
   const options = parseArguments(argv);
   if (options.help) { process.stdout.write(helpText); return 0; }

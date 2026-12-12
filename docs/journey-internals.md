@@ -145,6 +145,16 @@ A deterministic journey can use [workspace secret references](journeys.md#regist
 
 If a worker cannot start, verify the approved IDs, workspace access and worker release. Check the descriptor setup and encoded byte count without logging the grant or payload. Setting `MAXOPERF_SECRET_FD` by hand does not create the private channel. For local replay, use `--secret NAME`.
 
+### Follow a workspace tunnel into the worker
+
+The frozen inspector lists required tunnel aliases under `plan.executions[].tunnels`. [Managed registration](journeys.md#register-workspace-tunnels) maps each alias to a tunnel ID and HTTPS origin. The review, launch confirmation and receipt lookup use the same mapping. MaxoPerf verifies that the ID belongs to an active tunnel in the project's workspace and that its origin matches at registration, launch and worker bootstrap.
+
+The supervisor passes the worker `MAXOPERF_TUNNEL_ORIGINS`. For the library example, the value is `{"library":"https://library.example"}`. This compact JSON object contains only aliases and origins, sorted by alias, with an 8,192-byte UTF-8 limit. The worker resolves `${tunnel.library}/choose` to `https://library.example/choose`. The supervisor does not need to pass tunnel credentials or start a tunnel client.
+
+Public values and workspace secrets use their own channels. The same deterministic worker can receive all three. Local `--tunnel` and `--expose` options cannot override the approved origins. Runtime AI and managed load plans do not accept these references.
+
+At launch, bootstrap and workspace secret retrieval, MaxoPerf also checks tunnel presence through the same registry used by the console. If bootstrap rejects a reference, compare the active workspace record with the reviewed ID and origin. A successful bootstrap cannot guarantee that the connection stays open or that the application behind the tunnel stays the same. Check the service and its access controls separately.
+
 ### Trace managed HTTP and browser requests
 
 An authorized supervisor can supply a trace policy on the assignment. To reproduce it in the SDK, add this property inside the preceding `assignment` object and choose a fresh output directory. Use a test endpoint you control.

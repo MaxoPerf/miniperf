@@ -67,6 +67,8 @@ When preparing a frozen journey for [managed registration](journeys.md#register-
 
 For a [deterministic journey with workspace secrets](journeys.md#register-workspace-secrets), compare the inspected secret names with the IDs in `--secret-refs` or SDK `secretRefs`. Ask the operator to review the mapping and every destination that receives a credential. Never request, retrieve or print the secret values. Approval pins IDs and the worker uses the latest authorized values at launch. If the test needs runtime AI, stop before registering with secrets. Moving credentials into `publicEnv` would expose them in plaintext.
 
+For [managed workspace tunnels](journeys.md#register-workspace-tunnels), compare the union of `plan.executions[].tunnels` with `--tunnel-refs` or SDK `tunnelRefs`. Present each alias, workspace tunnel ID, HTTPS origin and request path. Check which credentials the destination receives. Use an existing active tunnel in the project's workspace. Never request a tunnel token, start `--expose` or silently substitute another origin. If an ID or origin changes, register again and obtain a new review. Managed tunnel references cannot accompany runtime AI or a load plan.
+
 For [runtime AI with public values](journeys.md#combine-a-public-site-with-an-ai-assertion), present the approved AI origins, allowed actions, decision limit and evidence sharing alongside the map. Keep managed AI instructions and directives static. Use public inputs in ordinary HTTP and browser steps. A URL in the map grants no AI permission. Check redirects separately. Never add an origin automatically to make a failed assertion run. A change to either the policy or the map needs a new registration and review.
 
 ### Installed extension tools

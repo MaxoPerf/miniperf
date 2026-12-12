@@ -5,13 +5,14 @@ import {open} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {z} from 'zod';
 import {cloudTarget,type CloudScope} from './cloud.js';
+import {parseTunnelOrigins} from './tunnels.js';
 import {parsePublicEnv} from './public-env.js';
 import {publish} from './starter.js';
 
 type Cloud=ReturnType<typeof cloudTarget>;
 type Options={
   mode?:string; key?:string; revision?:string; workers?:string; seconds?:string; region?:string;
-  'public-env'?:string; 'secret-refs'?:string;
+  'public-env'?:string; 'secret-refs'?:string; 'tunnel-refs'?:string;
   'runtime-origin'?:string[]; 'runtime-mode'?:string[]; 'max-decisions'?:string; 'share-evidence'?:boolean;
   output?:string; json?:boolean; apply?:boolean; confirm?:string; 'authorize-load'?:boolean;
 };
@@ -58,16 +59,48 @@ const secretReferences=publicBindings.refine(refs=>Object.values(refs).every(id=
 function secretSummary(refs?:Record<string,string>){
   return refs?['Cloud secret references · verify each name and ID before approval',JSON.stringify(refs)]:[];
 }
+// Inspect only plain data properties. Never invoke SDK getters or drop reserved aliases.
+function plainKeys(value:unknown){
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error();
+  const prototype=Object.getPrototypeOf(value);
+  if(prototype!==Object.prototype&&prototype!==null)throw Error();
+  const keys=Object.keys(value);
+  if(keys.length!==Reflect.ownKeys(value).length)throw Error();
+  return keys;
+}
+const tunnelReferences=z.unknown().transform((value,ctx):Record<string,{id:string,origin:string}>=>{
+  try {
+    const names=plainKeys(value);
+    if(names.length>32)throw Error();
+    const ids=new Map<string,string>();
+    const origins=parseTunnelOrigins(Object.fromEntries(names.map(name=>{
+      const ref=Object.getOwnPropertyDescriptor(value,name)?.value;
+      if(plainKeys(ref).length!==2)throw Error();
+      const id=Object.getOwnPropertyDescriptor(ref,'id')?.value;
+      const origin=Object.getOwnPropertyDescriptor(ref,'origin')?.value;
+      if(typeof id!=='string'||!/^tun-[a-f0-9]{10}$/.test(id))throw Error();
+      ids.set(name,id);
+      return [name,origin] as const;
+    })));
+    return Object.fromEntries(Object.entries(origins).map(([name,origin])=>[name,{id:ids.get(name)!,origin}] as const));
+  } catch {
+    ctx.addIssue({code:'custom',message:'Invalid managed tunnel references'});
+    return z.NEVER;
+  }
+});
+function tunnelSummary(refs?:z.infer<typeof tunnelReferences>){
+  return refs?['Cloud tunnels · verify each alias, ID and HTTPS origin before sending traffic',JSON.stringify(refs)]:[];
+}
 const publicWarning='Public environment values are visible in plaintext in the cloud and review file. Never include secrets.';
 function publicSummary(values?:Record<string,string>){
   return values?[publicWarning,JSON.stringify(values)]:[];
 }
 const test=z.strictObject({
-  runtime:runtimePolicy.optional(),publicEnv:publicBindings.optional(),secretRefs:secretReferences.optional(),
+  runtime:runtimePolicy.optional(),publicEnv:publicBindings.optional(),secretRefs:secretReferences.optional(),tunnelRefs:tunnelReferences.optional(),
   revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
   name:z.string(),users:count,count,placement,estimatedVuHours:z.number().nonnegative(),
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
-}).refine(r=>(!r.runtime||(!r.secretRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
+}).refine(r=>(!r.runtime||(!r.secretRefs&&!r.tunnelRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
   &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8);
 const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strictObject({
   origin:z.string(),account:z.string(),project:z.string(),name:z.string()
@@ -79,8 +112,10 @@ const registration=z.strictObject({
   /** Public values are visible in plaintext. Never pass secrets. Review together with the evidence policy when using runtime AI. */
   publicEnv:publicBindings.optional(),
   /** Map journey secret names to MaxoPerf secret IDs only. Unavailable with runtime AI. */
-  secretRefs:secretReferences.optional()
-}).refine(r=>!r.runtime||(!r.secretRefs&&r.workers<=r.runtime.maxDecisions&&r.seconds<=86398));
+  secretRefs:secretReferences.optional(),
+  /** Map tunnel aliases to MaxoPerf tunnel IDs and exact HTTPS origins. Unavailable with runtime AI. */
+  tunnelRefs:tunnelReferences.optional()
+}).refine(r=>!r.runtime||(!r.secretRefs&&!r.tunnelRefs&&r.workers<=r.runtime.maxDecisions&&r.seconds<=86398));
 export type ManagedRegistration=z.infer<typeof registration>;
 export type ManagedReview=z.infer<typeof file>;
 export type ManagedCancelMode='graceful'|'kill';
@@ -88,8 +123,12 @@ export type ManagedCancelApproval={key:string;mode:ManagedCancelMode;confirm:str
 export type ManagedApproval={key:string;confirm:string;authorizeLoad:true};
 export type ManagedScope=Omit<CloudScope,'token-env'> & {tokenEnv:string};
 
-function reviewedOptions({runtime,publicEnv,secretRefs}:Pick<ManagedRegistration,'runtime'|'publicEnv'|'secretRefs'>){
-  return {...(runtime&&{runtime}),...(publicEnv&&{publicEnv}),...(secretRefs&&{secretRefs})};
+type ReviewedOptions=Pick<ManagedRegistration,'runtime'|'publicEnv'|'secretRefs'|'tunnelRefs'>;
+function optionSummary({runtime,publicEnv,secretRefs,tunnelRefs}:ReviewedOptions){
+  return [...runtimeSummary(runtime),...publicSummary(publicEnv),...secretSummary(secretRefs),...tunnelSummary(tunnelRefs)];
+}
+function reviewedOptions({runtime,publicEnv,secretRefs,tunnelRefs}:ReviewedOptions){
+  return {...(runtime&&{runtime}),...(publicEnv&&{publicEnv}),...(secretRefs&&{secretRefs}),...(tunnelRefs&&{tunnelRefs})};
 }
 
 function requestKey(key:unknown):asserts key is string {
@@ -107,14 +146,14 @@ function client({destination,submit,cancelRun}:Cloud) {
   const {name}=destination;
   async function register(input:ManagedRegistration):Promise<ManagedReview> {
     const parsed=registration.safeParse(input);
-    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds, key, runtime policy, public environment and secret references. Secret references cannot be combined with runtime AI.');
-    const {workers,seconds,key,region,revision,runtime,publicEnv,secretRefs}=parsed.data;
+    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds, key, runtime policy, public environment, secret and tunnel references. Secret or tunnel references cannot be combined with runtime AI.');
+    const {workers,seconds,key,region,revision,runtime,publicEnv,secretRefs,tunnelRefs}=parsed.data;
     requestKey(key);
     const requested=placementFor(region,workers,seconds);
     const result=test.safeParse(await submit('tests',key,{name,revision,placement:requested,...reviewedOptions(parsed.data)}));
     if(!result.success||result.data.name!==name||result.data.revision!==revision||
        !isDeepStrictEqual(result.data.runtime,runtime)||!isDeepStrictEqual(result.data.publicEnv,publicEnv)||
-       !isDeepStrictEqual(result.data.secretRefs,secretRefs)||
+       !isDeepStrictEqual(result.data.secretRefs,secretRefs)||!isDeepStrictEqual(result.data.tunnelRefs,tunnelRefs)||
        !isDeepStrictEqual({...result.data.placement,runnerSize:'s'},requested))
       throw Error('Registration receipt mismatch. Verify the destination before retrying with the same key.');
     return {schemaVersion:'1.0.0',destination:{...destination},test:result.data};
@@ -207,6 +246,10 @@ async function loadSecretRefs(path:string){
   try {return secretReferences.parse(await readJson(path));}
   catch {throw Error('Supply --secret-refs with a JSON map of 1–32 names to MaxoPerf secret IDs such as sec-0123456789. Never include secret values.');}
 }
+async function loadTunnelRefs(path:string){
+  try {return tunnelReferences.parse(await readJson(path));}
+  catch {throw Error('Supply --tunnel-refs with a JSON map of 1–32 aliases to objects with a tunnel id and exact HTTPS origin.');}
+}
 function number(input:string|undefined,max:number,option:string) {
   if(!input||!/^\d+$/.test(input)||Number(input)<1||Number(input)>max)
     throw Error('Supply --'+option+' from 1 to '+max+'.');
@@ -231,14 +274,16 @@ export async function managedCommand(action:'register'|'run'|'status'|'cancel',p
     const requested=placementFor(v.region,workers,seconds);
     const runtime=readRuntime(v,workers,seconds);
     if(runtime&&v['secret-refs']!==undefined)throw Error('Cannot combine --secret-refs with runtime AI.');
+    if(runtime&&v['tunnel-refs']!==undefined)throw Error('Cannot combine --tunnel-refs with runtime AI.');
+    const tunnelRefs=v['tunnel-refs']===undefined?undefined:await loadTunnelRefs(v['tunnel-refs']);
     const secretRefs=v['secret-refs']===undefined?undefined:await loadSecretRefs(v['secret-refs']);
     const publicEnv=v['public-env']===undefined?undefined:await loadPublicEnv(v['public-env']);
     if(publicEnv&&(v.apply||v.json))console.error(publicWarning);
-    const options=reviewedOptions({runtime,publicEnv,secretRefs});
+    const options=reviewedOptions({runtime,publicEnv,secretRefs,tunnelRefs});
     const body={name,revision:v.revision,placement:requested,...options};
     if(!v.apply)return show({startsTest:false,apply:false,...body},[
       'Register '+v.revision+' · '+workers+' workers in '+v.region+' · '+seconds+'s',
-      ...runtimeSummary(runtime),...publicSummary(publicEnv),...secretSummary(secretRefs),
+      ...optionSummary(options),
       'Repeat with --apply to save the test and review file. No load will start.'
     ]);
     const review=await sdk.register({key,region:v.region,revision:v.revision,workers,seconds,...options});
@@ -247,7 +292,7 @@ export async function managedCommand(action:'register'|'run'|'status'|'cancel',p
     catch {throw Error('Registered '+saved.testId+' but could not save the review. Repeat with the same key and a new --output path.');}
     return show({startsTest:false,apply:true,test:saved,output:v.output},[
       'Registered '+saved.testId+' · '+saved.users+' users · '+saved.estimatedVuHours.toFixed(4)+' VU-hours estimated',
-      ...runtimeSummary(saved.runtime),...publicSummary(saved.publicEnv),...secretSummary(saved.secretRefs),
+      ...optionSummary(saved),
       'No load started. Preview cloud run with '+JSON.stringify(v.output)+' and a new --key.'
     ]);
   }
@@ -281,7 +326,7 @@ export async function managedCommand(action:'register'|'run'|'status'|'cancel',p
       'Test '+testId+' · '+revision,'Request key '+key,
       users+' users · '+target.count+' '+target.runnerSize+' workers in '+target.region+' · up to '+target.maxDurationMs/1000+'s',
       (browsers.join(', ')||'HTTP')+' · '+estimatedVuHours.toFixed(4)+' VU-hours estimated',
-      ...runtimeSummary(review.test.runtime),...publicSummary(review.test.publicEnv),...secretSummary(review.test.secretRefs),
+      ...optionSummary(review.test),
       'Verify every target, permission and the billable load. To approve, repeat with --apply --confirm '+confirm+' --authorize-load'
     ]);
   }

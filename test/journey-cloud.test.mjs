@@ -903,3 +903,77 @@ test('cloud secret references bind IDs to registration, approval and receipt wit
   assert.deepEqual(state.calls.at(-1).body.secretRefs,secretRefs);
   assert.ok(state.calls.every(call=>!JSON.stringify(call.body).includes(secret)));
 });
+
+test('managed tunnels bind exact aliases, IDs and HTTPS origins through launch and receipt lookup',async t=>{
+  const {root,origin,state,cli,human}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_TUNNEL_TEST_TOKEN'};
+  process.env[scope.tokenEnv]=token;
+  t.after(()=>{delete process.env[scope.tokenEnv]});
+  const sdk=managedJourneys(scope);
+  const key='launch-tunnels',revision='a'.repeat(64),publicEnv={REGION:'eu'},secretRefs={PASS:'sec-1122334455'};
+  const registration={key:'save-tunnels',revision,region:'us-east-1',workers:1,seconds:3600,publicEnv,secretRefs};
+  const cart={id:'tun-0123456789',origin:'https://cart.example:8443'};
+  const tunnelRefs={'web-cart':cart,API:{origin:'https://api.example',id:'tun-abcdef1234'}};
+  const runtime={origins:[cart.origin],modes:['assert'],maxDecisions:2,shareEvidence:true};
+  const save=['register','--revision',revision,'--region',registration.region,'--workers','1','--seconds','3600',
+    '--output','review.json','--key',registration.key,'--tunnel-refs','tunnels.json'];
+  const write=refs=>writeFile(join(root,'tunnels.json'),JSON.stringify(refs));
+  await write({cart:{...cart,origin:'https://'+secret+'@cart.example'}});
+  await assert.rejects(cli(...save,'--apply'),e=>/tunnel-refs/.test(e.stderr)&&!e.stderr.includes(secret)&&!e.stdout.includes(secret));
+  const many=(n,ref)=>Object.fromEntries(Array.from({length:n},(_,i)=>['A'+i,ref]));
+  const long='https://'+'a'.repeat(2040);
+  let accessed=false;
+  for(const refs of [null,{},[],many(33,cart),many(4,{...cart,origin:long}),
+    {get cart(){accessed=true;return cart;}},{cart:{...cart,extra:true}},{cart:{origin:cart.origin}},
+    ...['1A','bad.key','A'.repeat(64),'constructor','__proto__','prototype'].map(k=>({[k]:cart})),
+    ...[secret,'tun-abcdef123','tun-ABCDEF1234','tun-01234567890'].map(id=>({cart:{...cart,id}})),
+    ...['http://cart.example',cart.origin+'/',cart.origin+'/path',long+'a'].map(origin=>({cart:{...cart,origin}}))])
+    await assert.rejects(sdk.register({...registration,tunnelRefs:refs}),e=>!e.message.includes(secret));
+  assert.equal(accessed,false);
+  await write(tunnelRefs);
+  await assert.rejects(sdk.register({...registration,secretRefs:undefined,tunnelRefs,runtime}),/runtime AI/);
+  await assert.rejects(cli(...save,'--runtime-origin',cart.origin,'--runtime-mode','assert','--max-decisions','2',
+    '--share-evidence','--apply'),/runtime AI/);
+  assert.deepEqual(Object.keys((await cli(...save)).tunnelRefs),['API','web-cart']);
+  assert.equal(state.calls.length,0);
+
+  let returned;
+  state.override=(req,_res,send)=>{
+    if(req.url.endsWith('/tests'))return send(200,{...state.calls.at(-1).body,users:1,count:1,estimatedVuHours:1,
+      browsers:['chrome'],proof:'c'.repeat(64),testId:'tst-0000000001',tunnelRefs:returned});
+    if(req.url.endsWith('/receipts'))return send(200,{found:false});
+    return send(201,{status:'allocating',runId:'run-0000000001'});
+  };
+  const altered=[undefined,{...tunnelRefs,'web-cart':{...cart,id:'tun-1111111111'}},
+    {...tunnelRefs,'web-cart':{...cart,origin:'https://other.example'}},{web:cart,API:tunnelRefs.API}];
+  for(returned of altered)await assert.rejects(sdk.register({...registration,tunnelRefs}),/receipt/i);
+  returned=tunnelRefs;
+  await assert.rejects(sdk.register(registration),/receipt/i);
+  await writeFile(join(root,'public.json'),JSON.stringify(publicEnv));
+  await writeFile(join(root,'refs.json'),JSON.stringify(secretRefs));
+  await cli(...save,'--secret-refs','refs.json','--public-env','public.json','--apply');
+  assert.deepEqual(state.calls.at(-1).body.tunnelRefs,tunnelRefs);
+  const review=JSON.parse(await readFile(join(root,'review.json'),'utf8'));
+  assert.deepEqual(review.test.tunnelRefs,tunnelRefs);
+  const run=['run','review.json','--key',key];
+  const summary=await human(...run);
+  for(const item of ['Cloud tunnels','web-cart',cart.id,cart.origin])assert.ok(summary.includes(item),item);
+  const {confirm}=await cli(...run);
+  const change=refs=>({...review,test:{...review.test,tunnelRefs:refs}});
+  assert.equal(sdk.preview(change(tunnelRefs),key).confirm,confirm);
+  const before=state.calls.length;
+  assert.throws(()=>sdk.preview({...review,test:{...review.test,secretRefs:undefined,runtime}},key),/review/i);
+  for(const refs of altered)
+    await assert.rejects(sdk.launch(change(refs),{key,confirm,authorizeLoad:true}),/confirm/i);
+  await assert.rejects(cli(...run,'--tunnel-refs','tunnels.json'));
+  assert.equal(state.calls.length,before);
+  await cli(...run,'--apply','--confirm',confirm,'--authorize-load');
+  const launched=state.calls.at(-1).body.miniPerf;
+  await sdk.status(review,key);
+  for(const fields of [launched,state.calls.at(-1).body]){
+    assert.deepEqual(fields.tunnelRefs,tunnelRefs);
+    assert.deepEqual(fields.secretRefs,secretRefs);
+    assert.deepEqual(fields.publicEnv,publicEnv);
+  }
+});

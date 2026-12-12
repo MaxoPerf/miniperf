@@ -3,6 +3,9 @@ import {managedJourneys, type ManagedScope, type ManagedRegistration,
 import {readFile, writeFile} from 'node:fs/promises';
 
 // Configure the destination independently of the untrusted review document.
+// For a journey using ${tunnel.cart}, include a reviewed tunnel in input.
+// tunnelRefs: {cart: {id: 'tun-0123456789', origin: 'https://cart.example'}}
+// Use the exact HTTPS origin from the tunnel and leave runtime AI disabled.
 export async function register(scope:ManagedScope, input:ManagedRegistration, path:string) {
   const review = await managedJourneys(scope).register(input);
   await writeFile(path, JSON.stringify(review, null, 2)+'\n', {flag:'wx', mode:0o600});
@@ -13,7 +16,7 @@ export async function preview(scope:ManagedScope, path:string, key:string) {
   const review:unknown = JSON.parse(await readFile(path, 'utf8'));
   const {destination, test, confirm} = managedJourneys(scope).preview(review, key);
   const {revision, testId, users, placement, browsers, estimatedVuHours} = test;
-  return {destination, publicEnv:test.publicEnv, secretRefs:test.secretRefs, runtime:test.runtime, revision, testId, users, placement, browsers, estimatedVuHours, key, confirm};
+  return {destination, publicEnv:test.publicEnv, secretRefs:test.secretRefs, tunnelRefs:test.tunnelRefs, runtime:test.runtime, revision, testId, users, placement, browsers, estimatedVuHours, key, confirm};
 }
 
 // Invoke only in the approved job. Pass the original reviewed digest and key.

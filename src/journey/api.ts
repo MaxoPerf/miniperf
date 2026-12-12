@@ -1,7 +1,7 @@
 import {runtimeInstruction,runtimeNode} from './runtime-step.js';
 import type {LiveReceipt} from './runtime-step.js';
 import type {PageSuggestion} from './page-suggestions.js';
-import {validateTunnels,withTunnels,type TunnelBindings} from './tunnels.js';
+import {parseTunnelOrigins,validateTunnels,withTunnels,type TunnelBindings} from './tunnels.js';
 import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtime.js';
 import {bindAssignment,type Assignment} from './managed.js';
 import {liveDriver} from './live-compile.js';
@@ -137,18 +137,21 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   if(options.assignment?.partition!==undefined&&(!options.frozen||options.browsers!==undefined))
     throw Error('Worker partitions require frozen replay with project browsers');
+  // Snapshot static bindings before the asynchronous manifest read. Managed
+  // workers must never invoke local tunnel factories.
+  const tunnels=options.assignment&&options.tunnels!==undefined?parseTunnelOrigins(options.tunnels):options.tunnels;
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
   const overrides=!options.frozen||options.trustTools||options.provider||options.runtimeProvider||
-    options.freeRuntime||options.compileProvider||options.browsers||options.directives||options.profile||options.tunnels||
+    options.freeRuntime||options.compileProvider||options.browsers||options.directives||options.profile||options.allowGenerated||
     options.debug||bundle.project.tools||bundle.project.hooks||bundle.project.mcp;
   // A managed secret must only enter deterministic replay. In particular,
   // debug callbacks receive the entire scope and live AI can observe the page.
   const runtime=bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'));
-  if(assignment&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
-    throw Error('Managed secrets require isolated frozen replay without AI providers, tools, debug or project overrides');
+  if(assignment&&(tunnels!==undefined||Object.keys(options.secrets??{}).length)&&(overrides||assignment.broker||runtime))
+    throw Error('Managed secrets and tunnel origins require isolated frozen replay without AI providers, tools, debug or project overrides');
   if(assignment?.broker&&(overrides||(assignment.partition&&assignment.releasedAtUnixMs===undefined)))
     throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
-  validateTunnels(bundle,options.tunnels,options.profile);
+  validateTunnels(bundle,tunnels,options.profile,!!assignment);
   const {provider,compileProvider,runtimeProvider,providerId,signal,frozen}=options;
   if(provider&&(compileProvider||runtimeProvider)) throw Error('Choose a shared provider or separate providers');
   if(options.freeRuntime){
@@ -165,7 +168,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(generated.length&&!frozen&&!options.allowGenerated) {
     throw Error('Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
   }
-  return withTunnels(bundle,options.tunnels,signal,options.profile,async(tunnel,signal)=>{
+  return withTunnels(bundle,tunnels,signal,options.profile,async(tunnel,signal)=>{
     const session=options.freeRuntime?await admitFreeRuntime(bundle,options.freeRuntime,signal):undefined;
     try {
       return await executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator},assignment);
