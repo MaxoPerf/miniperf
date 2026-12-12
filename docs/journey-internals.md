@@ -150,3 +150,16 @@ Check the receipt status and observed state. For an ambiguous response, retry th
 - `stop` closes admission for this scenario and drains active iterations. A stopped scenario cannot resume. Other scenarios continue.
 
 The `admitted` counter counts iterations that started. Use result files to check completed work. Native journeys currently expose these three controls. Query capabilities before displaying controls for other workloads.
+
+## Qualify a local vision model
+
+From a built checkout, run `node scripts/ci/vision-journey.mjs http://127.0.0.1:8080/v1 vision` against a loopback server with structured multimodal chat completions. Set `MINIPERF_TEST_CHROME` to an executable path or install Chrome. The script starts two concurrent browser contexts for each check. It requires the same element metadata, different screenshot bytes and distinct observation IDs.
+
+The first pair checks a red and a blue background against the same assertion. A false assertion on blue is required. The second pair swaps two buttons with the same accessible name. Each page records the actual clicked index in its title. The model must select the red button on opposite sides in one decision per page. A timeout, stale reference, wrong element or extra observation fails the check. Keep the 20-second runtime deadline when comparing providers.
+
+The reference run used llama.cpp build b13146 with two slots, an 8192-token total context, temperature zero and the vision alias. Both model files came from `ggml-org/Qwen3-VL-2B-Instruct-GGUF` revision `ea6a11058182570be6436b9a2e4ee7f7b49f908d`.
+
+| File | SHA-256 |
+| --- | --- |
+| `Qwen3-VL-2B-Instruct-Q8_0.gguf` | `b7802e29f71a9e5b5e3f83f613df898a2204342dcea71a231ea501d481813c39` |
+| `mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf` | `69066c8f279ec85ff48ab4059f6ebba0d2932ca57667f2bbdac7d9805bca9e7b` |
