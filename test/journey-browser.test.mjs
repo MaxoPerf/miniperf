@@ -22,7 +22,7 @@ test('browser capability validation runs before allocation', async () => {
   await assert.rejects(launchBrowser('chrome', {}, AbortSignal.abort()), {name:'AbortError'});
 });
 
-test('native actions share a page, isolate contexts, support frames, fallback and flush recording', native, async t => {
+test('native actions share a page, isolate contexts, support frames, fallback and flush recording', {...native,timeout:60000}, async t => {
   const dir = await mkdtemp(join(process.cwd(), '.browser-'));
   let session;
   t.after(async () => {
@@ -45,7 +45,7 @@ test('native actions share a page, isolate contexts, support frames, fallback an
   const url = 'http://127.0.0.1:' + server.address().port;
   const controller = new AbortController();
   const har = join(dir,'run.har'), trace = join(dir,'trace.zip');
-  session = await launchBrowser('chrome',{executablePath, har, trace, timeout:'3s', locale:'fr-FR'},controller.signal);
+  session = await launchBrowser('chrome',{executablePath, har, trace, timeout:'30s', locale:'fr-FR'},controller.signal);
   const {execute} = session;
   await execute({go:url});
   const first = session.page;

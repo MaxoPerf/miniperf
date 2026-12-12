@@ -5,7 +5,7 @@ import {z} from 'zod';
 import type {BrowserContext} from 'playwright-core';
 import {durationMs} from '../plan.js';
 
-type Context = {maxResponseBytes?:number; headers: Record<string,string>; signal: AbortSignal; cookies: Map<string,string>};
+type Context = {headerOverrides?:unknown; maxResponseBytes?:number; headers: Record<string,string>; signal: AbortSignal; cookies: Map<string,string>};
 const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
 const path = z.string().regex(/^\$(?:\.[\w-]+|\[\d+\])*$/, 'Expected JSONPath using fields and array indices');
@@ -203,6 +203,13 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
     if (v === null) headers.delete(key); else headers.set(key,String(v));
   if (spec.auth) headers.set('authorization','bearer' in spec.auth ? 'Bearer '+spec.auth.bearer :
     'Basic '+Buffer.from(spec.auth.username+':'+spec.auth.password).toString('base64'));
+  if(ctx.headerOverrides!==undefined){
+    const overrides=z.record(z.string(),value.nullable()).safeParse(ctx.headerOverrides);
+    if(!overrides.success) throw Error('Expected HTTP header overrides from hook');
+    for(const [key,v] of Object.entries(overrides.data)){
+      if(v===null) headers.delete(key); else headers.set(key,String(v));
+    }
+  }
   const fromBrowser = spec.cookieTransfer === 'from-browser' || spec.cookieTransfer === 'both';
   const toBrowser = spec.cookieTransfer === 'to-browser' || spec.cookieTransfer === 'both';
   if (spec.cookieTransfer && !spec.cookies) throw Error('cookieTransfer requires cookies enabled');

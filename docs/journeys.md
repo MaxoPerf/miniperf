@@ -129,7 +129,7 @@ scenarios:
 
 For Streamable HTTP, replace the command and arguments with `url`. Scope access to trusted servers. Tool calls can have external effects. Verify the outcome before retrying a failed call.
 
-Project hooks accept lists of calls at `beforeUser`, `beforeIteration`, `afterIteration` and `afterUser`. Scenarios accept `before` and `after`. Leaf steps also support `onFailure`. Within one run, users can publish and await values, increment counters, push and pop queue items, and meet at a barrier. Set timeouts so a missing participant does not stall the run.
+Within one run, users can publish and await values, increment counters, push and pop queue items, and meet at a barrier. Set timeouts so a missing participant does not stall the run.
 
 ## Connect an editor agent
 
@@ -261,3 +261,42 @@ browser:
 For video, install the Playwright encoder with `node_modules/.bin/playwright-core install ffmpeg` in the source checkout. Each session writes under `out/user-N/session-*/`. The HAR contains request methods, origins, paths, response status and timing data. It omits query strings, cookies, headers and bodies. Paths can still identify users. Traces, screenshots and video can contain sensitive page content. Keep those files private.
 
 Use `- screenshot: receipt.png` for a named capture. Use `- upload: { css: 'input[type=file]', file: fixtures/receipt.txt }` to pick a file. File uploads require literal paths inside the YAML project directory. Recompile after changing a file. File actions and page scripts require `--trust-tools`.
+
+## Add a hook to every HTTP request
+
+Declare a tool once and save its return value in `step.headers`. The runner merges those headers after resolving the request and authentication. A null value removes a header. Review the project before using `--trust-tools`.
+
+```yaml
+tools:
+  policy: ./policy.mjs
+hooks:
+  beforeRequest:
+    - call: policy.headers
+      save: step.headers
+scenarios:
+  catalog:
+    steps:
+      - request: { url: "http://127.0.0.1:41417/api/books", status: 200 }
+```
+
+Save this as `policy.mjs` next to the YAML and start the library fixture from the first example.
+
+```js
+export function headers(args, {user, run, hook, signal}) {
+  signal.throwIfAborted();
+  return { "X-Reader": String(user.id), "X-Run": run.id, "X-Debug": null };
+}
+```
+
+A successful request exposes `step.response.status` to `afterRequest`. Request timings exclude these hooks. Use a project hook pair such as `beforeUser` and `afterUser` around any of the following phases.
+
+| Phase | When it runs |
+| --- | --- |
+| Run | Once around all local users |
+| User, Iteration | Around each admitted user and iteration |
+| Transaction, Step | Around a transaction and each executable leaf |
+| Request | Around an API request including its redirects |
+| Browser | Around the first browser launch for a user |
+| Tool, Decision | Around a direct tool step or runtime AI evaluation |
+
+Project `after` hooks run during cleanup even if work fails. Scenario, transaction and leaf `hooks` accept `before`, `after`, `onFailure`, `onCancel` and `teardown`. Scenario `after` runs on every exit. Leaf and transaction `after` run on success. Use `teardown` for unconditional cleanup. Project `onFailure`, `onCancel` and `teardown` apply once to the whole run. Hook calls run in declaration order. Cancellation gives each cleanup list a fresh registry with a five-second deadline. Keep cleanup idempotent and avoid relying on an open browser after cancellation.

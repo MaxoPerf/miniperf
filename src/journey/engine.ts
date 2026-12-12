@@ -1,3 +1,4 @@
+import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,localFile} from './dependencies.js';
 import {createPacer} from './pacing.js';
 import {randomUUID} from 'node:crypto';
@@ -94,7 +95,9 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
   positive(total,'local user count',10000);
   if(!options.trustTools && (project.tools||project.mcp)) throw Error('Review project tools and enable --trust-tools to execute them');
+  validateHooks(project.hooks,'project');
   for(const plan of plans) {
+    validateHooks(plan.scenario.hooks,'scenario');
     const opts={...browserOptions(project.browser),...browserOptions(plan.scenario.browser)};
     if(['trace','video','har'].some(k=>k in opts)) throw Error('Use browser.recording to save artifacts under the run directory');
     if(!options.trustTools && ['executablePath','wsEndpoint','cdp','recording'].some(k=>k in opts))
@@ -105,6 +108,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         const s=fields(value,'step');
         if(!options.trustTools && ['upload','screenshot','scriptEval','storeEval','assertEval'].some(key=>key===s.action||Object.hasOwn(s,key)))
           throw Error('Review browser files and scripts before enabling --trust-tools');
+        validateHooks(s.hooks,s.transaction!==undefined?'transaction':'step');
         const sharedAction=Object.keys(sharedFields).find(k=>Object.hasOwn(s,k));
         const actions=['transaction','if','repeat','for-each','call','ai','request','assert',...Object.keys(sharedFields)];
         if(actions.filter(k=>Object.hasOwn(s,k)).length+Number(isBrowserStep(s))!==1) throw Error('Expected exactly one step action in '+plan.name);
@@ -161,19 +165,22 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     const iteration=vars.user(id,scenario);
     const cookies=new Map<string,string>();
     let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
-    const session=async()=>browser??=await launchBrowser(browserName,{...browserOptions(project.browser),...browserOptions(scenario.browser)},signal,
-      options.trustTools?join(options.directory,'user-'+id):undefined);
     const tools=options.trustTools?createTools(project,root,signal):undefined;
     let scope:Fields={};
     const resolve=(value:unknown)=>interpolate(value,scope);
-    async function hook(source:unknown,event:string) {
-      if(source===undefined) return;
-      for(const item of list(fields(source,'hooks')[event]??[],event)) {
-        const spec=fields(item,'hook');
-        if(!tools||typeof spec.call!=='string') throw Error('Expected trusted tool hook');
-        const result=await tools.call(spec.call,fields(resolve(spec.with??{}),'hook arguments'),{page:browser?.page,getPage:async()=>(await session()).page,user:scope.user});
-        if(typeof spec.save==='string') assign(scope,spec.save,result);
-      }
+    let opening=false;
+    const hooks=lifecycle(project,root,signal,tools,()=>scope,()=>({
+      page:browser?.page,user:scope.user,run,...(opening?{}:{getPage:async()=>(await session()).page})
+    }));
+    async function session():Promise<Awaited<ReturnType<typeof launchBrowser>>> {
+      if(browser) return browser;
+      if(opening) throw Error('Browser launch already in progress');
+      opening=true;
+      try {
+        return await hooks.phase('Browser',async()=>browser=await launchBrowser(browserName,
+          {...browserOptions(project.browser),...browserOptions(scenario.browser)},signal,
+          options.trustTools?join(options.directory,'user-'+id):undefined));
+      } finally {opening=false;}
     }
     async function measure(kind:SampleObservation['sampleKind'],label:string,stepLabel:string|undefined,fn:()=>Promise<unknown>) {
       const start=performance.now();
@@ -231,7 +238,8 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         const s=fields(raw,'step');
         if(s.transaction!==undefined) {
           const label=String(s.transaction);
-          await measure('transaction',label,undefined,()=>walk(list(s.steps,label),label,[...headers,s.headers]));
+          await measure('transaction',label,undefined,()=>hooks.phase('Transaction',()=>
+            hooks.local(s.hooks,'transaction',()=>walk(list(s.steps,label),label,[...headers,s.headers]))));
           continue;
         }
         if(s.repeat!==undefined||s['for-each']!==undefined) {
@@ -243,24 +251,25 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           continue;
         }
         const label=String(s.label??s.id??('Step '+(index+1)));
-        await measure('step',transaction,label,async()=>{
-          await hook(s.hooks,'before');
-          let result:unknown;
-          try {
+        await measure('step',transaction,label,()=>hooks.phase('Step',()=>
+          hooks.local(s.hooks,'step',async()=>{
+            let result:unknown;
             if(s.request!==undefined) {
               const spec=fields(resolve(s.request),'request');
-              const resolvedHeaders=mergeHeaders(...headers.map(resolve));
               const context=spec.cookieTransfer?(await session()).page.context():undefined;
-              const response=await measure('request',transaction,label,async()=>{
-                const r=await request(spec,{headers:resolvedHeaders,signal,cookies,maxResponseBytes:options.maxResponseBytes},context);
+              const response=await hooks.phase('Request',()=>measure('request',transaction,label,async()=>{
+                const step=fields(scope.step,'step');
+                const r=await request(spec,{headers:mergeHeaders(...headers.map(resolve)),headerOverrides:step.headers,
+                  signal,cookies,maxResponseBytes:options.maxResponseBytes},context);
+                step.response={status:r.status};
                 if(r.status>=400 && !expectsStatus(spec))
                   throw Object.assign(Error('HTTP '+r.status),{status:r.status});
                 return r;
-              }) as Awaited<ReturnType<typeof request>>;
+              })) as Awaited<ReturnType<typeof request>>;
               for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
               result=response;
             } else if(typeof s.call==='string' && tools) {
-              result=await tools.call(s.call,fields(resolve(s.with??{}),'tool arguments'),{page:browser?.page,getPage:async()=>(await session()).page,user:scope.user,run});
+              result=await hooks.phase('Tool',()=>tools.call(s.call as string,fields(resolve(s.with??{}),'tool arguments'),{page:browser?.page,getPage:async()=>(await session()).page,user:scope.user,run}));
             } else if(s.ai!==undefined && provider) {
               const ai=typeof s.ai==='string'?{instruction:s.ai}:fields(s.ai,'ai');
               const instruction=[...list(ai.directives??[],'directives'),ai.instruction].join('\n');
@@ -270,10 +279,10 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               const access=Array.isArray(ai.tools)&&ai.tools.length
                 ?tools!.aiAccess(ai.tools,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
                 :undefined;
-              result=await evaluateRuntime({...ai,instruction,input:resolve(ai.input)},active.page,
+              result=await hooks.phase('Decision',()=>evaluateRuntime({...ai,instruction,input:resolve(ai.input)},active.page,
                 (prompt,evidence,stepSignal)=>provider.decide(prompt,evidence,stepSignal,access),signal,{
                 budget,onReceipt:receipt=>receipts.push(JSON.stringify({scenario:name,step:label,userId:id,...receipt}))
-              });
+              }));
             } else if(sharedSteps.has(s)) {
               const action=sharedSteps.get(s)!;
               const spec=fields(resolve(s[action]),action);
@@ -307,54 +316,54 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               result=await active.execute(resolved);
             }
             if(typeof s.save==='string') assign(scope,s.save,result);
-            await hook(s.hooks,'after');
-          } catch(e) {
-            await hook(s.hooks,'onFailure');
-            throw e;
-          }
-        });
+          })));
       }
     }
-    let started=false;
     try {
-      for(let i=1;await pacer.admit(index,i);i++) {
-        signal.throwIfAborted();
-        scope=iteration(i);
-        started=true;
-        if(i===1) await hook(project.hooks,'beforeUser');
-        await hook(project.hooks,'beforeIteration');
-        await hook(scenario.hooks,'before');
-        const headers=[project.headers,scenario.headers];
-        try {
-          if(plan.steps.every(s=>fields(s,'step').transaction!==undefined)) await walk(plan.steps,name,headers);
-          else await measure('transaction',name,undefined,()=>walk(plan.steps,name,headers));
-          completed++;
-        } catch(e) {
-          failed++;
-          throw e;
-        } finally {
-          await hook(scenario.hooks,'after');
-          await hook(project.hooks,'afterIteration');
+      if(!await pacer.admit(index,1)) return;
+      scope=iteration(1);
+      await hooks.phase('User',async()=>{
+        for(let i=1;;i++) {
+          signal.throwIfAborted();
+          if(i>1){
+            if(!await pacer.admit(index,i)) break;
+            scope=iteration(i);
+          }
+          try {
+            await hooks.phase('Iteration',()=>hooks.local(scenario.hooks,'scenario',async()=>{
+              const headers=[project.headers,scenario.headers];
+              if(plan.steps.every(s=>fields(s,'step').transaction!==undefined)) await walk(plan.steps,name,headers);
+              else await measure('transaction',name,undefined,()=>hooks.phase('Transaction',()=>walk(plan.steps,name,headers)));
+            }));
+            completed++;
+          } catch(error) {
+            failed++;
+            throw error;
+          }
         }
-      }
-    } finally {
-      try { if(started) await hook(project.hooks,'afterUser'); }
-      finally { await Promise.all([browser?.close(),tools?.close()]); }
-    }
+      });
+    } finally {await Promise.all([browser?.close(),tools?.close()]);}
   }
   let id=0;
+  const runTools=options.trustTools&&project.hooks?createTools(project,root,signal):undefined;
+  const state={run,config:vars.config,shared:vars.shared.values,env:options.env??{},secret:options.secrets??{}};
+  const hooks=lifecycle(project,root,signal,runTools,()=>state,()=>({run}));
   try {
-    const jobs=plans.flatMap(plan=>{
-      const pacer=createPacer(plan.pacing,plan.concurrency*plan.browsers.length,signal);
-      let index=0;
-      return plan.browsers.flatMap(browser=>Array.from({length:plan.concurrency},()=>user(plan,++id,browser,pacer,index++)));
+    return await hooks.phase('Run',async()=>{
+      const jobs=plans.flatMap(plan=>{
+        const pacer=createPacer(plan.pacing,plan.concurrency*plan.browsers.length,signal);
+        let index=0;
+        return plan.browsers.flatMap(browser=>Array.from({length:plan.concurrency},()=>user(plan,++id,browser,pacer,index++)));
+      });
+      const results=await Promise.allSettled(jobs);
+      const rejected=results.find(r=>r.status==='rejected');
+      if(rejected) throw rejected.reason;
+      return {users:id,completed,failed,directory:options.directory};
     });
-    const results=await Promise.allSettled(jobs);
-    const rejected=results.find(r=>r.status==='rejected');
-    if(rejected) throw Error(vars.redact(rejected.reason instanceof Error?rejected.reason.message:'Journey failed'));
-    return {users:id,completed,failed,directory:options.directory};
+  } catch(error) {
+    throw Error(vars.redact(error instanceof Error?error.message:'Journey failed'));
   } finally {
-    await writer.finalize();
+    try {await runTools?.close();} finally {await writer.finalize();}
     if(receipts.length) await writeFile(join(options.directory,run.id+'.ai.ldjson'),receipts.join('\n')+'\n',{flag:'wx',mode:0o600});
   }
 }
