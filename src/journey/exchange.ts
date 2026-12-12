@@ -147,6 +147,7 @@ export async function restoreJourney(bundle:ReturnType<typeof checked>,destinati
 
 const help=`miniperf project pin-flows [project.yaml] --scenario NAME [--restore SNAPSHOT | --only PINNED_PATH | --element PAGE.NAME] [--show-source] [--apply --revision SHA256]
 miniperf project schema [project|lock|bundle]
+miniperf project import-ai FILE --output NEW.yaml [--json]
 miniperf project import-mcp [project.yaml] [--from .mcp.json] [--server NAME --method NAME]
 miniperf project tools [project.yaml] [--connect NAMESPACE --trust-tools]
 miniperf project pack [project.yaml] [--output FILE --revision SHA256]
@@ -166,6 +167,7 @@ export async function exchangeCommand(args:string[]){
     console.log(JSON.stringify(contract.schema,null,2));
     return 0;
   }
+  if(args[0]==='import-ai') return (await import('./import-ai.js')).importAICommand(args.slice(1));
   if(args[0]==='import-mcp') return (await import('./import-mcp.js')).importMcp(args.slice(1));
   if(args[0]==='tools') return (await import('./tool-catalog.js')).toolCommand(args.slice(1));
   const {positionals:[action,path,local,...extra],values}=parseArgs({args,allowPositionals:true,options:{

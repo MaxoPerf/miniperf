@@ -119,3 +119,20 @@ test('live assertions see loop variables and cancellation interrupts an empty lo
   await assert.rejects(compileJourney(file,{...options,signal:AbortSignal.timeout(50)}),{name:'TimeoutError'});
   assert.deepEqual(traffic,['/visit/checked']);
 });
+
+test('imported branches execute exactly once each on their own visit during live compile and frozen replay',native,async t=>{
+  const {importAIInstructions}=await import('@maxoperf/miniperf');
+  const {file,lock,save,traffic,origin,options,replay}=await fixture(t);
+  const {yaml,lines}=importAIInstructions([
+    '# Two visits','1. Repeat 2 times:',
+    '  2. If loop.first: @compiled Open '+origin+'/visit/first',
+    '  3. Otherwise:', '    4. Open '+origin+'/visit/later'
+  ].join('\n'));
+  await save(parse(yaml).scenarios.main.steps);
+  assert.deepEqual(traffic,[]);
+  await compileJourney(file,options);
+  assert.deepEqual(traffic,['/visit/first','/visit/later']);
+  assert.deepEqual((await parseResult(lock)).map(row=>row.id),[lines[2].id,lines[3].id]);
+  await replay();
+  assert.deepEqual(traffic,['/visit/first','/visit/later','/visit/first','/visit/later']);
+});

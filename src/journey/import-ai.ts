@@ -1,0 +1,182 @@
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
+import { stringify } from 'yaml';
+import { condition } from './conditions.js';
+import { assertSafePrompt } from './compile.js';
+import { readUse } from './flows.js';
+import { publish } from './starter.js';
+
+type Step = Record<string, unknown>;
+type Frame = { body: Step[]; line: number };
+const limit = 1_048_576;
+function fail(line: number, reason: string): never {
+  throw Error('AI instructions line ' + line + ': ' + reason);
+}
+
+// The delimiter in If value == "Sale: 5": Click #buy is the second colon.
+function splitBlock(text: string) {
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === ':' && (!text[i + 1] || /\s/.test(text[i + 1])))
+      return [text.slice(0, i).trim(), text.slice(i + 1).trim()];
+  }
+  return [];
+}
+
+/** Pure source conversion. No dependency reads, inference or browser actions. */
+export function importAIInstructions(raw: string) {
+  if (Buffer.byteLength(raw) > limit || raw.includes('\0')) fail(1, 'Use a UTF-8 document up to 1 MiB.');
+  const steps: Step[] = [];
+  const lines: { line: number; id: string }[] = [];
+  const occurrences = new Map<string, number>();
+  const frames: Frame[] = [{ body: steps, line: 1 }];
+  function close(depth: number) {
+    while (frames.length > depth + 1) {
+      const ended = frames.pop()!;
+      if (!ended.body.length) fail(ended.line, 'Expected an indented body.');
+    }
+  }
+  function append(text: string, depth: number, line: number) {
+    if (depth > 4 || !frames[depth]) fail(line, 'Indent only under a block, at most four levels.');
+    if (text.length > 8192 || lines.length >= 10000)
+      fail(line, 'Split long instructions into smaller projects.');
+    const body = frames[depth].body;
+    const prefix = /^@(runtime|compiled)\s+(.+)$/i.exec(text);
+    const mode = prefix?.[1].toLowerCase();
+    const instruction = prefix?.[2] ?? text;
+    if (instruction.startsWith('@')) fail(line, 'Expected @compiled or @runtime followed by an instruction.');
+    if (/^(if|repeat|else|otherwise)\b/i.test(instruction)) {
+      if (mode) fail(line, 'Put the mode on an action inside the block.');
+      const [header, child] = splitBlock(instruction);
+      if (!header) fail(line, 'End the block header with a colon.');
+      const nested: Step[] = [];
+      const repeat = /^repeat\s+([1-9]\d*)\s+times?$/i.exec(header);
+      if (/^(else|otherwise)$/i.test(header)) {
+        const prior = body.at(-1);
+        if (!prior || !Object.hasOwn(prior, 'if') || prior.else)
+          fail(line, 'Expected a matching If at this depth.');
+        prior.else = nested;
+      } else if (repeat && Number.isSafeInteger(Number(repeat[1]))) {
+        body.push({ id: identify(header, line), repeat: Number(repeat[1]), steps: nested });
+      } else if (/^if\s+/i.test(header)) {
+        const predicate = header.slice(2).trim();
+        try {
+          condition(predicate);
+        } catch {
+          fail(line, 'Use a native boolean expression after If.');
+        }
+        body.push({ id: identify(header, line), if: predicate, then: nested });
+      } else fail(line, 'Expected Repeat N times, If, Otherwise or Else.');
+      frames.push({ body: nested, line });
+      if (child) append(child, depth + 1, line);
+      return;
+    }
+    const id = identify(instruction, line);
+    if (/^use(?:\s|$)/i.test(instruction)) {
+      assertSafePrompt(
+        instruction.replace(/\b([a-z_]\w*)\s*=\s*secret:[\w.-]+(?=\s*(?:,|$))/gi, '$1'),
+        'AI instructions line ' + line,
+      );
+      let call;
+      try {
+        call = readUse(instruction);
+      } catch {
+        fail(line, 'Check the flow name and arguments.');
+      }
+      if (!call) fail(line, 'Expected a flow name.');
+      body.push({ id, ...call, ...(mode ? { mode } : {}) });
+      return;
+    }
+    assertSafePrompt(instruction, 'AI instructions line ' + line);
+    const ai: Step = { instruction };
+    if (mode) ai.mode = mode;
+    if (mode === 'runtime') {
+      if (instruction.length > 2000) fail(line, 'Shorten the runtime instruction.');
+      if (/^(assert|check|verify)\s/i.test(instruction)) ai.action = 'assert';
+      else if (/^(click|select|tap|scroll)\s/i.test(instruction)) ai.action = 'act';
+      else fail(line, 'Use an explicit runtime assertion or action. Author type and read in YAML.');
+    }
+    body.push({ id, ai });
+  }
+  function identify(text: string, line: number) {
+    const hash = createHash('sha256').update(text).digest('hex').slice(0, 20);
+    const occurrence = (occurrences.get(hash) ?? 0) + 1;
+    occurrences.set(hash, occurrence);
+    const id = 'ai-' + hash + '-' + occurrence;
+    lines.push({ line, id });
+    return id;
+  }
+  for (const [index, source] of raw.split(/\r?\n/).entries()) {
+    const line = index + 1;
+    if (!source.trim()) continue;
+    if (source.length > 8192) fail(line, 'Shorten the source line.');
+    if (source.trimStart().startsWith('#')) {
+      close(0);
+      if (frames[0].body !== steps && !frames[0].body.length) fail(frames[0].line, 'Empty transaction.');
+      const transaction = source.trim().replace(/^#+\s*/, '');
+      if (!transaction) fail(line, 'Expected a transaction name.');
+      const body: Step[] = [];
+      steps.push({ transaction, steps: body });
+      frames[0] = { body, line };
+      continue;
+    }
+    const unnumbered = source.replace(/^(\s*)(?:step\s*)?\d+\s*[:.)][ \t]?/i, '$1');
+    const spaces = unnumbered.match(/^[ \t]*/)![0].replaceAll('\t', '  ').length;
+    if (spaces % 2 || !unnumbered.trim()) fail(line, 'Use two spaces per level and a nonempty instruction.');
+    close(spaces / 2);
+    append(unnumbered.trim(), spaces / 2, line);
+  }
+  close(-1);
+  return { yaml: stringify({ version: 1, scenarios: { main: { steps } } }, { lineWidth: 0 }), lines };
+}
+
+const help = 'miniperf project import-ai FILE --output NEW.yaml [--json]';
+export async function importAICommand(args: string[]) {
+  const { positionals, values } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      output: { type: 'string', short: 'o' },
+      json: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) {
+    console.log(help);
+    return 0;
+  }
+  if (positionals.length !== 1 || !values.output || !/(?<!\.lock)\.ya?ml$/i.test(values.output))
+    throw Error(help);
+  const input = await open(positionals[0], constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  let raw: string;
+  try {
+    const stat = await input.stat();
+    if (!stat.isFile() || stat.size > limit) throw Error('Use a regular UTF-8 file up to 1 MiB.');
+    const data = Buffer.alloc(stat.size + 1);
+    let offset = 0;
+    while (offset < data.length) {
+      const { bytesRead } = await input.read(data, offset, data.length - offset, null);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    if (offset !== stat.size) throw Error('Input changed while reading. Review the file and retry.');
+    raw = new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(0, offset));
+  } finally {
+    await input.close();
+  }
+  const { yaml, lines } = importAIInstructions(raw);
+  await publish(values.output, yaml);
+  console.log(
+    values.json
+      ? JSON.stringify({ lines })
+      : 'Created a draft. Review the YAML and run miniperf plan before compiling.',
+  );
+  return 0;
+}

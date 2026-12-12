@@ -19,6 +19,44 @@ node ../../dist/cli.js run --frozen --trust-tools --json
 
 Stop the fixture with Ctrl+C. The run prints a JSON summary with one completed iteration and the directory containing the measured LDJSON samples. Use `--plain` to stream individual outcomes. For a different project, give the YAML file as the first argument after the command.
 
+## Import indented AI instructions
+
+Start with [the library instructions](../examples/journey/reserve.txt). The first visit clicks by CSS. The second uses the button name. Start `node examples/journey/server.mjs` in one terminal. From the checkout root in a second terminal, create a new draft and check the plan.
+
+```sh
+node dist/cli.js project import-ai examples/journey/reserve.txt --output reserve.yaml --json
+node dist/cli.js plan reserve.yaml
+```
+
+Open `reserve.yaml` and review the target, modes and loop count. The importer creates scenario `main` without browsing, reading dependencies or contacting a model. An existing output file stays untouched. Expect three action steps across both branches. Compile and replay the reviewed example with Chrome.
+
+```sh
+node dist/cli.js compile reserve.yaml
+node dist/cli.js run reserve.yaml --frozen --json
+```
+
+One completed iteration includes two visits. Stop the fixture with Ctrl+C. Keep the draft and `reserve.lock.yaml` together if you want to replay them.
+
+### Write the input
+
+Use a regular UTF-8 file up to 1 MiB. Keep credentials outside the file. The draft preserves authored text, including any sensitive values you enter.
+
+- Start a transaction with `# Name`. Line numbers such as `1.`, `2)` and `Step 3:` are optional. Indent with two spaces or one tab per level, up to four levels.
+- Put a child below `Repeat 2 times:`, or on the same line after a space. Pair `If loop.first:` with an optional `Otherwise:` or `Else:` at the same depth. Use a native boolean expression. Rewrite free-form conditions like “if the banner is visible” before importing. A misplaced child fails with a source line number.
+- Prefix an action with `@compiled` or `@runtime`. Runtime instructions beginning with Assert, Check or Verify become assertions. Click, Select, Tap and Scroll become runtime actions. Write runtime reads and typed input directly in YAML. Check provider permissions before executing a runtime draft.
+- Use `Use Login with PASSWORD=secret:READER` for a named flow. Place the matching file under `flows/` beside the generated YAML before planning. The import does not fetch a workspace library.
+
+### Map source lines in an editor
+
+```js
+import { importAIInstructions } from '@maxoperf/miniperf';
+
+const { yaml, lines } = importAIInstructions('Repeat 2 times: Click #reserve');
+console.log(lines.map(item => item.line)); // [1, 1]
+```
+
+The SDK returns YAML in memory. The CLI writes YAML to a new file and returns only the line map with `--json`. A block and an inline action can share a line number. Transaction headings and Else separators have no independent step ID. IDs use the text and occurrence number, so renumbering or inserting unrelated lines preserves them. Review identical lines if you insert a duplicate. This imports plain text. Existing MaxoPerf pins, compilation answers, line IDs and manual edits require separate migration.
+
 ## Run a project by filename
 
 The CLI recognizes a local YAML or JSON file with a top-level `version: 1` and `steps` in a named scenario. Put the file first, followed by any run options. These two forms use the same runner. Choose one to avoid sending traffic twice.

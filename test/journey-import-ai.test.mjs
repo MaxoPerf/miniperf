@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { parse } from 'yaml';
+import { importAIInstructions } from '../dist/index.js';
+
+const example = readFileSync('examples/journey/reserve.txt', 'utf8');
+test('numbered instructions keep grouping, source positions and distinct stable identities', () => {
+  const text = example + '# Review\r\n@runtime Assert the book is reserved\r\nUse Checkout\r\n';
+  const { yaml, lines } = importAIInstructions(text);
+  const [book, review] = parse(yaml).scenarios.main.steps;
+  assert.equal(book.transaction, 'Reserve a book');
+  const [loop] = book.steps;
+  assert.equal(loop.repeat, 2);
+  assert.equal(loop.steps[1].if, 'loop.first');
+  assert.equal(loop.steps[1].then[0].ai.mode, 'compiled');
+  assert.equal(loop.steps[1].else[0].ai.instruction, 'Click button "Reserve book"');
+  assert.equal(review.steps[0].ai.action, 'assert');
+  assert.equal(review.steps[0].ai.mode, 'runtime');
+  assert.equal(review.steps[1].use, 'Checkout');
+  assert.deepEqual(
+    lines.map((l) => l.line),
+    [2, 3, 4, 5, 6, 8, 9],
+  );
+  const reordered = importAIInstructions('Click #other\n' + text);
+  assert.deepEqual(
+    reordered.lines.slice(1).map((l) => l.id),
+    lines.map((l) => l.id),
+  );
+  const flow = importAIInstructions('Use Login with PASSWORD=secret:READER');
+  assert.equal(parse(flow.yaml).scenarios.main.steps[0].with.PASSWORD, '${secret.READER}');
+  const duplicate = importAIInstructions('Repeat 2 times: Click #a\nClick #a').lines;
+  assert.equal(new Set(duplicate.map((i) => i.id)).size, 3);
+  assert.deepEqual(
+    duplicate.map((l) => l.line),
+    [1, 1, 2],
+  );
+  const quoted = importAIInstructions('If value == "Sale: 5": Click #buy');
+  assert.equal(parse(quoted.yaml).scenarios.main.steps[0].if, 'value == "Sale: 5"');
+});
+
+test('rejects broken blocks and unsupported decisions without exposing the input', () => {
+  for (const text of [
+    'Otherwise: Click #a',
+    'Repeat 2 times:',
+    '  Click #a',
+    'Click #a\n  Click #b',
+    'If the banner is visible: Click #a',
+    'If true: Click #a\nElse: Click #b\nElse: Click #c',
+    'Use',
+    'Use Login with PASSWORD=PRIVATE',
+    '@runtime Enter PRIVATE',
+    '@runtime Repeat 2 times: Click #a',
+    '@other Click #a',
+    'Repeat many times: Click #a',
+    'Repeat 1 time:\n  Repeat 1 time:\n    Repeat 1 time:\n      Repeat 1 time:\n        Repeat 1 time:\n          Click #a',
+    'Click #a\n# Next\n  Click #b',
+    'Type "PRIVATE" into #password',
+    'Click #a\n   Click #b',
+    '# empty',
+  ]) {
+    assert.throws(
+      () => importAIInstructions(text),
+      (e) => /line \d+/i.test(e.message) && !e.message.includes('PRIVATE'),
+      text,
+    );
+  }
+});
+
+test('CLI imports without inference, does not overwrite and compiles the example offline', (t) => {
+  const dir = mkdtempSync(resolve('.import-ai-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cli = (...args) =>
+    spawnSync(process.execPath, [resolve('dist/cli.js'), ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 15000,
+    });
+  writeFileSync(join(dir, 'steps.txt'), example);
+  const args = ['project', 'import-ai', 'steps.txt', '--output', 'demo.yaml', '--json'];
+  const result = cli(...args);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).lines, importAIInstructions(example).lines);
+  assert.doesNotMatch(result.stdout, /reserve|41417/i);
+  assert.equal(existsSync(join(dir, 'demo.lock.yaml')), false);
+  writeFileSync(join(dir, 'steps.txt'), 'Click #changed');
+  assert.notEqual(cli(...args).status, 0);
+  assert.equal(readFileSync(join(dir, 'demo.yaml'), 'utf8'), importAIInstructions(example).yaml);
+  const compiled = cli('compile', 'demo.yaml', '--json');
+  assert.equal(compiled.status, 0, compiled.stderr);
+  assert.equal(parse(readFileSync(join(dir, 'demo.lock.yaml'), 'utf8')).scenarios.main.steps.length, 3);
+});

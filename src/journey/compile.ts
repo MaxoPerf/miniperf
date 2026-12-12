@@ -166,7 +166,7 @@ function deterministic(line:string): unknown[] | undefined {
   return undefined;
 }
 
-function assertSafePrompt(input:string, where:string) {
+export function assertSafePrompt(input:string, where:string) {
   const plain = input.replace(/\$\{secret\.[\w.-]+\}/gi,'');
   if (/\b(?:bearer|basic)\s+\S+|\b(?:authorization|token|password|passcode|secret|api[-_ ]?key|cookie)\s*[:=]\s*\S+|https?:\/\/[^\s/]*@|https?:\/\/\S*[?#]/i.test(plain) ||
       /\b(?:type|enter|fill)\b.*\b(?:password|passcode|secret|access token|api key)\b/i.test(plain) && plain === input) {

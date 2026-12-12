@@ -1,0 +1,6 @@
+# Reserve a book
+1. Repeat 2 times:
+  2. Open http://127.0.0.1:41417/record
+  3. If loop.first:
+    4. @compiled Click CSS #reserve
+  5. Otherwise: Click button "Reserve book"

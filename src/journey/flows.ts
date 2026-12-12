@@ -50,7 +50,7 @@ function splitUse(text:string){
   return delimiter?{use:body.slice(0,delimiter.index).trim(),input:body.slice(delimiter.index+delimiter[0].length)}:{use:body};
 }
 
-function readUse(text:string):Fields | undefined {
+export function readUse(text:string):Fields | undefined {
   const call=splitUse(text);
   if(!call)return;
   const {use,input}=call;
