@@ -4,18 +4,21 @@ const text=z.string().min(1).max(8192);
 export const locators=z.array(z.strictObject({
   by:z.enum(['id','name','css','xpath','linktext']),value:text
 })).min(1).max(100);
-const target=z.union([
-  z.strictObject({css:text}),z.strictObject({locators}),z.strictObject({role:text,name:text}),
+const single=z.union([
+  z.strictObject({css:text}),z.strictObject({
+    role:text,name:text,elementId:z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/).optional()
+  }),
   z.strictObject({label:text}),z.strictObject({testId:text}),z.strictObject({text})
 ]);
+export const twinTarget=z.union([single,z.strictObject({locators})]);
 const expected=z.string().max(8192);
-const check=z.union([z.strictObject({css:text,expected}),z.strictObject({locators,expected})]);
+const check=z.union([z.strictObject({target:single,expected}),z.strictObject({css:text,expected}),z.strictObject({locators,expected})]);
 const twin=z.union([
-  z.strictObject({click:target}),
+  z.strictObject({click:twinTarget}),
   z.strictObject({type:z.union([
-    z.strictObject({css:text,value:text}),z.strictObject({locators,text})
+    z.strictObject({target:single,value:text}),z.strictObject({css:text,value:text}),z.strictObject({locators,text})
   ])}),
-  z.strictObject({storeText:target}),z.strictObject({storeValue:target}),
+  z.strictObject({storeText:twinTarget}),z.strictObject({storeValue:twinTarget}),
   z.strictObject({assertText:check}),z.strictObject({assertValue:check}),
   z.strictObject({assertTitle:z.strictObject({expected})}),
   z.strictObject({assertPageContains:z.strictObject({

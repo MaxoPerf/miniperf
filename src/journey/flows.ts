@@ -1,5 +1,5 @@
 import {ActionConflict,checkSourceActions} from './source-actions.js';
-import {compiledTwin} from './twin.js';
+import {compiledTwin,twinTarget} from './twin.js';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -297,6 +297,32 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     pageUses.push({file,target,path,stamp});
     return locator;
   }
+  // The page owns only the locator. The test owns the action and all values,
+  // even when a runtime decision leaves the compiled alternative inactive.
+  function bindAlternative(ai:Fields,path:string){
+    if(!record(ai.compiled)||Object.keys(ai.compiled).length!==1)return ai;
+    const [action,field]=Object.entries(ai.compiled)[0];
+    if(!['click','storeText','storeValue','type','assertText','assertValue'].includes(action))return ai;
+    const target=record(field)?field.target:field;
+    const locator=pageLocator(target,path);
+    if(!locator)return ai;
+    const parsed=twinTarget.safeParse(locator);
+    if(!parsed.success)throw Error('Invalid compiled page locator for '+target);
+    const details=record(field)?{...field}:{};
+    delete details.target;
+    const value=parsed.data;
+    let resolved:Fields=value;
+    if(action==='type'||action==='assertText'||action==='assertValue'){
+      const key=action==='type'?'value':'expected';
+      if(Object.keys(details).length!==1||!Object.hasOwn(details,key))
+        throw Error('Expected only '+key+' alongside compiled page target');
+      resolved='locators' in value
+        ?{...value,[action==='type'?'text':'expected']:details[key]}
+        :{target:value,[key]:details[key]};
+    }else if(Object.keys(details).length)throw Error('Unexpected fields alongside compiled page target');
+    return {...ai,compiled:{[action]:resolved}};
+  }
+
   function pageTarget(step:Fields,path:string) {
     const each=step['for-each'];
     if(record(each)&&Object.hasOwn(each,'elements')){
@@ -376,8 +402,10 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         sources[output]={file,path,calls:stack};
         if (typeof step.id==='string') step.id=prefix+step.id;
         if ('ai' in step) {
-          const ai = typeof step.ai==='string'?{instruction:step.ai}:step.ai;
-          if (!record(ai)) throw Error('Invalid AI instruction');
+          const rawAI = typeof step.ai==='string'?{instruction:step.ai}:step.ai;
+          if (!record(rawAI)) throw Error('Invalid AI instruction');
+          const ai=bindAlternative(rawAI,output);
+          if(ai!==rawAI)step.ai=ai;
           const effective=[...directives,...guidance(step,file,'step'),...guidance(ai,file,'ai'),...temporary];
           const chosen=choose(choose(mode,step.mode,'step'),ai.mode,'ai');
           const pinned=compiledTwin(ai,step.save,chosen?.mode,output);

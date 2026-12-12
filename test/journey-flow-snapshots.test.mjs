@@ -96,7 +96,8 @@ test('reject a stale review, altered snapshot contents and symlinked storage',as
   assert.throws(()=>sdk.planJourney(file),/snapshot|digest/i);
 });
 
-test('Chrome clicks the reviewed page-map target for each consumer in a clean restored checkout',
+for(const source of ['browser','ai.compiled']){
+test('Chrome clicks the reviewed page-map target for each consumer in a clean restored checkout via '+source,
   {skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000},async t=>{
   const {createServer}=await import('node:http');
   const hits=[];
@@ -110,6 +111,10 @@ test('Chrome clicks the reviewed page-map target for each consumer in a clean re
   t.after(()=>{server.closeAllConnections();server.close();});
   const {root,file,write}=await fixture(t);
   const {stringify}=await import('yaml');
+  if(source==='ai.compiled')await write('flows/form.yaml',stringify({steps:[
+    {ai:{action:'act',instruction:'Choose item',compiled:{click:'shop.buy'}}},
+    {ai:'Click #finish'}
+  ]}));
   const doc=parse(await readFile(file,'utf8'));
   doc.browser={executablePath:process.env.MINIPERF_TEST_CHROME};
   for(const s of Object.values(doc.scenarios)) s.steps.unshift({go:'http://127.0.0.1:'+server.address().port+'/'});
@@ -137,6 +142,7 @@ test('Chrome clicks the reviewed page-map target for each consumer in a clean re
   }
   assert.deepEqual(hits,['/first','/second']);
 });
+}
 
 test('review a single page repair with deleted flow sources and reject revision substitution',async t=>{
   const {root,file,cli,write}=await fixture(t);

@@ -1226,9 +1226,42 @@ With the fixture still running, run `node examples/journey/page-map.mjs review.y
 | `overlap` | An ordered locator list contains a matching ID, CSS ID or link text. Review earlier fallbacks before accepting. |
 | `label` | The accessible role and name agree but the selector differs. Check the target manually. This hint has no stamp. |
 
-Only the strongest matching group appears. Multiple candidates stay visible for review. With no matches the suggestion omits the field. To accept a match, replace the AI step with an explicit step such as `- click: library.reserve-book` and compile again.
+Only the strongest matching group appears. Multiple candidates stay visible for review. With no matches the suggestion omits the field. To accept a match, [keep the instruction and bind the compiled action](#bind-an-ai-action-to-a-page-map) or replace the AI step with an explicit step such as `- click: library.reserve-book`. Compile again after editing.
 
 Review uses the observed origin, path and title. Case-insensitive `*` patterns match inside one path segment or anywhere in the title. Escape a literal star with a backslash. An empty title pattern matches any title. Query strings and fragments are ignored. Map inspection uses local files, or only the available pins for a snapshot. Maps read solely for review do not become execution dependencies. The review does not search workspace revision history, choose among ties or change a stored map.
+
+### Bind an AI action to a page map
+
+Keep the original instruction, ID and runtime option when accepting a reviewed match. Declare the map under `pages` as shown in [named-twins.yaml](../examples/journey/named-twins.yaml), then reference an element of the [library page](../examples/journey/pages/library.yaml) inside `ai.compiled`.
+
+```yaml
+- id: reserve-book
+  ai:
+    mode: compiled
+    action: act
+    instruction: Click the Reserve book button
+    compiled:
+      click: library.reserve-book
+```
+
+With the library fixture running, try the example from the repository root.
+
+```sh
+node dist/cli.js plan examples/journey/named-twins.yaml --explain --json
+node dist/cli.js compile examples/journey/named-twins.yaml --progress
+node dist/cli.js run examples/journey/named-twins.yaml --frozen --json
+```
+
+Check `pageUses` for both targets and compare the click stamp with the selector you reviewed. Expect two pinned decisions and one completed iteration with no model calls. If the stamp changes, inspect the new selector before running. [Pin the scenario](#pin-a-scenario-to-a-reviewed-flow-version) to keep the reviewed files available when upstream changes or disappears.
+
+| Intent | Example inside `compiled` | On the enclosing step |
+| --- | --- | --- |
+| Act | `click: library.reserve-book` | Set `ai.action: act` |
+| Read | `storeText: library.status` or `storeValue: form.name` | Set `ai.action: read` and `save` |
+| Assert | `assertText: {target: library.status, expected: Reserved}` | Set `ai.action: assert`. Use `assertValue` for an input. |
+| Type | `type: {target: form.name, value: Ada}` | Set `ai.action: type` and `ai.input: Ada` |
+
+The form examples assume your project declares a form map with a name field. A map supplies the selector only. Keep values and assertions in the test. Even in runtime mode the compiler validates and tracks the inactive alternative. The evaluator receives the runtime instruction without the compiled selector. Changing the mode or a dependency requires a fresh compilation.
 
 ### Repair one named page element
 

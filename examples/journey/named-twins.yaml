@@ -1,0 +1,20 @@
+version: 1
+pages:
+  library: ./pages/library.yaml
+scenarios:
+  reserve:
+    ai: {mode: compiled}
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: reserve-book
+        ai:
+          action: act
+          instruction: Click the Reserve book button
+          compiled:
+            click: library.reserve-book
+      - id: check-reservation
+        ai:
+          action: assert
+          instruction: Check that the library shows Reserved
+          compiled:
+            assertText: {target: library.status, expected: Reserved}

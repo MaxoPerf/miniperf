@@ -1,0 +1,6 @@
+match:
+  url: http://127.0.0.1:41417/record
+  title: Library
+elements:
+  reserve-book: {role: button, name: Reserve book}
+  status: {css: "#status"}

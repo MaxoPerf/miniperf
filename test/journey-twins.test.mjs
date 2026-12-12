@@ -110,3 +110,69 @@ test('live compile and frozen replay use typed, read and assertion alternatives 
   assert.equal(report.completed,1);
   assert.equal(visits,2);
 });
+
+test('named compiled alternatives preserve the AI instruction across review, mode changes and offline replay',{
+  timeout:45000,skip:!process.env.MINIPERF_TEST_CHROME
+},async t=>{
+  const {createServer}=await import('node:http');
+  const {runJourney,previewFlowSnapshot,pinJourneyFlows}=await import('@maxoperf/miniperf');
+  const {file,options:{signal}}=await setup(t);
+  const hits=[];
+  const server=createServer((req,res)=>{
+    if(req.url==='/favicon.ico')return res.writeHead(204).end();
+    hits.push(req.url);
+    res.writeHead(200,{'content-type':'text/html'}).end(
+      '<input id="name"><button id="submit" onclick="document.querySelector(\'output\').textContent=document.querySelector(\'input\').value">Send</button><output></output>');
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>server.close());
+  const map=file+'.map';
+  const page={elements:{
+    name:{locators:[{by:'id',value:'name'}]},
+    send:{role:'button',name:'Send',elementId:'submit'},
+    result:{css:'output'}
+  }};
+  await writeFile(map,stringify(page));
+  const steps=[
+    {go:'http://127.0.0.1:'+server.address().port},
+    {ai:{action:'type',instruction:'Enter name',input:'Ada',compiled:{type:{target:'form.name',value:'Ada'}}}},
+    {ai:{action:'act',instruction:'Send form',compiled:{click:'form.send'}}},
+    {ai:{action:'read',instruction:'Read result',compiled:{storeText:'form.result'}},save:'answer'},
+    {ai:{action:'assert',instruction:'Verify name',compiled:{assertValue:{target:'form.name',expected:'${answer}'}}}},
+    {ai:{action:'assert',instruction:'Verify result',compiled:{assertText:{target:'form.result',expected:'Ada'}}}}
+  ];
+  const doc={pages:{form:'shop.yaml.map'},browser:{executablePath:process.env.MINIPERF_TEST_CHROME,timeout:'3s'},
+    scenarios:{shop:{ai:{mode:'runtime'},steps}}};
+  await writeFile(file,stringify(doc));
+  const [inactive]=planJourney(file,{explain:true});
+  assert.deepEqual(inactive.pageUses.map(u=>u.target),['form.name','form.send','form.result','form.name','form.result']);
+  assert.ok(inactive.resolution.every(r=>r.compiled==='inactive'));
+  doc.scenarios.shop.ai.mode='compiled';
+  await writeFile(file,stringify(doc));
+  const preview=previewFlowSnapshot(file,'shop');
+  page.elements.send.elementId='changed';
+  await writeFile(map,stringify(page));
+  await assert.rejects(pinJourneyFlows(file,'shop',preview.revision),/review|revision/i);
+  assert.deepEqual(hits,[]);
+  page.elements.send.elementId='submit';
+  await writeFile(map,stringify(page));
+  await pinJourneyFlows(file,'shop',preview.revision);
+  await rm(map);
+  const pinned=parse(await readFile(file,'utf8'));
+  assert.deepEqual(pinned.scenarios.shop.steps,steps);
+  const suggestions=await compileJourney(file,{signal,live:true,suggestPages:true,trustTools:true});
+  assert.deepEqual(suggestions.suggestions,[]);
+  const report=await runJourney(file,{signal,trustTools:true,frozen:true,directory:file+'.out'});
+  assert.equal(report.completed,1);
+  assert.deepEqual(hits,['/','/']);
+});
+
+test('named AI targets cannot supply assertion values, input or extra actions',async t=>{
+  const {file}=await setup(t);
+  const ai={instruction:'Check value',mode:'runtime',action:'assert',compiled:{assertValue:{target:'cart.total'}}};
+  for(const element of [{css:'output',expected:'fake'},{css:'input',hooks:{}},{css:'input',value:'injected'}]){
+    await writeFile(file+'.map',stringify({elements:{total:element}}));
+    await writeFile(file,stringify({pages:{cart:'shop.yaml.map'},scenarios:{shop:{steps:[{ai}]}}}));
+    assert.throws(()=>planJourney(file),/compiled|locator/);
+  }
+});
