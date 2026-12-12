@@ -71,3 +71,38 @@ test('maps both branches and nested loops without expanding aliases or running t
   ]);
   assert.equal(editJourney(branch,[{path:[...listing.steps[2].path,'go'],value:'away'}]),branch.replace('here','away'));
 });
+
+test('named Use lines and resets remain editable, extensions and ambiguous steps stay read-only',()=>{
+  const yaml=[
+    'scenarios:', '  store:', '    steps:', '      - Use Sign in # keep',
+    '      - resetVariables: [cart]', '      - {action: ai, instruction: x}',
+    '      - {click: x, go: y}', '      - {action: unknown, click: x}', '      - {action: [click]}', ''
+  ].join('\r\n');
+  assert.deepEqual(inspectJourney(yaml).steps.map(s=>s.readOnly),[false,false,true,true,true,true]);
+  assert.equal(editJourney(yaml,[{path:[...steps,0],value:'Use Checkout'}]),yaml.replace('Use Sign in','"Use Checkout"'));
+  assert.throws(()=>editJourney(yaml,[{path:[...steps,0],value:'Not a flow'}]));
+});
+
+test('native parsing reports both action locations before expansion or dispatch and ignores payload keys',async t=>{
+  const {parseProject}=await import('../dist/journey/project.js');
+  const {mkdtempSync,writeFileSync,rmSync}=await import('node:fs');
+  const {resolve,join}=await import('node:path');
+  const dir=mkdtempSync(resolve('.action-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const header='version: 1\nscenarios:\n  store:\n    steps:\n';
+  const nested='      - if: true\n        then:\n          - click: PRIVATE\n            go: private\n';
+  assert.throws(()=>parseProject(header+nested,'source.yaml'),e=>
+    /source.yaml:8:13.*go.*click.*7:13/.test(e.message)&&!/private/i.test(e.message));
+  assert.throws(()=>parseProject(header+'      - repeat: 2\n        steps: []\n        do: []\n','source.yaml'),/source.yaml:7:9.*do.*steps.*6:9/);
+  for(const reference of ['*scenario','{steps: *body}','{steps: [*step]}']) {
+    const aliases='config: &scenario {steps: &body [&step {click: PRIVATE, go: private}]}\nscenarios: {store: '+reference+'}';
+    assert.throws(()=>parseProject(aliases,'source.yaml'),/source.yaml:1:\d+ go conflicts with click at 1:\d+/);
+  }
+  const flow='steps:\n  - use: ./missing.yaml\n    request: {url: PRIVATE}\n';
+  writeFileSync(join(dir,'flow.yaml'),flow);
+  assert.throws(()=>parseProject(header+'      - use: ./flow.yaml\n',join(dir,'source.yaml')),e=>
+    /flow.yaml:3:5.*request.*use.*2:5/.test(e.message)&&!/PRIVATE|missing.yaml/.test(e.message));
+  assert.throws(()=>parseProject(header+'      - action: click\n        request: {}\n','source.yaml'),/source.yaml:6:9/);
+  assert.throws(()=>parseProject(header+'    requests: []\n','source.yaml'),/source.yaml:5:5/);
+  assert.doesNotThrow(()=>parseProject(header+'      - request: {url: "https://example.test", json: {steps: [{click: x, go: y}]}}\n','source.yaml'));
+});

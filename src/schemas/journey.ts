@@ -2,6 +2,7 @@ import { archiveSchema, lockSchema } from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
+  controlActions,
   localEvents,
   loopEvents,
   optionsSchema,
@@ -85,24 +86,6 @@ const ai = {
     tools: list(method),
   },
 };
-const controls = [
-  'transaction',
-  'if',
-  'repeat',
-  'for-each',
-  'use',
-  'call',
-  'ai',
-  'request',
-  'assert',
-  'resetVariables',
-  'publish',
-  'await',
-  'increment',
-  'push',
-  'pop',
-  'barrier',
-];
 const block = ref('steps');
 const fields = {
   ...settings,
@@ -154,7 +137,7 @@ const fields = {
 const step = {
   type: 'object',
   properties: fields,
-  ...one([...controls, 'action', ...browserActions]),
+  ...one([...controlActions, 'action', ...browserActions]),
   allOf: [
     { if: { required: ['transaction'] }, then: { required: ['steps'] } },
     { if: { required: ['if'] }, then: { required: ['then'] } },

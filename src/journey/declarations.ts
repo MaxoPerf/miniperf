@@ -168,3 +168,22 @@ export const projectEvents = [
   ...phases.flatMap((phase) => ['before' + phase, 'after' + phase]),
   ...cleanup,
 ];
+
+export const controlActions = [
+  'transaction',
+  'if',
+  'repeat',
+  'for-each',
+  'use',
+  'call',
+  'ai',
+  'request',
+  'assert',
+  'resetVariables',
+  'publish',
+  'await',
+  'increment',
+  'push',
+  'pop',
+  'barrier',
+] as const;

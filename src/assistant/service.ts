@@ -1,3 +1,4 @@
+import {ActionConflict} from '../journey/source-actions.js';
 import {compilationInputs,dependencyHashes} from '../journey/dependencies.js';
 import {parseDocument} from 'yaml';
 import {explainProject,parseProject,summarizeProject} from '../journey/project.js';
@@ -130,6 +131,9 @@ export class AssistantService {
       const baseDigest = digest(JSON.stringify([file.path, digest(file.text), digest(proposed), [...inputs]]));
       return {baseDigest, validation:{valid:true, diagnostics:[], plan:redact(plan)}};
     } catch (error) {
+      if (error instanceof ActionConflict) {
+        return {validation:{valid:false, diagnostics:[error.diagnostic]}};
+      }
       const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined;
       let message = 'Configuration could not be validated';
       if (error instanceof WorkspaceSourceError) message = error.message;

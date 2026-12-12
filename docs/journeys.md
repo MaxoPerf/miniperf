@@ -280,6 +280,12 @@ if (step && !step.readOnly) {
 
 Source inspection returns step locations and read-only flags. An empty draft can be edited before it has executable steps. Scalar edits preserve surrounding text. Use a text editor for structural changes or unsupported constructs.
 
+### Change a named flow without losing comments
+
+For a line such as `- Use Cart # customer path`, pass the step's own path to `editJourney`. For `- ai: Use Cart`, append `'ai'` to that path. The [SDK example](../examples/journey/edit-flow.mjs) changes one call from Cart to Checkout, checks the surrounding text byte for byte and confirms both resolved AI steps came from the new flow. Run `node examples/journey/edit-flow.mjs` in a built checkout. It writes only a temporary project and makes no requests.
+
+If a mapping contains two actions, `miniperf plan` reports both locations. For example, a diagnostic like `flow.yaml:3:5 request conflicts with use at 2:5` points to the second key first. Move the request to a separate list item. These checks also cover nested branches, loops and imported flows. Request bodies and tool arguments can still contain keys named after actions.
+
 To create a file through MCP, start the server with `--allow-writes` and call `project_create` with a filename such as `demo.yaml` and the proposed YAML in `content`. Review the proposal before accepting the client prompt. Creation only accepts new YAML files at the workspace root. It cannot replace an existing project or lock.
 
 ## Understand a frozen run

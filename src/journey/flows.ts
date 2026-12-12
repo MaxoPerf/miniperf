@@ -1,8 +1,9 @@
+import {ActionConflict,checkSourceActions} from './source-actions.js';
 import {compiledTwin} from './twin.js';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { parseDocument } from 'yaml';
+import {LineCounter,parseDocument} from 'yaml';
 
 type Fields = Record<string, unknown>;
 export interface FlowPin { sha256: string; content: string }
@@ -221,14 +222,18 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     pins[key]={sha256,content};
     return key;
   }
-  function document(key:string) {
-    const cached=documents.get(key);
+  function document(key:string,kind:'flow'|'page') {
+    const cacheKey=kind+':'+key;
+    const cached=documents.get(cacheKey);
     if (cached) return cached;
-    const doc = parseDocument(pins[key].content,{prettyErrors:false});
-    if (doc.errors.length || doc.warnings.length) throw Error(`Invalid YAML in ${key} at line ${(doc.errors[0]??doc.warnings[0]).linePos?.[0]?.line??1}`);
+    const lines=new LineCounter();
+    const doc = parseDocument(pins[key].content,{prettyErrors:false,lineCounter:lines});
+    const issue=doc.errors[0]??doc.warnings[0];
+    if(issue){const {line,col}=lines.linePos(issue.pos[0]);throw Error(key+':'+line+':'+col+' Invalid YAML in '+key+' ('+issue.code+')');}
+    if(kind==='flow')checkSourceActions(doc,key,lines);
     const data:unknown = doc.toJS({maxAliasCount:0});
     if (!record(data)) throw Error(`Expected mapping in ${key}`);
-    documents.set(key,data);
+    documents.set(cacheKey,data);
     return data;
   }
   function guidance(value:Layer|Fields,file:string,scope:Scope):Guidance[]{
@@ -252,7 +257,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     const [page,element,...extra]=target.split('.');
     if (!element || extra.length || !options.pages || !Object.hasOwn(options.pages,page)) return;
     const file=load(options.pages[page],'','page');
-    const map=document(file);
+    const map=document(file,'page');
     const locator=record(map.elements) && own(map.elements,element);
     if (!record(locator)) throw Error(`Unknown page element ${target}`);
     const stamp=createHash('sha256').update(JSON.stringify(Object.entries(locator).sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
@@ -320,7 +325,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           const calls=[...stack,key];
           if (stack.includes(key)) throw Error('Flow cycle: '+calls.join(' -> '));
           if (calls.length>5) throw Error('Flow nesting exceeds 5: '+calls.join(' -> '));
-          const flow=document(key);
+          const flow=document(key,'flow');
           if (!Array.isArray(flow.steps) || !flow.steps.length) throw Error(`Empty steps in ${key}`);
           let args:Fields;
           try { args=parameters(flow,step.with??{}); }
@@ -359,6 +364,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         }
         result.push(step);
       } catch(error) {
+        if(error instanceof ActionConflict) throw error;
         throw Error(`${file?file+':':''}${path}: ${(error as Error).message}`);
       }
     }

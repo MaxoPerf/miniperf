@@ -350,3 +350,21 @@ test('agent previews future calls without starting the server or publishing a lo
   for(const name of ['started','inventory.lock.yaml'])
     await assert.rejects(readFile(join(dir,name)),{code:'ENOENT'});
 });
+
+test('validation and previews expose both action coordinates without paths or payloads',async t=>{
+  const {client,dir}=await setup(t);
+  const path='test.yml';
+  const content='scenarios:\n  main:\n    steps:\n      - use: ./private.yaml\n';
+  await writeFile(join(dir,path),content);
+  await writeFile(join(dir,'private.yaml'),'steps:\n  - go: PRIVATE\n    click: SECRET\n');
+  const validate=body(await client.callTool({name:'project_validate',arguments:{path}}));
+  const preview=body(await client.callTool({name:'project_preview',arguments:{path,content:
+    content.replace('use: ./private.yaml','go: PRIVATE\n        click: SECRET')}}));
+  for (const [result,source,line,column] of [[validate,'flow',3,5],[preview,'project',5,9]]) {
+    assert.equal(result.valid,false);
+    assert.equal(result.previewId,undefined);
+    assert.deepEqual(result.diagnostics,[{code:'conflicting_actions',source,line,column,
+      first:{line:line-1,column},message:'click conflicts with go. Write each action as a separate step.'}]);
+    assert.doesNotMatch(JSON.stringify(result),/PRIVATE|SECRET|test.yml|miniperf-mcp/i);
+  }
+});

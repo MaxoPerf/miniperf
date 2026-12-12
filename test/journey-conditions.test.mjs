@@ -107,11 +107,13 @@ test('cancellation interrupts blocked participants and no-op repeats',async t=>{
 });
 
 test('misspelled or conflicting control options fail before traffic',async t=>{
+  await assert.rejects(fixture(t,[{assert:true},
+    {increment:{name:'shared.n'},publish:{name:'shared.x',value:1}},
+  ]),/shop.yaml:11:9 publish conflicts with increment at 9:9/);
   for (const step of [
     {repeat:2,steps:[],when:'unsupported'},
     {'for-each':'unbound',steps:[]},
     {if:true,then:[],otherwise:[{assert:false}]},
-    {increment:{name:'shared.n'},publish:{name:'shared.x',value:1}},
     {publish:{name:'ready',value:true},timeout:'1s'},
     {assert:{actual:1,equals:1},message:42},
     {if:'false && user.__proto__',then:[]}

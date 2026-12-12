@@ -1,0 +1,119 @@
+import { isAlias, type Document, isMap, isScalar, isSeq, type LineCounter } from 'yaml';
+import { browserActions, controlActions } from './declarations.js';
+
+const actionKeys = new Set<string>([
+  ...controlActions,
+  ...browserActions,
+  'action',
+]);
+const loopBodies = new Set(['steps', 'do']);
+const browser = new Set<string>(browserActions);
+
+export function editableAction(step: unknown) {
+  if (isScalar(step))
+    return typeof step.value === 'string' && /^\s*use\s+\S/i.test(step.value);
+  if (!isMap(step)) return false;
+  const keys = step.items.filter(
+    ({ key }) => isScalar(key) && actionKeys.has(String(key.value)),
+  );
+  const action = step.get('action');
+  return (
+    keys.length === 1 &&
+    (!step.has('action') || (typeof action === 'string' && browser.has(action)))
+  );
+}
+
+type Location = { line: number; column: number };
+
+export class ActionConflict extends Error {
+  readonly diagnostic;
+
+  constructor(
+    file: string,
+    source: 'project' | 'flow',
+    location: Location,
+    first: Location,
+    conflict: string,
+    advice: string,
+  ) {
+    super(`${file}:${location.line}:${location.column} ${conflict} at ${first.line}:${first.column}. ${advice}`);
+    this.diagnostic = {
+      code: 'conflicting_actions',
+      source,
+      ...location,
+      first,
+      message: conflict + '. ' + advice,
+    };
+  }
+}
+
+// Only walk lists owned by step containers. A request body, tool argument or
+// compiled AI twin can have arbitrary keys, including "steps" and action names.
+export function checkSourceActions(
+  doc: Document,
+  file: string,
+  lines: LineCounter,
+  scenario?: string,
+) {
+  function resolve(node: unknown): unknown {
+    return isAlias(node) ? node.resolve(doc) : node;
+  }
+  let source: unknown = doc.contents;
+  if (scenario !== undefined && isMap(source)) {
+    const scenarios = resolve(source.get('scenarios', true));
+    source = isMap(scenarios) ? resolve(scenarios.get(scenario, true)) : undefined;
+  }
+  function position(offset: number) {
+    const { line, col } = lines.linePos(offset);
+    return { line, column: col };
+  }
+  function check(node: unknown, names: Set<string>) {
+    if (!isMap(node)) return;
+    let first: { name: string; offset: number } | undefined;
+    for (const { key } of node.items) {
+      if (
+        !isScalar(key) ||
+        typeof key.value !== 'string' ||
+        !names.has(key.value)
+      )
+        continue;
+      const offset = key.range?.[0] ?? 0;
+      if (first) {
+        const advice = names === loopBodies
+          ? 'Choose a single loop body.'
+          : scenario && node === source
+            ? 'Choose a single scenario format.'
+            : 'Write each action as a separate step.';
+        throw new ActionConflict(
+          file,
+          scenario === undefined ? 'flow' : 'project',
+          position(offset),
+          position(first.offset),
+          key.value + ' conflicts with ' + first.name,
+          advice,
+        );
+      }
+      first = { name: key.value, offset };
+    }
+  }
+  if (!isMap(source)) return;
+  if (scenario && source.has('steps'))
+    check(source, new Set(['steps', 'requests', 'actions', 'script']));
+  const pending = [source.get('steps', true)];
+  const visited = new Set<unknown>();
+  while (pending.length) {
+    const body = resolve(pending.pop());
+    if (!isSeq(body) || visited.has(body)) continue;
+    visited.add(body);
+    for (const item of body.items) {
+      const step = resolve(item);
+      if (!isMap(step)) continue;
+      check(step, actionKeys);
+      if (step.has('repeat') || step.has('for-each')) check(step, loopBodies);
+      if (step.has('if'))
+        pending.push(step.get('then', true), step.get('else', true));
+      if (step.has('transaction') || step.has('repeat') || step.has('for-each'))
+        pending.push(step.get('steps', true), step.get('do', true));
+    }
+  }
+}

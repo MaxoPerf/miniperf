@@ -1,3 +1,4 @@
+import {editableAction} from './source-actions.js';
 import {CST, visit as walk, isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, type Scalar} from 'yaml';
 
 type Path = (string|number)[];
@@ -5,19 +6,6 @@ export interface JourneyEdit { path: Path; value: string|number|boolean|null }
 export interface StepSource {
   path: Path; scenario: string; line: number; column: number; readOnly: boolean;
 }
-
-// This is the visual editor's vocabulary. Future or extension actions stay visible as source.
-const actions = new Set([
-  'transaction','if','repeat','for-each','use','call','ai','request','assert',
-  'publish','await','increment','push','pop','barrier',
-  'go','openWindow','switchWindow','closeWindow','resizeWindow','maximizeWindow','switchFrame',
-  'click','doubleClick','contextClick','mouseDown','mouseUp','mouseOver','mouseOut','submit',
-  'type','typeSecret','keys','press','select','editContent','drag','wait','waitFor','pauseFor',
-  'assertText','assertValue','assertTitle','assertPageContains','assertEval','read','storeText',
-  'storeValue','storeCookie','setCookie','storeAttribute','storeUrl','storeStorage','storeTitle',
-  'storeString','storeEval','clearCookies','screenshot','scriptEval','echoString',
-  'upload','check','uncheck','scroll','dialog','back','forward','reload','hover'
-]);
 
 function protectedNode(node:unknown) {
   return isAlias(node) || ((isMap(node)||isSeq(node)||isScalar(node)) && !!(node.anchor||node.tag));
@@ -53,13 +41,11 @@ function sourceIndex(text:string,file:string) {
   function visit(body:unknown,path:Path,scenario:string,offset:number,inherited:boolean) {
     if(!isSeq(body)) return fail(offset,'Expected a step list');
     for(const [index,step] of body.items.entries()) {
-      if(!isMap(step) && !isAlias(step)) return fail(body.range![0],'Expected a step mapping');
+      if(!isMap(step) && !isAlias(step) && !(isScalar(step) && editableAction(step))) return fail(body.range![0],'Expected a step mapping');
       const start=step.range![0];
       const {line,col}=lines.linePos(start);
       const stepPath=[...path,index];
-      const keys=isMap(step) ? step.items.filter(pair=>isScalar(pair.key)&&actions.has(String(pair.key.value))) : [];
-      const shorthand=isMap(step) && actions.has(String(step.get('action')));
-      const readOnly=inherited||protectedNode(body)||protectedNode(step)||keys.length+Number(shorthand)!==1;
+      const readOnly=inherited||protectedNode(body)||protectedNode(step)||!editableAction(step);
       if(readOnly) locked.add(step);
       steps.push({path:stepPath,scenario,line,column:col,readOnly});
       if(!isMap(step)) continue;

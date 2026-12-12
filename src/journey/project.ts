@@ -1,3 +1,4 @@
+import {checkSourceActions} from './source-actions.js';
 import {isObject} from '../plan.js';
 import {BrowserSelectionError,isBrowserStep,validateBrowser} from './browser.js';
 import {elementSelectors,loadLoopFiles,type LoopFiles} from './data-loop.js';
@@ -7,7 +8,7 @@ import {readSnapshot,type Pins} from './flow-storage.js';
 import {parsePacing} from './pacing.js';
 import {readFileSync} from 'node:fs';
 import {dirname} from 'node:path';
-import {parseDocument} from 'yaml';
+import {LineCounter,parseDocument} from 'yaml';
 import {resolveFlows,type Resolution} from './flows.js';
 
 export type Fields = Record<string,unknown>;
@@ -52,10 +53,11 @@ export function readProject(file:string,selected?:string,browserOverride?:string
 }
 
 export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[],temporary?:string[],upstream:boolean|Pins=false) {
-  const doc=parseDocument(text,{prettyErrors:false});
+  const lines=new LineCounter();
+  const doc=parseDocument(text,{prettyErrors:false,lineCounter:lines});
   const dependencies=new Map<string,string>();
   const issue=doc.errors[0]??doc.warnings[0];
-  if(issue) throw Error(file+' at offset '+issue.pos[0]+': '+issue.code);
+  if(issue){const {line,col}=lines.linePos(issue.pos[0]);throw Error(file+':'+line+':'+col+' '+issue.code);}
   const project=fields(doc.toJS({maxAliasCount:50}),'project');
   only(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages'],'project');
   if (project.version!==undefined && project.version!==1) throw Error('Unsupported journey version');
@@ -80,6 +82,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(row.executor!==undefined && (typeof row.executor!=='string'||!['browser','http','journey'].includes(row.executor))) throw Error('Use the native script entry point for external executors');
     if(row.driver!==undefined && !['playwright','native'].includes(String(row.driver))) throw Error('Unsupported journey driver');
     const scenario=fields(scenarios[name],name);
+    checkSourceActions(doc,file,lines,name);
     only(scenario,['variablesLifetime','flowSnapshot','steps','headers','variables','browser','browsers','hooks','ai','directives','instructions'],name);
     for(const layer of [project,scenario]){
       if(layer.variablesLifetime!==undefined&&layer.variablesLifetime!=='iteration'&&layer.variablesLifetime!=='virtualUser')

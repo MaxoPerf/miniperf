@@ -55,6 +55,8 @@ Expect `connected: false`. Inside `tools[0].methods` look for this declaration.
 
 Use the declaration to draft a `call` with a `sku` argument. Check the revised file with `project_validate` and inspect the expanded steps with `flow_resolve`. A dynamic namespace has no declared signatures. Ask for the service contract before choosing arguments. AI eligibility alone grants no permission to invoke a method. The MCP catalog has no connection option. Use the [CLI discovery procedure](journeys.md#inspect-project-tools) separately after reviewing the server.
 
+If `project_validate` or `project_preview` returns `valid: false`, check `diagnostics` before proposing edits. For `conflicting_actions`, `source` tells you whether to inspect the project or a referenced flow. The one-based `line` and `column` point to the second key. `first.line` and `first.column` locate the earlier key. The server omits file paths and action values. Run `miniperf plan project.yaml` locally to identify the file when several flows are involved. Split actions into separate steps in the intended order, then preview again. A failed preview grants no approval to write.
+
 ### Exchange projects with MaxoPerf
 
 A local server has no cloud tools by default. To compare versions, start it with an explicit workspace, `--allow-cloud` and a single destination. To publish source, pull files or upload local results, also enable `--allow-writes` and use a client that supports confirmation forms. Each transfer needs its own review. The [project exchange guide](journeys.md#share-projects-from-an-editor-agent) includes startup flags, JSON inputs and a [runnable client](../examples/journey/cloud-agent.mjs).
