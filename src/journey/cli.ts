@@ -129,7 +129,10 @@ export async function journeyCommand(command:string,args:string[]) {
   const controller=new AbortController();
   const {signal}=controller;
   const stop=()=>controller.abort();
-  process.on('SIGINT',stop);
+  // A managed supervisor escalates from graceful SIGINT to cancellation via SIGTERM.
+  const drain=assignment?new AbortController():undefined;
+  const interrupt=()=>drain&&!drain.signal.aborted?drain.abort():stop();
+  process.on('SIGINT',interrupt);
   process.on('SIGTERM',stop);
   try {
     const configure=(config:ReturnType<typeof role>)=>{
@@ -169,7 +172,7 @@ export async function journeyCommand(command:string,args:string[]) {
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
         terminal?.refresh();
-        const report=await runJourney(file,{...settings,assignment,controls,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           sample:v.json?undefined:s=>{
             if(terminal) {aggregator.add(s);terminal.refresh();}
             else console.log(s.scenarioRef+' · '+(s.stepLabel??s.label)+' · '+s.outcome+' · '+s.elapsedMs+' ms');
@@ -183,5 +186,5 @@ export async function journeyCommand(command:string,args:string[]) {
     })();
     console.log(v.json?JSON.stringify(result):'Completed '+result.completed+' iterations. Results: '+directory);
     return 0;
-  } finally {process.off('SIGINT',stop);process.off('SIGTERM',stop);}
+  } finally {process.off('SIGINT',interrupt);process.off('SIGTERM',stop);}
 }

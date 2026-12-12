@@ -4,7 +4,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createServer} from 'node:http';
 import {connect} from 'node:net';
-import {mkdtemp,writeFile,stat,rm} from 'node:fs/promises';
+import {mkdtemp,writeFile,readFile,stat,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {stringify} from 'yaml';
@@ -86,4 +86,62 @@ test('scenario IPC pauses before next iteration, resumes once and drains an acti
   assert.equal(JSON.parse(stdout).completed,2);
   assert.equal(responses.length,2);
   await assert.rejects(stat(socketPath),{code:'ENOENT'});
+});
+
+test('managed SIGINT drains admitted iterations across scenarios and flushes samples', {timeout:30000}, async t=>{
+  const dir=await mkdtemp(join(process.cwd(),'.drain-'));
+  const server=createServer();
+  const controller=new AbortController();
+  t.after(async()=>{
+    controller.abort();
+    server.closeAllConnections();
+    server.close();
+    await rm(dir,{recursive:true,force:true});
+  });
+  const held=[],seen=[];
+  const started=Promise.withResolvers();
+  server.on('request',(req,res)=>{
+    seen.push(req.url);
+    if(req.url.endsWith('/hold')&&held.length<2){
+      held.push(res);
+      if(held.length===2)started.resolve();
+    }else res.end('ok');
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  const names=['shop','search'],file=join(dir,'project.yaml'),manifest=join(dir,'assignment.json');
+  const base='http://127.0.0.1:'+server.address().port;
+  await writeFile(manifest,JSON.stringify({version:1,scenarios:names.map((scenarioRef,executionIndex)=>{
+    const scenarioId='scn-000000000'+(executionIndex+1);
+    return {scenarioId,scenarioRef,executor:'journey',executionIndex,artifactStem:'0'+executionIndex+'-'+scenarioId};
+  })}));
+  await writeFile(file,stringify({execution:names.map(scenario=>({scenario,iterations:5})),
+    scenarios:Object.fromEntries(names.map(name=>[name,{steps:['hold','finish'].map(step=>({request:{url:base+'/'+name+'/'+step}}))}]))}));
+  const run=promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run',file,'--json','--frozen'],{
+    signal:controller.signal,timeout:20000,cwd:dir,env:{...process.env,MAXOPERF_RUN_ID:'run-1',MAXOPERF_RUNNER_ID:'worker-1',MAXOPERF_SCENARIO_MANIFEST:manifest}
+  });
+  await Promise.race([started.promise,run.then(()=>assert.fail('premature exit'))]);
+  assert.ok(run.child.kill('SIGINT'));
+  await Promise.race([delay(300),run.then(()=>assert.fail('lost active requests'))]);
+  for(const res of held)res.end('ok');
+  const report=JSON.parse((await run).stdout);
+  assert.equal(report.completed,2);
+  assert.equal(report.failed,0);
+  assert.equal(report.drained,true);
+  const rows=(await readFile(join(report.directory,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
+  for(const name of names)assert.equal(rows.filter(row=>row.scenario_ref===name&&row.sample_kind==='request'&&row.outcome==='passed'&&row.label===name).reduce((n,r)=>n+r.count,0),2);
+  assert.deepEqual(seen.sort(),names.flatMap(name=>['/'+name+'/finish','/'+name+'/hold']).sort());
+});
+
+test('a run drain releases paused admissions while cancellation takes priority', async()=>{
+  const drain=new AbortController(),cancel=new AbortController();
+  const pacer=createPacer(parsePacing({iterations:3}),1,cancel.signal,drain.signal);
+  pacer.control.apply({kind:'pause'},cancel.signal);
+  const waiting=pacer.admit(0,1);
+  drain.abort();
+  assert.equal(await waiting,false);
+  assert.equal(pacer.control.snapshot().stopped,true);
+  assert.equal(await pacer.admit(0,2),false);
+  cancel.abort(Error('cancel now'));
+  await assert.rejects(pacer.admit(0,3),/cancel now/);
+  pacer.dispose();
 });

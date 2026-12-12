@@ -31,14 +31,15 @@ export function parsePacing(row: Record<string,unknown>) {
 }
 
 /** One pacer per plan. Only admission waits are timed, so a deadline never interrupts a step. */
-export function createPacer(settings:ReturnType<typeof parsePacing>, users:number, parent:AbortSignal) {
+export function createPacer(settings:ReturnType<typeof parsePacing>, users:number, parent:AbortSignal, runDrain?:AbortSignal) {
   if(!Number.isSafeInteger(users) || users<1) throw Error('Expected positive number of users');
   const start=performance.now();
   const deadline=start+(settings.durationMs??Infinity);
   const interval=settings.arrivalRate===null ? 0 : 1000/settings.arrivalRate;
   const pending=new Set<number>();
   const drain=new AbortController();
-  const signal=AbortSignal.any([parent,drain.signal]);
+  const stopped=runDrain?AbortSignal.any([runDrain,drain.signal]):drain.signal;
+  const signal=AbortSignal.any([parent,stopped]);
   let paused=false,admitted=0;
   let wake:(()=>void)|undefined;
   let gate:Promise<void>|undefined;
@@ -56,7 +57,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     if(left<=0) release();
     else if(Number.isFinite(left)) timer=setTimeout(expire,Math.min(2147483647,Math.ceil(left)));
   }
-  const snapshot=()=>({paused,stopped:drain.signal.aborted,admitted,waiting:pending.size,users});
+  const snapshot=()=>({paused,stopped:stopped.aborted,admitted,waiting:pending.size,users});
   const control:NativeControlRegistration={
     capabilities:[{kind:'pause'},{kind:'resume'},{kind:'stop'}],
     snapshot,
@@ -106,7 +107,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
 
   async function admit(userIndex:number,iteration:number):Promise<boolean> {
     parent.throwIfAborted();
-    if(drain.signal.aborted) return false;
+    if(stopped.aborted) return false;
     if(!Number.isSafeInteger(userIndex) || userIndex<0 || userIndex>=users) throw Error('Invalid user index');
     if(!Number.isSafeInteger(iteration) || iteration<1) throw Error('Invalid iteration');
     if(settings.iterations!==null && iteration>settings.iterations) return false;
@@ -132,7 +133,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
       queue=admission.then(()=>{},()=>{});
       return await admission;
     } catch(error) {
-      if(drain.signal.aborted&&!parent.aborted) return false;
+      if(stopped.aborted&&!parent.aborted) return false;
       throw error;
     } finally {pending.delete(userIndex);}
   }

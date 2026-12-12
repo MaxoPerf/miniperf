@@ -135,6 +135,33 @@ The run ID supplies `${run.id}`. The writer emits managed v1 KPIs and errors wit
 
 ### Pause, resume and drain
 
+To stop an entire managed CLI run gracefully, send its process one SIGINT. This closes admission across all scenarios, including users waiting for a ramp slot, arrival interval or resume. An admitted iteration can still send requests, run its remaining steps and finish cleanup. Wait for process exit before collecting the final samples. A successful drained run reports `"drained":true` in JSON. The completed count includes only finished iterations. A step failure still fails the run.
+
+Set a grace period that allows the longest iteration to finish. A second SIGINT or a SIGTERM cancels work in flight. Without a managed assignment the first SIGINT still cancels immediately. You can exercise both admission and result flushing with `node --test test/journey-control.test.mjs` after building.
+
+In the Node SDK, pass separate signals to `runJourney` to decide when to drain and when to cancel. The caller owns both timers. Supply a reviewed project and a fresh output directory.
+
+```js
+import {runJourney} from '@maxoperf/miniperf';
+
+const drain = new AbortController();
+const cancel = new AbortController();
+const deadline = setTimeout(() => drain.abort(), 60_000);
+const escalation = setTimeout(() => cancel.abort(), 90_000);
+try {
+  const result = await runJourney('./miniperf.yaml', {
+    directory: './results/run-1', frozen: true,
+    signal: cancel.signal, drainSignal: drain.signal
+  });
+  console.log(result.completed, result.drained ?? false);
+} finally {
+  clearTimeout(deadline);
+  clearTimeout(escalation);
+}
+```
+
+For a single scenario, use a scoped control command. Other scenarios keep running.
+
 On a managed CLI run, supply `MINIPERF_CONTROL_SOCKET` and `MINIPERF_CONTROL_TOKEN` through the worker launcher. Use an absolute, unused socket path inside a private directory owned by the worker and a fresh random token of at least 16 bytes. Keep the token out of YAML and logs. The CLI removes the control token from its environment before creating providers. Treat any extension running in the worker as trusted code.
 
 Send one newline-terminated JSON request per connection. Start with `{"id":"probe","token":"REPLACE_LOCALLY","op":"targets"}`. Wait for the assigned scenario to appear. Bind the command to the returned actor, registration, session, worker and scenario. For a target at revision zero, the first pause request looks like this before serialization.

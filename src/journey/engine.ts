@@ -23,6 +23,8 @@ interface RunOptions {
   directory:string;
   tunnel?:Record<string,string>;
   controls?:ActiveControlRegistry;
+  /** Stop admitting iterations. The regular signal still cancels work in flight. */
+  drainSignal?:AbortSignal;
   maxResponseBytes?:number;
   signal:AbortSignal;
   profile?:string;
@@ -366,7 +368,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         const offset=id;
         id+=size;
         localUsers+=slots;
-        const pacer=createPacer(plan.pacing,slots,signal);
+        const pacer=createPacer(plan.pacing,slots,signal,options.drainSignal);
         const actorId='journey-'+plan.scenarioId;
         if(options.controls&&assignment&&plan.scenarioId){
           options.controls.registerNative(actorId,{runnerId:assignment.runnerId,scenarioId:plan.scenarioId},pacer.control);
@@ -387,7 +389,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
       const results=await Promise.allSettled(jobs);
       const rejected=results.find(r=>r.status==='rejected');
       if(rejected) throw rejected.reason;
-      return {users:localUsers,completed,failed,directory:options.directory};
+      return {users:localUsers,completed,failed,directory:options.directory,...(options.drainSignal?.aborted?{drained:true}:{})};
     });
   } catch(error) {
     throw Error(vars.redact(error instanceof Error?error.message:'Journey failed'));
