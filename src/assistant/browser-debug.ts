@@ -5,7 +5,10 @@ import {join} from 'node:path';
 import type {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {parseDocument} from 'yaml';
 import {z} from 'zod';
-import {debugSchemas,debugTags} from '../schemas/mcp-debug.js';
+import {createProvider} from '../journey/provider.js';
+import {decisionsPerStep,decisionsPerRun} from '../journey/decision-budget.js';
+import {runtimeNode} from '../journey/runtime-step.js';
+import {aiDebugSchemas,debugSchemas,debugTags} from '../schemas/mcp-debug.js';
 import {parseProject} from '../journey/project.js';
 import {executeProject} from '../journey/engine.js';
 import {checkedRequest as fetchPage} from '../journey/http.js';
@@ -16,7 +19,12 @@ import type {AssistantService} from './service.js';
 const css=z.string().regex(/^[.#]?[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 const element=z.strictObject({css});
 const variable=z.string().regex(/^[A-Za-z]\w{0,47}$/);
+type DebugAI={origin:string;model:string};
+const instruction=z.string().trim().min(1).max(512);
 const step=z.union([
+  z.strictObject({ai:z.strictObject({mode:z.literal('runtime'),instruction,action:z.enum(['act','assert'])})}),
+  z.strictObject({ai:z.strictObject({mode:z.literal('runtime'),instruction,action:z.literal('read')}),save:variable.optional()}),
+  z.strictObject({ai:z.strictObject({mode:z.literal('runtime'),instruction,action:z.literal('type'),input:z.string().max(128).regex(/^[^$]*$/)})}),
   z.strictObject({request:z.strictObject({
     url:z.string(),method:z.literal('GET').optional(),status:z.int().min(100).max(599).optional(),
     cookies:z.literal(false).optional(),followRedirects:z.literal(false).optional(),
@@ -34,11 +42,12 @@ const source=z.strictObject({
   }))
 });
 class DebugError extends Error {}
-type Status=z.infer<typeof debugSchemas.journey_debug_status.output>;
+type AIStatus=z.infer<typeof aiDebugSchemas.journey_ai_debug_status.output>;
+type Status=Omit<AIStatus,'receipts'>&Partial<Pick<AIStatus,'receipts'>>;
 type Structure=z.infer<typeof debugSchemas.journey_debug_snapshot.output>;
 type Control=z.infer<typeof debugSchemas.journey_debug_control.input>;
 function action(s:z.infer<typeof step>):Status['action']{
-  return 'request'in s?'request':'go'in s?'go':'click'in s?'click':'storeText'in s?'storeText':'assertText';
+  return 'ai'in s?'ai':'request'in s?'request':'go'in s?'go':'click'in s?'click':'storeText'in s?'storeText':'assertText';
 }
 
 function readStructure({selector,tags}:{selector?:string;tags:typeof debugTags}){
@@ -78,7 +87,7 @@ async function inspectPage(page:import('playwright-core').Page,selector:string|u
   }finally{await cdp.detach().catch(()=>{});}
 }
 
-async function review(service:AssistantService,path:string,origin:string,assets?:readonly string[]){
+async function review(service:AssistantService,path:string,origin:string,assets?:readonly string[],ai?:DebugAI){
   try{
     const file=await service.debugSource(path);
     const doc=parseDocument(file.text,{prettyErrors:false});
@@ -102,7 +111,8 @@ async function review(service:AssistantService,path:string,origin:string,assets?
         }
       }else{
         if(!opened)throw Error();
-        if('storeText'in s)names.add(resetNames([s.save])[0]);
+        if('ai'in s&&!ai)throw Error();
+        if('save'in s&&s.save)names.add(resetNames([s.save])[0]);
         if('assertText'in s){
           const value=s.assertText.expected;
           if(value.includes('$')&&(!/^\$\{[A-Za-z]\w*\}$/.test(value)||!names.has(value.slice(2,-1))))throw Error();
@@ -110,10 +120,20 @@ async function review(service:AssistantService,path:string,origin:string,assets?
       }
       if(names.size>32)throw Error();
     }
-    const digest=createHash('sha256').update(JSON.stringify([file.path,file.text,origin,assets])).digest('hex');
+    const digest=createHash('sha256').update(JSON.stringify([file.path,file.text,origin,assets,ai])).digest('hex');
     const bundle=parseProject(JSON.stringify(project),file.path);
     bundle.plans[0].scenario.browser={name:'chrome',timeout:'5s'};
-    return {bundle,digest,steps:scenario.steps,names,assets,origin};
+    if(ai){
+      const plan=bundle.plans[0];
+      // Only flat, runtime-only projections are accepted. Bind the same path
+      // identities as compileSteps without reading workspace compilation locks.
+      plan.runtimeNodes=new Map();
+      for(const [i,s] of scenario.steps.entries()){
+        if('ai'in s)plan.runtimeNodes.set(plan.steps[i] as object,runtimeNode(plan.name,'steps['+i+']',s.ai.action));
+      }
+      if(!plan.runtimeNodes.size)throw Error();
+    }
+    return {bundle,digest,steps:scenario.steps,names,assets,origin,ai};
   }catch{throw new DebugError('Expected one workspace scenario with 1–20 approved fixture GET or Chrome steps. Check paths, variables and selectors.');}
 }
 
@@ -121,7 +141,7 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
   const stop=new AbortController();
   const deadline=AbortSignal.timeout(120000);
   const signal=AbortSignal.any([parent,deadline,stop.signal]);
-  const {steps,names,assets,origin}=plan;
+  const {steps,names,assets,origin,ai}=plan;
   const scripts=assets!==undefined;
   const cache=new Map<string,{body:string;contentType:string}>();
   const policy=scripts
@@ -129,7 +149,7 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
       "; connect-src "+origin+"; worker-src 'none'; form-action 'none'; base-uri 'none'"
     : "sandbox; default-src 'none'; form-action 'none'; base-uri 'none'";
   const status:Status={schemaVersion:'1.0.0',sessionId:randomUUID(),revision:1,state:'pausing',
-    step:1,total:steps.length,action:action(steps[0]),variables:[],samples:[]};
+    step:1,total:steps.length,action:action(steps[0]),variables:[],samples:[],...(ai&&{receipts:[]})};
   const snapshot=()=>structuredClone(status);
   const transition=(state:Status['state'])=>{status.state=state;status.revision++;};
   let release:(()=>void)|undefined;
@@ -167,6 +187,10 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
     try{
       await executeProject(plan.bundle,{
         directory,signal,maxResponseBytes,
+        provider:ai?createProvider({provider:'local',model:ai.model,endpoint:ai.origin+'/v1',signal}):undefined,
+        onRuntimeReceipt({outcome,reasonCode,decisions,aiMs,actionMs}){
+          status.receipts?.push({step:status.step,outcome,reasonCode,decisions,aiMs,actionMs});
+        },
         sample({sampleKind,outcome,responseCode,elapsedMs}){
           if(sampleKind==='request')code=responseCode;
           if(sampleKind==='step'){
@@ -264,10 +288,10 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
     }else throw new DebugError('Command unavailable in this state.');
     return snapshot();
   }
-  return {id:status.sessionId,ready,active,control,snapshot,inspect,done};
+  return {ai,id:status.sessionId,ready,active,control,snapshot,inspect,done};
 }
 
-export function registerBrowserDebug(server:McpServer,service:AssistantService,origin:string,paths?:readonly string[]){
+export function registerBrowserDebug(server:McpServer,service:AssistantService,origin:string,paths?:readonly string[],config?:DebugAI){
   const assets=paths?.slice();
   origin=checkedOrigin(origin);
   const parent=new AbortController();
@@ -275,8 +299,8 @@ export function registerBrowserDebug(server:McpServer,service:AssistantService,o
   let starting=false;
   const previous=server.server.onclose;
   server.server.onclose=()=>{parent.abort();previous?.();};
-  function session(id:string){
-    if(!current||current.id!==id)throw new DebugError('Unknown session.');
+  function session(id:string,ai?:DebugAI){
+    if(!current||current.id!==id||current.ai!==ai)throw new DebugError('Unknown session.');
     return current;
   }
   async function reply<T extends Status|Structure>(fn:()=>Promise<T>){
@@ -287,41 +311,55 @@ export function registerBrowserDebug(server:McpServer,service:AssistantService,o
       return {isError:true,content:[{type:'text' as const,text:error instanceof DebugError?error.message:'Debug request unavailable.'}]};
     }
   }
-  const {journey_debug_start:start,journey_debug_control:control,journey_debug_status:status}=debugSchemas;
-  server.registerTool('journey_debug_start',{
-    description:'Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. '+(assets?'JavaScript enabled. ':'Scripts disabled. ')+'Expires after two minutes.',
-    inputSchema:start.input,outputSchema:start.output
-  },async({path},extra)=>reply(async()=>{
-    if(starting||current?.active())throw new DebugError('A session is already pending.');
-    starting=true;
-    try{
-      const signal=AbortSignal.any([parent.signal,extra.signal]);
-      const {digest,steps}=await review(service,path,origin,assets);
-      const answer=await server.server.elicitInput({mode:'form',
-        message:'Allow one two-minute debug run? GET only. Offline Chrome. '+
-          (assets?'Run JavaScript from this trusted fixture. The first go fetches these assets once. '+JSON.stringify(assets.map(path=>origin+path))+'. ':'Scripts disabled. ')+
-          'Share variable names, types, timings, selector counts and a redacted page structure with visibility and control states. '+JSON.stringify({path,digest,steps}),
-        requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Approve once'}},required:['confirm']}
-      },{signal});
-      if(answer.action!=='accept'||answer.content?.confirm!==true)throw new DebugError('Debug declined.');
-      const checked=await review(service,path,origin,assets);
-      if(checked.digest!==digest)throw new DebugError('Project changed after review.');
-      signal.throwIfAborted();
-      current=launch(checked,signal);
-      await current.ready;
-      return current.snapshot();
-    }finally{starting=false;}
-  }));
-  server.registerTool('journey_debug_control',{
-    description:'Step once, resume, pause before the next step, or cancel. Use the latest status revision. Poll status after dispatch.',
-    inputSchema:control.input,outputSchema:control.output
-  },async(input)=>reply(()=>session(input.sessionId).control(input)));
   server.registerTool('journey_debug_snapshot',{
     description:'Inspect up to 128 page elements at the current paused revision after go. Includes tag, depth, visibility, disabled state, details expansion and reviewed selector matches. No text or values.',
     inputSchema:debugSchemas.journey_debug_snapshot.input,outputSchema:debugSchemas.journey_debug_snapshot.output
-  },async({sessionId,revision})=>reply(async()=>session(sessionId).inspect(revision)));
-  server.registerTool('journey_debug_status',{
-    description:'Read the current step, selector match count, samples and variable names and types. No raw values.',
-    inputSchema:status.input,outputSchema:status.output
-  },async({sessionId})=>reply(async()=>session(sessionId).snapshot()));
+  },async({sessionId,revision})=>reply(async()=>session(sessionId,current?.ai).inspect(revision)));
+  function register(ai?:DebugAI){
+    const prefix=ai?'journey_ai_debug_':'journey_debug_';
+    const {journey_debug_start:start,journey_debug_control:control,journey_debug_status:status}=ai?{
+      journey_debug_start:aiDebugSchemas.journey_ai_debug_start,journey_debug_control:aiDebugSchemas.journey_ai_debug_control,
+      journey_debug_status:aiDebugSchemas.journey_ai_debug_status
+    }:debugSchemas;
+    server.registerTool(prefix+'start',{
+      description:(ai?'Include explicit runtime AI steps with the configured local vision provider. ':'')+'Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. '+(assets?'JavaScript enabled. ':'Scripts disabled. ')+'Expires after two minutes.',
+      inputSchema:start.input,outputSchema:start.output
+    },async({path},extra)=>reply(async()=>{
+      if(starting||current?.active())throw new DebugError('A session is already pending.');
+      starting=true;
+      try{
+        const signal=AbortSignal.any([parent.signal,extra.signal]);
+        const {digest,steps}=await review(service,path,origin,assets,ai);
+        const answer=await server.server.elicitInput({mode:'form',
+          message:'Allow one two-minute debug run? Fixture GET only. Offline Chrome. '+
+            (assets?'Run JavaScript from this trusted fixture. The first go fetches these assets once. '+JSON.stringify(assets.map(path=>origin+path))+'. ':'Scripts disabled. ')+
+            (ai?'Send masked screenshots, visible page content and instructions to '+ai.origin+'/v1/chat/completions (model '+ai.model+'). '+
+              'Allow runtime decisions including clicks, scrolling and typing. Up to '+decisionsPerStep+' per AI step and '+decisionsPerRun+' per session. Use public fixture data only. ':'')+
+            'Share variable names, types, timings, selector counts and a redacted page structure with visibility and control states. '+JSON.stringify({path,digest,steps}),
+          requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Approve once'}},required:['confirm']}
+        },{signal});
+        if(answer.action!=='accept'||answer.content?.confirm!==true)throw new DebugError('Debug declined.');
+        const checked=await review(service,path,origin,assets,ai);
+        if(checked.digest!==digest)throw new DebugError('Project changed after review.');
+        signal.throwIfAborted();
+        current=launch(checked,signal);
+        await current.ready;
+        return current.snapshot();
+      }finally{starting=false;}
+    }));
+    server.registerTool(prefix+'control',{
+      description:'Step once, resume, pause before the next step, or cancel. Use the latest status revision. Poll status after dispatch.',
+      inputSchema:control.input,outputSchema:control.output
+    },async(input)=>reply(()=>session(input.sessionId,ai).control(input)));
+    server.registerTool(prefix+'status',{
+      description:'Read the current step, selector match count, samples and variable names and types. No raw values.',
+      inputSchema:status.input,outputSchema:status.output
+    },async({sessionId})=>reply(async()=>session(sessionId,ai).snapshot()));
+  }
+  register();
+  if(config){
+    const endpoint=checkedOrigin(config.origin);
+    if(endpoint===origin)throw new DebugError('Use a separate local model origin.');
+    register({origin:endpoint,model:config.model});
+  }
 }

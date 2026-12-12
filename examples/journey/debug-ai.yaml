@@ -1,0 +1,24 @@
+version: 1
+scenarios:
+  demo:
+    steps:
+      - go: http://127.0.0.1:8080/app
+      - ai:
+          mode: runtime
+          action: type
+          instruction: Fill the name field
+          input: sample-input
+      - ai:
+          mode: runtime
+          action: act
+          instruction: Press Send
+      - ai:
+          mode: runtime
+          action: read
+          instruction: Read the status paragraph
+        save: status
+      - ai:
+          mode: runtime
+          action: assert
+          instruction: The status says fixture-result
+      - assertText: {css: p, expected: "${status}"}

@@ -5632,6 +5632,668 @@
     "changes": "Initial version of the opt-in browser debug tool output."
   },
   {
+    "id": "mcp-journey-ai-debug-start-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^[a-zA-Z0-9_@./ -]+\\.ya?ml$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "path"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-ai-debug-start-input:1.0.0"
+    },
+    "digest": "sha256:7cdaccbea4140b5929b5806a89776f72e6b44a2c231488ff33aa84fc2bca6878",
+    "changes": "Initial version of the opt-in local operator tool input."
+  },
+  {
+    "id": "mcp-journey-ai-debug-start-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "paused",
+            "running",
+            "pausing",
+            "cancelled",
+            "failed",
+            "passed",
+            "expired"
+          ]
+        },
+        "step": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "total": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "request",
+            "go",
+            "click",
+            "assertText",
+            "storeText",
+            "ai"
+          ]
+        },
+        "matches": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "variables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "elapsedMs": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "responseCode": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "step",
+              "outcome",
+              "elapsedMs"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "receipts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "assertion_failed",
+                  "operational_failure"
+                ]
+              },
+              "reasonCode": {
+                "type": "string"
+              },
+              "decisions": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "aiMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "actionMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "step",
+              "outcome",
+              "reasonCode",
+              "decisions",
+              "aiMs",
+              "actionMs"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId",
+        "revision",
+        "state",
+        "step",
+        "total",
+        "action",
+        "variables",
+        "samples",
+        "receipts"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-ai-debug-start-output:1.0.0"
+    },
+    "digest": "sha256:b1c5a3b9b1a274961845a6af036c54a2695610003480614aa1fa12de8fdc842d",
+    "changes": "Initial version of the opt-in local operator tool output."
+  },
+  {
+    "id": "mcp-journey-ai-debug-status-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-ai-debug-status-input:1.0.0"
+    },
+    "digest": "sha256:db67bdd37e107a83d89c799a404e56e9451120aa063ff260d8f75f059d8d077f",
+    "changes": "Initial version of the opt-in local operator tool input."
+  },
+  {
+    "id": "mcp-journey-ai-debug-status-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "paused",
+            "running",
+            "pausing",
+            "cancelled",
+            "failed",
+            "passed",
+            "expired"
+          ]
+        },
+        "step": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "total": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "request",
+            "go",
+            "click",
+            "assertText",
+            "storeText",
+            "ai"
+          ]
+        },
+        "matches": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "variables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "elapsedMs": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "responseCode": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "step",
+              "outcome",
+              "elapsedMs"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "receipts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "assertion_failed",
+                  "operational_failure"
+                ]
+              },
+              "reasonCode": {
+                "type": "string"
+              },
+              "decisions": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "aiMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "actionMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "step",
+              "outcome",
+              "reasonCode",
+              "decisions",
+              "aiMs",
+              "actionMs"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId",
+        "revision",
+        "state",
+        "step",
+        "total",
+        "action",
+        "variables",
+        "samples",
+        "receipts"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-ai-debug-status-output:1.0.0"
+    },
+    "digest": "sha256:eaad37474709440d41c43e9aed2533e37caac782f3e317c05a37d6b7bce2aee9",
+    "changes": "Initial version of the opt-in local operator tool output."
+  },
+  {
+    "id": "mcp-journey-ai-debug-control-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "command": {
+          "type": "string",
+          "enum": [
+            "step",
+            "resume",
+            "pause",
+            "cancel"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId",
+        "revision",
+        "command"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-ai-debug-control-input:1.0.0"
+    },
+    "digest": "sha256:8797e808e4177aa4f1e29c52201fce132767c96dba2f006ebc6e0e1a3fbef138",
+    "changes": "Initial version of the opt-in local operator tool input."
+  },
+  {
+    "id": "mcp-journey-ai-debug-control-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$"
+        },
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "paused",
+            "running",
+            "pausing",
+            "cancelled",
+            "failed",
+            "passed",
+            "expired"
+          ]
+        },
+        "step": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "total": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "request",
+            "go",
+            "click",
+            "assertText",
+            "storeText",
+            "ai"
+          ]
+        },
+        "matches": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "variables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outcome": {
+                "type": "string"
+              },
+              "elapsedMs": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "responseCode": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "step",
+              "outcome",
+              "elapsedMs"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "receipts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "passed",
+                  "assertion_failed",
+                  "operational_failure"
+                ]
+              },
+              "reasonCode": {
+                "type": "string"
+              },
+              "decisions": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "aiMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "actionMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "step",
+              "outcome",
+              "reasonCode",
+              "decisions",
+              "aiMs",
+              "actionMs"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "sessionId",
+        "revision",
+        "state",
+        "step",
+        "total",
+        "action",
+        "variables",
+        "samples",
+        "receipts"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-journey-ai-debug-control-output:1.0.0"
+    },
+    "digest": "sha256:7deb5811a8a0319c93270e22929eb1bad0d00376c5212292e82d20533e05a2b4",
+    "changes": "Initial version of the opt-in local operator tool output."
+  },
+  {
     "id": "live-control-config",
     "version": "1.0.0",
     "schema": {

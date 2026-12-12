@@ -27,3 +27,16 @@ export const debugSchemas={
   journey_debug_status:{input:z.strictObject(session),output},
   journey_debug_control:{input:z.strictObject({...session,revision,command:z.enum(['step','resume','pause','cancel'])}),output}
 };
+
+const aiOutput=output.extend({
+  action:z.enum([...output.shape.action.options,'ai']),
+  receipts:z.array(z.strictObject({
+    step:z.int().positive(),outcome:z.enum(['passed','assertion_failed','operational_failure']),
+    reasonCode:z.string(),decisions:z.int().nonnegative(),aiMs:z.int().nonnegative(),actionMs:z.int().nonnegative()
+  }))
+});
+export const aiDebugSchemas={
+  journey_ai_debug_start:{input:debugSchemas.journey_debug_start.input,output:aiOutput},
+  journey_ai_debug_status:{input:debugSchemas.journey_debug_status.input,output:aiOutput},
+  journey_ai_debug_control:{input:debugSchemas.journey_debug_control.input,output:aiOutput}
+};

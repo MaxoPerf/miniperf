@@ -445,3 +445,96 @@ test('scripted browser navigation timeout releases an unfinished asset fetch and
   assert.equal(disconnected,true);
   assert.deepEqual(seen,['/slow.js']);
 });
+
+test('AI browser debug binds approval to the local vision model, isolates controls and limits decisions',
+  {skip:!process.env.MINIPERF_TEST_CHROME,timeout:90000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mp-debug-ai-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const calls=[];
+  let mode='ok',approved=false;
+  async function listen(handler){
+    const server=createServer(handler);
+    server.listen(0,'127.0.0.1');await once(server,'listening');
+    t.after(()=>{server.closeAllConnections();server.close();});
+    return 'http://127.0.0.1:'+server.address().port;
+  }
+  const fixture=spawn(process.execPath,[resolve('examples/journey/debug-fixture.mjs'),'0'],
+    {stdio:['ignore','pipe','inherit']});
+  const exit=once(fixture,'exit');
+  t.after(async()=>{fixture.kill();await exit;});
+  let log='';
+  fixture.stdout.on('data',data=>{log+=data;});
+  const origin=await until(()=>log.match(/Listening on (http:\/\/127\.0\.0\.1:\d+)\n/)?.[1],Boolean);
+  const provider=await listen(async(req,res)=>{
+    let body='';
+    for await(const part of req)body+=part;
+    const {model,messages}=JSON.parse(body);
+    const [text,image]=messages[1].content;
+    const {evidence:e}=JSON.parse(text.text);
+    calls.push({path:req.url,model,mode:e.mode,auth:req.headers.authorization,
+      image:image.image_url.url.startsWith('data:image/png;base64,iVBOR'),leaked:text.text.includes('sample-input')});
+    if(mode==='hang')return;
+    const item=e.elements.find(x=>e.mode==='type'?x.editable:e.mode==='act'?x.clickable:x.name==='fixture-result');
+    const decision={schemaVersion:2,observationId:e.observationId,...(mode==='wait'?{kind:'wait',ms:1}:
+      e.mode==='assert'?{kind:'assertion',outcome:item?'pass':'fail'}:{kind:'action',op:'click',targetRef:item?.ref})};
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({decision})}}]}));
+  });
+  const {parseMcpOptions,createMcpServer}=await import('../dist/mcp.js');
+  const scope=['--workspace',dir,'--allow-browser-debug',origin];
+  assert.throws(()=>parseMcpOptions([...scope,'--allow-browser-ai',provider]));
+  assert.throws(()=>parseMcpOptions(['--workspace',dir,'--allow-browser-ai',provider,'vision']));
+  for(const endpoint of [origin,'https://remote.invalid',provider+'/path'])
+    await assert.rejects(createMcpServer(parseMcpOptions([...scope,'--allow-browser-ai',endpoint,'vision'])),/loopback|separate/);
+  const path='debug.yaml',file=join(dir,path);
+  const example=await readFile('examples/journey/debug-ai.yaml','utf8');
+  const source=example.replace('http://127.0.0.1:8080',origin);
+  await writeFile(file,source);
+  const flags=['--allow-browser-debug',origin,'--allow-browser-scripts'];
+  const plain=await connect(t,dir,null,()=>true,dir,flags);
+  assert.ok(!(await plain.client.listTools()).tools.some(x=>x.name.startsWith('journey_ai_debug')));
+  await plain.denied('journey_debug_start',{path});
+  const peer=await connect(t,dir,null,async message=>{
+    assert.ok(message.includes(provider+'/v1/chat/completions')&&message.includes('vision')&&message.includes('masked screenshots'));
+    if(approved==='edit')await writeFile(file,source+'\n');
+    return approved;
+  },dir,[...flags,'--allow-browser-ai',provider,'vision']);
+  const start='journey_ai_debug_start',control='journey_ai_debug_control',status='journey_ai_debug_status';
+  assert.match(await peer.denied(start,{path}),/declined/);
+  approved='edit';
+  assert.match(await peer.denied(start,{path}),/changed/);
+  assert.deepEqual(calls,[]);
+  assert.doesNotMatch(log,/GET/);
+  approved=true;
+  const first=await peer.ok(start,{path});
+  const {sessionId,revision}=first;
+  await peer.denied('journey_debug_status',{sessionId});
+  await peer.denied('journey_debug_control',{sessionId,revision,command:'resume'});
+  await peer.ok(control,{sessionId,revision,command:'step'});
+  const paused=await until(()=>peer.ok(status,{sessionId}),s=>s.state==='paused');
+  assert.equal(paused.action,'ai');
+  assert.equal(calls.length,0);
+  await peer.ok('journey_debug_snapshot',{sessionId,revision:paused.revision});
+  await peer.ok(control,{sessionId,revision:paused.revision,command:'resume'});
+  const terminal=id=>until(()=>peer.ok(status,{sessionId:id}),s=>['failed','passed'].includes(s.state));
+  const result=await terminal(sessionId);
+  assert.equal(result.state,'passed',JSON.stringify(result));
+  assert.deepEqual(result.receipts.map(x=>x.reasonCode),['typed','clicked','read','assertion_passed']);
+  assert.doesNotMatch(JSON.stringify(result),/sample-input|fixture-result|pngBase64/);
+  assert.deepEqual(calls.map(x=>x.mode),['type','act','read','assert']);
+  assert.ok(calls.every(x=>x.image&&!x.auth&&!x.leaked&&x.path==='/v1/chat/completions'&&x.model==='vision'));
+  for(mode of ['wait','hang']){
+    const {sessionId,revision}=await peer.ok(start,{path});
+    await peer.ok(control,{sessionId,revision,command:'resume'});
+    if(mode==='wait'){
+      const failed=await terminal(sessionId);
+      assert.equal(failed.receipts[0].reasonCode,'RUNTIME_AI_DECISION_LIMIT');
+      assert.equal(failed.receipts[0].decisions,3);
+    }else{
+      await until(()=>calls.length,n=>n===8);
+      const current=await peer.ok(status,{sessionId});
+      const cancelled=await peer.ok(control,{sessionId,revision:current.revision,command:'cancel'});
+      assert.equal(cancelled.state,'cancelled');
+    }
+  }
+  assert.deepEqual(log.trim().split('\n').slice(1),['GET /app','GET /app','GET /app']);
+});

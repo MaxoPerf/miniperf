@@ -22,6 +22,10 @@ const server=createServer((req,res)=>{
     res.writeHead(200,{'content-type':'text/html'});
     return res.end('<details><summary>Show name</summary><p>Sam</p></details>');
   }
+  if(req.method==='GET' && req.url==='/app'){
+    res.writeHead(200,{'content-type':'text/html'});
+    return res.end('<input name="name"><button onclick="document.querySelector(\'p\').textContent=document.querySelector(\'input\').value===\'sample-input\'?\'fixture-result\':\'bad\'">Send</button><p>waiting</p>');
+  }
   res.writeHead(404);
   res.end();
 });

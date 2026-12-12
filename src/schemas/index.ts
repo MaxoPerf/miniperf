@@ -1,5 +1,5 @@
 import {journeyContracts} from './journey.js';
-import {debugSchemas} from './mcp-debug.js';
+import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
 import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
 import type {InferenceRequest, InferenceEvent} from '@maxoperf/miniperf-sdk';
 import {inferenceSchemas, inferenceRequestErrors, inferenceEventErrors} from './inference.js';
@@ -227,7 +227,7 @@ for (const version of ['1.0.0', '1.1.0'] as const) {
   const registrationSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:native-control-registration:${version}`, title: 'Native control capability declaration', type: 'object', properties: { capabilities: { type: 'array', items: { type: 'object', properties: {kind: str, unit: str, ...(version === '1.1.0' ? {direction: { enum: ['increase-only'], 'x-since': '1.1.0' }} : {})}, required: ['kind'], additionalProperties: true } } }, required: ['capabilities'], additionalProperties: true };
   entries.push({ id: 'native-control-registration', version, owner: 'miniperf-sdk', producers: ['native adapters'], consumers: ['control registry'], schema: registrationSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(registrationSchema)).digest('hex')}`, changes: version === '1.0.0' ? 'Initial capability declaration' : 'Add optional direction restriction' });
 }
-for (const [tool, shapes] of Object.entries({...operatorSchemas,...cloudSchemas,...debugSchemas})) {
+for (const [tool, shapes] of Object.entries({...operatorSchemas,...cloudSchemas,...debugSchemas,...aiDebugSchemas})) {
   for (const [direction, shape] of Object.entries(shapes)) {
     const id = 'mcp-'+tool.replaceAll('_','-')+'-'+direction;
     const schema = {...z.toJSONSchema(shape), $id:'urn:miniperf:'+id+':1.0.0'};
