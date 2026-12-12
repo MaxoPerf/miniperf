@@ -1057,3 +1057,26 @@ scenarios:
 Quote instructions containing a space followed by `#` so YAML keeps the selector. For example, write `- ai: "Click CSS #update"`. Simple ID and class waits compile locally. They default to 30 seconds. Use `to be present` or `to be removed` for DOM membership, and `to be clickable` for action readiness. A disappearance check can pass before an indicator first appears. Prefer a positive signal unique to the new state when available.
 
 An automatic wait ends after five seconds at most. A runtime action may have less time left. Two capped waits disable automatic request waiting for the rest of that browser session. Look for `MINIPERF_SETTLE_CAPPED` on long-polling pages. Explicit waits and assertions still run. Background workers, WebSockets and delayed timers can change the application after the automatic check.
+
+## Call a named workspace flow
+
+Put `Read with identity.yaml` in the project's `flows` directory as shown in the example and reference its name in [the scenario](../examples/journey/named.yaml).
+
+```yaml
+scenarios:
+  browse:
+    steps:
+      - ai: Use Read with identity with TITLE="New, with notes", PASSWORD=secret:READER
+```
+
+The first `with` belongs to the name. The next one introduces the arguments. Quote a value containing a comma with double quotes. Keep `secret:READER` unquoted so MiniPerf binds it at execution. The parameter `PASSWORD` must accept a secret. Use `var:NAME` to refer to a variable instead. The flow expands before compilation and this example requires no model.
+
+Start `node examples/journey/server.mjs` in another terminal. Use only a dummy value with the local demo. Compile and preview the package before supplying that value.
+
+```bash
+miniperf compile examples/journey/named.yaml
+miniperf project pack examples/journey/named.yaml --json
+READER=demo-reader miniperf run examples/journey/named.yaml --frozen --secret READER --output named-results
+```
+
+The manifest lists `READER`. Bind it separately in every workspace. For multiline calls or special characters, use the explicit `use` and `with` mapping with a named reference such as `PASSWORD: ${secret.READER}`.

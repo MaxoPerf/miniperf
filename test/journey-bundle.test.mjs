@@ -100,3 +100,21 @@ test('enforces a cumulative 16 MiB limit before encoding',t=>{
   truncateSync(put('data.bin',''),16*1024*1024);
   assert.throws(()=>bundleJourney(file),/16 MiB/);
 });
+
+test('portable Use lines carry a secret binding and reject literal credentials',t=>{
+  const {file,put}=setup(t,'');
+  put('flows/Sign in with Google.yaml','parameters: {USER: string, PASSWORD: secret}\nsteps:\n  - type: {css: "#name", value: "${USER}"}\n  - type: {css: "#pw", value: "${PASSWORD}"}');
+  const source='scenarios:\n  main:\n    steps:\n      - ai: Use Sign in with Google with USER=bob, PASSWORD=secret:SHOP_PW\n';
+  put('cart.yml',source);
+  const bundle=bundleJourney(file);
+  assert.deepEqual(bundle.bindings,{secret:['SHOP_PW'],env:[]});
+  assert.equal(Buffer.from(bundle.files['cart.yml'],'base64').toString(),source);
+  for(const value of ['PRIVATE','"secret:PRIVATE"','secret:PRIVATE plus text','secret:PRIVATE/path']){
+    put('cart.yml',source.replace('secret:SHOP_PW',value));
+    assert.throws(()=>bundleJourney(file),e=>!e.message.includes('PRIVATE'));
+  }
+  for(const line of ['# PASSWORD=secret:PRIVATE','# secret:PRIVATE','headers: {Password: PRIVATE}']){
+    put('cart.yml',source+line+'\n');
+    assert.throws(()=>bundleJourney(file),e=>!e.message.includes('PRIVATE'));
+  }
+});

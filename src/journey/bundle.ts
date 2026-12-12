@@ -13,7 +13,31 @@ const sensitive=/-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer|basic)[ \t]+(?!\$
 
 function reject(name:string):never {throw Error('Possible private material in '+name+'. Use a named binding.');}
 
-function checkContent(text:string,name:string) {
+// Exempt only whole, unquoted secret references in YAML Use arguments.
+// Keep the original text for high-confidence credential and digest checks.
+function scanUseBindings(text:string,allowed:(name:string)=>boolean) {
+  return text.replace(/^([ \t]*-[ \t]+(?:ai:[ \t]+)?)(["']?)(use[ \t]+[^\r\n]*)$/gim,
+    (line,prefix:string,quote:string,body:string)=>{
+      body=body.trimEnd();
+      if(body.includes('#')||!body.endsWith(quote))return line;
+      if(quote)body=body.slice(0,-1);
+      const start=/[ \t]with[ \t]+(?=[A-Za-z_]\w*[ \t]*=)/i.exec(body);
+      if(!start)return line;
+      const at=start.index+start[0].length;
+      const args=body.slice(at);
+      const arg=/([ \t]*[A-Za-z_]\w*[ \t]*=[ \t]*)("(?:[^"\\]|\\.)*"|[^", \t]+)([ \t]*)(,|$)/gy;
+      let result=prefix+quote+body.slice(0,at);
+      for(;;){
+        const m=arg.exec(args);
+        if(!m)return line;
+        const name=/^secret:([A-Za-z_]\w*)$/.exec(m[2]!)?.[1];
+        result+=m[1]!+(name&&allowed(name)?'$':m[2]!)+m[3]!+m[4]!;
+        if(!m[4])return result+quote;
+      }
+    });
+}
+
+function checkContent(text:string,name:string,uses?:Set<string>) {
   if(sensitive.test(text)) reject(name);
   if(/\.(csv|tsv)$/i.test(name)) {
     const end=text.indexOf('\n');
@@ -22,13 +46,14 @@ function checkContent(text:string,name:string) {
       if(privateField.test(field.trim().replaceAll('"',''))) reject(name);
     }
   }
-  for(const match of text.matchAll(credential)) {
+  const scan=/\.ya?ml$/i.test(name)||name.startsWith('flow-snapshots/')?scanUseBindings(text,ref=>{uses?.add(ref);return true;}):text;
+  for(const match of scan.matchAll(credential)) {
     // Flow declarations may type a parameter as secret. Its call site is checked below.
     if(!/^(?:[\w.-]+=)?\$$/.test(match[1])&&match[1]!=='secret'&&!match[1].startsWith('$.')) reject(name);
   }
 }
 
-export function readBundleFile(root:string,name:string,remaining:number) {
+export function readBundleFile(root:string,name:string,remaining:number,uses?:Set<string>) {
   if(name.includes('\\')||/[\0-\x1f:]/.test(name)||name.split('/').some(part=>
     !part||part==='.'||part==='..'||excluded.test(part))) throw Error('Disallowed project file: '+name);
   const path=localFile(root,name);
@@ -45,7 +70,7 @@ export function readBundleFile(root:string,name:string,remaining:number) {
     }
     const after=fstatSync(fd);
     if(after.size!==stat.size||after.ctimeMs!==stat.ctimeMs) throw Error('Project file changed during export: '+name);
-    checkContent(bytes.toString('utf8'),name);
+    checkContent(bytes.toString('utf8'),name,uses);
     return bytes;
   } finally {closeSync(fd);}
 }
@@ -56,7 +81,8 @@ export function bundleJourney(file:string) {
   const root=dirname(file);
   if(realpathSync(root)!==root) throw Error('Project directory must not be a symlink');
   const entry=basename(file);
-  const source=readBundleFile(root,entry,16*1024*1024);
+  const uses=new Set<string>();
+  const source=readBundleFile(root,entry,16*1024*1024,uses);
   let remaining=16*1024*1024-source.length;
   const bundle=parseProject(source.toString('utf8'),file);
   const {project,plans}=bundle;
@@ -81,7 +107,7 @@ export function bundleJourney(file:string) {
   const lock=lockPath(file);
   if(lstatSync(lock,{throwIfNoEntry:false})) names.add(basename(lock));
   const files=Object.fromEntries([...names].sort().map(name=>{
-    const bytes=name===entry?source:readBundleFile(root,name,remaining);
+    const bytes=name===entry?source:readBundleFile(root,name,remaining,uses);
     if(name!==entry) remaining-=bytes.length;
     if(pins.has(name)&&pins.get(name)!==createHash('sha256').update(bytes).digest('hex'))
       throw Error('Dependency changed during export: '+name);
@@ -107,5 +133,6 @@ export function bundleJourney(file:string) {
   }
   collect(project);
   for(const plan of plans) collect(plan.steps);
+  for(const name of uses)if(!secret.has(name))throw Error('Use calls must resolve every secret reference before export.');
   return {entry,files,bindings:{secret:[...secret].sort(),env:[...env].sort()}};
 }

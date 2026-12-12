@@ -1,0 +1,5 @@
+version: 1
+scenarios:
+  browse:
+    steps:
+      - ai: Use Read with identity with TITLE="New, with notes", PASSWORD=secret:READER

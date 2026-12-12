@@ -1,0 +1,11 @@
+parameters:
+  TITLE: string
+  PASSWORD: secret
+steps:
+  - request:
+      url: http://127.0.0.1:41417/api/books
+      method: GET
+      headers:
+        X-Reader: "${PASSWORD}"
+        X-Title: "${TITLE}"
+      status: 200

@@ -115,3 +115,24 @@ test('step mode takes precedence over flow default and nested IDs are unique', t
   assert.deepEqual(steps.map(s=>s.steps[0].id),['first.enter','second.enter']);
   assert.deepEqual(steps.map(s=>s.steps[0].ai.mode),['compiled','compiled']);
 });
+
+test('names and values containing with retain their exact spelling in named calls and AI lines',t=>{
+  const root=project(t,{
+    'flows/Sign in.yaml':'steps: [{click: "#wrong"}]',
+    'flows/Sign in with Google.yaml':'parameters: {USER: string, PASS: secret}\nsteps:\n  - type: {css: "#name", value: "${USER}"}\n  - type: {css: "#pw", value: "${PASS}"}',
+    'flows/pay with card.yaml':'steps: [{click: "#card"}]'
+  });
+  const call='USE Sign in with Google WITH USER="A, B  WITH  C", PASS=secret:SHOP_PW';
+  const expected=[{type:{css:'#name',value:'A, B  WITH  C'}},{type:{css:'#pw',value:'${secret.SHOP_PW}'}}];
+  for(const entry of [call,{ai:call}]){
+    const resolved=resolveFlows([entry],root);
+    assert.deepEqual(resolved.steps,expected);
+    assert.deepEqual(Object.keys(resolved.pins),['flows/Sign in with Google.yaml']);
+    assert.deepEqual(expandFlows([entry],root,{pins:resolved.pins,frozen:true}),expected);
+  }
+  assert.deepEqual(expandFlows([{ai:'Use pay with card'}],root),[{click:'#card'}]);
+  assert.deepEqual(expandFlows([{ai:'Use Sign in with a different browser'}],root),[{ai:'Use Sign in with a different browser'}]);
+  for(const invalid of ['USER=PRIVATE, USER=bad','USER="PRIVATE','USER="bad\\qPRIVATE"']){
+    assert.throws(()=>expandFlows([{ai:'Use Sign in with Google with '+invalid}],root),e=>!e.message.includes('PRIVATE'));
+  }
+});

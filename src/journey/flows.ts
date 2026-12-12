@@ -39,21 +39,31 @@ function strings(value:unknown, label:string):string[] {
   return value;
 }
 
+function splitUse(text:string){
+  const match=/^\s*use\s+(.+?)\s*$/i.exec(text);
+  if(!match)return;
+  // "with" can be part of a name or an argument. Split immediately before
+  // the first assignment and never normalize the author's argument bytes.
+  const body=match[1];
+  const delimiter=/\swith\s+(?=[A-Za-z_]\w*\s*=)/i.exec(body);
+  return delimiter?{use:body.slice(0,delimiter.index).trim(),input:body.slice(delimiter.index+delimiter[0].length)}:{use:body};
+}
+
 function readUse(text:string):Fields | undefined {
-  const match = /^\s*use\s+(.+?)\s*$/i.exec(text);
-  if (!match) return;
-  const [use,...rest] = match[1].split(/\s+with\s+/i);
-  if (!rest.length) return {use};
+  const call=splitUse(text);
+  if(!call)return;
+  const {use,input}=call;
+  if(input===undefined)return {use};
   const args:Fields = Object.create(null);
   const arg = /\s*([A-Za-z_]\w*)\s*=\s*("(?:[^"\\]|\\.)*"|[^",]+?)\s*(,|$)/gy;
-  const input = rest.join(' with ');
   do {
     const m = arg.exec(input);
     if (!m || Object.hasOwn(args,m[1])) throw Error('Invalid or duplicate Use argument');
     const raw = m[2];
     const ref = /^(secret|var):([^\s,]+)$/.exec(raw);
     if (!raw.trim()) throw Error('Empty Use argument');
-    args[m[1]] = ref ? '${'+(ref[1]==='secret'?'secret.':'')+ref[2]+'}' : raw.startsWith('"') ? JSON.parse(raw) : raw;
+    try {args[m[1]] = ref ? '${'+(ref[1]==='secret'?'secret.':'')+ref[2]+'}' : raw.startsWith('"') ? JSON.parse(raw) : raw;}
+    catch {throw Error('Invalid quoted Use argument');}
     if (!m[3]) break;
   } while (true);
   return {use,with:args};
@@ -256,7 +266,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         const step = typeof raw==='string' ? readUse(raw) : record(raw)?{...raw}:undefined;
         if (!step) { result.push(raw); continue; }
         if (typeof step.ai==='string' && /^\s*use\s+/i.test(step.ai)) {
-          const name = step.ai.trim().slice(3).trim().split(/\s+with\s+/i)[0];
+          const name = splitUse(step.ai)?.use??'';
           const path = 'flows/'+name+'.yaml';
           if (/^[\w -]+$/.test(name) &&
             (Object.hasOwn(options.pins??{},path) || (!options.frozen && existsSync(resolve(base,path))))) {
