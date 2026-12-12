@@ -616,5 +616,5 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     try {await element.click({timeout});}
     catch {signal.throwIfAborted(); throw Error('Unavailable or changed live target. Check effects before retrying.');}
   }
-  return {get page() { return page; }, execute, eachElement, settle, setHeaders, clickObserved, close};
+  return {get page() { return page; }, execute, eachElement, settle, markChanged(){needsSettle=true;}, setHeaders, clickObserved, close};
 }

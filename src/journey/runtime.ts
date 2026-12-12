@@ -10,7 +10,7 @@ const mask = 'input,textarea,select,[contenteditable],iframe,frame,object,embed,
 const envelope = {schemaVersion:z.literal(2),observationId:z.string().min(1).max(64)};
 export const decision = z.union([
   z.strictObject({...envelope,kind:z.literal('assertion'),outcome:z.enum(['pass','fail','uncertain'])}),
-  z.strictObject({...envelope,kind:z.literal('action'),op:z.literal('click'),targetRef:z.string().regex(/^e-[1-9]\d?$/)}),
+  z.strictObject({...envelope,kind:z.literal('action'),op:z.literal('click'),targetRef:z.string().regex(/^e-[1-9][0-9]?$/)}),
   z.strictObject({...envelope,kind:z.literal('action'),op:z.literal('uncertain')}),
   z.strictObject({...envelope,kind:z.literal('action'),op:z.literal('scroll'),direction:z.enum(['up','down']),distancePx:z.number().int().positive().max(2048)}),
   z.strictObject({...envelope,kind:z.literal('wait'),ms:z.number().int().min(1).max(3000)}),
@@ -18,6 +18,7 @@ export const decision = z.union([
 
 type Decide = (instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>;
 export interface RuntimeOptions {
+  checkSource?:()=>void;
   budget?: {remaining:number};
   invocationId?: string;
   onReceipt?:(receipt:{invocationId:string; outcome:'passed'|'assertion_failed'|'operational_failure';
@@ -111,7 +112,11 @@ async function capture(page:Page,url:string,deadline:number) {
   const handle=await page.evaluateHandle(snapshot,mask);
   try {
     const metadata=await handle.evaluate(s=>s.metadata);
-    const png=await page.screenshot({mask:[page.locator(mask)],maskColor:'#000',scale:'css',timeout:Math.max(1,deadline-Date.now())});
+    // Chromium can paint a transient focus ring one pixel outside the masked
+    // input after fill. Hide only that outline during capture, preserving focus.
+    const style=metadata.elements.some(element=>element.editable)
+      ?'input:focus,textarea:focus,select:focus{outline:none!important}':undefined;
+    const png=await page.screenshot({mask:[page.locator(mask)],maskColor:'#000',scale:'css',style,timeout:Math.max(1,deadline-Date.now())});
     if(png.length>2*1024*1024 || png.readUInt32BE(16)!==metadata.viewport.width || png.readUInt32BE(20)!==metadata.viewport.height)
       throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
     const verify=await page.evaluateHandle(snapshot,mask);
@@ -171,6 +176,10 @@ export async function evaluateRuntime(ai:Record<string,unknown>,page:Page,decide
 }
 
 async function execute(invocationId:string,mode:string,instruction:string,input:unknown,page:Page,decide:Decide,stop:AbortSignal,options:RuntimeOptions){
+  function checkSource(){
+    try {options.checkSource?.();}
+    catch {throw new RuntimeFailure('SOURCE_CHANGED');}
+  }
   const deadline=Date.now()+20000;
   const signal=AbortSignal.any([stop,AbortSignal.timeout(20000)]);
   let aiMs=0,actionMs=0,decisions=0,dispatched=false;
@@ -189,6 +198,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
         const observationId=randomUUID();
         const {viewport,elements}=before.metadata;
         const evidence={schemaVersion:2,observationId,mode,viewport,elements,pngBase64:before.png.toString('base64')};
+        checkSource();
         if(options.budget){
           if(!Number.isSafeInteger(options.budget.remaining)||options.budget.remaining<1)
             throw new RuntimeFailure('BUDGET_EXCEEDED');
@@ -199,6 +209,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
         const response=await inference(decide,instruction,structuredClone(evidence),signal)
           .finally(()=>{aiMs+=performance.now()-started});
         signal.throwIfAborted();
+        checkSource();
         const decoded=decision.safeParse(response);
         if(!decoded.success)throw new RuntimeFailure('PROVIDER_UNAVAILABLE');
         const result=decoded.data;
@@ -226,6 +237,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
             !await before.handle.evaluate((s,b)=>s.targets.every((el,i)=>el===b.targets[i]),fresh.handle))
             throw new RuntimeFailure('TARGET_CHANGED');
           signal.throwIfAborted();
+          checkSource();
           if(result.op==='scroll'){
             if(result.distancePx>viewport.height)throw new RuntimeFailure('TARGET_CHANGED');
             await page.evaluate(top=>scrollBy({top,behavior:'instant'}),result.distancePx*(result.direction==='down'?1:-1));
@@ -238,6 +250,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
           try {
             if(page.url()!==url || !await target.evaluate(el=>el.isConnected))throw new RuntimeFailure('TARGET_CHANGED');
             signal.throwIfAborted();
+            checkSource();
             const start=performance.now();
             const timeout=Math.max(1,deadline-Date.now());
             let value:unknown;

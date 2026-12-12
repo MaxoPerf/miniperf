@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {createHash} from 'node:crypto';
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {parse,stringify} from 'yaml';
+import {compileJourney,runJourney} from '@maxoperf/miniperf';
+
+const executablePath=process.env.MINIPERF_TEST_CHROME;
+const native={skip:!executablePath&&'Set MINIPERF_TEST_CHROME',timeout:60000};
+const ai=(action,extra={})=>({ai:{action,mode:'runtime',instruction:'Inspect '+action,...extra}});
+const verdict=(e,pass=true)=>({schemaVersion:2,observationId:e.observationId,kind:'assertion',outcome:pass?'pass':'fail'});
+async function fixture(t){
+  const root=await mkdtemp(join(process.cwd(),'.live-runtime-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const calls=[],visits=[];
+  const server=createServer(async(req,res)=>{
+    if(req.method==='POST'){
+      let data='';
+      for await(const part of req)data+=part;
+      const body=JSON.parse(data);
+      calls.push({url:req.url,body,authorization:req.headers.authorization});
+      const allowance={remaining:24,freeRemaining:8,resetAt:'2027-01-02T00:00:00.000Z'};
+      const reply=req.url.endsWith('/admit')?
+        {...allowance,code:'admitted',execution:createHash('sha256').update(data).digest('hex'),token:'x'.repeat(43),expiresAt:allowance.resetAt}:
+        req.url.endsWith('/cancel')?{code:'cancelled'}:
+        req.url.endsWith('/evaluate')?{...allowance,code:'ok',decision:verdict(body.observation)}:
+        {choices:[{message:{content:JSON.stringify({decision:verdict(JSON.parse(body.messages[1].content[0].text).evidence)})}}]};
+      return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(reply));
+    }
+    visits.push(req.url);
+    res.writeHead(200,{'content-type':'text/html'}).end(req.url==='/next'?
+      '<button onclick="this.textContent=\'Done\'">Finish</button>':
+      '<input aria-label="Code"><button onclick="location.href=\'/next\'">Continue</button>');
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const file=join(root,'shop.yaml'),lock=join(root,'shop.lock.yaml');
+  const origin='http://127.0.0.1:'+server.address().port;
+  const save=(steps,extra={})=>writeFile(file,stringify({...extra,browser:{executablePath,timeout:'4s'},scenarios:{shop:{steps:[{go:origin},...steps]}}}));
+  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',file,'--json','--progress','--trust-tools',...args],{cwd:root,timeout:30000});
+  const options={signal:AbortSignal.timeout(45000),live:true,evaluateRuntime:true,trustTools:true};
+  return {file,lock,save,root,calls,visits,origin,cli,options};
+}
+
+test('live evaluation requires explicit consent and a visual adapter before any traffic',async t=>{
+  const {file,save,visits,options,cli}=await fixture(t);
+  await save([ai('assert')]);
+  const runtimeProvider={decide:assert.fail};
+  await assert.rejects(compileJourney(file,{...options,evaluateRuntime:false,provider:runtimeProvider}),/evaluate-runtime/);
+  await assert.rejects(compileJourney(file,{...options,evaluateRuntime:'false',runtimeProvider}),/boolean/);
+  await assert.rejects(compileJourney(file,{...options,live:false,runtimeProvider}),/compile --live/);
+  await assert.rejects(compileJourney(file,{...options,runtimeProvider:{...runtimeProvider,supportsVision:false}}),/visual provider/);
+  await assert.rejects(compileJourney(file,{...options,provider:runtimeProvider,freeRuntime:{}}),/separate compiler/);
+  await assert.rejects(cli('--live','--runtime-provider','codex'),/do not apply/);
+  await assert.rejects(cli('--evaluate-runtime'),/compile --live/);
+  assert.deepEqual(visits,[]);
+});
+
+test('runtime type, read, click and assertion reach a later compile target without persisting evidence',native,async t=>{
+  const {file,save,visits,options,lock,root}=await fixture(t);
+  const receipts=[],evaluations=[],compiles=[];
+  await save([
+    ai('type',{input:'${secret.CODE}'}),
+    {...ai('read'),save:'typed'},
+    {assert:'${typed} === ${secret.CODE}'},
+    ai('act'),
+    {id:'finish',ai:'Choose Finish'},
+    ai('assert',{compiled:{assertTitle:{expected:'INACTIVE'}}}),
+    {assertText:{css:'button',expected:'Done'}}
+  ]);
+  const before=await readFile(file);
+  const runtimeProvider={async decide(prompt,e){
+    evaluations.push(e.mode);
+    assert.ok(e.pngBase64.startsWith('iVBOR'));
+    assert.doesNotMatch(JSON.stringify({prompt,e}),/private-entry|INACTIVE/);
+    if(e.mode==='assert')return verdict(e);
+    const target=e.elements.find(row=>e.mode==='act'?row.clickable:row.editable);
+    return {schemaVersion:2,observationId:e.observationId,kind:'action',op:'click',targetRef:target.ref};
+  }};
+  const compileProvider={async compile(prompt,tools,page){
+    compiles.push({prompt,page});
+    return [{click:{role:'button',name:'Finish'}}];
+  }};
+  const secrets={CODE:'private-entry'};
+  await compileJourney(file,{...options,secrets,compileProvider,runtimeProvider,sharePage:true,allowGenerated:true,onRuntimeReceipt:r=>receipts.push(r)});
+  assert.deepEqual(compiles,[{prompt:'Choose Finish',page:{targets:[{role:'button',name:'Finish'}]}}]);
+  assert.deepEqual(evaluations,['type','read','act','assert']);
+  assert.deepEqual(receipts.map(r=>r.reasonCode),['typed','read','clicked','assertion_passed']);
+  const content=await readFile(lock,'utf8');
+  assert.deepEqual(parse(content).scenarios.shop.steps.map(s=>s.id),['finish']);
+  assert.doesNotMatch(content+JSON.stringify(receipts),/INACTIVE|private-entry|Inspect|pngBase64/);
+  assert.deepEqual(await readFile(file),before);
+  await runJourney(file,{signal:options.signal,secrets,trustTools:true,runtimeProvider,directory:join(root,'out'),frozen:true});
+  assert.equal(evaluations.length,8);
+  assert.equal(visits.filter(path=>path==='/next').length,2);
+});
+
+test('CLI separates visual evaluator from compiler and free admission contains only runtime steps',native,async t=>{
+  const {save,calls,origin,cli}=await fixture(t);
+  await save([{ai:'Click Continue'},ai('assert')]);
+  const flags=['--live','--evaluate-runtime','--runtime-endpoint',origin,'--runtime-provider'];
+  const {stderr}=await cli(...flags,'local','--runtime-model','reader');
+  assert.match(stderr,/runtimeReceipt/);
+  assert.doesNotMatch(stderr,/pngBase64|Inspect/);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].body.model,'reader');
+  calls.length=0;
+  await cli(...flags,'maxoperf');
+  assert.deepEqual(calls.map(c=>c.url.split('/').pop()),['admit','evaluate','cancel']);
+  assert.equal(calls[0].body.steps.length,1);
+  assert.equal(calls[1].body.step.instruction,'Inspect assert');
+  assert.equal(calls[1].authorization,calls[2].authorization);
+  calls.length=0;
+  await save([{if:false,then:[ai('assert')]}]);
+  await cli(...flags,'maxoperf');
+  assert.equal(calls.length,0);
+});
+
+test('a later failed runtime assertion leaves the reviewed lock and emits a failure receipt',native,async t=>{
+  const {file,save,lock,options}=await fixture(t);
+  await save([{ai:'Click #before'}]);
+  await compileJourney(file,{signal:t.signal});
+  const before=await readFile(lock);
+  const receipts=[];
+  await save([{repeat:2,steps:[ai('assert')]}]);
+  let calls=0;
+  await assert.rejects(compileJourney(file,{...options,onRuntimeReceipt:r=>receipts.push(r),
+    runtimeProvider:{decide:async(_,e)=>verdict(e,++calls===1)}}),/ASSERTION_FALSE/);
+  assert.deepEqual(receipts.map(r=>r.outcome),['passed','assertion_failed']);
+  assert.deepEqual(await readFile(lock),before);
+});
+
+test('live evaluation gives a runtime step only its own tool grants and rejects a superseded click',native,async t=>{
+  const {root,file,save,visits,options,lock}=await fixture(t);
+  await writeFile(join(root,'catalog.mjs'),'export const count=()=>({count:1});');
+  await save([ai('act',{tools:['catalog.count']})],{
+    tools:{catalog:{module:'catalog.mjs',functions:{count:{ai:true},other:{ai:true}}}}
+  });
+  let names,result;
+  const runtimeProvider={async decide(_,e,signal,access){
+    names=access.names;
+    result=await access.call('catalog.count',{});
+    await save([]);
+    return {schemaVersion:2,observationId:e.observationId,kind:'action',op:'click',targetRef:e.elements.find(el=>el.clickable).ref};
+  }};
+  await assert.rejects(compileJourney(file,{...options,runtimeProvider}),/RUNTIME_AI_SOURCE_CHANGED/);
+  assert.deepEqual(names,['catalog.count']);
+  assert.deepEqual(result,{count:1});
+  assert.equal(visits.includes('/next'),false);
+  await assert.rejects(readFile(lock),{code:'ENOENT'});
+});

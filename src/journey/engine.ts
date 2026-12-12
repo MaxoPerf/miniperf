@@ -16,8 +16,7 @@ import {assign,createVariables,interpolate,resetNames,resetVariables} from './va
 import {createTools} from './tools.js';
 import {checkedRequest} from './http.js';
 import {launchBrowser,isBrowserStep} from './browser.js';
-import {evaluateRuntime} from './runtime.js';
-import type {createProvider} from './provider.js';
+import {checkRuntimeStep,runRuntimeStep,type Evaluator} from './runtime-step.js';
 
 interface RunOptions {
   directory:string;
@@ -31,7 +30,7 @@ interface RunOptions {
   secrets?:Record<string,string>;
   env?:Record<string,string>;
   trustTools?:boolean;
-  provider?:Pick<ReturnType<typeof createProvider>,'decide'> & {supportsVision?:boolean};
+  provider?:Evaluator;
   sample?:(sample:SampleObservation)=>void;
 }
 export function mergeHeaders(...sources:unknown[]) {
@@ -130,11 +129,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           sharedSteps.set(s,sharedAction);
         } else if(s.ai!==undefined) {
           const ai=fields(s.ai,'runtime action');
-          if(!['act','assert','type','read'].includes(String(ai.action))) throw Error('Expected runtime action act, assert, type or read');
-          if(ai.tools!==undefined) {
-            if(!Array.isArray(ai.tools)||ai.tools.some(n=>typeof n!=='string')) throw Error('Expected a list of AI tools');
-            if(ai.tools.length&&!options.trustTools) throw Error('Runtime AI tools require --trust-tools');
-          }
+          checkRuntimeStep(ai,options.trustTools);
           if(typeof provider?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
         } else if(s.call!==undefined) {
           if(!options.trustTools) throw Error('Tool execution requires --trust-tools');
@@ -233,15 +228,13 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               result=await hooks.phase('Tool',()=>tools.call(s.call as string,fields(resolve(s.with??{}),'tool arguments'),{page:browser?.page,getPage:async()=>(await session()).page,user:scope.user,run}));
             } else if(s.ai!==undefined && provider) {
               const ai=typeof s.ai==='string'?{instruction:s.ai}:fields(s.ai,'ai');
-              const instruction=[...list(ai.directives??[],'directives'),ai.instruction].join('\n');
               const active=await session();
               await active.setHeaders(mergeHeaders(...headers.map(resolve)));
               await active.settle();
               const access=Array.isArray(ai.tools)&&ai.tools.length
                 ?tools!.aiAccess(ai.tools,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
                 :undefined;
-              result=await hooks.phase('Decision',()=>evaluateRuntime({...ai,instruction,input:resolve(ai.input)},active.page,
-                (prompt,evidence,stepSignal)=>provider.decide(prompt,evidence,stepSignal,access),signal,{
+              result=await hooks.phase('Decision',()=>runRuntimeStep(ai,resolve(ai.input),active,provider,signal,access,{
                 budget,onReceipt:receipt=>receipts.push(JSON.stringify({scenario:name,step:label,userId:id,...receipt}))
               }));
             } else if(sharedSteps.has(s)) {

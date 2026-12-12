@@ -325,9 +325,14 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       // source, prefix and dependency matches when the author restores that mode.
       if(cached&&(mode==='runtime'||pinnedAction)) inactive.push(cached);
       if (mode === 'runtime') {
-        jobs.set(pathId,async()=>progress('runtime'));
         const {compiled:_,...runtime}=ai;
-        materialize.push(()=>result.push({...step,ai:{...runtime,mode}}));
+        const active={...step,ai:{...runtime,mode}};
+        let announced=false;
+        jobs.set(pathId,async execute=>{
+          if(!announced){progress('runtime');announced=true;}
+          if(execute)await options.live!.execute(active,pathId);
+        });
+        materialize.push(()=>result.push(active));
         continue;
       }
       if(pinnedAction){

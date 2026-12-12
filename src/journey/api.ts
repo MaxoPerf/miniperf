@@ -1,3 +1,4 @@
+import type {LiveReceipt} from './runtime-step.js';
 import type {PageSuggestion} from './page-suggestions.js';
 import {validateTunnels,withTunnels,type TunnelBindings} from './tunnels.js';
 import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtime.js';
@@ -14,7 +15,8 @@ type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Provider=Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & {supportsVision?:boolean};
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
-type CompileSettings=Settings & {suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
+type CompileSettings=Settings & {evaluateRuntime?:boolean;runtimeProvider?:Runtime['provider'];freeRuntime?:FreeRuntimeOptions;
+  onRuntimeReceipt?:(receipt:LiveReceipt)=>void;suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
 
 type PlanOptions=Selection & {profile?:string;explain?:boolean;showGuidance?:boolean};
 export function planJourney(path:string,options:PlanOptions & {explain:true}):ReturnType<typeof explainProject>;
@@ -37,7 +39,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   const batch=beginCompilation(bundle.file);
   const generated:string[]=[];
   const snapshots=bundle.plans.map(plan=>compilationInputs(bundle,plan));
-  const live=options.live?liveDriver(bundle,options):undefined;
+  const live=options.live?liveDriver(bundle,{...options,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider}):undefined;
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal):undefined;
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
   try {
@@ -66,7 +68,16 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
 }
 
 export async function compileJourney(path:string,options:CompileSettings) {
-  if('runtimeProvider' in options&&options.runtimeProvider!==undefined) throw Error('Runtime providers require run');
+  if(options.evaluateRuntime!==undefined&&typeof options.evaluateRuntime!=='boolean')throw Error('evaluateRuntime must be a boolean');
+  if(options.evaluateRuntime&&options.live!==true)throw Error('Use --evaluate-runtime with compile --live');
+  if((options.runtimeProvider||options.freeRuntime)&&!options.evaluateRuntime)
+    throw Error('Runtime providers require run or compile --live --evaluate-runtime');
+  if(options.provider&&options.runtimeProvider)throw Error('Choose a shared provider or separate providers');
+  if(options.freeRuntime){
+    if(options.provider||options.runtimeProvider)throw Error('Free runtime requires a separate compiler and no other evaluator');
+    freeOrigin(options.freeRuntime.origin);
+  }
+  if(options.runtimeProvider&&typeof options.runtimeProvider.decide!=='function')throw Error('Evaluator must implement decide');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   if(options.suggestPages&&!options.live) throw Error('Page suggestions require live compilation');
   const suggestions:PageSuggestion[]|undefined=options.suggestPages?[]:undefined;

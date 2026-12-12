@@ -1,0 +1,20 @@
+version: 1
+browser:
+  name: chrome
+  viewport: {width: 448, height: 224}
+scenarios:
+  reserve:
+    steps:
+      - for-each: [covers, covers-reversed]
+        as: layout
+        steps:
+          - go: http://127.0.0.1:41417/${layout}
+          - id: select-cover
+            ai:
+              mode: runtime
+              action: act
+              instruction: Click the red button. There are two buttons. Match the red area on the left or right to the corresponding element bounds.
+          - assertTitle: {expected: Library}
+          - id: reserve
+            ai: Click Reserve book
+          - assertText: {css: '#status', expected: Reserved}

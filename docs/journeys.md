@@ -151,7 +151,7 @@ node dist/cli.js compile examples/journey/live.yaml --live --progress \
 - `--allow-generated` permits the compiler to act on a provider selection, including previously generated actions from a lock. For a new provider selection, begin the instruction with click, choose, select, tap, press or activate. The provider chooses an ID from the unique visible targets allowed by the runtime masking and link policy. If the page replaces that element before the reply arrives, compilation stops. Use an explicit locator when labels repeat.
 - `--trust-tools` separately authorizes reviewed tools, executable paths and remote browser connections. Check the destination and tool sources first.
 
-Select one scenario and one browser with `--scenario` and `--browsers` when needed. The compiler runs one pass through the selected steps, regardless of load settings. Partial compilation replays prerequisites. Live mode supports browser and API actions, transactions, expanded flows, extraction, headers, trusted calls, assertions, branches and loops. Use ordinary compilation for runtime AI, lifecycle hooks, frame switches, file actions and browser scripts. Preview and frozen compilation cannot be combined with live mode.
+Select one scenario and one browser with `--scenario` and `--browsers` when needed. The compiler runs one pass through the selected steps, regardless of load settings. Partial compilation replays prerequisites. Live mode supports browser and API actions, transactions, expanded flows, extraction, headers, trusted calls, assertions, branches and loops. Runtime steps require [explicit evaluation](#compile-through-runtime-ai-steps). Use ordinary compilation for lifecycle hooks, frame switches, file actions and browser scripts. Preview and frozen compilation cannot be combined with live mode.
 
 The SDK uses the same path. This example operates on the original exact-name instruction.
 
@@ -880,3 +880,39 @@ The SDK accepts `compileJourney(file, {live: true, signal})`. An agent can use `
 - A step must use the same action template on each visit. For different actions per row, use distinct source steps in an `if` block.
 - Unvisited branches can use explicit actions, deterministic instructions or valid cached entries. If a new instruction requires a page the compiler never reaches, it preserves the prior lock. Supply a pinned action or test data that visits that branch.
 - A partial live compile stops at the first visit to the selected leaf. If execution would leave the selected source range before reaching that leaf, compilation stops with an error.
+
+### Compile through runtime AI steps
+
+Use this when a visual decision opens the page you need for the next compiled action. The [mixed project](../examples/journey/mixed.yaml) displays two buttons with the same accessible name. The red one opens a library. The buttons swap sides on the second visit. Runtime AI chooses a button on each visit. The compiler resolves **Reserve book** once on the library page.
+
+Start the [library server](../examples/journey/server.mjs) with `node examples/journey/server.mjs`. With Chrome installed, point these commands at a local vision model that accepts structured chat completions. Replace the model alias and port with your server settings.
+
+```sh
+node dist/cli.js compile examples/journey/mixed.yaml --live --evaluate-runtime \
+  --runtime-provider local --runtime-model vision --runtime-endpoint http://127.0.0.1:8080/v1 \
+  --progress --json
+node dist/cli.js run examples/journey/mixed.yaml --frozen \
+  --runtime-provider local --runtime-model vision --runtime-endpoint http://127.0.0.1:8080/v1 \
+  --json
+```
+
+**Both commands perform real browser actions.** Each pass needs two visual choices and can consume provider quota. Look for two successful `runtimeReceipt` events on compiler stderr and one `reserve` action in `mixed.lock.yaml`. The lock stores the compiled selector. The runtime choice stays in the source, so a frozen run still needs an evaluator.
+
+- `--evaluate-runtime` authorizes the live compiler to send masked screenshots, element metadata and instructions to the evaluator. Review the page for sensitive content outside masked fields. This option is separate from `--share-page`, which shares eligible button and link names with a compiler.
+- Use `--compile-provider` and `--runtime-provider` for separate models and credentials, or `--provider` to share one. The example uses native compilation and sends no compiler prompts. A configured free MaxoPerf development endpoint can replace the evaluator when the step needs no tools. Hosted availability remains pending.
+- A missed branch consumes no runtime decisions. Repeated visits use fresh observations and share a 30-decision limit per pass. Review the page before retrying a failed pass. The previous lock remains intact, and external actions may already have taken effect.
+
+For an SDK integration, pass a visual provider explicitly. A receipt contains the scenario, expanded path, invocation ID, outcome, reason, decision count and timing. Keep the receipt separate from source files and logs of provider prompts.
+
+```js
+import {compileJourney, createJourneyProvider} from '@maxoperf/miniperf';
+
+const signal = AbortSignal.timeout(90000);
+const runtimeProvider = createJourneyProvider({
+  provider: 'local', endpoint: 'http://127.0.0.1:8080/v1', model: 'vision', signal
+});
+await compileJourney('examples/journey/mixed.yaml', {
+  live: true, evaluateRuntime: true, signal, runtimeProvider,
+  onRuntimeReceipt: receipt => console.error(JSON.stringify(receipt))
+});
+```

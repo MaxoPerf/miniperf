@@ -1,6 +1,13 @@
 import {createServer} from 'node:http';
 
 createServer((req,res)=>{
+  if(req.url==='/covers'||req.url==='/covers-reversed'){
+    const colors=req.url==='/covers'?['blue','red']:['red','blue'];
+    res.writeHead(200,{'content-type':'text/html'}).end('<body style="margin:0">'+colors.map(color=>
+      `<button aria-label="Sample" style="width:224px;height:224px;background:${color}" onclick="location.href='${color==='red'?'/record':'/choose'}'"></button>`
+    ).join(''));
+    return;
+  }
   if(req.url==='/choose') {
     res.writeHead(200,{'content-type':'text/html'}).end(`
       <button id="paperback" onclick="document.querySelector('output').textContent='Paperback'">Reserve</button>

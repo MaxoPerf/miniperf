@@ -1,3 +1,6 @@
+import {checkRuntimeStep,runRuntimeStep,type Evaluator,type LiveReceipt} from './runtime-step.js';
+import {admitFreeRuntime,type FreeRuntimeOptions} from './free-runtime.js';
+import {decisionsPerRun} from './decision-budget.js';
 import {checkLoop,createLoop} from './loops.js';
 import {condition} from './conditions.js';
 import {pageSuggestion,type PageSuggestion} from './page-suggestions.js';
@@ -16,6 +19,8 @@ import {assign,createVariables,interpolate,resetNames,resetVariables} from './va
 type Target={role:'button'|'link';name:string};
 export type LiveEvidence={targets:Target[]};
 type Settings={
+  evaluateRuntime?:boolean;evaluator?:Evaluator;freeRuntime?:FreeRuntimeOptions;
+  onRuntimeReceipt?:(receipt:LiveReceipt)=>void;checkSource:()=>void;
   suggestions?:PageSuggestion[];
   onQuestion?:QuestionHandler;signal:AbortSignal;trustTools?:boolean;allowGenerated?:boolean;sharePage?:boolean;
   tunnel?:Record<string,string>;profile?:string;env?:Record<string,string>;secrets?:Record<string,string>;
@@ -23,14 +28,18 @@ type Settings={
 
 // The browser is intentionally opt-in. Never infer a control-flow path or replay
 // an interrupted action in order to recover a missing target.
-export function liveDriver({plans,project,root}:Project,options:Settings){
+export function liveDriver(bundle:Project,options:Settings){
+  const {plans,project,root}=bundle;
+  const budget={remaining:decisionsPerRun};
+  const runtimeSteps:Fields[]=[];
+  let free:Awaited<ReturnType<typeof admitFreeRuntime>>;
   if(plans.length!==1||plans[0].browsers.length!==1)
     throw Error('Live compilation requires one scenario and one browser. Select --scenario and --browsers.');
   const plan=plans[0];
   const config={...browserOptions(project.browser),...browserOptions(plan.scenario.browser)};
   if(!options.trustTools&&['executablePath','wsEndpoint','cdp'].some(key=>key in config))
     throw Error('Review the live browser connection before enabling --trust-tools');
-  const unsupported=()=>Error('Live compilation does not support hooks, runtime decisions, browser scripts, file actions or frame switches.');
+  const unsupported=()=>Error('Live compilation does not support hooks, browser scripts, file actions or frame switches.');
   if(project.hooks||plan.scenario.hooks||['recording','trace','video','har'].some(key=>key in config)) throw unsupported();
   const predicates=new Map<string,ReturnType<typeof condition>>();
   const headers=new Map<string,unknown[]>();
@@ -74,7 +83,17 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
       }
       if(step.ai!==undefined){
         const ai=typeof step.ai==='string'?{}:fields(step.ai,'ai');
-        if((ai.mode??step.mode)==='runtime'||(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act')) throw unsupported();
+        if((ai.mode??step.mode)==='runtime'){
+          if(!options.evaluateRuntime)throw Error('Live compilation requires --evaluate-runtime to share masked runtime evidence and execute runtime steps.');
+          checkRuntimeStep(ai,options.trustTools);
+          if(options.freeRuntime){
+            if(Array.isArray(ai.tools)&&ai.tools.length)throw Error('Free runtime does not accept tool calls. Select a tool-capable runtime provider.');
+          }else{
+            if(typeof options.evaluator?.decide!=='function')throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
+            if(options.evaluator.supportsVision===false)throw Error('Runtime AI requires a visual provider');
+          }
+          runtimeSteps.push(step);
+        }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act')throw unsupported();
       }
       if(['scriptEval','storeEval','assertEval','upload','screenshot','switchFrame','repeat','if','for-each','steps','do','then','else'].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
       headers.set(key,layers);
@@ -192,6 +211,27 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
     },
     async execute(step:Fields,path:string,generated=false,suggest=false){
       if(generated&&!options.allowGenerated) throw Error('Review cached generated actions before enabling --allow-generated.');
+      if(step.ai!==undefined){
+        const ai=fields(step.ai,'runtime action');
+        if(!options.evaluateRuntime||ai.mode!=='runtime')throw Error('Unexpected live runtime step');
+        if(options.freeRuntime&&!free){
+          // Admission is lazy. A branch that is never taken cannot open a remote session.
+          free=await admitFreeRuntime({...bundle,plans:[{...plan,steps:runtimeSteps}]},options.freeRuntime,options.signal);
+        }
+        const evaluator=free??options.evaluator;
+        if(!evaluator)throw Error('Missing live runtime evaluator');
+        const active=await session();
+        await active.setHeaders(mergeHeaders(...headers.get(path)!.map(resolve)));
+        await active.settle();
+        const access=Array.isArray(ai.tools)&&ai.tools.length
+          ?tools!.aiAccess(ai.tools,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
+          :undefined;
+        const value=await runRuntimeStep(ai,resolve(ai.input),active,evaluator,options.signal,access,{
+          budget,checkSource:options.checkSource,onReceipt:receipt=>options.onRuntimeReceipt?.({scenario:plan.name,path,...receipt})
+        });
+        if(typeof step.save==='string')assign(scope,step.save,value);
+        return;
+      }
       if(step.assert!==undefined){
         const predicate=predicates.get(path);
         if(predicate){
@@ -267,6 +307,10 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
       const result=await active.execute(fields(resolve(action),'live browser action'));
       if(typeof save==='string') assign(scope,save,result);
     },
-    async close(){await release();await Promise.all([browser?.close(),tools?.close()]);}
+    async close(){
+      await release();
+      await Promise.all([browser?.close(),tools?.close(),free?.close().catch(()=>process.emitWarning(
+        'Free runtime session closure was not confirmed. It will expire automatically.'))]);
+    }
   };
 }

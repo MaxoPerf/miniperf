@@ -110,3 +110,16 @@ test('wait and scroll reobserve with a shared budget and cancellation stops pend
   assert.equal(interrupted.aborted,true);
   assert.equal(budget.remaining,0);
 });
+
+test('masked input focus outlines cannot invalidate an adjacent read, but visible changes still do',native,async t=>{
+  const page=await shop(t);
+  const input=page.locator('[aria-label]');
+  await input.fill('local-only');
+  const read=async mutate=>evaluateRuntime(step('read'),page,async(_,e)=>{
+    await mutate();
+    return select(e,'Product');
+  },new AbortController().signal);
+  assert.equal(await read(()=>input.evaluate(el=>el.style.outline='4px solid red')),'local-only');
+  assert.equal(await input.evaluate(el=>el===document.activeElement&&getComputedStyle(el).outlineWidth==='4px'),true);
+  await assert.rejects(read(()=>page.evaluate(()=>document.body.style.backgroundColor='green')),/TARGET_CHANGED/);
+});

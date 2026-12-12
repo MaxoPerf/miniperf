@@ -22,6 +22,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --changed             Recompile changed steps
   --ask                 Resolve ambiguous live clicks locally via stdin
   --live                Execute one browser scenario once during compilation
+  --evaluate-runtime    Allow runtime AI decisions with masked screenshots during --live compilation
   --suggest-pages       Preview local page maps with --live --json
   --share-page          Send accessible button and link names to the compile provider
   --progress            Stream AI compilation decisions on stderr
@@ -58,12 +59,13 @@ export async function journeyCommand(command:string,args:string[]) {
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
     explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
-    'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
+    'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
     tunnel:{...str,multiple:true},expose:{...str,multiple:true},secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
+  if(v['evaluate-runtime']&&(command!=='compile'||!v.live)) throw Error('Use --evaluate-runtime with compile --live');
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
   if(v.ask&&(command!=='compile'||!v.live)) throw Error('Use --ask with compile --live');
   if(v.help){console.log(help);return 0;}
@@ -86,7 +88,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
     const fields=[provider,model,endpoint,key];
     if(fields.every(value=>value===undefined)) return;
-    if(command==='plan'||(prefix==='runtime-'&&command!=='run')) throw Error('Provider options do not apply to '+command);
+    if(command==='plan'||(prefix==='runtime-'&&command!=='run'&&!v['evaluate-runtime'])) throw Error('Provider options do not apply to '+command);
     if(!provider||fields.some(value=>value!==undefined&&!value.trim())) throw Error('Supply --'+prefix+'provider and nonempty settings');
     if(key&&!/^[a-zA-Z_]\w*$/.test(key)) throw Error('Invalid provider key binding');
     return {provider,model,endpoint,key};
@@ -155,7 +157,10 @@ export async function journeyCommand(command:string,args:string[]) {
       providerId:source?[source.provider,source.model].filter(Boolean).join('/'):undefined};
     if(command==='compile'){
       const {steps,scenarios,suggestions}=await compileJourney(file,{
-        ...settings,suggestPages:v['suggest-pages'],onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live,sharePage:v['share-page'],allowGenerated:v['allow-generated'],profile:v.profile,
+        ...settings,evaluateRuntime:v['evaluate-runtime'],
+        onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
+          receipt.path+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
+        suggestPages:v['suggest-pages'],onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live,sharePage:v['share-page'],allowGenerated:v['allow-generated'],profile:v.profile,
         preview:v.preview,step:v.step,until:v.until,changed:v.changed,
         onProgress:v.progress?event=>console.error(v.json?JSON.stringify(event):
           JSON.stringify(event.scenario)+' · '+event.path+' · '+event.mode+' · '+event.decision):undefined
