@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "warehouse": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["warehouse.mjs"]
+    }
+  }
+}

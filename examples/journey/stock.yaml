@@ -1,0 +1,8 @@
+version: 1
+scenarios:
+  stock:
+    steps:
+      - call: inventory.lookup
+        with: {sku: book}
+        save: result
+      - assert: {expression: "result.quantity > 0"}

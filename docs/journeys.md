@@ -288,6 +288,34 @@ Commit the YAML, its dependencies and the reviewed lock together. Compilation re
 
 Local imports must use literal paths. The lock cannot capture the contents of a remote service, an interpreter found on PATH, generated code or the complete package tree. Use package-manager locks and a pinned execution environment as well. Keep credentials outside the source and use named bindings. A hash comparison detects drift but cannot establish who approved a lock.
 
+## Import selected MCP methods
+
+Start from an existing agent configuration in the project directory. MiniPerf looks at `.mcp.json` by default. Choose another workspace JSON file with `--from`, for example `.cursor/mcp.json`. Paths are relative to the project file. The command reads the `mcpServers` object and lists server names and supported transports. It never searches your home directory or contacts a server.
+
+Try this in a built checkout. Review the [configuration](../examples/journey/warehouse.config.json), [server source](../examples/journey/warehouse.mjs) and [starter](../examples/journey/stock.yaml). Make a working copy in the same directory so the script resolves correctly.
+
+```sh
+cd examples/journey
+cp -n stock.yaml my-stock.yaml
+node ../../dist/cli.js project import-mcp my-stock.yaml --from warehouse.config.json
+node ../../dist/cli.js project import-mcp my-stock.yaml --from warehouse.config.json \
+  --server warehouse --as inventory --method lookup
+```
+
+The preview shows the selected server, namespace, methods and a revision. Repeat `--method` to select more methods. For automation, use `--json` and keep the returned `revision` with the review. After reviewing the source, replace `REVIEWED_SHA` with that value.
+
+```sh
+node ../../dist/cli.js project import-mcp my-stock.yaml --from warehouse.config.json \
+  --server warehouse --as inventory --method lookup --apply --revision REVIEWED_SHA
+node ../../dist/cli.js project tools my-stock.yaml
+node ../../dist/cli.js compile my-stock.yaml
+node ../../dist/cli.js run my-stock.yaml --trust-tools --frozen --json
+```
+
+Check that only `inventory.lookup` appears with AI disabled. The new server and method declarations go into your project YAML. Review the resulting diff before running. The import refuses to replace an existing namespace or server. If the project, JSON file, entry script or method selection changes, obtain a fresh preview. The review does not cover interpreter binaries, transitive imports or remote server changes.
+
+Supported automatic imports include a single project-local Node or Python script and HTTP MCP endpoints over HTTPS or loopback. Keep tokens out of URLs, names and paths. Files must be regular UTF-8 files up to 1 MiB without symlinks or hard links. Custom launchers, environment entries, headers, URL credentials, queries and fragments require manual configuration. Import grants direct access to only the selected methods. Subsequent execution still needs `--trust-tools`. [AI access](#let-ai-consult-a-tool) requires additional explicit grants.
+
 ## Inspect project tools
 
 Start with the [inventory project](../examples/journey/inventory.yaml) and its [stdio server](../examples/journey/warehouse.mjs). In a built checkout, run these commands from the example directory.
