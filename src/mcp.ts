@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type {CloudScope} from './journey/cloud.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -134,6 +135,13 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   server.registerTool('results_explain',{description:'Compute a bounded filtered summary from local sample observations.',inputSchema:{path:z.string().min(1),filter:filter.optional()}},async ({path,filter})=>wrap(()=>service.results(path,filter)));
   server.registerTool('evidence_list',{description:'List selected failed-exchange metadata, without raw bodies.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1)}},async ({path,scenarioId})=>wrap(()=>service.evidence(path,scenarioId)));
   server.registerTool('evidence_detail',{description:'Read selected failed-exchange metadata; body snippets require explicit session access.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1),index:z.number().int().nonnegative(),includeBody:z.boolean().optional()}},async ({path,scenarioId,index,includeBody})=>wrap(()=>service.evidence(path,scenarioId,index,includeBody)));
+  // Read only the installed bundle. Never resolve guidance from the user's workspace.
+  for (const [name, path] of [['skill', 'SKILL.md'], ['tools', 'references/tools.md']] as const) {
+    const file = new URL('../agent-skill/' + path, import.meta.url);
+    server.registerResource(name, 'miniperf://' + name, {mimeType:'text/markdown',
+      description:name === 'skill' ? 'MiniPerf agent workflows and approvals' : 'Built-in MiniPerf tools by startup permission'},
+      async uri => ({contents:[{uri:uri.href,mimeType:'text/markdown',text:await readFile(file,'utf8')}]}));
+  }
   server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,writesEnabled:options.allowWrites === true,trafficControl:options.allowLocalRun!==undefined,hosted:false,...(options.allowBrowserDebug?{browserDebug:true}:{}),...(options.browserScripts?{browserScripts:true}:{}),...(options.cloud?{cloudPreview:true,cloudApply:options.allowWrites===true}:{}),evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
   server.registerPrompt('explain_results',{description:'Explain a selected result cohort using a local results summary.',argsSchema:{question:z.string()}},({question})=>({messages:[{role:'user',content:{type:'text',text:`Explain the results with precise units and state missing evidence. User question: ${question}`}}]}));
   await registerPluginTools(server,service,options.workspace,options.plugins ?? [],filter);

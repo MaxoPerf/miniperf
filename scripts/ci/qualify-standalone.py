@@ -22,6 +22,23 @@ def qualify(image):
         uid = int(docker(*options, "--entrypoint", "id", image, "-u"))
         if uid == 0:
             raise RuntimeError("The standalone runner started as root")
+        docker(*options, "--workdir", "/opt/miniperf", "--entrypoint", "node", image,
+               "--input-type=module", "-e", """
+            import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+            import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+            import {readFile} from 'node:fs/promises';
+            import assert from 'node:assert/strict';
+            const client=new Client({name:'offline',version:'1'});
+            try {
+              await client.connect(new StdioClientTransport({
+                command:process.execPath,args:['dist/cli.js','mcp','--workspace','/work']
+              }));
+              for(const [name,path] of [['skill','SKILL.md'],['tools','references/tools.md']]){
+                const result=await client.readResource({uri:'miniperf://'+name});
+                assert.equal(result.contents[0].text,await readFile('agent-skill/'+path,'utf8'));
+              }
+            } finally { await client.close(); }
+        """)
         docker(*options, image, "-n", "-o", "settings.artifacts-dir=/work/results",
                "/opt/miniperf/examples/checkout/run.yml", expected=3)
         views = {}

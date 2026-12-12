@@ -4,6 +4,16 @@
 
 The local assistant can inspect a workspace configuration, preview a proposed YAML change, and summarize an existing KPI LDJSON artifact. The built-in inspection tools operate on local files. Validation uses the shared YAML compiler and linter. A project may use nested `included-configs` entries for regular files inside the workspace. The compiler searches the workspace root first and then the primary file’s directory, including for nested references. Configuration paths through symlinks, paths leaving the workspace, home-directory shortcuts and URLs are refused. Inspection reads up to 128 included files, with a 1 MiB per-file limit and 8 MiB total. It reads configuration and builds the plan without launching executors or making HTTP requests.
 
+## Use the operator skill
+
+The [MiniPerf skill](../agent-skill/SKILL.md) and its [tool reference](../agent-skill/references/tools.md) ship in the npm package. For a client that reads skill directories, copy the complete `agent-skill` directory as `miniperf` in the client's skill directory. Keep `references/tools.md` beside the skill in its `references` subdirectory.
+
+An MCP client can also read `miniperf://skill` and `miniperf://tools` with `resources/read`. These resources come from the installed package. The reference describes optional tools too. Inspect `miniperf://capabilities` and `tools/list` for current permissions. Reading a guide grants no additional access.
+
+For a first check, start in the package root and ask the agent to validate `examples/journey/miniperf.yaml` without executing it. Expect a validation result and no traffic. Ask it to validate a missing file next. It should report the error and leave the workspace unchanged.
+
+## Connect a client
+
 External clients can launch the stdio server with this configuration (replace the workspace with an absolute path):
 
 ```json

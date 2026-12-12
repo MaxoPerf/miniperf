@@ -63,6 +63,8 @@ Expect `startsTest: false`. Check the revision, targets, region, duration, users
 
 ## Adding a feature
 
+For every change, verify the CLI, terminal UI, SDK, local MCP, assistant, AI providers and [operator skill](../agent-skill/SKILL.md) against the shared engine. Update guides, examples and regression tests in the same change. Record what you tested and explain any exceptions.
+
 Start new execution behavior in MiniPerf. Prove it with a local test and a failing example, then use the same engine capability in the MaxoPerf backend and runners. Check the worker version and compare the results for both examples. Keep local authoring and execution usable independently of MaxoPerf credentials.
 
 Every platform feature also needs a MaxoPerf CLI workflow alongside API, UI and agent support. For example, when introducing a shared dataset, use MaxoPerf CLI to manage its configuration as code. Use MiniPerf to read the bound data during execution and to test with a local dataset. A MiniPerf cloud shortcut can make selecting that dataset easier while the platform remains responsible for permissions and lifecycle.

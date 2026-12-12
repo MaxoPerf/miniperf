@@ -1,0 +1,35 @@
+## User impact
+
+<!-- What can someone do now? Include the issue, a minimal reproduction, expected effects and a failure that catches the regression. -->
+
+## Feature parity
+
+<!-- Use the same fixture across interfaces. Mark each row changed, verified unchanged, out of scope or unverified. Cite tests or sanitized observations. For any exception, explain the constraint, evidence, user-visible behavior and remaining work with an owner. -->
+
+| Interface | Status | Success and failure evidence or exception |
+| --- | --- | --- |
+| Shared engine and YAML | | |
+| Schemas, fixtures and generated types | | |
+| CLI, JSON and exit codes | | |
+| TUI and plain output | | |
+| Library and extension SDK | | |
+| Local MCP and assistant | | |
+| AI providers and installed agents, compile and runtime | | |
+| Agent skill and examples | | |
+| Documentation, help and runnable examples | | |
+| Regression and integration tests | | |
+| Managed workers and MaxoPerf integration | | |
+
+## Verification
+
+<!-- Include commands, versions, counts and skips. Separate simulated results from real runs. For managed changes, compare local and worker results for the same revision. Keep credentials and private data out of evidence. -->
+
+- [ ] `npm test`
+- [ ] `npm run check:schemas -- --base origin/main` with the actual PR base
+- [ ] `npm run check:parity` after building
+- [ ] Relevant native, browser, package and integration checks
+- [ ] Updated help, guides, internals and runnable examples verified
+
+## Compatibility and safety
+
+<!-- Describe older client and worker behavior, migration or rollback, approvals, redaction, cancellation, final result delivery and cleanup. State any outstanding risks. -->

@@ -45,6 +45,7 @@ const lanes = [
   {file:'test/functional-native.test.mjs',pattern:'^native (Mocha|Newman|Robot|NUnit|xUnit)',min:5},
 ];
 if (process.arch === 'x64') lanes.push(
+  {file:'test/mcp-local-operator.test.mjs',min:9},
   {file:'test/functional-native.test.mjs',pattern:'^native (Selenium|WDIO)',min:2},
   {file:'test/wdio-assertion.test.mjs',min:2},
   {file:'test/selenium-local-journey.test.mjs',min:3},

@@ -22,6 +22,7 @@ COPY packages/sdk/LICENSE packages/sdk/LICENSE
 COPY package.json LICENSE ./
 COPY schemas schemas
 COPY examples examples
+COPY agent-skill agent-skill
 RUN mkdir /work && chown node:node /work && chmod +x dist/cli.js dist/converters/*2yaml.js \
     && ln -s /opt/miniperf/dist/cli.js /usr/local/bin/miniperf \
     && for name in jmx2yaml swagger2yaml soapui2yaml; do ln -s /opt/miniperf/dist/converters/$name.js /usr/local/bin/$name; done

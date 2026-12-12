@@ -13,6 +13,8 @@ miniperf runs performance and functional tests from YAML on your machine. Use th
 
 [Choose an executor and check its result format](docs/executors.md)
 
+[Use the MiniPerf agent skill](agent-skill/SKILL.md) · [Discover local MCP tools](agent-skill/references/tools.md) · [Contribute to MiniPerf](https://github.com/MaxoPerf/miniperf/blob/main/CONTRIBUTING.md)
+
 ## Run from source
 
 Use Node.js 22.12 or later and npm.

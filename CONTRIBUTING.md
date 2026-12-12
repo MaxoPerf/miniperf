@@ -1,0 +1,61 @@
+# Contributing to MiniPerf
+
+Start with [AGENTS.md](AGENTS.md) and [the boundary between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md). MiniPerf owns test behavior. Keep local authoring, execution and inspection usable without a MaxoPerf account. MaxoPerf owns platform resources, authorization, scheduling and admission.
+
+## Start with a reproducible test
+
+Use Node.js 22.12 or newer and npm. From the repository root, install the locked dependencies and build both the SDK and CLI.
+
+```sh
+npm ci
+npm run build
+node dist/cli.js plan examples/journey/miniperf.yaml --explain --json
+```
+
+The plan should show the `reserve` scenario with one Chrome user and five steps. Planning leaves the browser closed and sends no requests.
+
+Describe the user action, expected effects and a failure that would catch an incorrect implementation. For a bug, reproduce it before changing the code and keep the regression test. Prefer a small fixture with an owned loopback target and an observable result. The [journey example](examples/journey/miniperf.yaml) and [SDK example](examples/journey/sdk.mjs) show two ways to exercise the engine.
+
+## Deliver the behavior through every relevant interface
+
+Implement the behavior once in the shared engine. Keep validation, defaults, permissions, cancellation, results and failure reasons consistent across callers. Reuse an existing command or tool when it already exposes the behavior. Clients should consume typed APIs or versioned machine output.
+
+**Account for every row in the pull request.** For each applicable interface, include a passing case and a negative case with tests or sanitized run evidence. Treat a missing implementation as a gap. Do not claim parity until every applicable interface is verified. If an interface already works unchanged, demonstrate that with the same fixture. For an exception, identify the constraint, cite evidence and describe what users see. Record unfinished work and its owner. An untested interface remains unverified.
+
+| Interface | What to check |
+| --- | --- |
+| [Engine](docs/journey-internals.md) and [YAML](docs/journeys.md) | Handwritten and generated files produce the same plan. Exercise validation, compilation, frozen replay and runtime evaluation where relevant. Check results and target effects. |
+| [Schemas](docs/schemas.md) | Align the parser, editor schema, generated types, fixtures and consumers. Test rejected input and an older valid file. |
+| CLI and [terminal UI](docs/terminal.md) | Update help and discovery. Check JSON, exit codes, piped and interactive behavior, keyboard access and recovery after errors. Keep display filters independent of the run verdict. |
+| [Library](src/index.ts) and [extension SDK](packages/sdk/README.md) | Exercise public exports, types, hooks and errors from a consumer. Test the installed package when exports or shipped files change. |
+| [Local MCP and assistant](docs/assistants.md) | Test tool discovery, argument validation, preview, approval and execution through a client. Ensure declined or stale actions have no effects. |
+| [AI providers](docs/inference-providers.md) and installed agents | Test affected compile and runtime paths separately. Cover supported capabilities, missing capabilities, invalid responses and timeouts. Never switch providers or share evidence silently. |
+| [Agent skill](agent-skill/SKILL.md) | Keep the [tool reference](agent-skill/references/tools.md), prerequisites, examples, expected results and recovery instructions current. Try the documented workflow from a clean workspace. |
+| [Managed runners](docs/maxoperf.md) | Compare the same reviewed revision locally and on compatible workers. Check archive contents, binding names, partition totals, result ingestion and final verdict. Record engine and worker versions, destination and observed limits. |
+
+For example, a new header option needs a target that records inherited and overridden headers. Check that the plan accepts the YAML, the SDK and CLI send one effective value, and a rejected configuration sends no traffic. For partitioned runs, compare total requests across workers with the local total.
+
+For a production code change, copy the [feature parity table](.github/pull_request_template.md) into the PR description. Use `changed`, `verified unchanged` or `out of scope` and give specific evidence or a reason in the final column. Mark missing checks `unverified` while drafting. The PR check flags incomplete rows when the change is ready for review. Reviewers verify the evidence itself, including whether each exception is justified.
+
+## Preserve compatibility and trust
+
+- Preserve existing YAML, lockfiles, CLI flags, exit codes, SDK and plugin contracts, MCP messages and saved results. Prefer additive changes. For an incompatible change, document version negotiation, migration and the behavior of older clients and workers. Test both directions.
+- Keep previews free of unapproved changes and load. Require explicit permission before running user code, sharing page data, writing files or launching billable work. Recheck the reviewed revision and destination before applying. Reconcile an uncertain launch using its original identity.
+- Use synthetic data. Keep credentials and sensitive payloads out of examples, logs, prompts, snapshots, artifacts and PR evidence. Test redaction on failures. Reject unsupported capabilities before side effects.
+- Bound work and propagate cancellation. On success, failure and interruption, drain results, restore the terminal, close browsers and sockets, reap owned child processes and remove only temporary files created by the run.
+
+## Verify the change
+
+Run focused tests while iterating. For example, after rebuilding, run `node --test test/journey-cli.test.mjs test/journey-schema.test.mjs`. Before review, run the following from the root with the PR base available locally. Substitute the actual base ref when targeting another branch.
+
+```sh
+npm test
+npm run check:schemas -- --base origin/main
+npm run check:parity
+```
+
+`npm test` rebuilds the packages. When running either check separately, build first. After changing schema sources, run `npm run build` and `node scripts/generate-schemas.mjs`, inspect the generated diff and rerun the checks. Preserve published files under `schemas/history` and `schemas/fixtures`. If an MCP contract changes, run `npm run docs:tools` after building, review the permission and schema changes, update `agent-skill/SKILL.md` and add a real client test. The parity check compares the built-in MCP tool catalog with the agent skill. Behavioral tests still need to exercise the tools.
+
+Follow the relevant [CI workflows](https://github.com/MaxoPerf/miniperf/actions) for browser, native executor, desktop and container changes. Ordinary tests may skip unavailable dependencies. With the full prerequisites installed, `npm run test:qualification` fails on skipped or unfinished tests. Report commands, versions, failures and skips. Identify fixtures and simulations separately from real provider and managed runs. Request maintainer verification when a restricted environment is needed.
+
+Update user guides, internals, command help and runnable examples alongside behavior changes. Include prerequisites, expected output, a failure and how to recover. Run the examples you changed and link the results in the PR.

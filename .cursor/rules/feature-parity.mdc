@@ -1,0 +1,6 @@
+---
+description: MiniPerf feature parity, documentation and tests
+alwaysApply: true
+---
+
+Apply [AGENTS.md](../../AGENTS.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md) to every change. Check each interface in the [delivery checklist](../../.github/pull_request_template.md), including the local MCP server, assistant and agent skill. Verify docs, examples and behavior before completion.

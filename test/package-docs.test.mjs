@@ -12,6 +12,7 @@ test('both package archives include their license and locally linked developer g
     const [archive]=JSON.parse(execFileSync(npm,['pack','--ignore-scripts','--dry-run','--json'],{cwd:directory,encoding:'utf8'}));
     const contents=new Set(archive.files.map(file=>file.path));
     assert.ok(contents.has('LICENSE'));
+    if(directory===root)for(const path of ['agent-skill/SKILL.md','agent-skill/references/tools.md'])assert.ok(contents.has(path),path);
     assert.equal(readFileSync(join(directory,'LICENSE'),'utf8'),readFileSync(join(root,'LICENSE'),'utf8'));
     for(const file of contents){
       if(!file.endsWith('.md'))continue;

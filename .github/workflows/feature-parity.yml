@@ -1,0 +1,26 @@
+name: Feature parity
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+    paths:
+      - 'src/**'
+      - 'packages/**'
+      - 'native/**'
+      - 'schemas/**'
+      - 'agent-skill/**'
+      - 'package.json'
+      - 'Dockerfile'
+permissions:
+  contents: read
+jobs:
+  evidence:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ci/check-feature-evidence.mjs
