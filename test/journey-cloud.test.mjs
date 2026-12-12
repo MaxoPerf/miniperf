@@ -211,3 +211,22 @@ test('historical reads bind the selected revision and never silently use the lat
   assert.equal(state.source.revision,current);
   assert.ok(state.calls.slice(before).every(c=>c.method==='GET'&&c.path===route+'?revision='+old));
 });
+
+test('push binds the reviewed head sequence even when the previous content returns',async t=>{
+  const {root,cli,state,push,source,human}=await fixture(t);
+  const old=await push();
+  await writeFile(join(root,'miniperf.yaml'),source+'# edited\n');
+  const preview=await cli('push');
+  assert.equal(preview.baseSequence,1);
+  assert.match(await human('push'),/--base-sequence 1/);
+  const apply=['push','--apply','--revision',preview.revision,'--base',old,'--base-sequence'];
+  state.source.sequence=state.version=3;
+  await assert.rejects(cli(...apply,'1'),/sequence changed/);
+  await assert.rejects(cli(...apply,'0'),/positive sequence/);
+  await assert.rejects(cli('pull','--base-sequence','3'),/base-sequence/);
+  assert.equal(state.calls.filter(c=>c.method==='PUT').length,1);
+  assert.equal((await cli(...apply,'3')).sequence,4);
+  assert.equal(state.calls.at(-1).body.baseSequence,3);
+  assert.equal((await cli(...apply,'3')).unchanged,true);
+  assert.equal(state.calls.filter(c=>c.method==='PUT').length,2);
+});

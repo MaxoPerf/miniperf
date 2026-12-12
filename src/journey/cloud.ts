@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {checked,journeyBundle,restoreJourney} from './exchange.js';
 import {externalReport} from './local-report.js';
 
-const help=`miniperf cloud push [project.yaml] [--apply --revision SHA256 --base new|PREVIOUS_SHA256]
+const help=`miniperf cloud push [project.yaml] [--apply --revision SHA256 --base new|PREVIOUS_SHA256 [--base-sequence N]]
 miniperf cloud pull [--at REVISION] [--apply --revision SHA256 --output NEW_DIRECTORY]
 miniperf cloud diff [project.yaml] [--at REVISION]
 miniperf cloud sync [project.yaml] [--direction push|pull] [same options as push or pull]
@@ -20,7 +20,7 @@ function parse(args:string[]) {
   try {
     const parsed=parseArgs({args,tokens:true,allowPositionals:true,options:{
       at:str,origin:str,account:str,project:str,name:str,'token-env':str,revision:str,digest:str,
-      base:str,direction:str,output:{...str,short:'o'},apply:flag,json:flag,help:{...flag,short:'h'}
+      base:str,'base-sequence':str,direction:str,output:{...str,short:'o'},apply:flag,json:flag,help:{...flag,short:'h'}
     }});
     const names=parsed.tokens.filter(t=>t.kind==='option').map(t=>t.name);
     if(new Set(names).size!==names.length) throw Error();
@@ -99,7 +99,7 @@ function target(v:Options) {
     const bundle=checked(payload);
     if(v.at!==undefined&&revision!==v.at||revision!==parsed.data.revision||revision!==bundle.summary.revision||
         parsed.data.digest!==undefined&&revision!==parsed.data.digest) throw Error('Cloud project revision mismatch.');
-    return bundle;
+    return {...bundle,sequence:parsed.data.sequence};
   }
   async function write(body:unknown,revision:string,digest:string,report=false) {
     const result=receipt.safeParse(await request(body,report));
@@ -148,6 +148,10 @@ export async function cloudCommand(args:string[]):Promise<number> {
     throw Error('Pass --base new or --base PREVIOUS_SHA256 from the preview.');
   if(v.apply&&direction==='pull'&&!v.output?.trim()) throw Error('Specify --output NEW_DIRECTORY to pull.');
   if(direction==='upload-results'&&!path) throw Error(help);
+  const sequence=v['base-sequence'];
+  if(sequence!==undefined && (direction!=='push'||!v.apply||v.base==='new'||
+      !/^[1-9][0-9]*$/.test(sequence)||!Number.isSafeInteger(Number(sequence))))
+    throw Error('Use --base-sequence with the positive sequence from the push preview for an existing project.');
   const cloud=target(v);
   const local=direction==='push'||direction==='diff'||action==='sync'?journeyBundle(path??'miniperf.yaml'):null;
   const report=direction==='upload-results'?await externalReport(path):null;
@@ -156,7 +160,7 @@ export async function cloudCommand(args:string[]):Promise<number> {
   const revision=(direction==='pull'||report?remote:local)?.summary.revision;
   if(!revision) throw Error('Cloud project not found. Check the destination or push a project first.');
   if(v.revision!==undefined&&revision!==v.revision) throw Error('Project revision changed. Preview again before applying.');
-  const summary={action,direction,destination:cloud.destination,base,revision,...(v.at?{selectedRevision:v.at}:{}),apply:v.apply??false,startsTest:false};
+  const summary={action,direction,...(direction==='push'?{baseSequence:remote?.sequence}:{}),destination:cloud.destination,base,revision,...(v.at?{selectedRevision:v.at}:{}),apply:v.apply??false,startsTest:false};
   function show(detail:ReturnType<typeof manifest> & ReturnType<typeof changes> & {
     sequence?:number;unchanged?:boolean;output?:string;
   } | {
@@ -188,7 +192,7 @@ export async function cloudCommand(args:string[]):Promise<number> {
         if(missing.length) console.log('Missing locally · '+missing.join(', '));
       }
       if(detail.localReferences.length) console.log('Review local connections · '+detail.localReferences.join(', '));
-      if(direction==='push') approve+=' --base '+base;
+      if(direction==='push') approve+=' --base '+base+(remote?.sequence?' --base-sequence '+remote.sequence:'');
       if(direction==='pull') {
         if(detail.output) console.log('Output directory  '+JSON.stringify(detail.output));
         else approve+=' --output NEW_DIRECTORY';
@@ -214,7 +218,9 @@ export async function cloudCommand(args:string[]):Promise<number> {
   if(!local) throw Error(help);
   const unchanged=revision===base;
   if(v.apply&&!unchanged&&base!==v.base) throw Error('Revision conflict. Run cloud diff and review the current --base.');
+  if(!unchanged&&sequence!==undefined&&Number(sequence)!==remote?.sequence)
+    throw Error('Revision conflict. The cloud sequence changed. Preview the push again.');
   const saved=v.apply&&!unchanged
-    ?await cloud.write({base:base==='new'?null:base,payload:{...local.payload,revision}},revision,revision):undefined;
+    ?await cloud.write({base:base==='new'?null:base,...(sequence?{baseSequence:Number(sequence)}:{}),payload:{...local.payload,revision}},revision,revision):undefined;
   return show({...manifest(local),...changes(remote,local),unchanged,sequence:saved?.sequence});
 }

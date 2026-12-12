@@ -438,7 +438,7 @@ node dist/cli.js cloud diff examples/journey/miniperf.yaml "${target[@]}"
 node dist/cli.js cloud push examples/journey/miniperf.yaml "${target[@]}" --json
 ```
 
-Replace REVISION with the preview's local hash. Use the printed base hash instead of new when updating a project. A concurrent change stops the update. Pull the other copy into a new directory, merge changes locally and preview again.
+Replace REVISION with the preview's local hash. For updates copy both the base hash and the base sequence from the preview. A concurrent change stops the update. Pull the other copy into a new directory, merge changes locally and preview again.
 
 ```bash
 node dist/cli.js cloud push examples/journey/miniperf.yaml "${target[@]}" --apply --revision REVISION --base new
@@ -477,7 +477,18 @@ node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVI
 node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVISION --apply --revision REVISION --digest DIGEST
 ```
 
-Omit `--at` when pushing changes. A push checks the latest cloud version against the reviewed base.
+### Make an older revision current again
+
+Pull the older revision into a new directory as above. Review its files, then preview a push from that directory. Use the actual entry filename from the pull receipt. This example assumes `miniperf.yaml`.
+
+```bash
+node dist/cli.js cloud push original-copy/miniperf.yaml "${target[@]}" --json
+node dist/cli.js cloud push original-copy/miniperf.yaml "${target[@]}" --apply --revision REVISION --base HEAD_HASH --base-sequence HEAD_NUMBER
+```
+
+Check that `revision` is the old hash you intended to restore. Substitute the latest preview’s `base` for HEAD_HASH and `baseSequence` for HEAD_NUMBER. Omit `--at` when pushing. If someone changes the project and restores the same files while you review them, the hash may match again, but the sequence will have advanced. Preview again before deciding whether to proceed.
+
+MaxoPerf records a restore as a new sequence pointing to the existing files. Previous versions and their reports remain available. Retrying while the desired version is current leaves the sequence unchanged. To undo the restore, repeat these steps with the previous head hash. Restoring a project never starts a test.
 
 ## Trace shared instructions and AI mode
 
