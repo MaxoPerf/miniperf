@@ -81,6 +81,8 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(options.controls&&!options.assignment) throw Error('Journey controls require a managed assignment');
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
+  if(options.assignment?.partition!==undefined&&(!options.frozen||options.browsers!==undefined))
+    throw Error('Worker partitions require frozen replay with project browsers');
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
   validateTunnels(bundle,options.tunnels,options.profile);
   const {provider,compileProvider,runtimeProvider,providerId,signal,frozen}=options;

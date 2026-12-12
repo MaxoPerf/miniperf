@@ -73,3 +73,41 @@ test('partial, filtered or mismatched assignments stop before compilation and ex
   assert.deepEqual(traffic,[]);
   assert.deepEqual((await readdir(root)).sort(),['assignment.json','shop.yaml']);
 });
+
+test('two managed workers stripe global IDs and unique rows over odd plans without doubling traffic',async t=>{
+  const {project,file,traffic,options,cli}=await fixture(t);
+  project.execution.forEach(row=>Object.assign(row,{concurrency:3,iterations:2}));
+  project.datasets={accounts:{rows:Array.from({length:6},(_,i)=>({name:'acct'+(i+1)}))}};
+  project.scenarios.shop.steps[0].request.url+='/${user.id}/${data.accounts.name}';
+  await writeFile(file,stringify(project));
+  const [first,second]=await Promise.all([
+    cli({},'--frozen','--worker-partition','0/2'),
+    runJourney(file,{...options,directory:join(options.directory,'second'),frozen:true,
+      assignment:{...options.assignment,runnerId:'worker-2',partition:{index:1,count:2}}})
+  ]);
+  for(const result of [JSON.parse(first.stdout),second]){
+    assert.equal(result.users,3);
+    assert.equal(result.completed,6);
+  }
+  assert.deepEqual(traffic.sort(),Array.from({length:6},(_,i)=>Array(2).fill('/run-1/'+(i+1)+'/acct'+(i+1))).flat());
+});
+
+test('reject invalid or unsafe partitions before dispatching any user',async t=>{
+  const {cli,traffic,project,file}=await fixture(t);
+  const split=(value='0/2',...flags)=>cli({},'--frozen','--worker-partition',value,...flags);
+  for(const value of ['2/2','1/0','-1/3','0/1','0','00/2','1.2/3'])
+    await assert.rejects(split(value),/partition/i);
+  await assert.rejects(cli({},'--worker-partition','0/2'),/frozen/i);
+  await assert.rejects(split(),/exceeds users/i);
+  project.execution.forEach(row=>row.concurrency=2);
+  for(const change of [{arrivalRate:2},{duration:'1s'},{'ramp-up':'1s'}]){
+    await writeFile(file,stringify({...project,execution:project.execution.map(row=>({...row,...change}))}));
+    await assert.rejects(split(),/fixed iterations/i);
+  }
+  await writeFile(file,stringify({...project,variables:{shared:{stock:2}}}));
+  await assert.rejects(split(),/shared state/i);
+  project.scenarios.shop.steps.push({barrier:{name:'stock',count:2}});
+  await writeFile(file,stringify(project));
+  await assert.rejects(split(),/single worker/i);
+  assert.deepEqual(traffic,[]);
+});

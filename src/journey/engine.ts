@@ -88,14 +88,15 @@ function checkShared(action:string,spec:Fields) {
   return name;
 }
 
-export async function executeProject({project,plans,root}:Project,options:RunOptions,assignment?:{runId:string;runnerId:string}) {
+export async function executeProject({project,plans,root}:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>) {
   const {signal,provider}=options;
   const budget={remaining:decisionsPerRun};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
   const predicates=new Map<Fields,ReturnType<typeof condition>>();
   const sharedSteps=new Map<Fields,string>();
   const run={id:assignment?.runId??randomUUID()};
-  const vars=createVariables(project,root,{tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
+  const partition=assignment?.partition??{index:0,count:1};
+  const vars=createVariables(project,root,{partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
   positive(total,'local user count',10000);
   if(!options.trustTools && (project.tools||project.mcp)) throw Error('Review project tools and enable --trust-tools to execute them');
@@ -138,6 +139,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
             if(typeof s.assert.css!=='string'||!Object.hasOwn(s.assert,'text')) throw Error('Expected CSS selector and text');
           } else predicates.set(s,condition(s.assert));
         } else if(sharedAction) {
+          if(partition.count>1) throw Error('Shared actions require a single worker');
           only(s,['id','label','hooks','save',sharedAction],sharedAction);
           const spec=fields(s[sharedAction],sharedAction);
           const isTemplate=(value:unknown)=>typeof value==='string' && value.includes('${');
@@ -345,21 +347,30 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
       });
     } finally {await Promise.all([browser?.close(),tools?.close()]);}
   }
-  let id=0;
+  let id=0,localUsers=0;
   const runTools=options.trustTools&&project.hooks?createTools(project,root,signal):undefined;
   const state={run,tunnel:options.tunnel??{},config:vars.config,shared:vars.shared.values,env:options.env??{},secret:options.secrets??{}};
   const hooks=lifecycle(project,root,signal,runTools,()=>state,()=>({run}));
   try {
     return await hooks.phase('Run',async()=>{
       const jobs=plans.map(async plan=>{
-        const pacer=createPacer(plan.pacing,plan.concurrency*plan.browsers.length,signal);
-        let index=0;
+        // Stripe the globally numbered user slots across workers, including browser matrices.
+        const first=(partition.index-id%partition.count+partition.count)%partition.count;
+        const size=plan.concurrency*plan.browsers.length;
+        const slots=Math.ceil((size-first)/partition.count);
+        const offset=id;
+        id+=size;
+        localUsers+=slots;
+        const pacer=createPacer(plan.pacing,slots,signal);
         const actorId='journey-'+plan.scenarioId;
         if(options.controls&&assignment&&plan.scenarioId){
           options.controls.registerNative(actorId,{runnerId:assignment.runnerId,scenarioId:plan.scenarioId},pacer.control);
         }
         try {
-          const users=plan.browsers.flatMap(browser=>Array.from({length:plan.concurrency},()=>user(plan,++id,browser,pacer,index++)));
+          const users=Array.from({length:slots},(_,index)=>{
+            const slot=first+index*partition.count;
+            return user(plan,offset+slot+1,plan.browsers[Math.floor(slot/plan.concurrency)]!,pacer,index);
+          });
           const results=await Promise.allSettled(users);
           const failure=results.find(r=>r.status==='rejected');
           if(failure) throw failure.reason;
@@ -371,7 +382,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
       const results=await Promise.allSettled(jobs);
       const rejected=results.find(r=>r.status==='rejected');
       if(rejected) throw rejected.reason;
-      return {users:id,completed,failed,directory:options.directory};
+      return {users:localUsers,completed,failed,directory:options.directory};
     });
   } catch(error) {
     throw Error(vars.redact(error instanceof Error?error.message:'Journey failed'));

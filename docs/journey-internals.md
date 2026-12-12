@@ -122,6 +122,15 @@ await runJourney('shop.yaml', {
 
 Use a fresh output directory per worker. Assign every execution once, using its zero-based position and the exact scenario name. The default executor is `journey`. Repeated references need distinct IDs. The two-digit filename prefix limits this format to 100 executions. A mismatch or a `--scenario` filter stops execution before compilation. Check the execution order and regenerate the assignment from the reviewed project.
 
+### Divide a fixed load across managed workers
+
+Use one frozen project revision, one manifest and one run ID across the entire group. Give each process a different runner ID and output directory. With three users and two iterations per user, start the first worker with `run shop.yaml --frozen --worker-partition 0/2` and the second with `run shop.yaml --frozen --worker-partition 1/2`. Set the three assignment variables above for each process. In the SDK, add `partition: {index: 0, count: 2}` inside the first assignment and pass `frozen: true` alongside it. Use index 1 on the other worker.
+
+The first worker runs users 1 and 3. The second runs user 2. Expect six completed iterations in total. User numbering continues across browser slots and executions. Dataset rows are divided by the same zero-based remainder. With per-iteration allocation, size each slice for its own busiest worker. Supply each index exactly once. A duplicate index repeats load and missing indices leave gaps. An unpartitioned worker runs the entire project.
+
+Every execution must have at least as many user slots (concurrency times browsers) as workers. Timed pacing, browser overrides, shared actions and variables, run hooks, tool declarations and runtime AI require a single worker. This avoids multiplying rate limits or isolating state that must be shared. This mode does not synchronize start times.
+
+
 The run ID supplies `${run.id}`. The writer emits managed v1 KPIs and errors with the assigned scenario identity. The supervisor owns authentication, run and worker attribution on the transport, and delivery. A local manifest grants no cloud permissions. To inspect an assertion failure, keep both LDJSON files even when the CLI exits unsuccessfully.
 
 ### Pause, resume and drain

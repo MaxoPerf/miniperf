@@ -30,6 +30,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --tunnel NAME=ENV     Bind a ready tunnel origin from an environment variable
   --expose NAME=PORT    Publish a loopback port through a temporary public tunnel
   --profile NAME        Select configuration profile
+  --worker-partition I/N  Managed frozen run with zero-based worker I of N
   --frozen              Require reviewed AI actions without recompiling
   --provider NAME       Use the same provider for both phases
   --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
@@ -57,7 +58,7 @@ export async function journeyCommand(command:string,args:string[]) {
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
     explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
-    'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
+    'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
@@ -68,6 +69,12 @@ export async function journeyCommand(command:string,args:string[]) {
   if(v.help){console.log(help);return 0;}
   if(positionals.length>1) throw Error('Expected one project file');
   const file=resolve(positionals[0]??'miniperf.yaml');
+  const assignment=command==='run'?assignmentFromEnv():undefined;
+  if(v['worker-partition']!==undefined){
+    const match=/^(0|[1-9]\d*)\/([1-9]\d*)$/.exec(v['worker-partition']);
+    if(!assignment||!match) throw Error('Expected managed worker partition INDEX/COUNT');
+    assignment.partition={index:Number(match[1]),count:Number(match[2])};
+  }
   if(v.expose&&assignmentFromEnv())throw Error('Managed assignments cannot expose local ports');
   if(v.live&&(v.preview||v.frozen))throw Error('Live compilation cannot use preview or frozen mode');
   if((v.tunnel||v.expose)&&command!=='run'&&!v.live)throw Error('Use tunnel bindings with run or compile --live');
@@ -118,7 +125,6 @@ export async function journeyCommand(command:string,args:string[]) {
     return 0;
   }
   const ipcOptions=takeControlOptions();
-  const assignment=command==='run'?assignmentFromEnv():undefined;
   if(ipcOptions&&!assignment) throw Error('Journey controls require a managed run assignment');
   const controller=new AbortController();
   const {signal}=controller;
