@@ -1,0 +1,213 @@
+import {parseArgs} from 'node:util';
+import {z} from 'zod';
+import {checked,journeyBundle,restoreJourney} from './exchange.js';
+import {externalReport} from './local-report.js';
+
+const help=`miniperf cloud push [project.yaml] [--apply --revision SHA256 --base new|PREVIOUS_SHA256]
+miniperf cloud pull [--apply --revision SHA256 --output NEW_DIRECTORY]
+miniperf cloud diff [project.yaml]
+miniperf cloud sync [project.yaml] [--direction push|pull] [same options as push or pull]
+miniperf cloud upload-results RESULTS_DIRECTORY [--apply --revision PROJECT_SHA256 --digest REPORT_SHA256]
+
+Required for all commands
+  --origin URL --account ID --project ID --name NAME --token-env VARIABLE
+
+Preview first, review the destination and file list, then repeat with --apply.
+Use --json for automation. No operation starts a test or transfers bound credentials.`;
+
+const str={type:'string'} as const, flag={type:'boolean'} as const;
+function parse(args:string[]) {
+  try {
+    const parsed=parseArgs({args,tokens:true,allowPositionals:true,options:{
+      origin:str,account:str,project:str,name:str,'token-env':str,revision:str,digest:str,
+      base:str,direction:str,output:{...str,short:'o'},apply:flag,json:flag,help:{...flag,short:'h'}
+    }});
+    const names=parsed.tokens.filter(t=>t.kind==='option').map(t=>t.name);
+    if(new Set(names).size!==names.length) throw Error();
+    return parsed;
+  } catch {throw Error('Unknown, duplicate or incomplete option.\n'+help);}
+}
+type Options=ReturnType<typeof parse>['values'];
+const sha=z.string().regex(/^[a-f0-9]{64}$/);
+const receipt=z.object({revision:sha,digest:sha,sequence:z.int().positive()});
+const envelope=z.object({revision:sha,digest:sha.optional(),sequence:z.int().positive().optional(),payload:z.object({revision:sha}).passthrough()});
+class CloudError extends Error {}
+
+function target(v:Options) {
+  const {account,project,name,origin}=v;
+  const id=/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$/;
+  if(!account||!project||!name||!id.test(account)||!id.test(project)||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(name))
+    throw Error('Supply --account, --project and --name using valid identifiers.');
+  const url=origin && URL.canParse(origin)?new URL(origin):undefined;
+  const loopback=url&&(['localhost','[::1]'].includes(url.hostname)||/^127\.\d+\.\d+\.\d+$/.test(url.hostname));
+  if(!origin||!url||!/^https?:\/\/[^/\\?#@\s]+\/?$/i.test(origin)||
+      (url.protocol!=='https:'&&!loopback))
+    throw Error('Provide --origin as an HTTPS origin or a loopback HTTP origin without credentials or paths.');
+  const variable=v['token-env'];
+  const token=variable&&/^[a-zA-Z_]\w*$/.test(variable)?process.env[variable]:undefined;
+  if(!token||!/^[\x21-\x7e]+$/.test(token)) throw Error('Set the bearer token in the environment variable named by --token-env.');
+  const destination={origin:url.origin,account,project,name};
+  const endpoint=url.origin+'/v1/projects/'+project+'/miniperf/'+name;
+  async function request(body?:unknown,report=false) {
+    const write=body!==undefined;
+    const max=write?65536:24*1024*1024;
+    try {
+      const response=await fetch(endpoint+(report?'/reports':''),{
+        method:write?'PUT':'GET',redirect:'error',signal:AbortSignal.timeout(30000),
+        headers:{Authorization:'Bearer '+token,'X-Account-Id':destination.account,Accept:'application/json',
+          ...(write?{'Content-Type':'application/json'}:{})},
+        body:write?JSON.stringify(body):undefined
+      });
+      if(!response.ok) {
+        await response.body?.cancel();
+        if(!write&&response.status===404) return null;
+        if(response.status===409) throw new CloudError('Revision conflict. Run cloud diff, reconcile both copies and preview again.');
+        if([401,403].includes(response.status)) throw new CloudError('Access denied. Check the token, account and project permissions.');
+        throw new CloudError('Cloud API returned HTTP '+response.status+'. Verify remote state before retrying.');
+      }
+      if(!response.body||Number(response.headers.get('content-length'))>max||
+          !/^application\/json\b/i.test(response.headers.get('content-type')??'')) {
+        await response.body?.cancel();
+        throw Error();
+      }
+      const chunks:Buffer[]=[];
+      let bytes=0;
+      for await(const chunk of response.body) {
+        bytes+=chunk.byteLength;
+        if(bytes>max) throw Error();
+        chunks.push(Buffer.from(chunk));
+      }
+      const result:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+      if(!result || typeof result!=='object') throw Error();
+      return result;
+    } catch (error) {
+      // Neither transport nor parser diagnostics may include remote bodies or credentials.
+      if(error instanceof CloudError) throw error;
+      throw new CloudError(write?'Cloud write unconfirmed. Verify the destination before retrying.':
+        'Could not read the cloud response. Check the origin and server. Redirects are disabled.');
+    }
+  }
+  async function read() {
+    const result=await request();
+    if(result===null) return null;
+    const parsed=envelope.safeParse(result);
+    if(!parsed.success) throw Error('Invalid cloud project response.');
+    const {revision,...payload}=parsed.data.payload;
+    const bundle=checked(payload);
+    if(revision!==parsed.data.revision||revision!==bundle.summary.revision||
+        parsed.data.digest!==undefined&&revision!==parsed.data.digest) throw Error('Cloud project revision mismatch.');
+    return bundle;
+  }
+  async function write(body:unknown,revision:string,digest:string,report=false) {
+    const result=receipt.safeParse(await request(body,report));
+    if(!result.success||result.data.revision!==revision||result.data.digest!==digest)
+      throw Error('Cloud receipt mismatch. Verify the destination before retrying.');
+    return result.data;
+  }
+  return {destination,read,write};
+}
+
+type Bundle=ReturnType<typeof checked>;
+function changes(previous:Bundle|null,next:Bundle) {
+  const before=new Map(previous?.summary.assets.map(a=>[a.path,a.sha256]));
+  const after=new Map(next.summary.assets.map(a=>[a.path,a.sha256]));
+  return {
+    added:[...after.keys()].filter(k=>!before.has(k)),
+    changed:[...after.keys()].filter(k=>before.has(k)&&before.get(k)!==after.get(k)),
+    removed:[...before.keys()].filter(k=>!after.has(k))
+  };
+}
+
+function manifest(bundle:Bundle) {
+  const {bindings}=bundle.summary;
+  const missing=(keys:string[])=>keys.filter(key=>!Object.hasOwn(process.env,key));
+  const localReferences=Object.entries(bundle.payload.files).filter(([,data])=>
+    /\b(?:localhost|127\.0\.0\.1)\b|\[::1\]|\b(?:cdp|wsEndpoint|executablePath|tunnel)\s*:/i.test(Buffer.from(data,'base64').toString())
+  ).map(([name])=>name);
+  return {...bundle.summary,missingLocalBindings:{secret:missing(bindings.secret),env:missing(bindings.env)},localReferences};
+}
+
+export async function cloudCommand(args:string[]):Promise<number> {
+  const {positionals:[action,path,...extra],values:v}=parse(args);
+  if(!action||v.help){console.log(help);return 0;}
+  if(extra.length||!['diff','sync','push','pull','upload-results'].includes(action)) throw Error(help);
+  const direction=action==='sync'?v.direction??'diff':action;
+  if(action!=='sync'&&v.direction!==undefined||action==='sync'&&!['push','pull','diff'].includes(direction)) throw Error(help);
+  if(v.apply&&direction==='diff') throw Error('Diff is read-only. For sync --apply choose --direction push or pull.');
+  if(action==='pull'&&path!==undefined||direction!=='pull'&&v.output!==undefined||
+      direction!=='push'&&v.base!==undefined||direction!=='upload-results'&&v.digest!==undefined) throw Error(help);
+  if(v.apply&&!sha.safeParse(v.revision).success) throw Error('Preview and specify --revision SHA256 to apply.');
+  if(v.apply&&direction==='push'&&v.base!=='new'&&!sha.safeParse(v.base).success)
+    throw Error('Pass --base new or --base PREVIOUS_SHA256 from the preview.');
+  if(v.apply&&direction==='pull'&&!v.output?.trim()) throw Error('Specify --output NEW_DIRECTORY to pull.');
+  if(direction==='upload-results'&&!path) throw Error(help);
+  const cloud=target(v);
+  const local=direction==='push'||direction==='diff'||action==='sync'?journeyBundle(path??'miniperf.yaml'):null;
+  const report=direction==='upload-results'?await externalReport(path):null;
+  const remote=await cloud.read();
+  const base=remote?.summary.revision??'new';
+  const revision=(direction==='pull'||report?remote:local)?.summary.revision;
+  if(!revision) throw Error('Cloud project not found. Check the destination or push a project first.');
+  if(v.revision!==undefined&&revision!==v.revision) throw Error('Project revision changed. Preview again before applying.');
+  const summary={action,direction,destination:cloud.destination,base,revision,apply:v.apply??false,startsTest:false};
+  function show(detail:ReturnType<typeof manifest> & ReturnType<typeof changes> & {
+    sequence?:number;unchanged?:boolean;output?:string;
+  } | {
+    digest:string;provenance:'external';trusted:false;sequence?:number;
+    transactions:number;steps:number;requests:number;
+  }) {
+    if(v.json) {
+      console.log(JSON.stringify({...summary,...detail}));
+      return 0;
+    }
+    const {origin,account,project,name}=summary.destination;
+    console.log((summary.apply?'Applied':'Preview')+' · '+direction+' · '+origin+' · '+account+'/'+project+'/'+name);
+    console.log('Cloud revision before transfer  '+base);
+    let approve='--apply --revision '+revision;
+    if('digest' in detail) {
+      console.log('External report · '+detail.transactions+' transactions · '+detail.steps+' steps · '+detail.requests+' requests');
+      console.log('Report SHA256  '+detail.digest);
+      approve+=' --digest '+detail.digest;
+    } else {
+      console.log(detail.entry+' · '+revision+(detail.unchanged?' · already in sync':''));
+      for(const asset of detail.assets) {
+        const marker=detail.added.includes(asset.path)?'+':detail.changed.includes(asset.path)?'~':' ';
+        console.log('  '+marker+' '+asset.path+' · '+asset.size+' bytes');
+      }
+      for(const path of detail.removed) console.log('  - '+path);
+      for(const key of ['env','secret'] as const) {
+        const names=detail.bindings[key],missing=detail.missingLocalBindings[key];
+        if(names.length) console.log('Rebind '+key+' by name · '+names.join(', '));
+        if(missing.length) console.log('Missing locally · '+missing.join(', '));
+      }
+      if(detail.localReferences.length) console.log('Review local connections · '+detail.localReferences.join(', '));
+      if(direction==='push') approve+=' --base '+base;
+      if(direction==='pull') {
+        if(detail.output) console.log('Output directory  '+JSON.stringify(detail.output));
+        else approve+=' --output NEW_DIRECTORY';
+      }
+    }
+    if(detail.sequence!==undefined) console.log('Confirmed sequence  '+detail.sequence);
+    if(direction==='diff') console.log('Review changes and preview push or pull before applying.');
+    else if(!summary.apply) console.log('To approve, repeat with '+approve);
+    console.log('No test execution or runner allocation.');
+    return 0;
+  }
+  if(report) {
+    const digest=report.contentSha256;
+    if(v.apply&&v.digest!==digest) throw Error('Review the report and supply its current --digest SHA256.');
+    const saved=v.apply?await cloud.write({revision,payload:report},revision,digest,true):undefined;
+    return show({digest,provenance:report.provenance,trusted:report.trusted,sequence:saved?.sequence,
+      transactions:report.transaction.count,steps:report.step.count,requests:report.request.count});
+  }
+  if(direction==='pull'&&remote) {
+    if(v.apply) await restoreJourney(remote,v.output!,revision);
+    return show({...manifest(remote),...changes(local,remote),output:v.output});
+  }
+  if(!local) throw Error(help);
+  const unchanged=revision===base;
+  if(v.apply&&!unchanged&&base!==v.base) throw Error('Revision conflict. Run cloud diff and review the current --base.');
+  const saved=v.apply&&!unchanged
+    ?await cloud.write({base:base==='new'?null:base,payload:{...local.payload,revision}},revision,revision):undefined;
+  return show({...manifest(local),...changes(remote,local),unchanged,sequence:saved?.sequence});
+}

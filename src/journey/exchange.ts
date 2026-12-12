@@ -18,7 +18,7 @@ const source=z.strictObject({
 type Payload=z.infer<typeof source>;
 const digest=(bytes:string|Buffer)=>createHash('sha256').update(bytes).digest('hex');
 
-function checked(data:unknown) {
+export function checked(data:unknown) {
   const parsed=source.safeParse(data);
   if(!parsed.success) throw Error('Invalid project bundle');
   const {version,entry,files,bindings}=parsed.data;
@@ -44,8 +44,12 @@ function checked(data:unknown) {
   return {payload:parsed.data,summary:{...manifest,revision:digest(JSON.stringify(manifest))}};
 }
 
+export function journeyBundle(file:string){
+  return checked({version:1,...bundleJourney(resolve(file))});
+}
+
 export function previewJourneyBundle(file:string){
-  return checked({version:1,...bundleJourney(resolve(file))}).summary;
+  return journeyBundle(file).summary;
 }
 
 function verify(actual:string,expected:string|undefined){
@@ -53,7 +57,7 @@ function verify(actual:string,expected:string|undefined){
 }
 
 export async function packJourney(file:string,output:string,revision:string){
-  const {payload,summary}=checked({version:1,...bundleJourney(resolve(file))});
+  const {payload,summary}=journeyBundle(file);
   verify(summary.revision,revision);
   await publish(resolve(output),JSON.stringify({...payload,revision})+'\n');
   return summary;
@@ -109,7 +113,11 @@ async function restore({entry,files}:Payload,root:string){
 }
 
 export async function unpackJourney(path:string,destination:string,revision:string){
-  const {payload,summary}=await load(path);
+  return restoreJourney(await load(path),destination,revision);
+}
+
+export async function restoreJourney(bundle:ReturnType<typeof checked>,destination:string,revision:string){
+  const {payload,summary}=checked(bundle.payload);
   verify(summary.revision,revision);
   const root=resolve(destination);
   // Reserve a new private directory. Never merge with an existing checkout.

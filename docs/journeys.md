@@ -52,7 +52,7 @@ node ../../dist/cli.js compile --provider local --endpoint http://127.0.0.1:8080
 
 A schema-valid model reply can contain extra actions. Review each target and effect. The CLI requires frozen replay for provider-generated actions unless you explicitly opt into immediate execution with `--allow-generated`. Runtime AI steps still require a provider at execution time and send browser evidence. Supply only the required environment bindings with repeated `--secret NAME` and `--env NAME`. Use `--api-key-env NAME` for a provider credential.
 
-This development path supports local iteration and duration plans. Distributed control, automatic live-page compilation, hosted guest inference, and managed project synchronization still require separate qualification. The existing config-file CLI remains available for external script workloads.
+This development path supports local iteration and duration plans. Distributed control, automatic live-page compilation, hosted guest inference, and deployed project synchronization still require separate qualification. The existing config-file CLI remains available for external script workloads.
 
 ## Start from a browser
 
@@ -327,6 +327,38 @@ The manifest includes referenced project files and an existing compilation lock.
 
 Run `node dist/cli.js project report RESULTS_DIRECTORY --output report.json` against a completed native journey. Add `--json` for machine-readable output. The SDK equivalent is `await externalReport(directory)`. The reader verifies the local KPI and error files, reconciles the outcome counts and emits per-second buckets with hashed labels. It omits raw messages, recordings and model responses. Hashed labels can still be correlated across reports.
 
-The report marks its provenance as external and untrusted. These commands work offline. Publishing to a MaxoPerf workspace and starting a managed run remain separate integration work.
+The report marks its provenance as external and untrusted. These commands work offline.
 
 For a local agent, use the read-only MCP tool `project_manifest` with a workspace-relative YAML path. It returns a revision, byte size, file count and binding counts. Use `results_export_preview` with a relative results directory to get the report identity, provenance and summary statistics. Both tools omit source, filenames and raw evidence. The CLI handles writing the reviewed files.
+
+## Exchange projects with MaxoPerf
+
+These development commands require the matching MaxoPerf project API. Use a project where you can edit tests. Set MAXOPERF_ORIGIN to the HTTPS API origin without a path, ACCOUNT_ID and PROJECT_ID to the destination identifiers, and MAXOPERF_TOKEN to your bearer token in the environment. Keep the token out of YAML and shell history. HTTP is available only on loopback for local development.
+
+Preview the transfer in Bash. The preview reads the current remote revision. Review the destination, changed files, missing bindings and local connections. Inspect every file for sensitive contents before sending it.
+
+```bash
+target=(--origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" --name library --token-env MAXOPERF_TOKEN)
+node dist/cli.js cloud diff examples/journey/miniperf.yaml "${target[@]}"
+node dist/cli.js cloud push examples/journey/miniperf.yaml "${target[@]}" --json
+```
+
+Replace REVISION with the preview's local hash. Use the printed base hash instead of new when updating a project. A concurrent change stops the update. Pull the other copy into a new directory, merge changes locally and preview again.
+
+```bash
+node dist/cli.js cloud push examples/journey/miniperf.yaml "${target[@]}" --apply --revision REVISION --base new
+node dist/cli.js cloud pull "${target[@]}"
+node dist/cli.js cloud pull "${target[@]}" --apply --revision REVISION --output library-copy
+node dist/cli.js cloud sync examples/journey/miniperf.yaml "${target[@]}" --direction push
+```
+
+Use sync with an explicit push or pull direction to compare both copies before transferring. Review the downloaded code and restore local secret bindings before running it.
+
+To share a completed local test, check that the destination revision matches the project you ran. Replace RESULTS_DIRECTORY with its output directory and DIGEST with the report hash from the first command.
+
+```bash
+node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}"
+node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --apply --revision REVISION --digest DIGEST
+```
+
+Open **Local results** on the MaxoPerf project page to inspect totals, failures and percentile timings. Anyone with project viewing access can inspect these external summaries. The revision associates a report with a snapshot. It cannot prove which code produced the samples. Transfers never start a managed test or allocate runners.

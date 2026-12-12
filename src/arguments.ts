@@ -27,6 +27,7 @@ export const helpText = `Usage: miniperf [options] [configs] [-aliases]
 
 Run performance tests from configuration files, URLs, scripts, or result files.
 
+  miniperf cloud push|pull|diff|sync|upload-results  Exchange projects and external reports
   miniperf project pack|inspect|diff|unpack  Review and exchange projects offline
   miniperf init [--type api|browser]         Write miniperf.yaml without sending traffic
   miniperf doctor [project.yaml]            Check a journey's local prerequisites
