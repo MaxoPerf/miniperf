@@ -2,7 +2,7 @@ import {parsePacing} from './pacing.js';
 import {readFileSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {parseDocument} from 'yaml';
-import {resolveFlows} from './flows.js';
+import {resolveFlows,type Resolution} from './flows.js';
 
 export type Fields = Record<string,unknown>;
 export function fields(value:unknown, where:string):Fields {
@@ -21,22 +21,29 @@ export function only(value:Fields, allowed:string[], where:string) {
   for (const key of Object.keys(value)) if (!allowed.includes(key)) throw Error(where+': unsupported option '+key);
 }
 export interface Journey {
-  name:string; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
+  name:string; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
 }
 
-export function readProject(file:string,selected?:string,browserOverride?:string[]) {
-  return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride);
+export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[]) {
+  return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride,temporary);
 }
 
-export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[]) {
+export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[],temporary?:string[]) {
   const doc=parseDocument(text,{prettyErrors:false});
   const dependencies=new Map<string,string>();
   const issue=doc.errors[0]??doc.warnings[0];
   if(issue) throw Error(file+' at offset '+issue.pos[0]+': '+issue.code);
   const project=fields(doc.toJS({maxAliasCount:50}),'project');
-  only(project,['version','name','execution','scenarios','ai','headers','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages'],'project');
+  only(project,['workspace','version','name','execution','scenarios','ai','headers','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages'],'project');
   if (project.version!==undefined && project.version!==1) throw Error('Unsupported journey version');
   const root=dirname(file);
+  const workspace=fields(project.workspace??{},'workspace');
+  only(workspace,['ai','directives','instructions'],'workspace');
+  function layer(config:Fields){
+    const ai=fields(config.ai??{},'ai');
+    return {mode:ai.mode as string|undefined,instructions:config.instructions as string[]|undefined,
+      directives:config.directives as string[]|undefined};
+  }
   const scenarios=fields(project.scenarios,'scenarios');
   const plans:Journey[]=[];
   const execution=project.execution??Object.keys(scenarios).map(scenario=>({scenario}));
@@ -49,12 +56,10 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(row.executor!==undefined && !['browser','http','journey'].includes(String(row.executor))) throw Error('Use the native script entry point for external executors');
     if(row.driver!==undefined && !['playwright','native'].includes(String(row.driver))) throw Error('Unsupported journey driver');
     const scenario=fields(scenarios[name],name);
-    only(scenario,['steps','headers','variables','browser','browsers','hooks','ai','directives'],name);
-    const ai={...fields(project.ai??{},'ai'),...fields(scenario.ai??{},'scenario.ai')};
-    const {steps,pins}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
-      mode:ai.mode as string|undefined, pages:project.pages as Record<string,string>|undefined,
-      instructions:project.instructions as string[]|undefined,
-      directives:[...list(project.directives??[],'directives'),...list(scenario.directives??[],'directives')] as string[]
+    only(scenario,['steps','headers','variables','browser','browsers','hooks','ai','directives','instructions'],name);
+    const {steps,pins,resolution}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
+      ...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
+      pages:project.pages as Record<string,string>|undefined
     });
     for(const [path,pin] of Object.entries(pins)) {
       if(dependencies.has(path)&&dependencies.get(path)!==pin.sha256) throw Error('Dependency changed during planning');
@@ -64,7 +69,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const browsers=browserOverride??list(scenario.browsers??[typeof target==='string'?target:fields(target,'browser').name??'chrome'],name+'.browsers');
     if(!browsers.length||browsers.some(v=>typeof v!=='string'||!v.trim())||new Set(browsers).size!==browsers.length) throw Error(name+': expected distinct browser names');
     const flowHashes=Object.fromEntries(Object.entries(pins).map(([key,pin])=>[key,pin.sha256]));
-    plans.push({name,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
+    plans.push({name,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
   }
   if(!plans.length) throw Error('No matching execution');
   return {project,root,plans,file,dependencies};
@@ -78,6 +83,14 @@ export function countSteps(steps:unknown[]):number {
     if(row.transaction!==undefined||row.repeat!==undefined||row['for-each']!==undefined) return total+countSteps(list(row.steps??row.do,'steps'));
     return total+1;
   },0);
+}
+
+export function explainProject(bundle:Project,showGuidance=false){
+  return summarizeProject(bundle).map((summary,index)=>({...summary,
+    resolution:bundle.plans[index].resolution.map(({guidance,...item})=>({
+      ...item,guidance:guidance.map(({text,...origin})=>showGuidance?{...origin,text}:origin)
+    }))
+  }));
 }
 
 export function summarizeProject(bundle:Project) {

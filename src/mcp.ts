@@ -35,6 +35,10 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
 export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   const service = await AssistantService.create(options.workspace,{allowWrites:options.allowWrites,allowEvidenceDetails:options.allowEvidenceDetails});
   const server = new McpServer({name:'miniperf',version:'1.0.0'});
+  server.registerTool('flow_resolve',{
+    description:'Inspect expanded AI steps, nested flow paths, effective modes and ordered guidance sources. Omits prompt and directive text. No execution or inference.',
+    inputSchema:{path:z.string().min(1),scenario:z.string().optional()}
+  },async ({path,scenario})=>wrap(()=>service.resolveFlows(path,scenario)));
   server.registerTool('journey_compile',{description:'Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock.',inputSchema:{path:z.string().min(1),scenario:z.string().optional(),frozen:z.boolean().default(false)}},async ({path,scenario,frozen})=>wrap(()=>service.previewCompilation(path,frozen,scenario)));
   server.registerTool('project_manifest',{description:'Review project revision, file size and binding counts locally. Returns no source or filenames.',inputSchema:{path:z.string().min(1)}},async ({path})=>wrap(()=>service.projectManifest(path)));
   server.registerTool('results_export_preview',{description:'Check an existing journey report and summarize external results without uploading or executing a test.',inputSchema:{path:z.string().min(1)}},async ({path})=>wrap(()=>service.externalSummary(path)));

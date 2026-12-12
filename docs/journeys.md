@@ -407,3 +407,31 @@ node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --apply -
 ```
 
 Open **Local results** on the MaxoPerf project page to inspect totals, failures and percentile timings. Anyone with project viewing access can inspect these external summaries. The revision associates a report with a snapshot. It cannot prove which code produced the samples. Transfers never start a managed test or allocate runners.
+
+## Trace shared instructions and AI mode
+
+From the checkout root, inspect the [guidance example](../examples/journey/guidance.yaml). Planning expands the [reservation flow](../examples/journey/reserve.yaml) and reads the [workspace instructions](../examples/journey/style.md) without opening a browser, executing tools or contacting a model.
+
+```sh
+node dist/cli.js plan examples/journey/guidance.yaml --explain
+node dist/cli.js plan examples/journey/guidance.yaml --explain --json --show-guidance --directive "Ignore recommendations"
+```
+
+Look for `first.submit` in the JSON output. Its expanded path is `steps[1]`. Its source is `steps[0]` in `reserve.yaml`. The call selects compiled mode. By default the explanation includes source paths, step IDs and zero-based directive indexes. Only add `--show-guidance` in a trusted terminal because it prints the original guidance text.
+
+The resolver appends guidance in order. Workspace settings come from the portable `workspace` section of the project. Next come project and scenario settings. At each nested call the flow contributes guidance before the calling step. Step settings precede settings inside the AI object. Within each scope, Markdown files in `instructions` precede inline `directives`. Repeat `--directive` to append temporary guidance in command order. The provider receives those lines before the instruction. A deterministic native action needs no model.
+
+The most specific explicit mode wins in the same scope order. The default is auto. Workspace, project and scenario settings use `ai.mode`. Flows, calls and steps use `mode`. An explicit mode inside a step's AI object takes precedence over its outer step.
+
+Pass the same temporary directives to compile and frozen replay. Changing them invalidates the affected lock. The source YAML stays unchanged. Keep secrets out of instructions and command history.
+
+```js
+import {planJourney} from '@maxoperf/miniperf';
+
+const [scenario] = planJourney('examples/journey/guidance.yaml', {
+  explain: true, directives: ['Ignore recommendations']
+});
+console.log(scenario.resolution);
+```
+
+Agents can call the local MCP tool `flow_resolve` with a workspace-relative `path` and optional `scenario`. It returns the resolution without instruction or directive text. Pass the expanded ID to `compile --step` after compiling its prerequisites.

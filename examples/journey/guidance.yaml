@@ -1,0 +1,14 @@
+version: 1
+workspace:
+  instructions: [style.md]
+  ai: {mode: auto}
+directives: [Use English]
+scenarios:
+  reader:
+    directives: [Use the library catalog]
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: first
+        use: ./reserve.yaml
+        mode: compiled
+        directives: [Reserve one copy]

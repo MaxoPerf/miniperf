@@ -1,0 +1,7 @@
+directives: [Check the reservation status]
+steps:
+  - id: submit
+    ai: "Click CSS #reserve"
+  - assertText:
+      css: "#status"
+      expected: Reserved

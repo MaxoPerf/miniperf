@@ -4,15 +4,20 @@ import {dependencyHashes} from './dependencies.js';
 import {resolve} from 'node:path';
 import {beginCompilation,compileSteps,lockPath,type CompileOptions} from './compile.js';
 import {executeProject} from './engine.js';
-import {readProject,summarizeProject,type Project} from './project.js';
+import {explainProject,readProject,summarizeProject,type Project} from './project.js';
 
-type Selection={scenario?:string;browsers?:string[]};
+type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Settings=Selection & Pick<Runtime,'provider'|'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
 type CompileSettings=Settings & {live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
 
-export function planJourney(path:string,options:Selection={}) {
-  return summarizeProject(readProject(resolve(path),options.scenario,options.browsers));
+type PlanOptions=Selection & {explain?:boolean;showGuidance?:boolean};
+export function planJourney(path:string,options:PlanOptions & {explain:true}):ReturnType<typeof explainProject>;
+export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<typeof summarizeProject>[number] & Partial<Pick<ReturnType<typeof explainProject>[number],'resolution'>>>;
+export function planJourney(path:string,options:PlanOptions={}) {
+  if(options.showGuidance&&!options.explain) throw Error('Use --explain with --show-guidance');
+  const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
+  return options.explain?explainProject(bundle,options.showGuidance):summarizeProject(bundle);
 }
 
 async function prepare(bundle:Project,options:CompileSettings) {
@@ -39,7 +44,7 @@ async function prepare(bundle:Project,options:CompileSettings) {
   } finally {await Promise.all([live?.close(),tools?.close()]);}
   // Live compilation can already have side effects. Check again before publishing the lock.
   if((options.provider||live)&&!preview&&!frozen){
-    const fresh=readProject(bundle.file,options.scenario,options.browsers);
+    const fresh=readProject(bundle.file,options.scenario,options.browsers,options.directives);
     for(const [index,plan] of fresh.plans.entries()){
       if(JSON.stringify(dependencyHashes(fresh,plan))!==JSON.stringify(snapshots[index]))
         throw Error('Dependencies changed during compilation. Review and recompile first.');
@@ -51,16 +56,16 @@ async function prepare(bundle:Project,options:CompileSettings) {
 }
 
 export async function compileJourney(path:string,options:CompileSettings) {
-  const bundle=readProject(resolve(path),options.scenario,options.browsers);
+  const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   const generated=await prepare(bundle,options);
   const scenarios=summarizeProject(bundle);
   return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated};
 }
 
 export async function runJourney(path:string,options:Settings & Runtime & {allowGenerated?:boolean}) {
-  const bundle=readProject(resolve(path),options.scenario,options.browsers);
+  const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   const {provider,providerId,signal,frozen}=options;
-  const generated=await prepare(bundle,{provider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
+  const generated=await prepare(bundle,{provider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
   if(generated.length&&!frozen&&!options.allowGenerated) {
     throw Error('Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
   }

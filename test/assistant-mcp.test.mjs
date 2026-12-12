@@ -185,3 +185,19 @@ test('workspace exchange previews omit contents, raw identifiers and evidence ev
     }
   }
 });
+
+test('flow_resolve gives the agent source paths and mode precedence without prompt or directive text',async t=>{
+  const {client,dir}=await setup(t);
+  await writeFile(join(dir,'shared.yml'),'directives: [Private instruction]\nsteps: [{id: submit, ai: "Choose private product"}]');
+  await writeFile(join(dir,'test.yml'),'scenarios: {main: {steps: [{use: ./shared.yml, mode: compiled, id: buy}]}}');
+  const resolveFlow=path=>client.callTool({name:'flow_resolve',arguments:{path,scenario:'main'}});
+  const result=body(await resolveFlow('test.yml'));
+  assert.doesNotMatch(JSON.stringify(result),/private/i);
+  const item=result.scenarios[0].resolution[0];
+  assert.equal(item.source.file,'shared.yml');
+  assert.equal(item.id,'buy.submit');
+  assert.equal(item.modeSource,'call');
+  assert.deepEqual(item.guidance,[{scope:'flow',index:0}]);
+  assert.equal((await resolveFlow('escape/secret.yml')).isError,true);
+  await assert.rejects(readFile(join(dir,'test.lock.yaml')),{code:'ENOENT'});
+});

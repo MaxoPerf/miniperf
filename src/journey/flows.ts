@@ -5,7 +5,14 @@ import { parseDocument } from 'yaml';
 
 type Fields = Record<string, unknown>;
 export interface FlowPin { sha256: string; content: string }
+type Scope='workspace'|'project'|'scenario'|'flow'|'call'|'step'|'ai'|'temporary';
+type Guidance={scope:Scope;text:string;file?:string;index:number};
+type Mode={mode:string;modeSource:Scope|'default'};
+export type Resolution={path:string;source:FlowSource;id?:string;guidance:Guidance[]}&Mode;
+type Layer={instructions?:string[];directives?:string[];mode?:string};
 export interface FlowOptions {
+  workspace?:Layer;
+  scenario?:Layer;
   /** External Git, package and workspace references must already have been acquired by the caller. */
   pins?: Record<string, FlowPin>;
   frozen?: boolean;
@@ -129,6 +136,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
   const base = realpathSync(root);
   const pins:Record<string,FlowPin> = Object.create(null);
   const sources:Record<string,FlowSource> = Object.create(null);
+  const resolution:Resolution[]=[];
   const documents = new Map<string,Fields>();
   const local = (path:string) => {
     const key = relative(base,path);
@@ -174,9 +182,21 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     documents.set(key,data);
     return data;
   }
-  function guidance(fields:FlowOptions|Fields, file:string) {
-    const files=strings(fields.instructions,'instructions');
-    return [...files.map(ref=>pins[load(ref,file,'instruction')].content.trim()),...strings(fields.directives,'directives')];
+  function guidance(value:Layer|Fields,file:string,scope:Scope):Guidance[]{
+    const files=strings(value.instructions,'instructions');
+    return [
+      ...files.map((ref,index)=>{
+        const path=load(ref,file,'instruction');
+        return {scope,file:path,index,text:pins[path].content.trim()};
+      }),
+      ...strings(value.directives,'directives').map((text,index)=>({scope,index,text}))
+    ];
+  }
+  function choose(parent:Mode|undefined,mode:unknown,scope:Scope):Mode|undefined{
+    if(mode===undefined) return parent;
+    if(typeof mode!=='string'||!['auto','runtime','compiled','compile-on-run'].includes(mode))
+      throw Error('Invalid AI mode in '+scope);
+    return {mode,modeSource:scope};
   }
   function pageTarget(step:Fields) {
     for (const action of ['click','type','wait','hover','assert','read']) {
@@ -196,8 +216,8 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
   }
 
   let count=0;
-  const temporary = strings(options.temporary,'temporary');
-  function walk(items:unknown[], file:string, stack:string[], directives:string[], mode:unknown, src:string, dst:string, offset=0, prefix=''):unknown[] {
+  const temporary:Guidance[]=strings(options.temporary,'temporary').map((text,index)=>({scope:'temporary',text,index}));
+  function walk(items:unknown[], file:string, stack:string[], directives:Guidance[], mode:Mode|undefined, src:string, dst:string, offset=0, prefix=''):unknown[] {
     const result:unknown[]=[];
     for (const [index,raw] of items.entries()) {
       if (++count>10000) throw Error('Flow expansion exceeds 10000 nodes');
@@ -231,9 +251,8 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           let args:Fields;
           try { args=parameters(flow,step.with??{}); }
           catch(error) { throw Error(`${key}: ${(error as Error).message}`); }
-          const chosen=step.mode??flow.mode??mode;
-          if (chosen!==undefined && !['auto','runtime','compiled','compile-on-run'].includes(String(chosen))) throw Error(`Invalid mode in ${key}`);
-          const inherited=[...directives,...guidance(flow,key),...guidance(step,file)];
+          const chosen=choose(choose(mode,flow.mode,'flow'),step.mode,'call');
+          const inherited=[...directives,...guidance(flow,key,'flow'),...guidance(step,file,'call')];
           const bound=bind(flow.steps,args,aliases(flow,step.save)) as unknown[];
           const children=walk(bound,key,calls,inherited,chosen,'steps',dst,offset+result.length,prefix+(step.id??output)+'.');
           result.push(...children);
@@ -244,9 +263,15 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         if ('ai' in step) {
           const ai = typeof step.ai==='string'?{instruction:step.ai}:step.ai;
           if (!record(ai)) throw Error('Invalid AI instruction');
-          const effective=[...directives,...guidance(step,file),...guidance(ai,file),...temporary];
-          if (mode!==undefined || effective.length) {
-            step.ai={...(mode===undefined?{}:{mode:step.mode??mode}),...ai,...(effective.length?{directives:effective}:{})};
+          const effective=[...directives,...guidance(step,file,'step'),...guidance(ai,file,'ai'),...temporary];
+          const chosen=choose(choose(mode,step.mode,'step'),ai.mode,'ai');
+          resolution.push({
+            path:output,source:sources[output],...(typeof step.id==='string'?{id:step.id}:{}),
+            ...(chosen??{mode:'auto',modeSource:'default'}),guidance:effective
+          });
+          if(mode!==undefined||effective.length){
+            step.ai={...(mode===undefined?{}:{mode:step.mode??mode.mode}),...ai,
+              ...(effective.length?{directives:effective.map(item=>item.text)}:{})};
           }
         }
         pageTarget(step);
@@ -260,7 +285,11 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     }
     return result;
   }
-  return {steps:walk(steps,'',[],guidance(options,''),options.mode,'steps','steps'), pins,sources};
+  const shared=options.workspace??{};
+  const scenario=options.scenario??{};
+  const common=[...guidance(shared,'','workspace'),...guidance(options,'','project'),...guidance(scenario,'','scenario')];
+  const mode=choose(choose(choose(undefined,shared.mode,'workspace'),options.mode,'project'),scenario.mode,'scenario');
+  return {steps:walk(steps,'',[],common,mode,'steps','steps'),pins,sources,resolution};
 }
 
 export function expandFlows(steps:unknown[],root:string,options?:FlowOptions):unknown[] {

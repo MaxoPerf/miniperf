@@ -1,6 +1,6 @@
 import {dependencyHashes} from '../journey/dependencies.js';
 import {parseDocument} from 'yaml';
-import {parseProject,summarizeProject} from '../journey/project.js';
+import {explainProject,parseProject,summarizeProject} from '../journey/project.js';
 import {compileSteps} from '../journey/compile.js';
 import {explainResultScope} from './result-explanation.js';
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, sidecarPath, type UntimedMarker } from '../untimed.js';
@@ -174,6 +174,15 @@ export class AssistantService {
     if(prior.key!==current.key) throw Error('Debug project changed after review');
     signal.throwIfAborted();
     return executeDebug(current.plan,signal);
+  }
+  async resolveFlows(path:string,scenario?:string) {
+    const file=await this.read(path,true);
+    try {
+      const bundle=parseProject(file.text,file.path,scenario);
+      const result={scenarios:redact(explainProject(bundle))};
+      if(Buffer.byteLength(JSON.stringify(result))<=MAX_BYTES) return result;
+    } catch {throw Error('Cannot resolve this journey. Check the project and its dependencies locally.');}
+    throw Error('Resolution exceeds the response limit. Select one scenario or inspect locally.');
   }
   async previewCompilation(path:string,frozen:boolean,scenario?:string) {
     const file=await this.read(path,true);

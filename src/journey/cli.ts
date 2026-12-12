@@ -7,6 +7,9 @@ import {planJourney,compileJourney,runJourney} from './api.js';
 import {createProvider} from './provider.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
+  --explain             Show AI mode and guidance sources in the plan
+  --show-guidance       Include raw guidance text with --explain
+  --directive TEXT      Append a temporary AI directive (repeatable)
   --preview             Compile offline without writing a lock
   --step ID             Compile one AI leaf by ID, path or ordinal
   --until ID            Compile through a leaf in one scenario
@@ -40,6 +43,7 @@ function bindings(names:string[]=[]){
 export async function journeyCommand(command:string,args:string[]) {
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
+    explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
     help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
     secret:{...str,multiple:true},env:{...str,multiple:true}
@@ -47,17 +51,30 @@ export async function journeyCommand(command:string,args:string[]) {
   if(v.help){console.log(help);return 0;}
   if(positionals.length>1) throw Error('Expected one project file');
   const file=resolve(positionals[0]??'miniperf.yaml');
-  const selection={scenario:v.scenario,browsers:v.browsers?.split(',')};
+  const selection={directives:v.directive,scenario:v.scenario,browsers:v.browsers?.split(',')};
   const selected=v.step!==undefined||v.until!==undefined;
   if(command!=='compile'&&(selected||v.changed||v.preview||v.progress||v.live||v['share-page'])) throw Error('Use compile for partial selection, progress or preview');
+  if(command!=='plan'&&(v.explain||v['show-guidance'])) throw Error('Use plan for --explain and --show-guidance');
   if(command==='plan'){
-    const summary=planJourney(file,selection);
+    const summary=v.explain?planJourney(file,{...selection,explain:true,showGuidance:v['show-guidance']}):
+      planJourney(file,{...selection,showGuidance:v['show-guidance']});
     if(v.json) console.log(JSON.stringify({scenarios:summary}));
-    else for(const s of summary) console.log(s.name+' · '+s.steps+' steps · '+s.concurrency+' users per browser'+
+    else for(const s of summary) {
+      console.log(s.name+' · '+s.steps+' steps · '+s.concurrency+' users per browser'+
       (s.iterations===null?'':' × '+s.iterations+' iterations')+
       (s.rampMs?' · ramp '+s.rampMs+' ms':'')+
       (s.durationMs?' · duration '+s.durationMs+' ms':'')+
       (s.arrivalRate?' · '+s.arrivalRate+' starts/s':'')+' · '+s.browsers.join(', '));
+      for(const item of s.resolution??[]){
+        const {source}=item;
+        const chain=source.calls.map(f=>JSON.stringify(f)).join(' → ')||'project';
+        console.log('  '+item.path+' · '+item.mode+' ('+item.modeSource+') · '+chain+' '+source.path);
+        for(const entry of item.guidance){
+          const origin=entry.file?JSON.stringify(entry.file):'directive '+(entry.index+1);
+          console.log('    '+entry.scope+' · '+origin+('text' in entry?' · '+JSON.stringify(entry.text):''));
+        }
+      }
+    }
     return 0;
   }
   const controller=new AbortController();
