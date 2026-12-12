@@ -312,7 +312,7 @@ test('split provider settings reject ambiguous routing before any inference',asy
     [['run',...compiler,'--provider','claude'],/shared provider/],
     [['run',...compiler,'--runtime-api-key-env','SOME_KEY'],/runtime-provider/],
     [['run',...compiler],/Runtime AI requires/],
-    [['run',...compiler,'--runtime-provider','agy'],/visual provider/],
+    [['run',...compiler,'--runtime-provider','agy','--runtime-endpoint',base],/unsupported_operation/],
     [['run','--runtime-provider','claude'],/compile provider/],
     [['compile','--preview','--runtime-provider','codex'],/do not apply/],
     [['plan',...compiler],/do not apply/]
@@ -376,6 +376,61 @@ test('split endpoints isolate keys, prompts, visual evidence and frozen replay',
     runtimeProvider:{async decide(_,e){seen.push('runtime');return {schemaVersion:2,kind:'assertion',outcome:'pass',observationId:e.observationId};}}
   });
   assert.deepEqual(seen,['compile','runtime']);
+});
+
+test('installed agy receives live Chrome evidence over ACP and returns an observation-bound assertion',{
+  skip:process.platform==='win32'||!process.env.MINIPERF_TEST_CHROME,timeout:60000
+},async t=>{
+  const {base,cwd,put,traffic}=await fixture(t);
+  await put('miniperf.yaml',{browser:{executablePath:process.env.MINIPERF_TEST_CHROME},scenarios:{shop:{steps:[
+    {go:base+'/product'},{ai:{mode:'runtime',action:'assert',instruction:'Verify the Buy button'}}
+  ]}}});
+  await writeFile(join(cwd,'agy'),String.raw`#!/usr/bin/env node
+    import assert from 'node:assert/strict';
+    import {createInterface} from 'node:readline';
+    const send=message=>console.log(JSON.stringify({jsonrpc:'2.0',...message}));
+    const sessionId='fixture-session';
+    const methods=['initialize','session/new','session/prompt'];
+    for await(const line of createInterface({input:process.stdin})){
+      const {jsonrpc,id,method,params}=JSON.parse(line);
+      assert.equal(jsonrpc,'2.0');
+      assert.equal(method,methods.shift());
+      if(method==='initialize'){
+        assert.equal(params.protocolVersion,1);
+        send({id,result:{protocolVersion:1,agentCapabilities:{promptCapabilities:{image:true}}}});
+      }else if(method==='session/new'){
+        send({id,result:{sessionId}});
+      }else{
+        assert.equal(params.sessionId,sessionId);
+        const text=params.prompt.filter(part=>part.type==='text').map(part=>part.text).join('\n');
+        const image=params.prompt.find(part=>part.type==='image');
+        assert.equal(image.mimeType,'image/png');
+        const png=Buffer.from(image.data,'base64');
+        assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+        assert.match(text,/Verify the Buy button/);
+        assert.doesNotMatch(text,/iVBORw0KGgo/);
+        const {evidence}=JSON.parse(text.trim().split('\n').at(-1));
+        assert.equal(png.readUInt32BE(16),evidence.viewport.width);
+        assert.equal(png.readUInt32BE(20),evidence.viewport.height);
+        assert.ok(evidence.elements.some(e=>e.role==='button'&&e.name==='Buy'));
+        const decision={schemaVersion:2,kind:'assertion',outcome:'pass',observationId:evidence.observationId};
+        const update={sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify(decision)}};
+        send({method:'session/update',params:{sessionId,update}});
+        send({id,result:{stopReason:'end_turn'}});
+        break;
+      }
+    }
+  `,{mode:0o700});
+  const env={...process.env,PATH:cwd+':'+process.env.PATH,HOME:cwd};
+  const {stdout,stderr}=await promisify(execFile)(process.execPath,[
+    resolve('dist/cli.js'),'run','--trust-tools','--json','--progress','--runtime-provider','agy'
+  ],{cwd,env,timeout:30000});
+  assert.equal(JSON.parse(stdout).completed,1);
+  assert.equal(traffic.filter(([url])=>url==='/product').length,1);
+  const {runtimeReceipt}=JSON.parse(stderr);
+  assert.equal(runtimeReceipt.outcome,'passed');
+  assert.equal(runtimeReceipt.decisions,1);
+  assert.doesNotMatch(stdout+stderr,/iVBORw0KGgo|Verify the Buy button/);
 });
 
 test('installed compiler uses only explicitly bound keys in split mode',{skip:process.platform==='win32'},async t=>{

@@ -10,9 +10,13 @@ import {createProvider} from './provider.js';
 import {createVariables} from './variables.js';
 
 const agents = [
-  ['codex','codex',true], ['claude','claude',true],
-  ['agy','agy',false], ['cursor','cursor-agent',false]
+  ['codex','codex'], ['claude','claude'],
+  ['agy','agy'], ['cursor','cursor-agent']
 ] as const;
+function requiresAcp(name:string) {
+  return name==='agy'||name==='cursor';
+}
+const acpRequirement='Visual runtime requires the agent to advertise ACP image input support. MiniPerf checks this when the agent starts.';
 const services = [
   ['local','Set --model and --endpoint to a loopback server.'],
   ['byo','Set --model and --endpoint to your HTTPS API.'],
@@ -22,17 +26,20 @@ const flag={type:'boolean'} as const, str={type:'string'} as const;
 const common={json:flag,help:{...flag,short:'h'}} as const;
 
 async function providers() {
-  const local=await Promise.all(agents.map(async ([name,command,visual])=>{
+  const local=await Promise.all(agents.map(async ([name,command])=>{
     const installed=!!process.env.PATH && !!await pathExecutable(command,process.env.PATH);
     const detail=installed?'Found '+command+' on PATH.':'Install '+command+' and add it to PATH.';
-    return {name,command,installed,visual,detail};
+    return {name,command,installed,visual:true,detail:requiresAcp(name)?detail+' '+acpRequirement:detail};
   }));
   return [...local,...services.map(([name,detail])=>({name,installed:null,visual:true,detail}))];
 }
 
 function providerHelp(items:Awaited<ReturnType<typeof providers>>) {
   console.log('AI providers (offline discovery, login and model capabilities unverified)');
-  for (const p of items) console.log('  --provider '+p.name+' ('+(p.visual?'compile and visual runtime':'compile only')+')  '+p.detail);
+  for (const p of items) {
+    const support=requiresAcp(p.name)?'compile and conditional visual runtime':'compile and visual runtime';
+    console.log('  --provider '+p.name+' ('+support+')  '+p.detail);
+  }
 }
 
 export async function discoverCommand(args:string[]):Promise<number> {
@@ -159,7 +166,7 @@ export async function doctorCommand(args:string[]):Promise<number> {
     if (v.provider!==undefined||needsVisual||key||v.model||v.endpoint) check('provider','error','Select --provider NAME from miniperf ai discover.');
   } else {
     if (selected.installed===false) check('provider','error',selected.detail);
-    if (needsVisual&&!selected.visual) check('provider','error','Select a --provider with visual runtime support.');
+    else if (needsVisual&&requiresAcp(selected.name)) check('provider','warning',acpRequirement);
     if (selected.name==='openai'&&!key) check('provider','error',selected.detail);
     try {
       createProvider({provider:selected.name,model:v.model,endpoint:v.endpoint,apiKey:key?'configured':undefined,signal:new AbortController().signal});

@@ -67,13 +67,6 @@ test('rejects unsafe endpoint selection and aborts in-flight inference',async t=
   await assert.rejects(pending,/cancelled/);
 });
 
-test('provider refuses unsupported image delivery before invoking a text-only CLI', async()=>{
-  for(const name of ['agy','cursor']){
-    const client=createProvider({provider:name,signal:new AbortController().signal});
-    await assert.rejects(client.decide('Inspect the cover image',evidence),/unsupported_operation/);
-  }
-});
-
 test('scoped agent environment, stdin-only requests and cleanup', {skip:process.platform==='win32'}, async t=>{
   const {mkdtemp, writeFile, rm, readdir}=await import('node:fs/promises');
   const {resolve,join}=await import('node:path');
@@ -105,6 +98,91 @@ test('scoped agent environment, stdin-only requests and cleanup', {skip:process.
 
 const lookup={tool:{name:'shop.lookup',args:{id:5,filters:{stock:true,country:'ES'}}}};
 const finalSteps={steps:[{click:{css:'#order'}}]};
+
+for (const [provider,command] of [['agy','agy'],['cursor','cursor-agent']]) {
+  test(provider+' uses scoped ACP image prompts across host tool calls', {skip:process.platform==='win32'}, async t=>{
+    const {mkdtemp,writeFile,readFile,rm,readdir,symlink}=await import('node:fs/promises');
+    const {resolve,join}=await import('node:path');
+    const root=await mkdtemp(resolve('.provider-acp-'));
+    const env={PATH:root,HOME:root,JOURNEY_EXTERNAL_VALUE:'unrelated',ANTHROPIC_API_KEY:'other-key',
+      CODEX_API_KEY:'other-key',CURSOR_API_KEY:'cursor-fixture'};
+    const saved={...process.env};
+    t.after(async()=>{
+      for (const key of Object.keys(env)) {
+        if(saved[key]===undefined) delete process.env[key];
+        else process.env[key]=saved[key];
+      }
+      await rm(root,{recursive:true,force:true});
+    });
+    await symlink(process.execPath,join(root,'node'));
+    const script=`#!/usr/bin/env node
+      import {createInterface} from 'node:readline';
+      import {appendFileSync} from 'node:fs';
+      const send=message=>console.log(JSON.stringify({jsonrpc:'2.0',...message}));
+      const sessionId='session-'+process.pid;
+      const methods=[];
+      for await(const line of createInterface({input:process.stdin})) {
+        const {id,method,params,jsonrpc}=JSON.parse(line);
+        if(jsonrpc!=='2.0'||id===undefined)process.exit(1);
+        methods.push(method);
+        if(method==='initialize' && params.protocolVersion===1) {
+          send({id,result:{protocolVersion:1,agentCapabilities:{promptCapabilities:{image:true}}}});
+        } else if(method==='session/new' && params.cwd===process.cwd() && params.mcpServers.length===0) {
+          send({id,result:{sessionId}});
+        } else if(method==='session/prompt' && params.sessionId===sessionId) {
+          const [text]=params.prompt;
+          const body=JSON.parse(text.text.trim().split('\\n').at(-1));
+          const response=body.toolResults.length ? {decision:${JSON.stringify(decision)}} : ${JSON.stringify(lookup)};
+          appendFileSync(process.env.HOME+'/requests.jsonl',JSON.stringify({
+            methods,args:process.argv.slice(2),keys:Object.keys(process.env),cwd:process.cwd(),prompt:params.prompt
+          })+'\\n');
+          const result=JSON.stringify(response);
+          for(const chunk of [result.slice(0,5),result.slice(5)]) {
+            send({method:'session/update',params:{sessionId,update:{
+              sessionUpdate:'agent_message_chunk',content:{type:'text',text:chunk}
+            }}});
+          }
+          send({id,result:{stopReason:'end_turn'}});
+        } else process.exit(1);
+      }
+    `;
+    await writeFile(join(root,command),script,{mode:0o700});
+    Object.assign(process.env,env);
+    const client=createProvider({provider,timeoutMs:5000,signal:new AbortController().signal});
+    const calls=[];
+    const access={names:['shop.lookup'],call:async(name,args)=>{
+      calls.push({name,args});
+      return {sku:'test-sku'};
+    }};
+    const instruction='Inspect the private cover image';
+    assert.equal(client.supportsVision,true);
+    assert.deepEqual(await client.decide(instruction,evidence,undefined,access),decision);
+    assert.deepEqual(calls,[lookup.tool]);
+    const requests=(await readFile(join(root,'requests.jsonl'),'utf8')).trim().split('\n').map(JSON.parse);
+    assert.equal(requests.length,2);
+    const {pngBase64:data,...metadata}=evidence;
+    const base=join(root,'.cache','miniperf','agents');
+    for(const [i,{methods,args,keys,cwd,prompt}] of requests.entries()) {
+      assert.deepEqual(methods,['initialize','session/new','session/prompt']);
+      assert.ok(args.some(arg=>arg.includes('acp')));
+      assert.ok(!args.includes('--model'));
+      for(const value of [instruction,data,'test-sku','cursor-fixture'])assert.ok(!args.join(' ').includes(value));
+      for(const key of ['JOURNEY_EXTERNAL_VALUE','ANTHROPIC_API_KEY','CODEX_API_KEY'])assert.ok(!keys.includes(key));
+      assert.equal(keys.includes('CURSOR_API_KEY'),provider==='cursor');
+      assert.ok(cwd.startsWith(join(base,'session-')));
+      assert.equal(prompt.length,2);
+      assert.equal(prompt[0].type,'text');
+      assert.deepEqual(prompt[1],{type:'image',mimeType:'image/png',data});
+      assert.ok(!prompt[0].text.includes(data));
+      assert.ok(!prompt[0].text.includes('cursor-fixture'));
+      assert.deepEqual(JSON.parse(prompt[0].text.trim().split('\n').at(-1)),{
+        instruction,evidence:metadata,tools:access.names,
+        toolResults:i===0?[]:[{...lookup.tool,result:{sku:'test-sku'}}]
+      });
+    }
+    assert.deepEqual(await readdir(base),[]);
+  });
+}
 
 test('host tools serve compile and runtime while preserving the original evidence',async t=>{
   const {options,calls}=await fixture(t,n=>[lookup,finalSteps,lookup,{decision}][n-1]);

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {inflateSync} from 'node:zlib';
@@ -57,7 +59,83 @@ test('probe requires opposite visual outcomes bound to the synthetic PNG and obs
   assert.equal((await probeJourneyProvider(options,'vision',true)).status,'passed');
   assert.equal(new Set(colors).size,2);
   assert.equal(colors.length,2);
-  assert.equal((await probeJourneyProvider({...options,provider:'agy',endpoint:undefined},'vision',true)).status,'unsupported_operation');
+  assert.equal((await probeJourneyProvider({...options,provider:'agy',endpoint:undefined},'vision')).status,'preview');
+});
+
+async function acpProbe(t,image){
+  const root=await mkdtemp(resolve('.probe-acp-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  // Isolate executable lookup and credentials even when a real agent is installed.
+  await symlink(process.execPath,join(root,'node'));
+  const trace=join(root,'trace.jsonl');
+  await writeFile(trace,'');
+  await writeFile(join(root,'agy'),String.raw`#!/usr/bin/env node
+    const {appendFileSync}=process.getBuiltinModule('node:fs');
+    const {createInterface}=process.getBuiltinModule('node:readline');
+    const {inflateSync}=process.getBuiltinModule('node:zlib');
+    const record=value=>appendFileSync(${JSON.stringify(trace)},JSON.stringify(value)+'\n');
+    const send=value=>console.log(JSON.stringify({jsonrpc:'2.0',...value}));
+    record({method:'spawn',args:process.argv.slice(2)});
+    createInterface({input:process.stdin}).on('line',line=>{
+      const request=JSON.parse(line);
+      record(request);
+      const {id,method,params}=request;
+      if(method==='initialize'){
+        send({id,result:{protocolVersion:1,agentCapabilities:{promptCapabilities:{image:${image}}}}});
+      }else if(method==='session/new'){
+        send({id,result:{sessionId:'tile-session'}});
+      }else if(method==='session/prompt'){
+        const [text,png]=params.prompt;
+        const {observationId}=JSON.parse(text.text.trim().split('\n').at(-1)).evidence;
+        const bytes=Buffer.from(png.data,'base64');
+        const start=bytes.indexOf('IDAT');
+        const pixels=inflateSync(bytes.subarray(start+4,start+4+bytes.readUInt32BE(start-4)));
+        const outcome=pixels[1]===255?'pass':'fail';
+        const answer=JSON.stringify({schemaVersion:2,observationId,kind:'assertion',outcome});
+        send({method:'session/update',params:{sessionId:'tile-session',
+          update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:answer}}}});
+        send({id,result:{stopReason:'end_turn'}});
+      }else if(id!==undefined)send({id,error:{code:-32601,message:'Unexpected method'}});
+    });
+  `,{mode:0o700});
+  const run=(...flags)=>promisify(execFile)(process.execPath,[
+    resolve('dist/cli.js'),'ai','probe','--provider','agy','--check','vision','--json',...flags
+  ],{cwd:root,env:{HOME:root,PATH:root},timeout:15000});
+  const calls=async()=> (await readFile(trace,'utf8')).split('\n').filter(Boolean).map(line=>JSON.parse(line));
+  return {run,calls};
+}
+
+test('ACP vision preview stays offline and explicit probe sends both synthetic tiles',{skip:process.platform==='win32'},async t=>{
+  const {run,calls}=await acpProbe(t,true);
+  assert.equal(JSON.parse((await run()).stdout).status,'preview');
+  assert.deepEqual(await calls(),[]);
+  const {stdout}=await run('--send');
+  assert.equal(JSON.parse(stdout).status,'passed');
+  const messages=await calls();
+  const prompts=messages.filter(m=>m.method==='session/prompt');
+  assert.equal(prompts.length,2);
+  assert.equal(new Set(prompts.map(m=>m.params.prompt[1].data)).size,2);
+  for(const {params} of prompts){
+    assert.equal(params.sessionId,'tile-session');
+    assert.deepEqual(params.prompt.map(block=>block.type),['text','image']);
+    assert.equal(params.prompt[1].mimeType,'image/png');
+    assert.match(params.prompt[1].data,/^iVBORw0KGgo/);
+    assert.doesNotMatch(params.prompt[0].text,/iVBORw0KGgo/);
+  }
+  assert.doesNotMatch(stdout,/iVBORw0KGgo|observationId/);
+});
+
+test('ACP vision rejects missing image capability before sharing a prompt',{skip:process.platform==='win32'},async t=>{
+  const {run,calls}=await acpProbe(t,false);
+  await assert.rejects(run('--send'),error=>{
+    assert.equal(error.code,1);
+    assert.equal(JSON.parse(error.stdout).status,'unsupported_operation');
+    return true;
+  });
+  const messages=await calls();
+  assert.deepEqual(messages.map(m=>m.method),['spawn','initialize']);
+  assert.equal(messages[1].params.protocolVersion,1);
+  assert.doesNotMatch(JSON.stringify(messages),/iVBORw0KGgo|observationId|Assert that the image is red/);
 });
 
 test('synthetic tool check needs both the tool call and its exact returned value',async t=>{

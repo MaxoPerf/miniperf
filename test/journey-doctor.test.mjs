@@ -31,7 +31,15 @@ test('discovery identifies executable tools without running them or reporting lo
   assert.equal(code,0);
   assert.equal(providers.find(p=>p.name==='codex').installed,true);
   assert.equal(providers.find(p=>p.name==='claude').installed,false);
-  assert.equal(providers.find(p=>p.name==='agy').visual,false);
+  for(const name of ['agy','cursor']){
+    const provider=providers.find(p=>p.name===name);
+    assert.equal(provider.installed,false);
+    assert.equal(provider.visual,true);
+    assert.match(provider.detail,/ACP image input/);
+  }
+  const human=await run('ai','discover');
+  for(const name of ['agy','cursor'])
+    assert.ok(human.stdout.includes('--provider '+name+' (compile and conditional visual runtime)'));
   assert.ok(providers.some(p=>p.name==='local'));
   assert.doesNotMatch(stdout,/do-not-log-this/);
   assert.ok(!(await readdir(cwd)).includes('invocation'));
@@ -96,6 +104,17 @@ test('offline diagnostics validate provider settings and remote sessions without
   const result=await run('doctor','--json','--provider','local','--model','vision','--endpoint','http://127.0.0.1:9888/v1');
   assert.equal(result.code,0,result.stdout);
   assert.match(result.stdout,/connectivity separately/);
+  for(const [name,command] of [['agy','agy'],['cursor','cursor-agent']]){
+    const absent=await run('doctor','--json','--provider',name);
+    assert.equal(absent.code,1);
+    assert.ok(JSON.parse(absent.stdout).checks.some(c=>c.name==='provider'&&c.status==='error'&&c.detail.includes('Install '+command)));
+    await put(command+(process.platform==='win32'?'.exe':''),'#!/bin/sh\necho called > invocation\n');
+    const present=await run('doctor','--json','--provider',name);
+    assert.equal(present.code,0,present.stdout);
+    const {checks,providers}=JSON.parse(present.stdout);
+    assert.equal(providers.find(p=>p.name===name).installed,true);
+    assert.ok(checks.some(c=>c.name==='provider'&&c.status==='warning'&&/ACP image input/.test(c.detail)));
+  }
   const missing=await run('doctor','--json','--provider','local');
   assert.equal(missing.code,1);
   assert.match(missing.stdout,/--endpoint/);

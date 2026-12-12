@@ -5,6 +5,7 @@ miniperf runs performance and functional tests from YAML on your machine. Use th
 [Choose between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md)
 
 [Run a native HTTP and browser journey](docs/journeys.md)
+[Probe Cursor or agy and run a visual assertion](docs/journeys.md#evaluate-a-screenshot-with-cursor-or-agy)
 [Register and launch a reviewed revision in MaxoPerf](docs/journeys.md#register-and-launch-a-managed-revision)
 [Trace a journey through the compiler and execution engine](docs/journey-internals.md)
 

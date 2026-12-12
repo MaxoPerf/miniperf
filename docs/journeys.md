@@ -154,7 +154,7 @@ node ../../dist/cli.js compile --frozen
 
 Add `--progress` to see which instructions compile locally, reuse a cached action, call a provider or defer to runtime. With `--progress --json`, stderr carries one JSON event per decision and stdout carries the final summary. The SDK equivalent is `compileJourney(file, { signal, onProgress: event => console.error(event) })`. Each event contains the scenario name, expanded step path, selected mode and decision. A provider call emits `inferring` before dispatch and `generated` after validation. Wait for successful completion before using the lock.
 
-Discovery checks executables on PATH. It cannot verify authentication. Codex and Claude adapters accept visual evidence. The agy and Cursor adapters currently handle compilation only. Doctor checks local prerequisites without contacting a provider or launching a project tool.
+Discovery checks executables on PATH. Codex, Claude Code, Cursor and agy have visual runtime adapters. Discovery cannot verify your login or the selected model’s image support. Doctor checks local prerequisites without contacting a provider or launching a project tool.
 
 A runtime visual decision belongs to one observation. If a target, link destination or form action changes during evaluation, `RUNTIME_AI_TARGET_CHANGED` records an operational failure. A stale pass or fail cannot decide the assertion. Wait for the page to settle before the visual step. Resolved destinations used for comparison stay in the browser.
 
@@ -221,6 +221,38 @@ if (process.env.ALLOW_PROBE === 'yes') {
 }
 ```
 
+### Evaluate a screenshot with Cursor or agy
+
+Install a trusted version of `cursor-agent` or `agy` with Agent Client Protocol (ACP) v1 image support. Sign in through the installed CLI. From the built checkout root, preview a vision probe for your chosen agent. These previews stay offline.
+
+```sh
+node dist/cli.js ai probe --provider cursor --check vision --json
+node dist/cli.js ai probe --provider agy --check vision --json
+```
+
+**Review the agent’s configuration and retention policy before sending anything.** A local CLI may contact a remote service, retain sessions and incur charges. MiniPerf requests no external MCP servers in the ACP session and rejects native tool attempts. The installed program still runs with your account’s privileges and may load its own settings or integrations. Use a trusted profile and synthetic data.
+
+For a live check, start `node examples/journey/server.mjs` in another terminal and install Chrome. Choose one pair below. The probe sends only generated test data. Continue to the browser run only if the probe reports `"status":"passed"`. The run opens the [reservation fixture](../examples/journey/free-runtime.yaml), clicks Reserve, checks the text locally and sends the visual assertion, masked screenshot and observation metadata to the selected agent. Visible private content can survive masking.
+
+**Cursor** uses `cursor-agent` on PATH. The probe can inherit `CURSOR_API_KEY`, while the separate runtime adapter needs an explicit binding to use that key. To check the same account, add `--api-key-env CURSOR_API_KEY` to the probe and `--runtime-api-key-env CURSOR_API_KEY` to the run, or unset that variable and use saved sign-in for both.
+
+```sh
+node dist/cli.js ai probe --provider cursor --check vision --json --send
+node dist/cli.js run examples/journey/free-runtime.yaml --runtime-provider cursor --json
+```
+
+**Antigravity** uses `agy` on PATH and its own sign-in. Omit API key flags.
+
+```sh
+node dist/cli.js ai probe --provider agy --check vision --json --send
+node dist/cli.js run examples/journey/free-runtime.yaml --runtime-provider agy --json
+```
+
+Start with the session default. To pin a model, use an exact ID advertised by the ACP session with `--model ID` on the probe and `--runtime-model ID` on the run. If the agent advertises no model IDs, omit both flags. MiniPerf checks image support before sending the prompt. If negotiation fails, check the installed CLI version, login and model selection. A successful text compile does not establish vision support. Neither agent accepts MiniPerf’s HTTP streaming flags.
+
+For an automation client, preview with `probeJourneyProvider({provider: 'cursor', signal}, 'vision')`. After approval, pass `true` as the third argument and require `status === 'passed'` for that configuration. Repeat with `provider: 'agy'` if switching agents. A run sends page evidence separately from the synthetic probe.
+
+### Select a step to compile
 
 Use one selector at a time. Choose a single scenario with `--scenario` in a multi-scenario project. Select a leaf by unique ID, path or one-based ordinal. The ordinal counts all leaves, including non-AI steps in both branches. A step selection needs a current prefix. Use `--until` to rebuild prerequisites. Finish partial work with a full compile before frozen replay. Preview can use deterministic or cached actions and fails if inference is required.
 
@@ -1691,7 +1723,7 @@ Questions are opt-in. The local handler sees element IDs and roles, which can co
 
 ## Choose separate models for compilation and runtime
 
-Try the [reservation test](../examples/journey/providers.yaml) with the library server running. The compiler receives the instruction to press a button. A browser assertion checks the result before the runtime evaluator receives a screenshot and observation metadata. Choose an evaluator that accepts images. The installed agy and Cursor adapters currently support compilation only.
+Try the [reservation test](../examples/journey/providers.yaml) with the library server running. The compiler receives the instruction to press a button. A browser assertion checks the result before the runtime evaluator receives a screenshot and observation metadata. Choose an evaluator that accepts images. To use [Cursor or agy](#evaluate-a-screenshot-with-cursor-or-agy) after reviewing the lock, run `node ../../dist/cli.js run providers.yaml --frozen --runtime-provider cursor` or replace `cursor` with `agy` from the example directory.
 
 In `examples/journey`, substitute your local model names and endpoints for the two example servers. Both must accept structured chat completions. Review the generated actions in `providers.lock.yaml` between commands.
 

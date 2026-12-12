@@ -1,5 +1,6 @@
 import type {LiveEvidence} from './live-compile.js';
 import {isDeepStrictEqual} from 'node:util';
+import {acpVision} from './acp-vision.js';
 import {spawn} from 'node:child_process';
 import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
@@ -168,7 +169,6 @@ const commands = new Map([['codex','codex'],['claude','claude'],['agy','agy'],['
 let activeAgents = 0;
 async function agent(command:string,options:JourneyProviderOptions,signal:AbortSignal,text:string,image?:string) {
   if (activeAgents>=4) throw new InferenceFailure('rate_limited');
-  if (image && command!=='codex' && command!=='claude') throw new InferenceFailure('unsupported_operation');
   activeAgents++;
   let dir:string|undefined;
   try {
@@ -204,6 +204,9 @@ async function agent(command:string,options:JourneyProviderOptions,signal:AbortS
     const credential=command==='codex'?'CODEX_API_KEY':command==='claude'?'ANTHROPIC_API_KEY':command==='cursor-agent'?'CURSOR_API_KEY':undefined;
     const key=options.apiKey??(credential&&options.inheritAgentKey!==false?process.env[credential]:undefined);
     if(credential&&key) env[credential]=key;
+    if(image && (command==='agy'||command==='cursor-agent')){
+      return json(await acpVision(command,dir,env,signal,text,image,options.model,maxReply));
+    }
     if(command==='claude' && key) args.push('--bare');
     signal.throwIfAborted();
     const child=spawn(command,args,{cwd:dir,env,detached:process.platform!=='win32',stdio:['pipe','pipe','ignore']});
@@ -310,7 +313,7 @@ export function createProvider(options:JourneyProviderOptions) {
   }
   return {
     supportsStreaming:!command,
-    supportsVision:command!=='agy'&&command!=='cursor-agent',
+    supportsVision:true,
     async compile(instruction:string,access?:JourneyToolAccess,page?:LiveEvidence):Promise<unknown[]> {
       if(page){
         const targets=page.targets.map(({role,name},i)=>({id:'t'+(i+1),role,name}));
