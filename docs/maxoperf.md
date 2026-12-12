@@ -1,5 +1,7 @@
 # Run a local workload on MaxoPerf
 
+[Choose between MiniPerf and the MaxoPerf CLI](cli-boundaries.md)
+
 Run your workload locally with `miniperf checkout.yml`. To use a saved MaxoPerf test, supply its test, project and workspace IDs on the command line. This keeps local runs independent of hosted credentials. Set `MAXOPERF_API_URL`, `MAXOPERF_ACCOUNT_ID` and `MAXOPERF_API_KEY` in your environment. Set `MAXOPERF_CONSOLE_URL` to your console origin to print a link when the API accepts a run.
 
 ```sh
