@@ -1,3 +1,4 @@
+import {dependencyHashes} from './dependencies.js';
 import {resolve} from 'node:path';
 import {compileSteps,lockPath,type CompileOptions} from './compile.js';
 import {executeProject} from './engine.js';
@@ -16,13 +17,22 @@ async function prepare(bundle:Project,options:CompileSettings) {
   const {step,until,changed,preview,signal,providerId,frozen=false}=options;
   if((step!==undefined||until!==undefined)&&bundle.plans.length!==1) throw Error('Select one scenario with --scenario');
   const generated:string[]=[];
-  for(const plan of bundle.plans) {
+  const snapshots=bundle.plans.map(plan=>dependencyHashes(bundle,plan));
+  for(const [index,plan] of bundle.plans.entries()) {
     signal.throwIfAborted();
     plan.steps=await compileSteps(plan.steps,{
-      file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
+      dependencyHashes:snapshots[index],file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
       provider:preview?undefined:options.provider?.compile,providerId,
       onProviderActions:id=>generated.push(plan.name+'.'+id)
     });
+  }
+  // Re-read dependencies after asynchronous inference, before allowing any traffic.
+  if(options.provider&&!preview&&!frozen){
+    const fresh=readProject(bundle.file,options.scenario,options.browsers);
+    for(const [index,plan] of fresh.plans.entries()){
+      if(JSON.stringify(dependencyHashes(fresh,plan))!==JSON.stringify(snapshots[index]))
+        throw Error('Dependencies changed during compilation. Review and recompile first.');
+    }
   }
   return generated;
 }
@@ -37,7 +47,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
 export async function runJourney(path:string,options:Settings & Runtime & {allowGenerated?:boolean}) {
   const bundle=readProject(resolve(path),options.scenario,options.browsers);
   const {provider,providerId,signal,frozen}=options;
-  const generated=await prepare(bundle,{provider,providerId,signal,frozen});
+  const generated=await prepare(bundle,{provider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers});
   if(generated.length&&!frozen&&!options.allowGenerated) {
     throw Error('Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
   }

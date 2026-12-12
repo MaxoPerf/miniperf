@@ -20,7 +20,7 @@ export function only(value:Fields, allowed:string[], where:string) {
   for (const key of Object.keys(value)) if (!allowed.includes(key)) throw Error(where+': unsupported option '+key);
 }
 export interface Journey {
-  name:string; scenario:Fields; steps:unknown[]; concurrency:number; iterations:number; browsers:string[];
+  name:string; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; iterations:number; browsers:string[];
 }
 
 export function readProject(file:string,selected?:string,browserOverride?:string[]) {
@@ -62,7 +62,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const target=scenario.browser??project.browser??'chrome';
     const browsers=browserOverride??list(scenario.browsers??[typeof target==='string'?target:fields(target,'browser').name??'chrome'],name+'.browsers');
     if(!browsers.length||browsers.some(v=>typeof v!=='string'||!v.trim())||new Set(browsers).size!==browsers.length) throw Error(name+': expected distinct browser names');
-    plans.push({name,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),iterations:positive(row.iterations??1,'iterations')});
+    const flowHashes=Object.fromEntries(Object.entries(pins).map(([key,pin])=>[key,pin.sha256]));
+    plans.push({name,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),iterations:positive(row.iterations??1,'iterations')});
   }
   if(!plans.length) throw Error('No matching execution');
   return {project,root,plans,file,dependencies};

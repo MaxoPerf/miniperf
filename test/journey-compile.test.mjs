@@ -181,3 +181,45 @@ test('tampering with a native lock entry cannot disguise a model action as nativ
   writeFileSync(lock,stringify(doc));
   await assert.rejects(compileSteps(steps,{...options,preview:true}),/modified|invalid/i);
 });
+
+test('non-AI dependency locks are required on frozen runs and identify drift by path',async t=>{
+  const {options,lock}=setup(t);
+  const steps=[{go:'https://shop.example/'}];
+  const a='a'.repeat(64), b='sha256:'+'b'.repeat(64);
+  const dependencyHashes={'pages/home.yaml':a,'flows/login.yaml':b,'tools/shop.mjs':a};
+  await compileSteps(steps,{...options,dependencyHashes:{},frozen:true});
+  await compileSteps(steps,{...options,dependencyHashes,preview:true});
+  assert.equal(existsSync(lock),false);
+  await assert.rejects(compileSteps(steps,{...options,dependencyHashes,frozen:true}),/frozen.*missing.*flows\/login.yaml/);
+  await compileSteps(steps,{...options,dependencyHashes});
+  const before=readFileSync(lock,'utf8');
+  assert.deepEqual(parse(before).scenarios.cart.dependencyHashes,dependencyHashes);
+  await compileSteps(steps,{...options,dependencyHashes:Object.fromEntries(Object.entries(dependencyHashes).reverse()),frozen:true});
+  const next={'flows/login.yaml':a,'tools/shop.mjs':a,'pages/cart.yaml':b};
+  await assert.rejects(compileSteps(steps,{...options,dependencyHashes:next,frozen:true}),e=>{
+    assert.match(e.message,/changed.*flows\/login.yaml/);
+    assert.match(e.message,/removed.*pages\/home.yaml/);
+    assert.match(e.message,/added.*pages\/cart.yaml/);
+    assert.doesNotMatch(e.message,/shop.mjs|a{64}|b{64}/);
+    return true;
+  });
+  await assert.rejects(compileSteps(steps,{...options,frozen:true}),/removed.*pages\/home.yaml/);
+  await compileSteps(steps,{...options,dependencyHashes:next,preview:true});
+  assert.equal(readFileSync(lock,'utf8'),before);
+});
+
+test('AI dependency hashes preserve incremental reuse until a scenario input changes',async t=>{
+  const {options,lock}=setup(t);
+  const source=[{ai:'Find cart'}];
+  const calls=[];
+  const provider=async input=>{calls.push(input);return [{click:{css:'#cart'}}];};
+  const first={'a.yaml':'a'.repeat(64),'b.yaml':'b'.repeat(64)};
+  await compileSteps(source,{...options,dependencyHashes:first,provider});
+  await compileSteps(source,{...options,dependencyHashes:{'b.yaml':first['b.yaml'],'a.yaml':first['a.yaml']},provider,changed:true});
+  assert.equal(calls.length,1);
+  const second={...first,'a.yaml':'c'.repeat(64)};
+  await compileSteps(source,{...options,dependencyHashes:second,provider,changed:true});
+  assert.equal(calls.length,2);
+  assert.deepEqual(parse(readFileSync(lock,'utf8')).scenarios.cart.dependencyHashes,second);
+  await compileSteps(source,{...options,dependencyHashes:second,frozen:true});
+});

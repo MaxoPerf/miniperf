@@ -133,3 +133,31 @@ scenarios:
 Call `journey_debug` with `{"schemaVersion":"1.0.0","path":"check.yaml"}`. Review the exact requests in the approval prompt. The second request should fail because it lacks the required reader header. Change its expected status to 401 to test access denial, then run again. The report lists each attempt in order with its outcome and elapsed milliseconds. It excludes response bodies.
 
 The debug command accepts one scenario with up to ten literal GET requests to the configured origin. It disables redirects and cookies, caps each response at 1 MiB and allows 15 seconds for execution. For custom headers, browser actions, inference or tools, use the CLI or Node API. The MCP run operator has a separate local workload contract.
+
+## Keep edits reviewable
+
+An editor can work directly with the YAML string using the package exports below. This example changes a scalar in memory. Preview the diff and validate the result before saving.
+
+```js
+import {inspectJourney, editJourney} from '@maxoperf/miniperf';
+
+const source = 'scenarios: {demo: {steps: [{go: "https://example.test/"}]}} # keep\n';
+const view = inspectJourney(source, 'demo.yaml');
+const step = view.steps[0];
+if (step && !step.readOnly) {
+  const next = editJourney(source, [
+    {path: [...step.path, 'go'], value: 'https://example.test/cart'}
+  ]);
+  console.log(next);
+}
+```
+
+Source inspection returns step locations and read-only flags. An empty draft can be edited before it has executable steps. Scalar edits preserve surrounding text. Use a text editor for structural changes or unsupported constructs.
+
+To create a file through MCP, start the server with `--allow-writes` and call `project_create` with a filename such as `demo.yaml` and the proposed YAML in `content`. Review the proposal before accepting the client prompt. Creation only accepts new YAML files at the workspace root. It cannot replace an existing project or lock.
+
+## Understand a frozen run
+
+Commit the YAML, its dependencies and the reviewed lock together. Compilation records per-scenario hashes for resolved flows, instruction files, page maps, declared dataset files and directly referenced tools. A change to one flow invalidates its consumers. Use `compile --scenario NAME` to refresh a selected lock, then inspect the diff. A changed CSV affects every scenario because datasets are loaded at project scope.
+
+The lock identifies direct inputs. It cannot capture the contents of a remote service, an interpreter found on PATH or every transitive import. Use package-manager locks and a pinned execution environment as well. Keep credentials outside the source and use named bindings. A hash comparison detects drift but cannot establish who approved a lock.

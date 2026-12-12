@@ -23,6 +23,8 @@ export interface CompileOptions {
   mode?: typeof modes[number];
   /** Hash only. Includes resolved flow pins, page map and compiler settings. */
   dependencies?: unknown;
+  /** Resolved project-relative dependency paths and their content digests. */
+  dependencyHashes?: Record<string,string>;
 }
 
 const text = z.string().min(1).max(8192);
@@ -42,7 +44,8 @@ export const actions = z.array(action).min(1).max(40);
 const entry = z.strictObject({
   id:text, sourceHash:text, outputHash:text, provider:text, actions
 });
-const scenario = z.strictObject({sourceHash:text, steps:z.array(entry)});
+const hashes = z.record(text.regex(/^[^\x00-\x1f]+$/),z.string().regex(/^(?:sha256:)?[0-9a-f]{64}$/));
+const scenario = z.strictObject({sourceHash:text, steps:z.array(entry),dependencyHashes:hashes.optional()});
 const lockSchema = z.strictObject({
   version:z.literal(1), compiler:text, scenarios:z.record(z.string(),scenario)
 });
@@ -179,6 +182,16 @@ function selection(steps:unknown[], options:CompileOptions) {
   return {path:matches[0].path,last:matches[0].ordinal===ordinal};
 }
 
+function dependencyDrift(before:Record<string,string>, after:Record<string,string>) {
+  const changes = {
+    added:Object.keys(after).filter(k=>!Object.hasOwn(before,k)),
+    removed:Object.keys(before).filter(k=>!Object.hasOwn(after,k)),
+    changed:Object.keys(after).filter(k=>Object.hasOwn(before,k) && before[k]!==after[k])
+  };
+  return Object.entries(changes).filter(([,paths])=>paths.length)
+    .map(([kind,paths])=>kind+' '+paths.sort().join(', ')).join('; ');
+}
+
 /** Compile before resolving any user, dataset or secret values. */
 export async function compileSteps(steps:unknown[], options:CompileOptions): Promise<unknown[]> {
   const {file,scenario:name,frozen,signal,provider} = options;
@@ -191,7 +204,18 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
   const lock = readLock(path);
   if (lock.compiler !== compiler) throw Error('Incompatible compilation lock version');
   const previous = lock.scenarios[name];
-  const base = hash([compiler,name,options.mode ?? 'auto',options.dependencies]);
+  const dependencies = Object.entries(options.dependencyHashes??{}).sort(([a],[b])=>a<b?-1:a>b?1:0);
+  const dependencyHashes = Object.fromEntries(dependencies);
+  if (!hashes.safeParse(dependencyHashes).success || Object.hasOwn(dependencyHashes,'__proto__')) {
+    throw Error(name+': invalid dependency hashes');
+  }
+  const pinned = dependencies.length > 0;
+  if (frozen) {
+    const drift = dependencyDrift(previous?.dependencyHashes??{},dependencyHashes);
+    if (drift) throw Error(name+': frozen compilation lock '+(previous?'dependency drift':'missing')+' ('+drift+'). Recompile the project first.');
+  }
+  // Keep the original fingerprint for existing projects with no pinned dependencies.
+  const base = hash([compiler,name,options.mode ?? 'auto',options.dependencies,...(pinned?[dependencyHashes]:[])]);
   const sourceHash = hash([base,steps]);
   const stale = (where:string) => Error(where+': frozen compilation lock is stale or missing. Recompile the project first.');
   if (frozen && previous && previous.sourceHash !== sourceHash) throw stale(name);
@@ -292,13 +316,17 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
   signal.throwIfAborted();
   if (!source.equals(readFileSync(file))) throw Error('Project changed during compilation');
   if (frozen && hasAi && (!previous || previous.steps.length !== entries.length)) throw stale(name);
-  if (!frozen && !options.preview && (hasAi || previous)) {
+  if (!frozen && !options.preview && (hasAi || previous || pinned)) {
     // Preserve the reviewed tail only if neither source nor compiled prefix changed.
     // A partial digest cannot satisfy a frozen full-run check.
     const partial = target && !target.last;
     const unchanged = partial && previous?.sourceHash===sourceHash &&
+      isDeepStrictEqual(previous.dependencyHashes??{},dependencyHashes) &&
       entries.every((item,i)=>isDeepStrictEqual(previous.steps[i],item));
-    if (!unchanged) publish(path,name,lock,{sourceHash:partial?'partial:'+sourceHash:sourceHash,steps:entries});
+    if (!unchanged) publish(path,name,lock,{
+      sourceHash:partial?'partial:'+sourceHash:sourceHash,
+      steps:entries,...(pinned?{dependencyHashes}:{})
+    });
   }
   return result;
 }

@@ -1,3 +1,4 @@
+import {dependencyHashes} from '../journey/dependencies.js';
 import {parseDocument} from 'yaml';
 import {parseProject,summarizeProject} from '../journey/project.js';
 import {compileSteps} from '../journey/compile.js';
@@ -5,7 +6,7 @@ import {explainResultScope} from './result-explanation.js';
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, sidecarPath, type UntimedMarker } from '../untimed.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, open, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { link, lstat, open, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { compileConfig } from '../config.js';
 import { captureEnabled } from '../run-output.js';
@@ -107,7 +108,7 @@ export class AssistantService {
         const entries=doc.toJS({maxAliasCount:50})?.scenarios;
         if(isObject(entries)&&Object.values(entries).some(s=>isObject(s)&&Object.hasOwn(s,'steps'))){
           const bundle=parseProject(proposed,file.path);
-          const baseDigest=digest(JSON.stringify([file.path,digest(file.text),digest(proposed),[...bundle.dependencies]]));
+          const baseDigest=digest(JSON.stringify([file.path,digest(file.text),digest(proposed),bundle.plans.map(plan=>dependencyHashes(bundle,plan))]));
           return {baseDigest,validation:{valid:true,diagnostics:[],plan:redact({format:'journey',scenarios:summarizeProject(bundle)})}};
         }
       }
@@ -137,6 +138,28 @@ export class AssistantService {
       return {validation:{valid:false, diagnostics:[{message}]}};
     }
   }
+  async createJourney(path:string,content:string,approve:(summary:string)=>Promise<boolean>){
+    if(!this.allowWrites) throw Error('Enable workspace writes to create projects');
+    if(!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,117}\.ya?ml$/i.test(path)||/\.lock\.ya?ml$/i.test(path))
+      throw Error('Use a new YAML filename in the workspace root');
+    const target=join(this.root,path);
+    const input={path:target,text:''};
+    const review=await this.inspect(input,content);
+    if(!review.baseDigest||!isObject(review.validation.plan)||review.validation.plan.format!=='journey')
+      throw Error('Expected a valid native journey');
+    if(!await approve(JSON.stringify({path,plan:review.validation.plan,digest:review.baseDigest}))) throw Error('Creation declined');
+    const temp=join(this.root,'.miniperf-'+randomUUID()+'.tmp');
+    const current=await this.inspect(input,content);
+    if(current.baseDigest!==review.baseDigest) throw Error('Project dependencies changed during review');
+    await writeFile(temp,content,{flag:'wx',mode:0o600});
+    try {
+      await link(temp,target);
+    } catch(error) {
+      if((error as NodeJS.ErrnoException).code==='EEXIST') throw Error('Project already exists. Preview changes to edit it.');
+      throw Error('Unable to publish project');
+    } finally {await unlink(temp);}
+    return {created:true,digest:digest(content)};
+  }
   async debugJourney(path:string,origin:string,signal:AbortSignal,approve:(summary:string)=>Promise<boolean>){
     const {debugPlan,executeDebug}=await import('./journey-debug.js');
     const review=async()=>{
@@ -157,7 +180,7 @@ export class AssistantService {
     try {
       const bundle=parseProject(file.text,file.path,scenario);
       for(const plan of bundle.plans) {
-        plan.steps=await compileSteps(plan.steps,{file:file.path,scenario:plan.name,frozen,preview:true,signal:new AbortController().signal});
+        plan.steps=await compileSteps(plan.steps,{file:file.path,scenario:plan.name,dependencyHashes:dependencyHashes(bundle,plan),frozen,preview:true,signal:new AbortController().signal});
       }
       return {preview:true,frozen,scenarios:redact(summarizeProject(bundle))};
     } catch(error) {

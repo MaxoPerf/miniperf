@@ -37,6 +37,11 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   const server = new McpServer({name:'miniperf',version:'1.0.0'});
   server.registerTool('journey_compile',{description:'Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock.',inputSchema:{path:z.string().min(1),scenario:z.string().optional(),frozen:z.boolean().default(false)}},async ({path,scenario,frozen})=>wrap(()=>service.previewCompilation(path,frozen,scenario)));
   server.registerTool('project_validate',{description:'Validate a workspace configuration without running it.',inputSchema:{path:z.string().min(1)}}, async ({path})=>wrap(()=>service.validate(path)));
+  server.registerTool('project_create',{description:'Create one new native YAML journey at the workspace root after explicit approval. Never overwrites an existing file.',inputSchema:{path:z.string().min(1),content:z.string().max(1_048_576)}},async ({path,content},extra)=>wrap(()=>service.createJourney(path,content,async summary=>{
+    const reply=await server.server.elicitInput({mode:'form',message:'Create the proposed journey? '+summary,
+      requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Create this project'}},required:['confirm']}},{signal:extra.signal});
+    return reply.action==='accept'&&reply.content?.confirm===true;
+  })));
   server.registerTool('project_preview',{description:'Validate proposed content and preview a change against the current file.',inputSchema:{path:z.string().min(1),content:z.string().max(1_048_576)}},async ({path,content})=>wrap(()=>service.preview(path,content)));
   server.registerTool('project_apply',{description:'Apply a previously previewed change only with explicit confirmation and matching digest.',inputSchema:{path:z.string().min(1),content:z.string().max(1_048_576),baseDigest:z.string(),previewId:z.string(),confirmed:z.boolean()}},async ({path,content,baseDigest,previewId,confirmed})=>wrap(async()=>{
     if (!options.allowWrites || !confirmed) throw new Error('Write requires enabled workspace access and explicit confirmation');

@@ -146,3 +146,18 @@ test('native journeys bind approval to flow contents and expose offline compilat
   const unsafe=content.replace('./shared.yaml','./escape/secret.yml');
   assert.equal(body(await call('project_preview',{content:unsafe})).valid,false);
 });
+
+test('agent creates a new journey with consent and never replaces an existing path',async t=>{
+  const {client,dir}=await setup(t);
+  const content='scenarios: {smoke: {steps: [{go: "https://example.test/"}]}}';
+  const create=(path,connection=client)=>connection.callTool({name:'project_create',arguments:{path,content}});
+  const denied=await setup(t,false);
+  assert.equal((await create('draft.yaml',denied.client)).isError,true);
+  await assert.rejects(readFile(join(denied.dir,'draft.yaml')),{code:'ENOENT'});
+  assert.equal(body(await create('draft.yaml')).created,true);
+  assert.equal(await readFile(join(dir,'draft.yaml'),'utf8'),content);
+  for(const path of ['draft.yaml','../outside.yaml','escape/new.yaml','settings.lock.yaml','new.js','test.yml']){
+    assert.equal((await create(path)).isError,true);
+  }
+  assert.match(await readFile(join(dir,'test.yml'),'utf8'),/executor: jmeter/);
+});

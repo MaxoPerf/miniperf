@@ -16,3 +16,4 @@ export * from './controls/registry.js';
 export { evaluateRuntimeAssertion, type RuntimeAssertionOptions, type RuntimeAssertionReceipt, type RuntimeObservation } from './assistant/runtime-assertion.js';
 export {planJourney,compileJourney,runJourney} from './journey/api.js';
 export {createProvider as createJourneyProvider,type JourneyProviderOptions} from './journey/provider.js';
+export {editJourney,inspectJourney} from './journey/edits.js';

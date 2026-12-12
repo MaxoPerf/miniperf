@@ -80,3 +80,32 @@ test('SDK and CLI share offline plans, partial compilation and frozen replay',as
   assert.equal(traffic.length,1);
   await assert.rejects(cli('run','--preview'),/Use compile/);
 });
+
+test('frozen run checks only the selected flow, tool and data files before traffic',async t=>{
+  const {cli,base,cwd,traffic,put}=await fixture(t);
+  const {compileJourney,runJourney}=await import('@maxoperf/miniperf');
+  const path=join(cwd,'miniperf.yaml');
+  await put('rows.csv','id\nprivate-row\n');
+  await put('cost.mjs','export function price(){return 10;}');
+  await put('step.yaml',{steps:[{call:'cost.price'}]});
+  await put('miniperf.yaml',{datasets:{rows:{file:'rows.csv'}},tools:{cost:'./cost.mjs'},scenarios:{
+    catalog:{steps:[{request:{url:base+'/new'}},{use:'./step.yaml'}]},
+    other:{steps:[{request:{url:base+'/new'}}]}
+  }});
+  await cli('compile');
+  const lock=await readFile(join(cwd,'miniperf.lock.yaml'),'utf8');
+  assert.match(lock,/cost.mjs/);
+  assert.doesNotMatch(lock,/private-row|function price/);
+  const signal=new AbortController().signal;
+  const run=scenario=>runJourney(path,{scenario,signal,frozen:true,trustTools:true,directory:join(cwd,'out')});
+  await put('cost.mjs','export function price(){return 11;}');
+  await assert.rejects(run('catalog'),/cost.mjs/);
+  assert.equal(traffic.length,0);
+  assert.equal((await run('other')).completed,1);
+  await compileJourney(path,{scenario:'catalog',signal});
+  await put('step.yaml','# minor revision\nsteps: [{call: cost.price}]');
+  await assert.rejects(run('catalog'),/step.yaml/);
+  await put('rows.csv','id\nnew-row\n');
+  await assert.rejects(run('other'),/rows.csv/);
+  assert.equal(traffic.length,1);
+});
