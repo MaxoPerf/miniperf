@@ -223,3 +223,23 @@ test('AI dependency hashes preserve incremental reuse until a scenario input cha
   assert.deepEqual(parse(readFileSync(lock,'utf8')).scenarios.cart.dependencyHashes,second);
   await compileSteps(source,{...options,dependencyHashes:second,frozen:true});
 });
+
+test('explicit indicator waits bind the condition and timeout, with no automatic extra steps',async t=>{
+  const {options}=setup(t);
+  const source=[
+    {ai:'Click CSS #buy'},
+    {ai:'Wait for CSS #spinner to disappear'},
+    {ai:'Wait for .next to be clickable within 750ms'},
+    {ai:'Click CSS .next'}
+  ];
+  const expected=[
+    {click:{css:'#buy'}},
+    {wait:{css:'#spinner',condition:'notvisible',timeout:'30s'}},
+    {wait:{css:'.next',condition:'clickable',timeout:'750ms'}},
+    {click:{css:'.next'}}
+  ];
+  assert.deepEqual(await compileSteps(source,options),expected);
+  assert.deepEqual(await compileSteps(source,{...options,frozen:true}),expected);
+  const provider=async()=>[{wait:{css:'#processing',condition:'notpresent',timeout:'900s'}}];
+  await assert.rejects(compileSteps([{ai:'Wait until processing finishes'}],{...options,provider}),/invalid or unsafe/);
+});

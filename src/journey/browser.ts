@@ -1,3 +1,4 @@
+import {watchPageRequests} from './pending.js';
 import {randomUUID} from 'node:crypto';
 import {constants, copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {join, parse, resolve, sep} from 'node:path';
@@ -280,6 +281,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     throw new Error('Cannot create browser context. Check device, recording and locale settings.');
   }
   const session = context;
+  const waitForEffects=fixture?async()=>{}:watchPageRequests(session,signal);
   let frame = page.mainFrame();
   let firstOrigin: string | undefined;
   let headers:Record<string,string> = Object.create(null);
@@ -589,7 +591,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     const budget = (action === 'pauseFor' ? ms(spec.duration ?? raw) : limit) + 1000 + (read ? Math.min(limit,4000) : 0);
     let timer: NodeJS.Timeout | undefined;
     try {
-      return await Promise.race([
+      const result=await Promise.race([
         (async () => {
           if (read) await settle(limit);
           if (!read && !['wait','waitFor','dialog','pauseFor'].includes(action)) needsSettle = true;
@@ -602,6 +604,9 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           },budget);
         })
       ]);
+      clearTimeout(timer);
+      await waitForEffects(frame,action);
+      return result;
     } catch (error) {
       signal.throwIfAborted();
       // Playwright call logs contain arguments, including typed secrets and URLs.
@@ -617,8 +622,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   async function clickObserved(element:ElementHandle) {
     signal.throwIfAborted();
     needsSettle=true;
-    try {await element.click({timeout});}
+    try {await element.click({timeout});await waitForEffects(frame,'click');}
     catch {signal.throwIfAborted(); throw Error('Unavailable or changed live target. Check effects before retrying.');}
   }
-  return {get page() { return page; }, execute, eachElement, settle, markChanged(){needsSettle=true;}, setHeaders, clickObserved, close};
+  return {get page() { return page; }, execute, eachElement, settle, async markChanged(action:string,budget:number){needsSettle=true;await waitForEffects(page.mainFrame(),action,budget);}, setHeaders, clickObserved, close};
 }

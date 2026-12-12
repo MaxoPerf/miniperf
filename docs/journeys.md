@@ -1036,3 +1036,24 @@ node examples/journey/activate.mjs miniperf.yaml known-good.json browse REVIEWED
 ```
 
 See [agent approval](assistants.md#review-a-compilation-with-an-agent) and [how activation checks the lock](journey-internals.md#verify-a-compilation-before-activation).
+
+## Wait for the right page state
+
+A button can be ready to click while the application is still saving a change. After a successful interaction, MiniPerf checks for pending fetch and XHR requests in the active frame. This applies to live compilation, frozen playback and runtime AI clicks and typing. The wait adds to the elapsed action time. It does not create an extra step or repeat the interaction.
+
+A request can finish before the application updates the page. When you know the signal that distinguishes the new state, name it explicitly. Here the checkout page shows an indicator while it updates the total.
+
+```yaml
+scenarios:
+  cart:
+    steps:
+      - go: https://shop.example/cart
+      - ai: "Click CSS #update"
+      - ai: "Wait for #spinner to disappear"
+      - ai: "Wait for .total to be visible within 3500ms"
+      - ai: "Click CSS #checkout"
+```
+
+Quote instructions containing a space followed by `#` so YAML keeps the selector. For example, write `- ai: "Click CSS #update"`. Simple ID and class waits compile locally. They default to 30 seconds. Use `to be present` or `to be removed` for DOM membership, and `to be clickable` for action readiness. A disappearance check can pass before an indicator first appears. Prefer a positive signal unique to the new state when available.
+
+An automatic wait ends after five seconds at most. A runtime action may have less time left. Two capped waits disable automatic request waiting for the rest of that browser session. Look for `MINIPERF_SETTLE_CAPPED` on long-polling pages. Explicit waits and assertions still run. Background workers, WebSockets and delayed timers can change the application after the automatic check.

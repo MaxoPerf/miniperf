@@ -48,7 +48,10 @@ const selector = z.union([
 const action = z.union([
   z.strictObject({go:text}),
   z.strictObject({click:selector}),
-  z.strictObject({wait:selector}),
+  z.strictObject({wait:z.union([selector,z.strictObject({
+    css:text,condition:z.enum(['visible','notvisible','present','notpresent','clickable']),
+    timeout:z.string().regex(/^[1-9][0-9]{0,4}(ms|s)$/)
+  })])}),
   z.strictObject({type:z.strictObject({css:text,value:text})}),
   z.strictObject({assertText:z.strictObject({css:text,expected:text})}),
   z.strictObject({press:z.strictObject({css:text,key:text})}),
@@ -141,6 +144,11 @@ export function publishCompilation(path:string,content:string) {
 function deterministic(line:string): unknown[] | undefined {
   const navigation = /^(?:open|visit|go to|navigate to)\s+(https?:\/\/\S+)$/i.exec(line);
   if (navigation) return [{go:navigation[1]}];
+  const waiting=/^wait for (?:css )?([#.][a-zA-Z0-9_-]+)(?: to (appear|disappear|be visible|be clickable|be present|be removed))?(?: within ([1-9][0-9]{0,4}(?:ms|s)))?$/i.exec(line);
+  if(waiting){
+    const conditions:Record<string,string>={appear:'visible',disappear:'notvisible','be visible':'visible','be clickable':'clickable','be present':'present','be removed':'notpresent'};
+    return [{wait:{css:waiting[1],condition:conditions[waiting[2]?.toLowerCase()]??'visible',timeout:waiting[3]?.toLowerCase()??'30s'}}];
+  }
   const click = /^click\s+(?:css\s+(.+)|([#.][\w-]+))$/i.exec(line);
   if (click) return [{click:{css:click[1] ?? click[2]}}];
   const button = /^click (?:the )?button "([^"]+)"$/i.exec(line);
@@ -173,6 +181,10 @@ function validate(output:unknown, instruction:string, where:string): Entry['acti
   const invalid = () => Error(where+': invalid or unsafe compiled action');
   if (!parsed.success) throw invalid();
   for (const step of parsed.data) {
+    if('wait' in step && 'timeout' in step.wait){
+      const timeout=step.wait.timeout;
+      if(timeout!=='30s'&&!instruction.toLowerCase().split(/\s+/).includes(timeout))throw invalid();
+    }
     if ('go' in step) {
       if (!URL.canParse(step.go) || !instruction.split(/\s+/).includes(step.go)) throw invalid();
       const url = new URL(step.go);

@@ -256,3 +256,11 @@ Run the activation and assistant tests with a built checkout. Set `MINIPERF_TEST
 node --test test/journey-activation.test.mjs test/assistant-mcp.test.mjs
 node --test --test-name-pattern='activate and roll back' test/journey-live-compile.test.mjs
 ```
+
+## Follow a browser action through pending requests
+
+The Playwright context emits request, completion and failure events. The observer counts fetch and XHR by frame. It keeps weak references to request and frame objects and reads no request content. After a successful interaction, two empty observations separated by 50 milliseconds end the wait. The observer ignores unrelated frames and requests without an owning frame. Cancellation interrupts the delay. The browser removes the listeners after two five-second caps.
+
+For runtime decisions, the action first checks the destination origin and reports its outcome. Only a successful click or type spends the remaining time on pending requests. The existing DOM check still runs before a visual observation. Measure effects with `MINIPERF_TEST_CHROME=/path/to/chrome node --test test/journey-pending.test.mjs`. Its local checkout has an existing Save button, a delayed fetch, an XHR and a spinner removed by a later timer. The server records any premature click.
+
+For a separate model check, build MiniPerf and start a local structured chat endpoint. Run `MINIPERF_TEST_CHROME=/path/to/chrome node scripts/ci/wait-journey.mjs http://127.0.0.1:8080/v1 MODEL` from the repository root. The script asks the model for an indicator wait and a single click, checks both generated actions before dispatch and replays the frozen lock in Chrome. The only expected paths are `/` and `/ready`. An early click produces `/early`. This check passed with Qwen3-VL-2B-Instruct Q8 at temperature zero. A smaller model can fail the output contract even if the server accepts the schema.
