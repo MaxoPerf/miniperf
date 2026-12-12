@@ -289,7 +289,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       const where = name+'.'+pathId;
       if(target&&options.live) selectedPaths.add(pathId);
       if (!isMap(step) || !Object.hasOwn(step,'ai')) {
-        if (!isMap(step)) { result.push(step); continue; }
+        if (!isMap(step)) { materialize.push(()=>result.push(step)); continue; }
         const copy = {...step};
         const children = branches(step);
         append(Object.fromEntries(Object.entries(step).filter(([k])=>!children.includes(k))));
@@ -325,7 +325,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       // source, prefix and dependency matches when the author restores that mode.
       if(cached&&(mode==='runtime'||pinnedAction)) inactive.push(cached);
       if (mode === 'runtime') {
-        progress('runtime');
+        jobs.set(pathId,async()=>progress('runtime'));
         const {compiled:_,...runtime}=ai;
         materialize.push(()=>result.push({...step,ai:{...runtime,mode}}));
         continue;
@@ -333,8 +333,9 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       if(pinnedAction){
         const {ai:_,mode:__,directives:___,instructions:____,...metadata}=step;
         const active={...metadata,...pinnedAction};
-        progress('pinned');
+        let announced=false;
         jobs.set(pathId,async execute=>{
+          if(!announced){progress('pinned');announced=true;}
           if(execute)await options.live!.execute(active,pathId,false);
         });
         materialize.push(()=>result.push(active));

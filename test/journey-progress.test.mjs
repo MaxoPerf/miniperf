@@ -31,3 +31,17 @@ test('SDK and CLI explain compile decisions without echoing instructions',async 
   assert.deepEqual(stream.map(e=>e.path),['steps[0]','steps[1]','steps[2]']);
   assert.doesNotMatch(stderr,/private|Choose|Check/);
 });
+
+test('pinned steps report once in source order among other compilation decisions',async t=>{
+  const root=await mkdtemp(join(process.cwd(),'.journey-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const file=join(root,'shop.yaml');
+  await writeFile(file,stringify({scenarios:{cart:{steps:[
+    {ai:'Click #start'},
+    {repeat:2,steps:[{ai:{instruction:'Check',mode:'compiled',action:'assert',compiled:{assertTitle:{expected:'Ready'}}}}]},
+    {ai:'Click #finish'}
+  ]}}}));
+  const decisions=[];
+  await compileJourney(file,{signal:AbortSignal.timeout(5000),onProgress:event=>decisions.push(event.decision)});
+  assert.deepEqual(decisions,['native','pinned','native']);
+});
