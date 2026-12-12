@@ -29,7 +29,7 @@ async function fixture(t){
       frames.push(frame);
       const reply=state.reply?state.reply(frame):frame.operation==='evaluate'?{decision:{kind:'wait',ms:1}}:
         frame.operation==='complete'?state.ack:state.hello;
-      socket.write(JSON.stringify(reply)+'\n');
+      if(reply!==undefined)socket.write(JSON.stringify(reply)+'\n');
     });
   });
   server.listen(path);
@@ -61,6 +61,21 @@ test('mismatched and oversized grants never receive an observation',linux,async 
   state.hello={...grant,padding:'x'.repeat(300000)};
   await assert.rejects(run(assert.fail),/PROVIDER_UNAVAILABLE/);
   assert.ok(frames.every(f=>f.handshake&&!f.operation));
+});
+
+test('missing, cancelled and timed-out handshakes never invoke the managed action',linux,async t=>{
+  const {broker,state,frames}=await fixture(t);
+  const page={url:()=>origin+'/cart'};
+  const start=(signal,path=broker.path)=>brokerStep({...broker,path},'run','worker',node,page,
+    signal,assert.fail,assert.fail);
+  await assert.rejects(start(new AbortController().signal,broker.path+'.missing'),/RUNTIME_AI_PROVIDER_UNAVAILABLE/);
+  const controller=new AbortController();
+  state.reply=()=>{controller.abort();};
+  await assert.rejects(start(controller.signal),/RUNTIME_AI_CANCELLED/);
+  state.reply=()=>undefined;
+  await assert.rejects(start(AbortSignal.timeout(1000)),/RUNTIME_AI_TIMEOUT/);
+  assert.deepEqual(frames.map(f=>f.stepId),[node.stepId,node.stepId]);
+  assert.ok(frames.every(frame=>!frame.operation));
 });
 
 test('bounded observations share one invocation and a lost acknowledgment never replays it',linux,async t=>{
