@@ -701,3 +701,77 @@ test('cancel rechecks the approved receipt and mode in CLI, SDK and opt-in MCP',
   assert.deepEqual(writes().at(-1).body,{mode:'kill'});
   assert.ok(writes().every(w=>w.method==='POST'&&w.path==='/v1/runs/'+runId+'/cancel'));
 });
+
+test('register and review exact public bindings, then use them for launch and receipt lookup',async t=>{
+  const {root,origin,state,cli,human}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_PUBLIC_ENV_TEST_TOKEN'};
+  process.env[scope.tokenEnv]=token;
+  t.after(()=>{delete process.env[scope.tokenEnv]});
+  const sdk=managedJourneys(scope);
+  const revision='8'.repeat(64), key='launch-public';
+  const registration={key:'save-public',revision,region:'us-east-1',workers:1,seconds:3600};
+  const save=['register','--revision',revision,'--region',registration.region,'--workers','1','--seconds','3600',
+    '--output','review.json','--key',registration.key,'--public-env','public.json'];
+  const publicEnv={VARIANT:'green',REGION:'eu'};
+  await writeFile(join(root,'public.json'),JSON.stringify(publicEnv,null,2));
+  assert.deepEqual(Object.keys((await cli(...save)).publicEnv),['REGION','VARIANT']);
+  assert.match(await human(...save),/plaintext/i);
+  await assert.rejects(cli(...save,'--runtime-origin','https://shop.example','--runtime-mode','act',
+    '--max-decisions','2','--share-evidence','--apply'),/runtime/i);
+  assert.equal(state.calls.length,0);
+
+  let returned;
+  state.override=(req,_res,send)=>{
+    if(req.url.endsWith('/tests'))return send(200,{...state.calls.at(-1).body,users:1,count:1,estimatedVuHours:1,
+      browsers:['chrome'],proof:'c'.repeat(64),testId:'tst-0000000001',publicEnv:returned});
+    if(req.url.endsWith('/receipts'))return send(200,{found:false});
+    return send(201,{status:'allocating',runId:'run-0000000001'});
+  };
+  await assert.rejects(sdk.register({...registration,publicEnv}),/receipt/i);
+  returned={...publicEnv,REGION:'other'};
+  await assert.rejects(sdk.register({...registration,publicEnv}),/receipt/i);
+  await assert.rejects(sdk.register(registration),/receipt/i);
+  returned=publicEnv;
+  await cli(...save,'--apply');
+  assert.deepEqual(Object.keys(state.calls.at(-1).body.publicEnv),['REGION','VARIANT']);
+  const review=JSON.parse(await readFile(join(root,'review.json'),'utf8'));
+  assert.deepEqual(review.test.publicEnv,publicEnv);
+  assert.deepEqual(Object.keys(review.test.publicEnv),['REGION','VARIANT']);
+  const run=['run','review.json','--key',key];
+  const summary=await human(...run);
+  for(const item of ['plaintext','REGION','green']) assert.ok(summary.includes(item),item);
+  const {confirm}=await cli(...run);
+  const change=values=>({...review,test:{...review.test,publicEnv:values}});
+  assert.equal(sdk.preview(change(publicEnv),key).confirm,confirm);
+  const before=state.calls.length;
+  for(const values of [undefined,{...publicEnv,REGION:'other'}])
+    await assert.rejects(sdk.launch(change(values),{key,confirm,authorizeLoad:true}),/confirm/i);
+  await assert.rejects(cli(...run,'--public-env','public.json'));
+  assert.equal(state.calls.length,before);
+  await cli(...run,'--apply','--confirm',confirm,'--authorize-load');
+  assert.deepEqual(state.calls.at(-1).body.miniPerf.publicEnv,publicEnv);
+  await sdk.status(review,key);
+  assert.deepEqual(state.calls.at(-1).body.publicEnv,publicEnv);
+});
+
+test('reject invalid, oversized and runtime public bindings before sending or printing values',async t=>{
+  const {root,origin,state,cli}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_INVALID_ENV_TEST_TOKEN'};
+  process.env[scope.tokenEnv]=token;
+  t.after(()=>{delete process.env[scope.tokenEnv]});
+  const sdk=managedJourneys(scope);
+  const registration={key:'save-public',revision:'a'.repeat(64),region:'us-east-1',workers:1,seconds:60};
+  for(const publicEnv of [null,{},[],{A:1},{A:''},{A:'\n'},{A:'\u0085'},{A:'a'.repeat(1025)},
+    {A:'é'.repeat(1024),B:'é'.repeat(1024)},Object.fromEntries(Array.from({length:33},(_,i)=>['A'+i,'a'])),
+    ...['1A','bad.key','BAD-KEY','A'.repeat(65),'constructor','__proto__','prototype'].map(k=>({[k]:secret}))])
+    await assert.rejects(sdk.register({...registration,publicEnv}),e=>!e.message.includes(secret));
+  const runtime={origins:['https://shop.example'],modes:['assert'],maxDecisions:2,shareEvidence:true};
+  await assert.rejects(sdk.register({...registration,runtime,publicEnv:{REGION:'eu'}}));
+  await writeFile(join(root,'public.json'),JSON.stringify({constructor:secret}));
+  await assert.rejects(cli('register','--revision',registration.revision,'--region',registration.region,'--workers','1',
+    '--seconds','60','--key',registration.key,'--output','review.json','--public-env','public.json','--apply'),
+    e=>/public-env/.test(e.stderr)&&!e.stderr.includes(secret)&&!e.stdout.includes(secret));
+  assert.equal(state.calls.length,0);
+});

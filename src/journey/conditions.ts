@@ -33,7 +33,7 @@ function compare(left:unknown, op:string, right:unknown):boolean {
 
 // Parse the authored expression once. Bind values only when executing a selected
 // branch, so untrusted outputs never become executable source or operators.
-function expression(source:string):Predicate {
+function expression(source:string,onVariable?:(path:string)=>void):Predicate {
   const pattern=/\s+|===?|!==?|<=?|>=?|&&|\|\||[()!]|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\$\{[a-zA-Z_][\w-]*(?:\.[\w-]+)*\}|[a-zA-Z_]\w*(?:\.\w+)*/y;
   const tokens:string[]=[];
   if (source.length>8192) throw Error('Condition exceeds 8192 characters');
@@ -76,6 +76,7 @@ function expression(source:string):Predicate {
     const path=template.slice(2,-1);
     if(path==='secret' || path==='env' || path.split('.').some(key=>['constructor','__proto__','prototype'].includes(key)))
       throw Error('Invalid variable name in condition');
+    onVariable?.(path);
     return scope=>interpolate(template,scope);
   }
   const precedence:Record<string,number>={'||':1,'&&':2,'==':3,'===':3,'!=':3,'!==':3,'<':4,'>':4,'<=':4,'>=':4};
@@ -96,14 +97,14 @@ function expression(source:string):Predicate {
   return scope=>boolean(evaluate(scope));
 }
 
-export function condition(value:unknown):Predicate {
+export function condition(value:unknown,onVariable?:(path:string)=>void):Predicate {
   if (typeof value==='boolean') return ()=>value;
-  if (typeof value==='string') return expression(value);
+  if (typeof value==='string') return expression(value,onVariable);
   const spec=fields(value,'condition');
   if (Object.hasOwn(spec,'expression')) {
     only(spec,['expression'],'condition');
     if(typeof spec.expression!=='string') throw Error('Expected condition expression');
-    return expression(spec.expression);
+    return expression(spec.expression,onVariable);
   }
   const comparisons:Record<string,string>={equals:'==',notEquals:'!=',gt:'>',gte:'>=',lt:'<',lte:'<=',contains:'contains'};
   const key=Object.keys(spec).find(k=>Object.hasOwn(comparisons,k));

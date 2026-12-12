@@ -871,7 +871,7 @@ Open **Local results** on the MaxoPerf project page to inspect totals, failures 
 
 ### Register and launch a managed revision
 
-These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools, tunnels or external variable bindings. For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools, tunnels or secret bindings. Deterministic journeys can use [public environment values](#register-public-environment-values) on a matching server release. For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
 
 **Save the test without running it.** Replace `REVISION` with the full digest of the uploaded project. Choose fresh request keys for each new registration and launch. The examples below use fixed keys to demonstrate retries. Each key needs 8 to 128 letters, digits, underscores or dashes.
 
@@ -901,6 +901,81 @@ node dist/cli.js "${launch[@]}" --apply --authorize-load --confirm CONFIRM --jso
 The CLI and SDK submit approved runs to `POST /v1/runs` with `engineKind: miniperf`. Registration remains project-scoped. Use an API version that supports reviewed MiniPerf launches on the standard endpoint. The client sends one launch request per invocation and never switches endpoints after an error.
 
 An accepted request returns a run ID and initial status. Monitor that run in MaxoPerf. If the connection drops, [check the receipt first](#check-a-launch-without-starting-work). If you still intend to start work, retry with the **same key, destination, credentials, review and confirmation**. A recovered receipt has `replayed: true` and `startsTest: false`, even when the original run was cancelled. A new key can create a second billable run. For a changed release, placement or project, register and review again. If registration succeeded but the local file could not be saved, repeat the registration with its original key and a new output path.
+
+### Register public environment values
+
+Use `cloud register --public-env FILE` to run the same frozen journey against a different site. This requires a matching MaxoPerf server release and a deterministic journey. Load plans and journeys with runtime AI cannot use this option.
+
+**Values appear in plaintext in the registration review and the saved run configuration.** Only include information you can share with everyone who can read either. Keep passwords, tokens, cookies, signed URLs and other secrets out of the map. The CLI reads your MaxoPerf credential separately through `--token-env`.
+
+Save this as `site.yaml`. The request uses the origin supplied for `SITE`.
+
+```yaml
+version: 1
+scenarios:
+  library:
+    steps:
+      - request:
+          method: GET
+          url: "${env.SITE}/choose"
+          status: 200
+```
+
+For a local check, start `node examples/journey/server.mjs` in another terminal. Compile and run from the repository root.
+
+```bash
+node dist/cli.js compile site.yaml
+SITE=http://127.0.0.1:41417 node dist/cli.js run site.yaml --frozen --env SITE --json
+```
+
+Expect one successful iteration. [Upload the compiled project](#exchange-projects-with-maxoperf) using `site.yaml` as the entry file. The local `SITE` value stays on your machine. For managed execution, save the following JSON object as `site.public.json` outside the project. Replace the example origin with a site you control where the workers can reach `/choose`.
+
+```json
+{"SITE":"https://library.example"}
+```
+
+Use the same Bash `target` array as for the upload. Replace `REVISION` with the uploaded digest and adjust the file path if needed.
+
+```bash
+save=(cloud register "${target[@]}" --revision REVISION --region us-east-1
+      --workers 1 --seconds 600 --key save-site-001 --output site.review.json
+      --public-env ../site.public.json)
+node dist/cli.js "${save[@]}" --json
+```
+
+Check the actual destination and every value before saving. Registration creates the test. The final command below previews the launch without starting traffic.
+
+```bash
+node dist/cli.js "${save[@]}" --apply --json
+node dist/cli.js cloud run site.review.json "${target[@]}" --key run-site-001 --json
+```
+
+The launch uses the values in `site.review.json`. Pass `--public-env` only during registration. To change the site, register the revision again with a fresh registration key and review file. Review the new launch with a new launch key before [authorizing load](#register-and-launch-a-managed-revision).
+
+[Follow a binding into the worker](journey-internals.md#follow-a-public-binding-into-the-worker) for archive compatibility and troubleshooting.
+
+#### Validate the map
+
+- Supply exactly the names referenced by the frozen journey, including shared flows. For `${env.SITE}`, use the key `SITE`. Case matters. Omit the option when there are no names.
+- Use 1–32 unique keys of up to 64 ASCII characters each. Each key must match `^[A-Za-z_][A-Za-z0-9_]{0,63}$`. MiniPerf sorts keys in ascending ASCII order for review. The names `__proto__`, `prototype` and `constructor` are reserved.
+- Use strings of 1–1,024 characters without control characters. Quote numbers and booleans. The entire compact JSON object must fit in 4,096 UTF-8 bytes, including quotes and punctuation.
+
+#### Register the same values with the SDK
+
+Pass `publicEnv` as a map on `ManagedRegistration`. Use a trusted [SDK scope](#register-and-launch-from-typescript) and the uploaded revision. This example saves a test, so choose either this registration or the CLI registration above.
+
+```ts
+import { managedJourneys } from '@maxoperf/miniperf';
+
+const client = managedJourneys(scope);
+const review = await client.register({
+  key: 'save-site-sdk-001', revision, region: 'us-east-1', workers: 1, seconds: 600,
+  publicEnv: { SITE: 'https://library.example' }
+});
+const preview = client.preview(review, 'run-site-sdk-001');
+```
+
+Show the approver `review.test.publicEnv` alongside the resolved target and `preview.confirm`. The confirmation digest covers every value. Keep the review and the approved digest together.
 
 ### Check a launch without starting work
 

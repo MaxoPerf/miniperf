@@ -9,7 +9,7 @@ import {parseArgs} from 'node:util';
 import {resolve,dirname,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {takeBroker} from './broker.js';
-import {assignmentFromEnv} from './managed.js';
+import {assignmentFromEnv,takePublicEnv} from './managed.js';
 import {planJourney,compileJourney,runJourney} from './api.js';
 import {createProvider} from './provider.js';
 
@@ -60,6 +60,7 @@ function bindings(names:string[]=[]){
 }
 
 export async function journeyCommand(command:string,args:string[]) {
+  const publicEnv=takePublicEnv();
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
     explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
@@ -77,6 +78,8 @@ export async function journeyCommand(command:string,args:string[]) {
   const file=resolve(positionals[0]??'miniperf.yaml');
   const broker=takeBroker();
   const assignment=command==='run'?assignmentFromEnv():undefined;
+  if(publicEnv&&(!assignment||!v.frozen||v.env||broker||v.provider||v['compile-provider']||v['runtime-provider']))
+    throw Error('Managed public environment requires a frozen assignment without --env, provider or runtime broker');
   if(broker){
     if(!assignment)throw Error('Runtime broker requires a managed assignment');
     assignment.broker=broker;
@@ -161,7 +164,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const free=runtime?.provider==='maxoperf';
     if(free&&(runtime.key||runtime.model||runtime.stream)) throw Error('Free runtime does not accept a model or API key, or streaming');
     const source=shared??compiler;
-    const settings={...selection,tunnels:v.tunnel||v.expose?cliTunnels(v.tunnel,v.expose):undefined,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:bindings(v.env),
+    const settings={...selection,tunnels:v.tunnel||v.expose?cliTunnels(v.tunnel,v.expose):undefined,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:publicEnv??bindings(v.env),
       frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
       freeRuntime:free?{origin:runtime.endpoint,onUsage:(usage:{remaining:number;freeRemaining:number;resetAt:string})=>
         console.error(v.json?JSON.stringify({runtimeAI:usage}):'Free decisions remaining '+usage.freeRemaining+' · run remaining '+usage.remaining+' · reset '+usage.resetAt)}:undefined,

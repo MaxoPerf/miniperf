@@ -1,3 +1,4 @@
+import {parsePublicEnv} from './public-env.js';
 import {parseTraceConfig,type TraceConfig} from './trace.js';
 import {readFile} from 'node:fs/promises';
 import {parseScenarioManifest} from '../scenario-manifest.js';
@@ -16,6 +17,20 @@ function validate(assignment:Assignment) {
   if(!validId(assignment.runId)||!validId(assignment.runnerId)||
     typeof assignment.manifestPath!=='string'||!assignment.manifestPath.trim())
     throw Error('Incomplete or invalid managed journey assignment');
+}
+
+// Consume the supervisor envelope once. Only named journey bindings should
+// receive its contents, never ambient lookups or child processes.
+export function takePublicEnv():Record<string,string>|undefined {
+  const raw=process.env.MAXOPERF_PUBLIC_ENV;
+  delete process.env.MAXOPERF_PUBLIC_ENV;
+  if(raw===undefined)return;
+  try {
+    if(Buffer.byteLength(raw)>4096)throw Error();
+    const env=parsePublicEnv(JSON.parse(raw));
+    if(JSON.stringify(env)!==raw)throw Error();
+    return env;
+  } catch {throw Error('Invalid managed public environment');}
 }
 
 export function assignmentFromEnv():Assignment|undefined {

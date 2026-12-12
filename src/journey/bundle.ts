@@ -2,6 +2,7 @@ import {parse as parseYaml} from 'yaml';
 import {createHash} from 'node:crypto';
 import {closeSync,constants,fstatSync,lstatSync,openSync,readSync,realpathSync} from 'node:fs';
 import {basename,dirname,resolve} from 'node:path';
+import {condition} from './conditions.js';
 import {lockPath} from './compile.js';
 import {dependencyHashes,localFile} from './dependencies.js';
 import {fields,parseProject} from './project.js';
@@ -225,8 +226,26 @@ export function bundleJourney(file:string) {
       }
     }
   }
+  // Condition expressions also accept bare paths, e.g. env.SITE. Ask the
+  // parser for operands so quoted strings and request fields stay literal.
+  function collectConditions(steps:unknown[]){
+    for(const value of steps){
+      const step=fields(value,'step');
+      const predicate=step.if??step.assert;
+      if(typeof predicate==='string'||(predicate&&typeof predicate==='object'&&Object.hasOwn(predicate,'expression'))){
+        condition(predicate,path=>{
+          const match=/^(env|secret)\.(.+)$/.exec(path);
+          if(match)(match[1]==='secret'?secret:env).add(match[2]);
+        });
+      }
+      for(const key of ['then','else','steps','do'])if(Array.isArray(step[key]))collectConditions(step[key]);
+    }
+  }
   collect(project);
-  for(const plan of plans) collect(plan.steps);
+  for(const plan of plans){
+    collect(plan.steps);
+    collectConditions(plan.steps);
+  }
   for(const name of uses)if(!secret.has(name))throw Error('Use calls must resolve every secret reference before export.');
   return {entry,files,bindings:{secret:[...secret].sort(),env:[...env].sort()}};
 }

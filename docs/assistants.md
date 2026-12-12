@@ -63,6 +63,8 @@ A local server has no cloud tools by default. To compare versions, start it with
 
 Discover `cloud_preview`, `cloud_status` and, when writes are enabled, `cloud_apply` with `tools/list`. Use [cloud_status](journeys.md#share-projects-from-an-editor-agent) to recover a receipt without approving a launch. A server started with `--allow-cloud --allow-cloud-cancel` also offers `cloud_cancel` for [human-approved cancellation](journeys.md#cancel-a-managed-run). Check the exact run and mode with the operator. These tools accept `schemaVersion` set to `1.0.0` and return successful results as structured content and JSON text. The [schema catalog](schemas.md) lists the contracts. Compare revisions first. If you have permission to transfer, present the file counts, destination and revision to the user. Never approve a request on their behalf. Treat downloaded code as untrusted until reviewed.
 
+When preparing a deterministic journey for [managed registration](journeys.md#register-public-environment-values), compare the inspected environment names with the explicit `--public-env` file or SDK `publicEnv` map. Never copy the process environment into the map. Show the reviewer every value and the resulting destination. Saved test metadata and reviews contain the values in plaintext. Keep credentials out of both.
+
 ### Installed extension tools
 
 To add a developer tool, install its npm package in the workspace and add `"--plugin", "PACKAGE"` to the server's `args`. Repeat the pair to enable more packages. The server loads only the named packages. Use trusted packages because importing a Node plugin runs its code with your account's operating-system permissions.

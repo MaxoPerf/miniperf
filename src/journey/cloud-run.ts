@@ -5,11 +5,13 @@ import {open} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {z} from 'zod';
 import {cloudTarget,type CloudScope} from './cloud.js';
+import {parsePublicEnv} from './public-env.js';
 import {publish} from './starter.js';
 
 type Cloud=ReturnType<typeof cloudTarget>;
 type Options={
   mode?:string; key?:string; revision?:string; workers?:string; seconds?:string; region?:string;
+  'public-env'?:string;
   'runtime-origin'?:string[]; 'runtime-mode'?:string[]; 'max-decisions'?:string; 'share-evidence'?:boolean;
   output?:string; json?:boolean; apply?:boolean; confirm?:string; 'authorize-load'?:boolean;
 };
@@ -43,12 +45,23 @@ function readRuntime(v:Options,workers:number,seconds:number){
   if(workers>parsed.data.maxDecisions||seconds>86398)throw Error('Runtime AI requires at least one decision per worker and at most 86398 seconds.');
   return parsed.data;
 }
+const publicBindings=z.unknown().transform((value,ctx)=>{
+  try {return parsePublicEnv(value);}
+  catch {
+    ctx.addIssue({code:'custom',message:'Invalid public environment'});
+    return z.NEVER;
+  }
+});
+const publicWarning='Public environment values are visible in plaintext in the cloud and review file. Never include secrets.';
+function publicSummary(values?:Record<string,string>){
+  return values?[publicWarning,JSON.stringify(values)]:[];
+}
 const test=z.strictObject({
-  runtime:runtimePolicy.optional(),
+  runtime:runtimePolicy.optional(),publicEnv:publicBindings.optional(),
   revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
   name:z.string(),users:count,count,placement,estimatedVuHours:z.number().nonnegative(),
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
-}).refine(r=>(!r.runtime||(r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
+}).refine(r=>(!r.runtime||(!r.publicEnv&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
   &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8);
 const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strictObject({
   origin:z.string(),account:z.string(),project:z.string(),name:z.string()
@@ -56,8 +69,10 @@ const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strict
 const receipt=z.strictObject({replayed:z.boolean(),runId:z.string().regex(/^run-[a-f0-9]{10}$/),status:z.string().regex(/^[a-z_]{1,48}$/)});
 
 const registration=z.strictObject({
-  revision:hash,region,workers:count,seconds:z.int().min(1).max(86400),key:z.string(),runtime:runtimePolicy.optional()
-}).refine(r=>!r.runtime||(r.workers<=r.runtime.maxDecisions&&r.seconds<=86398));
+  revision:hash,region,workers:count,seconds:z.int().min(1).max(86400),key:z.string(),runtime:runtimePolicy.optional(),
+  /** Public values are visible in plaintext. Never pass secrets. Incompatible with runtime AI. */
+  publicEnv:publicBindings.optional()
+}).refine(r=>!r.runtime||(!r.publicEnv&&r.workers<=r.runtime.maxDecisions&&r.seconds<=86398));
 export type ManagedRegistration=z.infer<typeof registration>;
 export type ManagedReview=z.infer<typeof file>;
 export type ManagedCancelMode='graceful'|'kill';
@@ -80,13 +95,14 @@ function client({destination,submit,cancelRun}:Cloud) {
   const {name}=destination;
   async function register(input:ManagedRegistration):Promise<ManagedReview> {
     const parsed=registration.safeParse(input);
-    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds, key and runtime policy.');
-    const {workers,seconds,key,region,revision,runtime}=parsed.data;
+    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds, key, runtime policy and public environment.');
+    const {workers,seconds,key,region,revision,runtime,publicEnv}=parsed.data;
     requestKey(key);
     const requested=placementFor(region,workers,seconds);
-    const result=test.safeParse(await submit('tests',key,{name,revision,placement:requested,...(runtime&&{runtime})}));
+    const result=test.safeParse(await submit('tests',key,{name,revision,placement:requested,...(runtime&&{runtime}),...(publicEnv&&{publicEnv})}));
     if(!result.success||result.data.name!==name||result.data.revision!==revision||
-       !isDeepStrictEqual(result.data.runtime,runtime)||!isDeepStrictEqual({...result.data.placement,runnerSize:'s'},requested))
+       !isDeepStrictEqual(result.data.runtime,runtime)||!isDeepStrictEqual(result.data.publicEnv,publicEnv)||
+       !isDeepStrictEqual({...result.data.placement,runnerSize:'s'},requested))
       throw Error('Registration receipt mismatch. Verify the destination before retrying with the same key.');
     return {schemaVersion:'1.0.0',destination:{...destination},test:result.data};
   }
@@ -102,8 +118,8 @@ function client({destination,submit,cancelRun}:Cloud) {
     return {...review,key,confirm};
   }
 
-  function reviewedFields({revision,testId,placement,users,proof,runtime}:ManagedReview['test']){
-    return {testId,name,revision,placement,users,proof,...(runtime&&{runtime})};
+  function reviewedFields({revision,testId,placement,users,proof,runtime,publicEnv}:ManagedReview['test']){
+    return {testId,name,revision,placement,users,proof,...(runtime&&{runtime}),...(publicEnv&&{publicEnv})};
   }
 
   /** Read an existing receipt only. Never submit an approval or reserve workers. */
@@ -154,18 +170,24 @@ function placementFor(region:string,workers:number,seconds:number) {
   return {region,count:workers,maxDurationMs:seconds*1000,runnerSize:'s',...(workers>1?{syncStartSeconds:30}:{})};
 }
 
-export async function loadManagedReview(path:string) {
+async function readJson(path:string):Promise<unknown> {
+  const fd=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
   try {
-    const fd=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
-    try {
-      const info=await fd.stat();
-      if(!info.isFile()||info.size>65536)throw Error();
-      const bytes=Buffer.alloc(info.size+1);
-      const {bytesRead}=await fd.read(bytes,0,bytes.length,0);
-      if(bytesRead!==info.size)throw Error();
-      return file.parse(JSON.parse(bytes.subarray(0,bytesRead).toString('utf8')));
-    } finally {await fd.close();}
-  } catch {throw Error('Missing or invalid MiniPerf review file. Register the revision first.');}
+    const info=await fd.stat();
+    if(!info.isFile()||info.size>65536)throw Error();
+    const bytes=Buffer.alloc(info.size+1);
+    const {bytesRead}=await fd.read(bytes,0,bytes.length,0);
+    if(bytesRead!==info.size)throw Error();
+    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,bytesRead)));
+  } finally {await fd.close();}
+}
+export async function loadManagedReview(path:string) {
+  try {return file.parse(await readJson(path));}
+  catch {throw Error('Missing or invalid MiniPerf review file. Register the revision first.');}
+}
+async function loadPublicEnv(path:string){
+  try {return parsePublicEnv(await readJson(path));}
+  catch {throw Error('Supply --public-env with a JSON file of 1–32 nonsecret string bindings, up to 4096 bytes of compact JSON.');}
 }
 function number(input:string|undefined,max:number,option:string) {
   if(!input||!/^\d+$/.test(input)||Number(input)<1||Number(input)>max)
@@ -190,19 +212,22 @@ export async function managedCommand(action:'register'|'run'|'status'|'cancel',p
     const workers=number(v.workers,10000,'workers'), seconds=number(v.seconds,86400,'seconds');
     const requested=placementFor(v.region,workers,seconds);
     const runtime=readRuntime(v,workers,seconds);
-    const body={name,revision:v.revision,placement:requested,...(runtime&&{runtime})};
+    if(runtime&&v['public-env']!==undefined)throw Error('Cannot combine --public-env with runtime AI.');
+    const publicEnv=v['public-env']===undefined?undefined:await loadPublicEnv(v['public-env']);
+    if(publicEnv&&(v.apply||v.json))console.error(publicWarning);
+    const body={name,revision:v.revision,placement:requested,...(runtime&&{runtime}),...(publicEnv&&{publicEnv})};
     if(!v.apply)return show({startsTest:false,apply:false,...body},[
       'Register '+v.revision+' · '+workers+' workers in '+v.region+' · '+seconds+'s',
-      ...runtimeSummary(runtime),
+      ...runtimeSummary(runtime),...publicSummary(publicEnv),
       'Repeat with --apply to save the test and review file. No load will start.'
     ]);
-    const review=await sdk.register({key,region:v.region,revision:v.revision,workers,seconds,...(runtime&&{runtime})});
+    const review=await sdk.register({key,region:v.region,revision:v.revision,workers,seconds,...(runtime&&{runtime}),...(publicEnv&&{publicEnv})});
     const saved=review.test;
     try {await publish(v.output,JSON.stringify(review,null,2)+'\n');}
     catch {throw Error('Registered '+saved.testId+' but could not save the review. Repeat with the same key and a new --output path.');}
     return show({startsTest:false,apply:true,test:saved,output:v.output},[
       'Registered '+saved.testId+' · '+saved.users+' users · '+saved.estimatedVuHours.toFixed(4)+' VU-hours estimated',
-      ...runtimeSummary(saved.runtime),
+      ...runtimeSummary(saved.runtime),...publicSummary(saved.publicEnv),
       'No load started. Preview cloud run with '+JSON.stringify(v.output)+' and a new --key.'
     ]);
   }
@@ -236,7 +261,7 @@ export async function managedCommand(action:'register'|'run'|'status'|'cancel',p
       'Test '+testId+' · '+revision,'Request key '+key,
       users+' users · '+target.count+' '+target.runnerSize+' workers in '+target.region+' · up to '+target.maxDurationMs/1000+'s',
       (browsers.join(', ')||'HTTP')+' · '+estimatedVuHours.toFixed(4)+' VU-hours estimated',
-      ...runtimeSummary(review.test.runtime),
+      ...runtimeSummary(review.test.runtime),...publicSummary(review.test.publicEnv),
       'Verify every target, permission and the billable load. To approve, repeat with --apply --confirm '+confirm+' --authorize-load'
     ]);
   }

@@ -124,6 +124,14 @@ await runJourney('shop.yaml', {
 
 Use a fresh output directory per worker. Assign every execution once, using its zero-based position and the exact scenario name. The default executor is `journey`. Repeated references need distinct IDs. The two-digit filename prefix limits this format to 100 executions. A mismatch or a `--scenario` filter stops execution before compilation. Check the execution order and regenerate the assignment from the reviewed project.
 
+### Follow a public binding into the worker
+
+The project archive lists environment names. Values come from a separate [registration file](journeys.md#register-public-environment-values). The registration, review, launch confirmation and receipt lookup use the same sorted map. The worker receives one canonical JSON string in `MAXOPERF_PUBLIC_ENV`. MiniPerf removes the variable before reading other bindings, validates the encoding and passes the map into the journey's `env` scope. A key such as `PATH` cannot change the worker's executable search path.
+
+If an older archive omitted a bare condition operand such as `env.SITE` or `secret.PIN`, pack the source again. Check the names and approve the new revision. Projects that already listed every binding keep their revision. A secret reference still requires local execution.
+
+After building, run `node --test test/journey-{cloud,frozen-env,public-env}.test.mjs` in Bash. The tests exercise registration and receipt checks, shared flows, tampered manifests and the managed CLI on a loopback server.
+
 ### Trace managed HTTP and browser requests
 
 An authorized supervisor can supply a trace policy on the assignment. To reproduce it in the SDK, add this property inside the preceding `assignment` object and choose a fresh output directory. Use a test endpoint you control.
