@@ -1,3 +1,4 @@
+import type {BrokerNode} from './api.js';
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -85,6 +86,19 @@ export async function inspectJourneyBundle(path:string){
 }
 
 export async function inspectFrozenJourneyBundle(path:string,revision?:string,signal=AbortSignal.timeout(30000)){
+  return inspectArchive(path,revision,signal);
+}
+
+// Image-internal entry point. Keep this out of CLI, public SDK and MCP
+// receipts because the broker catalog contains private instructions.
+export async function inspectForRuntimeBroker(path:string,revision:string,signal=AbortSignal.timeout(30000)){
+  if(!/^[a-f0-9]{64}$/.test(revision))throw Error('Missing reviewed revision');
+  const runtimeNodes:BrokerNode[]=[];
+  const report=await inspectArchive(path,revision,signal,runtimeNodes);
+  return {...report,...(runtimeNodes.length?{runtimeNodes}:{})};
+}
+
+async function inspectArchive(path:string,revision:string|undefined,signal:AbortSignal,brokerNodes?:BrokerNode[]){
   signal.throwIfAborted();
   const bundle=await loadJourneyArchive(path);
   const {summary}=bundle;
@@ -94,7 +108,7 @@ export async function inspectFrozenJourneyBundle(path:string,revision?:string,si
     const project=join(root,'source');
     await restoreJourney(bundle,project,summary.revision);
     const {inspectFrozenPlan}=await import('./api.js');
-    const plan=await inspectFrozenPlan(join(project,summary.entry),signal);
+    const plan=await inspectFrozenPlan(join(project,summary.entry),signal,brokerNodes);
     return {...summary,plan};
   } finally {await rm(root,{recursive:true,force:true});}
 }

@@ -1,4 +1,4 @@
-import {runtimeNode} from './runtime-step.js';
+import {runtimeInstruction,runtimeNode} from './runtime-step.js';
 import type {LiveReceipt} from './runtime-step.js';
 import type {PageSuggestion} from './page-suggestions.js';
 import {validateTunnels,withTunnels,type TunnelBindings} from './tunnels.js';
@@ -12,7 +12,7 @@ import {beginCompilation,compileSteps,lockPath,type CompileOptions} from './comp
 import {estimateRuntime,sharedBudget} from './decision-budget.js';
 import {tunnelNames} from './tunnels.js';
 import {checkProject,executeProject} from './engine.js';
-import {explainProject,readProject,summarizeProject,type Project} from './project.js';
+import {fields,explainProject,readProject,summarizeProject,type Project} from './project.js';
 
 type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
@@ -73,13 +73,21 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   return generated;
 }
 
-export async function inspectFrozenPlan(file:string,signal:AbortSignal){
+export type BrokerNode={id:string;mode:string;instruction:string;refs:string[];input?:string;variable?:string};
+export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNodes?:BrokerNode[]){
   const bundle=readProject(file);
   const {plans,project}=bundle;
   const estimates=plans.map(estimateRuntime);
   await prepare(bundle,{signal,frozen:true});
   // Record the permissions an actual run would need. No providers or tools are created.
   const {total,sharedSteps,permissions,browserUsers}=checkProject(bundle,{workers:1,trustTools:true,evaluator:true});
+  // The broker receives reviewed instructions only. Type values and read
+  // destinations are resolved by the worker from the same frozen revision.
+  if(brokerNodes) for(const plan of plans) for(const [step,{stepId:id,mode}] of plan.runtimeNodes??[]){
+    const ai=fields(fields(step,'runtime step').ai,'runtime action');
+    brokerNodes.push({id,mode,refs:[],instruction:runtimeInstruction(ai),
+      ...(mode==='type'?{input:'worker'}:{}),...(mode==='read'?{variable:'worker'}:{})});
+  }
   const executions=plans.map((plan,index)=>({
     name:plan.name,executor:plan.executor,browsers:plan.browsers,concurrency:plan.concurrency,
     users:plan.concurrency*plan.browsers.length,...plan.pacing,

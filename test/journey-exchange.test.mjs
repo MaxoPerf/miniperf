@@ -153,5 +153,36 @@ test('frozen catalog distinguishes reused flows and keeps source paths across pr
   assert.deepEqual(nodes.map(n=>n.path),['steps[1]','steps[2]','steps[1]']);
   assert.equal(new Set(nodes.map(n=>n.stepId)).size,3);
   assert.doesNotMatch(JSON.stringify(plan),/private-prompt|shop.invalid|catalog/);
+  const {inspectForRuntimeBroker}=await import('../dist/journey/exchange.js');
+  const reviewed=await inspectForRuntimeBroker(archive,revision);
+  assert.deepEqual(reviewed.plan,plan);
+  assert.deepEqual(reviewed.runtimeNodes,nodes.map(({stepId:id,mode})=>({id,mode,refs:[],instruction:'private-prompt'})));
+  await assert.rejects(inspectForRuntimeBroker(archive,'0'.repeat(64)));
   assert.equal(plan.maxWorkers,1);
+});
+
+test('broker inspection retains directives but keeps typed inputs and read destinations local',async t=>{
+  const {dir}=await workspace(t);
+  const sdk=await import('@maxoperf/miniperf');
+  assert.equal(sdk.inspectForRuntimeBroker,undefined);
+  const {inspectForRuntimeBroker}=await import('../dist/journey/exchange.js');
+  const file=join(dir,'miniperf.yaml'),archive=join(dir,'review.json');
+  await writeFile(file,`scenarios:
+  cart:
+    steps:
+      - go: https://shop.invalid
+      - ai: {mode: runtime, action: type, instruction: Fill field, input: private-value}
+        directives: [Use delivery form]
+      - ai: {mode: runtime, action: read, instruction: Read city}
+        save: privateDestination
+`);
+  await sdk.compileJourney(file,{signal:AbortSignal.timeout(10000)});
+  const {revision}=sdk.previewJourneyBundle(file);
+  await sdk.packJourney(file,archive,revision);
+  const report=await inspectForRuntimeBroker(archive,revision);
+  assert.deepEqual(report.runtimeNodes.map(n=>n.instruction),['Use delivery form\nFill field','Read city']);
+  assert.equal(report.runtimeNodes[0].input,'worker');
+  assert.equal(report.runtimeNodes[1].variable,'worker');
+  assert.doesNotMatch(JSON.stringify(report),/private-value|privateDestination/);
+  assert.doesNotMatch(JSON.stringify(await sdk.inspectFrozenJourneyBundle(archive)),/Fill field|Read city|delivery form/);
 });

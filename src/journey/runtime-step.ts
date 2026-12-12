@@ -23,9 +23,13 @@ export function checkRuntimeStep(ai:Fields,trustTools?:boolean){
   }
 }
 
+export function runtimeInstruction(ai:Fields){
+  return [...list(ai.directives??[],'directives'),ai.instruction].join('\n');
+}
+
 export async function runRuntimeStep(ai:Fields,input:unknown,active:Awaited<ReturnType<typeof launchBrowser>>,
   provider:Evaluator,signal:AbortSignal,access:JourneyToolAccess|undefined,options:RuntimeOptions){
-  const instruction=[...list(ai.directives??[],'directives'),ai.instruction].join('\n');
+  const instruction=runtimeInstruction(ai);
   const deadline=performance.now()+20000;
   const result=await evaluateRuntime({...ai,instruction,input},active.page,
     (prompt,evidence,stepSignal)=>provider.decide(prompt,evidence,stepSignal,access),signal,options);

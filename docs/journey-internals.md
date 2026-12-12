@@ -285,3 +285,11 @@ The supervisor launches a single frozen worker with its run ID, runner ID and sc
 4. MiniPerf waits for a completion acknowledgment. If the broker cannot confirm delivery, the run fails with `RUNTIME_AI_RECEIPT_UNCONFIRMED`. Inspect the application and broker records before retrying. An earlier browser action might already have succeeded.
 
 Run `node --test test/journey-broker.test.mjs` after building on Linux with `/usr/bin/flock`. These checks use a local socket and exercise mismatched grants, response limits, concurrent lock exclusion and an unconfirmed receipt.
+
+### What the managed inspector sends to the broker
+
+Ordinary frozen inspection exposes step IDs, modes and source paths. An isolated inspector in the managed image also reads the reviewed instructions. It verifies the archive revision, restores the project and checks the compilation lock before deriving both views from the same expanded steps. Each occurrence of a shared flow gets its own step ID.
+
+The private catalog contains the instruction with inherited directives. Keep it out of logs, result artifacts and user-facing inspection receipts. A type step carries the marker `input: worker` and a read step carries `variable: worker`. The worker resolves the actual text and destination from the frozen source. These markers never become form values or variable names in the journey.
+
+Run `node --test test/journey-exchange.test.mjs` after building to check revision binding, repeated flows and separation of the two views. The internal inspector is available to the paired worker image. Customer registration still needs explicit runtime approval support before it can launch these projects.
