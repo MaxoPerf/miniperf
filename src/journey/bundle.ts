@@ -78,7 +78,7 @@ export function readBundleFile(root:string,name:string,remaining:number,uses?:Se
 
 // Standard load files share the portable manifest with journeys. Read only
 // explicitly referenced scripts, never the surrounding directory or a module.
-function loadScripts(source:Buffer,entry:string){
+export function loadProject(source:Buffer,entry:string){
   let config;
   try {config=parseYaml(source.toString('utf8'),{maxAliasCount:100,logLevel:'silent'});}
   catch {return;}
@@ -95,6 +95,7 @@ function loadScripts(source:Buffer,entry:string){
       if(typeof value!=='string'||(env&&!/^(TARGET|TEST_[A-Z0-9_]+)$/.test(key)))invalid();
     }
   }
+  const executions=[];
   let users=0;
   if(!record(config.scenarios)||Object.keys(config).some(k=>k!=='execution'&&k!=='scenarios')||
     !config.execution.length||config.execution.length>100)invalid();
@@ -105,6 +106,11 @@ function loadScripts(source:Buffer,entry:string){
       ![row.concurrency,row.iterations].every(n=>Number.isSafeInteger(n)&&n>0))invalid();
     users+=row.concurrency;
     if(users>10000)invalid();
+    executions.push({
+      name:name as string, executor:(row.executor??'jmeter') as 'jmeter'|'k6',
+      users:row.concurrency as number, concurrency:row.concurrency as number, iterations:row.iterations as number,
+      browsers:[],browser:false,runtime:false,tunnels:[],durationMs:null,rampMs:0,arrivalRate:null,
+    });
     names.add(name);
     const scenario=config.scenarios[name];
     if(row.executor==='k6'){
@@ -127,7 +133,7 @@ function loadScripts(source:Buffer,entry:string){
     }
   }
   if(names.size!==Object.keys(config.scenarios).length)invalid();
-  return scripts;
+  return {scripts,plan:{version:2 as const,users,maxWorkers:1,permissions:[],executions}};
 }
 
 /** Snapshot source bytes and static dependencies without resolving credentials or loading tools. */
@@ -139,7 +145,7 @@ export function bundleJourney(file:string) {
   const uses=new Set<string>();
   const source=readBundleFile(root,entry,16*1024*1024,uses);
   let remaining=16*1024*1024-source.length;
-  const scripts=loadScripts(source,entry);
+  const scripts=loadProject(source,entry)?.scripts;
   if(scripts){
     const files=Object.fromEntries([entry,...scripts].sort().map(name=>{
       const bytes=name===entry?source:readBundleFile(root,name,remaining,uses);

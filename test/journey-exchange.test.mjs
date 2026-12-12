@@ -205,6 +205,12 @@ scenarios:
   const {assets,revision}=await cli('project','pack','load.yaml');
   assert.deepEqual(assets.map(a=>a.path),['load.yaml','purchase.js']);
   await cli('project','pack','load.yaml','--revision',revision,'--output','load.json');
+  const {plan}=await cli('project','inspect','load.json','--revision',revision,'--frozen');
+  assert.equal(plan.version,2);
+  assert.equal(plan.users,2);
+  assert.equal(plan.maxWorkers,1);
+  assert.deepEqual(plan.executions.map(e=>[e.name,e.executor,e.users,e.iterations]),[['catalog','jmeter',1,2],['purchase','k6',1,2]]);
+  assert.doesNotMatch(JSON.stringify(plan),/127\.0|must never execute/);
   await cli('project','unpack','load.json','--revision',revision,'--output','restored');
   assert.equal(await readFile(join(dir,'restored/load.yaml'),'utf8'),source);
   assert.equal(await readFile(join(dir,'restored/purchase.js'),'utf8'),script);

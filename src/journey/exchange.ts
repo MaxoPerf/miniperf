@@ -7,7 +7,7 @@ import {dirname,join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import type {z} from 'zod';
 import {source} from './artifacts.js';
-import {bundleJourney} from './bundle.js';
+import {bundleJourney,loadProject} from './bundle.js';
 import {externalReport} from './local-report.js';
 import {publish} from './starter.js';
 
@@ -107,6 +107,9 @@ async function inspectArchive(path:string,revision:string|undefined,signal:Abort
   try {
     const project=join(root,'source');
     await restoreJourney(bundle,project,summary.revision);
+    signal.throwIfAborted();
+    const load=loadProject(Buffer.from(bundle.payload.files[summary.entry],'base64'),summary.entry);
+    if(load)return {...summary,plan:load.plan};
     const {inspectFrozenPlan}=await import('./api.js');
     const plan=await inspectFrozenPlan(join(project,summary.entry),signal,brokerNodes);
     return {...summary,plan};

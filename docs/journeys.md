@@ -703,6 +703,23 @@ node dist/cli.js project pack examples/mixed-load/load.yaml --json
 
 You should see only `load.yaml` and `purchase.js`. Packing reads the script without running it. Changing either file changes the revision. Keep each script beside the YAML. Use self-contained scripts and review their contents before sharing. Only `TARGET` and `TEST_*` string values are supported in the k6 environment. Keep secrets out of both files.
 
+To check the worker count and the users per scenario locally, replace `REVISION` with the preview hash and use a new output file.
+
+```bash
+node dist/cli.js project pack examples/mixed-load/load.yaml --revision REVISION --output load.json
+node dist/cli.js project inspect load.json --revision REVISION --frozen --json
+```
+
+The version 2 plan should show two users and one worker. Each execution has two iterations. The inspector reads the saved project without launching either executor. From Node.js, use the same check in your editor or review script.
+
+```js
+import { inspectFrozenJourneyBundle } from '@maxoperf/miniperf';
+
+const { plan } = await inspectFrozenJourneyBundle('load.json', process.env.REVISION);
+console.table(plan.executions.map(({ name, executor, users, iterations }) =>
+  ({ name, executor, users, iterations })));
+```
+
 For a managed run, replace both loopback URLs with a target you control that the worker can reach. Preview the new revision. Follow [project exchange](#exchange-projects-with-maxoperf) using `examples/mixed-load/load.yaml` and a fresh name such as `mixed`. At [registration](#register-and-launch-a-managed-revision), use `--workers 1` and omit synchronized start and runtime AI options. This development path requires a worker certified for both load executors. The preview should show two users. Check the revision and destination before authorizing traffic.
 
 ## Prepare a report without sending test traffic
