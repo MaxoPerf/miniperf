@@ -9,6 +9,8 @@ miniperf runs performance and functional tests from YAML on your machine. Use th
 [Register and launch a reviewed revision in MaxoPerf](docs/journeys.md#register-and-launch-a-managed-revision)
 [Trace a journey through the compiler and execution engine](docs/journey-internals.md)
 
+[Run generated k6 requests and preview a two-worker split](docs/journeys.md#package-generated-k6-requests)
+
 [Choose an executor and check its result format](docs/executors.md)
 
 ## Run from source

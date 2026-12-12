@@ -720,6 +720,79 @@ The [SDK example](../examples/journey/exchange.mjs) performs the same round trip
 
 The manifest includes referenced project files and an existing compilation lock. The bundle preserves comments and binary files using base64. It is readable by anyone holding the file. A digest detects byte changes but cannot identify its publisher. Review the code before running it. Bind named credentials on the new machine and install external dependencies separately. The scanner can reject common credential patterns but cannot recognize every sensitive value. Bundles accept up to 512 files and 16 MiB of decoded data.
 
+## Package generated k6 requests
+
+Use [requests.yaml](../examples/mixed-load/requests.yaml) to send two GETs per iteration without writing JavaScript. The following example requires a development build with generated k6 load plans. For an existing script, use the [mixed project](#package-jmeter-requests-and-k6-together).
+
+```yaml
+execution:
+  - executor: k6
+    scenario: library
+    load-source: yaml
+    concurrency: 3
+    iterations: 4
+scenarios:
+  library:
+    headers:
+      X-Reader: demo
+      X-Edition: paperback
+    requests:
+      - url: http://127.0.0.1:41417/api/books
+        label: List books
+      - url: http://127.0.0.1:41417/books/17
+        label: Book details
+        headers:
+          x-reader: detail
+```
+
+**Check the load before running.** Portable generated k6 requires `load-source: yaml` on the execution and positive integer `concurrency` and `iterations`. Three users share 3 × 4 = 12 iterations. Each iteration calls both endpoints, giving 24 requests against this fixture. Omitting `load-source` keeps the older local budget of four iterations total and prevents packing. See [k6 scheduling](executors.md#count-generated-k6-requests).
+
+For portable generated k6, use an absolute HTTP or HTTPS URL for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials, substitutions and execution `env`. To pack an authored k6 script instead, keep `script` in the scenario and omit `load-source` from its execution.
+
+### Set headers for a request list
+
+Generated JMeter, Locust and k6 lists accept `headers` on the scenario and on individual requests. A request overrides a matching name regardless of case for that request alone. Here both requests send `X-Edition: paperback`. The first sends `X-Reader: demo` and the second sends `x-reader: detail`.
+
+Use public literal strings only. Anyone with the bundle can read the values. Keep names unique within each map, including case variants. Omit credentials, cookies, variable substitutions, leading whitespace and line breaks.
+
+To reuse this list with JMeter or Locust, change `executor` and remove `load-source`. JMeter runs the list four times on each thread. [Locust](#package-a-generated-locust-request-list) counts individual client requests, so the same settings allow 12 requests.
+
+### Run locally and preview two workers
+
+From the repository root, start the [library server](../examples/journey/server.mjs) in one terminal.
+
+```sh
+node examples/journey/server.mjs
+```
+
+In another terminal, with [k6 available](native-tools.md), run the file directly. Expect 12 successful calls to each URL. Stop the server with Ctrl+C when finished.
+
+```sh
+node dist/cli.js -n examples/mixed-load/requests.yaml
+```
+
+Packing and inspection work offline without the server or k6. Preview the manifest first.
+
+```sh
+node dist/cli.js project pack examples/mixed-load/requests.yaml --json
+```
+
+Check that the only file is `requests.yaml`. Substitute the returned `revision` for `REVISION` below and choose a fresh output file.
+
+```sh
+node dist/cli.js project pack examples/mixed-load/requests.yaml --revision REVISION --output requests.json
+node dist/cli.js project inspect requests.json --revision REVISION --frozen --workers 2 --json
+```
+
+Look for `plan.version` equal to 2. Read `workers[].executions[].totalIterations` for each worker's share. The last column follows from the two URLs in this list.
+
+| Worker index | Users | Shared iterations | Expected requests |
+| --- | ---: | ---: | ---: |
+| 0 | 2 | 8 | 16 |
+| 1 | 1 | 4 | 8 |
+
+Before [managed execution](#register-and-launch-a-managed-revision), replace both loopback URLs with authorized targets reachable from the workers. Review the new revision and verify that the API and worker build support generated k6 requests and scenario headers. Local inspection starts no workers.
+
 ## Package JMeter requests and k6 together
 
 The [mixed example](../examples/mixed-load/load.yaml) runs one user per scenario for two iterations each. JMeter reads the request list. k6 runs [purchase.js](../examples/mixed-load/purchase.js) with the target from its execution row. Both point to the local library fixture.

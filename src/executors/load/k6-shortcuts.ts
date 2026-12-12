@@ -6,17 +6,46 @@ function count(value: unknown, name: string): number {
   return numeric;
 }
 
+function sharedIterations(vus:number, iterations:number) {
+  const total=vus*iterations;
+  if (!Number.isSafeInteger(total)) throw Error('Native k6 iterations times concurrency exceeds the safe integer range');
+  return total;
+}
+
+function checkLoadFlags(execution:Record<string,unknown>, source:string, generated=false) {
+  // The adapter appends cmdline after generated flags, so a second schedule
+  // could override the explicitly selected YAML load without changing the log.
+  const cmdline=isObject(execution.moduleSettings) ? execution.moduleSettings.cmdline : undefined;
+  if (typeof cmdline==='string' && cmdline.split(' ').some(arg=>
+      /^--(?:vus|stage|duration|iterations)(?:=|$)|^-[usdi]/.test(arg) ||
+      generated && /^--(?:config|execution-segment(?:-sequence)?|paused|rps)(?:=|$)|^-[qv]*[usdicp]/.test(arg)))
+    throw Error('Remove native load flags from modules.k6.cmdline when using load-source: '+source);
+}
+
+/** Generated requests have historically treated iterations as a shared total.
+ * Explicit YAML schedules instead budget one iteration count per configured VU. */
+export function k6GeneratedIterations(execution:Record<string,unknown>, env:NodeJS.ProcessEnv) {
+  if (execution['load-source']!=='yaml') throw Error('Generated k6 requests require load-source: yaml or no load-source');
+  const conflicts=['hold-for','ramp-up','throughput','steps','live-control','cohort-control']
+    .filter(field=>execution[field]!==undefined);
+  if (conflicts.length) throw Error('With generated k6 load-source: yaml remove '+conflicts.join(', '));
+  checkLoadFlags(execution,'yaml',true);
+  for (const key of ['K6_VUS','K6_ITERATIONS','K6_DURATION','K6_STAGES','K6_EXECUTION_SEGMENT','K6_EXECUTION_SEGMENT_SEQUENCE','K6_PAUSED','K6_RPS','K6_CONFIG']) {
+    if (env[key]!==undefined || process.env[key]!==undefined) throw Error('Remove '+key+' when using generated k6 load-source: yaml');
+  }
+  const {concurrency,iterations}=execution;
+  if (typeof concurrency!=='number'||!Number.isSafeInteger(concurrency)||concurrency<1||
+      typeof iterations!=='number'||!Number.isSafeInteger(iterations)||iterations<1)
+    throw Error('Generated k6 load-source: yaml requires positive integers for concurrency and iterations');
+  return sharedIterations(concurrency,iterations);
+}
+
 /** Map local execution settings to native shortcuts. An entry script declaring
  * external control owns its scenarios, even when managed YAML carries a profile. */
 export function k6NativeShortcuts(script: string, execution: Record<string, unknown>, warn?: (message:string)=>void): string[] {
   const source=execution['load-source'];
   if (source!==undefined && source!=='script' && source!=='yaml') throw Error('Native k6 load-source must be script or yaml');
-  // The adapter appends cmdline after generated flags, so a second schedule
-  // could override the explicitly selected YAML load without changing the log.
-  const cmdline=isObject(execution.moduleSettings) ? execution.moduleSettings.cmdline : undefined;
-  if (source!==undefined && typeof cmdline==='string' &&
-      cmdline.split(' ').some(arg=>/^--(?:vus|stage|duration|iterations)(?:=|$)|^-[usdi]/.test(arg)))
-    throw Error('Remove native load flags from modules.k6.cmdline when using load-source: '+source);
+  if (source!==undefined) checkLoadFlags(execution,source);
   if (source==='script') {
     const conflicting=['concurrency','iterations','hold-for','ramp-up','throughput','steps','live-control']
       .filter(field=>execution[field]!==undefined);
@@ -55,9 +84,7 @@ export function k6NativeShortcuts(script: string, execution: Record<string, unkn
     if (iterations) warn?.('Ignoring iterations because hold-for selects a k6 duration.');
     args.push('--duration', `${Math.trunc(hold)}s`);
   } else {
-    const total = (iterations || 1) * (vus || 1);
-    if (!Number.isSafeInteger(total)) throw Error('Native k6 iterations times concurrency exceeds the safe integer range');
-    args.push('--iterations', String(total));
+    args.push('--iterations', String(sharedIterations(vus || 1,iterations || 1)));
   }
   return args;
 }

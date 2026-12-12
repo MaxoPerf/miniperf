@@ -183,7 +183,20 @@ execution:
 
 With either explicit load source, remove native schedule flags such as `--vus`, `--stage`, `--duration` and `--iterations` from `modules.k6.cmdline`. Conflicts stop preparation before traffic starts. For this adapter the hold includes the ramp. Timed runs ignore iterations. Durations round down to whole seconds. A positive duration below one second or a negative second stage fails before launch. The run log prints the schedule arguments MiniPerf generates and warns about ignored or rounded settings. YAML `throughput` and `steps` have no native shortcut. Define those profiles in the script and select script scheduling.
 
-If you omit `load-source`, the compatibility behavior applies. A literal `externally-controlled` anywhere in the entry file, even in a comment, leaves scheduling to k6. Otherwise MiniPerf uses YAML shortcuts, defaulting to one iteration per configured virtual user. The explicit selector applies only to native scripts. Generated HTTP workloads have their own load settings.
+For a native script with no `load-source`, a literal `externally-controlled` anywhere in the entry file, even in a comment, leaves scheduling to k6. Otherwise MiniPerf uses YAML shortcuts, defaulting to one iteration per configured virtual user.
+
+### Count generated k6 requests
+
+For a scenario with `requests`, each k6 iteration runs the entire list in order. With three virtual users and four configured iterations, the finite workload depends on the execution's load source.
+
+| Generated k6 execution | Shared iterations | Requests with two URLs and no redirects | Portable |
+| --- | ---: | ---: | --- |
+| `load-source: yaml` | 12 | 24 | Yes |
+| Omitted `load-source` | 4 | 8 | No |
+
+Existing local generated workloads keep their global iteration budget. Check the multiplier before adding `load-source: yaml` for packaging. k6 shares the total across virtual users, so a faster user can complete more iterations than a slower one. Reserve `load-source: script` for a native script. Try the [loopback example and worker preview](journeys.md#package-generated-k6-requests).
+
+For generated requests, `load-source: yaml` requires explicit positive integers for both counts. Remove `hold-for`, `ramp-up`, `throughput`, `steps`, `live-control` and `cohort-control`. Clear competing native schedules in `modules.k6.cmdline` and the environment, including `K6_VUS`, `K6_ITERATIONS`, `K6_DURATION` and `K6_CONFIG`, before retrying.
 
 ## k6 HTTP metrics
 

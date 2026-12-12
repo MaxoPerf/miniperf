@@ -77,21 +77,25 @@ export function readBundleFile(root:string,name:string,remaining:number,uses?:Se
   } finally {closeSync(fd);}
 }
 
-// A managed Locust assignment must be fully specified by the reviewed YAML.
-// Narrower than the local adapter, which also accepts scripts and relative URLs.
-function locustRequest(request:Record<string,unknown>) {
-  const invalid=():never=>{throw Error('Invalid portable Locust request. Use an absolute HTTP(S) URL and literal request fields.');};
+// Generated code must use only the destinations and headers in the reviewed file.
+function literalRequest(request:Record<string,unknown>,engine:string) {
+  const invalid=():never=>{throw Error('Invalid portable '+engine+' request. Use an absolute HTTP(S) URL and literal request fields.');};
   const {url,method,label}=request;
   if(Object.values(request).some(value=>typeof value==='string'&&value.includes('${'))||
     typeof url!=='string'||!/^https?:\/\/[^/?#]/i.test(url)||/[\s\p{Cc}\\#]/u.test(url)||
     /^https?:\/\/[^/?#]*@/i.test(url)||!URL.canParse(url)||
     (method!==undefined&&(typeof method!=='string'||!/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i.test(method)))||
     (label!==undefined&&(typeof label!=='string'||!label.trim())))invalid();
+  if(request.headers!==undefined)literalHeaders(request.headers,engine);
+}
+
+function literalHeaders(headers:unknown,engine:string) {
   const names=new Set<string>();
-  for(const [name,value] of Object.entries(request.headers??{})){
+  for(const [name,value] of Object.entries(headers as Record<string,unknown>)){
     const folded=name.toLowerCase();
-    if(names.has(folded)||!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)||
-       typeof value!=='string'||value.includes('${')||/[^\t\x20-\x7e\x80-\xff]|^\s/.test(value))invalid();
+    if(names.has(folded)||privateField.test(name)||!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)||
+       typeof value!=='string'||value.includes('${')||/[^\t\x20-\x7e\x80-\xff]|^\s/.test(value))
+      throw Error('Invalid portable '+engine+' header. Use unique names and literal public values.');
     names.add(folded);
   }
 }
@@ -106,7 +110,7 @@ export function loadProject(source:Buffer,entry:string){
       !config.scenarios||typeof config.scenarios!=='object'||
       !Object.values(config.scenarios).some(v=>v&&typeof v==='object'&&('requests' in v||'script' in v)))return;
   const scripts=new Set<string>(),names=new Set<string>();
-  const invalid=():never=>{throw Error('Use named JMeter or Locust requests or a local k6 .js file with explicit concurrency and iterations.');};
+  const invalid=():never=>{throw Error('Use named JMeter or Locust requests, a local k6 .js file or generated k6 requests with load-source: yaml. Set concurrency and iterations.');};
   const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
   function strings(v:unknown,env=false){
     if(!record(v))return invalid();
@@ -122,7 +126,7 @@ export function loadProject(source:Buffer,entry:string){
   for(const row of config.execution){
     const name=row?.scenario;
     if(typeof name!=='string'||!name||name.trim()!==name||name.length>256||
-      Object.keys(row).some(k=>!['scenario','executor','iterations','concurrency','env'].includes(k))||names.has(name)||!Object.hasOwn(config.scenarios,name)||
+      Object.keys(row).some(k=>!['scenario','executor','iterations','concurrency','env','load-source'].includes(k))||names.has(name)||!Object.hasOwn(config.scenarios,name)||
       ![row.concurrency,row.iterations].every(n=>Number.isSafeInteger(n)&&n>0))invalid();
     users+=row.concurrency;
     if(users>10000||!Number.isSafeInteger(row.concurrency*row.iterations))invalid();
@@ -133,16 +137,23 @@ export function loadProject(source:Buffer,entry:string){
     });
     names.add(name);
     const scenario=config.scenarios[name];
-    if(row.executor==='k6'){
+    const generatedK6=row.executor==='k6'&&row['load-source']==='yaml';
+    if(row['load-source']!==undefined&&!generatedK6)invalid();
+    if(row.executor==='k6'&&!generatedK6){
       const path=scenario?.script;
       if(typeof path!=='string'||!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,180}\.js$/.test(path)||
           Object.keys(scenario).length!==1)invalid();
       if(row.env!==undefined)strings(row.env,true);
       scripts.add(path);
     }else{
-      const locust=row.executor==='locust';
-      if((locust?name.includes('${'):row.executor!==undefined&&row.executor!=='jmeter')||row.env!==undefined||
-        !Array.isArray(scenario?.requests)||!scenario.requests.length||Object.keys(scenario).length!==1)invalid();
+      const literal=generatedK6||row.executor==='locust';
+      const engine=generatedK6?'k6':literal?'Locust':'JMeter';
+      if((literal?name.includes('${'):row.executor!==undefined&&row.executor!=='jmeter')||row.env!==undefined||
+        !Array.isArray(scenario?.requests)||!scenario.requests.length||Object.keys(scenario).some(k=>k!=='requests'&&k!=='headers'))invalid();
+      if(scenario.headers!==undefined){
+        strings(scenario.headers);
+        literalHeaders(scenario.headers,engine);
+      }
       for(const value of scenario.requests){
         const request=typeof value==='string'?{url:value}:value;
         if(!record(request)||typeof request.url!=='string')invalid();
@@ -150,7 +161,8 @@ export function loadProject(source:Buffer,entry:string){
           if(key==='headers')strings(value);
           else if(!['url','label','method','body'].includes(key)||typeof value!=='string')invalid();
         }
-        if(locust)locustRequest(request);
+        if(literal)literalRequest(request,engine);
+        else if(scenario.headers!==undefined&&request.headers!==undefined)literalHeaders(request.headers,engine);
       }
     }
   }

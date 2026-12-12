@@ -33,7 +33,7 @@ import { pythonEvidence } from './load/python-evidence.js';
 import { parseRequests as requests, type HttpRequest as Request } from './load/http-requests.js';
 import { escapeJmx, jmeterHandlerNames, prepareJmeterRequestTree } from './jmeter-dsl.js';
 import { K6Results } from './load/k6-results.js';
-import { k6NativeShortcuts } from './load/k6-shortcuts.js';
+import { k6GeneratedIterations, k6NativeShortcuts } from './load/k6-shortcuts.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
 import { createJmeterFileControl, StaleJmeterObservation } from './load/jmeter-control.js';
@@ -235,6 +235,9 @@ class NativeLoad implements LifecycleInstance {
     const selected = settings.path ?? process.env[`MINIPERF_${this.id.toUpperCase()}_PATH`] ?? this.id;
     if (typeof selected !== 'string' || !selected) throw new Error(`Invalid ${this.id} executable path`);
     this.binary = selected;
+    const script = scenario.script;
+    const k6Iterations = this.id==='k6' && script===undefined && this.config['load-source']!==undefined
+      ? k6GeneratedIterations(this.config,this.executionEnv) : undefined;
     const root = typeof this.config.artifactsDir === 'string' ? this.config.artifactsDir : tmpdir();
     await mkdir(root, {recursive:true}); this.dir = await mkdtemp(join(root, `${this.id}-`));
     if (propertyLines.length) {
@@ -243,9 +246,6 @@ class NativeLoad implements LifecycleInstance {
     }
     if(this.id==='jmeter') this.rampBinding=await bindRampJmeter(this.owner.signal,this.dir);
     this.samplePath = join(this.dir, this.id === 'jmeter' ? 'samples.jtl' : 'samples.jsonl');
-    const script = scenario.script;
-    if (this.id==='k6' && this.config['load-source']!==undefined && script===undefined)
-      throw Error('k6 load-source requires a native scenario script');
     if (this.config['live-control'] !== undefined) {
       const problems=validateLiveControlConfig({...this.config,executor:this.id});if(problems.length)throw new Error(problems.join('; '));
       if (!this.owner.registerControl) throw new Error('Live control requires a control registry');
@@ -334,7 +334,7 @@ class NativeLoad implements LifecycleInstance {
     if (this.id === 'k6' && this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported for k6');
     const concurrency = ordinaryJmeter ? generatedJmeterConcurrency(this.config.concurrency)
       : urlProfile?.feedback ? 1 : integer(this.config.concurrency,1,'concurrency');
-    const iterations = integer(this.config.iterations,1,'iterations');
+    const iterations = k6Iterations ?? integer(this.config.iterations,1,'iterations');
     this.script = join(this.dir, this.id === 'k6' ? 'generated.js' : 'generated.jmx');
     if (this.id === 'k6') {
       await writeFile(this.script, k6Script(requests(scenario),concurrency,iterations,this.config['hold-for'],this.config.captureErrorBodies === true,this.maxControlVUs));
