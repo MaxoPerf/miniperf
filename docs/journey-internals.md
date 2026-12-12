@@ -295,3 +295,11 @@ Ordinary frozen inspection exposes step IDs, modes and source paths. An isolated
 The private catalog contains the instruction with inherited directives. Keep it out of logs, result artifacts and user-facing inspection receipts. A type step carries the marker `input: worker` and a read step carries `variable: worker`. The worker resolves the actual text and destination from the frozen source. These markers never become form values or variable names in the journey.
 
 Run `node --test test/journey-exchange.test.mjs` after building to check revision binding, repeated flows and separation of the two views. The internal inspector is available to the paired worker image. The registration proof binds the reviewed policy and archive. A changed policy requires a fresh registration.
+
+## How the compiler reviews reusable targets
+
+[Live page suggestions](journeys.md#find-an-existing-target-before-adding-one) use a separate dependency reader with the same project boundary, digest checks and YAML limits as flow expansion. The reader consults already resolved pins first. In a frozen flow snapshot it skips maps absent from the snapshot. Otherwise it can read additional declared local files. A missing or malformed local file can therefore stop a requested review before the browser starts.
+
+The live driver inspects each eligible AI click before dispatch. It matches page patterns against the current URL and title locally, then emits only the sanitized suggestion and matching names. It compares selector data without executing selectors from the review catalog. For exact and overlapping candidates, the stamp is SHA-256 over JSON-encoded top-level locator entries sorted by key. Ordered fallback arrays retain their order. A label hint carries no stamp.
+
+An agent can compare a reviewed stamp with `planJourney(file, {explain: true})` under `pageUses` after the author accepts the binding. Check the scenario, target and step path as well. A matching stamp only identifies the selector definition. Run the journey again to verify the intended element still responds. The ordinary lock includes only dependencies used by the journey.

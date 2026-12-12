@@ -179,12 +179,9 @@ function parameters(flow:Fields, inputs:unknown):Fields {
   }));
 }
 
-export function resolveFlows(steps:unknown[], root:string, options:FlowOptions = {}) {
+function dependencyReader(root:string,options:FlowOptions){
   const base = realpathSync(root);
   const pins:Record<string,FlowPin> = Object.create(null);
-  const sources:Record<string,FlowSource> = Object.create(null);
-  const resolution:Resolution[]=[];
-  const pageUses:{file:string;target:string;path:string;stamp:string}[]=[];
   const otherFiles=new Set<string>();
   const documents = new Map<string,Fields>();
   const local = (path:string) => {
@@ -193,13 +190,16 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     return key.split(sep).join('/');
   };
   let bytes=0;
-  function load(ref:string, parent:string, kind:'flow'|'page'|'instruction') {
+  function reference(ref:string, parent:string, kind:'flow'|'page'|'instruction') {
     if (typeof ref!=='string' || !ref.trim() || ref.includes('${')) throw Error(`Invalid ${kind} reference`);
     const named = kind==='flow' && /^[\w -]+$/.test(ref);
     const external = /^[a-z][a-z0-9+.-]*:/i.test(ref);
     const path = named ? 'flows/'+ref+'.yaml' : ref;
     const directory = named || path.startsWith('flows/') ? base : resolve(base,dirname(parent));
-    const key = external ? ref : local(resolve(directory,path));
+    return {key:external ? ref : local(resolve(directory,path)),external};
+  }
+  function load(ref:string, parent:string, kind:'flow'|'page'|'instruction') {
+    const {key,external}=reference(ref,parent,kind);
     if(kind!=='page')otherFiles.add(key);
     if (pins[key]) return key;
     const pinned = options.pins && Object.hasOwn(options.pins,key) ? options.pins[key] : undefined;
@@ -236,6 +236,39 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     documents.set(cacheKey,data);
     return data;
   }
+  return {base,pins,otherFiles,load,document,reference};
+}
+
+export function pageStamp(locator:Fields){
+  return createHash('sha256').update(JSON.stringify(Object.entries(locator).sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
+}
+
+// Review only. Reading unused bindings here must not add them to the scenario's lock.
+export function reviewMaps(root:string,pages:unknown,pins:Record<string,FlowPin>,frozen:boolean){
+  if(pages===undefined)return [];
+  if(!record(pages)||Object.keys(pages).length>128)throw Error('Expected at most 128 page maps for review');
+  const {load,document,reference}=dependencyReader(root,{pins,frozen});
+  const result=[];
+  for(const [name,ref] of Object.entries(pages)){
+    if(typeof ref!=='string')throw Error('Expected page map path');
+    // A snapshot only contains the files the scenario actually used.
+    const {key,external}=reference(ref,'','page');
+    if((frozen||external)&&!Object.hasOwn(pins,key))continue;
+    const map=document(load(ref,'','page'),'page');
+    const {match,elements}=map;
+    if(!record(match)||!record(elements)||typeof match.url!=='string'||match.url.length>2048)continue;
+    const title=match.title??'';
+    if(typeof title!=='string'||title.length>300)continue;
+    result.push({name,url:match.url,title,elements});
+  }
+  return result;
+}
+
+export function resolveFlows(steps:unknown[], root:string, options:FlowOptions = {}) {
+  const {base,pins,otherFiles,load,document}=dependencyReader(root,options);
+  const sources:Record<string,FlowSource> = Object.create(null);
+  const resolution:Resolution[]=[];
+  const pageUses:{file:string;target:string;path:string;stamp:string}[]=[];
   function guidance(value:Layer|Fields,file:string,scope:Scope):Guidance[]{
     const files=strings(value.instructions,'instructions');
     return [
@@ -260,7 +293,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     const map=document(file,'page');
     const locator=record(map.elements) && own(map.elements,element);
     if (!record(locator)) throw Error(`Unknown page element ${target}`);
-    const stamp=createHash('sha256').update(JSON.stringify(Object.entries(locator).sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
+    const stamp=pageStamp(locator);
     pageUses.push({file,target,path,stamp});
     return locator;
   }

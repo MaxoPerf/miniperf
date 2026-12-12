@@ -1,3 +1,4 @@
+import {reviewMaps} from './flows.js';
 import {runtimeNode,checkRuntimeStep,runRuntimeStep,type Evaluator,type LiveReceipt} from './runtime-step.js';
 import {admitFreeRuntime,type FreeRuntimeOptions} from './free-runtime.js';
 import {decisionsPerRun} from './decision-budget.js';
@@ -36,6 +37,7 @@ export function liveDriver(bundle:Project,options:Settings){
   if(plans.length!==1||plans[0].browsers.length!==1)
     throw Error('Live compilation requires one scenario and one browser. Select --scenario and --browsers.');
   const plan=plans[0];
+  const maps=options.suggestions?reviewMaps(root,project.pages,plan.flowPins,plan.scenario.flowSnapshot!==undefined):[];
   const config=browserConfiguration(project,plan.scenario).options;
   if(!options.trustTools&&['executablePath','wsEndpoint','cdp'].some(key=>key in config))
     throw Error('Review the live browser connection before enabling --trust-tools');
@@ -268,7 +270,7 @@ export function liveDriver(bundle:Project,options:Settings){
       const {id,label,hooks,headers:_,save,directives,instructions,...action}=step;
       await active.setHeaders(mergeHeaders(...headers.get(path)!.map(resolve)));
       if(options.suggestions&&suggest&&action.click){
-        const draft=await pageSuggestion(active.page,action.click,plan.name,path,sensitive).catch(()=>{throw Error(path+" failed to inspect page for suggestions");});
+        const draft=await pageSuggestion(active.page,action.click,plan.name,path,sensitive,maps).catch(()=>{throw Error(path+" failed to inspect page for suggestions");});
         if(draft)options.suggestions.push(draft);
         options.signal.throwIfAborted();
       }

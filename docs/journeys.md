@@ -1209,6 +1209,27 @@ The explicit name chooses the locator. The `match` fields describe the observed 
 
 The [SDK example](../examples/journey/page-map.mjs) opts in with `suggestPages: true`. Suggestions cover unique, eligible AI clicks on buttons and links by accessible name or a simple CSS ID. Manual steps, pinned actions, masked controls and bound tunnel origins are excluded. Numeric and ID-like path components become `*`. Query strings and fragments are dropped. Inspect the remaining host, path, title and labels for private data before sharing. Resolve conflicting suggestions by hand. The compiler never applies or uploads them automatically.
 
+### Find an existing target before adding one
+
+After saving the library map above, copy `examples/journey/live.yaml` to `review.yaml` next to `library.yaml`. Add this top-level binding to the copy and leave the AI instruction in place.
+
+```yaml
+pages:
+  library: ./library.yaml
+```
+
+With the fixture still running, run `node examples/journey/page-map.mjs review.yaml` from the package root. The CLI equivalent is `miniperf compile review.yaml --live --suggest-pages --json`. Either command clicks the button. Inspect `suggestions[].matches` before editing the project.
+
+| Match | What to review |
+| --- | --- |
+| `selector` | The suggested selector equals the stored one. Expect `library.reserve-book` here. Compare the returned stamp with the element in the plan after binding it. |
+| `overlap` | An ordered locator list contains a matching ID, CSS ID or link text. Review earlier fallbacks before accepting. |
+| `label` | The accessible role and name agree but the selector differs. Check the target manually. This hint has no stamp. |
+
+Only the strongest matching group appears. Multiple candidates stay visible for review. With no matches the suggestion omits the field. To accept a match, replace the AI step with an explicit step such as `- click: library.reserve-book` and compile again.
+
+Review uses the observed origin, path and title. Case-insensitive `*` patterns match inside one path segment or anywhere in the title. Escape a literal star with a backslash. An empty title pattern matches any title. Query strings and fragments are ignored. Map inspection uses local files, or only the available pins for a snapshot. Maps read solely for review do not become execution dependencies. The review does not search workspace revision history, choose among ties or change a stored map.
+
 ### Repair one named page element
 
 Suppose a teammate fixed the Buy button and changed Cancel in the same page map. Your test needs the Buy fix now. Run [the SDK example](../examples/journey/repair.mjs) with `node examples/journey/repair.mjs` to try this in a temporary project. It needs no browser, provider or account.

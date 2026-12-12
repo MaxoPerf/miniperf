@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expandFlows, resolveFlows } from '../dist/journey/flows.js';
+import {matchElements} from '../dist/journey/page-suggestions.js';
+import { expandFlows, resolveFlows, reviewMaps } from '../dist/journey/flows.js';
 
 function project(t, files) {
   const root = mkdtempSync(join(process.cwd(), '.flow-test-'));
@@ -170,4 +171,27 @@ test('alias collisions fail before extraction and aliased variables do not becom
   const call={use:'read',with:{id:'initial'}};
   assert.throws(()=>expandFlows([{...call,save:{item:'other'}}],root),/duplicate output alias/i);
   assert.equal(expandFlows([{...call,save:{item:'id'}}],root)[1].go,'https://shop.example/${id}');
+});
+
+test('page reviews honor snapshot identities and return all overlapping candidates without private names',t=>{
+  const root=project(t,{'cart.yaml':`
+match: {url: 'https://store.example/items/*', title: 'Book \\* club'}
+elements:
+  buy: {locators: [{by: id, value: new}, {by: css, value: '#save'}]}
+  second: {locators: [{by: id, value: save}]}
+  private: {css: '#save'}
+`});
+  const pages={cart:'./folder/../cart.yaml',absent:'absent.yaml'};
+  const {pins,pageUses}=resolveFlows([{click:'cart.buy'}],root,{pages});
+  writeFileSync(join(root,'cart.yaml'),'invalid: [');
+  const maps=reviewMaps(root,pages,pins,true);
+  const review=(url,title='BOOK * CLUB')=>matchElements(maps,new URL(url),title,{css:'#save'},s=>!s.includes('private'));
+  const hits=review('https://store.example/items/99?debug=1');
+  assert.deepEqual(hits.map(h=>h.target),['cart.buy','cart.second']);
+  assert.deepEqual(hits[0],{target:'cart.buy',by:'overlap',stamp:pageUses[0].stamp});
+  assert.deepEqual(review('https://store.example/items/99','Book new club'),[]);
+  assert.deepEqual(review('http://store.example/items/99'),[]);
+  assert.deepEqual(review('https://store.example/items/99/detail'),[]);
+  assert.throws(()=>reviewMaps(root,pages,{},false),/Invalid YAML/);
+  assert.throws(()=>reviewMaps(root,{bad:'../other.yaml'},{},false),/outside project/);
 });

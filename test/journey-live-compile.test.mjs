@@ -295,3 +295,34 @@ live('activate and roll back a compiler answer offline, then replay each choice 
   assert.deepEqual(previewJourneyBundle(file),second);
   assert.deepEqual(answers,['first','second']);
 });
+
+live('live review matches declared page maps by URL, literal title and selector before label',async t=>{
+  const {root,file,options,lock,cli}=await fixture(t,{ai:'Click Reserve'});
+  const doc=parse(await readFile(file,'utf8'));
+  const shop=doc.scenarios.shop;
+  const origin=shop.steps[0].go;
+  shop.steps[0].go=origin+'/items/432?private=1';
+  const map={match:{url:origin+'/items/*',title:'Book \\* cl*'},elements:{
+    old:{role:'button',name:'Reserve',elementId:'old'},buy:{role:'button',name:'Reserve'}
+  }};
+  doc.pages={books:'books.yaml',other:'other.yaml',deep:'deep.yaml'};
+  await writeFile(join(root,'books.yaml'),stringify(map));
+  await writeFile(join(root,'other.yaml'),stringify({...map,match:{...map.match,title:'Book Club'}}));
+  await writeFile(join(root,'deep.yaml'),stringify({...map,match:{...map.match,url:origin+'/*'}}));
+  const source=stringify(doc);
+  await writeFile(file,source);
+  await compileJourney(file,options);
+  const baseline=await readFile(lock,'utf8');
+  const {suggestions}=JSON.parse((await cli('--suggest-pages','--json')).stdout);
+  const [hit]=suggestions[0].matches;
+  assert.deepEqual(suggestions[0].matches,[{target:'books.buy',by:'selector',stamp:hit.stamp}]);
+  assert.match(hit.stamp,/^[a-f0-9]{64}$/);
+  assert.equal(await readFile(file,'utf8'),source);
+  assert.equal(await readFile(lock,'utf8'),baseline);
+  assert.ok(!JSON.stringify(suggestions).includes('/items/432'));
+  delete map.elements.buy;
+  await writeFile(join(root,'books.yaml'),stringify(map));
+  const result=await compileJourney(file,{...options,suggestPages:true});
+  assert.deepEqual(result.suggestions[0].matches,[{target:'books.old',by:'label'}]);
+  assert.equal(await readFile(lock,'utf8'),baseline);
+});
