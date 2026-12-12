@@ -1,3 +1,4 @@
+import {elementSelectors} from './data-loop.js';
 import {checkLoop,createLoop} from './loops.js';
 import {decisionsPerRun} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
@@ -76,31 +77,40 @@ function checkShared(action:string,spec:Fields) {
   return name;
 }
 
-export async function executeProject({project,plans,root}:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>) {
-  const {signal,provider}=options;
-  const budget={remaining:decisionsPerRun};
-  const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
+// Shared by the executor and the offline package inspector. Only examine
+// compiled actions here. Never resolve credentials, import tools or launch a driver.
+export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
+  options:{trustTools?:boolean;evaluator:boolean;workers:number}) {
   const predicates=new Map<Fields,ReturnType<typeof condition>>();
   const sharedSteps=new Map<Fields,string>();
-  const run={id:assignment?.runId??randomUUID()};
-  const partition=assignment?.partition??{index:0,count:1};
-  const vars=createVariables(project,root,{partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
   positive(total,'local user count',10000);
-  if(!options.trustTools && (project.tools||project.mcp)) throw Error('Review project tools and enable --trust-tools to execute them');
+  const permissions=new Set<string>();
+  const browserUsers=new Set<Journey>();
+  function requireTrust(kind:string,message:string){
+    permissions.add(kind);
+    if(!options.trustTools) throw Error(message);
+  }
+  if(project.tools||project.mcp) requireTrust('tools','Review project tools and enable --trust-tools to execute them');
+  if(project.hooks) permissions.add('hooks');
   validateHooks(project.hooks,'project');
   for(const plan of plans) {
+    if(plan.scenario.hooks) permissions.add('hooks');
     validateHooks(plan.scenario.hooks,'scenario');
     const opts={...browserOptions(project.browser),...browserOptions(plan.scenario.browser)};
     if(['trace','video','har'].some(k=>k in opts)) throw Error('Use browser.recording to save artifacts under the run directory');
-    if(!options.trustTools && ['executablePath','wsEndpoint','cdp','recording'].some(k=>k in opts))
-      throw Error('Review browser paths and connections before enabling --trust-tools');
+    if(['executablePath','wsEndpoint','cdp','recording'].some(k=>k in opts))
+      requireTrust('browser-options','Review browser paths and connections before enabling --trust-tools');
     if(!plan.steps.length) throw Error(plan.name+' has no steps');
     function check(steps:unknown[]) {
       for(const value of steps) {
         const s=fields(value,'step');
-        if(!options.trustTools && ['upload','screenshot','scriptEval','storeEval','assertEval'].some(key=>key===s.action||Object.hasOwn(s,key)))
-          throw Error('Review browser files and scripts before enabling --trust-tools');
+        if(['upload','screenshot','scriptEval','storeEval','assertEval'].some(key=>key===s.action||Object.hasOwn(s,key)))
+          requireTrust('browser-actions','Review browser files and scripts before enabling --trust-tools');
+        if(s.hooks) permissions.add('hooks');
+        if(isBrowserStep(s)||s.ai!==undefined||elementSelectors(s['for-each'])||
+            (isObject(s.assert)&&Object.hasOwn(s.assert,'css'))||
+            (s.request!==undefined&&(!isObject(s.request)||Boolean(s.request.cookieTransfer)))) browserUsers.add(plan);
         validateHooks(s.hooks,s.transaction!==undefined?'transaction':'step');
         const sharedAction=Object.keys(sharedFields).find(k=>Object.hasOwn(s,k));
         const actions=['resetVariables','transaction','if','repeat','for-each','call','ai','request','assert',...Object.keys(sharedFields)];
@@ -124,7 +134,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
             if(typeof s.assert.css!=='string'||!Object.hasOwn(s.assert,'text')) throw Error('Expected CSS selector and text');
           } else predicates.set(s,condition(s.assert));
         } else if(sharedAction) {
-          if(partition.count>1) throw Error('Shared actions require a single worker');
+          if(options.workers>1) throw Error('Shared actions require a single worker');
           only(s,['id','label','hooks','save',sharedAction],sharedAction);
           const spec=fields(s[sharedAction],sharedAction);
           const isTemplate=(value:unknown)=>typeof value==='string' && value.includes('${');
@@ -135,14 +145,28 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         } else if(s.ai!==undefined) {
           const ai=fields(s.ai,'runtime action');
           checkRuntimeStep(ai,options.trustTools);
-          if(typeof provider?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
+          if(Array.isArray(ai.tools)&&ai.tools.length) permissions.add('tools');
+          if(!options.evaluator) throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
         } else if(s.call!==undefined) {
-          if(!options.trustTools) throw Error('Tool execution requires --trust-tools');
+          requireTrust('tools','Tool execution requires --trust-tools');
         }
       }
     }
     check(plan.steps);
   }
+  return {predicates,sharedSteps,total,permissions:[...permissions].sort(),browserUsers};
+}
+
+export async function executeProject({project,plans,root}:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>) {
+  const {signal,provider}=options;
+  const budget={remaining:decisionsPerRun};
+  const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
+  const run={id:assignment?.runId??randomUUID()};
+  const partition=assignment?.partition??{index:0,count:1};
+  const vars=createVariables(project,root,{partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
+  const {predicates,sharedSteps}=checkProject({project,plans},{
+    trustTools:options.trustTools,evaluator:typeof provider?.decide==='function',workers:partition.count
+  });
   await mkdir(options.directory,{recursive:true});
   const writer=await LdjsonWriter.create({directory:options.directory,
     runnerId:assignment?.runnerId,kpiFormat:assignment?'managed-v1':'saved'});

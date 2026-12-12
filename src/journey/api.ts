@@ -8,7 +8,9 @@ import {createTools} from './tools.js';
 import {compilationInputs} from './dependencies.js';
 import {resolve} from 'node:path';
 import {beginCompilation,compileSteps,lockPath,type CompileOptions} from './compile.js';
-import {executeProject} from './engine.js';
+import {estimateRuntime,sharedBudget} from './decision-budget.js';
+import {tunnelNames} from './tunnels.js';
+import {checkProject,executeProject} from './engine.js';
 import {explainProject,readProject,summarizeProject,type Project} from './project.js';
 
 type Selection={scenario?:string;browsers?:string[];directives?:string[]};
@@ -65,6 +67,26 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   signal.throwIfAborted();
   batch.commit();
   return generated;
+}
+
+export async function inspectFrozenPlan(file:string,signal:AbortSignal){
+  const bundle=readProject(file);
+  const {plans,project}=bundle;
+  const estimates=plans.map(estimateRuntime);
+  await prepare(bundle,{signal,frozen:true});
+  // Record the permissions an actual run would need. No providers or tools are created.
+  const {total,sharedSteps,permissions,browserUsers}=checkProject(bundle,{workers:1,trustTools:true,evaluator:true});
+  const executions=plans.map((plan,index)=>({
+    name:plan.name,executor:plan.executor,browsers:plan.browsers,concurrency:plan.concurrency,
+    users:plan.concurrency*plan.browsers.length,...plan.pacing,
+    browser:browserUsers.has(plan)||permissions.includes('tools')||permissions.includes('hooks'),
+    runtime:plan.resolution.some(step=>step.mode==='runtime'),decisions:estimates[index],
+    tunnels:tunnelNames(bundle,plan)
+  }));
+  const singleWorker=Boolean(project.hooks||project.tools||project.mcp||sharedSteps.size||
+    Object.hasOwn(project.variables??{},'shared')||executions.some(e=>e.runtime));
+  return {version:1 as const,executions,users:total,permissions,decisionBudget:sharedBudget(estimates),
+    maxWorkers:singleWorker?1:executions.reduce((limit,e)=>Math.min(limit,e.users),10000)};
 }
 
 export async function compileJourney(path:string,options:CompileSettings) {

@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
-import {mkdir,open,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {mkdir,mkdtemp,realpath,open,rm,writeFile} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {z} from 'zod';
@@ -89,6 +90,21 @@ export async function inspectJourneyBundle(path:string){
   return (await load(path)).summary;
 }
 
+export async function inspectFrozenJourneyBundle(path:string,revision?:string,signal=AbortSignal.timeout(30000)){
+  signal.throwIfAborted();
+  const bundle=await load(path);
+  const {summary}=bundle;
+  if(revision!==undefined) verify(summary.revision,revision);
+  const root=await mkdtemp(join(await realpath(tmpdir()),'mp-inspect-'));
+  try {
+    const project=join(root,'source');
+    await restoreJourney(bundle,project,summary.revision);
+    const {inspectFrozenPlan}=await import('./api.js');
+    const plan=await inspectFrozenPlan(join(project,summary.entry),signal);
+    return {...summary,plan};
+  } finally {await rm(root,{recursive:true,force:true});}
+}
+
 export async function diffJourneyBundle(file:string,path:string){
   const remote=await inspectJourneyBundle(path);
   const local=previewJourneyBundle(file);
@@ -137,7 +153,7 @@ export async function restoreJourney(bundle:ReturnType<typeof checked>,destinati
 
 const help=`miniperf project pin-flows [project.yaml] --scenario NAME [--restore SNAPSHOT | --only PINNED_PATH | --element PAGE.NAME] [--show-source] [--apply --revision SHA256]
 miniperf project pack [project.yaml] [--output FILE --revision SHA256]
-miniperf project inspect BUNDLE
+miniperf project inspect BUNDLE [--frozen [--revision SHA256]]
 miniperf project report RESULTS_DIRECTORY [--output FILE]
 miniperf project diff BUNDLE [project.yaml]
 miniperf project unpack BUNDLE --output NEW_DIRECTORY --revision SHA256
@@ -145,13 +161,14 @@ Use --json for automation. No command starts a test.`;
 
 export async function exchangeCommand(args:string[]){
   const {positionals:[action,path,local,...extra],values}=parseArgs({args,allowPositionals:true,options:{
-    element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
+    frozen:{type:'boolean'},element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
     json:{type:'boolean'},help:{type:'boolean',short:'h'},output:{type:'string',short:'o'},revision:{type:'string'}
   }});
   if(!action||values.help){console.log(help);return 0;}
   const {output,revision}=values;
   const entry='miniperf.yaml';
   if(extra.length||local!==undefined&&action!=='diff'||output===''||revision==='') throw Error(help);
+  if(values.frozen&&action!=='inspect') throw Error(help);
   if(action==='pin-flows'){
     const {scenario,apply,restore,only,element}=values;
     if(output||!scenario||Boolean(apply)!==Boolean(revision)) throw Error(help);
@@ -189,6 +206,11 @@ export async function exchangeCommand(args:string[]){
       }
       if(output) console.log('Saved '+output);
     }
+    return 0;
+  }
+  if(values.frozen&&path&&!output){
+    const inspection=await inspectFrozenJourneyBundle(path,revision);
+    console.log(JSON.stringify(inspection,null,values.json?0:2));
     return 0;
   }
   if(Boolean(output)!==Boolean(revision)) throw Error(help);

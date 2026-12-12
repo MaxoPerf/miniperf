@@ -428,6 +428,30 @@ The report marks its provenance as external and untrusted. These commands work o
 
 For a local agent, use the read-only MCP tool `project_manifest` with a workspace-relative YAML path. It returns a revision, byte size, file count and binding counts. Use `results_export_preview` with a relative results directory to get the report identity, provenance and summary statistics. Both tools omit source, filenames and raw evidence. The CLI handles writing the reviewed files.
 
+## Check a packed run before allocating workers
+
+Compile the project first, then pack it with its lock. Inspect exactly the bundle you intend to run. The optional revision argument protects against inspecting a different valid bundle.
+
+```sh
+node dist/cli.js project inspect library.json --frozen --revision REVISION --json
+```
+
+The check restores the archive into a private temporary directory and runs the same frozen compiler and structural checks as replay. It removes the temporary checkout on exit. A changed flow with an old lock fails even when the archive digest is valid. Recompile from reviewed source and pack again.
+
+Read `plan.executions` in order. A concurrency of three on two browsers contributes six users. `plan.users` totals the matrix across executions. `plan.maxWorkers` limits partitioning. Capacity still needs separate approval. A project with shared actions, runtime decisions or project tools needs a single worker. Inspect the browser flag even when an execution is labeled HTTP. A cookie transfer can require a browser.
+
+```js
+import {inspectFrozenJourneyBundle} from '@maxoperf/miniperf';
+
+const {plan, bindings} = await inspectFrozenJourneyBundle('library.json', reviewedRevision);
+for (const execution of plan.executions) {
+  console.log(execution.name, execution.users, execution.browsers, execution.tunnels);
+}
+console.log(plan.decisionBudget, plan.permissions, bindings);
+```
+
+Agents can use the result to explain runtime decision estimates and request missing bindings. An unknown estimate stays unknown. No tools, browsers, network requests or inference providers run during inspection. Names and file paths may be private. Do not treat the report as permission to execute a project or as proof of provider access, browser availability or final cost.
+
 ## Exchange projects with MaxoPerf
 
 These development commands require the matching MaxoPerf project API. Use a project where you can edit tests. Set MAXOPERF_ORIGIN to the HTTPS API origin without a path, ACCOUNT_ID and PROJECT_ID to the destination identifiers, and MAXOPERF_TOKEN to your bearer token in the environment. Keep the token out of YAML and shell history. HTTP is available only on loopback for local development.

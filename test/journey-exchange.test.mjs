@@ -68,3 +68,58 @@ test('report reads an existing directory and leaves execution counts untouched',
   assert.deepEqual(JSON.parse(await readFile(join(dir,'report.json'),'utf8')),report);
   assert.deepEqual(await readFile(metrics),before);
 });
+
+test('frozen inspection binds the exact archive, accounts for all users and rejects dependency drift',async t=>{
+  const {dir,cli}=await workspace(t);
+  const {inspectFrozenJourneyBundle}=await import('../dist/index.js');
+  const source={execution:[
+    {scenario:'api',executor:'http',concurrency:4,iterations:2},
+    {scenario:'ui',executor:'journey',concurrency:3,duration:'4s'}
+  ],scenarios:{
+    api:{steps:[{use:'./shop.yaml'}]},
+    ui:{browsers:['firefox','chrome'],steps:[{if:true,then:[{go:'http://127.0.0.1:1/private'}]}]}
+  }};
+  await writeFile(join(dir,'miniperf.yaml'),JSON.stringify(source));
+  await cli('compile');
+  const pack=async name=>{
+    const {revision}=await cli('project','pack');
+    await cli('project','pack','--output',name,'--revision',revision);
+    return revision;
+  };
+  const revision=await pack('bundle.json');
+  const path=join(dir,'bundle.json');
+  const before=await readFile(path);
+  const inspected=await cli('project','inspect','bundle.json','--frozen','--revision',revision);
+  assert.deepEqual(inspected,await inspectFrozenJourneyBundle(path,revision));
+  assert.deepEqual(inspected.bindings.secret,['PASS']);
+  assert.equal(inspected.plan.users,10);
+  assert.equal(inspected.plan.maxWorkers,4);
+  assert.deepEqual(inspected.plan.executions.map(e=>[e.name,e.executor,e.users,e.browser,e.durationMs,e.iterations]),
+    [['api','http',4,false,null,2],['ui','journey',6,true,4000,null]]);
+  assert.doesNotMatch(JSON.stringify(inspected),/never-export-this|127\.0\.0\.1|private/);
+  assert.deepEqual(await readFile(path),before);
+  await assert.rejects(inspectFrozenJourneyBundle(path,'0'.repeat(64)),/revision/);
+  await writeFile(join(dir,'shop.yaml'),'steps: [{assert: true}]');
+  await pack('stale.json');
+  await assert.rejects(cli('project','inspect','stale.json','--frozen'),/drift|stale/);
+  assert.deepEqual(await inspectFrozenJourneyBundle(path),inspected);
+});
+
+test('frozen inspection lists runtime, tool and tunnel requirements without invoking them',async t=>{
+  const {dir,cli}=await workspace(t);
+  const source={execution:[{scenario:'cart',concurrency:3}],tools:{local:{module:'./never.mjs'}},
+    scenarios:{cart:{steps:[{go:'${tunnel.shop}/cart'},{call:'local.check'},
+      {ai:{action:'assert',mode:'runtime',instruction:'Private assertion'}}]}}};
+  await writeFile(join(dir,'never.mjs'),"throw Error('Do not load me');");
+  await writeFile(join(dir,'miniperf.yaml'),JSON.stringify(source));
+  await cli('compile');
+  const {revision}=await cli('project','pack');
+  await cli('project','pack','--output','bundle.json','--revision',revision);
+  const {plan}=await cli('project','inspect','bundle.json','--frozen');
+  assert.deepEqual(plan.permissions,['tools']);
+  assert.equal(plan.executions[0].runtime,true);
+  assert.deepEqual(plan.executions[0].tunnels,['shop']);
+  assert.equal(plan.executions[0].decisions.initialDecisions,3);
+  assert.equal(plan.maxWorkers,1);
+  assert.doesNotMatch(JSON.stringify(plan),/Private assertion/);
+});
