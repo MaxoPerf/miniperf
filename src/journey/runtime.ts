@@ -108,7 +108,7 @@ export async function visibleClickTargets(page:Page){
   } finally {await handle.dispose();}
 }
 
-async function capture(page:Page,url:string,deadline:number) {
+async function capture(page:Page,url:string,deadline:number,signal:AbortSignal) {
   if(page.url()!==url) throw new RuntimeFailure('TARGET_CHANGED');
   const handle=await page.evaluateHandle(snapshot,mask);
   try {
@@ -116,8 +116,17 @@ async function capture(page:Page,url:string,deadline:number) {
     // Glyph antialiasing and focus outlines can spill outside a rectangular
     // mask. Suppress the underlying paint only during capture. Keep the opaque
     // masks and the exact comparison of all pixels and target identities.
-    const style=mask+'{transition:none!important;opacity:0!important;outline:none!important}';
-    const png=await page.screenshot({mask:[page.locator(mask)],maskColor:'#000',scale:'css',style,timeout:Math.max(1,deadline-Date.now())});
+    // Request a fresh composited layer during masked capture so Chromium
+    // doesn't reuse tiles containing a shadow beyond the redacted box.
+    const style=mask+'{transition:none!important;opacity:0!important;outline:none!important}'+
+      (metadata.masks.length?'html{will-change:opacity!important}':'');
+    const shot=()=>page.screenshot({mask:[page.locator(mask)],maskColor:'#000',scale:'css',style,timeout:Math.max(1,deadline-Date.now())});
+    const png=await shot().catch((error:unknown)=>{
+      // Retry only a failed Chrome capture, within the original decision deadline.
+      if(!(error instanceof Error)||!error.message.includes('Protocol error (Page.captureScreenshot): Unable to capture screenshot')||
+          signal.aborted||Date.now()>=deadline||page.url()!==url) throw error;
+      return shot();
+    });
     if(png.length>2*1024*1024 || png.readUInt32BE(16)!==metadata.viewport.width || png.readUInt32BE(20)!==metadata.viewport.height)
       throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
     const verify=await page.evaluateHandle(snapshot,mask);
@@ -208,7 +217,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
       throw new RuntimeFailure('NOT_AUTHORIZED');
     while(decisions<decisionsPerStep) {
       signal.throwIfAborted();
-      const before=await capture(page,url,deadline);
+      const before=await capture(page,url,deadline,signal);
       try {
         signal.throwIfAborted();
         const observationId=randomUUID();
@@ -247,7 +256,7 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
           return;
         }
         if(result.op==='uncertain')throw new RuntimeFailure('TARGET_UNCERTAIN');
-        const fresh=await capture(page,url,deadline);
+        const fresh=await capture(page,url,deadline,signal);
         try {
           if(!isDeepStrictEqual(fresh.metadata,before.metadata) || !fresh.png.equals(before.png) ||
             !await before.handle.evaluate((s,b)=>s.targets.every((el,i)=>el===b.targets[i]),fresh.handle))

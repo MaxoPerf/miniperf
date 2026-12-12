@@ -142,3 +142,36 @@ test('redacted text cannot paint outside its mask or change evidence through a s
   assert.equal(await read(),'sensitive-value');
   assert.match(await article.evaluate(el=>getComputedStyle(el).textShadow),/0, 0, 255/);
 });
+
+test('one transient Chrome capture failure after inference retries only the screenshot',native,async t=>{
+  const page=await shop(t);
+  const screenshot=page.screenshot.bind(page);
+  const failure=new Error('page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot');
+  const stop=new AbortController();
+  let shots=0,decisions=0;
+  const click=()=>evaluateRuntime(step('act'),page,async(_,e)=>{
+    decisions++;
+    return select(e,'Purchase');
+  },stop.signal);
+  page.screenshot=async options=>{
+    if(++shots===2) throw failure;
+    return screenshot(options);
+  };
+  await click();
+  assert.equal(shots,3);
+  assert.equal(decisions,1);
+  assert.equal(await page.evaluate(()=>window.count),1);
+
+  shots=0;
+  page.screenshot=async()=>{shots++;throw failure};
+  await assert.rejects(click(),/EVIDENCE_UNAVAILABLE/);
+  assert.equal(shots,2);
+  page.screenshot=async()=>{shots++;throw new Error('unrelated error')};
+  await assert.rejects(click(),/EVIDENCE_UNAVAILABLE/);
+  assert.equal(shots,3);
+  page.screenshot=async()=>{shots++;stop.abort();throw failure};
+  await assert.rejects(click(),/CANCELLED/);
+  assert.equal(shots,4);
+  assert.equal(decisions,1);
+  assert.equal(await page.evaluate(()=>window.count),1);
+});
