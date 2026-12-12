@@ -130,7 +130,7 @@ Use one frozen project revision, one manifest and one run ID across the entire g
 
 The first worker runs users 1 and 3. The second runs user 2. Expect six completed iterations in total. User numbering continues across browser slots and executions. Dataset rows are divided by the same zero-based remainder. With per-iteration allocation, size each slice for its own busiest worker. Supply each index exactly once. A duplicate index repeats load and missing indices leave gaps. An unpartitioned worker runs the entire project.
 
-Every execution must have at least as many user slots (concurrency times browsers) as workers. Browser overrides, shared actions and variables, run hooks, tool declarations and runtime AI require a single worker.
+Every execution must have at least as many user slots (concurrency times browsers) as workers. Browser overrides, shared actions and variables, run hooks and tool declarations require a single worker. Partitioned runtime AI requires a managed broker and a shared release timestamp.
 
 ### Time a distributed run
 
@@ -277,7 +277,9 @@ Read each matrix row as one writer and one reader. A reader must validate every 
 
 This Linux worker integration is for operators testing a pinned MiniPerf release. Use [managed runtime approval](journeys.md#approve-managed-runtime-ai) with the matching MaxoPerf API.
 
-The supervisor launches a single frozen worker with its run ID, runner ID and scenario manifest. It supplies a private Unix socket and one handshake secret through `MAXOPERF_RUNTIME_AI_SOCKET` and `MAXOPERF_RUNTIME_AI_HANDSHAKE`. The CLI consumes both before reading environment bindings or starting a browser. Keep both out of YAML, saved configurations and logs. The signed HTTP credential stays in the supervisor.
+For a synchronized group, each worker has its own supervisor and broker credential. Fleet checks that every grant describes the same approved step catalog. Workers consume a single decision budget in MaxoPerf and use the same release timestamp to schedule load.
+
+Each supervisor launches one frozen worker with its run ID, runner ID and scenario manifest. It supplies a private Unix socket and one handshake secret through `MAXOPERF_RUNTIME_AI_SOCKET` and `MAXOPERF_RUNTIME_AI_HANDSHAKE`. The CLI consumes both before reading environment bindings or starting a browser. Keep both out of YAML, saved configurations and logs. The signed HTTP credential stays in the supervisor.
 
 1. For each runtime visit MiniPerf opens a connection. It presents the handshake, browser ID and [step ID](journeys.md#match-runtime-decisions-to-yaml). It checks the returned run, runner, action, operation and allowed page origin before sending an observation.
 2. The supervisor receives masked screenshots and bounded metadata. It resolves the approved instruction on the server. No local instruction text, typed value or read result travels in the decision request. Review visible page content for sensitive data. This version requires an empty variable reference list and disables tool and provider overrides.
