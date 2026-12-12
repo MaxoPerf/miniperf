@@ -1,3 +1,4 @@
+import {tunnelNames} from './tunnels.js';
 import {estimateRuntime,sharedBudget} from './decision-budget.js';
 import {readSnapshot,type Pins} from './flow-storage.js';
 import {parsePacing} from './pacing.js';
@@ -90,12 +91,13 @@ export function countSteps(steps:unknown[]):number {
   },0);
 }
 
-export function explainProject(bundle:Project,showGuidance=false){
+export function explainProject(bundle:Project,showGuidance=false,profile?:string){
   const summaries=summarizeProject(bundle);
   const estimates=bundle.plans.map(estimateRuntime);
   const runBudget=sharedBudget(estimates);
   return summaries.map((summary,index)=>({...summary,
     ...(bundle.plans[index].scenario.flowSnapshot?{flowSnapshot:bundle.plans[index].scenario.flowSnapshot}:{}),
+    tunnels:tunnelNames(bundle,bundle.plans[index],profile),
     runtimeAI:{...estimates[index],runBudget},
     resolution:bundle.plans[index].resolution.map(({guidance,...item})=>({
       ...item,guidance:guidance.map(({text,...origin})=>showGuidance?{...origin,text}:origin)

@@ -14,7 +14,7 @@ function checkKey(key: string) {
 }
 
 function lookup(scope: Scope, path: string): unknown {
-  if (path === 'env' || path === 'secret') throw new Error('Use a named credential reference');
+  if (path === 'env' || path === 'secret' || path === 'tunnel') throw new Error('Use a named credential reference');
   let value: unknown = scope;
   for (const part of path.split('.')) {
     checkKey(part);
@@ -55,7 +55,7 @@ function visit(value:unknown,scope:Scope,ancestors:Set<object>):unknown {
   });
 }
 
-const readOnly = new Set(['config', 'env', 'secret', 'run', 'data', 'shared']);
+const readOnly = new Set(['config', 'env', 'secret', 'tunnel', 'run', 'data', 'shared']);
 const reserved = new Set([...readOnly, 'user', 'scenario', 'iteration', 'step', 'flow']);
 export function assign(scope: Scope, path: string, value: unknown): void {
   const keys = path.split('.');
@@ -173,6 +173,7 @@ export interface VariableOptions {
   profile?: string;
   env?: Record<string, string | undefined>;
   secrets?: Record<string, string>;
+  tunnel?: Record<string,string>;
   run?: Scope;
   /** Zero-based runner partition of the dataset, assigned before starting users. */
   partition?: {index:number; count:number};
@@ -236,11 +237,7 @@ function declare(target:Scope, definitions:Scope, scope:Scope):()=>void {
   return ()=>{ for (const key of keys) void target[key]; };
 }
 
-export function createVariables(project:Scope,root:string,options:VariableOptions={}) {
-  const partition=options.partition??{index:0,count:1};
-  if (!Number.isSafeInteger(partition.index) || !Number.isSafeInteger(partition.count) ||
-      partition.index<0 || partition.index>=partition.count) throw new Error('Invalid dataset partition');
-  const datasets=Object.entries(mapping(project.datasets,'datasets')).map(([name,spec])=>dataset(name,spec,root,partition));
+export function profileValues(project:Scope,profile?:string){
   const profiles=mapping(project.profiles,'profiles');
   const raw={...mapping(project.config,'config')};
   const sources:Record<string,string>=Object.fromEntries(Object.keys(raw).map(key=>[key,'config']));
@@ -261,8 +258,18 @@ export function createVariables(project:Scope,root:string,options:VariableOption
     active.delete(name);
     applied.add(name);
   }
-  if (options.profile!==undefined) apply(options.profile);
+  if (profile!==undefined) apply(profile);
+  return {raw,sources};
+}
+
+export function createVariables(project:Scope,root:string,options:VariableOptions={}) {
+  const partition=options.partition??{index:0,count:1};
+  if (!Number.isSafeInteger(partition.index) || !Number.isSafeInteger(partition.count) ||
+      partition.index<0 || partition.index>=partition.count) throw new Error('Invalid dataset partition');
+  const datasets=Object.entries(mapping(project.datasets,'datasets')).map(([name,spec])=>dataset(name,spec,root,partition));
+  const {raw,sources}=profileValues(project,options.profile);
   const base={
+    tunnel:Object.freeze({...options.tunnel}),
     env:Object.freeze({...options.env}),
     secret:Object.freeze({...options.secrets}),
     run:Object.freeze(structuredClone(options.run??{})),

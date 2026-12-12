@@ -14,7 +14,7 @@ type Target={role:'button'|'link';name:string};
 export type LiveEvidence={targets:Target[]};
 type Settings={
   onQuestion?:QuestionHandler;signal:AbortSignal;trustTools?:boolean;allowGenerated?:boolean;sharePage?:boolean;
-  profile?:string;env?:Record<string,string>;secrets?:Record<string,string>;
+  tunnel?:Record<string,string>;profile?:string;env?:Record<string,string>;secrets?:Record<string,string>;
 };
 
 // The browser is intentionally opt-in. Never infer a control-flow path or replay
@@ -53,7 +53,7 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
   preflight(plan.steps,'steps',[project.headers,plan.scenario.headers]);
   const run={id:randomUUID()};
   const cookies=new Map<string,string>();
-  const vars=createVariables(project,root,{profile:options.profile,env:options.env,secrets:options.secrets,run});
+  const vars=createVariables(project,root,{tunnel:options.tunnel,profile:options.profile,env:options.env,secrets:options.secrets,run});
   const tools=options.trustTools?createTools(project,root,options.signal):undefined;
   const scope=vars.user(1,plan.scenario)(1);
   const resolve=(v:unknown)=>interpolate(v,scope);

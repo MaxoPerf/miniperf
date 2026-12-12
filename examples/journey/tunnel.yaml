@@ -1,0 +1,11 @@
+version: 1
+name: Library through a named tunnel
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - go: "${tunnel.library}/record"
+      - ai: "Click #reserve"
+      - assertText:
+          css: "#status"
+          expected: Reserved

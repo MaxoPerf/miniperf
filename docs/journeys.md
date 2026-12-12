@@ -614,3 +614,38 @@ console.log(report.completed);
 The client first sends a fresh run identifier and hashes of up to 256 distinct runtime instructions. During evaluation it sends the instruction with effective guidance, a masked screenshot and visible element facts. Visible content can still contain private information. Mark sensitive page regions with `data-runtime-ai-redact` and keep secrets out of instructions. The typed input value stays local. Hosted tool calls are currently unsupported and cause a preflight error.
 
 With `--json`, usage events go to stderr and the run summary goes to stdout. `remaining` is the run budget and `freeRemaining` is the currently available free capacity. Daily capacity is shared by clients at the same network address and subject to a global limit. `resetAt` is UTC. The client closes its short-lived session when the run finishes. If capacity runs out, wait for the reset or explicitly select another evaluator. MiniPerf never buys additional capacity, retries a decision or switches providers on your behalf.
+
+## Reach a local application through a named tunnel
+
+Use `${tunnel.library}` wherever a journey needs the library origin. The [example](../examples/journey/tunnel.yaml) clicks Reserve and checks the result. Keep the fixture running in one terminal and try this from the checkout root in another.
+
+```sh
+export LIBRARY=http://127.0.0.1:41417
+node dist/cli.js plan examples/journey/tunnel.yaml --explain
+node dist/cli.js compile examples/journey/tunnel.yaml --live --tunnel library=LIBRARY
+node dist/cli.js run examples/journey/tunnel.yaml --frozen --tunnel library=LIBRARY --json
+```
+
+Check for one completed iteration. Live compilation also clicks the button, so use disposable data. Planning lists required names without connecting. The selected profile and flows determine which names you need. Supply each once. Replace the environment value with an existing HTTPS tunnel origin to use a remote endpoint. Omit paths, credentials and query strings. Only loopback allows HTTP. You own the lifetime of an existing endpoint.
+
+**Public exposure requires an explicit choice.** With `@maxoperf/tunnel` installed alongside MiniPerf, replacing `--tunnel library=LIBRARY` with `--expose library=41417` makes the whole local HTTP service publicly accessible through a temporary guest tunnel. Only use this for disposable services safe for public access. A guest warning page can interrupt browser automation. Use a configured authenticated tunnel for unattended browser runs. Managed assignments reject local port exposure.
+
+For a token-backed session in Node, install both packages and supply a fresh handle per invocation. Keep the token outside the project.
+
+```js
+import tunnel from '@maxoperf/tunnel';
+import {runJourney} from '@maxoperf/miniperf';
+
+const token = process.env.LIBRARY_TUNNEL_TOKEN;
+if (!token) throw Error('Set LIBRARY_TUNNEL_TOKEN');
+const library = () => tunnel.runTunnelClient({
+  host: '127.0.0.1', port: 41417, server: 'app.maxoperf.com:443',
+  token, maxReconnects: 0
+});
+await runJourney('examples/journey/tunnel.yaml', {
+  frozen: true, tunnels: {library}, signal: AbortSignal.timeout(60000),
+  directory: 'library-results'
+});
+```
+
+The SDK waits up to 20 seconds for each handle, then shares its origin across the invocation. It closes acquired handles on exit, including partial startup failure. If a session disconnects, execution stops. Check the target for partial writes before starting a new run. Review logs, traces and screenshots for resolved origins before sharing artifacts. Cloud operators must provide their own bindings. Uploading YAML does not forward a port.

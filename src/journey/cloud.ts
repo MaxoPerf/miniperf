@@ -122,7 +122,7 @@ function manifest(bundle:Bundle) {
   const {bindings}=bundle.summary;
   const missing=(keys:string[])=>keys.filter(key=>!Object.hasOwn(process.env,key));
   const localReferences=Object.entries(bundle.payload.files).filter(([,data])=>
-    /\b(?:localhost|127\.0\.0\.1)\b|\[::1\]|\b(?:cdp|wsEndpoint|executablePath|tunnel)\s*:/i.test(Buffer.from(data,'base64').toString())
+    /\b(?:localhost|127\.0\.0\.1)\b|\[::1\]|\b(?:cdp|wsEndpoint|executablePath|tunnel)\s*:|\$\{tunnel\./i.test(Buffer.from(data,'base64').toString())
   ).map(([name])=>name);
   return {...bundle.summary,missingLocalBindings:{secret:missing(bindings.secret),env:missing(bindings.env)},localReferences};
 }

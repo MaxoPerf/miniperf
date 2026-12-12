@@ -21,6 +21,7 @@ import type {createProvider} from './provider.js';
 
 interface RunOptions {
   directory:string;
+  tunnel?:Record<string,string>;
   controls?:ActiveControlRegistry;
   maxResponseBytes?:number;
   signal:AbortSignal;
@@ -94,7 +95,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   const predicates=new Map<Fields,ReturnType<typeof condition>>();
   const sharedSteps=new Map<Fields,string>();
   const run={id:assignment?.runId??randomUUID()};
-  const vars=createVariables(project,root,{profile:options.profile,secrets:options.secrets,env:options.env,run});
+  const vars=createVariables(project,root,{tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
   positive(total,'local user count',10000);
   if(!options.trustTools && (project.tools||project.mcp)) throw Error('Review project tools and enable --trust-tools to execute them');
@@ -346,7 +347,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   }
   let id=0;
   const runTools=options.trustTools&&project.hooks?createTools(project,root,signal):undefined;
-  const state={run,config:vars.config,shared:vars.shared.values,env:options.env??{},secret:options.secrets??{}};
+  const state={run,tunnel:options.tunnel??{},config:vars.config,shared:vars.shared.values,env:options.env??{},secret:options.secrets??{}};
   const hooks=lifecycle(project,root,signal,runTools,()=>state,()=>({run}));
   try {
     return await hooks.phase('Run',async()=>{

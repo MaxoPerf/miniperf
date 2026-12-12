@@ -1,3 +1,4 @@
+import {cliTunnels} from './tunnels.js';
 import {terminalQuestions} from './questions.js';
 import {takeControlOptions} from '../controls/environment.js';
 import {serveControlIpc} from '../controls/ipc.js';
@@ -25,6 +26,8 @@ const help = `miniperf plan|compile|run [project.yaml]
   --progress            Stream AI compilation decisions on stderr
   --scenario NAME       Select one scenario
   --browsers LIST       Comma-separated browser matrix
+  --tunnel NAME=ENV     Bind a ready tunnel origin from an environment variable
+  --expose NAME=PORT    Publish a loopback port through a temporary public tunnel
   --profile NAME        Select configuration profile
   --frozen              Require reviewed AI actions without recompiling
   --provider NAME       Use the same provider for both phases
@@ -57,13 +60,16 @@ export async function journeyCommand(command:string,args:string[]) {
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
-    secret:{...str,multiple:true},env:{...str,multiple:true}
+    tunnel:{...str,multiple:true},expose:{...str,multiple:true},secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
   if(v.ask&&(command!=='compile'||!v.live)) throw Error('Use --ask with compile --live');
   if(v.help){console.log(help);return 0;}
   if(positionals.length>1) throw Error('Expected one project file');
   const file=resolve(positionals[0]??'miniperf.yaml');
-  const selection={directives:v.directive,scenario:v.scenario,browsers:v.browsers?.split(',')};
+  if(v.expose&&assignmentFromEnv())throw Error('Managed assignments cannot expose local ports');
+  if(v.live&&(v.preview||v.frozen))throw Error('Live compilation cannot use preview or frozen mode');
+  if((v.tunnel||v.expose)&&command!=='run'&&!v.live)throw Error('Use tunnel bindings with run or compile --live');
+  const selection={profile:v.profile,directives:v.directive,scenario:v.scenario,browsers:v.browsers?.split(',')};
   const selected=v.step!==undefined||v.until!==undefined;
   if(command!=='compile'&&(selected||v.changed||v.preview||v.progress||v.live||v['share-page'])) throw Error('Use compile for partial selection, progress or preview');
   if(command!=='plan'&&(v.explain||v['show-guidance'])) throw Error('Use plan for --explain and --show-guidance');
@@ -89,6 +95,7 @@ export async function journeyCommand(command:string,args:string[]) {
       (s.rampMs?' · ramp '+s.rampMs+' ms':'')+
       (s.durationMs?' · duration '+s.durationMs+' ms':'')+
       (s.arrivalRate?' · '+s.arrivalRate+' starts/s':'')+' · '+s.browsers.join(', '));
+      if(s.tunnels?.length) console.log('  Required tunnels · '+s.tunnels.join(', '));
       if(s.runtimeAI){
         const {initialDecisions,peakDemand,perIteration}=s.runtimeAI;
         console.log('  Runtime AI · '+quantity(perIteration,'step')+' per user iteration · '+
@@ -128,7 +135,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const free=runtime?.provider==='maxoperf';
     if(free&&(runtime.key||runtime.model)) throw Error('Free runtime does not accept a model or API key');
     const source=shared??compiler;
-    const settings={...selection,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:bindings(v.env),
+    const settings={...selection,tunnels:v.tunnel||v.expose?cliTunnels(v.tunnel,v.expose):undefined,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:bindings(v.env),
       frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
       freeRuntime:free?{origin:runtime.endpoint,onUsage:(usage:{remaining:number;freeRemaining:number;resetAt:string})=>
         console.error(v.json?JSON.stringify({runtimeAI:usage}):'Free decisions remaining '+usage.freeRemaining+' · run remaining '+usage.remaining+' · reset '+usage.resetAt)}:undefined,

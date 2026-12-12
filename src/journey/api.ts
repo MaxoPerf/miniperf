@@ -1,3 +1,4 @@
+import {validateTunnels,withTunnels,type TunnelBindings} from './tunnels.js';
 import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtime.js';
 import {bindAssignment,type Assignment} from './managed.js';
 import {liveDriver} from './live-compile.js';
@@ -11,19 +12,19 @@ import {explainProject,readProject,summarizeProject,type Project} from './projec
 type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Provider=Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & {supportsVision?:boolean};
-type Settings=Selection & {provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
+type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
 type CompileSettings=Settings & {onQuestion?:import('./questions.js').QuestionHandler;live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
 
-type PlanOptions=Selection & {explain?:boolean;showGuidance?:boolean};
+type PlanOptions=Selection & {profile?:string;explain?:boolean;showGuidance?:boolean};
 export function planJourney(path:string,options:PlanOptions & {explain:true}):ReturnType<typeof explainProject>;
-export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<typeof summarizeProject>[number] & Partial<Pick<ReturnType<typeof explainProject>[number],'resolution'|'runtimeAI'>>>;
+export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<typeof summarizeProject>[number] & Partial<Pick<ReturnType<typeof explainProject>[number],'resolution'|'runtimeAI'|'tunnels'>>>;
 export function planJourney(path:string,options:PlanOptions={}) {
   if(options.showGuidance&&!options.explain) throw Error('Use --explain with --show-guidance');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
-  return options.explain?explainProject(bundle,options.showGuidance):summarizeProject(bundle);
+  return options.explain?explainProject(bundle,options.showGuidance,options.profile):summarizeProject(bundle);
 }
 
-async function prepare(bundle:Project,options:CompileSettings) {
+async function prepare(bundle:Project,options:CompileSettings & {tunnel?:Record<string,string>}) {
   if(options.provider&&options.compileProvider) throw Error('Choose a shared provider or separate providers');
   const compiler=options.compileProvider??options.provider;
   if(options.compileProvider&&typeof options.compileProvider.compile!=='function') throw Error('Compiler must implement compile');
@@ -65,16 +66,20 @@ async function prepare(bundle:Project,options:CompileSettings) {
 export async function compileJourney(path:string,options:CompileSettings) {
   if('runtimeProvider' in options&&options.runtimeProvider!==undefined) throw Error('Runtime providers require run');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
-  const generated=await prepare(bundle,options);
+  if(options.tunnels&&!options.live) throw Error('Tunnel bindings require live compilation');
+  if(options.live&&(options.preview||options.frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
+  const generated=options.live?await withTunnels(bundle,options.tunnels,options.signal,options.profile,
+    (tunnel,signal)=>prepare(bundle,{...options,tunnel,signal})):await prepare(bundle,options);
   const scenarios=summarizeProject(bundle);
   return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated};
 }
 
-export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'> & {freeRuntime?:FreeRuntimeOptions;runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment}) {
+export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'> & {freeRuntime?:FreeRuntimeOptions;runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment}) {
   if(options.controls&&!options.assignment) throw Error('Journey controls require a managed assignment');
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
+  validateTunnels(bundle,options.tunnels,options.profile);
   const {provider,compileProvider,runtimeProvider,providerId,signal,frozen}=options;
   if(provider&&(compileProvider||runtimeProvider)) throw Error('Choose a shared provider or separate providers');
   if(options.freeRuntime){
@@ -91,10 +96,12 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(generated.length&&!frozen&&!options.allowGenerated) {
     throw Error('Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
   }
-  const session=options.freeRuntime?await admitFreeRuntime(bundle,options.freeRuntime,signal):undefined;
-  try {
-    return await executeProject(bundle,{...options,provider:session??evaluator},assignment);
-  } finally {
-    if(session) await session.close().catch(()=>process.emitWarning('Free runtime session closure was not confirmed. It will expire automatically.'));
-  }
+  return withTunnels(bundle,options.tunnels,signal,options.profile,async(tunnel,signal)=>{
+    const session=options.freeRuntime?await admitFreeRuntime(bundle,options.freeRuntime,signal):undefined;
+    try {
+      return await executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator},assignment);
+    } finally {
+      if(session) await session.close().catch(()=>process.emitWarning('Free runtime session closure was not confirmed. It will expire automatically.'));
+    }
+  });
 }
