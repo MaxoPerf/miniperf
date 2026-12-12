@@ -17,7 +17,7 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `jmeter` | Generated HTTP flows and existing JMX, including assertions, loops, includes, variables and [CSV data sources](jmeter-csv.md) | CSV or XML JTL. A successful HTTP status can accompany a failed assertion. XML can supply the failed exchange. |
 | `k6` | Generated HTTP and native JavaScript | Native HTTP duration points and tags. Script thresholds retain their own verdict. Generated HTTP can capture failed exchanges. |
 | `gatling` | A Java simulation in a Maven project or [generated HTTP requests](gatling-generated.md) | The binary simulation log supplies measured labels and durations. Generated checks distinguish native HTTP failures and explicit assertion failures. A generic KO can lack the failure class. |
-| `locust` | Python locustfile making HTTP requests, including [resizable local sessions](live-control.md#authored-locust-http-sessions) | The request listener records individual requests, duration and native verdict. |
+| `locust` | [YAML requests](#run-a-locust-request-list) or a Python locustfile, including [resizable local sessions](live-control.md#authored-locust-http-sessions) | The request listener records individual requests, duration and native verdict. |
 | `molotov` | Python scenario with multiple requests and processes | Worker events separate HTTP requests from scenario exceptions. [How the reader finalizes the last record](results.md#end-of-a-molotov-json-report). |
 | `ab` | Fixed HTTP GET, including concurrent and keep-alive requests | A [pinned ApacheBench build](../examples/apachebench/README.md) records each response status with its native timing and can capture failed exchanges. Stock GNUplot timings are sorted by duration. A single fixed-count plaintext HTTP request has an attributable status. A fixed plaintext run with or without keepalive can also classify a uniformly passing or failing population when the report proves complete, equal positive body lengths and contains every timing. Mixed outcomes, empty bodies, variable lengths, duration-based runs and HTTPS lack that proof. |
 | `siege` | Native URL file or generated workload | Per-request native output includes duration, URL, size and HTTP status. Concurrency reflects the configured target. |
@@ -80,6 +80,45 @@ Siege expands `$(ITEM)` from the generated URL file. A scenario `script` selects
 For a custom Siege configuration, set `rc-file: custom.rc` on the execution. Both input paths resolve from the project directory. Keep verbose CSV output with full URLs and display IDs enabled. Disable timestamp prefixes. MiniPerf rejects unreadable records and empty reports. Use trusted configuration files and flags. MiniPerf splits `modules.siege.cmdline` on spaces and passes the arguments directly to Siege. Native flags can change the workload or output format.
 
 ApacheBench uses the first request and requires GET. Keep-alive defaults to enabled. A request setting overrides the scenario setting. The timeout rounds up to whole seconds. A hold duration replaces the fixed request count. For exact status per request in mixed runs, use the [instrumented binary](../examples/apachebench/README.md).
+
+## Run a Locust request list
+
+Start a local HTTP service that returns 200 on GET /health and accepts POST /form. Save the following as `load.yaml`, install Locust in your active Python environment and run `miniperf -n load.yaml`. Set `MINIPERF_LOCUST_PATH` to select a specific Locust executable.
+
+```yaml
+execution:
+  - executor: locust
+    scenario: smoke
+    concurrency: 1
+    iterations: 3
+    hold-for: 10s
+scenarios:
+  smoke:
+    default-address: http://127.0.0.1:8080
+    headers:
+      X-Scope: global
+    requests:
+      - url: /health
+        assert:
+          - subject: http-code
+            contains: ['200']
+      - url: /form
+        method: POST
+        headers:
+          X-Scope: local
+        body:
+          value: form
+```
+
+This sends GET, POST, GET. Each client request consumes one of the shared `iterations × concurrency` slots. A redirect chain uses one slot. Nested `transaction` groups execute their `do` lists in order and emit individual request samples. The budget applies to local HttpUser and FastHttpUser clients. Custom transports and distributed Locust workers are outside this guarantee.
+
+The time limit includes ramp-up and hold time, rounded down to whole seconds. A ramp starts users at concurrency divided by ramp seconds. With just a duration the test runs until time expires. With just iterations the default deadline is ten seconds. With neither setting the default budget is one request per user across the group. When both limits apply, the first one reached stops execution.
+
+Use absolute HTTP(S) URLs or paths beginning with a single slash under `default-address`. Request headers override scenario headers case-insensitively. Set `timeout` (default 30 seconds), `follow-redirects` (default true) or `think-time` on a scenario or request. Set `keepalive: false` on the scenario to send Connection close. A mapping body sends form data. A text body overrides a project-relative UTF-8 `body-file`. Protect the generated `requests.json` in the artifacts directory because it contains resolved headers and bodies.
+
+A string assertion searches the response body as a Python regular expression. Use `regexp: false` for literals, `not: true` to exclude matches or `subject: http-code` to inspect the status. Failed assertions produce a failing exit and retain the HTTP status in response code counts. Request extractors are unsupported here.
+
+For Python tasks replace the scenario with `script: work.py` and an optional `default-address`. [Live resizing](live-control.md#authored-locust-http-sessions) requires a timed Python scenario without a request cap.
 
 ## Choose the k6 schedule
 

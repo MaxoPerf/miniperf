@@ -1,3 +1,4 @@
+import {locustPlan,locustTask,locustHook} from './load/locust.js';
 import {shutdownJmeter} from './load/jmeter-shutdown.js';
 import {nativeChildEnvironment,nativeTerminationSignal} from '../graceful-marker.js';
 import {prepareLocustControl} from './load/locust-control.js';
@@ -133,41 +134,6 @@ async def record(event, **info):
                 from miniperf_python_evidence import molotov_exchange
                 molotov_exchange(_write, record, request, response)
 `;
-const LOCUST_HOOK = `import json, os, runpy, sys, time
-from locust import events
-from locust.exception import CatchResponseError, ResponseError
-from requests.exceptions import HTTPError
-_report = os.environ['MINIPERF_LOCUST_REPORT']
-def _write(record):
-    data = (json.dumps(record, ensure_ascii=False) + "\\n").encode('utf-8')
-    fd = os.open(_report, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
-    try: os.write(fd, data)
-    finally: os.close(fd)
-@events.request.add_listener
-def _observe(request_type, name, response_time, response_length, exception, **kw):
-    response = kw.get('response')
-    status = getattr(response, 'status_code', None)
-    manual = isinstance(exception, (AssertionError, CatchResponseError, ResponseError))
-    message = str(exception) if exception is not None else ''
-    code = str(status) if status is not None else ''
-    if isinstance(exception, HTTPError):
-        _, separator, detail = message.partition(': ')
-        if separator:
-            message = detail
-    elif manual or (exception is not None and not status):
-        code = '500'
-    record = dict(kind='request', label=name, timestampMs=int(kw.get('start_time', time.time())*1000), elapsedMs=response_time, outcome='passed' if exception is None else ('failed_assertion' if manual else 'failed_error_code'), code=code, message=message)
-    _write(record)
-    if exception is not None and os.environ['MINIPERF_NATIVE_CAPTURE'] == '1':
-        from miniperf_python_evidence import locust_exchange
-        locust_exchange(_write, record, response, request_type, kw.get('url'))
-_script = os.environ['MINIPERF_LOCUST_SCRIPT']
-sys.path.insert(0, os.path.dirname(_script))
-for _name, _value in runpy.run_path(_script).items():
-    if not _name.startswith('_'):
-        globals()[_name] = _value
-del _value
-`;
 class NativeLoad implements LifecycleInstance {
   private child?: ChildProcess;
   private jmeterProperties?:string;
@@ -203,6 +169,9 @@ class NativeLoad implements LifecycleInstance {
   private executionEnv: NodeJS.ProcessEnv = {};
   private scenarioRef?: string;
   private maxControlVUs?: number;
+  private locustArgs:string[]=[];
+  private locustLimit=0;
+  private readonly locustPartition=randomUUID();
   private locustControl?: Awaited<ReturnType<typeof prepareLocustControl>>;
   private controlPort?: number;
   private rampBinding?: Awaited<ReturnType<typeof bindRampJmeter>>;
@@ -295,6 +264,25 @@ class NativeLoad implements LifecycleInstance {
     }
     if (this.id === 'jmeter' && this.config.captureErrorBodies === true) this.xmlReader = new JmeterXmlReader();
     if (this.config.captureErrorBodies === true && (this.id === 'k6' && script !== undefined)) await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:this.id,message:'Failed-exchange body capture is unavailable for this native script; observations remain enabled'});
+    if (this.id==='locust') {
+      const project=typeof this.config.projectDir==='string'?this.config.projectDir:this.owner.provenance?.source??process.cwd();
+      const plan=await locustPlan(this.config,scenario,project);
+      this.locustArgs=plan.args;
+      this.locustLimit=plan.limit;
+      if(plan.requests) {
+        this.script=join(this.dir,'generated_locust.py');
+        await writeFile(this.script,locustTask,{mode:0o600});
+        await writeFile(join(this.dir,'requests.json'),JSON.stringify(plan.requests),{mode:0o600});
+      } else {
+        if(typeof script!=='string'||!script)throw Error('Native script must be a nonempty path');
+        this.script=resolve(project,script);
+        this.native=true;
+        await readFile(this.script);
+      }
+      if(this.config.captureErrorBodies===true)await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
+      await writeFile(join(this.dir,'miniperf_locust.py'),(this.locustControl?.preamble??'')+locustHook,{mode:0o600});
+      return;
+    }
     if (script !== undefined) {
       if (typeof script !== 'string' || !script) throw new Error('Native script must be a nonempty path');
       const extra = Object.keys(scenario).filter(key => key !== 'script');
@@ -329,7 +317,7 @@ class NativeLoad implements LifecycleInstance {
           this.script=path;
         }
       }
-      if ((this.id === 'molotov' || this.id === 'locust') && this.config.captureErrorBodies === true) {
+      if (this.id === 'molotov' && this.config.captureErrorBodies === true) {
         await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
       }
       if (this.id === 'molotov') {
@@ -338,13 +326,9 @@ class NativeLoad implements LifecycleInstance {
         if (this.config.iterations === undefined && this.config['hold-for'] === undefined) throw new Error('Molotov requires iterations or hold-for');
         await writeFile(join(this.dir,'miniperf_molotov_hook.py'), MOLOTOV_HOOK);
       }
-      if (this.id === 'locust') {
-        if (this.config['hold-for'] === undefined || this.config.iterations !== undefined || this.config['ramp-up'] !== undefined || this.config.throughput !== undefined) throw new Error('Locust requires hold-for; iteration, ramp-up and throughput overrides are unsupported');
-        await writeFile(join(this.dir,'miniperf_locust.py'), (this.locustControl?.preamble ?? '') + LOCUST_HOOK);
-      }
       return;
     }
-    if (this.id === 'molotov' || this.id === 'locust') throw new Error(`${this.id} requires a native scenario script`);
+    if (this.id === 'molotov') throw new Error(`${this.id} requires a native scenario script`);
     const ordinaryJmeter = this.id === 'jmeter' && !urlProfile && !this.jmeterControl;
     if ((!ordinaryJmeter && this.config['ramp-up'] !== undefined) || (this.config.throughput !== undefined && !urlProfile)) throw new Error('Unsupported generated load setting');
     if (this.id === 'k6' && this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported for k6');
@@ -406,7 +390,7 @@ class NativeLoad implements LifecycleInstance {
       this.controlPort=address.port;
       await new Promise<void>((resolve,reject)=>socket.close(error=>error ? reject(error) : resolve()));
     }
-    const args = this.id === 'locust' ? ['--headless','--only-summary','--users',String(integer(this.config.concurrency,1,'concurrency')),'--spawn-rate',String(integer(this.config.concurrency,1,'concurrency')),'--run-time',`${durationMs(this.config['hold-for']) / 1000}s`,'--exit-code-on-error','1','-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,'--no-usage-report',...this.k6Args,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterPluginDir ? [`-Jsearch_paths=${this.jmeterPluginDir}`] : []),...(this.jmeterControl ? [`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
+    const args = this.id === 'locust' ? [...this.locustArgs,'-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? ['--workers',String(integer(this.config.concurrency,1,'concurrency')), ...(this.config.processes !== undefined ? ['--processes',String(integer(this.config.processes,1,'processes'))] : []), ...(this.config.iterations !== undefined ? ['--max-runs',String(integer(this.config.iterations,1,'iterations'))] : []), ...(this.config['hold-for'] !== undefined ? ['--duration',String(durationMs(this.config['hold-for'])/1000)] : []), ...(this.config['ramp-up'] !== undefined ? ['--ramp-up',String(durationMs(this.config['ramp-up'])/1000)] : []), ...(this.config['fail-on-error'] === true ? ['--fail','1'] : []), '--use-extension=miniperf_molotov_hook', this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,'--no-usage-report',...this.k6Args,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterPluginDir ? [`-Jsearch_paths=${this.jmeterPluginDir}`] : []),...(this.jmeterControl ? [`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
     if (this.locustControl) args.push('--miniperf-local-users');
     if (this.id === 'jmeter' && !this.native && mapping(this.config.scenario,'scenario')['use-dns-cache-mgr'] === true)
       args.push('-Dsun.net.inetaddr.ttl=0');
@@ -423,7 +407,7 @@ class NativeLoad implements LifecycleInstance {
       if (this.id === 'molotov' || this.id === 'locust') {
         const base=await pythonChildEnvironment(this.binary,cwd,{...process.env,...this.executionEnv},context.signal);
         env={...recordingEnvironment(context,base), ...this.locustControl?.env, MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0',
-          MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_SCRIPT:this.script,
+          MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_LIMIT:String(this.locustLimit), MINIPERF_LOCUST_SCRIPT:this.script,
           PYTHONPATH:[this.dir,base.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')};
       }
       context.signal.throwIfAborted();
@@ -511,6 +495,7 @@ class NativeLoad implements LifecycleInstance {
     if (this.childError) throw new Error(`Failed to start ${this.id}: ${this.childError.message}`);
     if(this.code===0 && this.rampBinding) await this.rampBinding.verify();
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
+    if (this.id === 'locust' && this.observationCount === 0) throw new Error('Locust completed without request observations');
     if (this.id === 'k6' && this.observationCount === 0) throw new Error('k6 completed without request observations');
     if (this.id === 'jmeter' && this.observationCount === 0) {
       const log=await readFile(join(this.dir,'jmeter.log'),'utf8');
@@ -605,7 +590,12 @@ class NativeLoad implements LifecycleInstance {
             continue;
           }
           if (!['request','transaction'].includes(event.kind) || !['passed','failed_assertion','failed_error_code'].includes(event.outcome) || !Number.isFinite(event.timestampMs) || !Number.isFinite(event.elapsedMs)) throw new Error(`Invalid ${this.id} event`);
-          await this.emitObservation(context,{timestampMs:event.timestampMs,elapsedMs:event.elapsedMs,label:String(event.label),kind:event.kind,workerId:event.workerId,outcome:event.outcome,code:event.code,message:event.message});
+          const metrics=this.id==='locust'?{
+            ...(Number.isSafeInteger(event.size)&&event.size>=0&&{bytes:event.size}),
+            ...(Number.isSafeInteger(event.users)&&event.users>=0&&{concurrency:event.users,partitionId:this.locustPartition}),
+            ...(Number.isInteger(event.status)&&event.status>=100&&event.status<=599&&{responseCode:String(event.status)})
+          }:undefined;
+          await this.emitObservation(context,{metrics,timestampMs:event.timestampMs,elapsedMs:event.elapsedMs,label:String(event.label),kind:event.kind,workerId:event.workerId,outcome:event.outcome,code:event.code,message:event.message});
           continue;
         }
         this.k6Results.json(event,Buffer.byteLength(line));

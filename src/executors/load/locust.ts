@@ -1,0 +1,226 @@
+import {readFile,stat} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {durationMs,isObject,mapping} from '../../plan.js';
+
+type Fields=Record<string,unknown>;
+function only(row:Fields,allowed:string[],where:string) {
+  const unknown=Object.keys(row).filter(k=>!allowed.includes(k));
+  if(unknown.length) throw Error('Unsupported Locust '+where+' fields: '+unknown.join(', '));
+}
+function flag(value:unknown,fallback:boolean,name:string) {
+  if(value===undefined)return fallback;
+  if(typeof value!=='boolean')throw Error('Expected boolean Locust '+name);
+  return value;
+}
+function headers(value:unknown){
+  const result:Record<string,string>=Object.create(null);
+  for(const [name,v] of Object.entries(mapping(value,'Locust headers'))){
+    if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)||typeof v!=='string'||/[\r\n\0]/.test(v))throw Error('Invalid Locust header');
+    result[name.toLowerCase()]=v;
+  }
+  return result;
+}
+function assertions(value:unknown){
+  if(value===undefined)return [];
+  if(!Array.isArray(value))throw Error('Expected Locust assert list');
+  return value.map(item=>{
+    const row:Fields=isObject(item)?item:{contains:item};
+    only(row,['subject','contains','not','regexp'],'assertion');
+    const subject=row.subject??'body';
+    if(subject!=='body'&&subject!=='http-code')throw Error('Unsupported Locust assertion subject');
+    const patterns=Array.isArray(row.contains)?row.contains:[row.contains];
+    if(!patterns.length||patterns.some(p=>typeof p!=='string'&&typeof p!=='number'))throw Error('Expected Locust assertion values');
+    return {subject,patterns:patterns.map(String),exclude:flag(row.not,false,'not'),regexp:flag(row.regexp,true,'regexp')};
+  });
+}
+function address(value:unknown){
+  if(typeof value!=='string'||!/^https?:\/\//i.test(value)||/[\s\0]/.test(value))throw Error('Invalid Locust HTTP address');
+  const url=new URL(value);
+  if(url.username||url.password||url.hash)throw Error('Invalid Locust HTTP address');
+  return value;
+}
+
+// The flat Locust generator treats transactions as request groups. It
+// never emits a second timing for the surrounding transaction.
+function* flatten(items:unknown[],parents=new Set<object>()):Generator<unknown> {
+  if(parents.has(items)||parents.size>=64)throw Error('Recursive or deeply nested Locust transaction');
+  parents.add(items);
+  for(const item of items){
+    if(isObject(item)&&Object.hasOwn(item,'transaction')){
+      only(item,['transaction','do'],'transaction');
+      if(typeof item.transaction!=='string'||!item.transaction||!Array.isArray(item.do)||!item.do.length)
+        throw Error('Locust transactions require a name and a nonempty do list');
+      yield* flatten(item.do,parents);
+    }else yield item;
+  }
+  parents.delete(items);
+}
+
+export async function locustPlan(config:Fields,scenario:Fields,project:string){
+  const count=(input:unknown,name:string)=>{
+    const value=typeof input==='string'&&/^\d+$/.test(input)?Number(input):input;
+    if(typeof value!=='number'||!Number.isSafeInteger(value)||value<1)throw Error('Invalid Locust '+name);
+    return value;
+  };
+  if(config.throughput!==undefined)throw Error('Locust throughput control is unsupported');
+  const concurrency=isObject(config.concurrency)?config.concurrency.local:config.concurrency;
+  const users=count(concurrency??1,'concurrency');
+  const ramp=durationMs(config['ramp-up'])/1000;
+  const hold=durationMs(config['hold-for'])/1000;
+  const seconds=Math.floor(ramp+hold)||10;
+  if(!Number.isSafeInteger(seconds)||((ramp+hold)>0&&ramp+hold<1))throw Error('Locust duration requires at least one whole second');
+  const iterations=config.iterations===undefined||config.iterations===0?(ramp+hold?0:1):count(config.iterations,'iterations');
+  const limit=iterations*users;
+  if(!Number.isSafeInteger(limit))throw Error('Locust request count exceeds the safe integer range');
+  const rate=ramp?users/ramp:users;
+  if(!Number.isFinite(rate)||rate<=0)throw Error('Invalid Locust spawn rate');
+  const host=scenario['default-address']===undefined?undefined:address(scenario['default-address']);
+  const args=['--headless','--only-summary','--users',String(users),'--spawn-rate',String(rate),
+    '--run-time',seconds+'s','--exit-code-on-error','1',...(host?['--host',host]:[])];
+  if(scenario.script!==undefined){
+    only(scenario,['script','default-address'],'native scenario');
+    return {args,limit};
+  }
+  only(scenario,['requests','headers','keepalive','think-time','timeout','default-address','follow-redirects'],'scenario');
+  if(!Array.isArray(scenario.requests)||!scenario.requests.length)throw Error('Locust requires a script or requests');
+  const defaults=headers(scenario.headers);
+  if(!flag(scenario.keepalive,true,'keepalive'))defaults.connection='close';
+  const requests=[];
+  for(const value of flatten(scenario.requests)){
+    const req=typeof value==='string'?{url:value}:mapping(value,'Locust request');
+    only(req,['url','label','method','headers','body','body-file','timeout','think-time','assert','follow-redirects'],'request');
+    const url=req.url;
+    if(typeof url!=='string'||!url||/[\r\n\0]/.test(url))throw Error('Invalid Locust request URL');
+    if(!url.startsWith('/'))address(url);
+    else if(!host||url.startsWith('//'))throw Error('Locust relative URLs require default-address and a single leading slash');
+    const method=typeof req.method==='string'?req.method.toUpperCase():req.method===undefined?'GET':'';
+    if(!['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'].includes(method))throw Error('Unsupported Locust method');
+    if(req.label!==undefined&&(typeof req.label!=='string'||!req.label))throw Error('Invalid Locust label');
+    if(req.body!==undefined&&typeof req.body!=='string'&&!isObject(req.body))throw Error('Invalid Locust body');
+    let body=req.body;
+    if(body===undefined&&req['body-file']!==undefined){
+      if(typeof req['body-file']!=='string'||!req['body-file'])throw Error('Expected Locust body-file path');
+      const path=resolve(project,req['body-file']);
+      if(!(await stat(path)).isFile())throw Error('Locust body-file must be a regular file');
+      body=new TextDecoder('utf-8',{fatal:true}).decode(await readFile(path));
+    }
+    const timeout=durationMs(req.timeout??scenario.timeout??'30s')/1000;
+    if(!timeout)throw Error('Expected positive Locust timeout');
+    requests.push({args:{url,method,name:req.label,timeout,data:body,headers:{...defaults,...headers(req.headers)},
+      allow_redirects:flag(req['follow-redirects']??scenario['follow-redirects'],true,'follow-redirects')},
+      delay:durationMs(req['think-time']??scenario['think-time'])/1000,checks:assertions(req.assert)});
+  }
+  return {args,limit,requests};
+}
+
+// The project is data. Keep Python source independent of all author input.
+export const locustTask=`import json, re
+from pathlib import Path
+from gevent import sleep
+from locust import HttpUser, task, constant
+
+_steps = json.loads(Path(__file__).with_name('requests.json').read_text(encoding='utf-8'))
+for _step in _steps:
+    for _check in _step['checks']:
+        if _check['regexp']:
+            _check['patterns'] = [re.compile(value) for value in _check['patterns']]
+
+class GeneratedSwarm(HttpUser):
+    host = ''
+    wait_time = constant(0)
+
+    @task
+    def journey(self):
+        for step in _steps:
+            if not step['checks']:
+                self.client.request(**step['args'])
+            else:
+                with self.client.request(catch_response=True, **step['args']) as response:
+                    if response.error:
+                        response.failure(response.error)
+                    else:
+                        for check in step['checks']:
+                            subject = check['subject']
+                            text = response.text if subject == 'body' else str(response.status_code)
+                            matches = [bool(p.search(text)) if check['regexp'] else p in text for p in check['patterns']]
+                            if (any(matches) if check['exclude'] else not all(matches)):
+                                response.failure('Assertion failed on ' + subject)
+                                break
+                        else:
+                            response.success()
+            if step['delay']:
+                sleep(step['delay'])
+`;
+
+export const locustHook = `import json, os, runpy, sys, time
+from locust import events
+from locust.exception import CatchResponseError, ResponseError
+from requests.exceptions import HTTPError
+_report = os.environ['MINIPERF_LOCUST_REPORT']
+_limit = int(os.environ['MINIPERF_LOCUST_LIMIT'])
+_runner = None
+_observed = 0
+
+@events.init.add_listener
+def _initialize(runner, **kw):
+    global _runner
+    _runner = runner
+    if not _limit:
+        return
+    from locust.clients import HttpSession
+    from locust.contrib.fasthttp import FastHttpSession
+    from locust.exception import StopUser
+    from locust.runners import LocalRunner
+    if not isinstance(runner, LocalRunner):
+        raise SystemExit('Locust request limits require a local runner')
+    remaining = _limit
+    def guard(request):
+        def limited(*args, **kwargs):
+            nonlocal remaining
+            # Reserve before the client can yield to another user. In-flight
+            # responses must still reach the listener after the last reservation.
+            if remaining <= 0:
+                raise StopUser()
+            remaining -= 1
+            return request(*args, **kwargs)
+        return limited
+    for client in (HttpSession, FastHttpSession):
+        client.request = guard(client.request)
+
+def _write(record):
+    data = (json.dumps(record, ensure_ascii=False) + "\\n").encode('utf-8')
+    fd = os.open(_report, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
+    try: os.write(fd, data)
+    finally: os.close(fd)
+@events.request.add_listener
+def _observe(request_type, name, response_time, response_length, exception, **kw):
+    response = kw.get('response')
+    status = getattr(response, 'status_code', None)
+    manual = isinstance(exception, (AssertionError, CatchResponseError, ResponseError))
+    message = str(exception) if exception is not None else ''
+    code = str(status) if status is not None else ''
+    if isinstance(exception, HTTPError):
+        _, separator, detail = message.partition(': ')
+        if separator:
+            message = detail
+    elif manual or (exception is not None and not status):
+        code = '500'
+    record = dict(kind='request', label=name, timestampMs=int(kw.get('start_time', time.time())*1000), elapsedMs=response_time, outcome='passed' if exception is None else ('failed_assertion' if manual else 'failed_error_code'), code=code, message=message)
+    record.update(size=response_length, users=getattr(_runner, 'user_count', None), status=status)
+    _write(record)
+    if exception is not None and os.environ['MINIPERF_NATIVE_CAPTURE'] == '1':
+        from miniperf_python_evidence import locust_exchange
+        locust_exchange(_write, record, response, request_type, kw.get('url'))
+    if _limit:
+        global _observed
+        _observed += 1
+        if _observed == _limit:
+            from gevent import spawn
+            spawn(_runner.quit)
+_script = os.environ['MINIPERF_LOCUST_SCRIPT']
+sys.path.insert(0, os.path.dirname(_script))
+for _name, _value in runpy.run_path(_script).items():
+    if not _name.startswith('_'):
+        globals()[_name] = _value
+del _value
+`;
