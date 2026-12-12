@@ -435,3 +435,47 @@ console.log(scenario.resolution);
 ```
 
 Agents can call the local MCP tool `flow_resolve` with a workspace-relative `path` and optional `scenario`. It returns the resolution without instruction or directive text. Pass the expanded ID to `compile --step` after compiling its prerequisites.
+
+## Pin a scenario to a reviewed flow version
+
+A flow snapshot stores the original source bytes of the selected scenario's nested flows, referenced page maps and Markdown instructions. Each scenario chooses its own snapshot. Two scenarios can use different versions of the same upstream file. A compilation lock records which dependencies produced executable actions. Recompile a scenario after changing its snapshot.
+
+Try the [SDK walkthrough](../examples/journey/snapshot.mjs) in a temporary project. It needs no browser or account.
+
+```sh
+node examples/journey/snapshot.mjs
+```
+
+Expect a before-and-after comparison for `style.md` followed by the restored hash and `first.submit`. The example removes its temporary project when it finishes.
+
+### Review and apply a change
+
+From the repository root, preview the reader scenario. The first command lists file names and hashes. The second includes the original and proposed text of every changed file. Only display source in a trusted terminal.
+
+```sh
+node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --json
+node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --show-source
+```
+
+Save the current `previous` value if you might want to roll back. Replace REVISION with the preview's `revision` after reviewing the diff. The revision covers the entry file, selected scenario and proposed snapshot. A source change during review requires another preview.
+
+```sh
+node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --apply --revision REVISION
+node dist/cli.js compile examples/journey/guidance.yaml --scenario reader
+node dist/cli.js plan examples/journey/guidance.yaml --scenario reader --explain --json
+```
+
+Commit the YAML, the reviewed lock and the referenced `flow-snapshots` directory together. The YAML keeps its original calls and gains a `flowSnapshot` digest. The directory contains a manifest mapping the original paths to content hashes and a text file per distinct hash. Treat those files as private project source. Keep literal credentials out of them. Use a single writer when editing the same project.
+
+The runner verifies every digest and uses only the pinned copies, including when upstream files have disappeared. If a copy is missing or damaged, restore it from version control. Data, tools and browser uploads retain their own dependency checks. Project export includes the snapshots currently referenced by scenarios. Keep older snapshot directories in version control for rollback.
+
+### Restore a previous snapshot
+
+Use the old snapshot hash in both commands. The first prints a fresh review revision even when upstream sources are gone. Use that revision in the second command and recompile the selected scenario.
+
+```sh
+node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --restore SNAPSHOT --json
+node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --restore SNAPSHOT --apply --revision REVISION
+```
+
+In MCP, call `flow_compare` with `path`, `scenario` and optional `restore`. A server started with `--allow-writes` also provides `flow_pin`. Send the same arguments plus the reviewed `revision`. The client must confirm the update. Neither tool returns source text or executes a test.

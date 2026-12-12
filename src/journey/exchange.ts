@@ -135,7 +135,8 @@ export async function restoreJourney(bundle:ReturnType<typeof checked>,destinati
   }
 }
 
-const help=`miniperf project pack [project.yaml] [--output FILE --revision SHA256]
+const help=`miniperf project pin-flows [project.yaml] --scenario NAME [--restore SNAPSHOT] [--show-source] [--apply --revision SHA256]
+miniperf project pack [project.yaml] [--output FILE --revision SHA256]
 miniperf project inspect BUNDLE
 miniperf project report RESULTS_DIRECTORY [--output FILE]
 miniperf project diff BUNDLE [project.yaml]
@@ -144,12 +145,34 @@ Use --json for automation. No command starts a test.`;
 
 export async function exchangeCommand(args:string[]){
   const {positionals:[action,path,local,...extra],values}=parseArgs({args,allowPositionals:true,options:{
+    'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
     json:{type:'boolean'},help:{type:'boolean',short:'h'},output:{type:'string',short:'o'},revision:{type:'string'}
   }});
   if(!action||values.help){console.log(help);return 0;}
   const {output,revision}=values;
   const entry='miniperf.yaml';
   if(extra.length||local!==undefined&&action!=='diff'||output===''||revision==='') throw Error(help);
+  if(action==='pin-flows'){
+    const {scenario,apply,restore}=values;
+    if(output||!scenario||Boolean(apply)!==Boolean(revision)) throw Error(help);
+    const {previewFlowSnapshot,compareFlowSources,pinJourneyFlows}=await import('./pin-flows.js');
+    if(values['show-source']){
+      if(apply) throw Error('Review source separately before applying.');
+      console.log(JSON.stringify(compareFlowSources(path??entry,scenario,restore),null,values.json?0:2));
+      return 0;
+    }
+    const result=revision?await pinJourneyFlows(path??entry,scenario,revision,restore):
+      previewFlowSnapshot(path??entry,scenario,restore);
+    if(values.json) console.log(JSON.stringify(result));
+    else{
+      console.log((apply?'Pinned ':'Preview ')+JSON.stringify(scenario)+' · '+result.snapshot);
+      for(const field of ['added','changed','removed'] as const)
+        for(const name of result[field]) console.log(field+' '+JSON.stringify(name));
+      if(!apply) console.log('To apply, repeat with --apply --revision '+result.revision);
+    }
+    return 0;
+  }
+  if(values['show-source']||values.scenario!==undefined||values.apply||values.restore!==undefined) throw Error(help);
   if(action==='report'&&path&&!revision){
     const report=await externalReport(resolve(path));
     if(output) await publish(resolve(output),JSON.stringify(report)+'\n');

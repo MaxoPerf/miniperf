@@ -201,3 +201,29 @@ test('flow_resolve gives the agent source paths and mode precedence without prom
   assert.equal((await resolveFlow('escape/secret.yml')).isError,true);
   await assert.rejects(readFile(join(dir,'test.lock.yaml')),{code:'ENOENT'});
 });
+
+test('agent compares and pins a scenario only with fresh source and consent',async t=>{
+  for(const allow of [false,true]){
+    const {client,dir}=await setup(t,allow);
+    const file=join(dir,'test.yml'),flow=join(dir,'shared.yml');
+    const original='scenarios: {main: {steps: [{use: ./shared.yml}]}}';
+    await writeFile(file,original);
+    await writeFile(flow,'steps: [{ai: "Click #confidential"}]');
+    const call=(name,args={})=>client.callTool({name,arguments:{path:'test.yml',scenario:'main',...args}});
+    const preview=body(await call('flow_compare'));
+    assert.doesNotMatch(JSON.stringify(preview),/confidential/);
+    await writeFile(flow,'steps: [{ai: "Click #changed"}]');
+    assert.equal((await call('flow_pin',{revision:preview.revision})).isError,true);
+    assert.equal(await readFile(file,'utf8'),original);
+    const fresh=body(await call('flow_compare'));
+    const result=await call('flow_pin',{revision:fresh.revision});
+    if(!allow){
+      assert.equal(result.isError,true);
+      assert.equal(await readFile(file,'utf8'),original);
+    }else{
+      assert.equal(body(result).snapshot,fresh.snapshot);
+      await rm(flow);
+      assert.equal(body(await call('flow_resolve')).scenarios[0].flowSnapshot,fresh.snapshot);
+    }
+  }
+});

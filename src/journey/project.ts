@@ -1,3 +1,4 @@
+import {readSnapshot,type Pins} from './flow-storage.js';
 import {parsePacing} from './pacing.js';
 import {readFileSync} from 'node:fs';
 import {dirname} from 'node:path';
@@ -21,14 +22,14 @@ export function only(value:Fields, allowed:string[], where:string) {
   for (const key of Object.keys(value)) if (!allowed.includes(key)) throw Error(where+': unsupported option '+key);
 }
 export interface Journey {
-  name:string; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
+  name:string; flowPins:Pins; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
 }
 
 export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[]) {
   return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride,temporary);
 }
 
-export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[],temporary?:string[]) {
+export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[],temporary?:string[],upstream=false) {
   const doc=parseDocument(text,{prettyErrors:false});
   const dependencies=new Map<string,string>();
   const issue=doc.errors[0]??doc.warnings[0];
@@ -56,20 +57,23 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(row.executor!==undefined && !['browser','http','journey'].includes(String(row.executor))) throw Error('Use the native script entry point for external executors');
     if(row.driver!==undefined && !['playwright','native'].includes(String(row.driver))) throw Error('Unsupported journey driver');
     const scenario=fields(scenarios[name],name);
-    only(scenario,['steps','headers','variables','browser','browsers','hooks','ai','directives','instructions'],name);
+    only(scenario,['flowSnapshot','steps','headers','variables','browser','browsers','hooks','ai','directives','instructions'],name);
+    const snapshot=!upstream&&scenario.flowSnapshot!==undefined?readSnapshot(root,scenario.flowSnapshot):undefined;
     const {steps,pins,resolution}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
-      ...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
+      pins:snapshot?.pins,frozen:!!snapshot,...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
       pages:project.pages as Record<string,string>|undefined
     });
-    for(const [path,pin] of Object.entries(pins)) {
-      if(dependencies.has(path)&&dependencies.get(path)!==pin.sha256) throw Error('Dependency changed during planning');
-      dependencies.set(path,pin.sha256);
+    if(snapshot&&Object.keys(pins).length!==Object.keys(snapshot.pins).length)
+      throw Error('Flow snapshot has unused references. Review and refresh this scenario.');
+    const flowHashes=snapshot?.hashes??Object.fromEntries(Object.entries(pins).map(([key,pin])=>[key,pin.sha256]));
+    for(const [path,digest] of Object.entries(flowHashes)){
+      if(dependencies.has(path)&&dependencies.get(path)!==digest) throw Error('Dependency changed during planning');
+      dependencies.set(path,digest);
     }
     const target=scenario.browser??project.browser??'chrome';
     const browsers=browserOverride??list(scenario.browsers??[typeof target==='string'?target:fields(target,'browser').name??'chrome'],name+'.browsers');
     if(!browsers.length||browsers.some(v=>typeof v!=='string'||!v.trim())||new Set(browsers).size!==browsers.length) throw Error(name+': expected distinct browser names');
-    const flowHashes=Object.fromEntries(Object.entries(pins).map(([key,pin])=>[key,pin.sha256]));
-    plans.push({name,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
+    plans.push({name,flowPins:pins,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
   }
   if(!plans.length) throw Error('No matching execution');
   return {project,root,plans,file,dependencies};
@@ -87,6 +91,7 @@ export function countSteps(steps:unknown[]):number {
 
 export function explainProject(bundle:Project,showGuidance=false){
   return summarizeProject(bundle).map((summary,index)=>({...summary,
+    ...(bundle.plans[index].scenario.flowSnapshot?{flowSnapshot:bundle.plans[index].scenario.flowSnapshot}:{}),
     resolution:bundle.plans[index].resolution.map(({guidance,...item})=>({
       ...item,guidance:guidance.map(({text,...origin})=>showGuidance?{...origin,text}:origin)
     }))

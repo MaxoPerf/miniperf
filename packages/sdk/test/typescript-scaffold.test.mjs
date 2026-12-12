@@ -55,6 +55,10 @@ test('packed TypeScript scaffold builds independently and a production consumer 
   install(project, npm, [sdk, cli], true);
   const sdkBin = join(project, 'node_modules', sdkName, 'bin/miniperf-sdk.mjs');
   const cliBin = join(project, 'node_modules', cliName, 'dist/cli.js');
+  const examples = join(project, 'node_modules', cliName, 'examples/journey');
+  assert.match(run(project, join(examples, 'snapshot.mjs')), /Restored [a-f0-9]{64} first\.submit/);
+  const guidance = JSON.parse(run(project, cliBin, 'plan', join(examples, 'guidance.yaml'), '--explain', '--json'));
+  assert.equal(guidance.scenarios[0].resolution[0].modeSource, 'call');
   const plugin = join(dir, 'measured-plugin');
   run(project, sdkBin, 'scaffold', plugin, '--typescript');
   assert.equal(json(join(plugin, 'tsconfig.json')).compilerOptions.strict, true);

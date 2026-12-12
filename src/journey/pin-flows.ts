@@ -1,0 +1,103 @@
+import {randomUUID} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
+import {basename,dirname,resolve} from 'node:path';
+import {lstatSync,realpathSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {isMap,isScalar,parseDocument} from 'yaml';
+import {parseProject} from './project.js';
+import {describePins,hashBytes,readSnapshot,saveSnapshot,type Pins} from './flow-storage.js';
+import {readBundleFile} from './bundle.js';
+
+function replacePin(text:string,scenario:string,snapshot:string){
+  const doc=parseDocument(text,{prettyErrors:false});
+  const node=doc.getIn(['scenarios',scenario],true);
+  for(const entry of [doc.contents,doc.get('scenarios',true),node]){
+    if(!isMap(entry)||entry.anchor||entry.tag) throw Error('Flow pins require an editable scenario mapping');
+  }
+  if(!isMap(node)||!node.range) throw Error('Missing scenario');
+  const current=node.get('flowSnapshot',true);
+  const value=JSON.stringify(snapshot);
+  let result:string;
+  if(current!==undefined){
+    if(!isScalar(current)||!current.range||current.anchor||current.tag||
+        current.type==='BLOCK_FOLDED'||current.type==='BLOCK_LITERAL') throw Error('Expected editable flowSnapshot scalar');
+    const [start,end]=current.range;
+    result=text.slice(0,start)+value+text.slice(end);
+  }else{
+    const offset=node.range[0]+(node.flow?1:0);
+    const indent=text.slice(text.lastIndexOf('\n',offset-1)+1,offset);
+    if(!node.flow&&!/^ *$/.test(indent)) throw Error('Unsupported scenario indentation');
+    const separator=node.flow?', ':(text.includes('\r\n')?'\r\n':'\n')+indent;
+    result=text.slice(0,offset)+'flowSnapshot: '+value+separator+text.slice(offset);
+  }
+  const expected=doc.toJS({maxAliasCount:50});
+  expected.scenarios[scenario].flowSnapshot=snapshot;
+  const check=parseDocument(result,{prettyErrors:false});
+  if(check.errors.length||check.warnings.length||!isDeepStrictEqual(check.toJS({maxAliasCount:50}),expected))
+    throw Error('Unsafe flow snapshot edit');
+  return result;
+}
+
+function prepare(input:string,scenario:string,restore?:string){
+  const file=resolve(input);
+  const root=dirname(file);
+  if(!scenario||realpathSync(root)!==root||!/[.]ya?ml$/i.test(file)) throw Error('Select one scenario in a local YAML project');
+  const read=()=>readBundleFile(root,basename(file),16*1024*1024);
+  const bytes=read();
+  const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+  const doc=parseDocument(text,{prettyErrors:false});
+  if(doc.errors.length||doc.warnings.length) throw Error('Invalid project YAML');
+  const previous=doc.getIn(['scenarios',scenario,'flowSnapshot']);
+  const before:Pins=previous===undefined?Object.create(null):readSnapshot(root,previous).pins;
+  let pins:Pins;
+  if(restore!==undefined){
+    pins=readSnapshot(root,restore).pins;
+  }else{
+    const {plans}=parseProject(text,file,scenario,undefined,undefined,true);
+    pins=plans[0].flowPins;
+    for(const [path,pin] of Object.entries(pins)){
+      if(hashBytes(readBundleFile(root,path,1048576))!==pin.sha256) throw Error('Flow source changed during review');
+    }
+  }
+  if(!Object.keys(pins).length) throw Error('The selected scenario has no flow, instruction or page map dependencies');
+  const {snapshot,files}=describePins(pins);
+  const updated=previous===snapshot?text:replacePin(text,scenario,snapshot);
+  if(restore!==undefined) parseProject(updated,file,scenario);
+  const revision=hashBytes(JSON.stringify([basename(file),hashBytes(bytes),scenario,snapshot,restore??null]));
+  const summary={scenario,previous:typeof previous==='string'?previous:null,snapshot,revision,files,
+    added:files.filter(f=>!before[f.path]).map(f=>f.path),
+    removed:Object.keys(before).filter(path=>!pins[path]).sort(),
+    changed:files.filter(f=>before[f.path]&&before[f.path].sha256!==f.sha256).map(f=>f.path)};
+  return {file,root,pins,before,updated,summary,read,bytes};
+}
+
+/** Review only. No YAML, snapshots or compilation locks are written. */
+export function previewFlowSnapshot(file:string,scenario:string,restore?:string){
+  return prepare(file,scenario,restore).summary;
+}
+
+// Local review only. The agent surface deliberately has no source-text option.
+export function compareFlowSources(file:string,scenario:string,restore?:string){
+  const {summary,pins,before}=prepare(file,scenario,restore);
+  const sources=[...summary.added,...summary.removed,...summary.changed].sort().map(path=>({
+    path,before:before[path]?.content??null,after:pins[path]?.content??null
+  }));
+  return {...summary,sources};
+}
+
+export async function pinJourneyFlows(input:string,scenario:string,revision:string,restore?:string){
+  const {file,root,pins,updated,summary,read,bytes}=prepare(input,scenario,restore);
+  if(revision!==summary.revision) throw Error('Project or flow revision changed. Review the current preview.');
+  if(summary.previous===summary.snapshot) return summary;
+  if(!restore) await saveSnapshot(root,pins);
+  parseProject(updated,file,scenario);
+  const temp=file+'.'+randomUUID()+'.tmp';
+  let created=false;
+  try {
+    writeFileSync(temp,updated,{flag:'wx',mode:lstatSync(file).mode&0o666});
+    created=true;
+    if(!bytes.equals(read())) throw Error('Project changed after review');
+    renameSync(temp,file);
+    created=false;
+  } finally {if(created) unlinkSync(temp);}
+  return summary;
+}

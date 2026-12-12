@@ -28,7 +28,7 @@ function checkContent(text:string,name:string) {
   }
 }
 
-function read(root:string,name:string,remaining:number) {
+export function readBundleFile(root:string,name:string,remaining:number) {
   if(name.includes('\\')||/[\0-\x1f:]/.test(name)||name.split('/').some(part=>
     !part||part==='.'||part==='..'||excluded.test(part))) throw Error('Disallowed project file: '+name);
   const path=localFile(root,name);
@@ -56,7 +56,7 @@ export function bundleJourney(file:string) {
   const root=dirname(file);
   if(realpathSync(root)!==root) throw Error('Project directory must not be a symlink');
   const entry=basename(file);
-  const source=read(root,entry,16*1024*1024);
+  const source=readBundleFile(root,entry,16*1024*1024);
   let remaining=16*1024*1024-source.length;
   const bundle=parseProject(source.toString('utf8'),file);
   const {project,plans}=bundle;
@@ -81,7 +81,7 @@ export function bundleJourney(file:string) {
   const lock=lockPath(file);
   if(lstatSync(lock,{throwIfNoEntry:false})) names.add(basename(lock));
   const files=Object.fromEntries([...names].sort().map(name=>{
-    const bytes=name===entry?source:read(root,name,remaining);
+    const bytes=name===entry?source:readBundleFile(root,name,remaining);
     if(name!==entry) remaining-=bytes.length;
     if(pins.has(name)&&pins.get(name)!==createHash('sha256').update(bytes).digest('hex'))
       throw Error('Dependency changed during export: '+name);
