@@ -1,4 +1,4 @@
-import {csvWindow} from './data-loop.js';
+import {csvWindow,elementSelectors} from './data-loop.js';
 import {decisionsPerRun} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
@@ -148,7 +148,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           loopAliases(s);
           repeatCounter(s);
           if(!each && !reference(s.repeat)) repeatCount(s.repeat);
-          if(each && !Array.isArray(s['for-each']) && !reference(s['for-each']) && !csvWindow(s['for-each'],plan.loopFiles)) throw Error('Expected array for for-each');
+          if(each && !Array.isArray(s['for-each']) && !reference(s['for-each']) && !elementSelectors(s['for-each']) && !csvWindow(s['for-each'],plan.loopFiles)) throw Error('Expected array for for-each');
           if(s.steps!==undefined && s.do!==undefined) throw Error('Ambiguous loop body');
           check(list(s.steps??s.do,'steps'));
         } else if(s.if!==undefined) {
@@ -241,24 +241,31 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
       const [alias,index]=loopAliases(s);
       const counter=repeatCounter(s);
       const csv=csvWindow(s['for-each'],plan.loopFiles);
-      const items=alias&&!csv?list(resolve(s['for-each']),'for-each'):undefined;
-      const count=csv?.count??items?.length??repeatCount(resolve(s.repeat));
+      const selectors=elementSelectors(s['for-each']);
+      const items=alias&&!csv&&!selectors?list(resolve(s['for-each']),'for-each'):undefined;
       const body=list(s.steps??s.do,'steps');
       const saved=new Map<string,unknown>();
-      const keys=['loop',csv?undefined:alias,index].filter((k):k is string=>k!==undefined);
+      const keys=['loop',csv||selectors?undefined:alias,index].filter((k):k is string=>k!==undefined);
       for(const key of keys) if(Object.hasOwn(scope,key)) saved.set(key,scope[key]);
+      async function visit(i:number,count:number){
+        signal.throwIfAborted();
+        // Yield even for an empty body or nested, synchronous control steps.
+        if(++loopTicks%256===0) await yieldLoop(undefined,{signal});
+        scope.loop={index:i,number:i+1,count,first:i===0,last:i===count-1,parent:saved.get('loop')};
+        if(counter)assign(scope,counter.name,String(counter.start+BigInt(i)*counter.step));
+        if(alias && csv) assign(scope,alias,csv.rows[csv.start+i]);
+        if(alias && items) scope[alias]=items[i];
+        if(index) scope[index]=i;
+        await walk(body,transaction,headers);
+      }
       try {
-        for(let i=0;i<count;i++) {
-          signal.throwIfAborted();
-          // Yield even for an empty body or nested, synchronous control steps.
-          if(++loopTicks%256===0) await yieldLoop(undefined,{signal});
-          scope.loop={index:i,number:i+1,count,first:i===0,last:i===count-1,parent:saved.get('loop')};
-          if(counter)assign(scope,counter.name,String(counter.start+BigInt(i)*counter.step));
-          if(alias && csv) assign(scope,alias,csv.rows[csv.start+i]);
-          if(alias && items) scope[alias]=items[i];
-          if(index) scope[index]=i;
-          await walk(body,transaction,headers);
+        if(selectors && alias) {
+          const active=await session();
+          await active.eachElement(alias,selectors.map(resolve),visit);
+          return;
         }
+        const count=csv?.count??items?.length??repeatCount(resolve(s.repeat));
+        for(let i=0;i<count;i++) await visit(i,count);
         // File readers bind a row before checking the inclusive upper bound.
         if(alias && csv && (csv.end<csv.rows.length||!count) && csv.rows.length)
           assign(scope,alias,csv.rows[Math.min(csv.end,csv.rows.length-1)]);

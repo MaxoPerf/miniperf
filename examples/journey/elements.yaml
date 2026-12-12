@@ -1,0 +1,18 @@
+version: 1
+scenarios:
+  editions:
+    steps:
+      - go: http://127.0.0.1:41417/choose
+      - for-each:
+          elements:
+            - {role: button, name: Reserve}
+            - {by: css, value: 'button'}
+        as: edition
+        steps:
+          - click: {element: edition}
+          - if: 'loop.first'
+            then:
+              - assertText: {css: output, expected: Paperback}
+            else:
+              - assertText: {css: output, expected: Hardcover}
+      - assertText: {css: output, expected: Hardcover}

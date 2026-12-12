@@ -355,6 +355,40 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     throw new BrowserInputError('page navigation did not settle');
   }
 
+  // DOM nodes belong to this session only. Never copy them into variables or provider inputs.
+  const bindings=new Map<string,{frame:Frame;node:ElementHandle}>();
+  async function eachElement(name:string,selectors:unknown[],visit:(index:number,count:number)=>Promise<void>){
+    signal.throwIfAborted();
+    await settle();
+    const owner=frame;
+    const previous=bindings.get(name);
+    let nodes:ElementHandle[]=[];
+    try {
+      const choices=selectors.map(selector=>locator(owner,selector));
+      // The first choice gets the implicit wait. Fallbacks inspect the current DOM immediately.
+      try {await choices[0].first().waitFor({state:'attached',timeout});}
+      catch(error){if(!(error instanceof errors.TimeoutError))throw error;}
+      for(const choice of choices){
+        nodes=await choice.elementHandles();
+        if(nodes.length)break;
+      }
+    } catch {
+      signal.throwIfAborted();
+      throw Error('Cannot collect browser elements. Check the selector and active frame.');
+    }
+    try {
+      for(const [index,node] of nodes.entries()){
+        signal.throwIfAborted();
+        bindings.set(name,{frame:owner,node});
+        await visit(index,nodes.length);
+      }
+    } finally {
+      if(previous)bindings.set(name,previous);
+      else bindings.delete(name);
+      await Promise.allSettled(nodes.map(node=>node.dispose()));
+    }
+  }
+
   async function perform(action:string, raw:unknown, spec:Spec, limit:number) {
     const value = isObject(raw) ? undefined : raw;
     const opts = {timeout:limit};
@@ -475,7 +509,14 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
 
     const waiting = action === 'waitFor' || action === 'wait';
     const target = spec.locators ?? spec.target ?? spec.selector ?? raw;
-    const el = await pick(frame,target,limit,waiting);
+    let el:Locator|ElementHandle;
+    if(isObject(target)&&Object.hasOwn(target,'element')){
+      const binding=bindings.get(string(target.element));
+      requireInput(binding && binding.frame===frame,'element loop binding is unavailable in this frame');
+      requireInput(!Object.hasOwn(target,'by')&&!keys.some(key=>Object.hasOwn(target,key)&&key!=='text'),'ambiguous element target');
+      if(!waiting)requireInput(await binding.node.evaluate(node=>node.isConnected),'element detached during iteration');
+      el=binding.node;
+    }else el=await pick(frame,target,limit,waiting);
     switch (action) {
       case 'click': return el.click(opts);
       case 'doubleClick': return el.dblclick(opts);
@@ -487,11 +528,14 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       case 'scroll': return el.scrollIntoViewIfNeeded(opts);
       case 'check': return el.check(opts);
       case 'uncheck': return el.uncheck(opts);
-      case 'submit': return el.evaluate(e => {
-        const form = e instanceof HTMLFormElement ? e : (e as HTMLInputElement).form;
-        if (form) form.requestSubmit();
-        else (e as HTMLElement).click();
-      });
+      case 'submit': {
+        function submit(e:Node) {
+          const form = e instanceof HTMLFormElement ? e : (e as HTMLInputElement).form;
+          if (form) form.requestSubmit();
+          else (e as HTMLElement).click();
+        }
+        return 'waitFor' in el ? el.evaluate(submit) : frame.evaluate(submit,el);
+      }
       case 'type': case 'typeSecret': case 'editContent': return el.fill(string(spec.by ? spec.text : spec.value ?? spec.text),opts);
       case 'keys': case 'press': return el.press(string(spec.key),opts);
       case 'select': return el.selectOption(string(spec.option ?? spec.value),opts);
@@ -519,7 +563,10 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         }
         const states = {present:'attached',visible:'visible',notpresent:'detached',notvisible:'hidden'} as const;
         requireInput(Object.hasOwn(states,condition),'unknown wait condition');
-        return el.waitFor({...opts,state:states[condition as keyof typeof states]});
+        const state=states[condition as keyof typeof states];
+        if('waitFor' in el)return el.waitFor({...opts,state});
+        if(state==='visible'||state==='hidden')return el.waitForElementState(state,opts);
+        return checkUntil(()=>el.evaluate((node,attached)=>node.isConnected===attached,state==='attached'),limit,signal);
       }
       default: throw new BrowserInputError('Unsupported browser action');
     }
@@ -569,5 +616,5 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     try {await element.click({timeout});}
     catch {signal.throwIfAborted(); throw Error('Unavailable or changed live target. Check effects before retrying.');}
   }
-  return {get page() { return page; }, execute, settle, setHeaders, clickObserved, close};
+  return {get page() { return page; }, execute, eachElement, settle, setHeaders, clickObserved, close};
 }

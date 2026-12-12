@@ -839,3 +839,25 @@ Rows start at one after the header. Both bounds are inclusive. Omit either bound
 The file reader assigns the row before checking the upper bound. After this example, `city.name` is Lima, the next record. When the file ends, the last record remains. A header alone leaves the variable unchanged. Array loops restore the previous alias.
 
 Use a literal project-relative path to a UTF-8 comma-separated file with unique column names and matching row widths. Keep all loop files together under 16 MiB. Use synthetic data. Packing a project includes the full file, even rows outside the bounds. Recompile after changing the file. Agents can call `planJourney(file, {explain: true})` to check the selected rows' impact on AI decision counts without printing the rows.
+
+### Visit each matching browser element
+
+Start the [library server](../examples/journey/server.mjs) with `node examples/journey/server.mjs`. In a second terminal, run `node dist/cli.js run examples/journey/elements.yaml --frozen --json` from the built checkout with Chrome installed. The [example](../examples/journey/elements.yaml) clicks both Reserve buttons in order and checks the edition after each click. Expect one completed iteration.
+
+```yaml
+- for-each:
+    elements: [{role: button, name: Reserve}, {css: button}]
+  as: edition
+  steps:
+    - storeText: {element: edition}
+      save: caption
+    - click: {element: edition}
+```
+
+MiniPerf waits up to the browser timeout for the first selector, then checks fallbacks in order without waiting. It visits all original matches from the first successful selector in document order. Zero matches skip the body. Add an explicit wait before the loop when at least one match is required.
+
+Use `element: edition` to target the current node. To keep its text, save it to a variable before leaving the loop. A nested loop can reuse the same binding and the outer binding resumes afterward. Appended matches wait for a future loop. A click on a detached node fails, even if a new node matches the selector. Use `waitFor: {element: edition, condition: notpresent}` to check removal.
+
+Agents should treat a null initial decision estimate for runtime AI inside this loop as unknown. The page determines the number of matches. The runtime decision limit still applies.
+
+To share the selector, add `pages: {shop: shop.yaml}` at the project root and put `elements: {editions: {role: button, name: Reserve}}` in `shop.yaml`. Replace the selector list with `elements: shop.editions`. Inspect the reference with `plan --explain` and use the same flow snapshot commands as for a single click. To select a literal CSS tag and class when the tag is also a page name, use `elements: {css: shop.editions}`.

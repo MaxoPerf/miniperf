@@ -216,3 +216,7 @@ The reference run used llama.cpp build b13146 with two slots, an 8192-token tota
 | --- | --- |
 | `Qwen3-VL-2B-Instruct-Q8_0.gguf` | `b7802e29f71a9e5b5e3f83f613df898a2204342dcea71a231ea501d481813c39` |
 | `mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf` | `69066c8f279ec85ff48ab4059f6ebba0d2932ca57667f2bbdac7d9805bca9e7b` |
+
+### Browser element lifetime
+
+The journey engine resolves selector templates once on entry to each element loop. The browser session owns a map of active element names to Playwright handles and frames. A nested loop saves the previous binding, visits a snapshot of handles, then restores the binding and disposes its handles in a finally block. The ordinary variable scope holds loop counters and explicitly saved results. Handles stay inside the browser session, outside tool arguments, provider payloads and compilation locks. See [the executable example](../examples/journey/elements.yaml).

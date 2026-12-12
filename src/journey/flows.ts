@@ -202,21 +202,41 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
       throw Error('Invalid AI mode in '+scope);
     return {mode,modeSource:scope};
   }
+  function pageLocator(target:unknown,path:string) {
+    if (typeof target!=='string') return;
+    const [page,element,...extra]=target.split('.');
+    if (!element || extra.length || !options.pages || !Object.hasOwn(options.pages,page)) return;
+    const file=load(options.pages[page],'','page');
+    const map=document(file);
+    const locator=record(map.elements) && own(map.elements,element);
+    if (!record(locator)) throw Error(`Unknown page element ${target}`);
+    const stamp=createHash('sha256').update(JSON.stringify(Object.entries(locator).sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
+    pageUses.push({file,target,path,stamp});
+    return locator;
+  }
   function pageTarget(step:Fields,path:string) {
+    const each=step['for-each'];
+    if(record(each)&&Object.hasOwn(each,'elements')){
+      const choices=Array.isArray(each.elements)?each.elements:[each.elements];
+      const elements=choices.flatMap(choice=>{
+        const locator=pageLocator(choice,path);
+        if(!locator)return [choice];
+        if(Object.hasOwn(locator,'locators')){
+          if(Object.keys(locator).length!==1||!Array.isArray(locator.locators)||!locator.locators.length)
+            throw Error('Expected page element locator list');
+          return locator.locators;
+        }
+        return [locator];
+      });
+      step['for-each']={...each,elements};
+    }
     for (const action of ['click','doubleClick','contextClick','mouseDown','mouseUp','mouseOver','mouseOut','submit',
       'type','typeSecret','keys','press','select','editContent','wait','waitFor','hover','assert','read',
       'assertText','assertValue','storeText','storeValue','storeAttribute','upload','check','uncheck']) {
       const field=step[action];
       const target=record(field)?field.target:field;
-      if (typeof target!=='string') continue;
-      const [page,element,...extra]=target.split('.');
-      if (!element || extra.length || !options.pages || !Object.hasOwn(options.pages,page)) continue;
-      const file=load(options.pages[page],'','page');
-      const map=document(file);
-      const locator=record(map.elements) && own(map.elements,element);
-      if (!record(locator)) throw Error(`Unknown page element ${target}`);
-      const stamp=createHash('sha256').update(JSON.stringify(Object.entries(locator).sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
-      pageUses.push({file,target,path,stamp});
+      const locator=pageLocator(target,path);
+      if(!locator)continue;
       const details=record(field)?{...field}:{};
       delete details.target;
       if (Object.keys(details).some(key=>Object.hasOwn(locator,key))) throw Error(`Conflicting locator for ${target}`);
