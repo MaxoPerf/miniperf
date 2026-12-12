@@ -12,7 +12,7 @@ miniperf cloud upload-results RESULTS_DIRECTORY [--at REVISION] [--apply --revis
 miniperf cloud register --revision SHA256 --region REGION --workers N --seconds N --key REQUEST_ID --output REVIEW.json [--apply]
   [--public-env FILE]  JSON map of nonsecret values, visible in plaintext in the cloud and review
   [--secret-refs FILE]  JSON map of names to MaxoPerf secret IDs only, unavailable with runtime AI
-  [--tunnel-refs FILE]  JSON map of aliases to {id, origin} for HTTPS tunnels, unavailable with runtime AI
+  [--tunnel-refs FILE]  JSON map of aliases to {id, origin} for HTTPS tunnels
   [--runtime-origin ORIGIN ... --runtime-mode act|assert ... --max-decisions N --share-evidence]
 miniperf cloud run REVIEW.json --key REQUEST_ID [--apply --confirm SHA256 --authorize-load]
 
@@ -22,7 +22,9 @@ miniperf cloud cancel REVIEW.json --key ORIGINAL_LAUNCH_KEY [--mode graceful|kil
 Required for all commands
   --origin URL --account ID --project ID --name NAME --token-env VARIABLE
 
-Journeys can combine public values and runtime AI in one review. Load scripts cannot use public values, secret references, tunnel references or runtime AI.
+Journeys can combine public values, tunnels and runtime AI in one review.
+Approve each AI origin explicitly with --runtime-origin. Tunnel bindings grant no AI permissions.
+Load scripts cannot use public values, secret references, tunnel references or runtime AI.
 Preview first, review the destination and file list, then repeat with --apply.
 Use --json for automation. Only cloud run with explicit approval starts billable load.`;
 

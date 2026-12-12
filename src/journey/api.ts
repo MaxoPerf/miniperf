@@ -147,8 +147,12 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // A managed secret must only enter deterministic replay. In particular,
   // debug callbacks receive the entire scope and live AI can observe the page.
   const runtime=bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'));
-  if(assignment&&(tunnels!==undefined||Object.keys(options.secrets??{}).length)&&(overrides||assignment.broker||runtime))
-    throw Error('Managed secrets and tunnel origins require isolated frozen replay without AI providers, tools, debug or project overrides');
+  if(assignment&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
+    throw Error('Managed secrets require isolated frozen replay without AI providers, tools, debug or project overrides');
+  // Tunnel bindings populate variables only. The broker still authorizes each
+  // runtime step against the actual page origin, independently of this map.
+  if(assignment&&tunnels&&(overrides||(runtime&&!assignment.broker)))
+    throw Error('Managed tunnel origins require isolated frozen replay and a managed broker for runtime AI');
   if(assignment?.broker&&(overrides||(assignment.partition&&assignment.releasedAtUnixMs===undefined)))
     throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
   validateTunnels(bundle,tunnels,options.profile,!!assignment);

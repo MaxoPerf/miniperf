@@ -151,9 +151,19 @@ The frozen inspector lists required tunnel aliases under `plan.executions[].tunn
 
 The supervisor passes the worker `MAXOPERF_TUNNEL_ORIGINS`. For the library example, the value is `{"library":"https://library.example"}`. This compact JSON object contains only aliases and origins, sorted by alias, with an 8,192-byte UTF-8 limit. The worker resolves `${tunnel.library}/choose` to `https://library.example/choose`. The supervisor does not need to pass tunnel credentials or start a tunnel client.
 
-Public values and workspace secrets use their own channels. The same deterministic worker can receive all three. Local `--tunnel` and `--expose` options cannot override the approved origins. Runtime AI and managed load plans do not accept these references.
+A deterministic worker can receive tunnel origins, public values and workspace secrets together. A worker with an approved runtime AI broker grant can receive tunnel origins and public values. It cannot receive a workspace secret grant. Local `--tunnel` and `--expose` options cannot override the assignment. Managed load plans accept none of these bindings.
 
-At launch, bootstrap and workspace secret retrieval, MaxoPerf also checks tunnel presence through the same registry used by the console. If bootstrap rejects a reference, compare the active workspace record with the reviewed ID and origin. A successful bootstrap cannot guarantee that the connection stays open or that the application behind the tunnel stays the same. Check the service and its access controls separately.
+In the [runtime library example](journeys.md#review-a-tunnel-and-runtime-ai-together), `MAXOPERF_TUNNEL_ORIGINS` supplies the route and `MAXOPERF_PUBLIC_ENV` supplies the reader label. Neither changes the [runtime broker grant](#use-the-supervisor-runtime-broker). The worker checks the actual browser origin against the grant before sending evidence. A redirect can therefore succeed while the AI assertion fails authorization. Inspect the final destination and the approved policy separately.
+
+The managed worker requires a broker for any runtime AI step in a journey with tunnel bindings. Local tunnel factories, provider overrides and debug callbacks are disabled. After building, run `node --test test/journey-tunnel-origins.test.mjs` to check the CLI and SDK restrictions, including rejection of secrets alongside the broker.
+
+On Linux, install Chrome, OpenSSL and `certutil` (Ubuntu package `libnss3-tools`) to run the browser check. The fixture creates a temporary trust store in its own home directory. A port mismatch must stop evaluation before the browser sends evidence. An exact match permits one evaluation and its completion.
+
+```bash
+MINIPERF_TEST_CHROME="$(command -v google-chrome)" node --test test/journey-tunnel-broker.test.mjs
+```
+
+At launch, bootstrap, workspace secret retrieval and before dispatching runtime AI decisions, MaxoPerf checks tunnel presence through the same registry used by the console. If a tunnel disconnects, the broker can still record completion for work already dispatched. If bootstrap rejects a reference, compare the active workspace record with the reviewed ID and origin. A successful bootstrap cannot guarantee that the connection stays open or that the application behind the tunnel stays the same. Check the service and its access controls separately.
 
 ### Trace managed HTTP and browser requests
 
@@ -339,7 +349,7 @@ Each supervisor launches one frozen worker with its run ID, runner ID and scenar
 3. A wait or scroll requests a new observation with a fresh attempt ID. All decisions share the same invocation ID and a 20-second deadline. A protected action acquires a shared lock on the supervisor fence. The supervisor removes the fence before draining active actions. The worker caps a managed click or fill at two seconds.
 4. MiniPerf waits for a completion acknowledgment. If the broker cannot confirm delivery, the run fails with `RUNTIME_AI_RECEIPT_UNCONFIRMED`. Inspect the application and broker records before retrying. An earlier browser action might already have succeeded.
 
-For the [public cart example](journeys.md#combine-a-public-site-with-an-ai-assertion), the origin check uses the page's actual origin after navigation. The broker grant supplies the allowed origins independently of `SITE`. The worker sends no public environment map in its decision request. Values rendered on the page can still appear in the evidence. Keep secrets out of the map and review the destination before allowing evidence sharing.
+For the [public cart example](journeys.md#combine-a-public-site-with-an-ai-assertion), the origin check uses the page's actual origin after navigation. The broker grant supplies the allowed origins independently of `SITE`. The worker sends neither the public environment map nor the tunnel map in its decision request. The request identifies the page origin. Values rendered on the page can still appear in the evidence. Keep secrets out of the map and review the destination before allowing evidence sharing.
 
 Run `node --test test/journey-broker.test.mjs` after building on Linux with `/usr/bin/flock`. These checks use a local socket and exercise mismatched grants, response limits, concurrent lock exclusion and an unconfirmed receipt. Set `MINIPERF_TEST_CHROME` to an installed Chrome executable to include the loopback browser check. It tries a public URL with a mismatched origin first, then repeats the assertion with the correct origin. Only the approved origin should produce an evaluation request.
 

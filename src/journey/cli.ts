@@ -83,7 +83,6 @@ export async function journeyCommand(command:string,args:string[]) {
   const broker=takeBroker();
   const assignment=command==='run'?assignmentFromEnv():undefined;
   if(secretFd&&broker)throw Error('Managed secret bindings cannot be used with a runtime broker');
-  if(tunnelOrigins&&broker)throw Error('Managed tunnel origins cannot be used with a runtime broker');
   if(publicEnv||broker||secretFd||tunnelOrigins||(assignment&&v.tunnel)){
     // Public bindings and broker grants are reviewed together. Permit output
     // and worker controls, never a local override of the reviewed inputs.

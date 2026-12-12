@@ -11,6 +11,7 @@ import {parseTunnelOrigins} from '../dist/journey/tunnels.js';
 
 const origin='https://gateway.example:8443';
 const origins={'shop-api':origin};
+const broker={path:'/unused',handshake:'a'.repeat(64)};
 
 test('supervisor tunnel origins are canonical, bounded and consumed even on error',t=>{
   const name='MAXOPERF_TUNNEL_ORIGINS',saved=process.env[name];
@@ -79,15 +80,32 @@ test('managed SDK snapshots static origins for nested flows with public and secr
   assert.deepEqual(traffic,[['/assigned',origin,'sentinel']]);
 });
 
-test('managed origins alone forbid broker, runtime steps, debug and local overrides before traffic',async t=>{
-  const {file,project,run,traffic,assignment}=await fixture(t);
+test('SDK allows reviewed public and tunnel bindings with a broker but never local overrides or secrets',async t=>{
+  const {run,traffic,assignment}=await fixture(t);
+  const managed={...assignment,broker};
+  const replay=patch=>run({assignment:managed,...patch});
+  await assert.rejects(replay({secrets:{PASS:'sentinel'}}),/Managed secrets/);
+  await assert.rejects(replay({tunnels:{'shop-api':()=>assert.fail('local factory')}}),/managed tunnel origins/i);
+  await assert.rejects(replay({tunnels:{...origins,extra:origin}}),/Unused tunnel binding extra/);
+  await assert.rejects(replay({tunnels:undefined}),/Missing tunnel shop-api/);
   for(const patch of [
-    {assignment:{...assignment,broker:{path:'unused',handshake:'a'.repeat(64)}}},
-    {provider:{}},{trustTools:true},{debug:{}},{profile:'other'},{allowGenerated:true},{frozen:false}
-  ])await assert.rejects(run(patch),/isolated frozen replay/);
+    {provider:{}},{runtimeProvider:{}},{trustTools:true},{debug:{}},{profile:'other'},{allowGenerated:true},{frozen:false}
+  ]){
+    await assert.rejects(run(patch),/isolated frozen replay/);
+    await assert.rejects(replay(patch),/isolated frozen replay/);
+  }
+  assert.deepEqual(traffic,[]);
+  assert.equal((await replay({})).completed,1);
+  assert.deepEqual(traffic,[['/assigned',origin,undefined]]);
+});
+
+test('managed tunnels require a broker for runtime steps and forbid secrets before any request',async t=>{
+  const {file,project,run,traffic,assignment}=await fixture(t);
   project.scenarios.shop.steps.push({ai:{mode:'runtime',action:'assert',instruction:'Check the cart'}});
   await writeFile(file,JSON.stringify(project));
-  await assert.rejects(run(),/isolated frozen replay/);
+  await assert.rejects(run(),/managed broker for runtime AI/);
+  await assert.rejects(run({runtimeProvider:{decide:()=>assert.fail('local provider')}}),/isolated frozen replay/);
+  await assert.rejects(run({assignment:{...assignment,broker},secrets:{PASS:'sentinel'}}),/Managed secrets/);
   assert.deepEqual(traffic,[]);
 });
 
@@ -104,11 +122,19 @@ test('only frozen managed journey CLI accepts tunnel origins',async t=>{
     [[...frozen,'--env','TARGET']], [[...frozen,'--secret','PASS']], [[...frozen,'--trust-tools']],
     [[...frozen,'--runtime-provider','maxoperf']],
   ])await assert.rejects(cli(args,extra),error=>/tunnel origins/i.test(error.stderr));
-  if(process.platform==='linux')await assert.rejects(cli(frozen,{
-    MAXOPERF_RUNTIME_AI_HANDSHAKE:'a'.repeat(64),MAXOPERF_RUNTIME_AI_SOCKET:'/unused'
-  }),/tunnel origins.*broker/i);
+  const bindings={MAXOPERF_PUBLIC_ENV:JSON.stringify(env)};
+  const brokerEnv={...bindings,MAXOPERF_RUNTIME_AI_HANDSHAKE:broker.handshake,MAXOPERF_RUNTIME_AI_SOCKET:broker.path};
+  if(process.platform==='linux'){
+    await assert.rejects(cli(frozen,{...brokerEnv,MAXOPERF_SECRET_FD:'3'}),/secret bindings.*broker/i);
+    await assert.rejects(cli(frozen,{...brokerEnv,MAXOPERF_RUNTIME_AI_HANDSHAKE:undefined}),/NOT_AUTHORIZED/);
+    for(const flags of [['--tunnel','shop-api=PRIVATE'],['--env','TARGET'],['--trust-tools'],['--runtime-provider','maxoperf']])
+      await assert.rejects(cli([...frozen,...flags],brokerEnv),/isolated frozen assignment/);
+  }
   assert.deepEqual(traffic,[]);
-  const {stdout}=await cli([...frozen,'--json','--output',join(root,'out')],{MAXOPERF_PUBLIC_ENV:JSON.stringify(env)});
-  assert.equal(JSON.parse(stdout).completed,1);
-  assert.deepEqual(traffic,[['/assigned',origin,undefined]]);
+  const scenarios=process.platform==='linux'?[bindings,brokerEnv]:[bindings];
+  for(const [i,extra] of scenarios.entries()){
+    const {stdout}=await cli([...frozen,'--json','--output',join(root,'out-'+i)],extra);
+    assert.equal(JSON.parse(stdout).completed,1);
+  }
+  assert.deepEqual(traffic,scenarios.map(()=>['/assigned',origin,undefined]));
 });

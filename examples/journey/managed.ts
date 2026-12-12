@@ -5,7 +5,9 @@ import {readFile, writeFile} from 'node:fs/promises';
 // Configure the destination independently of the untrusted review document.
 // For a journey using ${tunnel.cart}, include a reviewed tunnel in input.
 // tunnelRefs: {cart: {id: 'tun-0123456789', origin: 'https://cart.example'}}
-// Use the exact HTTPS origin from the tunnel and leave runtime AI disabled.
+// To allow AI assertions on that origin, also supply an explicit policy.
+// runtime: {origins: ['https://cart.example'], modes: ['assert'], maxDecisions: 2, shareEvidence: true}
+// Additional tunnels never expand runtime.origins. Omit secretRefs when using runtime AI.
 export async function register(scope:ManagedScope, input:ManagedRegistration, path:string) {
   const review = await managedJourneys(scope).register(input);
   await writeFile(path, JSON.stringify(review, null, 2)+'\n', {flag:'wx', mode:0o600});

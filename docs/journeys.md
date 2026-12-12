@@ -871,7 +871,13 @@ Open **Local results** on the MaxoPerf project page to inspect totals, failures 
 
 ### Register and launch a managed revision
 
-These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools. Deterministic journeys can reference [workspace secrets](#register-workspace-secrets) and [active workspace tunnels](#register-workspace-tunnels). Frozen journeys can use [public environment values](#register-public-environment-values), including journeys with [approved runtime AI](#approve-managed-runtime-ai). For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools. For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
+
+| Managed workload | [Public values](#register-public-environment-values) | [Workspace tunnels](#register-workspace-tunnels) | [Workspace secrets](#register-workspace-secrets) |
+| --- | --- | --- | --- |
+| Deterministic journey | Yes | Yes | Yes |
+| Journey with [approved runtime AI](#approve-managed-runtime-ai) | Yes | Yes, with [separate AI origin approval](#review-a-tunnel-and-runtime-ai-together) | No |
+| Load plan | No | No | No |
 
 **Save the test without running it.** Replace `REVISION` with the full digest of the uploaded project. Choose fresh request keys for each new registration and launch. The examples below use fixed keys to demonstrate retries. Each key needs 8 to 128 letters, digits, underscores or dashes.
 
@@ -1057,9 +1063,9 @@ Present the IDs and public destinations together for approval. Retain the privat
 
 ### Register workspace tunnels
 
-Use `cloud register --tunnel-refs FILE` to route a deterministic HTTP, browser or mixed journey through an **existing active tunnel** in the project's workspace. This requires matching MaxoPerf server and worker releases. Registration never opens a tunnel or exposes a local port. Keep the tunnel connected throughout the run.
+Use `cloud register --tunnel-refs FILE` to route a frozen HTTP, browser or mixed journey through an **existing active tunnel** in the project's workspace. This requires matching MaxoPerf server and worker releases. Registration never opens a tunnel or exposes a local port. Keep the tunnel connected throughout the run.
 
-You can combine tunnel references with [public values](#register-public-environment-values) and [workspace secrets](#register-workspace-secrets). Load plans and journeys with runtime AI cannot use managed tunnel references.
+You can supply [public values](#register-public-environment-values) alongside a tunnel. Deterministic journeys can also use [workspace secrets](#register-workspace-secrets). For [runtime AI through a tunnel](#review-a-tunnel-and-runtime-ai-together), omit secret references and approve AI origins separately. Load plans cannot use managed tunnel references.
 
 #### Use the same alias locally and in MaxoPerf
 
@@ -1167,7 +1173,7 @@ MiniPerf checks the receipt again before sending `POST /v1/runs/{runId}/cancel`.
 
 ### Approve managed runtime AI
 
-Use this path on a MaxoPerf installation with the matching inspector, worker and runtime broker. Keep workspace secret and tunnel references out of runtime AI journeys. Compile and upload your journey first. Review every runtime step, including steps in shared flows. Inspect the pages for sensitive information before allowing the broker to send redacted browser evidence to the configured model. Masking cannot detect every secret.
+Use this path on a MaxoPerf installation with the matching inspector, worker and runtime broker. You can combine [workspace tunnels](#review-a-tunnel-and-runtime-ai-together) and public values with the approved runtime policy. Keep workspace secret references out of runtime AI journeys. Compile and upload your journey first. Review every runtime step, including steps in shared flows. Inspect the pages for sensitive information before allowing the broker to send redacted browser evidence to the configured model. Masking cannot detect every secret.
 
 #### Try a mixed reservation journey locally
 
@@ -1182,7 +1188,72 @@ SITE=http://127.0.0.1:41417 READER=demo node dist/cli.js run \
   --runtime-provider maxoperf --runtime-endpoint http://127.0.0.1:3000 --json
 ```
 
-For managed execution, host the fixture where workers can reach it. Use the registration procedure below with both public inputs, for example `{"READER":"demo","SITE":"https://library.example"}`. Approve the actual library origin and keep the mode at `assert`. The reader label is public. Never replace it with a credential.
+For managed execution, host the fixture where workers can reach it. Use the [public site procedure](#combine-a-public-site-with-an-ai-assertion) with both public inputs, for example `{"READER":"demo","SITE":"https://library.example"}`. Approve the actual library origin and keep the mode at `assert`. The reader label is public. Never replace it with a credential.
+
+#### Review a tunnel and runtime AI together
+
+This example uses one workspace tunnel for an HTTP request and a browser visit. A public reader label goes on the HTTP request. The runtime AI assertion checks the page in Chrome. Use a matching MaxoPerf API, inspector, worker and runtime broker.
+
+Save the journey as `library-ai.yaml`. Keep AI instructions and directives static. Use the tunnel alias and public values in ordinary steps.
+
+```yaml
+version: 1
+scenarios:
+  browse:
+    browsers: [chrome]
+    steps:
+      - request:
+          url: "${tunnel.library}/api/books"
+          headers: {X-Reader: "${env.READER}"}
+          status: 200
+      - go: "${tunnel.library}/choose"
+      - ai:
+          mode: runtime
+          action: assert
+          instruction: Check that the Paperback and Hardcover buttons are both visible
+```
+
+Compile with `node dist/cli.js compile library-ai.yaml`, then [upload the project](#exchange-projects-with-maxoperf). Use the [workspace tunnel file](#register-workspace-tunnels) at `../library.tunnels.json` with the ID and exact HTTPS origin of the active library tunnel. Save `{"READER":"demo"}` in `../reader.public.json`. This label appears in plaintext. Never put a credential there.
+
+**A tunnel grants no AI permission.** Check the page and its final origin after redirects. Only include an origin in `--runtime-origin` if you approve sharing masked browser evidence from that origin. The origin list limits runtime AI observations and actions. Ordinary browser navigation and HTTP requests can still reach other origins.
+
+Replace `https://library.example` with the independently approved browser origin. Use the uploaded `REVISION` and the same Bash `target` array as for upload.
+
+```bash
+review=(cloud register "${target[@]}" --revision REVISION --region us-east-1
+  --workers 1 --seconds 600 --key save-library-ai-001 --output library-ai.review.json
+  --tunnel-refs ../library.tunnels.json --public-env ../reader.public.json
+  --runtime-origin https://library.example --runtime-mode assert
+  --max-decisions 3 --share-evidence)
+node dist/cli.js "${review[@]}" --json
+```
+
+Review the tunnel ID, origin, public label and AI policy. Connect the tunnel client before launch. The following commands save the test and preview the run.
+
+```bash
+node dist/cli.js "${review[@]}" --apply --json
+node dist/cli.js cloud run library-ai.review.json "${target[@]}" --key run-library-ai-001 --json
+```
+
+For an SDK registration instead, use the same [trusted scope](#register-and-launch-from-typescript) and replace both example origins after checking them independently.
+
+```ts
+import { managedJourneys } from '@maxoperf/miniperf';
+
+const client = managedJourneys(scope);
+const review = await client.register({
+  key: 'save-library-ai-sdk-001', revision, region: 'us-east-1', workers: 1, seconds: 600,
+  tunnelRefs: { library: { id: 'tun-0123456789', origin: 'https://library.example' } },
+  publicEnv: { READER: 'demo' },
+  runtime: {
+    origins: ['https://library.example'], modes: ['assert'],
+    maxDecisions: 3, shareEvidence: true
+  }
+});
+const preview = client.preview(review, 'run-library-ai-sdk-001');
+```
+
+The launch digest covers `test.tunnelRefs`, `test.publicEnv` and `test.runtime` together. Review all three before [authorizing load](#register-and-launch-a-managed-revision). Changes require a new registration and launch review. If the page redirects to an unapproved origin, the runtime step stops before sending evidence from that page. Check the redirect and the application behind the tunnel before considering a new approval.
 
 #### Combine a public site with an AI assertion
 

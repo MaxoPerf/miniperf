@@ -100,7 +100,7 @@ const test=z.strictObject({
   revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
   name:z.string(),users:count,count,placement,estimatedVuHours:z.number().nonnegative(),
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
-}).refine(r=>(!r.runtime||(!r.secretRefs&&!r.tunnelRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
+}).refine(r=>(!r.runtime||(!r.secretRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
   &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8);
 const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strictObject({
   origin:z.string(),account:z.string(),project:z.string(),name:z.string()
@@ -113,9 +113,9 @@ const registration=z.strictObject({
   publicEnv:publicBindings.optional(),
   /** Map journey secret names to MaxoPerf secret IDs only. Unavailable with runtime AI. */
   secretRefs:secretReferences.optional(),
-  /** Map tunnel aliases to MaxoPerf tunnel IDs and exact HTTPS origins. Unavailable with runtime AI. */
+  /** Map tunnel aliases to MaxoPerf tunnel IDs and exact HTTPS origins. Approve AI origins separately in runtime.origins. */
   tunnelRefs:tunnelReferences.optional()
-}).refine(r=>!r.runtime||(!r.secretRefs&&!r.tunnelRefs&&r.workers<=r.runtime.maxDecisions&&r.seconds<=86398));
+}).refine(r=>!r.runtime||(!r.secretRefs&&r.workers<=r.runtime.maxDecisions&&r.seconds<=86398));
 export type ManagedRegistration=z.infer<typeof registration>;
 export type ManagedReview=z.infer<typeof file>;
 export type ManagedCancelMode='graceful'|'kill';
@@ -125,7 +125,8 @@ export type ManagedScope=Omit<CloudScope,'token-env'> & {tokenEnv:string};
 
 type ReviewedOptions=Pick<ManagedRegistration,'runtime'|'publicEnv'|'secretRefs'|'tunnelRefs'>;
 function optionSummary({runtime,publicEnv,secretRefs,tunnelRefs}:ReviewedOptions){
-  return [...runtimeSummary(runtime),...publicSummary(publicEnv),...secretSummary(secretRefs),...tunnelSummary(tunnelRefs)];
+  return [...runtimeSummary(runtime),...publicSummary(publicEnv),...secretSummary(secretRefs),...tunnelSummary(tunnelRefs),
+    ...(runtime&&tunnelRefs?['Tunnel bindings grant no additional runtime AI origins or evidence permissions.']:[])];
 }
 function reviewedOptions({runtime,publicEnv,secretRefs,tunnelRefs}:ReviewedOptions){
   return {...(runtime&&{runtime}),...(publicEnv&&{publicEnv}),...(secretRefs&&{secretRefs}),...(tunnelRefs&&{tunnelRefs})};
@@ -146,7 +147,7 @@ function client({destination,submit,cancelRun}:Cloud) {
   const {name}=destination;
   async function register(input:ManagedRegistration):Promise<ManagedReview> {
     const parsed=registration.safeParse(input);
-    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds, key, runtime policy, public environment, secret and tunnel references. Secret or tunnel references cannot be combined with runtime AI.');
+    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds, key, runtime policy, public environment, secret and tunnel references. Secret references cannot be combined with runtime AI.');
     const {workers,seconds,key,region,revision,runtime,publicEnv,secretRefs,tunnelRefs}=parsed.data;
     requestKey(key);
     const requested=placementFor(region,workers,seconds);
@@ -274,7 +275,6 @@ export async function managedCommand(action:'register'|'run'|'status'|'cancel',p
     const requested=placementFor(v.region,workers,seconds);
     const runtime=readRuntime(v,workers,seconds);
     if(runtime&&v['secret-refs']!==undefined)throw Error('Cannot combine --secret-refs with runtime AI.');
-    if(runtime&&v['tunnel-refs']!==undefined)throw Error('Cannot combine --tunnel-refs with runtime AI.');
     const tunnelRefs=v['tunnel-refs']===undefined?undefined:await loadTunnelRefs(v['tunnel-refs']);
     const secretRefs=v['secret-refs']===undefined?undefined:await loadSecretRefs(v['secret-refs']);
     const publicEnv=v['public-env']===undefined?undefined:await loadPublicEnv(v['public-env']);

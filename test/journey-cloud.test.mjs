@@ -776,7 +776,8 @@ test('reject invalid and oversized public bindings before sending or printing va
   assert.equal(state.calls.length,0);
 });
 
-test('one approval binds public values and runtime AI through registration, replay and lookup',async t=>{
+for(const withTunnels of [false,true])
+test('one approval binds public values and runtime AI through registration, replay and lookup'+(withTunnels?' with tunnels':''),async t=>{
   const {root,origin,state,cli,human}=await fixture(t);
   const {managedJourneys}=await import('../dist/index.js');
   const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_COMBINED_TEST_TOKEN'};
@@ -786,12 +787,23 @@ test('one approval binds public values and runtime AI through registration, repl
   const key='launch-combined',revision='a'.repeat(64);
   const publicEnv={SITE:'https://shop.example',REGION:'eu'};
   const runtime={origins:[publicEnv.SITE],modes:['assert'],maxDecisions:2,shareEvidence:true};
-  const registration={key:'save-combined',revision,region:'us-east-1',workers:1,seconds:3600,runtime,publicEnv};
+  const tunnelRefs=withTunnels?{
+    shop:{id:'tun-0000000001',origin:publicEnv.SITE},
+    api:{id:'tun-0000000002',origin:'https://api.example'}
+  }:undefined;
+  const registration={key:'save-combined',revision,region:'us-east-1',workers:1,seconds:3600,runtime,publicEnv,tunnelRefs};
   const save=['register','--revision',revision,'--region',registration.region,'--workers','1','--seconds','3600',
     '--output','review.json','--key',registration.key,'--public-env','public.json','--runtime-origin',publicEnv.SITE,
     '--runtime-mode','assert','--max-decisions','2','--share-evidence'];
   await writeFile(join(root,'public.json'),JSON.stringify(publicEnv));
+  if(tunnelRefs){
+    await writeFile(join(root,'tunnels.json'),JSON.stringify(tunnelRefs));
+    save.push('--tunnel-refs','tunnels.json');
+    await assert.rejects(sdk.register({...registration,runtime:{...runtime,shareEvidence:false}}));
+    await assert.rejects(sdk.register({...registration,runtime:{...runtime,origins:[]}}));
+  }
   const check=fields=>{
+    assert.deepEqual(fields.tunnelRefs,tunnelRefs);
     assert.deepEqual(fields.runtime,runtime);
     assert.deepEqual(fields.publicEnv,publicEnv);
   };
@@ -812,16 +824,24 @@ test('one approval binds public values and runtime AI through registration, repl
   };
   const changed=[{runtime:undefined},{runtime:{...runtime,maxDecisions:3}},
     {publicEnv:undefined},{publicEnv:{...publicEnv,REGION:'us'}}];
+  if(tunnelRefs)changed.push({tunnelRefs:undefined},
+    {tunnelRefs:{...tunnelRefs,api:{...tunnelRefs.api,origin:'https://other.example'}}},
+    {runtime:{...runtime,origins:[publicEnv.SITE,tunnelRefs.api.origin]}});
   for(override of [...changed,{browsers:[]}]){
     await assert.rejects(sdk.register(registration),/receipt/i);
   }
   override={};
   const review=await sdk.register(registration);
   check(review.test);
+  check(state.calls.at(-1).body);
   assert.deepEqual((await cli(...save,'--apply')).test,review.test);
   const run=['run','review.json','--key',key];
   const {confirm}=sdk.preview(review,key);
   const summary=await human(...run);
+  if(tunnelRefs){
+    assert.ok(summary.includes(tunnelRefs.api.origin));
+    assert.equal(summary.split('\n').find(line=>line.startsWith('Share redacted')), 'Share redacted browser evidence for '+publicEnv.SITE);
+  }
   for(const item of ['plaintext','REGION','eu','evidence',publicEnv.SITE,'2 decisions',confirm])assert.ok(summary.includes(item),item);
   const approval={key,confirm,authorizeLoad:true};
   const before=state.calls.length;
@@ -932,9 +952,11 @@ test('managed tunnels bind exact aliases, IDs and HTTPS origins through launch a
     await assert.rejects(sdk.register({...registration,tunnelRefs:refs}),e=>!e.message.includes(secret));
   assert.equal(accessed,false);
   await write(tunnelRefs);
-  await assert.rejects(sdk.register({...registration,secretRefs:undefined,tunnelRefs,runtime}),/runtime AI/);
+  await assert.rejects(sdk.register({...registration,tunnelRefs,runtime}),/runtime AI/);
+  await assert.rejects(cli(...save,'--runtime-mode','assert','--max-decisions','2','--share-evidence','--apply'),/runtime-origin/);
+  await assert.rejects(cli(...save,'--runtime-origin',cart.origin,'--runtime-mode','assert','--max-decisions','2','--apply'),/share-evidence/);
   await assert.rejects(cli(...save,'--runtime-origin',cart.origin,'--runtime-mode','assert','--max-decisions','2',
-    '--share-evidence','--apply'),/runtime AI/);
+    '--share-evidence','--secret-refs','refs.json','--apply'),/runtime AI/);
   assert.deepEqual(Object.keys((await cli(...save)).tunnelRefs),['API','web-cart']);
   assert.equal(state.calls.length,0);
 
@@ -963,7 +985,7 @@ test('managed tunnels bind exact aliases, IDs and HTTPS origins through launch a
   const change=refs=>({...review,test:{...review.test,tunnelRefs:refs}});
   assert.equal(sdk.preview(change(tunnelRefs),key).confirm,confirm);
   const before=state.calls.length;
-  assert.throws(()=>sdk.preview({...review,test:{...review.test,secretRefs:undefined,runtime}},key),/review/i);
+  assert.throws(()=>sdk.preview({...review,test:{...review.test,runtime}},key),/review/i);
   for(const refs of altered)
     await assert.rejects(sdk.launch(change(refs),{key,confirm,authorizeLoad:true}),/confirm/i);
   await assert.rejects(cli(...run,'--tunnel-refs','tunnels.json'));
