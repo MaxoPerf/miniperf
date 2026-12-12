@@ -1,3 +1,4 @@
+import {compiledTwin} from './twin.js';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -8,7 +9,7 @@ export interface FlowPin { sha256: string; content: string }
 type Scope='workspace'|'project'|'scenario'|'flow'|'call'|'step'|'ai'|'temporary';
 type Guidance={scope:Scope;text:string;file?:string;index:number};
 type Mode={mode:string;modeSource:Scope|'default'};
-export type Resolution={path:string;source:FlowSource;id?:string;guidance:Guidance[]}&Mode;
+export type Resolution={compiled?:'active'|'inactive';path:string;source:FlowSource;id?:string;guidance:Guidance[]}&Mode;
 type Layer={instructions?:string[];directives?:string[];mode?:string};
 export interface FlowOptions {
   workspace?:Layer;
@@ -265,7 +266,9 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           if (!record(ai)) throw Error('Invalid AI instruction');
           const effective=[...directives,...guidance(step,file,'step'),...guidance(ai,file,'ai'),...temporary];
           const chosen=choose(choose(mode,step.mode,'step'),ai.mode,'ai');
+          const pinned=compiledTwin(ai,step.save,chosen?.mode,output);
           resolution.push({
+            ...(pinned?{compiled:chosen?.mode==='runtime'?'inactive' as const:'active' as const}:{}),
             path:output,source:sources[output],...(typeof step.id==='string'?{id:step.id}:{}),
             ...(chosen??{mode:'auto',modeSource:'default'}),guidance:effective
           });

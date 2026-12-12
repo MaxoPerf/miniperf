@@ -1,0 +1,16 @@
+version: 1
+scenarios:
+  reserve:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: reserve-book
+        ai:
+          mode: compiled
+          action: act
+          instruction: Click the Reserve book button
+          compiled:
+            click:
+              locators:
+                - {by: id, value: reserve}
+                - {by: css, value: button}
+      - assertText: {css: "#status", expected: Reserved}

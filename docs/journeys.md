@@ -479,3 +479,43 @@ node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario rea
 ```
 
 In MCP, call `flow_compare` with `path`, `scenario` and optional `restore`. A server started with `--allow-writes` also provides `flow_pin`. Send the same arguments plus the reviewed `revision`. The client must confirm the update. Neither tool returns source text or executes a test.
+
+## Keep a reviewed action when switching to Runtime AI
+
+A button can have a reliable selector on one deployment and change on another. Keep the instruction and your edited locator list together in [twins.yaml](../examples/journey/twins.yaml). A single step ID identifies both choices.
+
+```yaml
+- id: reserve-book
+  ai:
+    mode: compiled
+    action: act
+    instruction: Click the Reserve book button
+    compiled:
+      click:
+        locators:
+          - {by: id, value: reserve}
+          - {by: css, value: button}
+```
+
+With the library fixture running, use these commands from the repository root.
+
+```sh
+node dist/cli.js plan examples/journey/twins.yaml --explain
+node dist/cli.js compile examples/journey/twins.yaml --progress
+node dist/cli.js run examples/journey/twins.yaml --frozen --json
+```
+
+Expect an active compiled action, a `pinned` decision and one completed iteration. The compiler preserves locator order and makes no inference call for this action. The same applies in `auto` mode. Remove the pin before choosing `compile-on-run`.
+
+Change `mode` to `runtime` and repeat the plan and compile commands. The plan now identifies the compiled action as inactive. Supply an explicit runtime provider to run the test. Review what the provider will see before sharing any page. The inactive action is removed from the runtime step. A failed runtime decision ends the step without executing the saved click. Restore `compiled` and recompile to switch back. Each edit invalidates frozen replay until the lock matches again.
+
+| Runtime action | Supported compiled alternative | Shared data |
+| --- | --- | --- |
+| `act` | `click` | Step ID and label |
+| `assert` | `assertText`, `assertValue`, `assertTitle`, `assertPageContains` | The expected value belongs to the compiled assertion |
+| `type` | `type` | Use the same input or variable reference in both forms |
+| `read` | `storeText`, `storeValue` | Set a single `save` on the enclosing step |
+
+Treat inactive forms as project source. They travel with the YAML during exchange. Use variable references for sensitive data. Scripts and nested actions are rejected even when inactive.
+
+If you originally generated actions with a provider, the lock can retain them under `inactive` while a runtime instruction or an explicit pin is selected. Restore the exact previous instruction, mode, preceding steps and dependencies to reuse that entry. A changed selector or dependency can require compilation again. The same review requirement applies to restored model actions. Commit the reviewed lock with the source. Older builds with a strict lock reader may reject the optional `inactive` field.

@@ -1,3 +1,4 @@
+import {compiledTwin} from './twin.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -13,7 +14,7 @@ export interface CompileProgress {
   scenario:string;
   path:string;
   mode:typeof modes[number];
-  decision:'live'|'native'|'cached'|'inferring'|'generated'|'runtime';
+  decision:'pinned'|'live'|'native'|'cached'|'inferring'|'generated'|'runtime';
 }
 export interface CompileOptions {
   live?:ReturnType<typeof liveDriver>;
@@ -56,7 +57,7 @@ const entry = z.strictObject({
   id:text, sourceHash:text, outputHash:text, provider:text, actions
 });
 const hashes = z.record(text.regex(/^[^\x00-\x1f]+$/),z.string().regex(/^(?:sha256:)?[0-9a-f]{64}$/));
-const scenario = z.strictObject({sourceHash:text, steps:z.array(entry),dependencyHashes:hashes.optional()});
+const scenario = z.strictObject({sourceHash:text, steps:z.array(entry),inactive:z.array(entry).optional(),dependencyHashes:hashes.optional()});
 const lockSchema = z.strictObject({
   version:z.literal(1), compiler:text, scenarios:z.record(z.string(),scenario)
 });
@@ -77,7 +78,8 @@ function readLock(path:string): Lock {
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > 4_194_304) throw Error();
     const lock = lockSchema.parse(parse(readFileSync(fd,'utf8'),{maxAliasCount:0}));
-    for (const {steps} of Object.values(lock.scenarios)) {
+    for (const {steps:active,inactive=[]} of Object.values(lock.scenarios)) {
+      const steps=[...active,...inactive];
       if (new Set(steps.map(step=>step.id)).size !== steps.length ||
           steps.some(step=>step.outputHash !== hash(step.actions))) throw Error();
     }
@@ -254,7 +256,8 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
   const stale = (where:string) => Error(where+': frozen compilation lock is stale or missing. Recompile the project first.');
   if (frozen && previous && previous.sourceHash !== sourceHash) throw stale(name);
   const entries: Entry[] = [];
-  const prior = new Map(previous?.steps.map(item => [item.id,item]));
+  const inactive:Entry[]=[];
+  const prior = new Map([...(previous?.steps??[]),...(previous?.inactive??[])].map(item => [item.id,item]));
   const ids = new Set<string>();
   let prefix = base;
   let hasAi = false;
@@ -299,13 +302,29 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       ids.add(id);
       const inputHash = hash([prefix,step]);
       prefix = inputHash;
+      const pinnedAction=compiledTwin(ai,step.save,mode,where);
+      const cached=prior.get(id);
+      // A mode switch must never dispatch the old action. Keep it only for exact
+      // source, prefix and dependency matches when the author restores that mode.
+      if(cached&&(mode==='runtime'||pinnedAction)) inactive.push(cached);
       if (mode === 'runtime') {
         progress('runtime');
-        result.push({...step,ai:{...ai,mode}});
+        const {compiled:_,...runtime}=ai;
+        result.push({...step,ai:{...runtime,mode}});
+        continue;
+      }
+      if(pinnedAction){
+        const {ai:_,mode:__,directives:___,instructions:____,...metadata}=step;
+        const active={...metadata,...pinnedAction};
+        progress('pinned');
+        if(options.live){
+          session.checkSource();
+          await options.live.execute(active,pathId,false);
+        }
+        result.push(active);
         continue;
       }
       assertSafePrompt(instruction,where);
-      const cached = prior.get(id);
       let compiled:Entry;
       const reuse = mode !== 'compile-on-run' && cached?.sourceHash === inputHash;
       if (reuse) {
@@ -392,7 +411,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       entries.every((item,i)=>isDeepStrictEqual(previous.steps[i],item));
     if (!unchanged) session.stage(name,{
       sourceHash:partial?'partial:'+sourceHash:sourceHash,
-      steps:entries,...(pinned?{dependencyHashes}:{})
+      steps:entries,...(inactive.length?{inactive}:{}),...(pinned?{dependencyHashes}:{})
     });
   }
   if(!batch) session.commit();

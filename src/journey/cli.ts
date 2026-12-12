@@ -72,7 +72,7 @@ export async function journeyCommand(command:string,args:string[]) {
       for(const item of s.resolution??[]){
         const {source}=item;
         const chain=source.calls.map(f=>JSON.stringify(f)).join(' → ')||'project';
-        console.log('  '+item.path+' · '+item.mode+' ('+item.modeSource+') · '+chain+' '+source.path);
+        console.log('  '+item.path+' · '+item.mode+' ('+item.modeSource+')'+(item.compiled?' · compiled action '+item.compiled:'')+' · '+chain+' '+source.path);
         for(const entry of item.guidance){
           const origin=entry.file?JSON.stringify(entry.file):'directive '+(entry.index+1);
           console.log('    '+entry.scope+' · '+origin+('text' in entry?' · '+JSON.stringify(entry.text):''));

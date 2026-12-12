@@ -43,7 +43,7 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
       }
       if(step.ai!==undefined){
         const ai=typeof step.ai==='string'?{}:fields(step.ai,'ai');
-        if((ai.mode??step.mode)==='runtime'||(ai.action!==undefined&&ai.action!=='act')) throw unsupported();
+        if((ai.mode??step.mode)==='runtime'||(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act')) throw unsupported();
       }
       if(['scriptEval','storeEval','assertEval','upload','screenshot','switchFrame','repeat','if','for-each','steps','do','then','else'].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
       headers.set(key,layers);

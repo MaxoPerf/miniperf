@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {parse,stringify} from 'yaml';
+import {compileSteps} from '../dist/journey/compile.js';
+import {compileJourney,planJourney} from '@maxoperf/miniperf';
+
+async function setup(t){
+  const dir=await mkdtemp(join(process.cwd(),'.twins-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'shop.yaml');
+  const put=step=>writeFile(file,stringify({scenarios:{shop:{steps:[step]}}}));
+  await put({ai:'Choose cart'});
+  const lock=async()=>parse(await readFile(join(dir,'shop.lock.yaml'),'utf8'));
+  const signal=new AbortController().signal;
+  return {file,lock,put,options:{signal,file,scenario:'shop',frozen:false}};
+}
+
+test('explicit twin stays out of runtime instructions and activates without a provider',async t=>{
+  const {options,put,file}=await setup(t);
+  const compiled={click:{locators:[{by:'css',value:'#edited'}]}};
+  const step={id:'primary',ai:{instruction:'Choose cart',action:'act',mode:'runtime',compiled}};
+  await put(step);
+  assert.equal(planJourney(file,{explain:true})[0].resolution[0].compiled,'inactive');
+  const [runtime]=await compileSteps([step],options);
+  assert.deepEqual(runtime,{id:'primary',ai:{instruction:'Choose cart',action:'act',mode:'runtime'}});
+  step.ai.mode='compiled';
+  await put(step);
+  await assert.rejects(compileJourney(file,{...options,frozen:true}),/stale/);
+  const decisions=[];
+  const report=await compileJourney(file,{...options,onProgress:e=>decisions.push(e.decision)});
+  assert.deepEqual(report.generated,[]);
+  assert.deepEqual(decisions,['pinned']);
+  assert.equal(planJourney(file,{explain:true})[0].resolution[0].compiled,'active');
+  assert.deepEqual(await compileSteps([step],{...options,frozen:true}),[{id:'primary',...compiled}]);
+  compiled.click.locators[0].value='#other';
+  await assert.rejects(compileSteps([step],{...options,frozen:true}),/stale/);
+});
+
+test('returning to exact reviewed inputs reuses generated actions and preserves review requirements',async t=>{
+  const {lock,options}=await setup(t);
+  const source={id:'first',ai:{instruction:'Choose cart',mode:'compiled',action:'act'}};
+  const runtime={...source,ai:{...source.ai,mode:'runtime'}};
+  let calls=0;
+  const provider=async()=>{calls++;return [{click:{css:'#reviewed'}}];};
+  const before=await compileSteps([source],{...options,provider});
+  const original=(await lock()).scenarios.shop.steps;
+  await compileSteps([runtime],options);
+  assert.deepEqual((await lock()).scenarios.shop.steps,[]);
+  assert.deepEqual((await lock()).scenarios.shop.inactive,original);
+  assert.deepEqual(await compileSteps([runtime],{...options,frozen:true}),[runtime]);
+  await assert.rejects(compileSteps([{go:'https://example.test'},source],options),/requires a compile provider/);
+  const generated=[];
+  assert.deepEqual(await compileSteps([source],{...options,provider,onProviderActions:id=>generated.push(id)}),before);
+  assert.equal(calls,1);
+  assert.deepEqual(generated,['first']);
+  assert.equal((await lock()).scenarios.shop.inactive,undefined);
+});
+
+test('mode compatibility and nested action restrictions are checked even for inactive alternatives',async t=>{
+  const {put,file,options}=await setup(t);
+  const ai={instruction:'Check order',mode:'runtime',action:'assert'};
+  for(const entry of [
+    {...ai,compiled:{click:{css:'#x'}}},
+    {...ai,compiled:{assertEval:{expression:'1'}}},
+    {...ai,compiled:{assertTitle:{expected:'ok'},call:'x.y'}},
+    {...ai,compiled:{assertText:{css:'button',expected:'yes',hooks:{}}}},
+    {...ai,action:'type',input:'a',compiled:{type:{css:'input',value:'b'}}},
+    {...ai,action:'read',compiled:{storeText:{css:'p'}}},
+    {...ai,mode:'compile-on-run',compiled:{assertTitle:{expected:'yes'}}}
+  ]){
+    await put({ai:entry});
+    assert.throws(()=>planJourney(file),/compiled|read requires/);
+    await assert.rejects(compileSteps([{ai:entry}],options),/compiled|read requires/);
+  }
+});
+
+test('live compile and frozen replay use typed, read and assertion alternatives in Chrome', {
+  timeout:30000,skip:!process.env.MINIPERF_TEST_CHROME
+},async t=>{
+  const {createServer}=await import('node:http');
+  const {runJourney}=await import('@maxoperf/miniperf');
+  const {file,options}=await setup(t);
+  let visits=0;
+  const server=createServer((req,res)=>{
+    if(req.url==='/favicon.ico') return res.writeHead(204).end();
+    visits++;
+    res.writeHead(200,{'content-type':'text/html'}).end('<title>Shop</title><input id="name"><button onclick="document.querySelector(\'output\').textContent=document.querySelector(\'input\').value">Send</button><output></output>');
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>server.close());
+  const pin=(action,compiled,extra={})=>({ai:{action,instruction:'Check item',compiled,...extra}});
+  const steps=[
+    {go:'http://127.0.0.1:'+server.address().port},
+    pin('type',{type:{locators:[{by:'id',value:'name'}],text:'Ada'}},{input:'Ada'}),
+    pin('act',{click:{role:'button',name:'Send'}}),
+    {...pin('read',{storeText:{css:'output'}}),save:'answer'},
+    pin('assert',{assertValue:{css:'input',expected:'${answer}'}}),
+    pin('assert',{assertText:{css:'output',expected:'Ada'}}),
+    pin('assert',{assertTitle:{expected:'Shop'}}),
+    pin('assert',{assertPageContains:{text:'Ada',match:'contains'}})
+  ];
+  await writeFile(file,stringify({browser:{name:'chrome',executablePath:process.env.MINIPERF_TEST_CHROME},
+    scenarios:{shop:{ai:{mode:'compiled'},steps}}}));
+  const signal=options.signal;
+  await compileJourney(file,{signal,live:true,trustTools:true});
+  assert.equal(visits,1);
+  const report=await runJourney(file,{signal,trustTools:true,frozen:true,directory:file+'.out'});
+  assert.equal(report.completed,1);
+  assert.equal(visits,2);
+});
