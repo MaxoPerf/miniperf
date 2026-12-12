@@ -78,3 +78,48 @@ node --test --test-name-pattern='publishes no scenario|pending batch' test/journ
 ```
 
 Check that a provider failure preserves the previous lock, a newer scenario survives an older reply and progress events omit prompts. These checks cover local behavior. A hosted release also needs an independent round trip against its deployed API and a separate managed execution check.
+
+## Bind a journey to a managed run
+
+A supervisor can give each worker a run ID, a runner ID and a path to a version 1 scenario manifest. For a native journey, supply all three environment variables together. The Node SDK takes the same values explicitly in the `assignment` option. Ordinary local runs need none of them.
+
+For a local contract check, save this as `assignment.json` next to a reviewed project whose only execution is `{scenario: shop, executor: http}`. The example IDs are synthetic.
+
+```json
+{
+  "version": 1,
+  "scenarios": [{
+    "scenarioId": "scn-0000000001",
+    "scenarioRef": "shop",
+    "executor": "http",
+    "executionIndex": 0,
+    "artifactStem": "00-scn-0000000001"
+  }]
+}
+```
+
+```sh
+MAXOPERF_RUN_ID=run-0000000001 \
+MAXOPERF_RUNNER_ID=runner-0000000001 \
+MAXOPERF_SCENARIO_MANIFEST=assignment.json \
+miniperf run shop.yaml --frozen --json --output ./worker-1
+```
+
+```js
+import { runJourney } from '@maxoperf/miniperf';
+
+await runJourney('shop.yaml', {
+  signal: AbortSignal.timeout(30000),
+  directory: './worker-2',
+  frozen: true,
+  assignment: {
+    runId: 'run-0000000001',
+    runnerId: 'runner-0000000002',
+    manifestPath: 'assignment.json'
+  }
+});
+```
+
+Use a fresh output directory per worker. Assign every execution once, using its zero-based position and the exact scenario name. The default executor is `journey`. Repeated references need distinct IDs. The two-digit filename prefix limits this format to 100 executions. A mismatch or a `--scenario` filter stops execution before compilation. Check the execution order and regenerate the assignment from the reviewed project.
+
+The run ID supplies `${run.id}`. The writer emits managed v1 KPIs and errors with the assigned scenario identity. The supervisor owns authentication, run and worker attribution on the transport, and delivery. A local manifest grants no cloud permissions. To inspect an assertion failure, keep both LDJSON files even when the CLI exits unsuccessfully.

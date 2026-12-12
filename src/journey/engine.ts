@@ -84,13 +84,13 @@ function checkShared(action:string,spec:Fields) {
   return name;
 }
 
-export async function executeProject({project,plans,root}:Project,options:RunOptions) {
+export async function executeProject({project,plans,root}:Project,options:RunOptions,assignment?:{runId:string;runnerId:string}) {
   const {signal,provider}=options;
   const budget={remaining:30};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
   const predicates=new Map<Fields,ReturnType<typeof condition>>();
   const sharedSteps=new Map<Fields,string>();
-  const run={id:randomUUID()};
+  const run={id:assignment?.runId??randomUUID()};
   const vars=createVariables(project,root,{profile:options.profile,secrets:options.secrets,env:options.env,run});
   const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
   positive(total,'local user count',10000);
@@ -157,7 +157,8 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     check(plan.steps);
   }
   await mkdir(options.directory,{recursive:true});
-  const writer=await LdjsonWriter.create({directory:options.directory});
+  const writer=await LdjsonWriter.create({directory:options.directory,
+    runnerId:assignment?.runnerId,kpiFormat:assignment?'managed-v1':'saved'});
   const receipts:string[]=[];
   let failed=0,completed=0;
   async function user(plan:Journey,id:number,browserName:string,pacer:ReturnType<typeof createPacer>,index:number) {
@@ -195,7 +196,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         throw e;
       } finally {
         const sample:SampleObservation={
-          scenarioId:name,scenarioRef:name,executor:'journey',label,stepLabel,sampleKind:kind,
+          scenarioId:plan.scenarioId??name,scenarioRef:name,executor:assignment?plan.executor:'journey',label,stepLabel,sampleKind:kind,
           timestampMs:Date.now(),elapsedMs:Math.round(performance.now()-start),
           outcome:error===undefined?'passed':error instanceof Error&&error.name==='AssertionError'?'failed_assertion':'failed_error_code',
           ...(code?{responseCode:code}:{}),

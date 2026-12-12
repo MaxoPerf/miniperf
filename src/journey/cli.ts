@@ -3,6 +3,7 @@ import {ResultAggregator} from '../results.js';
 import {parseArgs} from 'node:util';
 import {resolve,dirname,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {assignmentFromEnv} from './managed.js';
 import {planJourney,compileJourney,runJourney} from './api.js';
 import {createProvider} from './provider.js';
 
@@ -103,7 +104,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const result=await (async()=>{
       try {
         terminal?.refresh();
-        const report=await runJourney(file,{...settings,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,assignment:assignmentFromEnv(),directory,profile:v.profile,allowGenerated:v['allow-generated'],
           sample:v.json?undefined:s=>{
             if(terminal) {aggregator.add(s);terminal.refresh();}
             else console.log(s.scenarioRef+' · '+(s.stepLabel??s.label)+' · '+s.outcome+' · '+s.elapsedMs+' ms');

@@ -1,3 +1,4 @@
+import {bindAssignment,type Assignment} from './managed.js';
 import {liveDriver} from './live-compile.js';
 import {createTools} from './tools.js';
 import {dependencyHashes} from './dependencies.js';
@@ -62,12 +63,14 @@ export async function compileJourney(path:string,options:CompileSettings) {
   return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated};
 }
 
-export async function runJourney(path:string,options:Settings & Runtime & {allowGenerated?:boolean}) {
+export async function runJourney(path:string,options:Settings & Runtime & {allowGenerated?:boolean;assignment?:Assignment}) {
+  if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
+  const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
   const {provider,providerId,signal,frozen}=options;
   const generated=await prepare(bundle,{provider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
   if(generated.length&&!frozen&&!options.allowGenerated) {
     throw Error('Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
   }
-  return executeProject(bundle,options);
+  return executeProject(bundle,options,assignment);
 }

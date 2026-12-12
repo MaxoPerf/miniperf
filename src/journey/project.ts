@@ -22,7 +22,7 @@ export function only(value:Fields, allowed:string[], where:string) {
   for (const key of Object.keys(value)) if (!allowed.includes(key)) throw Error(where+': unsupported option '+key);
 }
 export interface Journey {
-  name:string; flowPins:Pins; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
+  name:string; executor:string; scenarioId?:string; flowPins:Pins; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
 }
 
 export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[]) {
@@ -54,7 +54,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const name=row.scenario;
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw Error('Unknown or empty scenario');
     if(selected!==undefined && selected!==name) continue;
-    if(row.executor!==undefined && !['browser','http','journey'].includes(String(row.executor))) throw Error('Use the native script entry point for external executors');
+    if(row.executor!==undefined && (typeof row.executor!=='string'||!['browser','http','journey'].includes(row.executor))) throw Error('Use the native script entry point for external executors');
     if(row.driver!==undefined && !['playwright','native'].includes(String(row.driver))) throw Error('Unsupported journey driver');
     const scenario=fields(scenarios[name],name);
     only(scenario,['flowSnapshot','steps','headers','variables','browser','browsers','hooks','ai','directives','instructions'],name);
@@ -73,7 +73,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const target=scenario.browser??project.browser??'chrome';
     const browsers=browserOverride??list(scenario.browsers??[typeof target==='string'?target:fields(target,'browser').name??'chrome'],name+'.browsers');
     if(!browsers.length||browsers.some(v=>typeof v!=='string'||!v.trim())||new Set(browsers).size!==browsers.length) throw Error(name+': expected distinct browser names');
-    plans.push({name,flowPins:pins,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
+    plans.push({name,executor:row.executor??'journey',flowPins:pins,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
   }
   if(!plans.length) throw Error('No matching execution');
   return {project,root,plans,file,dependencies};
