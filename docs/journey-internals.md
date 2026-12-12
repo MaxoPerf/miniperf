@@ -63,6 +63,8 @@ When an iteration fails, that user's loop exits. The engine waits for the other 
 
 ## Results and exchanges
 
+During compilation the engine associates each retained runtime step object with its expanded source path. The stable step ID uses the SHA-256 digest of the JSON array `["miniperf-runtime-v1", scenario, path, mode]` prefixed with `mp-`. Here mode is the runtime action such as `read` or `assert`. A prompt edit can retain the same ID. Always bind decisions to the reviewed revision and the individual invocation too. The ID carries no permission to launch or evaluate a step. See [runtime receipts](journeys.md#match-runtime-decisions-to-yaml).
+
 Transaction, step and request samples describe overlapping work. Adding the three elapsed times double counts nested actions. The writer finalizes results during cleanup. AI decisions can also produce a separate receipt file. Read [result semantics](results.md) before comparing populations.
 
 [The report reader](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/local-report.ts) reconciles local counts and removes raw messages from the external summary. [Project exchange](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/exchange.ts) handles source bundles separately. [Cloud commands](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/cloud.ts) use explicit previews and reviewed digests. A report upload associates external observations with a revision. It cannot certify which code ran. See [the MaxoPerf walkthrough](journeys.md#exchange-projects-with-maxoperf) for conflict recovery.

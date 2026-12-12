@@ -29,6 +29,7 @@ export function only(value:Fields, allowed:string[], where:string) {
 }
 export interface Journey {
   loopFiles?:LoopFiles;
+  runtimeNodes?:Map<object,import('./runtime-step.js').RuntimeNode>;
   name:string; executor:string; scenarioId?:string; flowPins:Pins; pageUses?:ReturnType<typeof resolveFlows>['pageUses']; otherFiles?:Set<string>; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
 }
 

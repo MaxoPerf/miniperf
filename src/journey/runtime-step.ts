@@ -1,13 +1,22 @@
+import {createHash} from 'node:crypto';
 import {list,type Fields} from './project.js';
 import {evaluateRuntime,type RuntimeOptions} from './runtime.js';
 import type {createProvider,JourneyToolAccess} from './provider.js';
 import type {launchBrowser} from './browser.js';
 
 export type Evaluator=Pick<ReturnType<typeof createProvider>,'decide'> & {supportsVision?:boolean};
-export type LiveReceipt=Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0] & {scenario:string;path:string};
+// Scoped to a reviewed revision. Never derive the broker identifier from a
+// prompt, user input, label, iterator value or generated action offset.
+export function runtimeNode(scenario:string,path:string,mode:string){
+  const key=JSON.stringify(['miniperf-runtime-v1',scenario,path,mode]);
+  return {stepId:'mp-'+createHash('sha256').update(key).digest('hex'),mode,path};
+}
+export type RuntimeNode=ReturnType<typeof runtimeNode>;
+export type LiveReceipt=RuntimeNode & Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0] & {scenario:string};
+export type ReplayReceipt=LiveReceipt & {userId:number;iteration:number;browser:string};
 
 export function checkRuntimeStep(ai:Fields,trustTools?:boolean){
-  if(!['act','assert','type','read'].includes(String(ai.action))) throw Error('Expected runtime action act, assert, type or read');
+  if(typeof ai.action!=='string'||!['act','assert','type','read'].includes(ai.action)) throw Error('Expected runtime action act, assert, type or read');
   if(ai.tools!==undefined) {
     if(!Array.isArray(ai.tools)||ai.tools.some(n=>typeof n!=='string')) throw Error('Expected a list of AI tools');
     if(ai.tools.length&&!trustTools) throw Error('Runtime AI tools require --trust-tools');

@@ -25,7 +25,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --evaluate-runtime    Allow runtime AI decisions with masked screenshots during --live compilation
   --suggest-pages       Preview local page maps with --live --json
   --share-page          Send accessible button and link names to the compile provider
-  --progress            Stream AI compilation decisions on stderr
+  --progress            Stream compilation decisions or runtime receipts on stderr
   --scenario NAME       Select one scenario
   --browsers LIST       Comma-separated browser matrix
   --tunnel NAME=ENV     Bind a ready tunnel origin from an environment variable
@@ -82,7 +82,8 @@ export async function journeyCommand(command:string,args:string[]) {
   if((v.tunnel||v.expose)&&command!=='run'&&!v.live)throw Error('Use tunnel bindings with run or compile --live');
   const selection={profile:v.profile,directives:v.directive,scenario:v.scenario,browsers:v.browsers?.split(',')};
   const selected=v.step!==undefined||v.until!==undefined;
-  if(command!=='compile'&&(selected||v.changed||v.preview||v.progress||v.live||v['share-page'])) throw Error('Use compile for partial selection, progress or preview');
+  if(command==='plan'&&v.progress)throw Error('Use --progress with compile or run');
+  if(command!=='compile'&&(selected||v.changed||v.preview||v.live||v['share-page'])) throw Error('Use compile for partial selection or preview');
   if(command!=='plan'&&(v.explain||v['show-guidance'])) throw Error('Use plan for --explain and --show-guidance');
   function role(prefix:''|'compile-'|'runtime-'){
     const provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
@@ -171,7 +172,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const directory=resolve(v.output??join(dirname(file),'.miniperf','results',randomUUID()));
     const controls=ipcOptions?new ActiveControlRegistry({runId:ipcOptions.runId,sessionId:ipcOptions.sessionId??randomUUID(),
       store:new FileRevisionStore(join(directory,'control-'+ipcOptions.runId))}):undefined;
-    const interactive=!v.json&&!v.plain&&process.stdin.isTTY&&process.stdout.isTTY;
+    const interactive=!v.progress&&!v.json&&!v.plain&&process.stdin.isTTY&&process.stdout.isTTY;
     const aggregator=new ResultAggregator();
     const terminal=interactive?attachTerminal({aggregator,onStop:stop}):undefined;
     const result=await (async()=>{
@@ -180,6 +181,8 @@ export async function journeyCommand(command:string,args:string[]) {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
         terminal?.refresh();
         const report=await runJourney(file,{...settings,assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+          onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
+            receipt.path+' · user '+receipt.userId+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
           sample:v.json?undefined:s=>{
             if(terminal) {aggregator.add(s);terminal.refresh();}
             else console.log(s.scenarioRef+' · '+(s.stepLabel??s.label)+' · '+s.outcome+' · '+s.elapsedMs+' ms');

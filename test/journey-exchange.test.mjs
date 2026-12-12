@@ -123,3 +123,35 @@ test('frozen inspection lists runtime, tool and tunnel requirements without invo
   assert.equal(plan.maxWorkers,1);
   assert.doesNotMatch(JSON.stringify(plan),/Private assertion/);
 });
+
+test('frozen catalog distinguishes reused flows and keeps source paths across provider expansion',async t=>{
+  const {dir}=await workspace(t);
+  const {compileJourney,inspectFrozenJourneyBundle,packJourney,previewJourneyBundle}=await import('@maxoperf/miniperf');
+  const file=join(dir,'miniperf.yaml');
+  await writeFile(file,`scenarios:
+  browse:
+    steps:
+      - ai: Navigate to catalog
+      - use: ./shop.yaml
+      - use: ./shop.yaml
+  checkout:
+    steps:
+      - go: https://shop.invalid
+      - use: ./shop.yaml
+`);
+  await writeFile(join(dir,'shop.yaml'),`steps:
+  - ai: {mode: runtime, action: assert, instruction: private-prompt}
+`);
+  await compileJourney(file,{signal:AbortSignal.timeout(10000),compileProvider:{compile:async()=>[
+    {click:{css:'#enter'}},{click:{css:'#catalog'}}
+  ]}});
+  const archive=join(dir,'frozen.json');
+  const {revision}=previewJourneyBundle(file);
+  await packJourney(file,archive,revision);
+  const {plan}=await inspectFrozenJourneyBundle(archive,revision);
+  const nodes=plan.executions.flatMap(e=>e.runtimeSteps);
+  assert.deepEqual(nodes.map(n=>n.path),['steps[1]','steps[2]','steps[1]']);
+  assert.equal(new Set(nodes.map(n=>n.stepId)).size,3);
+  assert.doesNotMatch(JSON.stringify(plan),/private-prompt|shop.invalid|catalog/);
+  assert.equal(plan.maxWorkers,1);
+});

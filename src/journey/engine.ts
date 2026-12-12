@@ -36,6 +36,7 @@ interface RunOptions {
   env?:Record<string,string>;
   trustTools?:boolean;
   provider?:Evaluator;
+  onRuntimeReceipt?:(receipt:import('./runtime-step.js').ReplayReceipt)=>void;
   sample?:(sample:SampleObservation)=>void;
 }
 export function mergeHeaders(...sources:unknown[]) {
@@ -172,6 +173,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     const tools=options.trustTools?createTools(project,root,signal):undefined;
     let scope:Fields={};
     const resolve=(value:unknown)=>interpolate(value,scope);
+    let iterationNumber=1;
     let opening=false;
     const hooks=lifecycle(project,root,signal,tools,()=>scope,()=>({
       page:browser?.page,user:scope.user,run,...(opening?{}:{getPage:async()=>(await session()).page})
@@ -252,6 +254,8 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
             } else if(typeof s.call==='string' && tools) {
               result=await hooks.phase('Tool',()=>tools.call(s.call as string,fields(resolve(s.with??{}),'tool arguments'),{page:browser?.page,getPage:async()=>(await session()).page,user:scope.user,run}));
             } else if(s.ai!==undefined && provider) {
+              const node=plan.runtimeNodes?.get(s);
+              if(!node)throw Error('Missing compiled runtime identity');
               const ai=typeof s.ai==='string'?{instruction:s.ai}:fields(s.ai,'ai');
               const active=await session();
               await active.setHeaders(mergeHeaders(...headers.map(resolve)));
@@ -260,7 +264,11 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
                 ?tools!.aiAccess(ai.tools,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
                 :undefined;
               result=await hooks.phase('Decision',()=>runRuntimeStep(ai,resolve(ai.input),active,provider,signal,access,{
-                budget,onReceipt:receipt=>receipts.push(JSON.stringify({scenario:name,step:label,userId:id,...receipt}))
+                budget,onReceipt:receipt=>{
+                  const row={scenario:name,...node,userId:id,iteration:iterationNumber,browser:browserName,...receipt};
+                  receipts.push(JSON.stringify({...row,step:label}));
+                  options.onRuntimeReceipt?.(row);
+                }
               }));
             } else if(sharedSteps.has(s)) {
               const action=sharedSteps.get(s)!;
@@ -307,6 +315,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           signal.throwIfAborted();
           if(i>1){
             if(!await pacer.admit(index,i)) break;
+            iterationNumber=i;
             scope=iteration(i);
           }
           try {

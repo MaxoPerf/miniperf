@@ -153,3 +153,37 @@ test('live evaluation gives a runtime step only its own tool grants and rejects 
   assert.equal(visits.includes('/next'),false);
   await assert.rejects(readFile(lock),{code:'ENOENT'});
 });
+
+test('frozen runtime identities match live and replay for repeated labels and nested visits',native,async t=>{
+  const {previewJourneyBundle,packJourney,inspectFrozenJourneyBundle}=await import('@maxoperf/miniperf');
+  const {save,file,options,root,origin}=await fixture(t);
+  const same={label:'same',...ai('assert')};
+  await save([{repeat:2,steps:[same]},{if:true,then:[same],else:[same]}]);
+  const live=[],replay=[];
+  const runtimeProvider={decide:async(_,e)=>verdict(e)};
+  await compileJourney(file,{...options,runtimeProvider,onRuntimeReceipt:r=>live.push(r)});
+  const archive=join(root,'shop.json');
+  const {revision}=previewJourneyBundle(file);
+  await packJourney(file,archive,revision);
+  const {plan}=await inspectFrozenJourneyBundle(archive,revision);
+  const nodes=plan.executions[0].runtimeSteps;
+  assert.deepEqual(nodes.map(n=>n.path),['steps[1].steps[0]','steps[2].then[0]','steps[2].else[0]']);
+  assert.equal(new Set(nodes.map(n=>n.stepId)).size,3);
+  assert.ok(nodes.every(n=>n.mode==='assert'&&/^mp-[0-9a-f]{64}$/.test(n.stepId)));
+  assert.doesNotMatch(JSON.stringify(nodes),/same|Inspect|127\.0/);
+  const directory=join(root,'out');
+  await runJourney(file,{signal:options.signal,trustTools:true,runtimeProvider,frozen:true,directory,onRuntimeReceipt:r=>replay.push(r)});
+  const {readdir}=await import('node:fs/promises');
+  const log=(await readdir(directory)).find(f=>f.endsWith('.ai.ldjson'));
+  const saved=(await readFile(join(directory,log),'utf8')).trim().split('\n').map(s=>JSON.parse(s));
+  const {stdout,stderr}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run',file,'--json','--progress','--trust-tools','--frozen',
+    '--runtime-provider','local','--runtime-model','reader','--runtime-endpoint',origin],{cwd:root,timeout:30000});
+  assert.equal(JSON.parse(stdout).completed,1);
+  assert.doesNotMatch(stderr,/Inspect|pngBase64|127\.0/);
+  const streamed=stderr.trim().split('\n').map(line=>JSON.parse(line).runtimeReceipt);
+  for(const rows of [live,replay,saved,streamed]){
+    assert.deepEqual(rows.map(r=>r.stepId),[nodes[0].stepId,nodes[0].stepId,nodes[1].stepId]);
+    assert.equal(new Set(rows.map(r=>r.invocationId)).size,3);
+    assert.deepEqual(rows.map(r=>r.path),[nodes[0].path,nodes[0].path,nodes[1].path]);
+  }
+});

@@ -1283,7 +1283,7 @@ node dist/cli.js compile examples/journey/mixed.yaml --live --evaluate-runtime \
   --progress --json
 node dist/cli.js run examples/journey/mixed.yaml --frozen \
   --runtime-provider local --runtime-model vision --runtime-endpoint http://127.0.0.1:8080/v1 \
-  --json
+  --progress --json
 ```
 
 **Both commands perform real browser actions.** Each pass needs two visual choices and can consume provider quota. Look for two successful `runtimeReceipt` events on compiler stderr and one `reserve` action in `mixed.lock.yaml`. The lock stores the compiled selector. The runtime choice stays in the source, so a frozen run still needs an evaluator.
@@ -1291,6 +1291,24 @@ node dist/cli.js run examples/journey/mixed.yaml --frozen \
 - `--evaluate-runtime` authorizes the live compiler to send masked screenshots, element metadata and instructions to the evaluator. Review the page for sensitive content outside masked fields. This option is separate from `--share-page`, which shares eligible button and link names with a compiler.
 - Use `--compile-provider` and `--runtime-provider` for separate models and credentials, or `--provider` to share one. The example uses native compilation and sends no compiler prompts. A configured free MaxoPerf development endpoint can replace the evaluator when the step needs no tools. Hosted availability remains pending.
 - A missed branch consumes no runtime decisions. Repeated visits use fresh observations and share a 30-decision limit per pass. Review the page before retrying a failed pass. The previous lock remains intact, and external actions may already have taken effect.
+
+### Match runtime decisions to YAML
+
+Pass `--progress --json` to `run` or `compile --live --evaluate-runtime`. Read newline-delimited events from stderr and the final result from stdout. During replay, progress uses plain output so the terminal dashboard cannot overwrite the stream. Filter for events with a `runtimeReceipt` field. A provider can also report usage on stderr.
+
+For a frozen archive, `project inspect FILE --frozen --json` lists `plan.executions[].runtimeSteps` on executions that use AI at runtime. Match each receipt to a listed `stepId` within the same revision. The catalog includes untaken branches. A loop can produce several invocation IDs for one step. The path uses zero-based indexes after shared flow expansion and before compiled instructions expand into individual browser actions. Replay receipts include the user ID, iteration and browser.
+
+```ts
+import {runJourney, type ReplayReceipt} from '@maxoperf/miniperf';
+
+function record(receipt: ReplayReceipt) {
+  const {stepId, invocationId, path, userId, iteration, reasonCode} = receipt;
+  console.error(JSON.stringify({stepId, invocationId, path, userId, iteration, reasonCode}));
+}
+await runJourney(file, {directory, signal, runtimeProvider, frozen:true, onRuntimeReceipt:record});
+```
+
+Use the reviewed project and configured provider from your application. For offline analysis read the run's `.ai.ldjson` file from the results directory. It also contains author-supplied step labels. Treat these labels and scenario names as private project metadata.
 
 For an SDK integration, pass a visual provider explicitly. A receipt contains the scenario, expanded path, invocation ID, outcome, reason, decision count and timing. Keep the receipt separate from source files and logs of provider prompts.
 

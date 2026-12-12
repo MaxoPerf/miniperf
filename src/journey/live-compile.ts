@@ -1,4 +1,4 @@
-import {checkRuntimeStep,runRuntimeStep,type Evaluator,type LiveReceipt} from './runtime-step.js';
+import {runtimeNode,checkRuntimeStep,runRuntimeStep,type Evaluator,type LiveReceipt} from './runtime-step.js';
 import {admitFreeRuntime,type FreeRuntimeOptions} from './free-runtime.js';
 import {decisionsPerRun} from './decision-budget.js';
 import {checkLoop,createLoop} from './loops.js';
@@ -227,7 +227,7 @@ export function liveDriver(bundle:Project,options:Settings){
           ?tools!.aiAccess(ai.tools,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
           :undefined;
         const value=await runRuntimeStep(ai,resolve(ai.input),active,evaluator,options.signal,access,{
-          budget,checkSource:options.checkSource,onReceipt:receipt=>options.onRuntimeReceipt?.({scenario:plan.name,path,...receipt})
+          budget,checkSource:options.checkSource,onReceipt:receipt=>options.onRuntimeReceipt?.({scenario:plan.name,...runtimeNode(plan.name,path,String(ai.action)),...receipt})
         });
         if(typeof step.save==='string')assign(scope,step.save,value);
         return;

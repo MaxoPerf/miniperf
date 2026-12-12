@@ -20,6 +20,7 @@ export interface CompileProgress {
   decision:'answered'|'pinned'|'live'|'native'|'cached'|'inferring'|'generated'|'runtime';
 }
 export interface CompileOptions {
+  onRuntimeStep?:(step:object,path:string,mode:string)=>void;
   live?:ReturnType<typeof liveDriver>;
   onProgress?:(event:CompileProgress)=>void;
   file: string;
@@ -351,6 +352,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       if (mode === 'runtime') {
         const {compiled:_,...runtime}=ai;
         const active={...step,ai:{...runtime,mode}};
+        options.onRuntimeStep?.(active,pathId,String(ai.action));
         let announced=false;
         jobs.set(pathId,async execute=>{
           if(!announced){progress('runtime');announced=true;}

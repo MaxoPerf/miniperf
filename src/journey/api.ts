@@ -1,3 +1,4 @@
+import {runtimeNode} from './runtime-step.js';
 import type {LiveReceipt} from './runtime-step.js';
 import type {PageSuggestion} from './page-suggestions.js';
 import {validateTunnels,withTunnels,type TunnelBindings} from './tunnels.js';
@@ -47,8 +48,11 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   try {
     for(const [index,plan] of bundle.plans.entries()) {
       signal.throwIfAborted();
+      const nodes=new Map<object,ReturnType<typeof runtimeNode>>();
+      plan.runtimeNodes=nodes;
       plan.steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,
         ...snapshots[index],
+        onRuntimeStep:(step,path,mode)=>nodes.set(step,runtimeNode(plan.name,path,mode)),
         live,onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
         provider:preview?undefined:compiler?.compile?.bind(compiler),providerId,
         toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
@@ -81,6 +85,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal){
     users:plan.concurrency*plan.browsers.length,...plan.pacing,
     browser:browserUsers.has(plan)||permissions.includes('tools')||permissions.includes('hooks'),
     runtime:plan.resolution.some(step=>step.mode==='runtime'),decisions:estimates[index],
+    ...(plan.runtimeNodes?.size?{runtimeSteps:[...plan.runtimeNodes.values()]}:{}),
     tunnels:tunnelNames(bundle,plan)
   }));
   const singleWorker=Boolean(project.hooks||project.tools||project.mcp||sharedSteps.size||
