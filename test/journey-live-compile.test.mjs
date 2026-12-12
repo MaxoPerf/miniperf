@@ -22,7 +22,7 @@ async function fixture(t,...steps){
     if(req.url==='/replaced'){replaced.resolve();return res.end();}
     res.setHeader('content-type','text/html');
     res.end(req.url==='/cart'?'<h1>Cart</h1>':
-      `<script>async function refresh(){
+      `<title>Book * club</title><script>async function refresh(){
          if(await (await fetch('/change')).text()==='true'){
            const target=document.querySelector('button');
            const second=document.getElementById('second');
@@ -218,4 +218,48 @@ live('closing the answer channel aborts compilation without an action or a lock'
   assert.match(error,/input closed/);
   assert.equal(traffic.filter(([p])=>p==='/cart').length,0);
   await assert.rejects(readFile(lock),{code:'ENOENT'});
+});
+
+live('reviewable page suggestions round-trip into native actions without modifying source or locks',async t=>{
+  const {file,root,lock,cli,options,traffic}=await fixture(t,{ai:'Click Reserve'});
+  const doc=parse(await readFile(file,'utf8'));
+  const scenario=doc.scenarios.shop;
+  const origin=scenario.steps[0].go;
+  scenario.steps[0].go=origin+'/items/123?token=PRIVATE#fragment';
+  const original=stringify(doc);
+  await writeFile(file,original);
+  await assert.rejects(cli('--suggest-pages'),/--json/);
+  assert.equal(traffic.length,0);
+  const preview=JSON.parse((await cli('--suggest-pages','--json')).stdout);
+  const page={match:{url:origin+'/items/*',title:'Book \\* club'},elements:{reserve:{role:'button',name:'Reserve'}}};
+  assert.deepEqual(preview.suggestions,[{scenario:'shop',path:'steps[1]',page}]);
+  assert.equal(await readFile(file,'utf8'),original);
+  const before=await readFile(lock,'utf8');
+  assert.ok(!before.includes(origin)&&!before.includes('PRIVATE'));
+  const normal=await compileJourney(file,options);
+  assert.ok(!Object.hasOwn(normal,'suggestions'));
+  assert.equal(await readFile(lock,'utf8'),before);
+  await writeFile(join(root,'library.yaml'),stringify({...preview.suggestions[0].page,elements:{
+    ...page.elements,heading:{css:'h1'}
+  }}));
+  scenario.steps=[{go:origin+'/items/456'},{click:'library.reserve'},{assertText:{target:'library.heading',expected:'Cart'}}];
+  const native=join(root,'another.yaml');
+  await writeFile(native,stringify({...doc,pages:{library:'library.yaml'}}));
+  const result=await runJourney(native,{signal:options.signal,directory:join(root,'results'),trustTools:true});
+  assert.equal(result.completed,1);
+  assert.equal(traffic.filter(([url])=>url==='/cart').length,3);
+});
+
+live('manual, pinned, masked and sensitive clicks are excluded from suggestions',async t=>{
+  const {file,options}=await fixture(t,
+    {click:{css:'#first'}},
+    {ai:{action:'act',instruction:'Click Duplicate',compiled:{click:{css:'#first'}}}},
+    {ai:'Click Private'},
+    {ai:'Click Reserve'});
+  await assert.rejects(compileJourney(file,{...options,live:false,suggestPages:true}),/require live/);
+  const doc=parse(await readFile(file,'utf8'));
+  doc.scenarios.shop.steps.splice(-1,0,{go:doc.scenarios.shop.steps[0].go+'/SENSITIVE'});
+  await writeFile(file,stringify(doc));
+  const result=await compileJourney(file,{...options,secrets:{VALUE:'SENSITIVE'},suggestPages:true});
+  assert.deepEqual(result.suggestions,[]);
 });

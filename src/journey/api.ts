@@ -1,3 +1,4 @@
+import type {PageSuggestion} from './page-suggestions.js';
 import {validateTunnels,withTunnels,type TunnelBindings} from './tunnels.js';
 import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtime.js';
 import {bindAssignment,type Assignment} from './managed.js';
@@ -13,7 +14,7 @@ type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
 type Provider=Pick<ReturnType<typeof import('./provider.js').createProvider>,'compile'|'decide'> & {supportsVision?:boolean};
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:Pick<Provider,'compile'>} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'> & {providerId?:string;frozen?:boolean};
-type CompileSettings=Settings & {onQuestion?:import('./questions.js').QuestionHandler;live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
+type CompileSettings=Settings & {suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
 
 type PlanOptions=Selection & {profile?:string;explain?:boolean;showGuidance?:boolean};
 export function planJourney(path:string,options:PlanOptions & {explain:true}):ReturnType<typeof explainProject>;
@@ -24,7 +25,7 @@ export function planJourney(path:string,options:PlanOptions={}) {
   return options.explain?explainProject(bundle,options.showGuidance,options.profile):summarizeProject(bundle);
 }
 
-async function prepare(bundle:Project,options:CompileSettings & {tunnel?:Record<string,string>}) {
+async function prepare(bundle:Project,options:CompileSettings & {suggestions?:PageSuggestion[];tunnel?:Record<string,string>}) {
   if(options.provider&&options.compileProvider) throw Error('Choose a shared provider or separate providers');
   const compiler=options.compileProvider??options.provider;
   if(options.compileProvider&&typeof options.compileProvider.compile!=='function') throw Error('Compiler must implement compile');
@@ -66,12 +67,14 @@ async function prepare(bundle:Project,options:CompileSettings & {tunnel?:Record<
 export async function compileJourney(path:string,options:CompileSettings) {
   if('runtimeProvider' in options&&options.runtimeProvider!==undefined) throw Error('Runtime providers require run');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
+  if(options.suggestPages&&!options.live) throw Error('Page suggestions require live compilation');
+  const suggestions:PageSuggestion[]|undefined=options.suggestPages?[]:undefined;
   if(options.tunnels&&!options.live) throw Error('Tunnel bindings require live compilation');
   if(options.live&&(options.preview||options.frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
   const generated=options.live?await withTunnels(bundle,options.tunnels,options.signal,options.profile,
-    (tunnel,signal)=>prepare(bundle,{...options,tunnel,signal})):await prepare(bundle,options);
+    (tunnel,signal)=>prepare(bundle,{...options,tunnel,signal,suggestions})):await prepare(bundle,options);
   const scenarios=summarizeProject(bundle);
-  return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated};
+  return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated,...(suggestions?{suggestions}:{})};
 }
 
 export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'> & {freeRuntime?:FreeRuntimeOptions;runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment}) {

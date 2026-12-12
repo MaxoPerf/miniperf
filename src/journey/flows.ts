@@ -200,7 +200,9 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     return {mode,modeSource:scope};
   }
   function pageTarget(step:Fields) {
-    for (const action of ['click','type','wait','hover','assert','read']) {
+    for (const action of ['click','doubleClick','contextClick','mouseDown','mouseUp','mouseOver','mouseOut','submit',
+      'type','typeSecret','keys','press','select','editContent','wait','waitFor','hover','assert','read',
+      'assertText','assertValue','storeText','storeValue','storeAttribute','upload','check','uncheck']) {
       const field=step[action];
       const target=record(field)?field.target:field;
       if (typeof target!=='string') continue;

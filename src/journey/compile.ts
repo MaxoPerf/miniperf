@@ -396,7 +396,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
         const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
         if(options.live){
           session.checkSource();
-          await options.live.execute({...metadata,...active},pathId,generated);
+          await options.live.execute({...metadata,...active},pathId,generated,true);
         }
         result.push({...metadata,...active});
       }

@@ -25,4 +25,5 @@ export {previewFlowSnapshot,compareFlowSources,pinJourneyFlows} from './journey/
 export type {CompileQuestion,QuestionHandler,SelectionAnswer} from './journey/questions.js';
 
 export type {FreeRuntimeOptions} from './journey/free-runtime.js';
+export type {PageSuggestion} from './journey/page-suggestions.js';
 export type {JourneyTunnel,TunnelBindings} from './journey/tunnels.js';

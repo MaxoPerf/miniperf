@@ -1,3 +1,4 @@
+import {pageSuggestion,type PageSuggestion} from './page-suggestions.js';
 import {chooseTarget,type QuestionHandler} from './questions.js';
 import type {ElementHandle} from 'playwright-core';
 import {eligibleClick,visibleClickTargets} from './runtime.js';
@@ -13,6 +14,7 @@ import {assign,createVariables,interpolate} from './variables.js';
 type Target={role:'button'|'link';name:string};
 export type LiveEvidence={targets:Target[]};
 type Settings={
+  suggestions?:PageSuggestion[];
   onQuestion?:QuestionHandler;signal:AbortSignal;trustTools?:boolean;allowGenerated?:boolean;sharePage?:boolean;
   tunnel?:Record<string,string>;profile?:string;env?:Record<string,string>;secrets?:Record<string,string>;
 };
@@ -57,7 +59,7 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
   const tools=options.trustTools?createTools(project,root,options.signal):undefined;
   const scope=vars.user(1,plan.scenario)(1);
   const resolve=(v:unknown)=>interpolate(v,scope);
-  const sensitive=[...Object.values(options.env??{}),...Object.values(options.secrets??{})].filter(Boolean);
+  const sensitive=[...Object.values(options.tunnel??{}),...Object.values(options.env??{}),...Object.values(options.secrets??{})].filter(Boolean);
   let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
   async function session(){
     return browser??=await launchBrowser(plan.browsers[0],config,options.signal);
@@ -133,7 +135,7 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
       }
       return {targets:structuredClone(targets)};
     },
-    async execute(step:Fields,path:string,generated=false){
+    async execute(step:Fields,path:string,generated=false,suggest=false){
       if(generated&&!options.allowGenerated) throw Error('Review cached generated actions before enabling --allow-generated.');
       if(step.request!==undefined||step.call!==undefined){
         try {
@@ -159,6 +161,11 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
       const active=await session();
       const {id,label,hooks,headers:_,save,directives,instructions,...action}=step;
       await active.setHeaders(mergeHeaders(...headers.get(path)!.map(resolve)));
+      if(options.suggestions&&suggest&&action.click){
+        const draft=await pageSuggestion(active.page,action.click,plan.name,path,sensitive).catch(()=>{throw Error(path+" failed to inspect page for suggestions");});
+        if(draft)options.suggestions.push(draft);
+        options.signal.throwIfAborted();
+      }
       if(choice){
         const {page:before,target,id,element}=choice;
         const current=await observe();

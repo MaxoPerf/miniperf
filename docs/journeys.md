@@ -649,3 +649,41 @@ await runJourney('examples/journey/tunnel.yaml', {
 ```
 
 The SDK waits up to 20 seconds for each handle, then shares its origin across the invocation. It closes acquired handles on exit, including partial startup failure. If a session disconnects, execution stops. Check the target for partial writes before starting a new run. Review logs, traces and screenshots for resolved origins before sharing artifacts. Cloud operators must provide their own bindings. Uploading YAML does not forward a port.
+
+## Reuse a target from a live compilation
+
+Run the library fixture, then try either command. Both execute the journey and write its normal compilation lock. Each also prints suggestions for review. Neither edits your source YAML or creates a page map.
+
+```sh
+node dist/cli.js compile examples/journey/live.yaml --live --suggest-pages --json
+node examples/journey/page-map.mjs
+```
+
+Look for the scenario and step path in each suggestion. Review its `page` object and save the approved values in `library.yaml` next to your project. You can edit names and add elements, such as the reservation status below.
+
+```yaml
+match:
+  url: http://127.0.0.1:41417/record
+  title: Library
+elements:
+  reserve-book: {role: button, name: Reserve book}
+  status: {css: "#status"}
+```
+
+Reference these elements from a new project in the same directory.
+
+```yaml
+pages:
+  library: ./library.yaml
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - click: library.reserve-book
+      - assertText: {target: library.status, expected: Reserved}
+```
+
+The explicit name chooses the locator. The `match` fields describe the observed page for review. They do not restrict navigation or select a map at runtime. Check the URL and title separately if your test requires those assertions.
+
+The [SDK example](../examples/journey/page-map.mjs) opts in with `suggestPages: true`. Suggestions cover unique, eligible AI clicks on buttons and links by accessible name or a simple CSS ID. Manual steps, pinned actions, masked controls and bound tunnel origins are excluded. Numeric and ID-like path components become `*`. Query strings and fragments are dropped. Inspect the remaining host, path, title and labels for private data before sharing. Resolve conflicting suggestions by hand. The compiler never applies or uploads them automatically.
