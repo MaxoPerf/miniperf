@@ -123,3 +123,30 @@ await runJourney('shop.yaml', {
 Use a fresh output directory per worker. Assign every execution once, using its zero-based position and the exact scenario name. The default executor is `journey`. Repeated references need distinct IDs. The two-digit filename prefix limits this format to 100 executions. A mismatch or a `--scenario` filter stops execution before compilation. Check the execution order and regenerate the assignment from the reviewed project.
 
 The run ID supplies `${run.id}`. The writer emits managed v1 KPIs and errors with the assigned scenario identity. The supervisor owns authentication, run and worker attribution on the transport, and delivery. A local manifest grants no cloud permissions. To inspect an assertion failure, keep both LDJSON files even when the CLI exits unsuccessfully.
+
+### Pause, resume and drain
+
+On a managed CLI run, supply `MINIPERF_CONTROL_SOCKET` and `MINIPERF_CONTROL_TOKEN` through the worker launcher. Use an absolute, unused socket path inside a private directory owned by the worker and a fresh random token of at least 16 bytes. Keep the token out of YAML and logs. The CLI removes the control token from its environment before creating providers. Treat any extension running in the worker as trusted code.
+
+Send one newline-terminated JSON request per connection. Start with `{"id":"probe","token":"REPLACE_LOCALLY","op":"targets"}`. Wait for the assigned scenario to appear. Bind the command to the returned actor, registration, session, worker and scenario. For a target at revision zero, the first pause request looks like this before serialization.
+
+```js
+const request = {
+  id: crypto.randomUUID(), token, op: 'command',
+  actorId: target.actorId, registrationId: target.registrationId,
+  command: {
+    kind: 'pause', correlationId: crypto.randomUUID(),
+    runId: target.runId, sessionId: target.sessionId,
+    selector: { runnerId: target.runnerId, scenarioId: target.scenarioId },
+    previousRevision: 0, revision: 1
+  }
+};
+```
+
+Check the receipt status and observed state. For an ambiguous response, retry the same command with the original correlation ID while the registration remains active. Refresh the target before issuing a new command. A stale revision or foreign worker cannot change admission.
+
+- `pause` holds new iterations. Active requests and hooks continue. A duration budget continues to elapse.
+- `resume` releases admission under the original pacing limits.
+- `stop` closes admission for this scenario and drains active iterations. A stopped scenario cannot resume. Other scenarios continue.
+
+The `admitted` counter counts iterations that started. Use result files to check completed work. Native journeys currently expose these three controls. Query capabilities before displaying controls for other workloads.

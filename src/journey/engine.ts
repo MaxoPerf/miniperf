@@ -1,3 +1,4 @@
+import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,localFile} from './dependencies.js';
 import {createPacer} from './pacing.js';
@@ -19,6 +20,7 @@ import type {createProvider} from './provider.js';
 
 interface RunOptions {
   directory:string;
+  controls?:ActiveControlRegistry;
   maxResponseBytes?:number;
   signal:AbortSignal;
   profile?:string;
@@ -347,10 +349,22 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   const hooks=lifecycle(project,root,signal,runTools,()=>state,()=>({run}));
   try {
     return await hooks.phase('Run',async()=>{
-      const jobs=plans.flatMap(plan=>{
+      const jobs=plans.map(async plan=>{
         const pacer=createPacer(plan.pacing,plan.concurrency*plan.browsers.length,signal);
         let index=0;
-        return plan.browsers.flatMap(browser=>Array.from({length:plan.concurrency},()=>user(plan,++id,browser,pacer,index++)));
+        const actorId='journey-'+plan.scenarioId;
+        if(options.controls&&assignment&&plan.scenarioId){
+          options.controls.registerNative(actorId,{runnerId:assignment.runnerId,scenarioId:plan.scenarioId},pacer.control);
+        }
+        try {
+          const users=plan.browsers.flatMap(browser=>Array.from({length:plan.concurrency},()=>user(plan,++id,browser,pacer,index++)));
+          const results=await Promise.allSettled(users);
+          const failure=results.find(r=>r.status==='rejected');
+          if(failure) throw failure.reason;
+        } finally {
+          options.controls?.unregister(actorId);
+          pacer.dispose();
+        }
       });
       const results=await Promise.allSettled(jobs);
       const rejected=results.find(r=>r.status==='rejected');

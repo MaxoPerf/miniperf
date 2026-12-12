@@ -1,7 +1,8 @@
+import {takeControlOptions} from './controls/environment.js';
 import {consolidatorPercentiles} from './consolidator-percentiles.js';
 import { randomUUID } from 'node:crypto';
 import { ActiveControlRegistry, FileRevisionStore } from './controls/registry.js';
-import { serveControlIpc, type ControlIpcOptions } from './controls/ipc.js';
+import { serveControlIpc } from './controls/ipc.js';
 import { bindScenarioManifest } from './scenario-manifest.js';
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -20,19 +21,6 @@ import {beginSavedVerdict} from './saved-verdict.js';
 import type {RunVerdict} from './schemas/run-verdict.js';
 import { RunCriteria, CriteriaExit } from './run-criteria.js';
 import { KeyboardInterrupt, runSession, resolveBuiltinPlan, resultSources } from './session.js';
-
-function takeControlOptions(): (ControlIpcOptions & {sessionId?:string}) | undefined {
-  const {MINIPERF_CONTROL_SOCKET:path, MINIPERF_CONTROL_TOKEN:token, MINIPERF_CONTROL_RUN_ID:expected, MINIPERF_CONTROL_SESSION_ID:sessionId,
-    MAXOPERF_RUN_ID:managedRun, MAXOPERF_RUNNER_ID:runnerId} = process.env;
-  delete process.env.MINIPERF_CONTROL_TOKEN;
-  delete process.env.MINIPERF_CONTROL_SOCKET;
-  delete process.env.MINIPERF_CONTROL_SESSION_ID;
-  if (path === undefined && token === undefined) return undefined;
-  const runId=expected ?? managedRun;
-  if (!path || !token || !runnerId || !runId || (managedRun && managedRun !== runId)) throw new Error('Incomplete or conflicting managed control configuration');
-  if (sessionId!==undefined && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(sessionId)) throw Error('Invalid control session identifier');
-  return {path, token, runId,runnerId,sessionId};
-}
 
 export async function runCli(options: Arguments, version: string): Promise<number> {
   const ipcOptions=takeControlOptions();

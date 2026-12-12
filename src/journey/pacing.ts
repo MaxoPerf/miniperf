@@ -1,4 +1,5 @@
 import {setImmediate as yieldTurn, setTimeout as sleep} from 'node:timers/promises';
+import type {NativeControlRegistration} from '@maxoperf/miniperf-sdk';
 import {durationMs as milliseconds} from '../plan.js';
 
 export function parsePacing(row: Record<string,unknown>) {
@@ -30,12 +31,54 @@ export function parsePacing(row: Record<string,unknown>) {
 }
 
 /** One pacer per plan. Only admission waits are timed, so a deadline never interrupts a step. */
-export function createPacer(settings:ReturnType<typeof parsePacing>, users:number, signal:AbortSignal) {
+export function createPacer(settings:ReturnType<typeof parsePacing>, users:number, parent:AbortSignal) {
   if(!Number.isSafeInteger(users) || users<1) throw Error('Expected positive number of users');
   const start=performance.now();
   const deadline=start+(settings.durationMs??Infinity);
   const interval=settings.arrivalRate===null ? 0 : 1000/settings.arrivalRate;
   const pending=new Set<number>();
+  const drain=new AbortController();
+  const signal=AbortSignal.any([parent,drain.signal]);
+  let paused=false,admitted=0;
+  let wake:(()=>void)|undefined;
+  let gate:Promise<void>|undefined;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  function release(){
+    clearTimeout(timer);
+    signal.removeEventListener('abort',release);
+    paused=false;
+    wake?.();
+    gate=undefined;
+    wake=undefined;
+  }
+  function expire(){
+    const left=deadline-performance.now();
+    if(left<=0) release();
+    else if(Number.isFinite(left)) timer=setTimeout(expire,Math.min(2147483647,Math.ceil(left)));
+  }
+  const snapshot=()=>({paused,stopped:drain.signal.aborted,admitted,waiting:pending.size,users});
+  const control:NativeControlRegistration={
+    capabilities:[{kind:'pause'},{kind:'resume'},{kind:'stop'}],
+    snapshot,
+    apply(command,request){
+      if(request.aborted||signal.aborted||performance.now()>=deadline)
+        return {status:'rejected',reason:'Admission closed',observed:snapshot()};
+      switch(command.kind){
+        case 'pause':
+          if(!paused){
+            paused=true;
+            gate=new Promise(done=>{wake=done;});
+            signal.addEventListener('abort',release,{once:true});
+            expire();
+          }
+          break;
+        case 'resume': release();break;
+        case 'stop': drain.abort();break;
+        default:return {status:'rejected',reason:'Unsupported journey control',observed:snapshot()};
+      }
+      return {status:'applied',observed:snapshot()};
+    }
+  };
   let next=start;
   let queue=Promise.resolve();
 
@@ -51,15 +94,19 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     if(performance.now()>=deadline) return false;
     await waitUntil(Math.min(next,deadline));
     signal.throwIfAborted();
+    while(gate) await gate;
+    signal.throwIfAborted();
     const now=performance.now();
     if(now>=deadline) return false;
     // Allow at most one millisecond of timer jitter, never bank slots from idle periods.
     next=Math.max(next,now-1)+interval;
+    admitted++;
     return true;
   }
 
   async function admit(userIndex:number,iteration:number):Promise<boolean> {
-    signal.throwIfAborted();
+    parent.throwIfAborted();
+    if(drain.signal.aborted) return false;
     if(!Number.isSafeInteger(userIndex) || userIndex<0 || userIndex>=users) throw Error('Invalid user index');
     if(!Number.isSafeInteger(iteration) || iteration<1) throw Error('Invalid iteration');
     if(settings.iterations!==null && iteration>settings.iterations) return false;
@@ -73,12 +120,21 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
       if(iteration%256===0) await yieldTurn(undefined,{signal});
       signal.throwIfAborted();
       if(performance.now()>=deadline) return false;
-      if(!interval) return true;
+      if(!interval){
+        while(gate) await gate;
+        signal.throwIfAborted();
+        if(performance.now()>=deadline) return false;
+        admitted++;
+        return true;
+      }
       // Queue only eligible users and only on demand. No producer runs ahead of slow workers.
       const admission=queue.then(takeSlot);
       queue=admission.then(()=>{},()=>{});
       return await admission;
+    } catch(error) {
+      if(drain.signal.aborted&&!parent.aborted) return false;
+      throw error;
     } finally {pending.delete(userIndex);}
   }
-  return {admit};
+  return {admit,control,dispose:release};
 }

@@ -1,3 +1,6 @@
+import {takeControlOptions} from '../controls/environment.js';
+import {serveControlIpc} from '../controls/ipc.js';
+import {ActiveControlRegistry,FileRevisionStore} from '../controls/registry.js';
 import {attachTerminal} from '../terminal/index.js';
 import {ResultAggregator} from '../results.js';
 import {parseArgs} from 'node:util';
@@ -78,6 +81,9 @@ export async function journeyCommand(command:string,args:string[]) {
     }
     return 0;
   }
+  const ipcOptions=takeControlOptions();
+  const assignment=command==='run'?assignmentFromEnv():undefined;
+  if(ipcOptions&&!assignment) throw Error('Journey controls require a managed run assignment');
   const controller=new AbortController();
   const {signal}=controller;
   const stop=()=>controller.abort();
@@ -98,13 +104,17 @@ export async function journeyCommand(command:string,args:string[]) {
       return 0;
     }
     const directory=resolve(v.output??join(dirname(file),'.miniperf','results',randomUUID()));
+    const controls=ipcOptions?new ActiveControlRegistry({runId:ipcOptions.runId,sessionId:ipcOptions.sessionId??randomUUID(),
+      store:new FileRevisionStore(join(directory,'control-'+ipcOptions.runId))}):undefined;
     const interactive=!v.json&&!v.plain&&process.stdin.isTTY&&process.stdout.isTTY;
     const aggregator=new ResultAggregator();
     const terminal=interactive?attachTerminal({aggregator,onStop:stop}):undefined;
     const result=await (async()=>{
+      let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined;
       try {
+        if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
         terminal?.refresh();
-        const report=await runJourney(file,{...settings,assignment:assignmentFromEnv(),directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,assignment,controls,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           sample:v.json?undefined:s=>{
             if(terminal) {aggregator.add(s);terminal.refresh();}
             else console.log(s.scenarioRef+' · '+(s.stepLabel??s.label)+' · '+s.outcome+' · '+s.elapsedMs+' ms');
@@ -114,7 +124,7 @@ export async function journeyCommand(command:string,args:string[]) {
       } catch(error) {
         terminal?.finish('failed');
         throw error;
-      } finally {terminal?.dispose();}
+      } finally {try {terminal?.dispose();} finally {await ipc?.close();}}
     })();
     console.log(v.json?JSON.stringify(result):'Completed '+result.completed+' iterations. Results: '+directory);
     return 0;
