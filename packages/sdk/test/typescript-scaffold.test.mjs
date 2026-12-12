@@ -55,6 +55,8 @@ test('packed TypeScript scaffold builds independently and a production consumer 
   install(project, npm, [sdk, cli], true);
   const sdkBin = join(project, 'node_modules', sdkName, 'bin/miniperf-sdk.mjs');
   const cliBin = join(project, 'node_modules', cliName, 'dist/cli.js');
+  assert.deepEqual(JSON.parse(run(project, cliBin, 'project', 'schema')),
+    json(join(project, 'node_modules', cliName, 'schemas/journey-v1.schema.json')));
   const examples = join(project, 'node_modules', cliName, 'examples/journey');
   assert.match(run(project, join(examples, 'snapshot.mjs')), /Restored [a-f0-9]{64} first\.submit/);
   assert.match(run(project, join(examples, 'repair.mjs')), /Updated cart\.buy and preserved cart\.cancel/);

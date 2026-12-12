@@ -28,6 +28,7 @@ export const helpText = `Usage: miniperf [options] [configs] [-aliases]
 Run performance tests from configuration files, URLs, scripts, or result files.
 
   miniperf cloud push|pull|diff|sync|upload-results  Exchange projects and external reports
+  miniperf project schema                   Print the offline journey JSON Schema
   miniperf project import-mcp               Review and import selected workspace methods
   miniperf project tools                    Inspect declared tools and AI permissions
   miniperf project pin-flows                Review or pin scenario dependencies

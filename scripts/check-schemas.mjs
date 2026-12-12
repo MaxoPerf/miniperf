@@ -17,6 +17,7 @@ const current = JSON.parse(await read('schemas/catalog.json'));
 if (JSON.stringify(current) !== JSON.stringify(catalog)) fail('catalog differs from runtime canonical schemas');
 if (await read('schemas/catalog.d.ts') !== renderTypes(current)) fail('generated declarations drift');
 if (await read('docs/schemas.md') !== renderDocs(current)) fail('generated documentation drift');
+if (await read('schemas/journey-v1.schema.json') !== JSON.stringify(current.find(e=>e.id==='journey-project').schema,null,2)+'\n') fail('offline journey schema drift');
 const identities = new Set();
 for (const entry of current) {
   const key = `${entry.id}@${entry.version}`;

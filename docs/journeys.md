@@ -1289,3 +1289,39 @@ node dist/cli.js run examples/journey/outputs.yaml --frozen --json
 ```
 
 Expect one completed iteration with three successful requests. The final request goes to `/books/17` with `X-Catalog-Format: application/json`. Stop the fixture with Ctrl+C. Both `extract` and `extract-jsonpath` support output names. Avoid assigning the same destination to two outputs, including an output that keeps its original name.
+
+## Configure an offline YAML editor
+
+Run this once from your project directory with the installed MiniPerf CLI. Commit the result alongside your journey so editors and agents can validate the same version without network access.
+
+```sh
+miniperf project schema > journey.schema.json
+```
+
+Put this comment at the top of a project next to the schema. Editors that use the YAML language server will offer completions and flag structural mistakes as you type.
+
+```yaml
+# yaml-language-server: $schema=./journey.schema.json
+version: 1
+scenarios:
+  stock:
+    steps:
+      - request: { url: 'http://127.0.0.1:8080/stock' }
+```
+
+For a local npm installation you can point the comment directly at `./node_modules/@maxoperf/miniperf/schemas/journey-v1.schema.json`. If you copied the schema, regenerate it and review the diff when upgrading MiniPerf.
+
+To check the same document from a Node.js script, install `yaml` alongside MiniPerf and save this as `validate.mjs`. Run `node validate.mjs stock.yaml`.
+
+```js
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+import { validate } from '@maxoperf/miniperf/schemas';
+
+const project = parse(readFileSync(process.argv[2], 'utf8'));
+const errors = validate('journey-project', '1.0.0', project);
+for (const error of errors) console.error(error);
+if (errors.length) process.exitCode = 1;
+```
+
+Try deleting `url` or putting `click` and `request` on the same step. Both fail before any traffic. The schema covers native project structure, including nested steps, tool sources, browser options and hooks. Separate flow files and legacy load configurations use different formats. Follow up with `miniperf plan stock.yaml --explain` to resolve project dependencies. A structural check cannot tell you whether the target is reachable, credentials work or a browser can find an element.

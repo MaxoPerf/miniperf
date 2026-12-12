@@ -2,11 +2,7 @@ import {fields,list,only,type Fields} from './project.js';
 import {createTools} from './tools.js';
 import {assign,interpolate} from './variables.js';
 
-const phases=['Run','User','Iteration','Transaction','Loop','LoopItem','Branch','Step','Request','Tool','Decision','Browser'] as const;
-const cleanup=['onFailure','onCancel','teardown'];
-const localEvents=['before','after',...cleanup];
-const loopEvents=[...localEvents,'beforeEach','afterEach'];
-const projectEvents=[...phases.flatMap(phase=>['before'+phase,'after'+phase]),...cleanup];
+import {phases,cleanup,localEvents,loopEvents,projectEvents} from './declarations.js';
 type Scope='project'|'scenario'|'transaction'|'loop'|'branch'|'step';
 export function validateHooks(value:unknown,scope:Scope) {
   if(value===undefined) return;

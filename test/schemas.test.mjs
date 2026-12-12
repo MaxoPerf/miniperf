@@ -107,6 +107,10 @@ test('schema gate catches missing fixture and generated asset drift', async () =
     await cp('docs', join(root, 'docs'), { recursive: true });
     const run = () => spawnSync(process.execPath, ['scripts/check-schemas.mjs', '--root', root], { encoding: 'utf8' });
     assert.equal(run().status, 0);
+    const asset = 'schemas/journey-v1.schema.json';
+    await writeFile(join(root, asset), '{}');
+    assert.match(run().stderr, /offline journey schema drift/);
+    await cp(asset, join(root, asset));
     await rm(join(root, 'schemas/fixtures/initial.json'));
     assert.notEqual(run().status, 0);
     await cp('schemas/fixtures/initial.json', join(root, 'schemas/fixtures/initial.json'));

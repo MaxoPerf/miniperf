@@ -1,0 +1,1756 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:miniperf:journey-project:1.0.0",
+  "title": "MiniPerf journey project",
+  "type": "object",
+  "properties": {
+    "instructions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "directives": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "ai": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "compiled",
+            "compile-on-run",
+            "runtime"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "variablesLifetime": {
+      "type": "string",
+      "enum": [
+        "iteration",
+        "virtualUser"
+      ]
+    },
+    "variables": {
+      "type": "object"
+    },
+    "headers": {
+      "type": "object"
+    },
+    "browser": {
+      "$ref": "#/$defs/browser"
+    },
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspace": {
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "directives": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "ai": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "compiled",
+                "compile-on-run",
+                "runtime"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "config": {
+      "type": "object"
+    },
+    "profiles": {
+      "type": "object"
+    },
+    "datasets": {
+      "type": "object"
+    },
+    "pages": {
+      "type": "object"
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "$ref": "#/$defs/tool"
+          }
+        ]
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "properties": {
+        "servers": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/server"
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "hooks": {
+      "$ref": "#/$defs/projectHooks"
+    },
+    "execution": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/execution"
+      },
+      "minItems": 1
+    },
+    "scenarios": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/scenario"
+      }
+    }
+  },
+  "required": [
+    "scenarios"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "execution": {
+      "type": "object",
+      "properties": {
+        "scenario": {
+          "type": "string",
+          "minLength": 1
+        },
+        "executor": {
+          "type": "string",
+          "enum": [
+            "journey",
+            "browser",
+            "http"
+          ]
+        },
+        "driver": {
+          "type": "string",
+          "enum": [
+            "native",
+            "playwright"
+          ]
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "iterations": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ramp-up": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            }
+          ]
+        },
+        "hold-for": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            }
+          ]
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            }
+          ]
+        },
+        "arrivalRate": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "scenario"
+      ],
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "duration",
+          "hold-for"
+        ]
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "directives": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "ai": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "compiled",
+                "compile-on-run",
+                "runtime"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "variablesLifetime": {
+          "type": "string",
+          "enum": [
+            "iteration",
+            "virtualUser"
+          ]
+        },
+        "variables": {
+          "type": "object"
+        },
+        "headers": {
+          "type": "object"
+        },
+        "browser": {
+          "$ref": "#/$defs/browser"
+        },
+        "steps": {
+          "$ref": "#/$defs/steps"
+        },
+        "flowSnapshot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "browsers": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "chrome",
+                  "chromium",
+                  "firefox",
+                  "webkit",
+                  "edge",
+                  "msedge"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^(?:[cC][hH][rR][oO][mM][eE]|[cC][hH][rR][oO][mM][iI][uU][mM]|[fF][iI][rR][eE][fF][oO][xX]|[wW][eE][bB][kK][iI][tT]|[eE][dD][gG][eE]|[mM][sS][eE][dD][gG][eE])$"
+              }
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "hooks": {
+          "$ref": "#/$defs/localHooks"
+        }
+      },
+      "required": [
+        "steps"
+      ],
+      "additionalProperties": false
+    },
+    "browser": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "chrome",
+                "chromium",
+                "firefox",
+                "webkit",
+                "edge",
+                "msedge"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:[cC][hH][rR][oO][mM][eE]|[cC][hH][rR][oO][mM][iI][uU][mM]|[fF][iI][rR][eE][fF][oO][xX]|[wW][eE][bB][kK][iI][tT]|[eE][dD][gG][eE]|[mM][sS][eE][dD][gG][eE])$"
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "headless": {
+              "type": "boolean"
+            },
+            "executablePath": {
+              "type": "string",
+              "minLength": 1
+            },
+            "timeout": {
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "viewport": {
+              "type": "object",
+              "properties": {
+                "width": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "height": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            },
+            "locale": {
+              "type": "string"
+            },
+            "timezone": {
+              "type": "string"
+            },
+            "device": {
+              "type": "string"
+            },
+            "permissions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "proxy": {
+              "type": "object",
+              "properties": {
+                "server": {
+                  "type": "string"
+                },
+                "username": {
+                  "type": "string"
+                },
+                "password": {
+                  "type": "string"
+                },
+                "bypass": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "server"
+              ],
+              "additionalProperties": false
+            },
+            "recording": {
+              "type": "object",
+              "properties": {
+                "video": {
+                  "type": "boolean"
+                },
+                "har": {
+                  "type": "boolean"
+                },
+                "trace": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            "video": {
+              "type": "string",
+              "minLength": 1
+            },
+            "har": {
+              "type": "string",
+              "minLength": 1
+            },
+            "trace": {
+              "type": "string",
+              "minLength": 1
+            },
+            "baseURL": {
+              "type": "string",
+              "format": "uri"
+            },
+            "wsEndpoint": {
+              "type": "string",
+              "format": "uri"
+            },
+            "cdp": {
+              "type": "string",
+              "format": "uri"
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "chrome",
+                    "chromium",
+                    "firefox",
+                    "webkit",
+                    "edge",
+                    "msedge"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "pattern": "^(?:[cC][hH][rR][oO][mM][eE]|[cC][hH][rR][oO][mM][iI][uU][mM]|[fF][iI][rR][eE][fF][oO][xX]|[wW][eE][bB][kK][iI][tT]|[eE][dD][gG][eE]|[mM][sS][eE][dD][gG][eE])$"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    },
+    "step": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\s*[Uu][Ss][Ee]\\s+\\S"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instructions": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "directives": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "call": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[\\w-]+(?:\\.[\\w-]+)+$",
+              "description": "A declared namespace.method. Execution requires explicit trust."
+            },
+            "with": {
+              "type": "object"
+            },
+            "save": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object"
+                }
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "compiled",
+                "compile-on-run",
+                "runtime"
+              ]
+            },
+            "transaction": {
+              "type": "string",
+              "minLength": 1
+            },
+            "steps": {
+              "$ref": "#/$defs/steps"
+            },
+            "do": {
+              "$ref": "#/$defs/steps"
+            },
+            "then": {
+              "$ref": "#/$defs/steps"
+            },
+            "else": {
+              "$ref": "#/$defs/steps"
+            },
+            "if": {},
+            "repeat": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "string",
+                  "minLength": 1
+                }
+              ]
+            },
+            "for-each": {},
+            "as": {
+              "type": "string",
+              "minLength": 1
+            },
+            "index": {
+              "type": "string",
+              "minLength": 1
+            },
+            "counter": {
+              "type": "object"
+            },
+            "use": {
+              "type": "string",
+              "minLength": 1
+            },
+            "assert": {},
+            "resetVariables": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "request": {
+              "type": "object",
+              "required": [
+                "url"
+              ],
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "method": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "headers": {
+                  "type": "object"
+                },
+                "extract": {
+                  "type": "object"
+                },
+                "extract-jsonpath": {
+                  "type": "object"
+                }
+              }
+            },
+            "ai": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "$ref": "#/$defs/ai"
+                }
+              ]
+            },
+            "hooks": {},
+            "publish": {},
+            "await": {},
+            "increment": {},
+            "push": {},
+            "pop": {},
+            "barrier": {},
+            "go": {},
+            "openWindow": {},
+            "switchWindow": {},
+            "closeWindow": {},
+            "resizeWindow": {},
+            "maximizeWindow": {},
+            "switchFrame": {},
+            "click": {},
+            "doubleClick": {},
+            "contextClick": {},
+            "mouseDown": {},
+            "mouseUp": {},
+            "mouseOver": {},
+            "mouseOut": {},
+            "submit": {},
+            "type": {},
+            "typeSecret": {},
+            "keys": {},
+            "press": {},
+            "select": {},
+            "editContent": {},
+            "drag": {},
+            "wait": {},
+            "waitFor": {},
+            "pauseFor": {},
+            "assertText": {},
+            "assertValue": {},
+            "assertTitle": {},
+            "assertPageContains": {},
+            "assertEval": {},
+            "read": {},
+            "storeText": {},
+            "storeValue": {},
+            "storeCookie": {},
+            "setCookie": {},
+            "storeAttribute": {},
+            "storeUrl": {},
+            "storeStorage": {},
+            "storeTitle": {},
+            "storeString": {},
+            "storeEval": {},
+            "clearCookies": {},
+            "screenshot": {},
+            "scriptEval": {},
+            "echoString": {},
+            "upload": {},
+            "check": {},
+            "uncheck": {},
+            "scroll": {},
+            "dialog": {},
+            "back": {},
+            "forward": {},
+            "reload": {},
+            "hover": {},
+            "action": {
+              "type": "string",
+              "enum": [
+                "go",
+                "openWindow",
+                "switchWindow",
+                "closeWindow",
+                "resizeWindow",
+                "maximizeWindow",
+                "switchFrame",
+                "click",
+                "doubleClick",
+                "contextClick",
+                "mouseDown",
+                "mouseUp",
+                "mouseOver",
+                "mouseOut",
+                "submit",
+                "type",
+                "typeSecret",
+                "keys",
+                "press",
+                "select",
+                "editContent",
+                "drag",
+                "wait",
+                "waitFor",
+                "pauseFor",
+                "assertText",
+                "assertValue",
+                "assertTitle",
+                "assertPageContains",
+                "assertEval",
+                "read",
+                "storeText",
+                "storeValue",
+                "storeCookie",
+                "setCookie",
+                "storeAttribute",
+                "storeUrl",
+                "storeStorage",
+                "storeTitle",
+                "storeString",
+                "storeEval",
+                "clearCookies",
+                "screenshot",
+                "scriptEval",
+                "echoString",
+                "upload",
+                "check",
+                "uncheck",
+                "scroll",
+                "dialog",
+                "back",
+                "forward",
+                "reload",
+                "hover"
+              ]
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "transaction"
+              ]
+            },
+            {
+              "required": [
+                "if"
+              ]
+            },
+            {
+              "required": [
+                "repeat"
+              ]
+            },
+            {
+              "required": [
+                "for-each"
+              ]
+            },
+            {
+              "required": [
+                "use"
+              ]
+            },
+            {
+              "required": [
+                "call"
+              ]
+            },
+            {
+              "required": [
+                "ai"
+              ]
+            },
+            {
+              "required": [
+                "request"
+              ]
+            },
+            {
+              "required": [
+                "assert"
+              ]
+            },
+            {
+              "required": [
+                "resetVariables"
+              ]
+            },
+            {
+              "required": [
+                "publish"
+              ]
+            },
+            {
+              "required": [
+                "await"
+              ]
+            },
+            {
+              "required": [
+                "increment"
+              ]
+            },
+            {
+              "required": [
+                "push"
+              ]
+            },
+            {
+              "required": [
+                "pop"
+              ]
+            },
+            {
+              "required": [
+                "barrier"
+              ]
+            },
+            {
+              "required": [
+                "action"
+              ]
+            },
+            {
+              "required": [
+                "go"
+              ]
+            },
+            {
+              "required": [
+                "openWindow"
+              ]
+            },
+            {
+              "required": [
+                "switchWindow"
+              ]
+            },
+            {
+              "required": [
+                "closeWindow"
+              ]
+            },
+            {
+              "required": [
+                "resizeWindow"
+              ]
+            },
+            {
+              "required": [
+                "maximizeWindow"
+              ]
+            },
+            {
+              "required": [
+                "switchFrame"
+              ]
+            },
+            {
+              "required": [
+                "click"
+              ]
+            },
+            {
+              "required": [
+                "doubleClick"
+              ]
+            },
+            {
+              "required": [
+                "contextClick"
+              ]
+            },
+            {
+              "required": [
+                "mouseDown"
+              ]
+            },
+            {
+              "required": [
+                "mouseUp"
+              ]
+            },
+            {
+              "required": [
+                "mouseOver"
+              ]
+            },
+            {
+              "required": [
+                "mouseOut"
+              ]
+            },
+            {
+              "required": [
+                "submit"
+              ]
+            },
+            {
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "required": [
+                "typeSecret"
+              ]
+            },
+            {
+              "required": [
+                "keys"
+              ]
+            },
+            {
+              "required": [
+                "press"
+              ]
+            },
+            {
+              "required": [
+                "select"
+              ]
+            },
+            {
+              "required": [
+                "editContent"
+              ]
+            },
+            {
+              "required": [
+                "drag"
+              ]
+            },
+            {
+              "required": [
+                "wait"
+              ]
+            },
+            {
+              "required": [
+                "waitFor"
+              ]
+            },
+            {
+              "required": [
+                "pauseFor"
+              ]
+            },
+            {
+              "required": [
+                "assertText"
+              ]
+            },
+            {
+              "required": [
+                "assertValue"
+              ]
+            },
+            {
+              "required": [
+                "assertTitle"
+              ]
+            },
+            {
+              "required": [
+                "assertPageContains"
+              ]
+            },
+            {
+              "required": [
+                "assertEval"
+              ]
+            },
+            {
+              "required": [
+                "read"
+              ]
+            },
+            {
+              "required": [
+                "storeText"
+              ]
+            },
+            {
+              "required": [
+                "storeValue"
+              ]
+            },
+            {
+              "required": [
+                "storeCookie"
+              ]
+            },
+            {
+              "required": [
+                "setCookie"
+              ]
+            },
+            {
+              "required": [
+                "storeAttribute"
+              ]
+            },
+            {
+              "required": [
+                "storeUrl"
+              ]
+            },
+            {
+              "required": [
+                "storeStorage"
+              ]
+            },
+            {
+              "required": [
+                "storeTitle"
+              ]
+            },
+            {
+              "required": [
+                "storeString"
+              ]
+            },
+            {
+              "required": [
+                "storeEval"
+              ]
+            },
+            {
+              "required": [
+                "clearCookies"
+              ]
+            },
+            {
+              "required": [
+                "screenshot"
+              ]
+            },
+            {
+              "required": [
+                "scriptEval"
+              ]
+            },
+            {
+              "required": [
+                "echoString"
+              ]
+            },
+            {
+              "required": [
+                "upload"
+              ]
+            },
+            {
+              "required": [
+                "check"
+              ]
+            },
+            {
+              "required": [
+                "uncheck"
+              ]
+            },
+            {
+              "required": [
+                "scroll"
+              ]
+            },
+            {
+              "required": [
+                "dialog"
+              ]
+            },
+            {
+              "required": [
+                "back"
+              ]
+            },
+            {
+              "required": [
+                "forward"
+              ]
+            },
+            {
+              "required": [
+                "reload"
+              ]
+            },
+            {
+              "required": [
+                "hover"
+              ]
+            }
+          ],
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "transaction"
+                ]
+              },
+              "then": {
+                "required": [
+                  "steps"
+                ]
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "if"
+                ]
+              },
+              "then": {
+                "required": [
+                  "then"
+                ]
+              }
+            },
+            {
+              "if": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "repeat"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "for-each"
+                    ]
+                  }
+                ]
+              },
+              "then": {
+                "oneOf": [
+                  {
+                    "required": [
+                      "steps"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "do"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "hooks": {
+                    "$ref": "#/$defs/loopHooks"
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "hooks": {
+                    "$ref": "#/$defs/localHooks"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "ai": {
+      "type": "object",
+      "required": [
+        "instruction"
+      ],
+      "if": {
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "const": "runtime"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "action"
+        ]
+      },
+      "properties": {
+        "instructions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "directives": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "compiled",
+            "compile-on-run",
+            "runtime"
+          ]
+        },
+        "instruction": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An instruction to compile, a named flow or a live evaluation."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "act",
+            "assert",
+            "type",
+            "read"
+          ]
+        },
+        "compiled": {
+          "type": "object"
+        },
+        "input": {},
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[\\w-]+(?:\\.[\\w-]+)+$",
+            "description": "A declared namespace.method. Execution requires explicit trust."
+          }
+        }
+      }
+    },
+    "server": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "expectedVersion": {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+            },
+            "command": {
+              "type": "string",
+              "minLength": 1
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "env": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expectedVersion": {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+            },
+            "url": {
+              "type": "string",
+              "format": "uri"
+            },
+            "headers": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "tool": {
+      "type": "object",
+      "properties": {
+        "module": {
+          "type": "string",
+          "minLength": 1
+        },
+        "package": {
+          "type": "string",
+          "pattern": "^(?:@[\\w.-]+\\/)?[\\w-][\\w.-]*$"
+        },
+        "mcp": {
+          "type": "string",
+          "minLength": 1
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "python": {
+          "type": "string",
+          "minLength": 1
+        },
+        "interpreter": {
+          "type": "string",
+          "minLength": 1
+        },
+        "http": {
+          "type": "string",
+          "format": "uri"
+        },
+        "headers": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "class": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inject": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "string",
+              "const": "page"
+            }
+          ],
+          "items": false,
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 2147483647
+        },
+        "functions": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "parameters": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "description": {
+                "type": "string"
+              },
+              "ai": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false,
+      "dependentRequired": {
+        "headers": [
+          "http"
+        ],
+        "args": [
+          "command"
+        ],
+        "interpreter": [
+          "python"
+        ],
+        "inject": [
+          "class"
+        ],
+        "class": [
+          "inject"
+        ]
+      },
+      "oneOf": [
+        {
+          "required": [
+            "module"
+          ]
+        },
+        {
+          "required": [
+            "package"
+          ]
+        },
+        {
+          "required": [
+            "python"
+          ]
+        },
+        {
+          "required": [
+            "command"
+          ]
+        },
+        {
+          "required": [
+            "http"
+          ]
+        },
+        {
+          "required": [
+            "mcp"
+          ]
+        }
+      ]
+    },
+    "hook": {
+      "type": "object",
+      "properties": {
+        "call": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[\\w-]+(?:\\.[\\w-]+)+$",
+          "description": "A declared namespace.method. Execution requires explicit trust."
+        },
+        "with": {
+          "type": "object"
+        },
+        "save": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "call"
+      ],
+      "additionalProperties": false
+    },
+    "projectHooks": {
+      "type": "object",
+      "properties": {
+        "beforeRun": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterRun": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeUser": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterUser": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeIteration": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterIteration": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeTransaction": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterTransaction": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeLoop": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterLoop": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeLoopItem": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterLoopItem": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeBranch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterBranch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeStep": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterStep": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeRequest": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterRequest": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeTool": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterTool": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeDecision": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterDecision": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeBrowser": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterBrowser": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "onFailure": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "onCancel": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "teardown": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "localHooks": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "onFailure": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "onCancel": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "teardown": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "loopHooks": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "onFailure": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "onCancel": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "teardown": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "beforeEach": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "afterEach": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

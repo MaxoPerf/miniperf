@@ -1,3 +1,4 @@
+import {journeySchema} from './journey.js';
 import {debugSchemas} from './mcp-debug.js';
 import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
 import type {InferenceRequest, InferenceEvent} from '@maxoperf/miniperf-sdk';
@@ -262,8 +263,12 @@ for (const {id,producers,consumers,changes,shape} of inferenceSchemas) {
   entries.push({id,version:'1.0.0',owner:'miniperf-sdk',producers,consumers,schema,
     digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),changes});
 }
+entries.push({id:'journey-project',version:'1.0.0',owner:'miniperf',producers:['editor','cli'],consumers:['cli','sdk','mcp'],
+  schema:journeySchema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(journeySchema)).digest('hex'),
+  changes:'Initial offline structural completion and validation for native journey YAML.'});
 export const catalog = freeze(entries);
 const ajv = new Ajv2020({ allErrors: true, strict: false });
+ajv.addFormat('uri', (value: string) => URL.canParse(value));
 const validators = new Map(catalog.map(entry => [`${entry.id}@${entry.version}`, ajv.compile(entry.schema)]));
 function entryFor(id: string, version: string) {
   const entry = catalog.find(entry => entry.id === id && entry.version === version);
@@ -319,6 +324,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
 export function inferVersion(id: string, value: unknown): Version {
   if (id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
+  if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
@@ -349,6 +355,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   }
   if (id === 'native-control-registration') { const registration = value as {capabilities?: {direction?: unknown}[]} | null; return Array.isArray(registration?.capabilities) && registration.capabilities.some(item => item && item.direction !== undefined) ? '1.1.0' : '1.0.0'; }
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
+  if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   const item = value as Partial<ErrorBodyItem> | null;

@@ -210,3 +210,7 @@ Use the local MCP server with a workspace containing the project and the saved b
 It returns the comparison revision, project hashes and counts of scenarios and changed steps. Review the [detailed comparison locally](journeys.md#compare-and-restore-compiled-actions) before granting approval. The agent receives no source or generated action values from this tool.
 
 With `--allow-writes`, pass the same arguments to `compilation_activate` and add `revision` from the comparison and `backup` such as `before-switch.json`. Use a new filename in the workspace root with letters, digits, hyphens or underscores before the extension. The MCP client must confirm the operation. A changed project, stale revision, declined prompt or existing backup prevents replacement. To undo, compare the backup and repeat with a fresh revision and another backup name.
+
+## Check generated YAML offline
+
+Read the JSON from `miniperf project schema` before writing a native project. Use the [offline validator](journeys.md#configure-an-offline-yaml-editor) on the parsed document, then run `miniperf plan project.yaml --explain --json` in the workspace. Check the resolved scenario and tool names against the user's request before asking for permission to execute. The schema grants no permission to connect to MCP servers or run project code.

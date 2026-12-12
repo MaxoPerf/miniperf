@@ -1,0 +1,264 @@
+import { z } from 'zod';
+import {
+  browserActions,
+  localEvents,
+  loopEvents,
+  optionsSchema,
+  projectEvents,
+  serverSchema,
+  toolSchema,
+} from '../journey/declarations.js';
+
+type Shape = Record<string, unknown>;
+const string = { type: 'string', minLength: 1 };
+const integer = { type: 'integer', minimum: 1 };
+const mapping = { type: 'object' };
+const list = (items: Shape) => ({ type: 'array', items });
+const ref = (name: string) => ({ $ref: '#/$defs/' + name });
+const object = (properties: Shape, required: string[] = []) => ({
+  type: 'object',
+  properties,
+  required,
+  additionalProperties: false,
+});
+const one = (keys: readonly string[]) => ({
+  oneOf: keys.map((key) => ({ required: [key] })),
+});
+const values = (...names: string[]) => ({ type: 'string', enum: names });
+const duration = { anyOf: [string, { type: 'number', minimum: 0 }] };
+const mode = values('auto', 'compiled', 'compile-on-run', 'runtime');
+const method = {
+  ...string,
+  pattern: '^[\\w-]+(?:\\.[\\w-]+)+$',
+  description:
+    'A declared namespace.method. Execution requires explicit trust.',
+};
+const call = { call: method, with: mapping, save: string };
+const hooks = (events: string[]) =>
+  object(Object.fromEntries(events.map((event) => [event, list(ref('hook'))])));
+const settings = { instructions: list(string), directives: list(string) };
+const scope = { ...settings, ai: object({ mode }) };
+const common = {
+  ...scope,
+  variablesLifetime: values('iteration', 'virtualUser'),
+  variables: mapping,
+  headers: mapping,
+  browser: ref('browser'),
+};
+const engines = ['chrome', 'chromium', 'firefox', 'webkit', 'edge', 'msedge'];
+const browserName = {
+  anyOf: [
+    values(...engines),
+    {
+      type: 'string',
+      pattern:
+        '^(?:' +
+        engines
+          .map((s) =>
+            s
+              .split('')
+              .map((c) => '[' + c + c.toUpperCase() + ']')
+              .join(''),
+          )
+          .join('|') +
+        ')$',
+    },
+  ],
+};
+const ai = {
+  type: 'object',
+  required: ['instruction'],
+  if: { required: ['mode'], properties: { mode: { const: 'runtime' } } },
+  then: { required: ['action'] },
+  properties: {
+    ...settings,
+    mode,
+    instruction: {
+      ...string,
+      description:
+        'An instruction to compile, a named flow or a live evaluation.',
+    },
+    action: values('act', 'assert', 'type', 'read'),
+    compiled: mapping,
+    input: {},
+    tools: list(method),
+  },
+};
+const controls = [
+  'transaction',
+  'if',
+  'repeat',
+  'for-each',
+  'use',
+  'call',
+  'ai',
+  'request',
+  'assert',
+  'resetVariables',
+  'publish',
+  'await',
+  'increment',
+  'push',
+  'pop',
+  'barrier',
+];
+const block = ref('steps');
+const fields = {
+  ...settings,
+  ...call,
+  save: { anyOf: [string, mapping] },
+  id: string,
+  label: string,
+  mode,
+  transaction: string,
+  steps: block,
+  do: block,
+  then: block,
+  else: block,
+  if: {},
+  repeat: { anyOf: [{ type: 'integer', minimum: 0 }, string] },
+  'for-each': {},
+  as: string,
+  index: string,
+  counter: mapping,
+  use: string,
+  assert: {},
+  resetVariables: list(string),
+  request: {
+    type: 'object',
+    required: ['url'],
+    properties: {
+      url: string,
+      method: string,
+      headers: mapping,
+      extract: mapping,
+      'extract-jsonpath': mapping,
+    },
+  },
+  ai: { anyOf: [string, ref('ai')] },
+  hooks: {},
+  ...Object.fromEntries(
+    [
+      'publish',
+      'await',
+      'increment',
+      'push',
+      'pop',
+      'barrier',
+      ...browserActions,
+    ].map((name) => [name, {}]),
+  ),
+  action: values(...browserActions),
+};
+const step = {
+  type: 'object',
+  properties: fields,
+  ...one([...controls, 'action', ...browserActions]),
+  allOf: [
+    { if: { required: ['transaction'] }, then: { required: ['steps'] } },
+    { if: { required: ['if'] }, then: { required: ['then'] } },
+    {
+      if: { anyOf: [{ required: ['repeat'] }, { required: ['for-each'] }] },
+      then: {
+        ...one(['steps', 'do']),
+        properties: { hooks: ref('loopHooks') },
+      },
+      else: { properties: { hooks: ref('localHooks') } },
+    },
+  ],
+};
+const { $schema: browserDraft, ...browserOptions } =
+  z.toJSONSchema(optionsSchema);
+const { $schema: serverDraft, ...server } = z.toJSONSchema(serverSchema);
+const { $schema: toolDraft, ...tool } = z.toJSONSchema(toolSchema);
+const execution = object(
+  {
+    scenario: string,
+    executor: values('journey', 'browser', 'http'),
+    driver: values('native', 'playwright'),
+    concurrency: { ...integer, maximum: 10000 },
+    iterations: integer,
+    'ramp-up': duration,
+    'hold-for': duration,
+    duration,
+    arrivalRate: { type: 'number', exclusiveMinimum: 0 },
+  },
+  ['scenario'],
+);
+
+/** Structural editor checks. Files, interpolation, effects and cross-field policies belong to the runner. */
+export const journeySchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: 'urn:miniperf:journey-project:1.0.0',
+  title: 'MiniPerf journey project',
+  ...object(
+    {
+      ...common,
+      version: { const: 1 },
+      name: string,
+      workspace: object(scope),
+      config: mapping,
+      profiles: mapping,
+      datasets: mapping,
+      pages: mapping,
+      tools: {
+        type: 'object',
+        additionalProperties: { anyOf: [string, ref('tool')] },
+      },
+      mcp: object({
+        servers: { type: 'object', additionalProperties: ref('server') },
+      }),
+      hooks: ref('projectHooks'),
+      execution: { ...list(ref('execution')), minItems: 1 },
+      scenarios: {
+        type: 'object',
+        minProperties: 1,
+        additionalProperties: ref('scenario'),
+      },
+    },
+    ['scenarios'],
+  ),
+  $defs: {
+    execution: { ...execution, not: { required: ['duration', 'hold-for'] } },
+    scenario: object(
+      {
+        ...common,
+        steps: block,
+        flowSnapshot: string,
+        browsers: { ...list(browserName), minItems: 1, uniqueItems: true },
+        hooks: ref('localHooks'),
+      },
+      ['steps'],
+    ),
+    browser: {
+      anyOf: [
+        browserName,
+        {
+          ...browserOptions,
+          properties: { ...browserOptions.properties, name: browserName },
+        },
+      ],
+    },
+    steps: list(ref('step')),
+    step: {
+      anyOf: [{ type: 'string', pattern: '^\\s*[Uu][Ss][Ee]\\s+\\S' }, step],
+    },
+    ai,
+    server,
+    tool: {
+      ...tool,
+      dependentRequired: {
+        headers: ['http'],
+        args: ['command'],
+        interpreter: ['python'],
+        inject: ['class'],
+        class: ['inject'],
+      },
+      ...one(['module', 'package', 'python', 'command', 'http', 'mcp']),
+    },
+    hook: object(call, ['call']),
+    projectHooks: hooks(projectEvents),
+    localHooks: hooks(localEvents),
+    loopHooks: hooks(loopEvents),
+  },
+};

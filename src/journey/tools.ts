@@ -10,38 +10,12 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 import {z} from 'zod';
 import {callExternal,toolFile} from './tool-external.js';
 
+import {toolSchema,serverSchema} from './declarations.js';
+export {toolSchema,serverSchema};
 type Fields = Record<string, unknown>;
-const strings = z.record(z.string(),z.string());
-const expectedVersion=z.string().regex(/^\d+(?:\.\d+){0,3}$/).max(40).optional();
 class VersionMismatch extends Error {
   constructor(){super('MCP server version mismatch. Review the server release before changing expectedVersion.');}
 }
-export const serverSchema = z.union([
-  z.strictObject({expectedVersion,command:z.string().min(1), args:z.array(z.string()).optional(), env:strings.optional()}),
-  z.strictObject({expectedVersion,url:z.url({protocol:/^https?$/}), headers:strings.optional()})
-]);
-export const toolSchema = z.strictObject({
-  module:z.string().min(1).optional(),
-  package:z.string().regex(/^(?:@[\w.-]+\/)?[\w-][\w.-]*$/).optional(),
-  mcp:z.string().min(1).optional(),
-  command:z.string().trim().min(1).optional(),
-  args:z.array(z.string()).optional(),
-  python:z.string().min(1).optional(),
-  interpreter:z.string().trim().min(1).optional(),
-  http:z.url({protocol:/^https?$/}).optional(),
-  headers:strings.optional(),
-  class:z.string().min(1).optional(),
-  inject:z.tuple([z.literal('page')]).optional(),
-  description:z.string().optional(),
-  timeoutMs:z.number().int().positive().max(2147483647).optional(),
-  functions:z.record(z.string(),z.strictObject({
-    parameters:z.array(z.string()).optional(),
-    description:z.string().optional(),
-    ai:z.boolean().optional()
-  })).optional()
-}).refine(t=>[t.module,t.package,t.mcp,t.command,t.python,t.http].filter(Boolean).length===1 &&
-  (!t.headers||!!t.http) && (!t.args||!!t.command) && (!t.interpreter||!!t.python) &&
-  Boolean(t.class)===Boolean(t.inject) && (!t.class||!!(t.module||t.package)), 'Expected one source and explicit page injection for classes');
 type Tool = z.infer<typeof toolSchema>;
 
 function own(value:unknown, key:string):unknown {

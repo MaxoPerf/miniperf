@@ -5,29 +5,11 @@ import {join, parse, resolve, sep} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {validateHeaderName, validateHeaderValue} from 'node:http';
 import {chromium, devices, errors, firefox, webkit, type Browser, type ElementHandle, type BrowserContext, type Frame, type Locator, type Page} from 'playwright-core';
-import {z} from 'zod';
+import {optionsSchema,browserActions} from './declarations.js';
 import {durationMs, isObject} from '../plan.js';
 
 type Spec = Record<string, unknown>;
-const optionsSchema = z.strictObject({
-  headless: z.boolean(), executablePath: z.string().min(1), timeout: z.union([z.number(), z.string()]),
-  viewport: z.strictObject({width:z.number().int().positive(),height:z.number().int().positive()}),
-  locale:z.string(), timezone:z.string(), device:z.string(), permissions:z.array(z.string()),
-  proxy:z.strictObject({server:z.string(), username:z.string().optional(), password:z.string().optional(), bypass:z.string().optional()}),
-  recording:z.strictObject({video:z.boolean(),har:z.boolean(),trace:z.boolean()}).partial(),
-  video:z.string().min(1), har:z.string().min(1), trace:z.string().min(1), baseURL:z.string().url(),
-  wsEndpoint:z.string().url(), cdp:z.string().url(), version:z.string().min(1)
-}).partial();
-
-const actions = new Set([
-  'go','openWindow','switchWindow','closeWindow','resizeWindow','maximizeWindow','switchFrame',
-  'click','doubleClick','contextClick','mouseDown','mouseUp','mouseOver','mouseOut','submit',
-  'type','typeSecret','keys','press','select','editContent','drag','wait','waitFor','pauseFor',
-  'assertText','assertValue','assertTitle','assertPageContains','assertEval','read','storeText',
-  'storeValue','storeCookie','setCookie','storeAttribute','storeUrl','storeStorage','storeTitle',
-  'storeString','storeEval','clearCookies','screenshot','scriptEval','echoString',
-  'upload','check','uncheck','scroll','dialog','back','forward','reload','hover'
-]);
+const actions = new Set<string>(browserActions);
 
 export function isBrowserStep(step: Spec): boolean {
   return typeof step.action === 'string' ? actions.has(step.action) : Object.keys(step).some(k => actions.has(k));
