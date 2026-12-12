@@ -1,7 +1,7 @@
 {
   "engines": {
     "locust": {
-      "version": "2.43.1",
+      "version": "2.47.0",
       "packages": [
         "bidict",
         "blinker",
@@ -255,8 +255,8 @@
     },
     "locust": {
       "any": {
-        "url": "https://files.pythonhosted.org/packages/60/53/f31536f1ce6a8d5c7d9bff403cb1488a7034f6ae0d0c271edcc8a8c46574/locust-2.43.1-py3-none-any.whl",
-        "sha256": "f94e4a7cdae02109973dbfc8800985e7db51d8e919035360b1cc1888bf777c99"
+        "url": "https://files.pythonhosted.org/packages/77/47/142fc373ec814bfaf04f288cd1f33f39635955b16d99debe03de9937da2d/locust-2.47.0-py3-none-any.whl",
+        "sha256": "a773af200bb93b1bed0b99c48c18f11343ed159803a8af3ee3ad0696b05b7d09"
       }
     },
     "markupsafe": {

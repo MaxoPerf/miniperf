@@ -42,7 +42,7 @@ scenarios:
 
 Use one concrete `HttpUser` class with ordinary method tasks and Locust’s native user lifecycle and dispatcher. Set the desired concurrency on the execution. A class with its own `fixed_count` is ineligible. Authored `on_start` and `on_stop` hooks run on each original user. A decrease retires the newest admitted users. Each finishes its active hook or task, including requests made after a wait inside the task. The others keep their user objects and HTTP sessions. Increasing from zero starts fresh users. Draining users still count toward the physical cap. The observer publishes local worker IDs, the native user count, and which workers are draining.
 
-The control deadline bounds acknowledgement. A held request may finish later, after the caller received a timeout. Read the fresh observed count before sending the next revision. The configured end of the run and process shutdown follow Locust’s own stop semantics. Use ordinary execution for multiple user classes, distributed workers, custom runner or task dispatch, nested task sets, and load shapes. Background work that a task detaches from its user is outside the task boundary. Linux qualification uses Locust 2.43.1.
+The control deadline bounds acknowledgement. A held request may finish later, after the caller received a timeout. Read the fresh observed count before sending the next revision. The configured end of the run and process shutdown follow Locust’s own stop semantics. Use ordinary execution for multiple user classes, distributed workers, custom runner or task dispatch, nested task sets, and load shapes. Background work that a task detaches from its user is outside the task boundary. Linux qualification uses Locust 2.47.0.
 
 ## Isolated Playwright cases
 
