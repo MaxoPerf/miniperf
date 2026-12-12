@@ -95,13 +95,14 @@ function canFill(node:Element) {
 
 // A slow browser can time out even when the preferred target is reachable.
 // Only an observed obstruction or disappearance permits skipping a hover trial.
-function obstructed(nodes:Element[]) {
+function obstructed(nodes:Node[]) {
   const node=nodes[0];
-  if(!node) return true;
+  if(!(node instanceof Element) || !node.isConnected) return true;
   const rect=node.getBoundingClientRect();
   const x=(Math.max(rect.left,0)+Math.min(rect.right,innerWidth))/2;
   const y=(Math.max(rect.top,0)+Math.min(rect.bottom,innerHeight))/2;
-  const hit=document.elementFromPoint(x,y);
+  const root=node.getRootNode();
+  const hit=(root instanceof ShadowRoot ? root : document).elementFromPoint(x,y);
   return !!hit && !node.contains(hit);
 }
 
@@ -648,10 +649,18 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
                 await el.hover({...probe(),trial:true});
                 ready=true;
               }
+              if(ready===(condition==='clickable')) return;
             } catch(error) {
               if(!(error instanceof errors.TimeoutError) || Date.now()>=deadline) throw error;
+              // A probe timeout is inconclusive, including the final partial probe
+              // just before the deadline. Require evidence before a negative wait passes.
+              if(condition==='notclickable') {
+                const blocked='evaluateAll' in el
+                  ? await el.evaluateAll(obstructed)
+                  : await frame.evaluate(obstructed,[el]);
+                if(blocked) return;
+              }
             }
-            if(ready===(condition==='clickable')) return;
             await delay(Math.min(50,remaining(deadline)),undefined,{signal});
           }
         }

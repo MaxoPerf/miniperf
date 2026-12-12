@@ -108,3 +108,30 @@ test('a slow probe does not redirect an action away from a reachable first choic
   assert.deepEqual(await events(),['pay']);
   assert.deepEqual(attempts.slice(0,2),['pay','pay']);
 });
+
+test('a slow probe does not satisfy a negative wait on an enabled button',native,async t=>{
+  const {errors}=await import('playwright-core');
+  const {session,execute,events}=await fixture(t,'<button id="ready">Ready</button><button id="covered" style="pointer-events:none">Covered</button>');
+  const prototype=Object.getPrototypeOf(session.page.locator('button'));
+  const original=prototype.hover;
+  await session.page.evaluate(()=>{
+    const host=document.createElement('div');
+    document.body.append(host);
+    host.attachShadow({mode:'open'}).innerHTML='<button id="inside">Inside</button>';
+  });
+  for(const target of [{css:'#ready'},{locators:['#missing','#ready']},{css:'#inside'}]) {
+    let slow=true;
+    const probe=t.mock.method(prototype,'hover',async function(options){
+      if(slow) {
+        slow=false;
+        throw new errors.TimeoutError('slow trial');
+      }
+      return original.call(this,options);
+    });
+    await assert.rejects(execute({wait:{...target,condition:'notclickable',timeout:'600ms'}}),/timed out/);
+    assert.equal(slow,false);
+    probe.mock.restore();
+  }
+  for(const css of ['#covered','#missing']) await execute({wait:{css,condition:'notclickable',timeout:'2s'}});
+  assert.deepEqual(await events(),[]);
+});
