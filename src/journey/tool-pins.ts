@@ -3,7 +3,6 @@ import {closeSync,constants,fstatSync,openSync,readSync,realpathSync,statSync} f
 import {createRequire} from 'node:module';
 import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import type {Node} from 'typescript';
 
 type Fields=Record<string,unknown>;
 const record=(v:unknown):v is Fields=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -43,12 +42,15 @@ const requireParser=createRequire(import.meta.url);
 
 // Inspect syntax only. Never load a compiler configuration, plugin or project module.
 function localImports(file:string,text:string) {
-  const ts:typeof import('typescript')=requireParser('typescript');
-  const source=ts.createSourceFile(file,text,ts.ScriptTarget.Latest);
+  const parser:typeof import('@babel/parser')=requireParser('@babel/parser');
+  const source=parser.parse(text,{sourceType:'unambiguous',createImportExpressions:true,
+    allowReturnOutsideFunction:true,plugins:/[jt]sx$/i.test(file)?['typescript','jsx']:['typescript']});
   const imports:{path:string;commonJS:boolean;directory:boolean}[]=[];
-  function add(spec:Node|undefined,commonJS=false) {
-    if(!spec||!ts.isStringLiteralLike(spec)) throw Error('Use literal tool imports');
-    const ref=spec.text;
+  function add(spec:unknown,commonJS=false) {
+    const ref=record(spec)&&spec.type==='StringLiteral'?spec.value:
+      record(spec)&&spec.type==='TemplateLiteral'&&Array.isArray(spec.quasis)&&spec.quasis.length===1?
+        spec.quasis[0].value.cooked:undefined;
+    if(typeof ref!=='string') throw Error('Use literal tool imports');
     if(ref.startsWith('node:')) return;
     if(!ref||ref.includes('\\')||isAbsolute(ref)||/^[\w+.-]+:/.test(ref)) throw Error('Unsafe import');
     // Bare npm and built-in specifiers are not workspace-relative paths.
@@ -56,20 +58,21 @@ function localImports(file:string,text:string) {
     const path=commonJS?resolve(dirname(file),ref):fileURLToPath(new URL(ref,pathToFileURL(file)));
     imports.push({path,commonJS,directory:/(?:^|\/)\.{0,2}$/.test(ref)});
   }
-  function visit(node:Node) {
-    if(ts.isImportDeclaration(node)&&!node.importClause?.isTypeOnly) add(node.moduleSpecifier);
-    if(ts.isExportDeclaration(node)&&!node.isTypeOnly&&node.moduleSpecifier) add(node.moduleSpecifier);
-    if(ts.isImportEqualsDeclaration(node)&&!node.isTypeOnly&&ts.isExternalModuleReference(node.moduleReference)) {
-      add(node.moduleReference.expression,true);
+  function visit(node:unknown) {
+    if(Array.isArray(node)){node.forEach(visit);return;}
+    if(!record(node)||!node.type) return;
+    if(node.type==='ImportDeclaration'&&node.importKind!=='type') add(node.source);
+    if((node.type==='ExportNamedDeclaration'||node.type==='ExportAllDeclaration')&&node.exportKind!=='type'&&node.source) add(node.source);
+    if(node.type==='TSImportEqualsDeclaration'&&node.importKind!=='type'&&
+        own(node.moduleReference,'type')==='TSExternalModuleReference') add(own(node.moduleReference,'expression'),true);
+    if(node.type==='ImportExpression') add(node.source);
+    if(node.type==='CallExpression'&&record(node.callee)&&Array.isArray(node.arguments)) {
+      const callee=node.callee;
+      const moduleRequire=callee.type==='MemberExpression'&&!callee.computed&&
+        own(callee.object,'name')==='module'&&own(callee.property,'name')==='require';
+      if(moduleRequire||(callee.type==='Identifier'&&callee.name==='require')) add(node.arguments[0],true);
     }
-    if(ts.isCallExpression(node)) {
-      const callee=node.expression;
-      if(callee.kind===ts.SyntaxKind.ImportKeyword) add(node.arguments[0]);
-      const moduleRequire=ts.isPropertyAccessExpression(callee)&&ts.isIdentifier(callee.expression)&&
-        callee.expression.text==='module'&&callee.name.text==='require';
-      if(moduleRequire||(ts.isIdentifier(callee)&&callee.text==='require')) add(node.arguments[0],true);
-    }
-    ts.forEachChild(node,visit);
+    for(const child of Object.values(node)) visit(child);
   }
   visit(source);
   return imports;
