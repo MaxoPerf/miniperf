@@ -1,4 +1,5 @@
-import {selectionAnswer,type SelectionAnswer} from './questions.js';
+import {actions,lockedActions,entry,hashes,lockSchema,scheduled} from './artifacts.js';
+import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {compiledTwin} from './twin.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
@@ -43,38 +44,7 @@ export interface CompileOptions {
   dependencyHashes?: Record<string,string>;
 }
 
-const text = z.string().min(1).max(8192);
-const selector = z.union([
-  z.strictObject({css:text}), z.strictObject({role:text,name:text}),
-  z.strictObject({label:text}), z.strictObject({testId:text}), z.strictObject({text})
-]);
-const action = z.union([
-  z.strictObject({go:text}),
-  z.strictObject({click:selector}),
-  z.strictObject({wait:z.union([selector,z.strictObject({
-    css:text,condition:z.enum(['visible','notvisible','present','notpresent','clickable']),
-    timeout:z.string().regex(/^[1-9][0-9]{0,4}(ms|s)$/)
-  })])}),
-  z.strictObject({type:z.strictObject({css:text,value:text})}),
-  z.strictObject({assertText:z.strictObject({css:text,expected:text})}),
-  z.strictObject({press:z.strictObject({css:text,key:text})}),
-]);
-export const actions = z.array(action).min(1).max(40);
-// A model may never emit an executable call. Only a source-owned instruction
-// can add one to a lock, and replay checks it again against the current source.
-const scheduled=z.strictObject({
-  call:text,
-  with:z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_-]*$/),z.union([z.string().max(8192),z.number(),z.boolean(),z.null()]))
-});
-const lockedActions=z.union([actions,z.tuple([scheduled])]);
-const entry = z.strictObject({
-  id:text, sourceHash:text, outputHash:text, provider:text, actions:lockedActions, answer:selectionAnswer.optional()
-});
-const hashes = z.record(text.regex(/^[^\x00-\x1f]+$/),z.string().regex(/^(?:sha256:)?[0-9a-f]{64}$/));
-const scenario = z.strictObject({sourceHash:text, steps:z.array(entry),inactive:z.array(entry).optional(),dependencyHashes:hashes.optional()});
-const lockSchema = z.strictObject({
-  version:z.literal(1), compiler:text, scenarios:z.record(z.string(),scenario)
-});
+export {actions};
 type Lock = z.infer<typeof lockSchema>;
 type Entry = z.infer<typeof entry>;
 const hash = (value:unknown) => 'sha256:'+createHash('sha256').update(JSON.stringify(value)).digest('hex');

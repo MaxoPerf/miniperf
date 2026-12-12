@@ -1,0 +1,19 @@
+[
+  {
+    "id": "journey-bundle",
+    "version": "1.0.0",
+    "value": {
+      "version": 1,
+      "entry": "miniperf.yaml",
+      "bindings": {
+        "secret": [],
+        "env": []
+      },
+      "files": {
+        "miniperf.lock.yaml": "dmVyc2lvbjogMQpjb21waWxlcjogMS4wLjAKc2NlbmFyaW9zOgogIGJyb3dzZToKICAgIHNvdXJjZUhhc2g6IHNoYTI1Njo4OGRiNzYyODg5NTM4ZjE2ZDYyYWIzODJkZjEzMGQ3OWVkYWZhOGFhZTM2ZGFjMWMyZWEzNGE0ZDgwNDNkMzU5CiAgICBzdGVwczoKICAgICAgLSBpZDogc3RlcHNbMF0KICAgICAgICBzb3VyY2VIYXNoOiBzaGEyNTY6NDIyMjQ3ZDZkNzFkN2E1OTEyNDZiNzdiZWU2MTIzYjgwZWQyNzMzYjE2NTBhMDYwOTg0MDc0OWQ1Mjk2YzEwNQogICAgICAgIHByb3ZpZGVyOiBuYXRpdmUKICAgICAgICBvdXRwdXRIYXNoOiBzaGEyNTY6MmI5ZWQ3NDI0ZDA3MGIwNzYzNGY4NTlhZTAzNzdlM2JmZmE1MzI3N2IzZTUxZTVhODUwZjIzYmUwM2U2OGNmMQogICAgICAgIGFjdGlvbnM6CiAgICAgICAgICAtIGNsaWNrOgogICAgICAgICAgICAgIHJvbGU6IGJ1dHRvbgogICAgICAgICAgICAgIG5hbWU6IFJlc2VydmUgYm9vawo=",
+        "miniperf.yaml": "dmVyc2lvbjogMQpzY2VuYXJpb3M6CiAgYnJvd3NlOgogICAgc3RlcHM6CiAgICAgIC0gYWk6IENsaWNrIGJ1dHRvbiAiUmVzZXJ2ZSBib29rIgo="
+      },
+      "revision": "f55689bf55f17e3a4791671c1af4d4431ab1fd151747b2dffc6c921956c94e16"
+    }
+  }
+]

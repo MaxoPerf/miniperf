@@ -26,8 +26,8 @@ function ts(s, namespace = '') {
 export function renderTypes(catalog) {
   return '// Generated from schemas/catalog.json. Do not edit.\n' + catalog.map(e => {
     const type = name(e.id, e.version);
-    const namespace = e.id === 'journey-project' ? type : '';
-    const defs = namespace ? Object.entries(e.schema.$defs).map(([key, schema]) =>
+    const namespace = e.id.startsWith('journey-') ? type : '';
+    const defs = namespace ? Object.entries(e.schema.$defs ?? {}).map(([key, schema]) =>
       `type ${type}_${key} = ${ts(schema, namespace)};\n`).join('') : '';
     return defs + `export type ${type} = ${ts(e.schema, namespace)};`;
   }).join('\n') + '\n';

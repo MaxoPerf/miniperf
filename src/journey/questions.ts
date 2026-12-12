@@ -8,11 +8,8 @@ export interface CompileQuestion {
   prompt:string;
   options:{id:string;label:string}[];
 }
-export const selectionAnswer=z.strictObject({
-  questionId:z.string().uuid(),
-  optionId:z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
-  label:z.string().min(1).max(80)
-});
+import {selectionAnswer} from './artifacts.js';
+export {selectionAnswer};
 export type SelectionAnswer=z.infer<typeof selectionAnswer>;
 export type QuestionHandler=(question:CompileQuestion,signal:AbortSignal)=>Promise<{questionId:string;optionId:string}>;
 

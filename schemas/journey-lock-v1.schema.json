@@ -1,0 +1,392 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "compiler": {
+      "$ref": "#/$defs/__schema0"
+    },
+    "scenarios": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "sourceHash": {
+            "$ref": "#/$defs/__schema0"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/__schema1"
+            }
+          },
+          "inactive": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/__schema1"
+            }
+          },
+          "dependencyHashes": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[^\\x00-\\x1f]+$",
+              "$ref": "#/$defs/__schema0"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^(?:sha256:)?[0-9a-f]{64}$"
+            }
+          }
+        },
+        "required": [
+          "sourceHash",
+          "steps"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "version",
+    "compiler",
+    "scenarios"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "__schema0": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8192
+    },
+    "__schema1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/__schema0"
+        },
+        "sourceHash": {
+          "$ref": "#/$defs/__schema0"
+        },
+        "outputHash": {
+          "$ref": "#/$defs/__schema0"
+        },
+        "provider": {
+          "$ref": "#/$defs/__schema0"
+        },
+        "actions": {
+          "anyOf": [
+            {
+              "minItems": 1,
+              "maxItems": 40,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/__schema2"
+              }
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "call": {
+                      "$ref": "#/$defs/__schema0"
+                    },
+                    "with": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*$"
+                      },
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 8192
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "call",
+                    "with"
+                  ],
+                  "additionalProperties": false
+                }
+              ],
+              "items": false,
+              "minItems": 1,
+              "maxItems": 1
+            }
+          ]
+        },
+        "answer": {
+          "type": "object",
+          "properties": {
+            "questionId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "optionId": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "required": [
+            "questionId",
+            "optionId",
+            "label"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "sourceHash",
+        "outputHash",
+        "provider",
+        "actions"
+      ],
+      "additionalProperties": false
+    },
+    "__schema2": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "go": {
+              "$ref": "#/$defs/__schema0"
+            }
+          },
+          "required": [
+            "go"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "click": {
+              "$ref": "#/$defs/__schema3"
+            }
+          },
+          "required": [
+            "click"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "wait": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/__schema3"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "css": {
+                      "$ref": "#/$defs/__schema0"
+                    },
+                    "condition": {
+                      "type": "string",
+                      "enum": [
+                        "visible",
+                        "notvisible",
+                        "present",
+                        "notpresent",
+                        "clickable"
+                      ]
+                    },
+                    "timeout": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                    }
+                  },
+                  "required": [
+                    "css",
+                    "condition",
+                    "timeout"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "wait"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "object",
+              "properties": {
+                "css": {
+                  "$ref": "#/$defs/__schema0"
+                },
+                "value": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              "required": [
+                "css",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "assertText": {
+              "type": "object",
+              "properties": {
+                "css": {
+                  "$ref": "#/$defs/__schema0"
+                },
+                "expected": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              "required": [
+                "css",
+                "expected"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "assertText"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "press": {
+              "type": "object",
+              "properties": {
+                "css": {
+                  "$ref": "#/$defs/__schema0"
+                },
+                "key": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              "required": [
+                "css",
+                "key"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "press"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "__schema3": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "css": {
+              "$ref": "#/$defs/__schema0"
+            }
+          },
+          "required": [
+            "css"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "role": {
+              "$ref": "#/$defs/__schema0"
+            },
+            "name": {
+              "$ref": "#/$defs/__schema0"
+            }
+          },
+          "required": [
+            "role",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/__schema0"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "testId": {
+              "$ref": "#/$defs/__schema0"
+            }
+          },
+          "required": [
+            "testId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "$ref": "#/$defs/__schema0"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "$id": "urn:miniperf:journey-lock:1.0.0",
+  "title": "MiniPerf compilation lock"
+}

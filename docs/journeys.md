@@ -1325,3 +1325,23 @@ if (errors.length) process.exitCode = 1;
 ```
 
 Try deleting `url` or putting `click` and `request` on the same step. Both fail before any traffic. The schema covers native project structure, including nested steps, tool sources, browser options and hooks. Separate flow files and legacy load configurations use different formats. Follow up with `miniperf plan stock.yaml --explain` to resolve project dependencies. A structural check cannot tell you whether the target is reachable, credentials work or a browser can find an element.
+
+## Check generated locks and bundles
+
+Use separate schemas for the three files a developer or agent encounters. Run these commands in the directory containing the project.
+
+```sh
+miniperf project schema project > journey.schema.json
+miniperf project schema lock > lock.schema.json
+miniperf project schema bundle > bundle.schema.json
+```
+
+| File | Catalog ID at 1.0.0 | What to check |
+| --- | --- | --- |
+| `miniperf.yaml` | `journey-project` | Scenario, hook, browser and step structure |
+| `miniperf.lock.yaml` | `journey-lock` | Compiler, scenario pins, active and inactive actions and live choices |
+| JSON from `project pack` | `journey-bundle` | File map, entry, binding names and revision format |
+
+Pass the matching ID to the validator above. Parse YAML for the project and lock. Use `JSON.parse` for the bundle. Keep generated files byte-for-byte intact. Configure the editor by filename for generated files so adding an editor comment cannot change a reviewed revision.
+
+A valid shape cannot prove that action hashes match, that a tool call came from the project, or that files have stayed unchanged. Compare the bundle with the reviewed revision using `miniperf project inspect library.json --frozen --revision REVISION --json` before replay. Replace `REVISION` with the digest you reviewed during packing. If inspection fails, restore the reviewed source and lock or compile again and review the changes.

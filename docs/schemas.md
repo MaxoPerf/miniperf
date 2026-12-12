@@ -59,5 +59,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
 | journey-project | 1.0.0 | miniperf | `sha256:3a52462c17ab9dfe7e8747ed632f189c0f169873f0b0f12ca8c116daf3e5a288` | Initial offline structural completion and validation for native journey YAML. |
+| journey-lock | 1.0.0 | miniperf | `sha256:68bd54e986e3efd2d4aa7f35a01eeac7e0ba12db839df4f482f55168f0f3eb5d` | Compiled actions, source and output hashes, dependency pins, inactive actions and live selections. |
+| journey-bundle | 1.0.0 | miniperf | `sha256:d8d253f7707a4e191c0d737b3e1193be52f051a764faddccd2d182bd4000e8f2` | Portable project files, binding names, entry and reviewed revision. |
 
 Numeric wire discriminators remain numeric; semantic byte limits and per-outcome requirements are checked by the runtime validator. Historical fixture sets under `schemas/fixtures` are synthetic baseline examples, not evidence of released peers.

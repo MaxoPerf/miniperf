@@ -106,7 +106,11 @@ try {
         const entry = schemas.catalog.find(matches);
         if (!entry) {
           assert.equal(reader, 'previous');
-          assert.equal(row.id, 'journey-project');
+          assert.ok(
+            ['journey-project', 'journey-lock', 'journey-bundle'].includes(
+              row.id,
+            ),
+          );
           assert.throws(
             () => schemas.validate(row.id, row.version, row.value),
             /Unknown schema/,
@@ -123,6 +127,19 @@ try {
           );
           shared++;
         }
+      }
+      if (reader === 'current') {
+        assert.deepEqual(
+          schemas.validate('journey-bundle', '1.0.0', await json(archive)),
+          [],
+        );
+        const compiled = parse(
+          await readFile(join(cwd, 'miniperf.lock.yaml'), 'utf8'),
+        );
+        assert.deepEqual(
+          schemas.validate('journey-lock', '1.0.0', compiled),
+          [],
+        );
       }
       const copy = join(cwd, reader);
       await assert.rejects(
@@ -242,6 +259,14 @@ try {
   );
   assert.equal(scheduled.completed, 1);
   assert.equal(await readFile(join(tools, 'calls'), 'utf8'), 'book');
+  assert.deepEqual(
+    peers.current.schemas.validate(
+      'journey-lock',
+      '1.0.0',
+      parse(await readFile(join(tools, 'miniperf.lock.yaml'), 'utf8')),
+    ),
+    [],
+  );
   receipt.scheduled = {
     lock: await digest(join(tools, 'miniperf.lock.yaml')),
     previous: 'rejected',

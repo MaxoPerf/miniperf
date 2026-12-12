@@ -4,18 +4,12 @@ import {tmpdir} from 'node:os';
 import {mkdir,mkdtemp,realpath,open,rm,writeFile} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
-import {z} from 'zod';
+import type {z} from 'zod';
+import {source} from './artifacts.js';
 import {bundleJourney} from './bundle.js';
 import {externalReport} from './local-report.js';
 import {publish} from './starter.js';
 
-const names=z.array(z.string().regex(/^[A-Za-z_]\w*$/)).max(2048);
-const source=z.strictObject({
-  version:z.literal(1),
-  entry:z.string().regex(/^[^/]+\.ya?ml$/i),
-  bindings:z.strictObject({secret:names,env:names}),
-  files:z.record(z.string(),z.string())
-});
 type Payload=z.infer<typeof source>;
 const digest=(bytes:string|Buffer)=>createHash('sha256').update(bytes).digest('hex');
 
@@ -152,7 +146,7 @@ export async function restoreJourney(bundle:ReturnType<typeof checked>,destinati
 }
 
 const help=`miniperf project pin-flows [project.yaml] --scenario NAME [--restore SNAPSHOT | --only PINNED_PATH | --element PAGE.NAME] [--show-source] [--apply --revision SHA256]
-miniperf project schema
+miniperf project schema [project|lock|bundle]
 miniperf project import-mcp [project.yaml] [--from .mcp.json] [--server NAME --method NAME]
 miniperf project tools [project.yaml] [--connect NAMESPACE --trust-tools]
 miniperf project pack [project.yaml] [--output FILE --revision SHA256]
@@ -165,9 +159,11 @@ Use --json for automation. No command starts a test.`;
 
 export async function exchangeCommand(args:string[]){
   if(args[0]==='schema'){
-    if(args.length>1&&!(args.length===2&&args[1]==='--json'))throw Error('miniperf project schema');
-    const {journeySchema}=await import('../schemas/journey.js');
-    console.log(JSON.stringify(journeySchema,null,2));
+    const [kind='project',...extra]=args.slice(1,args.at(-1)==='--json'?-1:undefined);
+    const {journeyContracts}=await import('../schemas/journey.js');
+    const contract=journeyContracts.find(item=>item.kind===kind);
+    if(extra.length||!contract) throw Error('miniperf project schema [project|lock|bundle]');
+    console.log(JSON.stringify(contract.schema,null,2));
     return 0;
   }
   if(args[0]==='import-mcp') return (await import('./import-mcp.js')).importMcp(args.slice(1));

@@ -1,3 +1,4 @@
+import { archiveSchema, lockSchema } from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
@@ -262,3 +263,32 @@ export const journeySchema = {
     loopHooks: hooks(loopEvents),
   },
 };
+
+export const journeyContracts = [
+  {
+    kind: 'project',
+    schema: journeySchema,
+    changes:
+      'Initial offline structural completion and validation for native journey YAML.',
+  },
+  {
+    kind: 'lock',
+    schema: {
+      ...z.toJSONSchema(lockSchema, { reused: 'ref' }),
+      $id: 'urn:miniperf:journey-lock:1.0.0',
+      title: 'MiniPerf compilation lock',
+    },
+    changes:
+      'Compiled actions, source and output hashes, dependency pins, inactive actions and live selections.',
+  },
+  {
+    kind: 'bundle',
+    schema: {
+      ...z.toJSONSchema(archiveSchema),
+      $id: 'urn:miniperf:journey-bundle:1.0.0',
+      title: 'MiniPerf project bundle',
+    },
+    changes:
+      'Portable project files, binding names, entry and reviewed revision.',
+  },
+];

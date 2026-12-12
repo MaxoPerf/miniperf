@@ -95,3 +95,57 @@ test('editor diagnostics cover mixed actions, nested mistakes, unknown grants an
   ])
     assert.ok(errors(project).length, JSON.stringify(project));
 });
+
+test('actual compiled actions and packed files validate with their own versioned contracts', async (t) => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { join, resolve } = await import('node:path');
+  const dir = await mkdtemp(resolve('.contract-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cli = (...args) =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [resolve('dist/cli.js'), ...args, '--json'],
+        { cwd: dir, encoding: 'utf8' },
+      ),
+    );
+  await writeFile(
+    join(dir, 'miniperf.yaml'),
+    'version: 1\nscenarios:\n  browse:\n    steps:\n      - ai: Click button "Reserve book"\n',
+  );
+  cli('compile');
+  const { revision } = cli('project', 'pack');
+  cli('project', 'pack', '--output', 'bundle.json', '--revision', revision);
+  const lock = parse(await readFile(join(dir, 'miniperf.lock.yaml'), 'utf8'));
+  const bundle = JSON.parse(await readFile(join(dir, 'bundle.json'), 'utf8'));
+  for (const [kind, value] of Object.entries({ lock, bundle })) {
+    const name = 'journey-' + kind;
+    assert.deepEqual(validate(name, '1.0.0', value), []);
+    assert.equal(inferVersion(name, value), '1.0.0');
+    assert.deepEqual(
+      cli('project', 'schema', kind),
+      catalog.find((e) => e.id === name).schema,
+    );
+    assert.deepEqual(
+      cli('project', 'schema', kind),
+      JSON.parse(await readFile('schemas/' + name + '-v1.schema.json', 'utf8')),
+    );
+    for (const version of [undefined, 2, '1']) {
+      const bad = { ...value, version };
+      assert.throws(() => inferVersion(name, bad));
+      assert.ok(validate(name, '1.0.0', bad).length);
+    }
+  }
+  assert.ok(
+    validate('journey-bundle', '1.0.0', { ...bundle, revision: 'unknown' })
+      .length,
+  );
+  assert.ok(
+    validate('journey-bundle', '1.0.0', {
+      ...bundle,
+      bindings: { env: ['x.y'], secret: [] },
+    }).length,
+  );
+  lock.scenarios.browse.steps[0].actions = [{ scriptEval: 'never' }];
+  assert.ok(validate('journey-lock', '1.0.0', lock).length);
+});
