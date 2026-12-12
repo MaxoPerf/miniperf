@@ -1,7 +1,8 @@
 import {AssertionError} from 'node:assert';
 import {isDeepStrictEqual} from 'node:util';
-import {fetch, FormData, getSetCookies, Headers, type BodyInit} from 'undici';
+import {fetch, FormData, parseCookie, Headers, type BodyInit} from 'undici';
 import {z} from 'zod';
+import type {BrowserContext} from 'playwright-core';
 import {durationMs} from '../plan.js';
 
 type Context = {maxResponseBytes?:number; headers: Record<string,string>; signal: AbortSignal; cookies: Map<string,string>};
@@ -30,6 +31,7 @@ const schema = z.strictObject({
   auth:z.union([z.strictObject({bearer:z.string()}),z.strictObject({username:z.string(),password:z.string()})]).optional(),
   timeout:z.union([z.number(),z.string()]).optional(), 'follow-redirects':z.boolean().optional(),
   followRedirects:z.boolean().optional(), cookies:z.boolean().default(true),
+  cookieTransfer:z.enum(['from-browser','to-browser','both']).optional(),
   extract:extracts.optional(), 'extract-jsonpath':extracts.optional(),
   status:z.number().int().min(100).max(599).optional(),
   assert:z.union([check,z.array(check)]).optional(),'assert-jsonpath':z.array(jsonCheck).optional(),
@@ -61,18 +63,51 @@ function payload(spec:Spec, headers:Headers):BodyInit | undefined {
 }
 
 // The API jar is scoped to an exact origin and belongs to a single virtual user.
-function rememberCookies(jar:Map<string,string>,url:URL,headers:Headers) {
-  for (const cookie of getSetCookies(headers)) {
-    if (!cookie?.name) continue;
+function rememberCookies(jar:Map<string,string>,url:URL,headers:Headers, active:Map<string,string>) {
+  const updates:Parameters<BrowserContext['addCookies']>[0][number][]=[];
+  for (const raw of headers.getSetCookie()) {
+    // Normalize negative Max-Age to deletion since the parser only accepts unsigned digits.
+    const cookie = parseCookie(raw.replace(/;\s*max-age\s*=\s*-\d+\s*(?=;|$)/ig,'; Max-Age=0'));
+    if (!cookie?.name || cookie.unparsed?.some(field => /^partitioned=/i.test(field))) continue;
+    if (cookie.name.startsWith('__Secure-') && !cookie.secure) continue;
+    if (cookie.name.startsWith('__Host-') && (!cookie.secure || cookie.domain || cookie.path !== '/')) continue;
+    if (cookie.sameSite === 'None' && !cookie.secure) continue;
     if (cookie.secure && url.protocol !== 'https:') continue;
     if (cookie.domain && cookie.domain.replace(/^\./,'').toLowerCase() !== url.hostname) continue;
     const directory = url.pathname.slice(0,url.pathname.lastIndexOf('/')) || '/';
     const path = cookie.path?.startsWith('/') ? cookie.path : directory;
     const key = JSON.stringify([url.origin,path,cookie.name]);
     const expires = cookie.maxAge !== undefined ? Date.now()+cookie.maxAge*1000 : Number(cookie.expires);
-    if (expires <= Date.now()) jar.delete(key);
-    else jar.set(key, JSON.stringify({value:cookie.value, expires}));
+    const expired = expires <= Date.now();
+    if (expired) {
+      jar.delete(key);
+      active.delete(key);
+    } else {
+      const entry = JSON.stringify({value:cookie.value, expires});
+      jar.set(key,entry);
+      if (active !== jar) active.set(key,entry);
+    }
+    updates.push({
+      name:cookie.name, value:cookie.value, domain:url.hostname, path,
+      secure:cookie.secure, httpOnly:cookie.httpOnly, sameSite:cookie.sameSite,
+      expires:expired ? 1 : Number.isFinite(expires) ? Math.min(expires/1000,253402300799) : undefined,
+    });
   }
+  return updates;
+}
+
+// Snapshot only this origin's browser cookies into a request-local jar. Redirect
+// responses update that snapshot, but browser values never seed unrelated API calls.
+async function browserJar(context:BrowserContext, url:URL) {
+  const jar = new Map<string,string>();
+  for (const cookie of await context.cookies()) {
+    if (cookie.partitionKey || (cookie.secure && url.protocol !== 'https:')) continue;
+    const domain=cookie.domain.toLowerCase();
+    if (domain.startsWith('.') ? !('.'+url.hostname).endsWith(domain) : domain !== url.hostname) continue;
+    const expires=cookie.expires < 0 ? null : cookie.expires*1000;
+    jar.set(JSON.stringify([url.origin,cookie.path,cookie.name]),JSON.stringify({value:cookie.value,expires}));
+  }
+  return jar;
 }
 
 function cookieHeader(jar:Map<string,string>,url:URL) {
@@ -142,7 +177,7 @@ export function expectsStatus(spec:Record<string,unknown>):boolean {
     (row.subject === 'http-code' && /^\d{3}$/.test(String(row.contains)))));
 }
 
-export async function request(input:Record<string,unknown>, ctx:Context) {
+export async function request(input:Record<string,unknown>, ctx:Context, browser?:BrowserContext) {
   ctx.signal.throwIfAborted();
   const result = schema.safeParse(input);
   if (!result.success) {
@@ -168,17 +203,35 @@ export async function request(input:Record<string,unknown>, ctx:Context) {
     if (v === null) headers.delete(key); else headers.set(key,String(v));
   if (spec.auth) headers.set('authorization','bearer' in spec.auth ? 'Bearer '+spec.auth.bearer :
     'Basic '+Buffer.from(spec.auth.username+':'+spec.auth.password).toString('base64'));
+  const fromBrowser = spec.cookieTransfer === 'from-browser' || spec.cookieTransfer === 'both';
+  const toBrowser = spec.cookieTransfer === 'to-browser' || spec.cookieTransfer === 'both';
+  if (spec.cookieTransfer && !spec.cookies) throw Error('cookieTransfer requires cookies enabled');
+  if (spec.cookieTransfer && !browser) throw Error('cookieTransfer requires a browser context');
+  if (fromBrowser && headers.has('cookie')) throw Error('Cannot combine browser cookie transfer with an explicit Cookie header');
   let body = payload(spec,headers);
+  const active = fromBrowser ? await browserJar(browser!,url) : ctx.cookies;
   let includeCookies = spec.cookies;
   for (let hop=0;;hop++) {
     const outgoing = new Headers(headers);
     if (includeCookies && !outgoing.has('cookie')) {
-      const cookies = cookieHeader(ctx.cookies,url);
+      const cookies = cookieHeader(active,url);
       if (cookies) outgoing.set('cookie',cookies);
     }
     const response = await fetch(url,{headers:outgoing,method,body,redirect:'manual',signal});
     const {status} = response;
-    if (includeCookies) rememberCookies(ctx.cookies,url,response.headers);
+    if (includeCookies) {
+      const updates = rememberCookies(ctx.cookies,url,response.headers,active);
+      if (toBrowser && updates.length) {
+        try {
+          signal.throwIfAborted();
+          await browser!.addCookies(updates);
+        } catch {
+          await response.body?.cancel().catch(()=>{});
+          signal.throwIfAborted();
+          throw Error('Failed to apply API cookies to the browser context');
+        }
+      }
+    }
     const location = response.headers.get('location');
     if (!location || ![301,302,303,307,308].includes(status) || !(spec.followRedirects ?? spec['follow-redirects'] ?? true)) {
       let text:string;

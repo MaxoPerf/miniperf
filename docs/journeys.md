@@ -173,9 +173,9 @@ To create a file through MCP, start the server with `--allow-writes` and call `p
 
 ## Understand a frozen run
 
-Commit the YAML, its dependencies and the reviewed lock together. Compilation records per-scenario hashes for resolved flows, instruction files, page maps, declared dataset files and directly referenced tools. A change to one flow invalidates its consumers. Use `compile --scenario NAME` to refresh a selected lock, then inspect the diff. A changed CSV affects every scenario because datasets are loaded at project scope.
+Commit the YAML, its dependencies and the reviewed lock together. Compilation records per-scenario hashes for resolved flows, instruction files, page maps, declared datasets, browser uploads, referenced tools and their static local JS or TypeScript imports. A change to one flow invalidates its consumers. Use `compile --scenario NAME` to refresh a selected lock, then inspect the diff. A changed CSV affects every scenario because datasets are loaded at project scope.
 
-The lock identifies direct inputs. It cannot capture the contents of a remote service, an interpreter found on PATH or every transitive import. Use package-manager locks and a pinned execution environment as well. Keep credentials outside the source and use named bindings. A hash comparison detects drift but cannot establish who approved a lock.
+Local imports must use literal paths. The lock cannot capture the contents of a remote service, an interpreter found on PATH, generated code or the complete package tree. Use package-manager locks and a pinned execution environment as well. Keep credentials outside the source and use named bindings. A hash comparison detects drift but cannot establish who approved a lock.
 
 ## Let AI consult a tool
 
@@ -222,3 +222,42 @@ scenarios:
 ```
 
 The scheduler staggers users over two seconds and admits new iterations for a total of twelve seconds. Use `duration` for a total that includes ramp-up. An explicit `iterations` caps each user's work even if time remains. The rate limits iteration starts across all users and browsers in this execution within one process. Slow iterations can lower throughput. The deadline lets work already in progress finish.
+
+## Carry a login between API and browser steps
+
+Each user has an API cookie jar and a browser context. To let the browser reuse a login that returns a session cookie, add `cookieTransfer: to-browser` to that request. To call the API with the browser's current cookies, choose `from-browser`. For example, with a service that sets its session on POST and exposes the current account, use the following project.
+
+```yaml
+version: 1
+scenarios:
+  account:
+    steps:
+      - request:
+          method: POST
+          url: https://shop.example/login
+          json: { username: alice, password: "${secret.PASSWORD}" }
+          cookieTransfer: to-browser
+      - go: https://shop.example/account
+      - request:
+          url: https://shop.example/api/account
+          cookieTransfer: from-browser
+          status: 200
+```
+
+After adapting the example, supply `--secret PASSWORD` from the environment. Choose `both` for both directions on one request. The browser snapshot applies only to that request chain. Transfer stops at cross-origin redirects. The API accepts exact-host cookies and excludes partitioned cookies. The setting does not copy local storage or authorization headers.
+
+## Capture a browser session
+
+Add this top-level setting to the project and run with `--trust-tools --output out` after reviewing the project.
+
+```yaml
+browser:
+  recording:
+    har: true
+    trace: true
+    video: true
+```
+
+For video, install the Playwright encoder with `node_modules/.bin/playwright-core install ffmpeg` in the source checkout. Each session writes under `out/user-N/session-*/`. The HAR contains request methods, origins, paths, response status and timing data. It omits query strings, cookies, headers and bodies. Paths can still identify users. Traces, screenshots and video can contain sensitive page content. Keep those files private.
+
+Use `- screenshot: receipt.png` for a named capture. Use `- upload: { css: 'input[type=file]', file: fixtures/receipt.txt }` to pick a file. File uploads require literal paths inside the YAML project directory. Recompile after changing a file. File actions and page scripts require `--trust-tools`.

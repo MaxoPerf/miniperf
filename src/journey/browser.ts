@@ -1,3 +1,6 @@
+import {randomUUID} from 'node:crypto';
+import {constants, copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {join, parse, resolve, sep} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {validateHeaderName, validateHeaderValue} from 'node:http';
 import {chromium, devices, errors, firefox, webkit, type Browser, type BrowserContext, type Frame, type Locator, type Page} from 'playwright-core';
@@ -10,6 +13,7 @@ const optionsSchema = z.strictObject({
   viewport: z.strictObject({width:z.number().int().positive(),height:z.number().int().positive()}),
   locale:z.string(), timezone:z.string(), device:z.string(), permissions:z.array(z.string()),
   proxy:z.strictObject({server:z.string(), username:z.string().optional(), password:z.string().optional(), bypass:z.string().optional()}),
+  recording:z.strictObject({video:z.boolean(),har:z.boolean(),trace:z.boolean()}).partial(),
   video:z.string().min(1), har:z.string().min(1), trace:z.string().min(1), baseURL:z.string().url(),
   wsEndpoint:z.string().url(), cdp:z.string().url(), version:z.string().min(1)
 }).partial();
@@ -103,7 +107,57 @@ async function checkUntil(check:()=>Promise<boolean>, timeout:number, signal:Abo
   }
 }
 
-export async function launchBrowser(name:string, options:Spec, signal:AbortSignal) {
+// The caller chooses a per-user root after checking trust. YAML only controls formats.
+// Use a private random directory for every session, including retries of the same VU.
+async function recordingDirectory(root:string) {
+  const full=resolve(root);
+  let current=parse(full).root;
+  try {
+    for(const segment of full.slice(current.length).split(sep)) {
+      if(!segment) continue;
+      current=join(current,segment);
+      try { await mkdir(current,{mode:0o700}); }
+      catch(error) { if((error as NodeJS.ErrnoException).code!=='EEXIST') throw error; }
+      if(!(await lstat(current)).isDirectory()) throw Error();
+    }
+    return await mkdtemp(join(full,'session-'));
+  } catch {
+    throw new BrowserInputError('Cannot create private recording directory');
+  }
+}
+
+async function discardRecording(dir:string) {
+  try { await rm(dir,{recursive:true,force:true}); }
+  catch { throw new Error('Cannot remove incomplete browser recording'); }
+}
+
+// Playwright's omit option still includes headers, query parameters, cookies and POST data.
+// Publish only request timing metadata. Trace files and video remain sensitive local artifacts.
+async function publishHar(dir:string,raw:string) {
+  try {
+    const {log}=JSON.parse(await readFile(raw,'utf8'));
+    const entries=[];
+    for(const {startedDateTime,time,request,response,timings} of log.entries) {
+      if(!response.status) continue;
+      const url=new URL(request.url);
+      if(!['http:','https:'].includes(url.protocol)) continue;
+      const sizes=({httpVersion,headersSize,bodySize}:Spec)=>({
+        httpVersion,headersSize,bodySize,headers:[],cookies:[]
+      });
+      entries.push({
+        startedDateTime,time,timings,cache:{},
+        request:{...sizes(request),method:request.method,url:url.origin+url.pathname,queryString:[]},
+        response:{...sizes(response),status:response.status,statusText:'',redirectURL:'',
+          content:{size:response.content.size,mimeType:response.content.mimeType.split(';')[0]}}
+      });
+    }
+    await writeFile(join(dir,'network.har'),JSON.stringify({
+      log:{version:log.version,creator:log.creator,entries}
+    }),{flag:'wx',mode:0o600});
+  } finally { await rm(raw,{force:true}); }
+}
+
+export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string) {
   signal.throwIfAborted();
   const normalized = name.toLowerCase();
   const engine = ['chrome','chromium','edge','msedge'].includes(normalized) ? chromium :
@@ -113,7 +167,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     throw new BrowserInputError('Invalid browser option: ' +
-      (issue.code === 'unrecognized_keys' ? issue.keys.join(', ') : issue.path.join('.')));
+      (issue.code === 'unrecognized_keys' && !issue.path.length ? issue.keys.join(', ') : issue.path.join('.')));
   }
   const config = parsed.data;
   const timeout = ms(config.timeout ?? '15s');
@@ -126,6 +180,20 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   requireInput(engine !== firefox || !device?.isMobile,'Firefox does not support mobile device emulation');
   const channel = config.executablePath ? undefined : normalized === 'chrome' ? 'chrome' :
     ['edge','msedge'].includes(normalized) ? 'msedge' : undefined;
+  const recording=config.recording;
+  requireInput(!(recording || artifactDir!==undefined) || !(config.trace || config.har || config.video),
+    'Use boolean recording flags instead of recording paths');
+  const enabled=recording && (recording.har || recording.video || recording.trace);
+  requireInput(!enabled || artifactDir?.trim(),'Browser recording requires a trusted artifact directory');
+  let storage:Promise<string>|undefined;
+  function sessionDirectory() {
+    requireInput(artifactDir && artifactDir.trim(),'Saving files requires a trusted artifact directory');
+    return storage??=recordingDirectory(artifactDir);
+  }
+  const dir=enabled ? await sessionDirectory() : undefined;
+  const trace=dir && recording?.trace ? join(dir,randomUUID()+'.zip') : config.trace;
+  const har=dir && recording?.har ? join(dir,randomUUID()+'.har') : config.har;
+  const video=dir && recording?.video ? dir : config.video;
   let browser: Browser;
   try {
     browser = config.cdp ? await chromium.connectOverCDP(config.cdp,{timeout}) :
@@ -134,6 +202,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         await engine.launch({channel,executablePath:config.executablePath,headless:config.headless ?? true,
           handleSIGINT:false,handleSIGTERM:false,timeout});
   } catch {
+    if(dir) await discardRecording(dir);
     signal.throwIfAborted();
     throw new Error('Cannot start ' + normalized + (config.cdp || config.wsEndpoint ?
       ' session. Check the browser endpoint and transport.' : '. Check the installed browser and executable path.'));
@@ -141,14 +210,36 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   let context: BrowserContext | undefined;
   let closing:Promise<void> | undefined;
   let tracing = false;
+  const remotePages:Page[]=[];
+  async function finishContext() {
+    try {
+      if (tracing) await context?.tracing.stop({path:trace});
+    } finally { await context?.close(); }
+    // With browserType.connect the video artifact lives on the server until explicitly saved.
+    if(video && config.wsEndpoint) {
+      for(const tab of remotePages) {
+        const recording=tab.video();
+        if(!recording) throw Error('Missing remote recording');
+        await recording.saveAs(join(video,randomUUID()+'.webm'));
+        await recording.delete();
+      }
+    }
+  }
   function close():Promise<void> {
     return closing ??= (async () => {
       signal.removeEventListener('abort',cancel);
       try {
-        try {
-          if (tracing) await context?.tracing.stop({path:config.trace});
-        } finally { await context?.close(); }
-      } finally { await browser.close(); }
+        try { await finishContext(); }
+        finally { await browser.close(); }
+        if(dir && trace && tracing) {
+          await copyFile(trace,join(dir,'trace.zip'),constants.COPYFILE_EXCL);
+          await rm(trace);
+        }
+        if(dir && har && context) await publishHar(dir,har);
+      } catch {
+        if(dir) await discardRecording(dir);
+        throw new Error('Cannot finalize browser session or recording');
+      }
     })();
   }
   function cancel() { close().catch(() => { /* close() retains the rejection for the owner */ }); }
@@ -162,18 +253,20 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       viewport:config.viewport ?? device?.viewport,
       locale:config.locale, timezoneId:config.timezone, permissions:config.permissions, proxy:config.proxy,
       baseURL:config.baseURL,
-      recordHar:config.har ? {path:config.har,content:'omit'} : undefined,
-      recordVideo:config.video ? {dir:config.video} : undefined
+      recordHar:har ? {path:har,content:'omit'} : undefined,
+      recordVideo:video ? {dir:video} : undefined
     });
     context.setDefaultTimeout(timeout);
-    if (config.trace) {
+    if(video && config.wsEndpoint) context.on('page',tab=>remotePages.push(tab));
+    if (trace) {
       await context.tracing.start({snapshots:true,screenshots:true});
       tracing = true;
     }
     page = await context.newPage();
     signal.throwIfAborted();
   } catch (error) {
-    await close();
+    try { await close(); }
+    finally { if(dir) await discardRecording(dir); }
     signal.throwIfAborted();
     if (error instanceof BrowserInputError) throw error;
     throw new Error('Cannot create browser context. Check device, recording and locale settings.');
@@ -319,8 +412,21 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       }
       case 'pauseFor': return delay(ms(spec.duration ?? value),undefined,{signal});
       case 'screenshot': {
-        const path = spec.path ?? spec.name ?? value;
-        return page.screenshot({...opts, ...(typeof path === 'string' ? {path} : {}),fullPage:spec.fullPage === true});
+        const filename=spec.path ?? spec.name ?? value;
+        const fullPage=spec.fullPage===true;
+        if(filename===true || filename===undefined) return page.screenshot({...opts,fullPage});
+        requireInput(artifactDir,'Saving screenshots requires a trusted artifact directory');
+        requireInput(typeof filename==='string' && /^[a-z0-9_-][a-z0-9_.-]{0,119}\.(png|jpe?g)$/i.test(filename)
+          && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(filename),'expected a PNG or JPEG file name');
+        const folder=await sessionDirectory();
+        requireInput((await lstat(folder)).isDirectory(),'invalid screenshot directory');
+        const bytes=await page.screenshot({...opts,fullPage,type:/\.png$/i.test(filename)?'png':'jpeg'});
+        try { await writeFile(join(folder,filename),bytes,{flag:'wx',mode:0o600}); }
+        catch(error) {
+          throw new BrowserInputError((error as NodeJS.ErrnoException).code==='EEXIST'
+            ? 'screenshot already exists' : 'cannot save screenshot');
+        }
+        return bytes;
       }
       case 'dialog': {
         const mode = spec.mode ?? value;

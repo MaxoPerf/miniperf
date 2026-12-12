@@ -4,12 +4,18 @@ import {isAbsolute,relative,resolve,sep} from 'node:path';
 import {fields,type Project,type Journey} from './project.js';
 import {toolPins} from './tool-pins.js';
 
-function filePin(root:string,name:string) {
+export function localFile(root:string,name:string) {
   const base=realpathSync(root);
   const file=resolve(base,name);
   const key=relative(base,file);
   if(!key||isAbsolute(name)||isAbsolute(key)||key==='..'||key.startsWith('..'+sep)||realpathSync(file)!==file)
     throw Error('Expected a project-local dependency');
+  return file;
+}
+
+function filePin(root:string,name:string) {
+  const file=localFile(root,name);
+  const key=relative(realpathSync(root),file);
   const fd=openSync(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
   try {
     const stat=fstatSync(fd);
@@ -29,6 +35,15 @@ function filePin(root:string,name:string) {
   } finally {closeSync(fd);}
 }
 
+export function uploadFiles(step:Record<string,unknown>) {
+  if(step.action!=='upload' && !Object.hasOwn(step,'upload')) return;
+  const spec=step.action==='upload'?step:fields(step.upload,'upload');
+  const files=spec.files??[spec.file??spec.path];
+  if(!Array.isArray(files)||files.some(file=>typeof file!=='string'||!file||file.includes('${')))
+    throw Error('Use literal project file names for uploads');
+  return files as string[];
+}
+
 export function dependencyHashes(bundle:Project,plan:Journey) {
   const {root,project}=bundle;
   const pins:Record<string,string>=Object.create(null);
@@ -38,6 +53,14 @@ export function dependencyHashes(bundle:Project,plan:Journey) {
   }
   for(const [key,value] of Object.entries(plan.flowHashes)) pin(key,value);
   for(const [key,value] of Object.entries(toolPins(root,project,plan.scenario,plan.steps))) pin(key,value);
+  function uploads(steps:unknown[]){
+    for(const entry of steps) {
+      const row=fields(entry,'step');
+      for(const file of uploadFiles(row)??[]) pin(...filePin(root,file));
+      for(const key of ['steps','do','then','else']) if(Array.isArray(row[key])) uploads(row[key]);
+    }
+  }
+  uploads(plan.steps);
   for(const dataset of Object.values(fields(project.datasets??{},'datasets'))){
     if(!dataset||Array.isArray(dataset)||typeof dataset!=='object') continue;
     const file=fields(dataset,'dataset').file;

@@ -12,7 +12,12 @@ async function fixture(t) {
   const traffic=[];
   const server=createServer((req,res)=>{
     traffic.push([req.url,req.headers['x-source']]);
-    if(req.url==='/new') res.end('{"id":"product"}');
+    if(req.url==='/upload') res.writeHead(200,{'content-type':'text/html'}).end('<input type=file onchange="document.querySelector(&quot;main&quot;).textContent=this.files[0].name"><main></main>');
+    else if(req.url==='/login') res.writeHead(200,{'set-cookie':'login=test; Path=/; HttpOnly'}).end();
+    else if(req.url==='/account' && req.headers.cookie==='login=test')
+      res.writeHead(200,{'content-type':'text/html','set-cookie':'browser=yes; Path=/; HttpOnly'}).end('<main>Welcome</main>');
+    else if(req.url==='/verify' && req.headers.cookie?.includes('browser=yes')) res.end('ok');
+    else if(req.url==='/new') res.end('{"id":"product"}');
     else if(req.url==='/product') res.end('<button onclick="this.textContent=123">Buy</button>');
     else {res.statusCode=404;res.end('missing');}
   });
@@ -186,4 +191,60 @@ test('native run uses a live TTY only interactively and restores the terminal', 
   assert.ok(stdout.includes('\x1b[?1049l'));
   assert.doesNotMatch((await run('--plain')).stdout,/\x1b/);
   assert.equal(JSON.parse((await run('--json')).stdout).completed,1);
+});
+
+test('cookie sharing and scoped network recording span API and browser steps only by opt-in',{skip:!process.env.MINIPERF_TEST_CHROME},async t=>{
+  const {base,cwd,cli,put,traffic}=await fixture(t);
+  const steps=[
+    {request:{url:base+'/login',cookieTransfer:'to-browser'}},
+    {go:base+'/account'},
+    {assertText:{css:'main',expected:'Welcome'}},
+    {request:{url:base+'/verify',status:404}},
+    {request:{url:base+'/verify',cookieTransfer:'from-browser',status:200}}
+  ];
+  const browser={recording:{har:true}};
+  await put('miniperf.yaml',{browser,scenarios:{account:{steps}}});
+  await assert.rejects(cli('run'),/trust-tools/);
+  assert.equal(traffic.length,0);
+  await put('miniperf.yaml',{browser:{...browser,executablePath:process.env.MINIPERF_TEST_CHROME},scenarios:{account:{steps}}});
+  const result=await cli('run','--trust-tools','--output','out','--json');
+  assert.equal(JSON.parse(result.stdout).completed,1);
+  const files=await readdir(join(cwd,'out','user-1'),{recursive:true});
+  const har=files.find(file=>file.endsWith('network.har'));
+  assert.ok(har);
+  const entries=JSON.parse(await readFile(join(cwd,'out','user-1',har),'utf8')).log.entries;
+  assert.ok(entries.some(item=>item.request.url===base+'/account'));
+});
+
+test('browser uploads use reviewed project files and pin contents before any traffic',async t=>{
+  const {base,cli,put,traffic}=await fixture(t);
+  const input=file=>put('miniperf.yaml',{scenarios:{files:{steps:[
+    {request:{url:base+'/new'}},
+    {upload:{css:'input',file}}
+  ]}}});
+  await put('receipt.txt','first');
+  await input('./receipt.txt');
+  await cli('compile');
+  await assert.rejects(cli('run','--frozen'),/trust-tools/);
+  await put('receipt.txt','second');
+  await assert.rejects(cli('run','--frozen','--trust-tools'),/dependency drift/);
+  await input('../other.txt');
+  await assert.rejects(cli('compile'),/project-local/);
+  await input('${user.path}');
+  await assert.rejects(cli('compile'),/literal/);
+  assert.equal(traffic.length,0);
+});
+
+test('upload resolves relative to YAML in a different directory',{skip:!process.env.MINIPERF_TEST_CHROME},async t=>{
+  const {base,cli,cwd,put}=await fixture(t);
+  const {mkdir}=await import('node:fs/promises');
+  await mkdir(join(cwd,'project'));
+  await put('project/receipt.txt','content');
+  await put('project/cart.yaml',{browser:{executablePath:process.env.MINIPERF_TEST_CHROME},scenarios:{cart:{steps:[
+    {go:base+'/upload'},
+    {upload:{css:'input',file:'receipt.txt'}},
+    {assertText:{css:'main',expected:'receipt.txt'}}
+  ]}}});
+  await cli('compile','project/cart.yaml');
+  await cli('run','project/cart.yaml','--frozen','--trust-tools');
 });

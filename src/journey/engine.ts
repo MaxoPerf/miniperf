@@ -1,3 +1,4 @@
+import {uploadFiles,localFile} from './dependencies.js';
 import {createPacer} from './pacing.js';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
@@ -95,12 +96,15 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   if(!options.trustTools && (project.tools||project.mcp)) throw Error('Review project tools and enable --trust-tools to execute them');
   for(const plan of plans) {
     const opts={...browserOptions(project.browser),...browserOptions(plan.scenario.browser)};
-    if(!options.trustTools && ['executablePath','wsEndpoint','cdp','trace','video','har'].some(k=>k in opts))
+    if(['trace','video','har'].some(k=>k in opts)) throw Error('Use browser.recording to save artifacts under the run directory');
+    if(!options.trustTools && ['executablePath','wsEndpoint','cdp','recording'].some(k=>k in opts))
       throw Error('Review browser paths and connections before enabling --trust-tools');
     if(!plan.steps.length) throw Error(plan.name+' has no steps');
     function check(steps:unknown[]) {
       for(const value of steps) {
         const s=fields(value,'step');
+        if(!options.trustTools && ['upload','screenshot','scriptEval','storeEval','assertEval'].some(key=>key===s.action||Object.hasOwn(s,key)))
+          throw Error('Review browser files and scripts before enabling --trust-tools');
         const sharedAction=Object.keys(sharedFields).find(k=>Object.hasOwn(s,k));
         const actions=['transaction','if','repeat','for-each','call','ai','request','assert',...Object.keys(sharedFields)];
         if(actions.filter(k=>Object.hasOwn(s,k)).length+Number(isBrowserStep(s))!==1) throw Error('Expected exactly one step action in '+plan.name);
@@ -157,7 +161,8 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     const iteration=vars.user(id,scenario);
     const cookies=new Map<string,string>();
     let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
-    const session=async()=>browser??=await launchBrowser(browserName,{...browserOptions(project.browser),...browserOptions(scenario.browser)},signal);
+    const session=async()=>browser??=await launchBrowser(browserName,{...browserOptions(project.browser),...browserOptions(scenario.browser)},signal,
+      options.trustTools?join(options.directory,'user-'+id):undefined);
     const tools=options.trustTools?createTools(project,root,signal):undefined;
     let scope:Fields={};
     const resolve=(value:unknown)=>interpolate(value,scope);
@@ -245,8 +250,9 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
             if(s.request!==undefined) {
               const spec=fields(resolve(s.request),'request');
               const resolvedHeaders=mergeHeaders(...headers.map(resolve));
+              const context=spec.cookieTransfer?(await session()).page.context():undefined;
               const response=await measure('request',transaction,label,async()=>{
-                const r=await request(spec,{headers:resolvedHeaders,signal,cookies,maxResponseBytes:options.maxResponseBytes});
+                const r=await request(spec,{headers:resolvedHeaders,signal,cookies,maxResponseBytes:options.maxResponseBytes},context);
                 if(r.status>=400 && !expectsStatus(spec))
                   throw Object.assign(Error('HTTP '+r.status),{status:r.status});
                 return r;
@@ -292,7 +298,13 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               const {save,hooks,id,label,headers:stepHeaders,...action}=s;
               const active=await session();
               await active.setHeaders(mergeHeaders(...headers.map(resolve),resolve(stepHeaders)));
-              result=await active.execute(fields(resolve(action),'browser action'));
+              const resolved=fields(resolve(action),'browser action');
+              const files=uploadFiles(action);
+              if(files) {
+                const spec=action.action==='upload'?resolved:fields(resolved.upload,'upload');
+                spec.files=files.map(file=>localFile(root,file));
+              }
+              result=await active.execute(resolved);
             }
             if(typeof s.save==='string') assign(scope,s.save,result);
             await hook(s.hooks,'after');

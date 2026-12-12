@@ -1,7 +1,9 @@
 import {createHash} from 'node:crypto';
-import {closeSync,constants,fstatSync,openSync,readSync,realpathSync} from 'node:fs';
+import {closeSync,constants,fstatSync,openSync,readSync,realpathSync,statSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {basename,isAbsolute,join,relative,resolve,sep} from 'node:path';
+import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import type {Node} from 'typescript';
 
 type Fields=Record<string,unknown>;
 const record=(v:unknown):v is Fields=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -13,24 +15,64 @@ function declaration(value:unknown) {
   return createHash('sha256').update(serialized).digest('hex');
 }
 
-function fileHash(file:string) {
+function fileHash(file:string,capture=false) {
   const fd=openSync(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
   try {
     const stat=fstatSync(fd);
     if(!stat.isFile()) throw Error('Expected regular file');
+    if(capture&&stat.size>8*1024*1024) throw Error('Tool source too large');
+    const source=capture?Buffer.allocUnsafe(stat.size):undefined;
     const hash=createHash('sha256');
     const buffer=Buffer.allocUnsafe(65536);
     let remaining=stat.size;
     while(remaining>0) {
       const read=readSync(fd,buffer,0,Math.min(remaining,buffer.length),null);
       if(!read) throw Error('Changed during planning');
+      source?.set(buffer.subarray(0,read),stat.size-remaining);
       hash.update(buffer.subarray(0,read));
       remaining-=read;
     }
     const after=fstatSync(fd);
     if(after.size!==stat.size||after.ctimeMs!==stat.ctimeMs) throw Error('Changed during planning');
-    return hash.digest('hex');
+    return {digest:hash.digest('hex'),text:source?.toString('utf8')};
   } finally { closeSync(fd); }
+}
+
+const isScript=/\.(?:[mc]?[jt]s|[jt]sx)$/i;
+const requireParser=createRequire(import.meta.url);
+
+// Inspect syntax only. Never load a compiler configuration, plugin or project module.
+function localImports(file:string,text:string) {
+  const ts:typeof import('typescript')=requireParser('typescript');
+  const source=ts.createSourceFile(file,text,ts.ScriptTarget.Latest);
+  const imports:{path:string;commonJS:boolean;directory:boolean}[]=[];
+  function add(spec:Node|undefined,commonJS=false) {
+    if(!spec||!ts.isStringLiteralLike(spec)) throw Error('Use literal tool imports');
+    const ref=spec.text;
+    if(ref.startsWith('node:')) return;
+    if(!ref||ref.includes('\\')||isAbsolute(ref)||/^[\w+.-]+:/.test(ref)) throw Error('Unsafe import');
+    // Bare npm and built-in specifiers are not workspace-relative paths.
+    if(!/^\.\.?(?:\/|$)/.test(ref)) return;
+    const path=commonJS?resolve(dirname(file),ref):fileURLToPath(new URL(ref,pathToFileURL(file)));
+    imports.push({path,commonJS,directory:/(?:^|\/)\.{0,2}$/.test(ref)});
+  }
+  function visit(node:Node) {
+    if(ts.isImportDeclaration(node)&&!node.importClause?.isTypeOnly) add(node.moduleSpecifier);
+    if(ts.isExportDeclaration(node)&&!node.isTypeOnly&&node.moduleSpecifier) add(node.moduleSpecifier);
+    if(ts.isImportEqualsDeclaration(node)&&!node.isTypeOnly&&ts.isExternalModuleReference(node.moduleReference)) {
+      add(node.moduleReference.expression,true);
+    }
+    if(ts.isCallExpression(node)) {
+      const callee=node.expression;
+      if(callee.kind===ts.SyntaxKind.ImportKeyword) add(node.arguments[0]);
+      const moduleRequire=ts.isPropertyAccessExpression(callee)&&ts.isIdentifier(callee.expression)&&
+        callee.expression.text==='module'&&callee.name.text==='require';
+      if(moduleRequire||(ts.isIdentifier(callee)&&callee.text==='require')) add(node.arguments[0],true);
+    }
+    ts.forEachChild(node,visit);
+  }
+  visit(source);
+  return imports;
 }
 
 function references(project:Fields,scenario:Fields,steps:unknown[]) {
@@ -70,20 +112,66 @@ export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknow
     const path=relative(base,file);
     return path!=='..'&&!path.startsWith('..'+sep)&&!isAbsolute(path);
   }
-  function pin(ref:string) {
+  const pending:ReturnType<typeof localImports>=[];
+  const inspected=new Set<string>();
+  function pin(ref:string,kind:'auto'|'module'|'manifest'='auto') {
     const file=resolve(base,ref);
     if(!inside(file)) throw Error('Outside workspace');
     const target=realpathSync(file);
     if(!inside(target)) throw Error('Outside workspace');
     const key=relative(base,file).split(sep).join('/');
     if(key.startsWith('@tool/')) throw Error('Reserved dependency path');
-    if(!pins.has(key)) pins.set(key,fileHash(target));
+    const manifest=kind==='manifest';
+    const asModule=kind==='module'?!/\.(?:json|node|wasm)$/i.test(target):isScript.test(target);
+    const inspect=!manifest&&asModule&&!inspected.has(target);
+    if(!inspect&&!manifest&&pins.has(key)) return;
+    const {digest,text}=fileHash(target,inspect||manifest);
+    if(pins.has(key)&&pins.get(key)!==digest) throw Error('Dependency changed');
+    pins.set(key,digest);
+    if(inspect) {
+      inspected.add(target);
+      for(const dependency of localImports(target,text!)) pending.push(dependency);
+    }
+    return text;
+  }
+
+  // Resolve only local CommonJS paths. Node's general resolver can read package
+  // metadata beyond the workspace and reuse cached lookups after a file changes.
+  function resolveRequire(path:string,directory:boolean) {
+    if(!inside(path)) throw Error('Outside workspace');
+    function asFile(base:string,index=false) {
+      if(!inside(base)) throw Error('Outside workspace');
+      for(const suffix of index?['.js','.json','.node']:['','.js','.json','.node']) {
+        const candidate=base+suffix;
+        if(!inside(candidate)) continue;
+        const stat=statSync(candidate,{throwIfNoEntry:false});
+        if(!stat) continue;
+        if(!inside(realpathSync(candidate))) throw Error('Outside workspace');
+        if(stat.isFile()) return candidate;
+        if(!stat.isDirectory()) throw Error('Expected regular file');
+      }
+    }
+    const exact=!directory&&asFile(path);
+    if(exact) return exact;
+    const manifest=join(path,'package.json');
+    if(statSync(manifest,{throwIfNoEntry:false})?.isFile()) {
+      const main=own(JSON.parse(pin(manifest,'manifest')!),'main');
+      if(typeof main==='string'&&main) {
+        const entry=resolve(path,main);
+        const file=asFile(entry)??asFile(join(entry,'index'),true);
+        if(file) return file;
+      }
+    }
+    const index=asFile(join(path,'index'),true);
+    if(!index) throw Error('Missing local dependency');
+    return index;
   }
   function command(exe:unknown,args?:unknown) {
     if(typeof exe!=='string') return;
     // PATH programs and system interpreters belong to the environment, not the bundle.
     if(isAbsolute(exe)?inside(exe):exe.includes('/')||exe.includes(sep)) pin(exe);
     if(!Array.isArray(args)) return;
+    const node=/^(?:node|tsx)(?:\.exe)?$/i.test(basename(exe));
     let expectsScript=/^(?:node|python[\d.]*|sh|bash|zsh|ruby|perl|tsx)(?:\.exe)?$/i.test(basename(exe));
     for(const arg of args) {
       if(typeof arg!=='string') continue;
@@ -92,7 +180,7 @@ export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknow
       const script=expectsScript;
       expectsScript=false;
       if(!script&&!/[.](?:[mc]?[jt]s|py|sh|bash|ps1|rb|jar|exe|cmd|bat)$/i.test(arg)) continue;
-      if(!isAbsolute(arg)||inside(arg)) pin(arg);
+      if(!isAbsolute(arg)||inside(arg)) pin(arg,script&&node?'module':'auto');
     }
   }
   for(const name of references(project,scenario,steps)) {
@@ -103,7 +191,7 @@ export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknow
     if(tool.mcp!==undefined&&!record(server)) throw Error('Missing MCP server for tool '+name);
     try {
       pins.set('@tool/'+name,declaration([tool,server]));
-      if(typeof tool.module==='string') pin(tool.module);
+      if(typeof tool.module==='string') pin(tool.module,'module');
       if(typeof tool.python==='string') pin(tool.python);
       if(typeof tool.interpreter==='string') command(tool.interpreter.trim());
       if(typeof tool.command==='string') command(tool.command.trim(),tool.args);
@@ -114,10 +202,15 @@ export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknow
         pin(join('node_modules',tool.package,'package.json'));
         const entry=createRequire(join(base,'package.json')).resolve(tool.package);
         if(!isAbsolute(entry)) throw Error('Expected installed package');
-        pin(entry);
+        pin(entry,'module');
+      }
+      while(pending.length) {
+        const {path,commonJS,directory}=pending.pop()!;
+        const file=commonJS?resolveRequire(path,directory):path;
+        pin(file,'module');
       }
     } catch {
-      throw Error('Cannot pin tool '+name+'. Check workspace files and dependencies.');
+      throw Error('Cannot pin tool '+name+'. Check workspace files and dependencies, use literal imports and keep tool source files within 8 MiB.');
     }
   }
   return Object.fromEntries([...pins.keys()].sort().map(key=>[key,pins.get(key)!]));
