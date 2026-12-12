@@ -1,20 +1,14 @@
 import {parseArgs} from 'node:util';
 import {resolve,dirname,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {fields,readProject} from './project.js';
-import {compileSteps,lockPath} from './compile.js';
-import {executeProject} from './engine.js';
+import {planJourney,compileJourney,runJourney} from './api.js';
 import {createProvider} from './provider.js';
 
-function countSteps(steps:unknown[]):number {
-  return steps.reduce<number>((total,step)=>{
-    const row=fields(step,'step');
-    if(Array.isArray(row.steps)) return total+countSteps(row.steps);
-    return total+1;
-  },0);
-}
-
 const help = `miniperf plan|compile|run [project.yaml]
+  --preview             Compile offline without writing a lock
+  --step ID             Compile one AI leaf by ID, path or ordinal
+  --until ID            Compile through a leaf in one scenario
+  --changed             Recompile changed steps
   --scenario NAME       Select one scenario
   --browsers LIST       Comma-separated browser matrix
   --profile NAME        Select configuration profile
@@ -40,16 +34,18 @@ function bindings(names:string[]=[]){
 export async function journeyCommand(command:string,args:string[]) {
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
-    help:{...flag,short:'h'},json:flag,scenario:str,browsers:str,profile:str,frozen:flag,
+    help:{...flag,short:'h'},json:flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
     secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
   if(v.help){console.log(help);return 0;}
   if(positionals.length>1) throw Error('Expected one project file');
   const file=resolve(positionals[0]??'miniperf.yaml');
-  const bundle=readProject(file,v.scenario,v.browsers?.split(','));
-  const summary=bundle.plans.map(({name,browsers,concurrency,iterations,steps})=>({name,browsers,concurrency,iterations,steps:countSteps(steps)}));
+  const selection={scenario:v.scenario,browsers:v.browsers?.split(',')};
+  const selected=v.step!==undefined||v.until!==undefined;
+  if(command!=='compile'&&(selected||v.changed||v.preview)) throw Error('Use compile for partial selection or preview');
   if(command==='plan'){
+    const summary=planJourney(file,selection);
     if(v.json) console.log(JSON.stringify({scenarios:summary}));
     else for(const s of summary) console.log(s.name+' · '+s.steps+' steps · '+s.concurrency+' users × '+s.iterations+' iterations per browser · '+s.browsers.join(', '));
     return 0;
@@ -61,23 +57,15 @@ export async function journeyCommand(command:string,args:string[]) {
   process.on('SIGTERM',stop);
   try {
     const key=v['api-key-env'];
-    const provider=v.provider?createProvider({provider:v.provider,signal,model:v.model,endpoint:v.endpoint,apiKey:key?bindings([key])[key]:undefined}):undefined;
-    const generated:string[]=[];
-    for(const plan of bundle.plans) {
-      plan.steps=await compileSteps(plan.steps,{file,scenario:plan.name,frozen:v.frozen??false,signal,
-        onProviderActions:id=>generated.push(plan.name+'.'+id),
-        provider:provider?.compile,providerId:v.provider?[v.provider,v.model].filter(Boolean).join('/'):undefined});
-    }
-    if (command==='run' && generated.length && !v.frozen && !v['allow-generated']) {
-      throw Error('Review generated actions in '+lockPath(file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
-    }
+    const provider=!v.preview&&v.provider?createProvider({provider:v.provider,signal,model:v.model,endpoint:v.endpoint,apiKey:key?bindings([key])[key]:undefined}):undefined;
+    const settings={...selection,signal,frozen:v.frozen,provider,providerId:v.provider?[v.provider,v.model].filter(Boolean).join('/'):undefined};
     if(command==='compile'){
-      const steps=bundle.plans.reduce((sum,p)=>sum+countSteps(p.steps),0);
-      console.log(v.json?JSON.stringify({steps,scenarios:bundle.plans.map((p,i)=>({...summary[i],steps:countSteps(p.steps)}))}):'Compiled '+steps+' steps');
+      const {steps,scenarios}=await compileJourney(file,{...settings,preview:v.preview,step:v.step,until:v.until,changed:v.changed});
+      console.log(v.json?JSON.stringify({steps,scenarios}):'Compiled '+steps+' steps');
       return 0;
     }
     const directory=resolve(v.output??join(dirname(file),'.miniperf','results',randomUUID()));
-    const result=await executeProject(bundle,{signal,directory,profile:v.profile,provider,
+    const result=await runJourney(file,{...settings,directory,profile:v.profile,allowGenerated:v['allow-generated'],
       trustTools:v['trust-tools'],secrets:bindings(v.secret),env:bindings(v.env),
       sample:v.json?undefined:s=>console.log(s.scenarioRef+' · '+(s.stepLabel??s.label)+' · '+s.outcome+' · '+s.elapsedMs+' ms')});
     console.log(v.json?JSON.stringify(result):'Completed '+result.completed+' iterations. Results: '+directory);

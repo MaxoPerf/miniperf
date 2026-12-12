@@ -1,0 +1,45 @@
+import {resolve} from 'node:path';
+import {compileSteps,lockPath,type CompileOptions} from './compile.js';
+import {executeProject} from './engine.js';
+import {readProject,summarizeProject,type Project} from './project.js';
+
+type Selection={scenario?:string;browsers?:string[]};
+type Runtime=Parameters<typeof executeProject>[1];
+type Settings=Selection & Pick<Runtime,'provider'|'signal'> & {providerId?:string;frozen?:boolean};
+type CompileSettings=Settings & Pick<CompileOptions,'step'|'until'|'changed'|'preview'>;
+
+export function planJourney(path:string,options:Selection={}) {
+  return summarizeProject(readProject(resolve(path),options.scenario,options.browsers));
+}
+
+async function prepare(bundle:Project,options:CompileSettings) {
+  const {step,until,changed,preview,signal,providerId,frozen=false}=options;
+  if((step!==undefined||until!==undefined)&&bundle.plans.length!==1) throw Error('Select one scenario with --scenario');
+  const generated:string[]=[];
+  for(const plan of bundle.plans) {
+    signal.throwIfAborted();
+    plan.steps=await compileSteps(plan.steps,{
+      file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
+      provider:preview?undefined:options.provider?.compile,providerId,
+      onProviderActions:id=>generated.push(plan.name+'.'+id)
+    });
+  }
+  return generated;
+}
+
+export async function compileJourney(path:string,options:CompileSettings) {
+  const bundle=readProject(resolve(path),options.scenario,options.browsers);
+  const generated=await prepare(bundle,options);
+  const scenarios=summarizeProject(bundle);
+  return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated};
+}
+
+export async function runJourney(path:string,options:Settings & Runtime & {allowGenerated?:boolean}) {
+  const bundle=readProject(resolve(path),options.scenario,options.browsers);
+  const {provider,providerId,signal,frozen}=options;
+  const generated=await prepare(bundle,{provider,providerId,signal,frozen});
+  if(generated.length&&!frozen&&!options.allowGenerated) {
+    throw Error('Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
+  }
+  return executeProject(bundle,options);
+}

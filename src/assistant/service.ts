@@ -1,3 +1,6 @@
+import {parseDocument} from 'yaml';
+import {parseProject,summarizeProject} from '../journey/project.js';
+import {compileSteps} from '../journey/compile.js';
 import {explainResultScope} from './result-explanation.js';
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, sidecarPath, type UntimedMarker } from '../untimed.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -99,6 +102,15 @@ export class AssistantService {
     const inputs = new Map<string, string>();
     let totalBytes = proposedBytes;
     try {
+      const doc=parseDocument(proposed,{prettyErrors:false});
+      if(!doc.errors.length){
+        const entries=doc.toJS({maxAliasCount:50})?.scenarios;
+        if(isObject(entries)&&Object.values(entries).some(s=>isObject(s)&&Object.hasOwn(s,'steps'))){
+          const bundle=parseProject(proposed,file.path);
+          const baseDigest=digest(JSON.stringify([file.path,digest(file.text),digest(proposed),[...bundle.dependencies]]));
+          return {baseDigest,validation:{valid:true,diagnostics:[],plan:redact({format:'journey',scenarios:summarizeProject(bundle)})}};
+        }
+      }
       const {config} = await compileConfig([main], {cwd: this.root, readSource: async (input, dirs, kind) => {
         const source = kind === 'file' ? primary : await this.readInclude(input, dirs, primary);
         const key = relative(this.root, source.path);
@@ -123,6 +135,21 @@ export class AssistantService {
       else if (cause === 'Invalid YAML configuration') message = 'Invalid YAML';
       else if (cause === 'Configuration document must be a mapping') message = 'Configuration must be a mapping';
       return {validation:{valid:false, diagnostics:[{message}]}};
+    }
+  }
+  async previewCompilation(path:string,frozen:boolean,scenario?:string) {
+    const file=await this.read(path,true);
+    try {
+      const bundle=parseProject(file.text,file.path,scenario);
+      for(const plan of bundle.plans) {
+        plan.steps=await compileSteps(plan.steps,{file:file.path,scenario:plan.name,frozen,preview:true,signal:new AbortController().signal});
+      }
+      return {preview:true,frozen,scenarios:redact(summarizeProject(bundle))};
+    } catch(error) {
+      const message=error instanceof Error?error.message:'';
+      if(message.endsWith('requires a compile provider or an explicit action')) throw Error('Provider required. Review this step with miniperf compile locally.');
+      if(message.endsWith('Recompile the project first.')) throw Error('Missing or stale compilation lock.');
+      throw Error('Cannot compile journey. Check the project and its dependencies locally.');
     }
   }
   async validateContent(content: string): Promise<Validation> {

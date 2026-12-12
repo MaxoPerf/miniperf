@@ -1,0 +1,103 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp, rm, writeFile, readdir} from 'node:fs/promises';
+import {join, resolve} from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {stringify} from 'yaml';
+
+async function fixture(t) {
+  const cwd=await mkdtemp(resolve('.doctor-'));
+  t.after(()=>rm(cwd,{recursive:true,force:true}));
+  const env={...process.env,PATH:cwd,PLAYWRIGHT_BROWSERS_PATH:cwd,PRIVATE_TOKEN:'do-not-log-this'};
+  const put=(name,body)=>writeFile(join(cwd,name),typeof body==='string'?body:stringify(body),{mode:0o700});
+  const run=async (...args)=>{
+    try {
+      const {stdout}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd,env,timeout:15000});
+      return {code:0,stdout};
+    } catch (e) {
+      assert.equal(e.code,1,e.stderr);
+      return {code:e.code,stdout:e.stdout};
+    }
+  };
+  return {cwd,put,run,env};
+}
+
+test('discovery identifies executable tools without running them or reporting login status',async t=>{
+  const {cwd,put,run}=await fixture(t);
+  await put(process.platform==='win32'?'codex.exe':'codex','#!/bin/sh\necho called > invocation\n');
+  const {stdout,code}=await run('ai','discover','--json');
+  const {providers}=JSON.parse(stdout);
+  assert.equal(code,0);
+  assert.equal(providers.find(p=>p.name==='codex').installed,true);
+  assert.equal(providers.find(p=>p.name==='claude').installed,false);
+  assert.equal(providers.find(p=>p.name==='agy').visual,false);
+  assert.ok(providers.some(p=>p.name==='local'));
+  assert.doesNotMatch(stdout,/do-not-log-this/);
+  assert.ok(!(await readdir(cwd)).includes('invocation'));
+});
+
+test('API-only project checks neither contact endpoints nor import project code',async t=>{
+  const {cwd,put,run}=await fixture(t);
+  await put('module.mjs','import {writeFileSync} from "node:fs"; writeFileSync("invocation","called");');
+  await put('miniperf.yaml',{
+    tools:{shop:'./module.mjs'},
+    scenarios:{api:{steps:[{call:'shop.seed'},{request:{url:'https://example.invalid/${secret.PRIVATE_TOKEN}'}}]}}
+  });
+  const result=await run('doctor','--secret','PRIVATE_TOKEN','--json');
+  assert.equal(result.code,0,result.stdout);
+  assert.equal(JSON.parse(result.stdout).ok,true);
+  assert.doesNotMatch(result.stdout,/do-not-log-this|example.invalid/);
+  assert.deepEqual((await readdir(cwd)).sort(),['miniperf.yaml','module.mjs']);
+  assert.match((await run('doctor','--secret','PRIVATE_TOKEN')).stdout,/trust-tools/);
+});
+
+test('doctor catches nested browser, provider and credential requirements before traffic',async t=>{
+  const {put,run}=await fixture(t);
+  await put('shop.yaml',{browser:{name:'chromium',executablePath:'missing-executable'},scenarios:{
+    shop:{steps:[{if:true,then:[{ai:{mode:'runtime',action:'assert',instruction:'Verify red dress'}}]},
+      {type:{css:'#email',value:'${secret.USER_EMAIL}'}}]}
+  }});
+  const {code,stdout}=await run('doctor','shop.yaml','--json');
+  assert.equal(code,1);
+  assert.equal(JSON.parse(stdout).ok,false);
+  assert.match(stdout,/--secret USER_EMAIL/);
+  assert.match(stdout,/--provider/);
+  assert.match(stdout,/executablePath/);
+});
+
+test('explicit missing, empty and invalid projects produce machine-readable failure',async t=>{
+  const {put,run}=await fixture(t);
+  await put('broken.yaml','scenarios: bad');
+  await put('empty.yaml',{scenarios:{draft:{steps:[]}}});
+  for (const project of ['broken.yaml','empty.yaml','missing.yaml']) {
+    const {stdout,code}=await run('doctor',project,'--json');
+    assert.equal(code,1);
+    assert.equal(JSON.parse(stdout).ok,false);
+  }
+  assert.equal((await run('doctor')).code,0);
+});
+
+test('offline diagnostics validate provider settings and remote sessions without launching or connecting',async t=>{
+  const {cwd,put,run,env}=await fixture(t);
+  await put('guard.cjs',`
+    const block=()=>{require('node:fs').writeFileSync('invocation','called'); process.exit(77)};
+    const cp=require('node:child_process');
+    for (const key of ['exec','execSync','spawn','spawnSync','execFile','execFileSync','fork']) cp[key]=block;
+    require('node:net').Socket.prototype.connect=block;
+    global.fetch=block;
+    require('node:module').syncBuiltinESMExports();
+  `);
+  env.NODE_OPTIONS='--require ./guard.cjs';
+  await put('miniperf.yaml',{
+    browser:{name:'chromium',cdp:'http://localhost:9222'},
+    scenarios:{visual:{steps:[{ai:{mode:'runtime',action:'assert',instruction:'Verify visual'}}]}}
+  });
+  const result=await run('doctor','--json','--provider','local','--model','vision','--endpoint','http://127.0.0.1:9888/v1');
+  assert.equal(result.code,0,result.stdout);
+  assert.match(result.stdout,/connectivity separately/);
+  const missing=await run('doctor','--json','--provider','local');
+  assert.equal(missing.code,1);
+  assert.match(missing.stdout,/--endpoint/);
+  assert.ok(!(await readdir(cwd)).includes('invocation'));
+});

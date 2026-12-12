@@ -3,7 +3,10 @@ import {join} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {LdjsonWriter} from '../ldjson.js';
 import type {SampleObservation} from '../results.js';
-import {fields,list,positive,type Fields,type Journey,type Project} from './project.js';
+import {setImmediate as yieldLoop} from 'node:timers/promises';
+import {condition} from './conditions.js';
+import {durationMs,isObject} from '../plan.js';
+import {fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
 import {assign,createVariables,interpolate} from './variables.js';
 import {createTools} from './tools.js';
 import {request,expectsStatus} from './http.js';
@@ -36,9 +39,52 @@ function browserOptions(value:unknown):Fields {
   return options;
 }
 
+function repeatCount(value:unknown) {
+  if(typeof value!=='number' || !Number.isSafeInteger(value) || value<0) throw Error('repeat requires a nonnegative integer');
+  return value;
+}
+
+function loopAliases(step:Fields) {
+  const aliases = step['for-each']!==undefined ? [step.as??'item',step.index] : [undefined,step.index];
+  const names = aliases.map(key=>{
+    if (key===undefined) return;
+    if (typeof key!=='string'|| !/^[a-zA-Z_]\w*$/.test(key) ||
+        ['__proto__','prototype','constructor','loop','step','run','user','iteration','scenario','shared','config','data','flow','secret','env'].includes(key))
+      throw Error('Invalid loop binding');
+    return key;
+  });
+  if(names[0] && names[0]===names[1]) throw Error('Duplicate loop binding');
+  return names;
+}
+
+const sharedFields:Record<string,string[]>={
+  publish:['name','value'],await:['variable','timeout','timeoutMs'],
+  increment:['name','by'],push:['queue','value'],pop:['queue','timeout','timeoutMs'],
+  barrier:['name','count','timeout','timeoutMs']
+};
+
+function sharedTimeout(spec:Fields) {
+  if (spec.timeout!==undefined && spec.timeoutMs!==undefined) throw Error('Use either timeout or timeoutMs');
+  return positive(spec.timeoutMs??durationMs(spec.timeout??'30s'),'timeoutMs',2147483647);
+}
+
+function checkShared(action:string,spec:Fields) {
+  const allowed=sharedFields[action];
+  only(spec,allowed,action);
+  const name=spec[allowed[0]];
+  if(typeof name!=='string'||!name.trim()) throw Error(action+' requires '+allowed[0]);
+  if(allowed.includes('value')&&!Object.hasOwn(spec,'value')) throw Error(action+' requires value');
+  if(allowed.includes('timeout')) sharedTimeout(spec);
+  if(action==='barrier') positive(spec.count,'barrier count');
+  if(action==='increment' && spec.by!==undefined && !Number.isSafeInteger(spec.by)) throw Error('increment requires integer by');
+  return name;
+}
+
 export async function executeProject({project,plans,root}:Project,options:RunOptions) {
   const {signal,provider}=options;
   const budget={remaining:30};
+  const predicates=new Map<Fields,ReturnType<typeof condition>>();
+  const sharedSteps=new Map<Fields,string>();
   const run={id:randomUUID()};
   const vars=createVariables(project,root,{profile:options.profile,secrets:options.secrets,env:options.env,run});
   const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
@@ -52,15 +98,45 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     function check(steps:unknown[]) {
       for(const value of steps) {
         const s=fields(value,'step');
-        if(s.transaction!==undefined||s.repeat!==undefined) check(list(s.steps,'steps'));
-        else if(s.if!==undefined) {check(list(s.then,'then'));check(list(s.else??[],'else'));}
-        else if(s.ai!==undefined) {
+        const sharedAction=Object.keys(sharedFields).find(k=>Object.hasOwn(s,k));
+        const actions=['transaction','if','repeat','for-each','call','ai','request','assert',...Object.keys(sharedFields)];
+        if(actions.filter(k=>Object.hasOwn(s,k)).length+Number(isBrowserStep(s))!==1) throw Error('Expected exactly one step action in '+plan.name);
+        if(s.transaction!==undefined) check(list(s.steps,'steps'));
+        else if(s.repeat!==undefined || s['for-each']!==undefined) {
+          const reference=(v:unknown)=>typeof v==='string' && /^\$\{[^{}]+\}$/.test(v);
+          const each=s['for-each']!==undefined;
+          only(s,['id','label','steps','do','index',...(each?['for-each','as']:['repeat'])],'loop');
+          loopAliases(s);
+          if(!each && !reference(s.repeat)) repeatCount(s.repeat);
+          if(each && !Array.isArray(s['for-each']) && !reference(s['for-each'])) throw Error('Expected array for for-each');
+          if(s.steps!==undefined && s.do!==undefined) throw Error('Ambiguous loop body');
+          check(list(s.steps??s.do,'steps'));
+        } else if(s.if!==undefined) {
+          only(s,['id','label','if','then','else'],'if');
+          predicates.set(s,condition(s.if));
+          check(list(s.then,'then'));
+          check(list(s.else??[],'else'));
+        } else if(s.assert!==undefined) {
+          only(s,['id','label','assert','hooks'],'assert');
+          if(isObject(s.assert) && Object.hasOwn(s.assert,'css')) {
+            only(s.assert,['css','text'],'assert');
+            if(typeof s.assert.css!=='string'||!Object.hasOwn(s.assert,'text')) throw Error('Expected CSS selector and text');
+          } else predicates.set(s,condition(s.assert));
+        } else if(sharedAction) {
+          only(s,['id','label','hooks','save',sharedAction],sharedAction);
+          const spec=fields(s[sharedAction],sharedAction);
+          const isTemplate=(value:unknown)=>typeof value==='string' && value.includes('${');
+          const validation={...spec};
+          for(const k of ['timeoutMs','timeout','count','by']) if(isTemplate(spec[k])) validation[k]=1;
+          checkShared(sharedAction,validation);
+          sharedSteps.set(s,sharedAction);
+        } else if(s.ai!==undefined) {
           const ai=fields(s.ai,'runtime action');
           if(!['act','assert','type','read'].includes(String(ai.action))) throw Error('Expected runtime action act, assert, type or read');
           if(!provider) throw Error('Runtime AI requires an explicit --provider');
         } else if(s.call!==undefined) {
           if(!options.trustTools) throw Error('Tool execution requires --trust-tools');
-        } else if(!['request','publish','await','assert'].some(k=>Object.hasOwn(s,k))&&!isBrowserStep(s)) throw Error('Unsupported step in '+plan.name);
+        }
       }
     }
     check(plan.steps);
@@ -110,6 +186,32 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         options.sample?.(sample);
       }
     }
+    let loopTicks=0;
+    async function loop(s:Fields,transaction:string,headers:unknown[]) {
+      const [alias,index]=loopAliases(s);
+      const items=alias?list(resolve(s['for-each']),'for-each'):undefined;
+      const count=items?.length??repeatCount(resolve(s.repeat));
+      const body=list(s.steps??s.do,'steps');
+      const saved=new Map<string,unknown>();
+      const keys=['loop',alias,index].filter((k):k is string=>k!==undefined);
+      for(const key of keys) if(Object.hasOwn(scope,key)) saved.set(key,scope[key]);
+      try {
+        for(let i=0;i<count;i++) {
+          signal.throwIfAborted();
+          // Yield even for an empty body or nested, synchronous control steps.
+          if(++loopTicks%256===0) await yieldLoop(undefined,{signal});
+          scope.loop={index:i,number:i+1,count,first:i===0,last:i===count-1,parent:saved.get('loop')};
+          if(alias && items) scope[alias]=items[i];
+          if(index) scope[index]=i;
+          await walk(body,transaction,headers);
+        }
+      } finally {
+        for(const key of keys) {
+          if(saved.has(key)) scope[key]=saved.get(key);
+          else delete scope[key];
+        }
+      }
+    }
     async function walk(steps:unknown[],transaction:string,headers:unknown[]) {
       for(const [index,raw] of steps.entries()) {
         signal.throwIfAborted();
@@ -120,15 +222,12 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           await measure('transaction',label,undefined,()=>walk(list(s.steps,label),label,[...headers,s.headers]));
           continue;
         }
-        if(s.repeat!==undefined) {
-          const count=positive(resolve(s.repeat),'repeat');
-          for(let n=0;n<count;n++) await walk(list(s.steps,'steps'),transaction,headers);
+        if(s.repeat!==undefined||s['for-each']!==undefined) {
+          await loop(s,transaction,headers);
           continue;
         }
         if(s.if!==undefined) {
-          const condition=resolve(s.if);
-          if(typeof condition!=='boolean') throw Error('if requires a boolean value');
-          await walk(list(condition?s.then:s.else??[],'branch'),transaction,headers);
+          await walk(list(predicates.get(s)!(scope)?s.then:s.else??[],'branch'),transaction,headers);
           continue;
         }
         const label=String(s.label??s.id??('Step '+(index+1)));
@@ -158,14 +257,26 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               result=await evaluateRuntime({...ai,instruction,input:resolve(ai.input)},(await session()).page,provider.decide,signal,{
                 budget,onReceipt:receipt=>receipts.push(JSON.stringify({scenario:name,step:label,userId:id,...receipt}))
               });
-            } else if(s.publish!==undefined) {
-              const spec=fields(s.publish,'publish');
-              vars.shared.publish(String(spec.name),resolve(spec.value));
-            } else if(s.await!==undefined) {
-              const spec=fields(s.await,'await');
-              result=await vars.shared.wait(String(spec.variable),positive(spec.timeoutMs??30000,'timeoutMs'),signal);
+            } else if(sharedSteps.has(s)) {
+              const action=sharedSteps.get(s)!;
+              const spec=fields(resolve(s[action]),action);
+              const name=checkShared(action,spec);
+              switch(action) {
+                case 'publish': vars.shared.publish(name,spec.value); break;
+                case 'await': result=await vars.shared.wait(name,sharedTimeout(spec),signal); break;
+                case 'increment': result=vars.shared.increment(name,spec.by as number|undefined); break;
+                case 'push': vars.shared.push(name,spec.value); break;
+                case 'pop': result=await vars.shared.pop(name,sharedTimeout(spec),signal); break;
+                case 'barrier': await vars.shared.barrier(name,positive(spec.count,'barrier count'),sharedTimeout(spec),signal); break;
+              }
             } else if(s.assert!==undefined) {
-              if(resolve(s.assert)!==true) throw Object.assign(Error('Assertion failed'),{name:'AssertionError'});
+              const predicate=predicates.get(s);
+              if(predicate) {
+                if(!predicate(scope)) throw Object.assign(Error('Assertion failed'),{name:'AssertionError'});
+              } else {
+                const {css,text}=fields(resolve(s.assert),'assert');
+                await (await session()).execute({assertText:{css,expected:text}});
+              }
             } else {
               const {save,hooks,id,label,headers:stepHeaders,...action}=s;
               const active=await session();

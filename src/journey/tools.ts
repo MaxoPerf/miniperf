@@ -1,11 +1,12 @@
 import {realpathSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {isAbsolute, join, relative, resolve, sep} from 'node:path';
+import {isAbsolute, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {z} from 'zod';
+import {callExternal,toolFile} from './tool-external.js';
 
 type Fields = Record<string, unknown>;
 const strings = z.record(z.string(),z.string());
@@ -17,7 +18,13 @@ const toolSchema = z.strictObject({
   module:z.string().min(1).optional(),
   package:z.string().regex(/^(?:@[\w.-]+\/)?[\w-][\w.-]*$/).optional(),
   mcp:z.string().min(1).optional(),
-  class:z.string().optional(),
+  command:z.string().trim().min(1).optional(),
+  args:z.array(z.string()).optional(),
+  python:z.string().min(1).optional(),
+  interpreter:z.string().trim().min(1).optional(),
+  http:z.url({protocol:/^https?$/}).optional(),
+  headers:strings.optional(),
+  class:z.string().min(1).optional(),
   inject:z.tuple([z.literal('page')]).optional(),
   description:z.string().optional(),
   timeoutMs:z.number().int().positive().max(2147483647).optional(),
@@ -26,8 +33,9 @@ const toolSchema = z.strictObject({
     description:z.string().optional(),
     ai:z.boolean().optional()
   })).optional()
-}).refine(t=>[t.module,t.package,t.mcp].filter(Boolean).length===1 &&
-  Boolean(t.class)===Boolean(t.inject) && !(t.class && t.mcp), 'Expected one source and explicit page injection for classes');
+}).refine(t=>[t.module,t.package,t.mcp,t.command,t.python,t.http].filter(Boolean).length===1 &&
+  (!t.headers||!!t.http) && (!t.args||!!t.command) && (!t.interpreter||!!t.python) &&
+  Boolean(t.class)===Boolean(t.inject) && (!t.class||!!(t.module||t.package)), 'Expected one source and explicit page injection for classes');
 type Tool = z.infer<typeof toolSchema>;
 
 function own(value:unknown, key:string):unknown {
@@ -41,10 +49,16 @@ function moduleUrl(tool:Tool, root:string) {
     if(!isAbsolute(file)) throw Error('Expected an installed tool package');
     return pathToFileURL(file).href;
   }
-  const file=realpathSync(resolve(root,tool.module!));
-  const path=relative(root,file);
-  if(isAbsolute(path) || path==='..' || path.startsWith('..'+sep)) throw Error('Tool module is outside workspace');
-  return pathToFileURL(file).href;
+  return pathToFileURL(toolFile(root,tool.module!)).href;
+}
+
+async function localTool<T>(name:string,work:()=>T|Promise<T>):Promise<T> {
+  try { return await work(); }
+  catch(error) {
+    const failure=Error('Tool '+name+' failed. Verify the call outcome before retrying.');
+    if(error instanceof Error && error.name==='AssertionError') failure.name='AssertionError';
+    throw failure;
+  }
 }
 
 async function interruptible<T>(signal:AbortSignal, work:()=>Promise<T>):Promise<T> {
@@ -66,6 +80,7 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
   const pages=new WeakMap<object,Map<string,object>>();
   const lifetime=new AbortController();
   const active=AbortSignal.any([signal,lifetime.signal]);
+  const tasks=new Set<Promise<unknown>>();
   let closing:Promise<void>|undefined;
 
   function connect(alias:string, timeout:number) {
@@ -88,6 +103,9 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
     const name=namespace+'.'+method;
     const selection=own(tool.functions,method) as {parameters?:string[]}|undefined;
     if(tool.functions && !selection) throw Error('Undeclared tool '+name);
+    if(tool.python) return callExternal({python:tool.python,interpreter:tool.interpreter},workspace,name,method,args,aborted);
+    if(tool.command) return callExternal({command:tool.command,args:tool.args},workspace,name,method,args,aborted);
+    if(tool.http) return callExternal({http:tool.http,headers:tool.headers},workspace,name,method,args,aborted);
     if(tool.mcp) {
       try {
         const client=await connect(tool.mcp,tool.timeoutMs??60000);
@@ -104,7 +122,8 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
         throw Error('MCP tool '+name+' failed. Verify the server and call outcome before retrying.');
       }
     }
-    const mod=await import(moduleUrl(tool,workspace));
+    const url=moduleUrl(tool,workspace);
+    const mod=await localTool(name,()=>import(url));
     aborted.throwIfAborted();
     if(tool.class) {
       const page=ctx.page??(typeof ctx.getPage==='function' ? await ctx.getPage() : undefined);
@@ -114,7 +133,11 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
       if(typeof ctor!=='function') throw Error('Missing page class for '+name);
       let instances=pages.get(page);
       if(!instances) pages.set(page,instances=new Map());
-      if(!instances.has(namespace)) instances.set(namespace,Reflect.construct(ctor,[page]));
+      if(!instances.has(namespace)) {
+        const created=await localTool(name,()=>Reflect.construct(ctor,[page]));
+        aborted.throwIfAborted();
+        instances.set(namespace,created);
+      }
       const instance=instances.get(namespace)!;
       const fn=own(instance,method)??own(ctor.prototype,method);
       if(typeof fn!=='function') throw Error('Unknown page method '+name);
@@ -122,11 +145,11 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
       if(params && (Object.keys(args).length!==params.length || params.some(key=>!Object.hasOwn(args,key)))) {
         throw Error('Arguments do not match '+name);
       }
-      return Reflect.apply(fn,instance,params?params.map(k=>args[k]):[args]);
+      return localTool(name,()=>Reflect.apply(fn,instance,params?params.map(k=>args[k]):[args]));
     }
     const fn=own(mod,method)??own(mod.default,method);
     if(typeof fn!=='function') throw Error('Unknown function '+name);
-    return fn(args,{...ctx,signal:aborted});
+    return localTool(name,()=>fn(args,{...ctx,signal:aborted}));
   }
 
   async function call(name:string,args:Fields,context:Fields) {
@@ -139,13 +162,21 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
     if(!parsed.success) throw Error('Invalid or missing tool '+namespace);
     const tool=parsed.data;
     const aborted=AbortSignal.any([active,AbortSignal.timeout(tool.timeoutMs??60000)]);
-    return interruptible(aborted,()=>invoke(namespace,method,tool,args,context,aborted));
+    const work=()=>invoke(namespace,method,tool,args,context,aborted);
+    // External tools own cancellation and wait for the real process to be reaped.
+    if(tool.python||tool.command||tool.http) {
+      const task=work();
+      tasks.add(task);
+      try { return await task; }
+      finally { tasks.delete(task); }
+    }
+    return interruptible(aborted,work);
   }
 
   function close() {
     if(!closing) {
       lifetime.abort();
-      closing=Promise.allSettled(Array.from(sessions,async ([client,transport])=>{
+      const release=Promise.allSettled(Array.from(sessions,async ([client,transport])=>{
         try {
           if(transport instanceof StreamableHTTPClientTransport && transport.sessionId) {
             await interruptible(AbortSignal.timeout(5000),()=>transport.terminateSession());
@@ -153,7 +184,8 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
         } finally {
           await client.close();
         }
-      })).then(results=>{
+      }));
+      closing=Promise.all([release,Promise.allSettled(tasks)]).then(([results])=>{
         if(results.some(result=>result.status==='rejected')) throw Error('MCP session cleanup was incomplete');
       });
     }

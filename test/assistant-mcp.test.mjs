@@ -120,3 +120,29 @@ test('explicitly enabled evidence detail returns only a bounded redacted snippet
   const result=body(await client.callTool({name:'evidence_detail',arguments:{path:'evidence.json',scenarioId:'s',index:0,includeBody:true}}));
   assert.match(result.item.response.snippet,/REDACTED/); assert.doesNotMatch(JSON.stringify(result),/token: known|Authorization/); assert.ok(result.item.response.snippet.length <= 2048);
 });
+
+test('native journeys bind approval to flow contents and expose offline compilation over stdio', async t=>{
+  const {client,dir}=await setup(t);
+  const path='test.yml';
+  const content='version: 1\nscenarios:\n  main:\n    steps:\n      - use: ./shared.yaml\n';
+  const flow=join(dir,'shared.yaml');
+  const call=(name,args={})=>client.callTool({name,arguments:{path,...args}});
+  await writeFile(flow,'steps: [{ai: "Click CSS #private"}]');
+  const preview=body(await call('project_preview',{content}));
+  assert.equal(preview.plan.format,'journey');
+  assert.equal(preview.plan.scenarios[0].steps,1);
+  const apply=({baseDigest,previewId})=>call('project_apply',{content,baseDigest,previewId,confirmed:true});
+  await writeFile(flow,'steps: [{ai: "Click CSS #changed"}]');
+  assert.equal((await apply(preview)).isError,true);
+  assert.equal(body(await apply(body(await call('project_preview',{content})))).applied,true);
+  assert.equal(body(await call('project_validate')).valid,true);
+  const summary=body(await call('journey_compile'));
+  assert.equal(summary.scenarios[0].steps,1);
+  assert.doesNotMatch(JSON.stringify(summary),/changed/);
+  assert.equal((await call('journey_compile',{frozen:true})).isError,true);
+  await assert.rejects(readFile(join(dir,'test.lock.yaml')),{code:'ENOENT'});
+  await writeFile(flow,'steps: [{ai: "find a private thing"}]');
+  assert.match(body(await call('journey_compile')).error,/Provider required/);
+  const unsafe=content.replace('./shared.yaml','./escape/secret.yml');
+  assert.equal(body(await call('project_preview',{content:unsafe})).valid,false);
+});

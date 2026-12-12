@@ -38,3 +38,86 @@ node ../../dist/cli.js compile --provider local --endpoint http://127.0.0.1:8080
 A schema-valid model reply can contain extra actions. Review each target and effect. The CLI requires frozen replay for provider-generated actions unless you explicitly opt into immediate execution with `--allow-generated`. Runtime AI steps still require a provider at execution time and send browser evidence. Supply only the required environment bindings with repeated `--secret NAME` and `--env NAME`. Use `--api-key-env NAME` for a provider credential.
 
 This development path supports local, finite iteration plans. Distributed control, automatic live-page compilation, hosted guest inference, and managed project synchronization still require separate qualification. The existing config-file CLI remains available for external script workloads.
+
+## Start from a browser
+
+Run these commands from the example directory with the fixture running. In the new browser, click Reserve and press Enter in your terminal. Choose a fresh output filename each time.
+
+```sh
+node ../../dist/cli.js record http://127.0.0.1:41417/record --private --output recorded.yaml
+node ../../dist/cli.js plan recorded.yaml
+```
+
+Recording captures the initial URL, clicks, text, Enter and selections in the primary tab. It does not record iframe interactions, extra tabs or manual address changes. Review selectors before replay. The fixture exposes a public recording route for this exercise. Sensitive fields use named secret bindings. Use `--private` to replace all typed values. Check the URL and selections for private data before sharing.
+
+## Diagnose and compile incrementally
+
+```sh
+node ../../dist/cli.js doctor --json
+node ../../dist/cli.js ai discover --json
+node ../../dist/cli.js compile --preview --step reserve
+node ../../dist/cli.js compile --until reserve
+node ../../dist/cli.js compile --changed
+node ../../dist/cli.js compile --frozen
+```
+
+Discovery checks executables on PATH. It cannot verify authentication. Codex and Claude adapters accept visual evidence. The agy and Cursor adapters currently handle compilation only. Doctor checks local prerequisites without contacting a provider or launching a project tool.
+
+Use one selector at a time. Choose a single scenario with `--scenario` in a multi-scenario project. Select a leaf by unique ID, path or one-based ordinal. The ordinal counts all leaves, including non-AI steps in both branches. A step selection needs a current prefix. Use `--until` to rebuild prerequisites. Finish partial work with a full compile before frozen replay. Preview can use deterministic or cached actions and fails if inference is required.
+
+## Use the Node API
+
+Run `node sdk.mjs` from the example directory with the fixture running. The [complete example](../examples/journey/sdk.mjs) imports the same planning, compilation and execution functions used by the CLI. Keep the abort signal alive for the entire run. The sample callback receives measurements as users execute. The returned report identifies the results directory. A failed operation can reject the promise, so collect results in a finally block when debugging failures.
+
+## Extend the test
+
+The library example calls JavaScript. You can also save this Python function in `price.py` next to a separate project.
+
+```python
+def total(*, quantity, cents):
+    return quantity * cents
+```
+
+```yaml
+tools:
+  price:
+    python: ./price.py
+scenarios:
+  totals:
+    steps:
+      - for-each: [1, 2]
+        as: units
+        steps:
+          - call: price.total
+            with: {quantity: "${units}", cents: 100}
+            save: total
+          - assert: {expression: "total >= 100"}
+```
+
+Run with `--trust-tools`. Each Python invocation receives keyword arguments. Executable tools use `command` and an optional `args` list. HTTP tools use `http` with a URL. An executable reads stdin and writes stdout. HTTP receives a POST. Both accept `{"schemaVersion":1,"method":"total","arguments":{"quantity":2,"cents":100}}` and return `{"schemaVersion":1,"result":200}`.
+
+To call an MCP server from a journey, declare its transport and bind a tool namespace. Replace the server command and method with ones your server provides.
+
+```yaml
+mcp:
+  servers:
+    warehouse: {command: node, args: [warehouse.mjs]}
+tools:
+  inventory: {mcp: warehouse}
+scenarios:
+  stock:
+    steps:
+      - call: inventory.lookup
+        with: {sku: book}
+        save: available
+```
+
+For Streamable HTTP, replace the command and arguments with `url`. Scope access to trusted servers. Tool calls can have external effects. Verify the outcome before retrying a failed call.
+
+Project hooks accept lists of calls at `beforeUser`, `beforeIteration`, `afterIteration` and `afterUser`. Scenarios accept `before` and `after`. Leaf steps also support `onFailure`. Within one run, users can publish and await values, increment counters, push and pop queue items, and meet at a barrier. Set timeouts so a missing participant does not stall the run.
+
+## Connect an editor agent
+
+Launch `node /absolute/path/to/dist/cli.js mcp --workspace /absolute/path/to/project` as a stdio server. Start with `project_validate` and a relative path. Call `journey_compile` with `{"path":"miniperf.yaml","frozen":true}` to check a lock offline. Omit frozen to preview deterministic compilation. Neither call executes the test.
+
+For edits to an existing file, use `project_preview` with the path and proposed content. Review the diff. Applying requires a server started with `--allow-writes`, the original content proposal, preview ID, base digest, explicit confirmation and client approval. A changed flow invalidates the preview. Use fresh previews after edits. Launch the native run through the CLI or Node API. The MCP run operator currently has a separate, restricted local workload contract.

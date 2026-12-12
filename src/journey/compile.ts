@@ -1,6 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {constants, closeSync, fstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {join, parse as parsePath} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
 import {parse, stringify} from 'yaml';
 import {z} from 'zod';
 
@@ -11,6 +12,11 @@ export interface CompileOptions {
   scenario: string;
   frozen: boolean;
   signal: AbortSignal;
+  /** Inspect only locally resolvable actions. Never contact an inference provider or write a lock. */
+  preview?: boolean;
+  step?: string;
+  until?: string;
+  changed?: boolean;
   provider?: (instruction:string) => Promise<unknown[]>;
   providerId?: string;
   onProviderActions?: (id:string,provider:string)=>void;
@@ -56,7 +62,12 @@ function readLock(path:string): Lock {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > 4_194_304) throw Error();
-    return lockSchema.parse(parse(readFileSync(fd,'utf8'),{maxAliasCount:0}));
+    const lock = lockSchema.parse(parse(readFileSync(fd,'utf8'),{maxAliasCount:0}));
+    for (const {steps} of Object.values(lock.scenarios)) {
+      if (new Set(steps.map(step=>step.id)).size !== steps.length ||
+          steps.some(step=>step.outputHash !== hash(step.actions))) throw Error();
+    }
+    return lock;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {version:1,compiler,scenarios:{}};
     throw Error('Invalid compilation lock. Restore a reviewed version or remove it and recompile.');
@@ -71,8 +82,8 @@ function publish(path:string, name:string, before:Lock, next:z.infer<typeof scen
   const latest = readLock(path);
   const old = latest.scenarios[name];
   if (latest.compiler !== compiler) throw Error('Incompatible compilation lock version');
-  if (old && hash(old) === hash(next)) return;
-  if (JSON.stringify(old) !== JSON.stringify(before.scenarios[name])) throw Error('Compilation superseded by a newer lock');
+  if (isDeepStrictEqual(old,next)) return;
+  if (!isDeepStrictEqual(old,before.scenarios[name])) throw Error('Compilation superseded by a newer lock');
   latest.scenarios[name] = next;
   const content = stringify(latest,{lineWidth:0});
   if (Buffer.byteLength(content) > 4_194_304) throw Error('Compilation lock exceeds 4 MiB');
@@ -135,11 +146,46 @@ function validate(output:unknown, instruction:string, where:string): Entry['acti
   return parsed.data;
 }
 
+const branches = (step:Record<string,unknown>) =>
+  ['steps','then','else','otherwise','do'].filter(k => Array.isArray(step[k]));
+
+/** Match before inference so a typo cannot cause a full paid compile. */
+function selection(steps:unknown[], options:CompileOptions) {
+  const {step,until,changed,frozen} = options;
+  if ([step!==undefined,until!==undefined,!!changed].filter(Boolean).length>1)
+    throw Error('Select only one of --step, --until and --changed');
+  const selector = step ?? until;
+  if (selector === undefined) return;
+  if (frozen) throw Error('Partial selectors cannot be used with frozen compilation');
+  const matches:{path:string;ordinal:number;ai:boolean}[] = [];
+  let ordinal=0;
+  function walk(list:unknown[], parent:string) {
+    for (const [index,row] of list.entries()) {
+      const path=parent+'['+index+']';
+      if (!isMap(row)) throw Error(path+': expected a step mapping');
+      const children=branches(row);
+      if (children.length) {
+        for (const key of children) walk(row[key] as unknown[],path+'.'+key);
+        continue;
+      }
+      ordinal++;
+      if (selector === String(ordinal) || selector === row.id || selector === path)
+        matches.push({path,ordinal,ai:Object.hasOwn(row,'ai')});
+    }
+  }
+  walk(steps,'steps');
+  if (!selector.trim() || matches.length!==1 || (step!==undefined && !matches[0].ai))
+    throw Error('Invalid or ambiguous step selector. Choose a unique leaf by id, path or number.');
+  return {path:matches[0].path,last:matches[0].ordinal===ordinal};
+}
+
 /** Compile before resolving any user, dataset or secret values. */
 export async function compileSteps(steps:unknown[], options:CompileOptions): Promise<unknown[]> {
   const {file,scenario:name,frozen,signal,provider} = options;
   signal.throwIfAborted();
   if (!name || Object.hasOwn(Object.prototype,name)) throw Error('Invalid compile scenario name');
+  const target=selection(steps,options);
+  let stopped=false;
   const path = lockPath(file);
   const source = readFileSync(file);
   const lock = readLock(path);
@@ -158,15 +204,17 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
   async function visit(list:unknown[], parent:string): Promise<unknown[]> {
     const result:unknown[] = [];
     for (const [index,step] of list.entries()) {
+      if (stopped) break;
       signal.throwIfAborted();
       const pathId = parent+'['+index+']';
+      stopped = target?.path === pathId;
       const where = name+'.'+pathId;
       if (!isMap(step) || !Object.hasOwn(step,'ai')) {
         if (!isMap(step)) { result.push(step); continue; }
         const copy = {...step};
-        const branches = ['steps','then','else','otherwise','do'].filter(k => Array.isArray(step[k]));
-        prefix = hash([prefix,Object.fromEntries(Object.entries(step).filter(([k])=>!branches.includes(k)))]);
-        for (const k of branches) {
+        const children = branches(step);
+        prefix = hash([prefix,Object.fromEntries(Object.entries(step).filter(([k])=>!children.includes(k)))]);
+        for (const k of children) {
           prefix = hash([prefix,k]);
           copy[k] = await visit(step[k] as unknown[],pathId+'.'+k);
         }
@@ -195,16 +243,22 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
       assertSafePrompt(instruction,where);
       const cached = prior.get(id);
       let compiled:Entry;
-      if (mode !== 'compile-on-run' && cached?.sourceHash === inputHash) {
-        if (cached.outputHash !== hash(cached.actions)) throw Error(where+': modified compilation lock');
+      const reuse = mode !== 'compile-on-run' && cached?.sourceHash === inputHash;
+      if (reuse) {
         validate(cached.actions,instruction,where);
+        if (cached.provider==='native' && !isDeepStrictEqual(cached.actions,deterministic(instruction))) {
+          throw Error(where+': modified native compilation lock');
+        }
+      }
+      if (reuse && !(options.step && stopped)) {
         compiled = cached;
       } else {
         if (frozen) throw stale(where);
+        if (options.step && !stopped) throw Error(where+': stale prerequisite. Compile through this step with --until first.');
         let output = deterministic(instruction);
         let provenance = 'native';
         if (!output) {
-          if (!provider) throw Error(where+': ambiguous instruction requires a compile provider or an explicit action');
+          if (!provider || options.preview) throw Error(where+': ambiguous instruction requires a compile provider or an explicit action');
           const directives = ai.directives ?? [];
           if (!Array.isArray(directives) || directives.some(d=>typeof d!=='string')) throw Error(where+': invalid directives');
           const prompt = [...directives,instruction].join('\n');
@@ -217,6 +271,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
           }
           signal.throwIfAborted();
           provenance = options.providerId ?? 'provider';
+          if (!provenance.trim() || provenance==='native') throw Error(where+': invalid compile provider identity');
         }
         const resolved = validate(output,instruction,where);
         compiled = {id,sourceHash:inputHash,provider:provenance,outputHash:hash(resolved),actions:resolved};
@@ -237,6 +292,13 @@ export async function compileSteps(steps:unknown[], options:CompileOptions): Pro
   signal.throwIfAborted();
   if (!source.equals(readFileSync(file))) throw Error('Project changed during compilation');
   if (frozen && hasAi && (!previous || previous.steps.length !== entries.length)) throw stale(name);
-  if (!frozen && (hasAi || previous)) publish(path,name,lock,{sourceHash,steps:entries});
+  if (!frozen && !options.preview && (hasAi || previous)) {
+    // Preserve the reviewed tail only if neither source nor compiled prefix changed.
+    // A partial digest cannot satisfy a frozen full-run check.
+    const partial = target && !target.last;
+    const unchanged = partial && previous?.sourceHash===sourceHash &&
+      entries.every((item,i)=>isDeepStrictEqual(previous.steps[i],item));
+    if (!unchanged) publish(path,name,lock,{sourceHash:partial?'partial:'+sourceHash:sourceHash,steps:entries});
+  }
   return result;
 }

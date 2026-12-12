@@ -135,6 +135,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     if (isAbsolute(key) || key==='..' || key.startsWith('..'+sep)) throw Error('Dependency outside project');
     return key.split(sep).join('/');
   };
+  let bytes=0;
   function load(ref:string, parent:string, kind:'flow'|'page'|'instruction') {
     if (typeof ref!=='string' || !ref.trim() || ref.includes('${')) throw Error(`Invalid ${kind} reference`);
     const named = kind==='flow' && /^[\w -]+$/.test(ref);
@@ -150,12 +151,14 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     } else {
       if (options.frozen || external) throw Error(`Missing immutable pin for ${key}`);
       const file = realpathSync(resolve(base,key));
-      local(file);
+      if(local(file)!==key) throw Error('Dependency symlinks are not permitted');
       const stats = statSync(file);
       if (!stats.isFile() || stats.size>limit) throw Error(`Invalid or oversized dependency ${key}`);
       content = readFileSync(file,'utf8');
     }
     if (typeof content!=='string' || Buffer.byteLength(content)>limit) throw Error(`Invalid dependency ${key}`);
+    bytes+=Buffer.byteLength(content);
+    if(bytes>8*limit||Object.keys(pins).length>=128) throw Error('Dependency limit exceeded');
     const sha256 = createHash('sha256').update(content).digest('hex');
     if (pinned && pinned.sha256!==sha256) throw Error(`Invalid digest for ${key}`);
     pins[key]={sha256,content};

@@ -58,3 +58,25 @@ test('compiled AI steps operate on the live page of the HTTP journey', {skip:!pr
   await cli('run','--frozen','--trust-tools');
   assert.ok(traffic.some(([url,header])=>url==='/product'&&header==='browser'));
 });
+
+test('SDK and CLI share offline plans, partial compilation and frozen replay',async t=>{
+  const {planJourney,compileJourney,runJourney}=await import('@maxoperf/miniperf');
+  const {base,cli,cwd,traffic,put}=await fixture(t);
+  const path=join(cwd,'miniperf.yaml');
+  await put('miniperf.yaml',{scenarios:{
+    purchase:{steps:[{if:true,then:[{request:{url:base+'/new'}}],else:[{repeat:2,do:[{id:'buy',ai:'Click CSS #buy'}]}]}]}
+  }});
+  const signal=new AbortController().signal;
+  assert.equal(planJourney(path)[0].steps,2);
+  assert.deepEqual(JSON.parse((await cli('plan','--json')).stdout).scenarios,planJourney(path));
+  await cli('compile','--preview','--step','buy');
+  await assert.rejects(readFile(join(cwd,'miniperf.lock.yaml')),{code:'ENOENT'});
+  await cli('compile','--until','1');
+  await assert.rejects(cli('compile','--frozen'),/frozen/);
+  const result=await compileJourney(path,{signal,changed:true});
+  assert.equal(result.steps,2);
+  assert.equal(traffic.length,0);
+  assert.equal((await runJourney(path,{signal,directory:join(cwd,'out'),frozen:true})).completed,1);
+  assert.equal(traffic.length,1);
+  await assert.rejects(cli('run','--preview'),/Use compile/);
+});

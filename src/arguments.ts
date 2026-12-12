@@ -27,6 +27,9 @@ export const helpText = `Usage: miniperf [options] [configs] [-aliases]
 
 Run performance tests from configuration files, URLs, scripts, or result files.
 
+  miniperf doctor [project.yaml]            Check a journey's local prerequisites
+  miniperf ai discover                       Find installed agent commands
+  miniperf record URL --output FILE          Record a browser journey
   miniperf plan|compile|run [project.yaml]   Prepare and execute native journeys
   miniperf inspect DIR   Inspect a saved run. Select samples with --tier=transaction|step|request
   miniperf assistant     Author tests and inspect results

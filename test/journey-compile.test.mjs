@@ -114,3 +114,70 @@ test('directive context reaches provider and a cancelled compilation never waits
   assert.equal(input,'Prefer semantic roles\nIdentify cart');
   assert.equal(existsSync(lock),false);
 });
+
+test('preview can inspect compiled actions without writing or invoking a provider', async t=>{
+  const {options,lock}=setup(t);
+  const preview={...options,preview:true,provider:async()=>assert.fail('provider invoked')};
+  assert.deepEqual(await compileSteps([{ai:'Click #go'}],preview),[{click:{css:'#go'}}]);
+  assert.equal(existsSync(lock),false);
+  const lines=[{id:'review',ai:'Choose cart'}];
+  await assert.rejects(compileSteps(lines,preview),/provider/i);
+  const result=await compileSteps(lines,{...options,provider:async()=>[{click:{css:'#cart'}}]});
+  const before=readFileSync(lock,'utf8');
+  assert.deepEqual(await compileSteps(lines,preview),result);
+  await compileSteps([{ai:'Click #different'}],preview);
+  assert.equal(readFileSync(lock,'utf8'),before);
+});
+
+test('step recompiles only the selected AI line and invalidates dependent work',async t=>{
+  const {options,lock}=setup(t);
+  const calls=[];
+  let css='#cart';
+  const provider=async input=>{
+    calls.push(input);
+    return [{click:{css}}];
+  };
+  const lines=[{ai:'Sign in'},{transaction:'buy',steps:[{id:'cart',ai:'Go shopping'},{ai:'Pay'}]}];
+  const result=await compileSteps(lines,{...options,provider});
+  calls.length=0;
+  const before=readFileSync(lock,'utf8');
+  const partial=await compileSteps(lines,{...options,provider,step:'cart'});
+  assert.deepEqual(calls,['Go shopping']);
+  assert.deepEqual(partial,[result[0],{transaction:'buy',steps:[result[1].steps[0]]}]);
+  assert.equal(readFileSync(lock,'utf8'),before);
+  css='#other';
+  await compileSteps(lines,{...options,provider,step:'steps[1].steps[0]'});
+  await assert.rejects(compileSteps(lines,{...options,frozen:true}),/frozen/i);
+  calls.length=0;
+  await compileSteps(lines,{...options,provider,changed:true});
+  assert.deepEqual(calls,['Pay']);
+  await compileSteps(lines,{...options,frozen:true});
+});
+
+test('until stops across branches at a leaf ordinal and incomplete locks cannot run frozen',async t=>{
+  const {options}=setup(t);
+  const lines=[{if:true,then:[{go:'https://shop.example/'},{ai:'Click #cart'}],else:[{ai:'Cancel order'}]},{ai:'Pay'}];
+  const prefix=await compileSteps(lines,{...options,until:'2'});
+  assert.deepEqual(prefix,[{if:true,then:[{go:'https://shop.example/'},{click:{css:'#cart'}}],else:[]}]);
+  await assert.rejects(compileSteps(lines,{...options,frozen:true}),/frozen/i);
+  await assert.rejects(compileSteps(lines,{...options,step:'4'}),/prerequisite/i);
+});
+
+test('invalid selectors and incompatible options fail before inference or lock publication',async t=>{
+  const {options,lock}=setup(t);
+  const steps=[{id:'hello',ai:'Go shopping'}];
+  for(const flags of [{step:'absent'},{until:'0'},{step:'hello',until:'hello'},{step:'hello',changed:true},{step:'1',frozen:true},{until:'1',frozen:true}]) {
+    await assert.rejects(compileSteps(steps,{...options,...flags,provider:async()=>assert.fail()}),/selector|frozen|select|cannot/i);
+  }
+  assert.equal(existsSync(lock),false);
+});
+
+test('tampering with a native lock entry cannot disguise a model action as native',async t=>{
+  const {options,lock}=setup(t);
+  const steps=[{ai:'Choose cart'}];
+  await compileSteps(steps,{...options,provider:async()=>[{click:{css:'#cart'}}]});
+  const doc=parse(readFileSync(lock,'utf8'));
+  doc.scenarios.cart.steps[0].provider='native';
+  writeFileSync(lock,stringify(doc));
+  await assert.rejects(compileSteps(steps,{...options,preview:true}),/modified|invalid/i);
+});

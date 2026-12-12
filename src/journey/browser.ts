@@ -130,7 +130,9 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   try {
     browser = config.cdp ? await chromium.connectOverCDP(config.cdp,{timeout}) :
       config.wsEndpoint ? await engine.connect(config.wsEndpoint,{timeout}) :
-        await engine.launch({channel,executablePath:config.executablePath,headless:config.headless ?? true,timeout});
+        // The CLI owns cancellation and must finish publishing recordings and results before exit.
+        await engine.launch({channel,executablePath:config.executablePath,headless:config.headless ?? true,
+          handleSIGINT:false,handleSIGTERM:false,timeout});
   } catch {
     signal.throwIfAborted();
     throw new Error('Cannot start ' + normalized + (config.cdp || config.wsEndpoint ?

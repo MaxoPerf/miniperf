@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {parseDocument} from 'yaml';
-import {expandFlows} from './flows.js';
+import {resolveFlows} from './flows.js';
 
 export type Fields = Record<string,unknown>;
 export function fields(value:unknown, where:string):Fields {
@@ -24,7 +24,12 @@ export interface Journey {
 }
 
 export function readProject(file:string,selected?:string,browserOverride?:string[]) {
-  const doc=parseDocument(readFileSync(file,'utf8'),{prettyErrors:false});
+  return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride);
+}
+
+export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[]) {
+  const doc=parseDocument(text,{prettyErrors:false});
+  const dependencies=new Map<string,string>();
   const issue=doc.errors[0]??doc.warnings[0];
   if(issue) throw Error(file+' at offset '+issue.pos[0]+': '+issue.code);
   const project=fields(doc.toJS({maxAliasCount:50}),'project');
@@ -45,17 +50,34 @@ export function readProject(file:string,selected?:string,browserOverride?:string
     const scenario=fields(scenarios[name],name);
     only(scenario,['steps','headers','variables','browser','browsers','hooks','ai','directives'],name);
     const ai={...fields(project.ai??{},'ai'),...fields(scenario.ai??{},'scenario.ai')};
-    const steps=expandFlows(list(scenario.steps,name+'.steps'),root,{
+    const {steps,pins}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
       mode:ai.mode as string|undefined, pages:project.pages as Record<string,string>|undefined,
       instructions:project.instructions as string[]|undefined,
       directives:[...list(project.directives??[],'directives'),...list(scenario.directives??[],'directives')] as string[]
     });
+    for(const [path,pin] of Object.entries(pins)) {
+      if(dependencies.has(path)&&dependencies.get(path)!==pin.sha256) throw Error('Dependency changed during planning');
+      dependencies.set(path,pin.sha256);
+    }
     const target=scenario.browser??project.browser??'chrome';
     const browsers=browserOverride??list(scenario.browsers??[typeof target==='string'?target:fields(target,'browser').name??'chrome'],name+'.browsers');
     if(!browsers.length||browsers.some(v=>typeof v!=='string'||!v.trim())||new Set(browsers).size!==browsers.length) throw Error(name+': expected distinct browser names');
     plans.push({name,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),iterations:positive(row.iterations??1,'iterations')});
   }
   if(!plans.length) throw Error('No matching execution');
-  return {project,root,plans,file};
+  return {project,root,plans,file,dependencies};
 }
 export type Project=ReturnType<typeof readProject>;
+
+export function countSteps(steps:unknown[]):number {
+  return steps.reduce<number>((total,step)=>{
+    const row=fields(step,'step');
+    if(row.if!==undefined) return total+countSteps(list(row.then,'then'))+countSteps(list(row.else??[],'else'));
+    if(row.transaction!==undefined||row.repeat!==undefined||row['for-each']!==undefined) return total+countSteps(list(row.steps??row.do,'steps'));
+    return total+1;
+  },0);
+}
+
+export function summarizeProject(bundle:Project) {
+  return bundle.plans.map(({name,browsers,concurrency,iterations,steps})=>({name,browsers,concurrency,iterations,steps:countSteps(steps)}));
+}
