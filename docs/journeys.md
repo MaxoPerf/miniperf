@@ -306,7 +306,7 @@ scenarios:
       - request: {url: http://127.0.0.1:41417/record, status: 200}
 ```
 
-The scheduler staggers users over two seconds and admits new iterations for a total of twelve seconds. Use `duration` for a total that includes ramp-up. An explicit `iterations` caps each user's work even if time remains. The rate limits iteration starts across all users and browsers in this execution within one process. Slow iterations can lower throughput. The deadline lets work already in progress finish.
+The scheduler staggers users over two seconds and admits new iterations for a total of twelve seconds. Use `duration` for a total that includes ramp-up. An explicit `iterations` caps each user's work even if time remains. The rate limits iteration starts across all users and browsers in this execution within one process. Slow iterations can lower throughput. The deadline lets work already in progress finish. For multiple managed workers, [set one release time](journey-internals.md#time-a-distributed-run) so the partitions share the rate, ramp and deadline.
 
 ## Keep values between visits
 

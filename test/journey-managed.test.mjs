@@ -102,7 +102,7 @@ test('reject invalid or unsafe partitions before dispatching any user',async t=>
   project.execution.forEach(row=>row.concurrency=2);
   for(const change of [{arrivalRate:2},{duration:'1s'},{'ramp-up':'1s'}]){
     await writeFile(file,stringify({...project,execution:project.execution.map(row=>({...row,...change}))}));
-    await assert.rejects(split(),/fixed iterations/i);
+    await assert.rejects(split(),/shared release/i);
   }
   await writeFile(file,stringify({...project,variables:{shared:{stock:2}}}));
   await assert.rejects(split(),/shared state/i);
@@ -143,5 +143,35 @@ test('changing variable lifetime invalidates reviewed actions before traffic',as
   project.variablesLifetime='acrossUsers';
   await writeFile(file,stringify(project));
   await assert.rejects(runJourney(file,options),/variablesLifetime/);
+  assert.deepEqual(traffic,[]);
+});
+
+test('two timed workers share release, global ramp positions, rate and duration',async t=>{
+  const {project,file,traffic,options,root,entries,put}=await fixture(t);
+  await put([entries[0]]);
+  project.scenarios.shop.steps[0].request.url+='/${user.id}';
+  project.execution=[{...project.execution[0],concurrency:4,'ramp-up':'2s',arrivalRate:2,duration:'2900ms'}];
+  await writeFile(file,stringify(project));
+  const releasedAtUnixMs=Date.now()+300;
+  const jobs=[0,1].map(index=>runJourney(file,{...options,frozen:true,directory:join(root,'part'+index),
+    assignment:{...options.assignment,runnerId:'worker-'+index,partition:{index,count:2},releasedAtUnixMs}}));
+  await new Promise(resolve=>setTimeout(resolve,100));
+  assert.deepEqual(traffic,[]);
+  const reports=await Promise.all(jobs);
+  assert.deepEqual(reports.map(r=>r.completed),[3,3]);
+  assert.ok(Date.now()>=releasedAtUnixMs+2800);
+  assert.equal(traffic.length,6);
+  assert.deepEqual(traffic.map(path=>Number(path.split('/').pop())%2),[1,0,1,0,1,0]);
+});
+
+test('timed worker rejects missing, stale and invalid release clocks before traffic',async t=>{
+  const {project,file,traffic,options,cli}=await fixture(t);
+  for(const plan of project.execution)Object.assign(plan,{concurrency:2,duration:'1s'});
+  await writeFile(file,stringify(project));
+  for(const releasedAtUnixMs of [undefined,0,-1,1.5,NaN,Date.now()-2000,Date.now()+3600000]){
+    await assert.rejects(runJourney(file,{...options,frozen:true,assignment:{...options.assignment,
+      partition:{index:0,count:2},releasedAtUnixMs}}),/release/i);
+  }
+  await assert.rejects(cli({MAXOPERF_RUN_START_RELEASED_AT:'1e3'},'--frozen','--worker-partition','0/2'),/release/i);
   assert.deepEqual(traffic,[]);
 });

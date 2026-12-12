@@ -143,3 +143,24 @@ scenarios:
     assert.ok(performance.now()-start>=139);
   }
 });
+
+test('partition ramp uses global slots even when the previous execution rotated ownership',async()=>{
+  const start=performance.now();
+  const {admit}=createPacer(parsePacing({'ramp-up':'500ms'}),2,new AbortController().signal,
+    undefined,{first:1,stride:2,total:5,start});
+  const times=await Promise.all([0,1].map(async index=>{
+    assert.equal(await admit(index,1),true);
+    return performance.now()-start;
+  }));
+  assert.ok(times[0]>=99 && times[1]>=299);
+});
+
+test('a late partition skips missed rate slots instead of catching up',async()=>{
+  const now=performance.now();
+  const {admit}=createPacer(parsePacing({arrivalRate:2,duration:'4s'}),1,new AbortController().signal,
+    undefined,{first:0,stride:2,total:2,start:now-1550});
+  assert.equal(await admit(0,1),true);
+  assert.ok(performance.now()-now>=449);
+  assert.equal(await admit(0,2),true);
+  assert.ok(performance.now()-now>=1449);
+});

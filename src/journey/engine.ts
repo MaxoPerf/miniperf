@@ -360,6 +360,10 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   const hooks=lifecycle(project,root,signal,runTools,()=>state,()=>({run}));
   try {
     return await hooks.phase('Run',async()=>{
+      const release=assignment?.releasedAtUnixMs;
+      const start=release!==undefined&&partition.count>1?performance.now()+(release-Date.now()):undefined;
+      if(start!==undefined&&plans.some(plan=>plan.pacing.durationMs!==null&&start+plan.pacing.durationMs<=performance.now()))
+        throw Error('Managed release window already ended');
       const jobs=plans.map(async plan=>{
         // Stripe the globally numbered user slots across workers, including browser matrices.
         const first=(partition.index-id%partition.count+partition.count)%partition.count;
@@ -368,7 +372,8 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         const offset=id;
         id+=size;
         localUsers+=slots;
-        const pacer=createPacer(plan.pacing,slots,signal,options.drainSignal);
+        const pacer=createPacer(plan.pacing,slots,signal,options.drainSignal,
+          start===undefined?undefined:{start,first,stride:partition.count,total:size});
         const actorId='journey-'+plan.scenarioId;
         if(options.controls&&assignment&&plan.scenarioId){
           options.controls.registerNative(actorId,{runnerId:assignment.runnerId,scenarioId:plan.scenarioId},pacer.control);

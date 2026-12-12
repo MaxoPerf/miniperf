@@ -128,7 +128,24 @@ Use one frozen project revision, one manifest and one run ID across the entire g
 
 The first worker runs users 1 and 3. The second runs user 2. Expect six completed iterations in total. User numbering continues across browser slots and executions. Dataset rows are divided by the same zero-based remainder. With per-iteration allocation, size each slice for its own busiest worker. Supply each index exactly once. A duplicate index repeats load and missing indices leave gaps. An unpartitioned worker runs the entire project.
 
-Every execution must have at least as many user slots (concurrency times browsers) as workers. Timed pacing, browser overrides, shared actions and variables, run hooks, tool declarations and runtime AI require a single worker. This avoids multiplying rate limits or isolating state that must be shared. This mode does not synchronize start times.
+Every execution must have at least as many user slots (concurrency times browsers) as workers. Browser overrides, shared actions and variables, run hooks, tool declarations and runtime AI require a single worker.
+
+### Time a distributed run
+
+For a ramp, arrival rate or duration, supply the **same release timestamp** to every partition. Use Unix milliseconds in `MAXOPERF_RUN_START_RELEASED_AT` or `assignment.releasedAtUnixMs` in the SDK. Keep clocks synchronized. Set the timestamp once in the launcher before starting either process. A time up to 60 seconds ahead gives workers time to load their projects. The engine converts this timestamp to a monotonic clock once. Missing or invalid timestamps and expired duration windows fail before test traffic.
+
+```yaml
+execution:
+  - scenario: shop
+    concurrency: 4
+    ramp-up: 2s
+    arrivalRate: 2
+    duration: 10s
+```
+
+With two workers and fast requests, the first worker takes slots at 0, 1, 2 seconds and so on. The second takes 0.5, 1.5, 2.5 seconds and so on. The target is 20 iterations total. Ramp positions use the user's index across all browsers in the execution. The rate applies per execution. An idle or late worker skips missed slots. Workers do not borrow unused slots, so a slow request, an uneven split or a late launch can reduce the achieved rate. Time spent launching after release counts against duration. When the window closes, active iterations finish.
+
+To reproduce the scheduling checks run `node --test test/journey-managed.test.mjs test/journey-pacing.test.mjs` after building. If requests start late, compare each worker's clock and launch time to the release timestamp before changing the requested rate.
 
 
 The run ID supplies `${run.id}`. The writer emits managed v1 KPIs and errors with the assigned scenario identity. The supervisor owns authentication, run and worker attribution on the transport, and delivery. A local manifest grants no cloud permissions. To inspect an assertion failure, keep both LDJSON files even when the CLI exits unsuccessfully.

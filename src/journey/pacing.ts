@@ -31,11 +31,15 @@ export function parsePacing(row: Record<string,unknown>) {
 }
 
 /** One pacer per plan. Only admission waits are timed, so a deadline never interrupts a step. */
-export function createPacer(settings:ReturnType<typeof parsePacing>, users:number, parent:AbortSignal, runDrain?:AbortSignal) {
+export function createPacer(settings:ReturnType<typeof parsePacing>, users:number, parent:AbortSignal, runDrain?:AbortSignal,
+  group?:{start:number;first:number;stride:number;total:number}) {
   if(!Number.isSafeInteger(users) || users<1) throw Error('Expected positive number of users');
-  const start=performance.now();
+  const start=group?.start??performance.now();
   const deadline=start+(settings.durationMs??Infinity);
   const interval=settings.arrivalRate===null ? 0 : 1000/settings.arrivalRate;
+  // Each partition takes every Nth arrival. Never multiply a project rate by worker count.
+  const stride=group?.stride??1;
+  const period=interval*stride;
   const pending=new Set<number>();
   const drain=new AbortController();
   const stopped=runDrain?AbortSignal.any([runDrain,drain.signal]):drain.signal;
@@ -80,7 +84,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
       return {status:'applied',observed:snapshot()};
     }
   };
-  let next=start;
+  let next=start+(group?.first??0)*interval;
   let queue=Promise.resolve();
 
   async function waitUntil(at:number) {
@@ -93,14 +97,22 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
   async function takeSlot() {
     signal.throwIfAborted();
     if(performance.now()>=deadline) return false;
-    await waitUntil(Math.min(next,deadline));
-    signal.throwIfAborted();
-    while(gate) await gate;
-    signal.throwIfAborted();
+    for(;;){
+      // Keep each worker on the shared grid after a late start or pause. Allow
+      // timer jitter at the boundary without replaying a backlog of missed slots.
+      const late=performance.now()-next-Math.min(100,interval/4);
+      if(group&&late>0)next+=Math.ceil(late/period)*period;
+      await waitUntil(Math.min(next,deadline));
+      signal.throwIfAborted();
+      if(!gate)break;
+      while(gate)await gate;
+      signal.throwIfAborted();
+      if(!group||performance.now()>=deadline)break;
+    }
     const now=performance.now();
     if(now>=deadline) return false;
     // Allow at most one millisecond of timer jitter, never bank slots from idle periods.
-    next=Math.max(next,now-1)+interval;
+    next=group?next+period:Math.max(next,now-1)+interval;
     admitted++;
     return true;
   }
@@ -115,8 +127,10 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     if(pending.has(userIndex)) throw Error('Admission already pending for user '+userIndex);
     pending.add(userIndex);
     try {
-      if(iteration===1 && settings.rampMs && userIndex)
-        await waitUntil(start+settings.rampMs*userIndex/users);
+      if(iteration===1 && (group||settings.rampMs)){
+        const globalIndex=(group?.first??0)+userIndex*stride;
+        await waitUntil(start+settings.rampMs*globalIndex/(group?.total??users));
+      }
       // A journey of synchronous steps must still let timers and cancellation run.
       if(iteration%256===0) await yieldTurn(undefined,{signal});
       signal.throwIfAborted();

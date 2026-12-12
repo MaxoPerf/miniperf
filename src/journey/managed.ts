@@ -2,9 +2,12 @@ import {readFile} from 'node:fs/promises';
 import {parseScenarioManifest} from '../scenario-manifest.js';
 import type {Project} from './project.js';
 
-export interface Assignment {runId:string;runnerId:string;manifestPath:string;partition?:{index:number;count:number}}
+export interface Assignment {runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
 
 function validate(assignment:Assignment) {
+  const epoch=assignment.releasedAtUnixMs;
+  if(epoch!==undefined&&(!Number.isSafeInteger(epoch)||epoch<=0||epoch>Date.now()+60000))
+    throw Error('Invalid managed release time');
   const p=assignment.partition;
   if(p!==undefined&&(!p||!Number.isSafeInteger(p.index)||!Number.isSafeInteger(p.count)||
     p.index<0||p.index>=p.count||p.count<2||p.count>10000)) throw Error('Invalid worker partition');
@@ -18,13 +21,18 @@ export function assignmentFromEnv():Assignment|undefined {
   const {MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerId,MAXOPERF_SCENARIO_MANIFEST:manifestPath}=process.env;
   if(runId===undefined&&runnerId===undefined&&manifestPath===undefined) return;
   const assignment={runId:runId??'',runnerId:runnerId??'',manifestPath:manifestPath??''};
+  const release=process.env.MAXOPERF_RUN_START_RELEASED_AT;
+  if(release!==undefined){
+    if(!/^[1-9]\d*$/.test(release))throw Error('Invalid managed release time');
+    Object.assign(assignment,{releasedAtUnixMs:Number(release)});
+  }
   validate(assignment);
   return assignment;
 }
 
 // Bind to execution order, even when two executions reference the same scenario.
 export async function bindAssignment({plans,project}:Project,input:Assignment) {
-  const {runId,runnerId,manifestPath}=input;
+  const {runId,runnerId,manifestPath,releasedAtUnixMs}=input;
   validate(input);
   const partition=input.partition&&{...input.partition};
   if(partition){
@@ -34,8 +42,15 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
       if(plan.concurrency*plan.browsers.length<partition.count)
         throw Error('Worker count exceeds users in '+plan.name);
       const {arrivalRate,rampMs,durationMs}=plan.pacing;
-      if(arrivalRate!==null||rampMs||durationMs!==null||plan.resolution.some(step=>step.mode==='runtime'))
-        throw Error('Worker partitions require fixed iterations without runtime AI or timed pacing');
+      if(plan.resolution.some(step=>step.mode==='runtime'))
+        throw Error('Runtime AI requires one worker');
+      if(arrivalRate!==null||rampMs||durationMs!==null){
+        if(releasedAtUnixMs===undefined)throw Error('Timed partitions require a shared release time');
+        if(durationMs!==null&&Date.now()-releasedAtUnixMs>=durationMs)
+          throw Error('Managed release window already ended');
+        if(arrivalRate!==null&&!Number.isFinite(1000/arrivalRate*partition.count))
+          throw Error('Invalid partition arrivalRate');
+      }
     }
   }
   const entries=parseScenarioManifest(await readFile(manifestPath,'utf8'));
@@ -49,5 +64,5 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
       throw Error('Managed manifest does not match journey execution '+executionIndex);
     plan.scenarioId=scenarioId;
   }
-  return {runId,runnerId,partition};
+  return {runId,runnerId,partition,releasedAtUnixMs};
 }
