@@ -4,4 +4,4 @@ scenarios:
     steps:
       - go: http://127.0.0.1:8080/interactive.html
       - click: {css: button}
-      - assertText: {css: p, expected: Sam}
+      - assertText: {locators: [{by: css, value: "#reader"}, {by: css, value: p}], expected: Sam}

@@ -263,8 +263,8 @@ for (const {id,producers,consumers,changes,shape} of inferenceSchemas) {
   entries.push({id,version:'1.0.0',owner:'miniperf-sdk',producers,consumers,schema,
     digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),changes});
 }
-for(const {kind,schema,changes} of journeyContracts) {
-  entries.push({id:'journey-'+kind,version:'1.0.0',owner:'miniperf',
+for(const {kind,schema,changes,version} of journeyContracts) {
+  entries.push({id:'journey-'+kind,version:version??'1.0.0',owner:'miniperf',
     producers:kind==='project'?['editor','cli']:['cli','sdk'],consumers:['cli','sdk','mcp'],
     schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),changes});
 }
@@ -329,6 +329,7 @@ export function inferVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project' && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length)return '1.1.0';
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
@@ -361,6 +362,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project' && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length)return '1.1.0';
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   const item = value as Partial<ErrorBodyItem> | null;
@@ -378,6 +380,11 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
   let additive = false, metadata = false, breaking = false;
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const walk = (a: Schema, b: Schema, path: string) => {
+    // A union retaining the entire former shape accepts every old document.
+    if(Object.keys(b).every(k=>k==='anyOf'||k==='description')&&Array.isArray(b.anyOf)&&b.anyOf.some(x=>same(x,a))){
+      additive=true;
+      return;
+    }
     const oldProps = (a.properties ?? {}) as Record<string, Schema>;
     const newProps = (b.properties ?? {}) as Record<string, Schema>;
     for (const key of Object.keys(oldProps)) {
@@ -389,6 +396,10 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
     for (const key of newRequired) if (!oldRequired.includes(key)) { errors.push(`${path}/${key} newly required`); breaking = true; }
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
       if (key === 'properties' || key === 'required') continue;
+      if(key==='$defs'&&a[key]&&b[key]&&!same(a[key],b[key])){
+        walk({properties:a[key]},{properties:b[key]},path+'/$defs');
+        continue;
+      }
       if (same(a[key], b[key])) continue;
       if (['title', 'description', 'examples', 'default', '$id', 'x-since', 'deprecated'].includes(key)) {
         if (key === 'default') { errors.push(`${path} default changed`); breaking = true; }

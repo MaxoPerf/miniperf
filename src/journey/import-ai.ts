@@ -147,7 +147,7 @@ function convert(input: string | readonly AIEditorLine[]) {
     if (row?.pin) {
       if (!/^click\s/i.test(instruction)) fail(line, 'A locator pin needs an explicit Click instruction.');
       ai.action = 'act';
-      ai.compiled = { click: { locators: row.pin } };
+      ai.compiled = [{ click: { locators: row.pin } }];
     }
     body.push({ id, ...metadata, ai });
   }

@@ -8,5 +8,5 @@ scenarios:
       - id: reserve
         ai: Click Reserve book
       - assertText:
-          css: "#status"
+          locators: [{by: id, value: status}, {by: css, value: "output"}]
           expected: Reserved

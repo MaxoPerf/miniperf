@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.0.0",
+  "$id": "urn:miniperf:journey-project:1.1.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -1251,7 +1251,118 @@
           ]
         },
         "compiled": {
-          "type": "object"
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "click": {
+                    "anyOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    ]
+                  },
+                  "type": {
+                    "type": "object"
+                  },
+                  "storeText": {
+                    "anyOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    ]
+                  },
+                  "storeValue": {
+                    "anyOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    ]
+                  },
+                  "assertText": {
+                    "type": "object"
+                  },
+                  "assertValue": {
+                    "type": "object"
+                  },
+                  "assertTitle": {
+                    "type": "object"
+                  },
+                  "assertPageContains": {
+                    "type": "object"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "click"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "type"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "storeText"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "storeValue"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "assertText"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "assertValue"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "assertTitle"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "assertPageContains"
+                    ]
+                  }
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 40
+            }
+          ],
+          "description": "Run each action in order. Within one action, locators are ordered alternatives for one element."
         },
         "input": {},
         "tools": {

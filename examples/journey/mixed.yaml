@@ -17,4 +17,4 @@ scenarios:
           - assertTitle: {expected: Library}
           - id: reserve
             ai: Click Reserve book
-          - assertText: {css: '#status', expected: Reserved}
+          - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}

@@ -3,4 +3,7 @@ match:
   title: Library
 elements:
   reserve-book: {role: button, name: Reserve book}
-  status: {css: "#status"}
+  status:
+    locators:
+      - {by: id, value: reservation-status}
+      - {by: css, value: "output#status"}

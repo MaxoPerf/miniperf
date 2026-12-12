@@ -299,7 +299,16 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
   }
   // The page owns only the locator. The test owns the action and all values,
   // even when a runtime decision leaves the compiled alternative inactive.
-  function bindAlternative(ai:Fields,path:string){
+  function bindAlternative(ai:Fields,path:string):Fields{
+    if(Array.isArray(ai.compiled)){
+      const compiled=ai.compiled.map((item,index)=>{
+        if(!record(item))return item;
+        const {id,...fields}=item;
+        const resolved=bindAlternative({compiled:fields},path+'.ai.compiled['+index+']').compiled;
+        return id===undefined?resolved:{id,...resolved as Fields};
+      });
+      return {...ai,compiled};
+    }
     if(!record(ai.compiled)||Object.keys(ai.compiled).length!==1)return ai;
     const [action,field]=Object.entries(ai.compiled)[0];
     if(!['click','storeText','storeValue','type','assertText','assertValue'].includes(action))return ai;

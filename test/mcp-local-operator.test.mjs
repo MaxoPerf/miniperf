@@ -228,7 +228,7 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
   const request={request:{url:origin+'/api',extract:{reader:'$.name'}}};
   const go={go:origin+'/page'};
   const steps=[request,go,{click:{css:'summary'}},{storeText:{css:'p'},save:'label'},
-    {assertText:{css:'p',expected:'${reader}'}}];
+    {assertText:{locators:[{by:'css',value:'#missing'},{by:'css',value:'p'}],expected:'${reader}'}}];
   const prompts=[];
   let consent=false,change=false;
   const {ok,denied,endInput,pid}=await connect(t,dir,null,async message=>{

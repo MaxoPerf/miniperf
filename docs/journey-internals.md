@@ -305,3 +305,9 @@ The live driver inspects each eligible AI click before dispatch. It matches page
 An agent can compare a reviewed stamp with `planJourney(file, {explain: true})` under `pageUses` after the author accepts the binding. Check the scenario, target and step path as well. A matching stamp only identifies the selector definition. Run the journey again to verify the intended element still responds. The ordinary lock includes only dependencies used by the journey.
 
 When you [bind a compiled AI action](journeys.md#bind-an-ai-action-to-a-page-map), flow expansion resolves the named element before validating the alternative. The resolver records the same path and stamp used for an ordinary browser step. It checks the locator independently so a page file cannot supply an expected value, input or hook. The action validator then checks the operation against the declared AI intent. Runtime mode retains the source and dependency checks and strips the inactive action before evaluation. The [repair example](../examples/journey/repair.mjs) changes only the compiled Buy selector while keeping the neighboring Cancel step and the AI resolution intact.
+
+### Ordered compiled actions
+
+The project 1.1.0 schema accepts a list in `ai.compiled`. The YAML file still uses `version: 1`. A single mapping stays readable under 1.0.0. The compiler validates all children before the browser starts. The source digest includes child order, inputs, expectations and locator priority. Changing any of them invalidates frozen replay.
+
+A sequence becomes a transaction with one measured step per action. Local hooks surround the group once. Child IDs use the parent ID and a local name or ordinal. Live compilation dispatches the same children in order through the parent browser session. A named page binding records the source path, including the zero-based list index. Runtime selection strips the entire alternative. A failed runtime evaluation never dispatches a compiled fallback.

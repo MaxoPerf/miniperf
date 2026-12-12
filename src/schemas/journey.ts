@@ -1,3 +1,4 @@
+import {maxCompiledActions} from '../journey/twin.js';
 import { archiveSchema, lockSchema } from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
@@ -247,7 +248,23 @@ export const journeySchema = {
   },
 };
 
+const compiledKeys=['click','type','storeText','storeValue','assertText','assertValue','assertTitle','assertPageContains'];
+const compiledItem={
+  ...object({id:string,...Object.fromEntries(compiledKeys.map(key=>[key,
+    ['click','storeText','storeValue'].includes(key)?{anyOf:[mapping,string]}:mapping]))}),
+  ...one(compiledKeys),
+};
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.1.0' as const,
+    changes:'Allow ordered compiled actions with optional child IDs and repeated assertions.',
+    schema:{...journeySchema,$id:'urn:miniperf:journey-project:1.1.0',
+      $defs:{...journeySchema.$defs,ai:{...ai,properties:{...ai.properties,
+        compiled:{anyOf:[mapping,{...list(compiledItem),minItems:1,maxItems:maxCompiledActions}],
+          description:'Run each action in order. Within one action, locators are ordered alternatives for one element.'}
+      }}}
+    }
+  },
   {
     kind: 'project',
     schema: journeySchema,

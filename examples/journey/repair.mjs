@@ -15,7 +15,7 @@ scenarios:
         ai:
           action: act
           instruction: Buy the item
-          compiled: {click: cart.buy}
+          compiled: [{click: cart.buy}]
       - click: cart.cancel
 `);
   await writeFile(page,'elements: {buy: {css: "#buy"}, cancel: {css: "#cancel"}}');

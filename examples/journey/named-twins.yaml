@@ -11,10 +11,11 @@ scenarios:
           action: act
           instruction: Click the Reserve book button
           compiled:
-            click: library.reserve-book
+            - click: library.reserve-book
       - id: check-reservation
         ai:
           action: assert
-          instruction: Check that the library shows Reserved
+          instruction: Verify the status and the Reserve book button label
           compiled:
-            assertText: {target: library.status, expected: Reserved}
+            - assertText: {target: library.status, expected: Reserved}
+            - assertText: {target: library.reserve-book, expected: Reserve book}

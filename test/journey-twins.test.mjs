@@ -95,7 +95,7 @@ test('live compile and frozen replay use typed, read and assertion alternatives 
     {go:'http://127.0.0.1:'+server.address().port},
     pin('type',{type:{locators:[{by:'id',value:'name'}],text:'Ada'}},{input:'Ada'}),
     pin('act',{click:{role:'button',name:'Send'}}),
-    {...pin('read',{storeText:{css:'output'}}),save:'answer'},
+    {...pin('read',[{id:'output',storeText:{css:'output'}}]),save:'answer'},
     pin('assert',{assertValue:{css:'input',expected:'${answer}'}}),
     pin('assert',{assertText:{css:'output',expected:'Ada'}}),
     pin('assert',{assertTitle:{expected:'Shop'}}),
@@ -175,4 +175,62 @@ test('named AI targets cannot supply assertion values, input or extra actions',a
     await writeFile(file,stringify({pages:{cart:'shop.yaml.map'},scenarios:{shop:{steps:[{ai}]}}}));
     assert.throws(()=>planJourney(file),/compiled|locator/);
   }
+});
+
+test('ordered pins validate every child, retain parent hooks and strip inactive alternatives',async t=>{
+  const {options,put,file}=await setup(t);
+  const check={assertText:{css:'output',expected:'Ada'}};
+  const ai={instruction:'Check results',mode:'compiled',action:'assert',compiled:[{id:'one',...check},check]};
+  const step={id:'verify',ai,hooks:{before:[]}};
+  const [group]=await compileSteps([step],options);
+  assert.deepEqual(group,{id:'verify',transaction:'verify',hooks:step.hooks,steps:[{id:'verify.one',...check},{id:'verify.2',...check}]});
+  const [partial]=await compileSteps([step],{...options,until:'verify.one'});
+  assert.deepEqual(partial.steps,group.steps.slice(0,1));
+  assert.deepEqual(await compileSteps([step],{...options,step:'steps[0].ai.compiled[1]'}),[group]);
+  ai.mode='runtime';
+  await assert.rejects(compileSteps([step],{...options,until:'verify.one'}),/inactive/);
+  const [active]=await compileSteps([step],options);
+  assert.equal('compiled' in active.ai,false);
+  for(const compiled of [[],[check,null],[check,{click:{css:'button'}}],[check,{call:'x.y'}],
+    [{id:'dup',...check},{id:'dup',...check}],[{...check,hooks:{}}],Array(41).fill(check)]){
+    await put({ai:{...ai,compiled}});
+    assert.throws(()=>planJourney(file),/compiled/);
+    await assert.rejects(compileSteps([{ai:{...ai,compiled}}],options),/compiled/);
+  }
+});
+
+test('mixed pins and repeated assertions select by priority, stop on mismatch and replay offline',{
+  timeout:45000,skip:!process.env.MINIPERF_TEST_CHROME
+},async t=>{
+  const {runJourney}=await import('@maxoperf/miniperf');
+  const {createServer}=await import('node:http');
+  const {file,options:{signal}}=await setup(t);
+  const server=createServer((req,res)=>res.writeHead(200,{'content-type':'text/html'}).end(
+    '<input id="a"><input id="b"><button onclick="document.querySelector(\'output\').textContent=a.value+b.value">Send</button><output></output>'));
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>server.close());
+  await writeFile(file+'.map',stringify({elements:{result:{locators:[{by:'id',value:'missing'},{by:'css',value:'output'}]}}}));
+  const status={id:'status',assertText:{target:'form.result',expected:'Ada'}};
+  const steps=[{go:'http://127.0.0.1:'+server.address().port},
+    {id:'send',ai:{instruction:'Enter two names and send',action:'act',compiled:[
+      {type:{css:'#a',value:'A'}},{type:{locators:[{by:'id',value:'b'}],value:'da'}},{click:{css:'button'}},status]}},
+    {id:'confirmed',ai:{action:'assert',instruction:'Check form',compiled:[
+      {id:'result',assertText:{locators:[{by:'css',value:'output'},{by:'css',value:'button'}],expected:'Ada'}},
+      {id:'button',assertText:{css:'button',expected:'Send'}},status]}}];
+  const write=()=>writeFile(file,stringify({pages:{form:'shop.yaml.map'},browser:{executablePath:process.env.MINIPERF_TEST_CHROME,timeout:'1s'},
+    scenarios:{shop:{ai:{mode:'compiled'},steps}}}));
+  await write();
+  assert.equal(planJourney(file,{explain:true})[0].pageUses.length,2);
+  await compileJourney(file,{signal,live:true,trustTools:true});
+  const samples=[];
+  const run=directory=>runJourney(file,{signal,trustTools:true,frozen:true,directory:file+directory,sample:s=>samples.push(s)});
+  assert.equal((await run('.ok')).completed,1);
+  assert.deepEqual(samples.filter(s=>s.stepLabel?.startsWith('confirmed.')).map(s=>s.stepLabel),['confirmed.result','confirmed.button','confirmed.status']);
+  steps[2].ai.compiled[0].assertText.expected='Send';
+  await write();
+  await assert.rejects(run('.stale'),/stale/);
+  await compileJourney(file,{signal});
+  samples.length=0;
+  await run('.failed').catch(e=>assert.match(e.message,/fail|assert/i));
+  assert.deepEqual(samples.filter(s=>s.stepLabel?.startsWith('confirmed.')).map(s=>[s.stepLabel,s.outcome]),[['confirmed.result','failed_assertion']]);
 });

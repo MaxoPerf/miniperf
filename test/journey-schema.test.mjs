@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { catalog, validate, inferVersion } from '../dist/schemas/index.js';
 
 const id = 'journey-project';
-const errors = (value) => validate(id, '1.0.0', value);
+const errors = (value) => validate(id, '1.1.0', value);
 test('editor and CLI expose the registered schema offline and all standalone project examples conform', async () => {
   const schema = catalog.find((e) => e.id === id)?.schema;
   assert.ok(schema);
@@ -33,7 +33,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
       [],
       name + ': ' + errors(project).slice(0, 4).join(', '),
     );
-    assert.equal(inferVersion(id, project), '1.0.0');
+    assert.equal(inferVersion(id, project), ['twins.yaml','named-twins.yaml'].includes(name)?'1.1.0':'1.0.0');
   }
   assert.ok(count >= 20);
 });
@@ -148,4 +148,15 @@ test('actual compiled actions and packed files validate with their own versioned
   );
   lock.scenarios.browse.steps[0].actions = [{ scriptEval: 'never' }];
   assert.ok(validate('journey-lock', '1.0.0', lock).length);
+});
+
+test('ordered pins use the additive project schema while single mappings keep their historical version',()=>{
+  const item={assertText:{locators:[{by:'css',value:'.receipt'}],expected:'Renewed'}};
+  const project=compiled=>({scenarios:{shop:{steps:[{ai:{action:'assert',instruction:'Verify',compiled}}]}}});
+  assert.equal(inferVersion(id,project(item)),'1.0.0');
+  assert.equal(inferVersion(id,project([item,item])),'1.1.0');
+  assert.ok(validate(id,'1.0.0',project([item])).length);
+  assert.deepEqual(errors(project([item,item])),[]);
+  for(const list of [[],[{}],[{...item,click:{css:'button'}}],[{call:'tool.x'}],Array(41).fill(item)])
+    assert.ok(errors(project(list)).length);
 });

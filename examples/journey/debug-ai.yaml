@@ -21,4 +21,4 @@ scenarios:
           mode: runtime
           action: assert
           instruction: The status says fixture-result
-      - assertText: {css: p, expected: "${status}"}
+      - assertText: {locators: [{by: css, value: "#reader"}, {by: css, value: p}], expected: "${status}"}

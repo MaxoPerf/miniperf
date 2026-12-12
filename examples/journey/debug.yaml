@@ -10,4 +10,4 @@ scenarios:
       - click: {css: summary}
       - storeText: {css: p}
         save: displayed
-      - assertText: {css: p, expected: "${reader}"}
+      - assertText: {locators: [{by: css, value: "#reader"}, {by: css, value: p}], expected: "${reader}"}

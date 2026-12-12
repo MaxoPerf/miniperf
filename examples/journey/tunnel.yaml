@@ -7,5 +7,5 @@ scenarios:
       - go: "${tunnel.library}/record"
       - ai: "Click #reserve"
       - assertText:
-          css: "#status"
+          locators: [{by: id, value: status}, {by: css, value: "output"}]
           expected: Reserved

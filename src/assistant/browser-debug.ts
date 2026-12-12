@@ -18,6 +18,8 @@ import type {AssistantService} from './service.js';
 
 const css=z.string().regex(/^[.#]?[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 const element=z.strictObject({css});
+const fallback=z.strictObject({locators:z.array(z.strictObject({by:z.literal('css'),value:css})).min(1).max(100)});
+const target=z.union([element,fallback]);
 const variable=z.string().regex(/^[A-Za-z]\w{0,47}$/);
 type DebugAI={origin:string;model:string};
 const instruction=z.string().trim().min(1).max(512);
@@ -31,9 +33,9 @@ const step=z.union([
     extract:z.record(variable,z.string().regex(/^\$\.[A-Za-z]\w{0,47}$/)).optional()
   })}),
   z.strictObject({go:z.string()}),
-  z.strictObject({click:element}),
-  z.strictObject({storeText:element,save:variable}),
-  z.strictObject({assertText:element.extend({expected:z.string().max(128)})})
+  z.strictObject({click:target}),
+  z.strictObject({storeText:target,save:variable}),
+  z.strictObject({assertText:z.union([element.extend({expected:z.string().max(128)}),fallback.extend({expected:z.string().max(128)})])})
 ]);
 const source=z.strictObject({
   version:z.literal(1).optional(),name:z.string().optional(),
@@ -231,8 +233,16 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
             status.action=action(s);
             delete status.matches;
             status.revision++;
-            const selector='click'in s?s.click.css:'assertText'in s?s.assertText.css:'storeText'in s?s.storeText.css:undefined;
-            if(page&&selector)status.matches=await page.locator(selector).count();
+            const spec='click'in s?s.click:'assertText'in s?s.assertText:'storeText'in s?s.storeText:undefined;
+            let selector:string|undefined;
+            if(page&&spec){
+              const choices='css' in spec?[spec.css]:spec.locators.map(item=>item.value);
+              for(const choice of choices){
+                selector=choice;
+                status.matches=await page.locator(choice).count();
+                if(status.matches)break;
+              }
+            }
             signal.throwIfAborted();
             if(status.state==='pausing'){
               // Capture once, before releasing the pause to the client. Never run

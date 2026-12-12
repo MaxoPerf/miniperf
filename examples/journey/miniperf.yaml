@@ -22,5 +22,5 @@ scenarios:
           - id: reserve
             ai: "Click CSS #reserve"
           - assertText:
-              css: "#status"
+              locators: [{by: id, value: status}, {by: css, value: "output"}]
               expected: Reserved

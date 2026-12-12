@@ -115,7 +115,7 @@ test('structured drafts retain original identities, explicit guidance and review
     directives: ['Use the catalog'],
     ai: {
       instruction: 'Click Reserve',
-      compiled: { click: { locators: source[1].pin } },
+      compiled: [{ click: { locators: source[1].pin } }],
       action: 'act',
     },
   });

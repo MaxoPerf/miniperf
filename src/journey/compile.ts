@@ -222,7 +222,7 @@ function selection(steps:unknown[], options:CompileOptions) {
   const selector = step ?? until;
   if (selector === undefined) return;
   if (frozen) throw Error('Partial selectors cannot be used with frozen compilation');
-  const matches:{path:string;ordinal:number;ai:boolean}[] = [];
+  const matches:{path:string;ordinal:number;ai:boolean;child?:number;count?:number}[] = [];
   let ordinal=0;
   function walk(list:unknown[], parent:string) {
     for (const [index,row] of list.entries()) {
@@ -236,12 +236,22 @@ function selection(steps:unknown[], options:CompileOptions) {
       ordinal++;
       if (selector === String(ordinal) || selector === row.id || selector === path)
         matches.push({path,ordinal,ai:Object.hasOwn(row,'ai')});
+      if(isMap(row.ai)&&Array.isArray(row.ai.compiled)){
+        const count=row.ai.compiled.length;
+        for(const [child,item] of row.ai.compiled.entries()){
+          const suffix=isMap(item)?item.id:undefined;
+          if(selector===path+'.ai.compiled['+child+']'||selector===(row.id??path)+'.'+(suffix??child+1))
+            matches.push({path,ordinal,ai:true,child,count});
+        }
+      }
     }
   }
   walk(steps,'steps');
   if (!selector.trim() || matches.length!==1 || (step!==undefined && !matches[0].ai))
     throw Error('Invalid or ambiguous step selector. Choose a unique leaf by id, path or number.');
-  return {path:matches[0].path,last:matches[0].ordinal===ordinal};
+  const match=matches[0];
+  return {path:match.path,child:match.child,last:match.ordinal===ordinal&&
+    (match.child===undefined||match.child+1===match.count)};
 }
 
 function dependencyDrift(before:Record<string,string>, after:Record<string,string>) {
@@ -350,6 +360,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       // source, prefix and dependency matches when the author restores that mode.
       if(cached&&(mode==='runtime'||pinnedAction)) inactive.push(cached);
       if (mode === 'runtime') {
+        if(stopped&&target?.child!==undefined)throw Error(where+': compiled action is inactive in runtime mode');
         const {compiled:_,...runtime}=ai;
         const active={...step,ai:{...runtime,mode}};
         options.onRuntimeStep?.(active,pathId,String(ai.action));
@@ -363,11 +374,22 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       }
       if(pinnedAction){
         const {ai:_,mode:__,directives:___,instructions:____,...metadata}=step;
-        const active={...metadata,...pinnedAction};
+        const grouped=pinnedAction.length>1||pinnedAction[0].id!==undefined;
+        const selected=stopped&&target?.child!==undefined?pinnedAction.slice(0,target.child+1):pinnedAction;
+        const children=selected.map(({action,id:child},i)=>grouped
+          ?{id:id+'.'+(child??i+1),...(ai.action==='read'?{save:step.save}:{}),...action}
+          :{...metadata,...action});
+        const active=grouped
+          ?{...metadata,transaction:metadata.label??id,steps:children}
+          :children[0];
         let announced=false;
         jobs.set(pathId,async execute=>{
           if(!announced){progress('pinned');announced=true;}
-          if(execute)await options.live!.execute(active,pathId,false);
+          if(execute)for(const child of children){
+            signal.throwIfAborted();
+            session.checkSource();
+            await options.live!.execute(child,pathId,false);
+          }
         });
         materialize.push(()=>result.push(active));
         continue;

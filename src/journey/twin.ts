@@ -16,7 +16,7 @@ const check=z.union([z.strictObject({target:single,expected}),z.strictObject({cs
 const twin=z.union([
   z.strictObject({click:twinTarget}),
   z.strictObject({type:z.union([
-    z.strictObject({target:single,value:text}),z.strictObject({css:text,value:text}),z.strictObject({locators,text})
+    z.strictObject({target:single,value:text}),z.strictObject({css:text,value:text}),z.strictObject({locators,text}),z.strictObject({locators,value:text})
   ])}),
   z.strictObject({storeText:twinTarget}),z.strictObject({storeValue:twinTarget}),
   z.strictObject({assertText:check}),z.strictObject({assertValue:check}),
@@ -26,20 +26,38 @@ const twin=z.union([
   })})
 ]);
 
-/** One source-owned action. No nested executable steps, extra hooks or separate identity. */
+export const maxCompiledActions=40;
+const childId=z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
+
+/** Validate every alternative before visiting any browser, including inactive pins. */
 export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown,where:string){
   if(ai.compiled===undefined) return;
   if(mode==='compile-on-run') throw Error(where+': remove ai.compiled before selecting compile-on-run');
-  const parsed=twin.safeParse(ai.compiled);
-  if(!parsed.success) throw Error(where+': ai.compiled must be one supported browser action');
-  const action=parsed.data;
-  const kind='click' in action?'act':'type' in action?'type':
-    'storeValue' in action||'storeText' in action?'read':'assert';
-  if(kind!==ai.action) throw Error(where+': ai.compiled does not match the runtime action');
-  if('type' in action){
-    const value='text' in action.type?action.type.text:action.type.value;
-    if(ai.input!==value) throw Error(where+': ai.compiled must type the same input');
-  } else if(ai.input!==undefined) throw Error(where+': only a type action accepts input');
-  if(kind==='read'&&(typeof save!=='string'||!save.trim())) throw Error(where+': read requires save');
-  return action;
+  const list=Array.isArray(ai.compiled)?ai.compiled:[ai.compiled];
+  if(!list.length||list.length>maxCompiledActions)
+    throw Error(where+': ai.compiled needs 1 to '+maxCompiledActions+' actions');
+  const ids=new Set<string>();
+  return list.map((raw,index)=>{
+    const at=where+'.ai.compiled['+index+']';
+    if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error(at+': expected a browser action');
+    const {id,...fields}=raw;
+    if(id!==undefined){
+      if(!childId.safeParse(id).success||ids.has(id))throw Error(at+': invalid or duplicate child id');
+      ids.add(id);
+    }
+    const parsed=twin.safeParse(fields);
+    if(!parsed.success)throw Error(at+': expected one supported browser action');
+    const action=parsed.data;
+    const kind='click' in action?'act':'type' in action?'type':
+      'storeValue' in action||'storeText' in action?'read':'assert';
+    const mixed=ai.action==='act'&&list.length>1&&kind!=='read';
+    if(kind!==ai.action&&!mixed)throw Error(at+': does not match the runtime action');
+    if(ai.action==='type'&&'type' in action){
+      const value='text' in action.type?action.type.text:action.type.value;
+      if(ai.input!==value)throw Error(at+': must type the same input');
+    }else if(ai.input!==undefined)throw Error(at+': only a type action accepts input');
+    if(kind==='read'&&(list.length!==1||typeof save!=='string'||!save.trim()))
+      throw Error(at+': read requires one action and a save destination');
+    return {id:id as string|undefined,action};
+  });
 }

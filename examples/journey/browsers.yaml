@@ -7,4 +7,4 @@ scenarios:
     steps:
       - go: http://127.0.0.1:41417/record
       - click: {css: "#reserve"}
-      - assertText: {css: "#status", expected: Reserved}
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
