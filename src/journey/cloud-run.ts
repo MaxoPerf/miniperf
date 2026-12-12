@@ -39,7 +39,7 @@ function readRuntime(v:Options,workers:number,seconds:number){
   const parsed=runtimePolicy.safeParse({origins:v['runtime-origin'],modes:v['runtime-mode'],
     maxDecisions:number(v['max-decisions'],30,'max-decisions'),shareEvidence:v['share-evidence']});
   if(!parsed.success)throw Error('Supply exact --runtime-origin values, --runtime-mode act or assert, --max-decisions and --share-evidence.');
-  if(workers!==1||seconds>86398)throw Error('Runtime AI requires one worker and at most 86398 seconds.');
+  if(workers>parsed.data.maxDecisions||seconds>86398)throw Error('Runtime AI requires at least one decision per worker and at most 86398 seconds.');
   return parsed.data;
 }
 const test=z.strictObject({
@@ -47,7 +47,7 @@ const test=z.strictObject({
   revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
   name:z.string(),users:count,count,placement,estimatedVuHours:z.number().nonnegative(),
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
-}).refine(r=>(!r.runtime||(r.count===1&&!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
+}).refine(r=>(!r.runtime||(r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
   &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8);
 const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strictObject({
   origin:z.string(),account:z.string(),project:z.string(),name:z.string()
@@ -56,7 +56,7 @@ const receipt=z.strictObject({replayed:z.boolean(),runId:z.string().regex(/^run-
 
 const registration=z.strictObject({
   revision:hash,region,workers:count,seconds:z.int().min(1).max(86400),key:z.string(),runtime:runtimePolicy.optional()
-}).refine(r=>!r.runtime||(r.workers===1&&r.seconds<=86398));
+}).refine(r=>!r.runtime||(r.workers<=r.runtime.maxDecisions&&r.seconds<=86398));
 export type ManagedRegistration=z.infer<typeof registration>;
 export type ManagedReview=z.infer<typeof file>;
 export type ManagedApproval={key:string;confirm:string;authorizeLoad:true};

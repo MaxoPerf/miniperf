@@ -97,7 +97,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
     tunnels:tunnelNames(bundle,plan)
   }));
   const singleWorker=Boolean(project.hooks||project.tools||project.mcp||sharedSteps.size||
-    Object.hasOwn(project.variables??{},'shared')||executions.some(e=>e.runtime));
+    Object.hasOwn(project.variables??{},'shared'));
   return {version:1 as const,executions,users:total,permissions,decisionBudget:sharedBudget(estimates),
     maxWorkers:singleWorker?1:executions.reduce((limit,e)=>Math.min(limit,e.users),10000)};
 }

@@ -42,8 +42,8 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
       if(plan.concurrency*plan.browsers.length<partition.count)
         throw Error('Worker count exceeds users in '+plan.name);
       const {arrivalRate,rampMs,durationMs}=plan.pacing;
-      if(plan.resolution.some(step=>step.mode==='runtime'))
-        throw Error('Runtime AI requires one worker');
+      if(plan.resolution.some(step=>step.mode==='runtime')&&(!input.broker||releasedAtUnixMs===undefined))
+        throw Error('Partitioned runtime AI requires a managed broker and shared release time');
       if(arrivalRate!==null||rampMs||durationMs!==null){
         if(releasedAtUnixMs===undefined)throw Error('Timed partitions require a shared release time');
         if(durationMs!==null&&Date.now()-releasedAtUnixMs>=durationMs)

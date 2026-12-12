@@ -689,7 +689,7 @@ node dist/cli.js project inspect library.json --frozen --revision REVISION --jso
 
 The check restores the archive into a private temporary directory and runs the same frozen compiler and structural checks as replay. It removes the temporary checkout on exit. A changed flow with an old lock fails even when the archive digest is valid. Recompile from reviewed source and pack again.
 
-Read `plan.executions` in order. A concurrency of three on two browsers contributes six users. `plan.users` totals the matrix across executions. `plan.maxWorkers` limits partitioning. Capacity still needs separate approval. A project with shared actions, runtime decisions or project tools needs a single worker. Inspect the browser flag even when an execution is labeled HTTP. A cookie transfer can require a browser.
+Read `plan.executions` in order. A concurrency of three on two browsers contributes six users. `plan.users` totals the matrix across executions. `plan.maxWorkers` limits partitioning. Capacity still needs separate approval. A project with shared actions, shared variables, hooks or project tools needs a single worker. Inspect the browser flag even when an execution is labeled HTTP. A cookie transfer can require a browser.
 
 ```js
 import {inspectFrozenJourneyBundle} from '@maxoperf/miniperf';
@@ -799,7 +799,7 @@ node dist/cli.js cloud run runtime.review.json "${target[@]}" --key run-runtime-
 The last command previews the run. Review the origins, modes, evidence sharing and budget alongside the load before using the confirmation command above. Each origin must include the scheme and optional port. Omit paths, wildcards and trailing slashes. Repeat `--runtime-origin` for each additional site. These origins restrict AI observations and actions. They do not filter ordinary HTTP requests or browser navigation.
 
 - `--runtime-mode assert` permits assertions and reading. Add `--runtime-mode act` to allow clicks and typing.
-- Use one worker and a duration of at most 86,398 seconds. The 1–30 decision cap covers all users and iterations. A wait or scroll can require another decision. Budget exhaustion can stop an evaluation before the journey finishes.
+- Use a duration of at most 86,398 seconds. The 1–30 decision cap covers all workers, users and iterations together. For two workers, set the cart execution to `concurrency: 2` and supply `--workers 2` when registering. Each execution must have at least as many users as workers. The CLI requests synchronized start and the service issues a separate broker credential to each worker. Budget at least one decision per runtime step per worker and allow for all iterations. A wait or scroll can require another decision. Budget exhaustion can stop an evaluation before the journey finishes.
 - To change the approved scope, register again with a fresh key. A test editor can revoke it with `PUT /v1/tests/{testId}/runtime-ai-authorization` and the JSON body `{"policyVersion":1,"modes":[],"origins":[]}`. Revocation prevents new decisions. It cannot undo completed actions.
 
 ### Register and launch from TypeScript

@@ -167,7 +167,8 @@ test('broker inspection retains directives but keeps typed inputs and read desti
   assert.equal(sdk.inspectForRuntimeBroker,undefined);
   const {inspectForRuntimeBroker}=await import('../dist/journey/exchange.js');
   const file=join(dir,'miniperf.yaml'),archive=join(dir,'review.json');
-  await writeFile(file,`scenarios:
+  await writeFile(file,`execution: [{scenario: cart, concurrency: 2}]
+scenarios:
   cart:
     steps:
       - go: https://shop.invalid
@@ -180,6 +181,7 @@ test('broker inspection retains directives but keeps typed inputs and read desti
   const {revision}=sdk.previewJourneyBundle(file);
   await sdk.packJourney(file,archive,revision);
   const report=await inspectForRuntimeBroker(archive,revision);
+  assert.equal(report.plan.maxWorkers,2);
   assert.deepEqual(report.runtimeNodes.map(n=>n.instruction),['Use delivery form\nFill field','Read city']);
   assert.equal(report.runtimeNodes[0].input,'worker');
   assert.equal(report.runtimeNodes[1].variable,'worker');

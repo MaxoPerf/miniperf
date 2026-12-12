@@ -505,7 +505,8 @@ test('runtime approval is explicit, echoed exactly and bound to the launch diges
   await assert.rejects(cli(...save,'--apply'),/share-evidence/);
   for(const changed of [{origins:[]},{origins:['https://*.example']},{origins:['https://shop.example/']},{shareEvidence:false},{modes:['act','act']},{maxDecisions:31}])
     await assert.rejects(sdk.register({...registration,runtime:{...runtime,...changed}}));
-  await assert.rejects(sdk.register({...registration,runtime,workers:2}));
+  await assert.rejects(sdk.register({...registration,runtime,workers:5}));
+  await assert.rejects(sdk.register({...registration,runtime,workers:2,seconds:86399}));
   save.push('--share-evidence');
   assert.deepEqual((await cli(...save)).runtime,runtime);
   assert.equal(state.calls.length,0);
@@ -529,5 +530,31 @@ test('runtime approval is explicit, echoed exactly and bound to the launch diges
   await assert.rejects(cli(...run,'--max-decisions','5','--apply','--confirm',confirm,'--authorize-load'));
   assert.equal(state.calls.length,2);
   await cli(...run,'--apply','--confirm',confirm,'--authorize-load');
+  assert.deepEqual(state.calls.at(-1).body.runtime,runtime);
+});
+
+test('managed runtime partitions require synchronized placement and one reviewed group budget',async t=>{
+  const {state,cli}=await fixture(t);
+  const runtime={origins:['https://shop.example'],modes:['assert'],maxDecisions:3,shareEvidence:true};
+  const save=['register','--revision','8'.repeat(64),'--region','us-east-1','--workers','2','--seconds','600',
+    '--output','group.json','--key','group-save','--runtime-mode','assert','--runtime-origin',runtime.origins[0],
+    '--max-decisions','3','--share-evidence'];
+  let sync=false;
+  state.override=(req,res,send)=>{
+    const body=state.calls.at(-1).body;
+    if(req.url.endsWith('/tests'))return send(200,{...body,users:2,count:2,estimatedVuHours:1/3,
+      placement:{...body.placement,syncStartSeconds:sync?30:undefined},
+      browsers:['chrome'],proof:'c'.repeat(64),testId:'tst-0000000001'});
+    return send(201,{status:'allocating',runId:'run-0000000001'});
+  };
+  await assert.rejects(cli(...save,'--apply'),/receipt/i);
+  sync=true;
+  const {test:review}=await cli(...save,'--apply');
+  assert.equal(review.placement.syncStartSeconds,30);
+  assert.deepEqual(review.runtime,runtime);
+  const run=['run','group.json','--key','group-start'];
+  const {confirm}=await cli(...run);
+  await cli(...run,'--confirm',confirm,'--apply','--authorize-load');
+  assert.equal(state.calls.at(-1).body.placement.count,2);
   assert.deepEqual(state.calls.at(-1).body.runtime,runtime);
 });
