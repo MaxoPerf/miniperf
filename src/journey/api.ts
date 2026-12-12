@@ -1,3 +1,4 @@
+import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtime.js';
 import {bindAssignment,type Assignment} from './managed.js';
 import {liveDriver} from './live-compile.js';
 import {createTools} from './tools.js';
@@ -69,22 +70,31 @@ export async function compileJourney(path:string,options:CompileSettings) {
   return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated};
 }
 
-export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'> & {runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment}) {
+export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'> & {freeRuntime?:FreeRuntimeOptions;runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment}) {
   if(options.controls&&!options.assignment) throw Error('Journey controls require a managed assignment');
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
   const {provider,compileProvider,runtimeProvider,providerId,signal,frozen}=options;
   if(provider&&(compileProvider||runtimeProvider)) throw Error('Choose a shared provider or separate providers');
+  if(options.freeRuntime){
+    if(provider||runtimeProvider||assignment) throw Error('Free runtime requires a local run with no shared or other runtime provider');
+    freeOrigin(options.freeRuntime.origin);
+  }
   const evaluator=runtimeProvider??provider;
   if(runtimeProvider&&typeof runtimeProvider.decide!=='function') throw Error('Evaluator must implement decide');
   if(bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'))){
-    if(typeof evaluator?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
-    if(evaluator.supportsVision===false) throw Error('Runtime AI requires a visual provider');
+    if(!options.freeRuntime&&typeof evaluator?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
+    if(evaluator?.supportsVision===false) throw Error('Runtime AI requires a visual provider');
   }
   const generated=await prepare(bundle,{provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
   if(generated.length&&!frozen&&!options.allowGenerated) {
     throw Error('Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
   }
-  return executeProject(bundle,{...options,provider:evaluator},assignment);
+  const session=options.freeRuntime?await admitFreeRuntime(bundle,options.freeRuntime,signal):undefined;
+  try {
+    return await executeProject(bundle,{...options,provider:session??evaluator},assignment);
+  } finally {
+    if(session) await session.close().catch(()=>process.emitWarning('Free runtime session closure was not confirmed. It will expire automatically.'));
+  }
 }

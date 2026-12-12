@@ -583,3 +583,34 @@ From the checkout root, run `node dist/cli.js plan examples/journey/providers.ya
 For example, five runtime steps × 100 users × ten iterations × two browsers would require 10,000 initial decisions and up to 30,000 including follow-ups. The engine allows **30 decisions total per run**, so this plan exceeds the limit. Reduce the workload or use reviewed compiled actions for repeated checks. The next runtime evaluation after exhaustion fails with `RUNTIME_AI_BUDGET_EXCEEDED`. Shared flows and literal loops count each invocation. Shorter branches, deadlines and early failures can reduce actual usage. A duration without an iteration count, a data-dependent loop or an unsafe integer can make an estimate unknown (`null`). An empty loop contributes zero.
 
 Count decisions separately from compiler requests, tool calls, provider round trips and charges. The estimate does not reserve capacity or check a hosted allowance.
+
+## Use MaxoPerf runtime AI without an account
+
+This development feature requires an API deployment with free runtime enabled. Public production availability is pending. You can try it against a configured development API. Start the library fixture as described above, then run from the checkout root.
+
+```sh
+node dist/cli.js plan examples/journey/free-runtime.yaml --explain
+node dist/cli.js run examples/journey/free-runtime.yaml \
+  --runtime-provider maxoperf --runtime-endpoint http://127.0.0.1:3000 --json
+```
+
+Replace the example origin with the API you trust. A remote origin must use HTTPS. Omitting the endpoint selects `https://api.maxoperf.com`. This [example](../examples/journey/free-runtime.yaml) clicks the button locally, checks the exact status text, then sends one visual check to the evaluator. The browser stays on your computer. No test upload, login, API key, card or fleet allocation is involved. A separate compiler can still use `--compile-provider`.
+
+```js
+import {runJourney} from '@maxoperf/miniperf';
+
+const report = await runJourney('examples/journey/free-runtime.yaml', {
+  signal: AbortSignal.timeout(60000),
+  directory: '.miniperf/results/library-free',
+  freeRuntime: {
+    origin: 'http://127.0.0.1:3000',
+    onUsage: ({remaining, freeRemaining, resetAt}) =>
+      console.error({remaining, freeRemaining, resetAt})
+  }
+});
+console.log(report.completed);
+```
+
+The client first sends a fresh run identifier and hashes of up to 256 distinct runtime instructions. During evaluation it sends the instruction with effective guidance, a masked screenshot and visible element facts. Visible content can still contain private information. Mark sensitive page regions with `data-runtime-ai-redact` and keep secrets out of instructions. The typed input value stays local. Hosted tool calls are currently unsupported and cause a preflight error.
+
+With `--json`, usage events go to stderr and the run summary goes to stdout. `remaining` is the run budget and `freeRemaining` is the currently available free capacity. Daily capacity is shared by clients at the same network address and subject to a global limit. `resetAt` is UTC. The client closes its short-lived session when the run finishes. If capacity runs out, wait for the reset or explicitly select another evaluator. MiniPerf never buys additional capacity, retries a decision or switches providers on your behalf.

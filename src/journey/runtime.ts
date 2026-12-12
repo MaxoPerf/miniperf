@@ -136,6 +136,7 @@ async function inference(decide: Decide, instruction:string, evidence:unknown, s
     return await Promise.race([decide(instruction,evidence,signal),stopped]);
   } catch (error) {
     const code=error instanceof Error && 'code' in error ? error.code : undefined;
+    if(code==='free_exhausted')throw new RuntimeFailure('FREE_ALLOWANCE_EXHAUSTED');
     if(code==='timeout')throw new RuntimeFailure('TIMEOUT');
     if(code==='cancelled')throw new RuntimeFailure('CANCELLED');
     if(code==='refused'||code==='unsupported_operation')throw new RuntimeFailure('NOT_AUTHORIZED');

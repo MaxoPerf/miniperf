@@ -30,6 +30,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --provider NAME       Use the same provider for both phases
   --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
   --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
+  --runtime-provider maxoperf  Use free accountless visual evaluation
   --endpoint URL        Inference API base URL
   --model NAME          Inference model
   --api-key-env NAME    Read provider key from this environment variable
@@ -124,9 +125,13 @@ export async function journeyCommand(command:string,args:string[]) {
       const client=createProvider({...options,signal,apiKey,inheritAgentKey:config===shared});
       if(!v.preview) return client;
     };
+    const free=runtime?.provider==='maxoperf';
+    if(free&&(runtime.key||runtime.model)) throw Error('Free runtime does not accept a model or API key');
     const source=shared??compiler;
     const settings={...selection,signal,trustTools:v['trust-tools'],secrets:v.preview?{}:bindings(v.secret),env:v.preview?{}:bindings(v.env),
-      frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:configure(runtime),
+      frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
+      freeRuntime:free?{origin:runtime.endpoint,onUsage:(usage:{remaining:number;freeRemaining:number;resetAt:string})=>
+        console.error(v.json?JSON.stringify({runtimeAI:usage}):'Free decisions remaining '+usage.freeRemaining+' · run remaining '+usage.remaining+' · reset '+usage.resetAt)}:undefined,
       providerId:source?[source.provider,source.model].filter(Boolean).join('/'):undefined};
     if(command==='compile'){
       const {steps,scenarios}=await compileJourney(file,{
