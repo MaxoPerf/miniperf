@@ -124,6 +124,26 @@ await runJourney('shop.yaml', {
 
 Use a fresh output directory per worker. Assign every execution once, using its zero-based position and the exact scenario name. The default executor is `journey`. Repeated references need distinct IDs. The two-digit filename prefix limits this format to 100 executions. A mismatch or a `--scenario` filter stops execution before compilation. Check the execution order and regenerate the assignment from the reviewed project.
 
+### Trace managed HTTP and browser requests
+
+An authorized supervisor can supply a trace policy on the assignment. To reproduce it in the SDK, add this property inside the preceding `assignment` object and choose a fresh output directory. Use a test endpoint you control.
+
+```js
+trace: {
+  v: 1,
+  samplePercent: 100,
+  baggage: 'maxoperf.run_id=run-0000000001,maxoperf.test_id=tst-0000000001',
+  tracestate: 'maxoperf=run-0000000001',
+  dynatraceTest: 'SI=MaxoPerf;LTN=Checkout'
+}
+```
+
+The managed CLI reads the same object as JSON from `MAXOPERF_TRACE_HEADERS`. The run ID must match the assignment. Omit the policy to turn tagging off. Sampling controls the W3C sampled bit. At zero percent, requests still carry correlation fields. Omit `dynatraceTest` unless the target needs `X-Dynatrace-Test`.
+
+A supplied `traceparent` retains ownership of its state. MiniPerf fills missing fields without overwriting existing values. A null HTTP header suppresses its automatic value. Each same-origin HTTP redirect gets a fresh generated context. Crossing origins disables injection for the rest of that redirect chain. Browser tagging is limited to the first origin, including subresources. Review each target URL before including run and test IDs in a request.
+
+Inspect `apm-trace-applied.jsonl` in the worker output. The first row lists transports that attempted tagging. Each subsequent row identifies a transport that received a response after adding at least one header. A row cannot prove that every request was tagged or that an APM backend retained a span. The file contains no header values. This policy covers native journey traffic. Separate load executors need their own instrumentation.
+
 ### Divide a fixed load across managed workers
 
 Use one frozen project revision, one manifest and one run ID across the entire group. Give each process a different runner ID and output directory. With three users and two iterations per user, start the first worker with `run shop.yaml --frozen --worker-partition 0/2` and the second with `run shop.yaml --frozen --worker-partition 1/2`. Set the three assignment variables above for each process. In the SDK, add `partition: {index: 0, count: 2}` inside the first assignment and pass `frozen: true` alongside it. Use index 1 on the other worker.

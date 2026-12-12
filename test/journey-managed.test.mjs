@@ -213,3 +213,16 @@ test('broker-bound workers require release and allow frozen partition replay wit
   assert.equal((await replay({})).completed,2);
   assert.deepEqual(traffic,['/run-1','/run-1']);
 });
+
+test('invalid or mismatched managed trace metadata stops before traffic and stays out of errors',async t=>{
+  const {traffic,cli}=await fixture(t);
+  for (const raw of ['PRIVATE_VALUE',JSON.stringify({v:1,samplePercent:100,
+    baggage:'maxoperf.run_id=PRIVATE_VALUE,maxoperf.test_id=test-1',tracestate:'maxoperf=PRIVATE_VALUE'})]) {
+    await assert.rejects(cli({MAXOPERF_TRACE_HEADERS:raw},'--frozen'),error=>{
+      assert.match(error.stderr+error.stdout,/trace/i);
+      assert.doesNotMatch(error.stderr+error.stdout,/PRIVATE_VALUE/);
+      return true;
+    });
+  }
+  assert.deepEqual(traffic,[]);
+});

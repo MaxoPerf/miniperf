@@ -1,8 +1,9 @@
+import {parseTraceConfig,type TraceConfig} from './trace.js';
 import {readFile} from 'node:fs/promises';
 import {parseScenarioManifest} from '../scenario-manifest.js';
 import type {Project} from './project.js';
 
-export interface Assignment {broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
+export interface Assignment {trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
 
 function validate(assignment:Assignment) {
   const epoch=assignment.releasedAtUnixMs;
@@ -21,6 +22,14 @@ export function assignmentFromEnv():Assignment|undefined {
   const {MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerId,MAXOPERF_SCENARIO_MANIFEST:manifestPath}=process.env;
   if(runId===undefined&&runnerId===undefined&&manifestPath===undefined) return;
   const assignment={runId:runId??'',runnerId:runnerId??'',manifestPath:manifestPath??''};
+  const raw=process.env.MAXOPERF_TRACE_HEADERS;
+  if(raw!==undefined){
+    delete process.env.MAXOPERF_TRACE_HEADERS;
+    try {
+      if(raw.length>1024)throw Error();
+      Object.assign(assignment,{trace:parseTraceConfig(JSON.parse(raw))});
+    } catch {throw Error('Invalid managed trace configuration');}
+  }
   const release=process.env.MAXOPERF_RUN_START_RELEASED_AT;
   if(release!==undefined){
     if(!/^[1-9]\d*$/.test(release))throw Error('Invalid managed release time');
@@ -34,6 +43,8 @@ export function assignmentFromEnv():Assignment|undefined {
 export async function bindAssignment({plans,project}:Project,input:Assignment) {
   const {runId,runnerId,manifestPath,releasedAtUnixMs}=input;
   validate(input);
+  const trace=input.trace===undefined?undefined:parseTraceConfig(input.trace);
+  if(trace&&trace.tracestate!=='maxoperf='+runId) throw Error('Managed trace identity mismatch');
   const partition=input.partition&&{...input.partition};
   if(partition){
     if(project.hooks||project.tools||project.mcp||Object.hasOwn(project.variables??{},'shared'))
@@ -64,5 +75,5 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
       throw Error('Managed manifest does not match journey execution '+executionIndex);
     plan.scenarioId=scenarioId;
   }
-  return {runId,runnerId,partition,releasedAtUnixMs,broker:input.broker};
+  return {runId,runnerId,partition,releasedAtUnixMs,broker:input.broker,trace};
 }

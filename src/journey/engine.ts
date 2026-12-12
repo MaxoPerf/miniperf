@@ -1,3 +1,4 @@
+import {traceSession} from './trace.js';
 import {brokerStep} from './broker.js';
 import type {RuntimeOptions} from './runtime.js';
 import {checkLoop,createLoop} from './loops.js';
@@ -163,6 +164,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
 
 export async function executeProject({project,plans,root}:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>) {
   const {signal,provider}=options;
+  const trace=assignment?.trace?traceSession(assignment.trace):undefined;
   const budget={remaining:decisionsPerRun};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
   const run={id:assignment?.runId??randomUUID()};
@@ -196,7 +198,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
       try {
         return await hooks.phase('Browser',async()=>browser=await launchBrowser(browserName,
           browserConfiguration(project,scenario).options,signal,
-          options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts));
+          options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts,trace));
       } finally {opening=false;}
     }
     async function measure(kind:SampleObservation['sampleKind'],label:string,stepLabel:string|undefined,fn:()=>Promise<unknown>) {
@@ -259,7 +261,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               const response=await hooks.phase('Request',()=>measure('request',transaction,label,async()=>{
                 const step=fields(scope.step,'step');
                 return checkedRequest(spec,{headers:mergeRequestHeaders(...headers.map(resolve)),headerOverrides:step.headers,
-                  signal,cookies,maxResponseBytes:options.maxResponseBytes},context,step);
+                  signal,cookies,trace,maxResponseBytes:options.maxResponseBytes},context,step);
               })) as Awaited<ReturnType<typeof checkedRequest>>;
               for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
               result=response;
@@ -394,6 +396,8 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     throw Error(vars.redact(error instanceof Error?error.message:'Journey failed'));
   } finally {
     try {await runTools?.close();} finally {await writer.finalize();}
+    if(trace) await writeFile(join(options.directory,'apm-trace-applied.jsonl'),trace.confirmation(),{flag:'wx',mode:0o600})
+      .catch(()=>process.emitWarning('Could not write managed trace confirmation'));
     if(receipts.length) await writeFile(join(options.directory,run.id+'.ai.ldjson'),receipts.join('\n')+'\n',{flag:'wx',mode:0o600});
   }
 }

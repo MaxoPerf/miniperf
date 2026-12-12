@@ -4,8 +4,9 @@ import {fetch, FormData, parseCookie, Headers, type BodyInit} from 'undici';
 import {z} from 'zod';
 import type {BrowserContext} from 'playwright-core';
 import {durationMs} from '../plan.js';
+import type {TraceSession} from './trace.js';
 
-type Context = {headerOverrides?:unknown; maxResponseBytes?:number; headers: Record<string,string|null>; signal: AbortSignal; cookies: Map<string,string>};
+type Context = {trace?:TraceSession; headerOverrides?:unknown; maxResponseBytes?:number; headers: Record<string,string|null>; signal: AbortSignal; cookies: Map<string,string>};
 const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
 const path = z.string().regex(/^\$(?:\.[\w-]+|\[\d+\])*$/, 'Expected JSONPath using fields and array indices');
@@ -199,13 +200,17 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
   for (const [key,v] of Object.entries({...spec.params,...spec.query})) url.searchParams.append(key,String(v));
   let method = spec.method.toUpperCase();
   let headers = new Headers();
-  // A deliberate deletion differs from an absent header. In particular a
-  // request or hook removing Cookie must prevent the jar from restoring it.
-  let cookieRemoved = false;
+  // Explicit removals suppress automatic cookie and trace headers until a later override.
+  const removed = new Set<string>();
   function setHeader(key:string, v:string|number|boolean|null) {
-    if (key.toLowerCase() === 'cookie') cookieRemoved = v === null;
     try {
-      if (v === null) headers.delete(key); else headers.set(key,String(v));
+      if (v === null) {
+        headers.delete(key);
+        removed.add(key.toLowerCase());
+      } else {
+        headers.set(key,String(v));
+        removed.delete(key.toLowerCase());
+      }
     } catch {
       // Undici's diagnostic can include the entire rejected credential.
       throw Error('Invalid HTTP header name or value');
@@ -227,6 +232,8 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
   if (spec.cookieTransfer && !browser) throw Error('cookieTransfer requires a browser context');
   if (fromBrowser && headers.has('cookie')) throw Error('Cannot combine browser cookie transfer with an explicit Cookie header');
   let body = payload(spec,headers);
+  let trace = ctx.trace;
+  const cookieRemoved = removed.has('cookie');
   const active = fromBrowser && !cookieRemoved ? await browserJar(browser!,url) : ctx.cookies;
   let includeCookies = spec.cookies;
   for (let hop=0;;hop++) {
@@ -235,7 +242,16 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
       const cookies = cookieHeader(active,url);
       if (cookies) outgoing.set('cookie',cookies);
     }
+    let span;
+    if (trace) {
+      // Generate a new context per hop, leaving the user's header set unchanged.
+      const existing = Object.fromEntries(outgoing);
+      for (const key of removed) existing[key] = '';
+      span=trace.prepare('miniperf-http',existing);
+      for (const [key,v] of Object.entries(span.additions)) outgoing.set(key,v);
+    }
     const response = await fetch(url,{headers:outgoing,method,body,redirect:'manual',signal});
+    span?.received();
     const {status} = response;
     if (includeCookies) {
       const updates = rememberCookies(ctx.cookies,url,response.headers,active);
@@ -280,6 +296,7 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
       // Arbitrary injected headers may be credentials. Never carry them across origins, even on a later hop back.
       headers = new Headers();
       includeCookies = false;
+      trace = undefined;
     }
     url=next;
   }

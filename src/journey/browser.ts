@@ -1,4 +1,5 @@
 import {watchPageRequests} from './pending.js';
+import type {TraceSession} from './trace.js';
 import {randomUUID} from 'node:crypto';
 import {constants, copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {join, parse, resolve, sep} from 'node:path';
@@ -252,7 +253,7 @@ export function validateBrowser(name:string,options:Spec) {
   return {normalized,engine,config,timeout,device,channel};
 }
 
-export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false) {
+export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false, apmTrace?:TraceSession) {
   signal.throwIfAborted();
   const {normalized,engine,config,timeout,device,channel}=validateBrowser(name,options);
   const recording=config.recording;
@@ -367,20 +368,26 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       next[name.toLowerCase()] = value;
     }
     headers = next;
-    if (intercepting || !Object.keys(headers).length) return;
+    if (intercepting || (!apmTrace && !Object.keys(headers).length)) return;
     await session.route('**/*',async route => {
       const request = route.request();
       const current = headers;
       try {
-        if (!Object.keys(current).length || !firstOrigin || new URL(request.url()).origin !== firstOrigin) {
+        if ((!apmTrace && !Object.keys(current).length) || !firstOrigin || new URL(request.url()).origin !== firstOrigin) {
           await route.continue();
           return;
         }
         // Header overrides on route.continue also affect redirects. Limit overrides to a single
         // HTTP hop and let the browser issue any redirected request with its own headers.
+        // Playwright returns lowercase header names. Apply authored overrides before
+        // sampling each request, including subresources and application fetches.
+        const effective={...await request.allHeaders(),...current};
+        const span=apmTrace?.prepare('miniperf-browser',effective);
         const response = await route.fetch({
-          headers:{...await request.allHeaders(),...current}, maxRedirects:0, timeout
+          headers:span ? {...span.additions,...effective} : effective,
+          maxRedirects:0, timeout
         });
+        span?.received();
         try { await route.fulfill({response}); }
         finally { await response.dispose(); }
       } catch {
@@ -690,6 +697,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     try {
       const result=await Promise.race([
         (async () => {
+          if (apmTrace && !intercepting) await setHeaders(headers);
           if (read) await settle(limit);
           if (!read && !['wait','waitFor','dialog','pauseFor'].includes(action)) needsSettle = true;
           return perform(action,raw,spec,limit);
