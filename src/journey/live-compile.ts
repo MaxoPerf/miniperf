@@ -1,3 +1,5 @@
+import {checkLoop,createLoop} from './loops.js';
+import {condition} from './conditions.js';
 import {pageSuggestion,type PageSuggestion} from './page-suggestions.js';
 import {chooseTarget,type QuestionHandler} from './questions.js';
 import type {ElementHandle} from 'playwright-core';
@@ -28,16 +30,38 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
   const config={...browserOptions(project.browser),...browserOptions(plan.scenario.browser)};
   if(!options.trustTools&&['executablePath','wsEndpoint','cdp'].some(key=>key in config))
     throw Error('Review the live browser connection before enabling --trust-tools');
-  const unsupported=()=>Error('Live compilation requires a linear journey without hooks, runtime decisions, scripts, files or frame switches.');
+  const unsupported=()=>Error('Live compilation does not support hooks, runtime decisions, browser scripts, file actions or frame switches.');
   if(project.hooks||plan.scenario.hooks||['recording','trace','video','har'].some(key=>key in config)) throw unsupported();
+  const predicates=new Map<string,ReturnType<typeof condition>>();
   const headers=new Map<string,unknown[]>();
   function preflight(steps:unknown[],path:string,inherited:unknown[]){
     for(const [index,value] of steps.entries()){
       const step=fields(value,'live step');
       const key=path+'['+index+']';
       const layers=[...inherited,step.headers];
-      const actions=['resetVariables','ai','transaction','call','request'].filter(k=>Object.hasOwn(step,k));
+      const actions=['assert','if','repeat','for-each','resetVariables','ai','transaction','call','request'].filter(k=>Object.hasOwn(step,k));
       if(step.hooks||actions.length+Number(isBrowserStep(step))!==1) throw unsupported();
+      if(step.repeat!==undefined||step['for-each']!==undefined){
+        checkLoop(step,plan);
+        const body=step.steps!==undefined?'steps':'do';
+        preflight(list(step[body],'loop'),key+'.'+body,inherited);
+        continue;
+      }
+      if(step.if!==undefined){
+        only(step,['id','label','if','then','else'],'if');
+        predicates.set(key,condition(step.if));
+        preflight(list(step.then,'then'),key+'.then',inherited);
+        preflight(list(step.else??[],'else'),key+'.else',inherited);
+        continue;
+      }
+      if(step.assert!==undefined){
+        only(step,['id','label','assert'],'assert');
+        if(typeof step.assert==='object'&&step.assert&&Object.hasOwn(step.assert,'css')){
+          const assertion=fields(step.assert,'assert');
+          only(assertion,['css','text'],'assert');
+          if(typeof assertion.css!=='string'||!Object.hasOwn(assertion,'text'))throw Error('Expected CSS selector and text');
+        }else predicates.set(key,condition(step.assert));
+      }
       if(step.resetVariables!==undefined){
         only(step,['id','label','resetVariables'],'resetVariables');
         resetNames(step.resetVariables);
@@ -68,6 +92,28 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
   async function session(){
     return browser??=await launchBrowser(plan.browsers[0],config,options.signal);
   }
+  const loop=createLoop(plan,options.signal,session);
+  // A partial selector stops at its first actual visit, including inside nested loops.
+  const halt=Symbol('live selector reached');
+  async function walk(steps:unknown[],path:string,dispatch:(path:string,step:Fields)=>Promise<void>,target?:string){
+    for(const [index,value] of steps.entries()){
+      options.signal.throwIfAborted();
+      scope.step={};
+      const step=fields(value,'live step');
+      const key=path+'['+index+']';
+      if(step.transaction!==undefined)await walk(list(step.steps,'transaction'),key+'.steps',dispatch,target);
+      else if(step.if!==undefined){
+        const branch=predicates.get(key)!(scope)?'then':'else';
+        await walk(list(step[branch]??[],branch),key+'.'+branch,dispatch,target);
+      }else if(step.repeat!==undefined||step['for-each']!==undefined){
+        const body=step.steps!==undefined?'steps':'do';
+        await loop(step,scope,rows=>walk(rows,key+'.'+body,dispatch,target));
+      }else{
+        await dispatch(key,step);
+        if(key===target)throw halt;
+      }
+    }
+  }
   async function observe(){
     const active=await session();
     await active.settle();
@@ -93,6 +139,11 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
     await Promise.allSettled(handles.splice(0).map(h=>h.dispose()));
   }
   return {
+    async traverse(dispatch:(path:string,step:Fields)=>Promise<void>,target?:string){
+      try {await walk(plan.steps,'steps',dispatch,target);}
+      catch(error){if(error===halt)return;throw error;}
+      if(target)throw Error('Live compilation did not reach '+target+'. Check loop bounds and branch conditions.');
+    },
     async resolveClick(instruction:string,path:string){
       const match=/^click (?:the )?(.+)$/i.exec(instruction);
       if(!match) return;
@@ -141,6 +192,16 @@ export function liveDriver({plans,project,root}:Project,options:Settings){
     },
     async execute(step:Fields,path:string,generated=false,suggest=false){
       if(generated&&!options.allowGenerated) throw Error('Review cached generated actions before enabling --allow-generated.');
+      if(step.assert!==undefined){
+        const predicate=predicates.get(path);
+        if(predicate){
+          if(!predicate(scope))throw Error(path+': assertion failed');
+        }else{
+          const {css,text}=fields(resolve(step.assert),'assert');
+          await (await session()).execute({assertText:{css,expected:text}});
+        }
+        return;
+      }
       if(step.resetVariables!==undefined){resetVariables(scope,step.resetVariables);return;}
       if(step.request!==undefined||step.call!==undefined){
         try {

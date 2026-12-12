@@ -220,3 +220,9 @@ The reference run used llama.cpp build b13146 with two slots, an 8192-token tota
 ### Browser element lifetime
 
 The journey engine resolves selector templates once on entry to each element loop. The browser session owns a map of active element names to Playwright handles and frames. A nested loop saves the previous binding, visits a snapshot of handles, then restores the binding and disposes its handles in a finally block. The ordinary variable scope holds loop counters and explicitly saved results. Handles stay inside the browser session, outside tool arguments, provider payloads and compilation locks. See [the executable example](../examples/journey/elements.yaml).
+
+### Keep execution order separate from lock order
+
+The compiler indexes source paths after flow expansion. Each AI path has one preparation job whose actions can execute on multiple visits. The driver uses the same loop implementation as the run engine. It resolves variables for each visit and evaluates only the selected branch. A provider selection is checked against its observed element before the first click.
+
+Lock fingerprints depend on the source prefix. The compiler advances that prefix in file order until it needs an unresolved output digest. It can execute a later branch first and fill the remaining digests when the earlier branch runs. A matching cached prefix is checked before starting live traffic. Once all required entries exist, it assembles the executable steps and checks source and dependency revisions before publication. A failure leaves prior locks intact. External changes already made by the test remain in effect.

@@ -1,4 +1,4 @@
-import {csvWindow,elementSelectors} from './data-loop.js';
+import {checkLoop,createLoop} from './loops.js';
 import {decisionsPerRun} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
@@ -9,7 +9,6 @@ import {join} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {LdjsonWriter} from '../ldjson.js';
 import type {SampleObservation} from '../results.js';
-import {setImmediate as yieldLoop} from 'node:timers/promises';
 import {condition} from './conditions.js';
 import {durationMs,isObject} from '../plan.js';
 import {fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
@@ -48,41 +47,6 @@ export function browserOptions(value:unknown):Fields {
   if(typeof value==='string'||value===undefined) return {};
   const {name, ...options}=fields(value,'browser');
   return options;
-}
-
-function repeatCount(value:unknown) {
-  if(typeof value!=='number' || !Number.isSafeInteger(value) || value<0) throw Error('repeat requires a nonnegative integer');
-  return value;
-}
-
-// A counter is a normal variable write, unlike the temporary zero-based index.
-// Compute endpoints exactly so a large stride cannot silently round the last value.
-function repeatCounter(row:Fields){
-  if(row.counter===undefined)return;
-  const spec=fields(row.counter,'counter');
-  only(spec,['name','start','step'],'counter');
-  const [name]=resetNames([spec.name]);
-  const start=spec.start,step=spec.step===undefined?1:spec.step;
-  if(row.index===name||typeof start!=='number'||typeof step!=='number'||
-     !Number.isSafeInteger(start)||!Number.isSafeInteger(step)||step===0)
-    throw Error('Expected a distinct counter with integer start and nonzero integer step');
-  const count=repeatCount(row.repeat);
-  const last=BigInt(start)+BigInt(step)*BigInt(Math.max(0,count-1));
-  if(!Number.isSafeInteger(Number(last)))throw Error('Unsafe counter range');
-  return {name,start:BigInt(start),step:BigInt(step)};
-}
-
-function loopAliases(step:Fields) {
-  const aliases = step['for-each']!==undefined ? [step.as??'item',step.index] : [undefined,step.index];
-  const names = aliases.map(key=>{
-    if (key===undefined) return;
-    if (typeof key!=='string'|| !/^[a-zA-Z_]\w*$/.test(key) ||
-        ['__proto__','prototype','constructor','loop','step','run','user','iteration','scenario','shared','config','data','flow','secret','env','tunnel'].includes(key))
-      throw Error('Invalid loop binding');
-    return key;
-  });
-  if(names[0] && names[0]===names[1]) throw Error('Duplicate loop binding');
-  return names;
 }
 
 const sharedFields:Record<string,string[]>={
@@ -142,14 +106,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           resetNames(s.resetVariables);
         }else if(s.transaction!==undefined) check(list(s.steps,'steps'));
         else if(s.repeat!==undefined || s['for-each']!==undefined) {
-          const reference=(v:unknown)=>typeof v==='string' && /^\$\{[^{}]+\}$/.test(v);
-          const each=s['for-each']!==undefined;
-          only(s,['id','label','steps','do','index',...(each?['for-each','as']:['repeat','counter'])],'loop');
-          loopAliases(s);
-          repeatCounter(s);
-          if(!each && !reference(s.repeat)) repeatCount(s.repeat);
-          if(each && !Array.isArray(s['for-each']) && !reference(s['for-each']) && !elementSelectors(s['for-each']) && !csvWindow(s['for-each'],plan.loopFiles)) throw Error('Expected array for for-each');
-          if(s.steps!==undefined && s.do!==undefined) throw Error('Ambiguous loop body');
+          checkLoop(s,plan);
           check(list(s.steps??s.do,'steps'));
         } else if(s.if!==undefined) {
           only(s,['id','label','if','then','else'],'if');
@@ -236,46 +193,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         options.sample?.(sample);
       }
     }
-    let loopTicks=0;
-    async function loop(s:Fields,transaction:string,headers:unknown[]) {
-      const [alias,index]=loopAliases(s);
-      const counter=repeatCounter(s);
-      const csv=csvWindow(s['for-each'],plan.loopFiles);
-      const selectors=elementSelectors(s['for-each']);
-      const items=alias&&!csv&&!selectors?list(resolve(s['for-each']),'for-each'):undefined;
-      const body=list(s.steps??s.do,'steps');
-      const saved=new Map<string,unknown>();
-      const keys=['loop',csv||selectors?undefined:alias,index].filter((k):k is string=>k!==undefined);
-      for(const key of keys) if(Object.hasOwn(scope,key)) saved.set(key,scope[key]);
-      async function visit(i:number,count:number){
-        signal.throwIfAborted();
-        // Yield even for an empty body or nested, synchronous control steps.
-        if(++loopTicks%256===0) await yieldLoop(undefined,{signal});
-        scope.loop={index:i,number:i+1,count,first:i===0,last:i===count-1,parent:saved.get('loop')};
-        if(counter)assign(scope,counter.name,String(counter.start+BigInt(i)*counter.step));
-        if(alias && csv) assign(scope,alias,csv.rows[csv.start+i]);
-        if(alias && items) scope[alias]=items[i];
-        if(index) scope[index]=i;
-        await walk(body,transaction,headers);
-      }
-      try {
-        if(selectors && alias) {
-          const active=await session();
-          await active.eachElement(alias,selectors.map(resolve),visit);
-          return;
-        }
-        const count=csv?.count??items?.length??repeatCount(resolve(s.repeat));
-        for(let i=0;i<count;i++) await visit(i,count);
-        // File readers bind a row before checking the inclusive upper bound.
-        if(alias && csv && (csv.end<csv.rows.length||!count) && csv.rows.length)
-          assign(scope,alias,csv.rows[Math.min(csv.end,csv.rows.length-1)]);
-      } finally {
-        for(const key of keys) {
-          if(saved.has(key)) scope[key]=saved.get(key);
-          else delete scope[key];
-        }
-      }
-    }
+    const loop=createLoop(plan,signal,session);
     async function walk(steps:unknown[],transaction:string,headers:unknown[]) {
       for(const [index,raw] of steps.entries()) {
         signal.throwIfAborted();
@@ -288,7 +206,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           continue;
         }
         if(s.repeat!==undefined||s['for-each']!==undefined) {
-          await loop(s,transaction,headers);
+          await loop(s,scope,body=>walk(body,transaction,headers));
           continue;
         }
         if(s.if!==undefined) {

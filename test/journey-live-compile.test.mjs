@@ -62,7 +62,7 @@ live('ambiguous and unsupported steps never become guesses or partial locks',asy
   await assert.rejects(compileJourney(file,options),/ambiguous/i);
   await assert.rejects(readFile(lock),{code:'ENOENT'});
   assert.equal(traffic.filter(([p])=>p==='/cart').length,0);
-  const unsupported=await fixture(t,{repeat:2,steps:[{go:'https://example.invalid'}]});
+  const unsupported=await fixture(t,{repeat:2,steps:[{scriptEval:'throw Error()'}]});
   await assert.rejects(compileJourney(unsupported.file,options),/live compilation/i);
   assert.deepEqual(unsupported.traffic,[]);
 });

@@ -263,6 +263,22 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
   let prefix = base;
   let hasAi = false;
 
+  // The lock hashes source order, even when the browser visits branches in another
+  // order. Only advance past a step after its action digest becomes available.
+  const chain:Array<()=>boolean>=[];
+  let cursor=0;
+  function advance(){
+    while(cursor<chain.length && chain[cursor]()) cursor++;
+  }
+  function append(value:unknown){
+    chain.push(()=>{prefix=hash([prefix,value]);return true;});
+  }
+  type Action=Record<string,unknown>;
+  const jobs=new Map<string,(execute:boolean)=>Promise<void>>();
+  const materialize:Array<()=>void>=[];
+  const known:Array<()=>Promise<void>>=[];
+  const selectedPaths=new Set<string>();
+
   async function visit(list:unknown[], parent:string): Promise<unknown[]> {
     const result:unknown[] = [];
     for (const [index,step] of list.entries()) {
@@ -271,17 +287,17 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       const pathId = parent+'['+index+']';
       stopped = target?.path === pathId;
       const where = name+'.'+pathId;
+      if(target&&options.live) selectedPaths.add(pathId);
       if (!isMap(step) || !Object.hasOwn(step,'ai')) {
         if (!isMap(step)) { result.push(step); continue; }
         const copy = {...step};
         const children = branches(step);
-        prefix = hash([prefix,Object.fromEntries(Object.entries(step).filter(([k])=>!children.includes(k)))]);
+        append(Object.fromEntries(Object.entries(step).filter(([k])=>!children.includes(k))));
         for (const k of children) {
-          prefix = hash([prefix,k]);
+          append(k);
           copy[k] = await visit(step[k] as unknown[],pathId+'.'+k);
         }
-        if(!children.length) await options.live?.execute(copy,pathId);
-        result.push(copy);
+        materialize.push(()=>result.push(copy));
         continue;
       }
 
@@ -301,8 +317,8 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       const id = step.id ?? pathId;
       if (typeof id !== 'string' || !id || ids.has(id)) throw Error(where+': invalid or duplicate AI step id');
       ids.add(id);
-      const inputHash = hash([prefix,step]);
-      prefix = inputHash;
+      let inputHash:string|undefined;
+      chain.push(()=>{inputHash=prefix=hash([prefix,step]);return true;});
       const pinnedAction=compiledTwin(ai,step.save,mode,where);
       const cached=prior.get(id);
       // A mode switch must never dispatch the old action. Keep it only for exact
@@ -311,100 +327,148 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       if (mode === 'runtime') {
         progress('runtime');
         const {compiled:_,...runtime}=ai;
-        result.push({...step,ai:{...runtime,mode}});
+        materialize.push(()=>result.push({...step,ai:{...runtime,mode}}));
         continue;
       }
       if(pinnedAction){
         const {ai:_,mode:__,directives:___,instructions:____,...metadata}=step;
         const active={...metadata,...pinnedAction};
         progress('pinned');
-        if(options.live){
-          session.checkSource();
-          await options.live.execute(active,pathId,false);
-        }
-        result.push(active);
+        jobs.set(pathId,async execute=>{
+          if(execute)await options.live!.execute(active,pathId,false);
+        });
+        materialize.push(()=>result.push(active));
         continue;
       }
       assertSafePrompt(instruction,where);
-      let compiled:Entry;
-      const reuse = mode !== 'compile-on-run' && cached?.sourceHash === inputHash;
-      if (reuse) {
-        validate(cached.actions,instruction,where);
-        if (cached.provider==='native' && !isDeepStrictEqual(cached.actions,deterministic(instruction))) {
-          throw Error(where+': modified native compilation lock');
-        }
-      }
-      if (reuse && !(options.step && stopped)) {
-        compiled = cached;
-        progress('cached');
-      } else {
-        if (frozen) throw stale(where);
-        if (options.step && !stopped) throw Error(where+': stale prerequisite. Compile through this step with --until first.');
-        let output = deterministic(instruction);
-        let provenance = 'native';
-        let answer:SelectionAnswer|undefined;
-        if(!output&&options.live){
-          const clicked=await options.live.resolveClick(instruction,pathId);
-          output=clicked?.actions;
-          answer=clicked?.answer;
-          if(output) provenance='live';
-        }
-        let shared=false;
-        if (!output) {
-          if (!provider || options.preview) throw Error(where+': ambiguous instruction requires a compile provider or an explicit action');
-          const directives = ai.directives ?? [];
-          if (!Array.isArray(directives) || directives.some(d=>typeof d!=='string')) throw Error(where+': invalid directives');
-          const prompt = [...directives,instruction].join('\n');
-          assertSafePrompt(prompt,where);
-          const names=ai.tools??[];
-          if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
-          if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
-          const access=names.length?options.toolAccess!(names):undefined;
-          const page=await options.live?.evidence(instruction);
-          shared=!!page;
-          progress('inferring');
-          try {
-            output = await infer(text=>provider(text,access,page),prompt,signal);
-          } catch {
-            signal.throwIfAborted();
-            throw Error(where+': compile provider failed');
+      const selected=stopped;
+      const activeSteps:Action[]=[];
+      let resolvedEntry:Entry|undefined;
+      let generatedAction=false;
+      chain.push(()=>{
+        if(!resolvedEntry)return false;
+        entries.push({...resolvedEntry,sourceHash:inputHash!});
+        prefix=hash([prefix,resolvedEntry.outputHash]);
+        return true;
+      });
+      const reusable=()=>mode !== 'compile-on-run' && inputHash!==undefined && cached?.sourceHash === inputHash;
+      const prepare=async(execute:boolean)=>{
+        let compiled:Entry;
+        const reuse = cached && reusable();
+        if (reuse) {
+          validate(cached.actions,instruction,where);
+          if (cached.provider==='native' && !isDeepStrictEqual(cached.actions,deterministic(instruction))) {
+            throw Error(where+': modified native compilation lock');
           }
-          signal.throwIfAborted();
-          provenance = options.providerId ?? 'provider';
-          if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
         }
-        const resolved = validate(output,instruction,where);
-        if(shared&&resolved.length!==1) throw Error(where+': expected one live target');
-        progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
-        compiled = {id,sourceHash:inputHash,provider:provenance,outputHash:hash(answer?[resolved,answer]:resolved),actions:resolved,...(answer?{answer}:{})};
+        if (reuse && !(options.step && selected)) {
+          compiled = cached;
+          progress('cached');
+        } else {
+          if (frozen) throw stale(where);
+          if (options.step && !selected) throw Error(where+': stale prerequisite. Compile through this step with --until first.');
+          let output = deterministic(instruction);
+          let provenance = 'native';
+          let answer:SelectionAnswer|undefined;
+          if(!output&&options.live&&!execute)
+            throw Error(where+': live compilation did not visit this AI step. Supply a pinned action or exercise this path.');
+          if(!output&&options.live){
+            const clicked=await options.live.resolveClick(instruction,pathId);
+            output=clicked?.actions;
+            answer=clicked?.answer;
+            if(output) provenance='live';
+          }
+          let shared=false;
+          if (!output) {
+            if (!provider || options.preview) throw Error(where+': ambiguous instruction requires a compile provider or an explicit action');
+            const directives = ai.directives ?? [];
+            if (!Array.isArray(directives) || directives.some(d=>typeof d!=='string')) throw Error(where+': invalid directives');
+            const prompt = [...directives,instruction].join('\n');
+            assertSafePrompt(prompt,where);
+            const names=ai.tools??[];
+            if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
+            if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
+            const access=names.length?options.toolAccess!(names):undefined;
+            const page=await options.live?.evidence(instruction);
+            shared=!!page;
+            progress('inferring');
+            try {
+              output = await infer(text=>provider(text,access,page),prompt,signal);
+            } catch {
+              signal.throwIfAborted();
+              throw Error(where+': compile provider failed');
+            }
+            signal.throwIfAborted();
+            provenance = options.providerId ?? 'provider';
+            if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
+          }
+          const resolved = validate(output,instruction,where);
+          if(shared&&resolved.length!==1) throw Error(where+': expected one live target');
+          progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
+          compiled = {id,sourceHash:inputHash??'',provider:provenance,outputHash:hash(answer?[resolved,answer]:resolved),actions:resolved,...(answer?{answer}:{})};
+        }
+        const generated=compiled.provider!=='native'&&compiled.provider!=='live';
+        if(compiled.provider==='live'){
+          const click=compiled.actions[0];
+          const expected=/^click (?:the )?(.+)$/i.exec(instruction)?.[1].replace(/^"(.+)"$/,'$1');
+          if(compiled.actions.length!==1||!('click' in click)||!('role' in click.click)||
+            !['button','link'].includes(click.click.role)||click.click.name!==expected||
+            compiled.answer&&compiled.answer.label!==click.click.role+' #'+compiled.answer.optionId)
+            throw Error(where+': modified live compilation lock');
+        }
+        if(generated) options.onProviderActions?.(id,compiled.provider);
+        for (const [i,action] of compiled.actions.entries()) {
+          const {ai:_,mode:__,...metadata} = step;
+          if (i > 0) metadata.id = id+'.'+(i+1);
+          const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
+          activeSteps.push({...metadata,...active});
+        }
+        generatedAction=generated;
+        resolvedEntry=compiled;
       }
-      const generated=compiled.provider!=='native'&&compiled.provider!=='live';
-      if(compiled.provider==='live'){
-        const click=compiled.actions[0];
-        const expected=/^click (?:the )?(.+)$/i.exec(instruction)?.[1].replace(/^"(.+)"$/,'$1');
-        if(compiled.actions.length!==1||!('click' in click)||!('role' in click.click)||
-          !['button','link'].includes(click.click.role)||click.click.name!==expected||
-          compiled.answer&&compiled.answer.label!==click.click.role+' #'+compiled.answer.optionId)
-          throw Error(where+': modified live compilation lock');
-      }
-      if(generated) options.onProviderActions?.(id,compiled.provider);
-      entries.push(compiled);
-      prefix = hash([prefix,compiled.outputHash]);
-      for (const [i,action] of compiled.actions.entries()) {
-        const {ai:_,mode:__,...metadata} = step;
-        if (i > 0) metadata.id = id+'.'+(i+1);
-        const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
-        if(options.live){
+      const dispatch=async(execute:boolean)=>{
+        if(!resolvedEntry){
+          advance();
+          await prepare(execute);
+          advance();
+        }
+        if(execute)for(const action of activeSteps){
           session.checkSource();
-          await options.live.execute({...metadata,...active},pathId,generated,true);
+          await options.live!.execute(action,pathId,generatedAction,true);
         }
-        result.push({...metadata,...active});
-      }
+      };
+      jobs.set(pathId,dispatch);
+      if(options.live)known.push(async()=>{
+        advance();
+        if((reusable()&&!(options.step&&selected))||deterministic(instruction))await dispatch(false);
+      });
+      materialize.push(()=>result.push(...activeSteps));
     }
     return result;
   }
 
   const result = await visit(steps,'steps');
+  const live=options.live;
+  if(live){
+    // Validate the reusable prefix in source order before a later branch runs first.
+    // Never ask a provider or dispatch a browser action during this pass.
+    for(const prime of known){signal.throwIfAborted();await prime();}
+    await live.traverse(async(path,step)=>{
+      if(target&&!selectedPaths.has(path))throw Error('Live compilation did not reach '+target.path+' before leaving the selected range.');
+      session.checkSource();
+      const job=jobs.get(path);
+      if(job)await job(true);
+      else if(step.ai!==undefined)throw Error(path+': live prerequisite was outside the selected source range');
+      else await live.execute(step,path);
+    },target?.path);
+  }
+  for(const job of jobs.values()){
+    signal.throwIfAborted();
+    await job(false);
+  }
+  advance();
+  if(cursor!==chain.length)throw Error('Incomplete compilation prefix');
+  for(const emit of materialize)emit();
   signal.throwIfAborted();
   session.checkSource();
   if (frozen && hasAi && (!previous || previous.steps.length !== entries.length)) throw stale(name);

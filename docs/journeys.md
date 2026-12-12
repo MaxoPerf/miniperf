@@ -151,7 +151,7 @@ node dist/cli.js compile examples/journey/live.yaml --live --progress \
 - `--allow-generated` permits the compiler to act on a provider selection, including previously generated actions from a lock. For a new provider selection, begin the instruction with click, choose, select, tap, press or activate. The provider chooses an ID from the unique visible targets allowed by the runtime masking and link policy. If the page replaces that element before the reply arrives, compilation stops. Use an explicit locator when labels repeat.
 - `--trust-tools` separately authorizes reviewed tools, executable paths and remote browser connections. Check the destination and tool sources first.
 
-Select one scenario and one browser with `--scenario` and `--browsers` when needed. The compiler runs one pass through the selected steps, regardless of load settings. Partial compilation replays prerequisites. Live mode supports linear browser and API actions, transactions, expanded flows, extraction, headers and trusted calls. Use ordinary compilation for branches, loops, runtime AI, lifecycle hooks, frame switches, file actions and browser scripts. Preview and frozen compilation cannot be combined with live mode.
+Select one scenario and one browser with `--scenario` and `--browsers` when needed. The compiler runs one pass through the selected steps, regardless of load settings. Partial compilation replays prerequisites. Live mode supports browser and API actions, transactions, expanded flows, extraction, headers, trusted calls, assertions, branches and loops. Use ordinary compilation for runtime AI, lifecycle hooks, frame switches, file actions and browser scripts. Preview and frozen compilation cannot be combined with live mode.
 
 The SDK uses the same path. This example operates on the original exact-name instruction.
 
@@ -861,3 +861,22 @@ Use `element: edition` to target the current node. To keep its text, save it to 
 Agents should treat a null initial decision estimate for runtime AI inside this loop as unknown. The page determines the number of matches. The runtime decision limit still applies.
 
 To share the selector, add `pages: {shop: shop.yaml}` at the project root and put `elements: {editions: {role: button, name: Reserve}}` in `shop.yaml`. Replace the selector list with `elements: shop.editions`. Inspect the reference with `plan --explain` and use the same flow snapshot commands as for a single click. To select a literal CSS tag and class when the tag is also a page name, use `elements: {css: shop.editions}`.
+
+### Compile a loop against a live browser
+
+Use a disposable target. Live compilation performs the requests and clicks in the selected path. Replaying a frozen lock performs them again. If a later assertion fails, inspect the target before retrying.
+
+Start `node examples/journey/server.mjs` in one terminal. From the built checkout in another terminal run the [two-copy example](../examples/journey/live-loop.yaml).
+
+```sh
+node dist/cli.js compile examples/journey/live-loop.yaml --live --progress
+node dist/cli.js run examples/journey/live-loop.yaml --frozen --json
+```
+
+Each pass opens the library twice and reserves both copies. Look for one action with ID `reserve` in `live-loop.lock.yaml`. One completed iteration covers both copies. The compiler resolves the accessible name on the first visit and reuses the selector on the second visit. No inference provider is required here.
+
+The SDK accepts `compileJourney(file, {live: true, signal})`. An agent can use `onProgress` to follow compilation decisions. Count visits separately from decisions. The driver evaluates conditions and iterates numbers, arrays, CSV rows and browser elements with the same scope rules as replay.
+
+- A step must use the same action template on each visit. For different actions per row, use distinct source steps in an `if` block.
+- Unvisited branches can use explicit actions, deterministic instructions or valid cached entries. If a new instruction requires a page the compiler never reaches, it preserves the prior lock. Supply a pinned action or test data that visits that branch.
+- A partial live compile stops at the first visit to the selected leaf. If execution would leave the selected source range before reaching that leaf, compilation stops with an error.

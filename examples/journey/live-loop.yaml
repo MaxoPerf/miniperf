@@ -1,0 +1,16 @@
+version: 1
+scenarios:
+  reserve:
+    steps:
+      - for-each: [first, second]
+        as: copy
+        steps:
+          - go: http://127.0.0.1:41417/record
+          - if: 'loop.first'
+            then:
+              - assert: '${copy} === "first"'
+            else:
+              - assert: '${copy} === "second"'
+          - id: reserve
+            ai: Click Reserve book
+          - assertText: {css: '#status', expected: Reserved}
