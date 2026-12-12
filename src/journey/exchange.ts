@@ -93,7 +93,7 @@ type FrozenPlan=Awaited<ReturnType<typeof inspectFrozenJourneyBundle>>['plan'];
 
 /** Project the assignment for every worker without materializing scripts or sending traffic. */
 export function previewLoadWorkers(plan:FrozenPlan,count:number){
-  if(plan.version!==2)throw Error('Use --workers with a frozen JMeter or k6 load project.');
+  if(plan.version!==2)throw Error('Use --workers with a frozen JMeter, Locust or k6 load project.');
   if(!Number.isSafeInteger(count)||count<1||count>10000||count>plan.maxWorkers||
     plan.executions.some(row=>row.concurrency<count))
     throw Error('Choose between 1 and '+plan.maxWorkers+' workers. Every scenario needs a user on every worker.');
@@ -120,12 +120,12 @@ async function inspectArchive(path:string,revision:string|undefined,signal:Abort
   const bundle=await loadJourneyArchive(path);
   const {summary}=bundle;
   if(revision!==undefined) verify(summary.revision,revision);
+  const load=loadProject(Buffer.from(bundle.payload.files[summary.entry],'base64'),summary.entry);
   const root=await mkdtemp(join(await realpath(tmpdir()),'mp-inspect-'));
   try {
     const project=join(root,'source');
     await restoreJourney(bundle,project,summary.revision);
     signal.throwIfAborted();
-    const load=loadProject(Buffer.from(bundle.payload.files[summary.entry],'base64'),summary.entry);
     if(load)return {...summary,plan:load.plan};
     const {inspectFrozenPlan}=await import('./api.js');
     const plan=await inspectFrozenPlan(join(project,summary.entry),signal,brokerNodes);

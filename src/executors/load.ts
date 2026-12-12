@@ -171,6 +171,7 @@ class NativeLoad implements LifecycleInstance {
   private maxControlVUs?: number;
   private locustArgs:string[]=[];
   private locustLimit=0;
+  private managedLocust=false;
   private readonly locustPartition=randomUUID();
   private locustControl?: Awaited<ReturnType<typeof prepareLocustControl>>;
   private controlPort?: number;
@@ -269,6 +270,7 @@ class NativeLoad implements LifecycleInstance {
       const plan=await locustPlan(this.config,scenario,project);
       this.locustArgs=plan.args;
       this.locustLimit=plan.limit;
+      this.managedLocust=Boolean(process.env.MAXOPERF_RUN_ID);
       if(plan.requests) {
         this.script=join(this.dir,'generated_locust.py');
         await writeFile(this.script,locustTask,{mode:0o600});
@@ -376,7 +378,11 @@ class NativeLoad implements LifecycleInstance {
       const tool=await resolveNativeTool(this.id,{configuredPath:stringOption('path'),javaPath:stringOption('java-path'),cacheDir:stringOption('cache-dir'),mirror:stringOption('mirror'),proxy:stringOption('proxy'),downloadsDisabled:settings['downloads-disabled'] as boolean|undefined,env:{...process.env,...this.executionEnv},signal:context.signal});
       this.binary=tool.path; this.nativeEnv=tool.env; prefixArgs=tool.prefixArgs;
     } else {
-      const tool = await resolveLoadPython(this.id, mapping(this.config.moduleSettings, 'moduleSettings'), {...process.env,...this.executionEnv},
+      const settings = mapping(this.config.moduleSettings, 'moduleSettings');
+      // A worker must use its installed, version-checked executable even if the workload requests installation.
+      if (this.managedLocust && settings['auto-install'] !== undefined && typeof settings['auto-install'] !== 'boolean')
+        throw Error('auto-install must be boolean');
+      const tool = await resolveLoadPython(this.id, this.managedLocust ? {...settings,'auto-install':false} : settings, {...process.env,...this.executionEnv},
         typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), context.signal);
       this.binary = tool.path;
       this.pythonWorkDir = tool.workDir;
@@ -493,6 +499,10 @@ class NativeLoad implements LifecycleInstance {
     if (this.childError) throw new Error(`Failed to start ${this.id}: ${this.childError.message}`);
     if(this.code===0 && this.rampBinding) await this.rampBinding.verify();
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
+    // Explicit managed iterations are an assignment. The native time limit can
+    // end the child successfully before that assignment has been fulfilled.
+    if (this.managedLocust && this.config.iterations && !context.signal.aborted && this.observationCount !== this.locustLimit)
+      throw Error(`Managed Locust completed ${this.observationCount} of ${this.locustLimit} requests; check the time limit or early script exit`);
     if (this.id === 'locust' && this.observationCount === 0) throw new Error('Locust completed without request observations');
     if (this.id === 'k6' && this.observationCount === 0) throw new Error('k6 completed without request observations');
     if (this.id === 'jmeter' && this.observationCount === 0) {
@@ -587,6 +597,7 @@ class NativeLoad implements LifecycleInstance {
             }
             continue;
           }
+          if (this.managedLocust && event.kind !== 'request') throw Error('Expected a managed Locust request observation');
           if (!['request','transaction'].includes(event.kind) || !['passed','failed_assertion','failed_error_code'].includes(event.outcome) || !Number.isFinite(event.timestampMs) || !Number.isFinite(event.elapsedMs)) throw new Error(`Invalid ${this.id} event`);
           const metrics=this.id==='locust'?{
             ...(Number.isSafeInteger(event.size)&&event.size>=0&&{bytes:event.size}),

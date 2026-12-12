@@ -20,6 +20,7 @@ const profiles = {
     ['locust-header-assertions', '^Locust generated ', 1],
     ['locust-schedule', '^Locust ', 4],
     ['locust-live-control', '^native Locust control', 2],
+    ['locust-managed-limit', '^', 4],
     ['load-python-evidence', '^native (Locust|Molotov)', 2],
     ['native-load-cli', '^CLI launches native (locust|molotov) ', 2],
   ],

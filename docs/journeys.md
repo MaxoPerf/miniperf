@@ -770,6 +770,41 @@ console.table(workers.map(({ index, users }) => ({ index, users })));
 
 To run in a development MaxoPerf installation with distributed load support, replace both loopback targets, review the new revision and [upload the project](#exchange-projects-with-maxoperf). Use `--workers 2` at registration. The CLI requests a synchronized start. A certified distributed worker image is required. Review the five users and the traffic budget before confirming. The worker applies the YAML schedule to k6. Use a self-contained script without its own scheduler. This path does not support runtime AI or live pause.
 
+## Package a generated Locust request list
+
+Use [locust.yaml](../examples/mixed-load/locust.yaml) to review five users and a budget of 20 client requests. The example uses two URLs on the local library server. Pack and inspect from the repository root without starting the server or installing Locust.
+
+```bash
+node dist/cli.js project pack examples/mixed-load/locust.yaml --json
+```
+
+Check that the only asset is `locust.yaml`. Copy the returned `revision` into both commands in place of `REVISION`. Choose a fresh output filename.
+
+```bash
+node dist/cli.js project pack examples/mixed-load/locust.yaml --revision REVISION --output locust.json
+node dist/cli.js project inspect locust.json --revision REVISION --frozen --workers 2 --json
+```
+
+Look for `plan.version: 2` and `executor: locust`. For Locust, `totalIterations` counts **client requests**. Each worker shares its budget across its users. Each request in the list consumes one slot, including a request that follows redirects. The list repeats in order until the budget runs out or time expires. A user might stop halfway through the list.
+
+| Worker index | Users | Iterations setting | Request budget |
+| --- | ---: | ---: | ---: |
+| 0 | 3 | 4 | 12 |
+| 1 | 2 | 4 | 8 |
+
+To try the example locally, install [Locust](executors.md#run-a-locust-request-list) and start `node examples/journey/server.mjs` in a separate terminal. Run `node dist/cli.js -n examples/mixed-load/locust.yaml` and look for 20 passing requests. Stop the library server with Ctrl+C.
+
+### Choose portable Locust settings
+
+- Set `executor: locust`, a unique scenario name, and positive integer `concurrency` and `iterations` on each execution. A load plan accepts up to 100 executions and 10,000 users in total. Every worker needs at least one user per scenario.
+- Give the scenario a nonempty `requests` list. Use an absolute HTTP or HTTPS URL for a GET, or a mapping with `url` and optional `method`, `label`, `body`, and `headers`. Omit credentials and fragments from URLs. Choose GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS.
+- Use nonblank labels, text bodies, and string header values. Keep header names unique regardless of case. Avoid leading whitespace and line breaks in values. Leave credentials, cookies, environment settings, and variable substitutions out of the project.
+- Keep Python scripts, relative URLs, assertions, transactions, and custom timing in a [local Locust configuration](executors.md#run-a-locust-request-list). Portable Locust accepts only generated request lists. Add JMeter and k6 as separate executions in the same load plan.
+
+The default Locust deadline is ten seconds. Local runs stop at the first limit. A managed run that ends below its request budget fails even if Locust exits successfully. Reduce the budget if the target needs more time.
+
+Before requesting a managed run on a development MaxoPerf installation, check that the certified worker advertises `miniperf-locust-v1` and supports every other executor in the plan. Replace loopback addresses with authorized targets reachable from the workers. Review the new revision before [uploading](#exchange-projects-with-maxoperf) and [registering](#register-and-launch-a-managed-revision) with `--workers 2`. Local inspection gives no assurance of hosted availability.
+
 ## Prepare a report without sending test traffic
 
 Run `node dist/cli.js project report RESULTS_DIRECTORY --output report.json` against a completed native journey. Add `--json` for machine-readable output. The SDK equivalent is `await externalReport(directory)`. The reader verifies the local KPI and error files, reconciles the outcome counts and emits per-second buckets with hashed labels. It omits raw messages, recordings and model responses. Hashed labels can still be correlated across reports.
@@ -780,7 +815,7 @@ For a local agent, use the read-only MCP tool `project_manifest` with a workspac
 
 ## Check a packed run before allocating workers
 
-Compile the project first, then pack it with its lock. Inspect exactly the bundle you intend to run. The optional revision argument protects against inspecting a different valid bundle.
+For a journey, compile the project first, then pack it with its lock. For a load plan, pack the YAML directly. Inspect exactly the bundle you intend to run. The optional revision argument protects against inspecting a different valid bundle.
 
 ```sh
 node dist/cli.js project inspect library.json --frozen --revision REVISION --json
@@ -836,7 +871,7 @@ Open **Local results** on the MaxoPerf project page to inspect totals, failures 
 
 ### Register and launch a managed revision
 
-These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools, tunnels or external variable bindings. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools, tunnels or external variable bindings. For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
 
 **Save the test without running it.** Replace `REVISION` with the full digest of the uploaded project. Choose fresh request keys for each new registration and launch. The examples below use fixed keys to demonstrate retries. Each key needs 8 to 128 letters, digits, underscores or dashes.
 

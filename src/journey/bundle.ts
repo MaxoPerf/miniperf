@@ -76,6 +76,25 @@ export function readBundleFile(root:string,name:string,remaining:number,uses?:Se
   } finally {closeSync(fd);}
 }
 
+// A managed Locust assignment must be fully specified by the reviewed YAML.
+// Narrower than the local adapter, which also accepts scripts and relative URLs.
+function locustRequest(request:Record<string,unknown>) {
+  const invalid=():never=>{throw Error('Invalid portable Locust request. Use an absolute HTTP(S) URL and literal request fields.');};
+  const {url,method,label}=request;
+  if(Object.values(request).some(value=>typeof value==='string'&&value.includes('${'))||
+    typeof url!=='string'||!/^https?:\/\/[^/?#]/i.test(url)||/[\s\p{Cc}\\#]/u.test(url)||
+    /^https?:\/\/[^/?#]*@/i.test(url)||!URL.canParse(url)||
+    (method!==undefined&&(typeof method!=='string'||!/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i.test(method)))||
+    (label!==undefined&&(typeof label!=='string'||!label.trim())))invalid();
+  const names=new Set<string>();
+  for(const [name,value] of Object.entries(request.headers??{})){
+    const folded=name.toLowerCase();
+    if(names.has(folded)||!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)||
+       typeof value!=='string'||value.includes('${')||/[^\t\x20-\x7e\x80-\xff]|^\s/.test(value))invalid();
+    names.add(folded);
+  }
+}
+
 // Standard load files share the portable manifest with journeys. Read only
 // explicitly referenced scripts, never the surrounding directory or a module.
 export function loadProject(source:Buffer,entry:string){
@@ -86,7 +105,7 @@ export function loadProject(source:Buffer,entry:string){
       !config.scenarios||typeof config.scenarios!=='object'||
       !Object.values(config.scenarios).some(v=>v&&typeof v==='object'&&('requests' in v||'script' in v)))return;
   const scripts=new Set<string>(),names=new Set<string>();
-  const invalid=():never=>{throw Error('Use named JMeter requests or a local k6 .js file with explicit concurrency and iterations.');};
+  const invalid=():never=>{throw Error('Use named JMeter or Locust requests or a local k6 .js file with explicit concurrency and iterations.');};
   const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
   function strings(v:unknown,env=false){
     if(!record(v))return invalid();
@@ -107,7 +126,7 @@ export function loadProject(source:Buffer,entry:string){
     users+=row.concurrency;
     if(users>10000||!Number.isSafeInteger(row.concurrency*row.iterations))invalid();
     executions.push({
-      name:name as string, executor:(row.executor??'jmeter') as 'jmeter'|'k6',
+      name:name as string, executor:(row.executor??'jmeter') as 'jmeter'|'k6'|'locust',
       users:row.concurrency as number, concurrency:row.concurrency as number, iterations:row.iterations as number,
       browsers:[],browser:false,runtime:false,tunnels:[],durationMs:null,rampMs:0,arrivalRate:null,
     });
@@ -120,15 +139,17 @@ export function loadProject(source:Buffer,entry:string){
       if(row.env!==undefined)strings(row.env,true);
       scripts.add(path);
     }else{
-      if((row.executor!==undefined&&row.executor!=='jmeter')||row.env!==undefined||
+      const locust=row.executor==='locust';
+      if((locust?name.includes('${'):row.executor!==undefined&&row.executor!=='jmeter')||row.env!==undefined||
         !Array.isArray(scenario?.requests)||!scenario.requests.length||Object.keys(scenario).length!==1)invalid();
-      for(const request of scenario.requests){
-        if(typeof request==='string')continue;
+      for(const value of scenario.requests){
+        const request=typeof value==='string'?{url:value}:value;
         if(!record(request)||typeof request.url!=='string')invalid();
         for(const [key,value] of Object.entries(request)){
           if(key==='headers')strings(value);
           else if(!['url','label','method','body'].includes(key)||typeof value!=='string')invalid();
         }
+        if(locust)locustRequest(request);
       }
     }
   }
