@@ -737,7 +737,7 @@ Open **Local results** on the MaxoPerf project page to inspect totals, failures 
 
 ### Register and launch a managed revision
 
-These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts HTTP, browser and mixed journeys without runtime AI, tools, tunnels or external variable bindings. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts HTTP, browser and mixed journeys without tools, tunnels or external variable bindings. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
 
 **Save the test without running it.** Replace `REVISION` with the full digest of the uploaded project. Choose fresh request keys for each new registration and launch. The examples below use fixed keys to demonstrate retries. Each key needs 8 to 128 letters, digits, underscores or dashes.
 
@@ -766,6 +766,42 @@ node dist/cli.js "${launch[@]}" --apply --authorize-load --confirm CONFIRM --jso
 
 An accepted request returns a run ID and initial status. Monitor that run in MaxoPerf. If the connection drops, retry with the **same key, destination, credentials, review and confirmation**. A recovered receipt has `replayed: true` and `startsTest: false`, even when the original run was cancelled. A new key can create a second billable run. For a changed release, placement or project, register and review again. If registration succeeded but the local file could not be saved, repeat the registration with its original key and a new output path.
 
+### Approve managed runtime AI
+
+Use this path on a MaxoPerf installation with the matching inspector, worker and runtime broker. Compile and upload your journey first. Review every runtime step, including steps in shared flows. Inspect the pages for sensitive information before allowing the broker to send redacted browser evidence to the configured model. Masking cannot detect every secret.
+
+For example, to check a cart page without permitting an AI click, use an assertion.
+
+```yaml
+scenarios:
+  cart:
+    browsers: [chrome]
+    steps:
+      - go: https://shop.example/cart
+      - ai:
+          mode: runtime
+          action: assert
+          instruction: Check that the order summary shows a total
+```
+
+Replace the example origin with a site you control in both the YAML and the command. Use the uploaded revision for this file. Keep the same destination flags you used to upload it.
+
+```bash
+review=(cloud register "${target[@]}" --revision REVISION --region us-east-1
+  --workers 1 --seconds 600 --key save-runtime-001 --output runtime.review.json
+  --runtime-origin https://shop.example --runtime-mode assert
+  --max-decisions 3 --share-evidence)
+node dist/cli.js "${review[@]}"
+node dist/cli.js "${review[@]}" --apply
+node dist/cli.js cloud run runtime.review.json "${target[@]}" --key run-runtime-001
+```
+
+The last command previews the run. Review the origins, modes, evidence sharing and budget alongside the load before using the confirmation command above. Each origin must include the scheme and optional port. Omit paths, wildcards and trailing slashes. Repeat `--runtime-origin` for each additional site. These origins restrict AI observations and actions. They do not filter ordinary HTTP requests or browser navigation.
+
+- `--runtime-mode assert` permits assertions and reading. Add `--runtime-mode act` to allow clicks and typing.
+- Use one worker and a duration of at most 86,398 seconds. The 1–30 decision cap covers all users and iterations. A wait or scroll can require another decision. Budget exhaustion can stop an evaluation before the journey finishes.
+- To change the approved scope, register again with a fresh key. A test editor can revoke it with `PUT /v1/tests/{testId}/runtime-ai-authorization` and the JSON body `{"policyVersion":1,"modes":[],"origins":[]}`. Revocation prevents new decisions. It cannot undo completed actions.
+
 ### Register and launch from TypeScript
 
 The [SDK example](../examples/journey/managed.ts) separates registration, review and launch so you can put each in a different CI job. You can also review a CLI file with the SDK or launch an SDK registration from the CLI. Keep the approved origin, account, project, name and token variable in trusted configuration. Never select the server from an imported file.
@@ -782,6 +818,16 @@ console.log(await preview(scope, path, 'run-cart-001'));
 ```
 
 Set `revision` to the uploaded SHA-256 digest. The preview needs the configured token variable but sends no network request. Preserve the private file and present the preview to the approver. In the approved job, import `launch` and call `await launch(scope, path, {key:'run-cart-001', confirm:approvedDigest, authorizeLoad:true})`. Supply the digest from the approval record. Computing a fresh digest during launch would bypass human review. Keep the same key on retries and record the returned run ID.
+
+For the runtime cart example, pass the same explicit policy when registering with the [TypeScript helper](../examples/journey/managed.ts). The preview returns `runtime` so reviewers can see exactly what the launch digest covers.
+
+```ts
+await register(scope, {
+  key:'save-runtime-001', revision, region:'us-east-1', workers:1, seconds:600,
+  runtime:{origins:['https://shop.example'], modes:['assert'], maxDecisions:3, shareEvidence:true}
+}, 'runtime.review.json');
+console.log(await preview(scope, 'runtime.review.json', 'run-runtime-001'));
+```
 
 ### Share projects from an editor agent
 

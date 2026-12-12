@@ -30,5 +30,5 @@ export type {JourneyTunnel,TunnelBindings} from './journey/tunnels.js';
 export {probeJourneyProvider} from './journey/probe.js';
 export {compareJourneyCompilation,activateJourneyCompilation} from './journey/activation.js';
 export {importAIInstructions,importAIEditorLines,type AIEditorLine} from './journey/import-ai.js';
-export {managedJourneys,type ManagedApproval,type ManagedScope,type ManagedReview,type ManagedRegistration} from './journey/cloud-run.js';
+export {managedJourneys,type ManagedApproval,type ManagedScope,type ManagedReview,type ManagedRegistration,type ManagedRuntimePolicy} from './journey/cloud-run.js';
 export type {RuntimeNode,LiveReceipt,ReplayReceipt} from './journey/runtime-step.js';

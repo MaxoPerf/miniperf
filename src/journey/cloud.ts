@@ -10,6 +10,7 @@ miniperf cloud sync [project.yaml] [--direction push|pull] [same options as push
 miniperf cloud upload-results RESULTS_DIRECTORY [--at REVISION] [--apply --revision PROJECT_SHA256 --digest REPORT_SHA256]
 
 miniperf cloud register --revision SHA256 --region REGION --workers N --seconds N --key REQUEST_ID --output REVIEW.json [--apply]
+  [--runtime-origin ORIGIN ... --runtime-mode act|assert ... --max-decisions N --share-evidence]
 miniperf cloud run REVIEW.json --key REQUEST_ID [--apply --confirm SHA256 --authorize-load]
 
 Required for all commands
@@ -22,11 +23,12 @@ const str={type:'string'} as const, flag={type:'boolean'} as const;
 function parse(args:string[]) {
   try {
     const parsed=parseArgs({args,tokens:true,allowPositionals:true,options:{
+      'runtime-origin':{...str,multiple:true},'runtime-mode':{...str,multiple:true},'max-decisions':str,'share-evidence':flag,
       workers:str,seconds:str,key:str,region:str,confirm:str,'authorize-load':flag,
       at:str,origin:str,account:str,project:str,name:str,'token-env':str,revision:str,digest:str,
       base:str,'base-sequence':str,direction:str,output:{...str,short:'o'},apply:flag,json:flag,help:{...flag,short:'h'}
     }});
-    const names=parsed.tokens.filter(t=>t.kind==='option').map(t=>t.name);
+    const names=parsed.tokens.filter(t=>t.kind==='option').map(t=>t.name).filter(name=>name!=='runtime-origin'&&name!=='runtime-mode');
     if(new Set(names).size!==names.length) throw Error();
     return parsed;
   } catch {throw Error('Unknown, duplicate or incomplete option.\n'+help);}
@@ -156,10 +158,11 @@ export function manifest(bundle:Bundle) {
 export async function cloudCommand(args:string[]):Promise<number> {
   const {positionals:[action,path,...extra],values:v}=parse(args);
   if(!action||v.help){console.log(help);return 0;}
-  const managed=['workers','seconds','region','key','confirm','authorize-load'];
+  const runtime=['runtime-origin','runtime-mode','max-decisions','share-evidence'];
+  const managed=[...runtime,'workers','seconds','region','key','confirm','authorize-load'];
   if(action==='register'||action==='run'){
     const allowed=['origin','account','project','name','token-env','json','apply','key',
-      ...(action==='run'?['confirm','authorize-load']:['revision','region','workers','seconds','output'])];
+      ...(action==='run'?['confirm','authorize-load']:[...runtime,'revision','region','workers','seconds','output'])];
     if(extra.length||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);
     const {managedCommand}=await import('./cloud-run.js');
     return managedCommand(action,path,v,cloudTarget(v));

@@ -489,3 +489,45 @@ test('SDK and CLI share review digests and reject changed approvals before dispa
   assert.equal(state.calls.at(-1).headers['idempotency-key'],key);
   assert.equal(state.calls.at(-1).body.authorized,true);
 });
+
+test('runtime approval is explicit, echoed exactly and bound to the launch digest',async t=>{
+  const {root,origin,state,cli,human}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_RUNTIME_TEST_TOKEN'};
+  process.env[scope.tokenEnv]=token;
+  t.after(()=>{delete process.env[scope.tokenEnv]});
+  const sdk=managedJourneys(scope);
+  const revision='8'.repeat(64),key='runtime-0001';
+  const registration={key:'runtime-save',revision,region:'us-east-1',workers:1,seconds:3600};
+  const runtime={origins:['https://shop.example','https://checkout.example'],modes:['assert','act'],maxDecisions:4,shareEvidence:true};
+  const save=['register','--revision',revision,'--region','us-east-1','--workers','1','--seconds','3600','--output','review.json','--key',registration.key,
+    '--runtime-origin',runtime.origins[0],'--runtime-origin',runtime.origins[1],'--runtime-mode','assert','--runtime-mode','act','--max-decisions','4'];
+  await assert.rejects(cli(...save,'--apply'),/share-evidence/);
+  for(const changed of [{origins:[]},{origins:['https://*.example']},{origins:['https://shop.example/']},{shareEvidence:false},{modes:['act','act']},{maxDecisions:31}])
+    await assert.rejects(sdk.register({...registration,runtime:{...runtime,...changed}}));
+  await assert.rejects(sdk.register({...registration,runtime,workers:2}));
+  save.push('--share-evidence');
+  assert.deepEqual((await cli(...save)).runtime,runtime);
+  assert.equal(state.calls.length,0);
+  let substitute=true;
+  state.override=(req,res,send)=>{
+    if(req.url.endsWith('/tests'))return send(200,{...state.calls.at(-1).body,users:1,count:1,estimatedVuHours:1,
+      runtime:substitute?{...runtime,maxDecisions:6}:runtime,browsers:['chrome'],proof:'c'.repeat(64),testId:'tst-0000000001'});
+    return send(201,{status:'allocating',runId:'run-0000000001'});
+  };
+  await assert.rejects(sdk.register({...registration,runtime}),/receipt/i);
+  substitute=false;
+  await cli(...save,'--apply');
+  assert.deepEqual(state.calls.at(-1).body.runtime,runtime);
+  const review=JSON.parse(await readFile(join(root,'review.json'),'utf8'));
+  const {confirm}=sdk.preview(review,key);
+  const run=['run','review.json','--key',key];
+  const summary=await human(...run);
+  for(const text of [...runtime.origins,'assert','act','4 decisions','evidence',confirm])assert.ok(summary.includes(text),text);
+  const approval={key,confirm,authorizeLoad:true};
+  await assert.rejects(sdk.launch({...review,test:{...review.test,runtime:{...runtime,maxDecisions:5}}},approval),/confirm/i);
+  await assert.rejects(cli(...run,'--max-decisions','5','--apply','--confirm',confirm,'--authorize-load'));
+  assert.equal(state.calls.length,2);
+  await cli(...run,'--apply','--confirm',confirm,'--authorize-load');
+  assert.deepEqual(state.calls.at(-1).body.runtime,runtime);
+});

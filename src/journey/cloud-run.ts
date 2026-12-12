@@ -9,6 +9,7 @@ import {publish} from './starter.js';
 type Cloud=ReturnType<typeof cloudTarget>;
 type Options={
   key?:string; revision?:string; workers?:string; seconds?:string; region?:string;
+  'runtime-origin'?:string[]; 'runtime-mode'?:string[]; 'max-decisions'?:string; 'share-evidence'?:boolean;
   output?:string; json?:boolean; apply?:boolean; confirm?:string; 'authorize-load'?:boolean;
 };
 const hash=z.string().regex(/^[a-f0-9]{64}$/);
@@ -18,11 +19,35 @@ const placement=z.strictObject({
   region,count,runnerSize:z.enum(['s','m','l']),maxDurationMs:z.int().min(1000).max(86400000),
   syncStartSeconds:z.int().min(1).max(86400).optional()
 });
+const unique=(values:string[])=>new Set(values).size===values.length;
+const runtimePolicy=z.strictObject({
+  origins:z.array(z.string().max(2048).refine(value=>{
+    const url=URL.parse(value);
+    return url && ['http:','https:'].includes(url.protocol)&&!url.hostname.includes('*')&&url.origin===value;
+  })).min(1).max(32).refine(unique),
+  modes:z.array(z.enum(['act','assert'])).min(1).max(2).refine(unique),
+  maxDecisions:z.int().min(1).max(30),shareEvidence:z.literal(true)
+});
+export type ManagedRuntimePolicy=z.infer<typeof runtimePolicy>;
+function runtimeSummary(policy?:ManagedRuntimePolicy){
+  if(!policy)return [];
+  return ['Runtime AI · '+policy.modes.join(', ')+' · up to '+policy.maxDecisions+' decisions',
+    'Share redacted browser evidence for '+policy.origins.join(', ')];
+}
+function readRuntime(v:Options,workers:number,seconds:number){
+  if(!v['runtime-origin']&&!v['runtime-mode']&&v['max-decisions']===undefined&&!v['share-evidence'])return;
+  const parsed=runtimePolicy.safeParse({origins:v['runtime-origin'],modes:v['runtime-mode'],
+    maxDecisions:number(v['max-decisions'],30,'max-decisions'),shareEvidence:v['share-evidence']});
+  if(!parsed.success)throw Error('Supply exact --runtime-origin values, --runtime-mode act or assert, --max-decisions and --share-evidence.');
+  if(workers!==1||seconds>86398)throw Error('Runtime AI requires one worker and at most 86398 seconds.');
+  return parsed.data;
+}
 const test=z.strictObject({
+  runtime:runtimePolicy.optional(),
   revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
   name:z.string(),users:count,count,placement,estimatedVuHours:z.number().nonnegative(),
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
-}).refine(r=>r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
+}).refine(r=>(!r.runtime||(r.count===1&&!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
   &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8);
 const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strictObject({
   origin:z.string(),account:z.string(),project:z.string(),name:z.string()
@@ -30,8 +55,8 @@ const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strict
 const receipt=z.strictObject({replayed:z.boolean(),runId:z.string().regex(/^run-[a-f0-9]{10}$/),status:z.string().regex(/^[a-z_]{1,48}$/)});
 
 const registration=z.strictObject({
-  revision:hash,region,workers:count,seconds:z.int().min(1).max(86400),key:z.string()
-});
+  revision:hash,region,workers:count,seconds:z.int().min(1).max(86400),key:z.string(),runtime:runtimePolicy.optional()
+}).refine(r=>!r.runtime||(r.workers===1&&r.seconds<=86398));
 export type ManagedRegistration=z.infer<typeof registration>;
 export type ManagedReview=z.infer<typeof file>;
 export type ManagedApproval={key:string;confirm:string;authorizeLoad:true};
@@ -52,13 +77,13 @@ function client({destination,submit}:Cloud) {
   const {name}=destination;
   async function register(input:ManagedRegistration):Promise<ManagedReview> {
     const parsed=registration.safeParse(input);
-    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds and key.');
-    const {workers,seconds,key,region,revision}=parsed.data;
+    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds, key and runtime policy.');
+    const {workers,seconds,key,region,revision,runtime}=parsed.data;
     requestKey(key);
     const requested=placementFor(region,workers,seconds);
-    const result=test.safeParse(await submit('tests',key,{name,revision,placement:requested}));
+    const result=test.safeParse(await submit('tests',key,{name,revision,placement:requested,...(runtime&&{runtime})}));
     if(!result.success||result.data.name!==name||result.data.revision!==revision||
-       !isDeepStrictEqual({...result.data.placement,runnerSize:'s'},requested))
+       !isDeepStrictEqual(result.data.runtime,runtime)||!isDeepStrictEqual({...result.data.placement,runnerSize:'s'},requested))
       throw Error('Registration receipt mismatch. Verify the destination before retrying with the same key.');
     return {schemaVersion:'1.0.0',destination:{...destination},test:result.data};
   }
@@ -78,8 +103,8 @@ function client({destination,submit}:Cloud) {
     const plan=preview(input,key);
     if(authorizeLoad!==true||confirm!==plan.confirm)
       throw Error('Review this destination, load and request key, then supply the exact --confirm digest and --authorize-load.');
-    const {revision,testId,placement,users,proof}=plan.test;
-    const result=receipt.safeParse(await submit('runs',key,{name,revision,testId,placement,users,proof,authorized:true}));
+    const {revision,testId,placement,users,proof,runtime}=plan.test;
+    const result=receipt.safeParse(await submit('runs',key,{name,revision,testId,placement,users,proof,...(runtime&&{runtime}),authorized:true}));
     if(!result.success)throw Error('Run receipt unconfirmed. Retry with exactly the same request key and review.');
     return {startsTest:!result.data.replayed,...result.data};
   }
@@ -126,17 +151,20 @@ export async function managedCommand(action:'register'|'run',path:string|undefin
       throw Error('Supply --revision SHA256, --region, --workers, --seconds and --output REVIEW.json.');
     const workers=number(v.workers,10000,'workers'), seconds=number(v.seconds,86400,'seconds');
     const requested=placementFor(v.region,workers,seconds);
-    const body={name,revision:v.revision,placement:requested};
+    const runtime=readRuntime(v,workers,seconds);
+    const body={name,revision:v.revision,placement:requested,...(runtime&&{runtime})};
     if(!v.apply)return show({startsTest:false,apply:false,...body},[
       'Register '+v.revision+' · '+workers+' workers in '+v.region+' · '+seconds+'s',
+      ...runtimeSummary(runtime),
       'Repeat with --apply to save the test and review file. No load will start.'
     ]);
-    const review=await sdk.register({key,region:v.region,revision:v.revision,workers,seconds});
+    const review=await sdk.register({key,region:v.region,revision:v.revision,workers,seconds,...(runtime&&{runtime})});
     const saved=review.test;
     try {await publish(v.output,JSON.stringify(review,null,2)+'\n');}
     catch {throw Error('Registered '+saved.testId+' but could not save the review. Repeat with the same key and a new --output path.');}
     return show({startsTest:false,apply:true,test:saved,output:v.output},[
       'Registered '+saved.testId+' · '+saved.users+' users · '+saved.estimatedVuHours.toFixed(4)+' VU-hours estimated',
+      ...runtimeSummary(saved.runtime),
       'No load started. Preview cloud run with '+JSON.stringify(v.output)+' and a new --key.'
     ]);
   }
@@ -150,6 +178,7 @@ export async function managedCommand(action:'register'|'run',path:string|undefin
       'Test '+testId+' · '+revision,'Request key '+key,
       users+' users · '+target.count+' '+target.runnerSize+' workers in '+target.region+' · up to '+target.maxDurationMs/1000+'s',
       (browsers.join(', ')||'HTTP')+' · '+estimatedVuHours.toFixed(4)+' VU-hours estimated',
+      ...runtimeSummary(review.test.runtime),
       'Verify every target, permission and the billable load. To approve, repeat with --apply --confirm '+confirm+' --authorize-load'
     ]);
   }

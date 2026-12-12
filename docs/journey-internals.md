@@ -275,7 +275,7 @@ Read each matrix row as one writer and one reader. A reader must validate every 
 
 ### Use the supervisor runtime broker
 
-This Linux worker integration is for operators testing a pinned MiniPerf release. Customer registration still rejects managed runtime AI projects. Use a configured local evaluator when authoring them.
+This Linux worker integration is for operators testing a pinned MiniPerf release. Use [managed runtime approval](journeys.md#approve-managed-runtime-ai) with the matching MaxoPerf API.
 
 The supervisor launches a single frozen worker with its run ID, runner ID and scenario manifest. It supplies a private Unix socket and one handshake secret through `MAXOPERF_RUNTIME_AI_SOCKET` and `MAXOPERF_RUNTIME_AI_HANDSHAKE`. The CLI consumes both before reading environment bindings or starting a browser. Keep both out of YAML, saved configurations and logs. The signed HTTP credential stays in the supervisor.
 
@@ -292,4 +292,4 @@ Ordinary frozen inspection exposes step IDs, modes and source paths. An isolated
 
 The private catalog contains the instruction with inherited directives. Keep it out of logs, result artifacts and user-facing inspection receipts. A type step carries the marker `input: worker` and a read step carries `variable: worker`. The worker resolves the actual text and destination from the frozen source. These markers never become form values or variable names in the journey.
 
-Run `node --test test/journey-exchange.test.mjs` after building to check revision binding, repeated flows and separation of the two views. The internal inspector is available to the paired worker image. Customer registration still needs explicit runtime approval support before it can launch these projects.
+Run `node --test test/journey-exchange.test.mjs` after building to check revision binding, repeated flows and separation of the two views. The internal inspector is available to the paired worker image. The registration proof binds the reviewed policy and archive. A changed policy requires a fresh registration.
