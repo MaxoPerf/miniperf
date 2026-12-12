@@ -45,10 +45,14 @@ function unquote(value: string): string {
 function parseLocators(value: unknown): Locator[] {
   if (!Array.isArray(value) || !value.length) throw new Error('Selenium action requires a locator');
   return value.map(locator => {
-    if (!isObject(locator) || Object.keys(locator).length !== 1) return unsupported();
-    const [key, selector] = Object.entries(locator)[0], by = key.toLowerCase();
-    if (!locatorTypes.has(by) || typeof selector !== 'string' || !selector) return unsupported();
-    return {by: by === 'shadow' ? key : by, selector};
+    if (!isObject(locator)) return unsupported();
+    const entries = Object.entries(locator);
+    const native = entries.length === 2 && Object.hasOwn(locator, 'by') && Object.hasOwn(locator, 'value');
+    if (!native && entries.length !== 1) return unsupported();
+    const [key, selector] = native ? [locator.by, locator.value] : entries[0];
+    if (typeof key !== 'string' || !locatorTypes.has(key.toLowerCase()) ||
+        typeof selector !== 'string' || !selector.trim()) return unsupported();
+    return {by: key.toLowerCase(), selector};
   });
 }
 function navigation(value: unknown): {kind: 'go'; value: string} {

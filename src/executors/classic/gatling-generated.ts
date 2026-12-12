@@ -169,7 +169,6 @@ function* includedRequests(scenario: Obj, catalog: Obj, parentAddress: unknown, 
       // included scenario's effective address, even beyond the second level.
       yield* includedRequests(mapping(catalog[name], name), catalog, stack.length < 2 ? base : parentAddress, [...stack,name]);
     } else {
-      if (stack.length && 'set-variables' in request) throw new Error('Unsupported Gatling set-variables inside include-scenario');
       yield {request, base, owner:scenario};
     }
   }

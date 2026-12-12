@@ -19,7 +19,7 @@ export class VegetaCohort {
   private readonly initial:number;
   private readonly attackScope:string;
   private started=false;
-  constructor(config:Row,private binary:string,private dir:string,private targets:string[],
+  constructor(config:Row,private binary:string,private dir:string,private targets:string[],private redirectArgs:string[],
               private context:LifecycleContext,private emitRow:(ctx:LifecycleContext,row:Row)=>Promise<void>) {
     const {runId,sessionId,runnerId,scenarioId}=config;
     if(typeof runId!=='string' || typeof sessionId!=='string' || typeof runnerId!=='string' || typeof scenarioId!=='string')
@@ -54,7 +54,7 @@ export class VegetaCohort {
       await writeFile(target,this.targets[index%this.targets.length]+'\n',{mode:0o600});
       // Preload the target. Vegeta starts measuring before a lazy target read,
       // so waiting on a paced stdin here would contaminate native latency.
-      await run(this.binary,['attack','-format=json','-lazy','-workers=1','-max-workers=1','-rate=0',
+      await run(this.binary,['attack',...this.redirectArgs,'-format=json','-lazy','-workers=1','-max-workers=1','-rate=0',
         '-name='+name,'-max-body='+maxBody,'-targets='+target,'-output='+gob],options).catch(()=>{
         worker.signal.throwIfAborted();throw Error('Vegeta single-request attack failed');
       });

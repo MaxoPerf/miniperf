@@ -10,12 +10,14 @@ const profiles = {
     ['classic-siege', '^native siege', 2],
     ['classic-tsung', '^actual Tsung', 1],
     ['classic-vegeta', '^actual vegeta', 1],
+    ['vegeta-scenario', '^(native Vegeta|generated targets without shared headers)', 4],
     ['vegeta-cohort', '^native Vegeta finite cohort', 2],
     ['vegeta-evidence', '^native Vegeta CLI', 3],
     ['native-load-cli', '^CLI launches native (ab|siege|tsung|vegeta|external) ', 5],
   ],
   python: [
     ['load', '^(molotov native scenario|molotov honors two processes|locust native script)', 3],
+    ['locust-header-assertions', '^Locust generated ', 1],
     ['locust-schedule', '^Locust ', 4],
     ['locust-live-control', '^native Locust control', 2],
     ['load-python-evidence', '^native (Locust|Molotov)', 2],
@@ -25,7 +27,7 @@ const profiles = {
     ['classic-gatling', '^native Gatling', 1],
     ['gatling-ko', '^native Gatling KO', 4],
     ['gatling-body-cli', '^generated Gatling ', 3],
-    ['gatling-correlation', '^generated Gatling ', 5],
+    ['gatling-correlation', '^generated Gatling ', 7],
     ['gatling-feeders-cli', '^generated Gatling ', 3],
     ['gatling-generated-cli', '^(generated Gatling CLI|default Gatling load)', 3],
     ...['JAR selects','source directory','rejects ambiguous','compiles Scala'].map(mode =>

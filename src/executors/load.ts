@@ -294,8 +294,6 @@ class NativeLoad implements LifecycleInstance {
       if (this.id === 'k6') {
         const warnings:string[]=[];
         const schedule=k6NativeShortcuts(source.toString('utf8'),this.config,message=>warnings.push(message));
-        if (this.config['load-source']==='script' && this.k6Args.some(arg=>/^--(?:vus|stage|duration|iterations)(?:=|$)|^-[usdi]/.test(arg)))
-          throw Error('Remove native load flags from modules.k6.cmdline when using load-source: script');
         this.k6Args.unshift(...schedule);
         // Keep user flags, paths and environment values out of the diagnostics.
         for (const message of warnings)

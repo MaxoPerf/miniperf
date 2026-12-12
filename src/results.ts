@@ -342,6 +342,15 @@ export class ResultAggregator {
     return this.replayConcurrency.value(label, second, summary, fromMs);
   }
 
+  /** Use the full half-open measurement window, including seconds with no matching samples. */
+  snapshotWindow(filter: ResultFilter & {fromMs:number; toMs:number}): ResultSummary & {samplesPerSecond:number|null} {
+    const {fromMs,toMs}=filter;
+    if (!Number.isSafeInteger(fromMs) || !Number.isSafeInteger(toMs) || fromMs>=toMs)
+      throw new RangeError('A positive window requires both start and end timestamps');
+    const summary=this.snapshot(filter);
+    return {...summary,samplesPerSecond:summary.selectionUnavailable ? null : summary.count/((toMs-fromMs)/1000)};
+  }
+
   snapshot(filter: ResultFilter = {}): ResultSummary {
     if ((filter.sampleKind ?? 'transaction')==='transaction' && filter.fromMs===undefined && filter.toMs===undefined) {
       filter={...filter,fromMs:this.cumulativeStartMs};

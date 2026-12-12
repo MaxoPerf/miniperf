@@ -27,7 +27,7 @@ function assertions(value:unknown){
     const row:Fields=isObject(item)?item:{contains:item};
     only(row,['subject','contains','not','regexp'],'assertion');
     const subject=row.subject??'body';
-    if(subject!=='body'&&subject!=='http-code')throw Error('Unsupported Locust assertion subject');
+    if(subject!=='body'&&subject!=='http-code'&&subject!=='headers')throw Error('Unsupported Locust assertion subject');
     const patterns=Array.isArray(row.contains)?row.contains:[row.contains];
     if(!patterns.length||patterns.some(p=>typeof p!=='string'&&typeof p!=='number'))throw Error('Expected Locust assertion values');
     return {subject,patterns:patterns.map(String),exclude:flag(row.not,false,'not'),regexp:flag(row.regexp,true,'regexp')};
@@ -123,7 +123,11 @@ _steps = json.loads(Path(__file__).with_name('requests.json').read_text(encoding
 for _step in _steps:
     for _check in _step['checks']:
         if _check['regexp']:
-            _check['patterns'] = [re.compile(value) for value in _check['patterns']]
+            try:
+                _check['patterns'] = [re.compile(value) for value in _check['patterns']]
+            except (re.error, OverflowError, RecursionError):
+                # Native regex diagnostics can echo private parts of the pattern.
+                raise ValueError('Invalid Locust assertion regular expression on ' + _check['subject']) from None
 
 class GeneratedSwarm(HttpUser):
     host = ''
@@ -141,7 +145,10 @@ class GeneratedSwarm(HttpUser):
                     else:
                         for check in step['checks']:
                             subject = check['subject']
-                            text = response.text if subject == 'body' else str(response.status_code)
+                            if subject == 'headers':
+                                text = '\\n'.join(f'{name}: {value}' for name, value in response.headers.items())
+                            else:
+                                text = response.text if subject == 'body' else str(response.status_code)
                             matches = [bool(p.search(text)) if check['regexp'] else p in text for p in check['patterns']]
                             if (any(matches) if check['exclude'] else not all(matches)):
                                 response.failure('Assertion failed on ' + subject)

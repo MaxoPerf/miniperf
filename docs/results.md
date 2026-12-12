@@ -109,3 +109,23 @@ During replay, `rc503` is zero when a complete distribution contains no 503. It 
 The local performance consolidator applies case-sensitive `ignore-labels` prefixes before grouping transaction samples. The default prefix is `ignore`. An empty list retains every prefix. `generalize-labels` sets the per-reader label limit (default 500). Labels become eligible for fuzzy matching as the number of distinct labels approaches that limit. For a single CSV JTL input, the reader chooses representatives in released interval order and preserves the file order within each second. A reader starts with a 1 MiB read budget and adapts it to the input. A later batch cannot rename a group whose interval already closed, even when both batches came from one existing file. Raw reporter events retain their file order. Set it to zero to preserve distinct names. Steps, request-tier data and raw SDK reporter events keep their own labels.
 
 Set `settings.ramp-up-exclude: true` to omit the ramp from cumulative transaction summaries and unwindowed criteria on native JMeter and external results. The window starts at the first included transaction second and uses the longest configured execution ramp. Per-second criteria and saved interval rows include the ramp. Inspecting the complete artifact directory restores the cumulative window from its effective configuration. For standalone LDJSON replay, specify the same ramp and exclusion setting in the replay configuration. Saved labels have already been consolidated.
+
+## Compare outcome rates in the SDK
+
+Give `snapshotWindow` the same start and end for each outcome. The window includes the starting second and excludes the ending second. Both bounds are Unix milliseconds aligned to whole seconds. A four-second window containing one pass and one failure has 0.5 transactions per second overall and 0.25 passed transactions per second, even when two seconds were quiet.
+
+```js
+import {ResultAggregator} from '@maxoperf/miniperf';
+
+const results = new ResultAggregator();
+const scope = {scenarioId: 'cart', scenarioRef: 'checkout', executor: 'jmeter',
+  sampleKind: 'transaction', label: 'pay'};
+results.add({...scope, timestampMs: 1000, elapsedMs: 10, outcome: 'passed'});
+results.add({...scope, timestampMs: 4000, elapsedMs: 500, outcome: 'failed_assertion'});
+for (const outcome of ['all', 'passed', 'failed_assertion']) {
+  const view = results.snapshotWindow({fromMs: 1000, toMs: 5000, outcome});
+  console.log(outcome, view.samplesPerSecond, view.p95Ms);
+}
+```
+
+An empty selection returns a zero rate. A historical report missing the requested outcome breakdown returns `null` for the rate. Read `selectionUnavailable` before using a filtered rate in a threshold.

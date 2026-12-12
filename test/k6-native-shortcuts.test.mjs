@@ -23,6 +23,19 @@ test('native k6 load selects iterations per worker, duration or stages and prese
   assert.throws(() => k6NativeShortcuts('externally-controlled',{iterations:'bad'}),/iterations/);
 });
 
+test('explicit YAML schedules reject native overrides without disclosing command-line values', () => {
+  const schedule = cmdline => k6NativeShortcuts('// externally-controlled', {
+    'load-source':'yaml', concurrency:2, iterations:3, moduleSettings:{cmdline},
+  });
+  for (const flag of ['--vus=3','--iterations 1','--duration=10s','--stage 2s:2','-u3','-i 4','-d5s','-s 2s:2']) {
+    assert.throws(() => schedule('--env PRIVATE=private-flag-value ' + flag), error =>
+      /Remove native load flags.*load-source: yaml/.test(error.message) && !error.message.includes('private-flag-value'));
+  }
+  assert.deepEqual(schedule('--env NAME=--vus=1 --summary-trend-stats avg --insecure-skip-tls-verify'),
+    ['--vus','2','--iterations','6']);
+  assert.deepEqual(k6NativeShortcuts('// externally-controlled', {moduleSettings:{cmdline:'--vus=3'}}), []);
+});
+
 const exec = promisify(execFile), cli = resolve('dist/cli.js');
 test('real k6 entry script receives YAML shortcuts and keeps its externally controlled scenario', {
   skip:!process.env.MINIPERF_NATIVE_K6_BINARY && 'Requires native k6', timeout:90000,
@@ -146,6 +159,8 @@ test('native k6 CLI records the effective schedule, warns about ignored load and
   }
   await assert.rejects(launch({'ramp-up':'2s','hold-for':'1s'},'invalid'),error=>error.code===1&&/hold-for includes ramp-up/.test(error.stdout));
   await assert.rejects(launch({'load-source':'script'},'conflict','--vus=3'),error=>error.code===1&&/Remove native load flags/.test(error.stdout));
+  await assert.rejects(launch({'load-source':'yaml',iterations:2},'yaml-conflict','--iterations=4'),
+    error=>error.code===1&&/Remove native load flags.*load-source: yaml/.test(error.stdout));
   assert.deepEqual(hits,[]);
   const out=await launch({iterations:99,throughput:20,steps:2,'hold-for':'1.2s'},'hold');
   const log=await readFile(join(out,'miniperf.log'),'utf8');

@@ -27,7 +27,7 @@ test('Locust plans account for ramp time, default request limits and invalid fie
   await assert.rejects(locustPlan({},{requests:cyclic},'.'),/Recursive/);
   await assert.rejects(locustPlan({},{requests:['/local']},'.'),/default-address/);
   for(const [request,reason] of [
-    [{assert:[{contains:'abc',subject:'headers'}]},/subject/],
+    [{assert:[{contains:'abc',subject:'unsupported'}]},/subject/],
     [{headers:{'X-Bad':'bad\nvalue'}},/header/],
     [{method:'INVALID'},/method/],
     [{'body-file':'.'},/regular file/],

@@ -138,10 +138,19 @@ scenarios:
             jsonpath: order.id
             default: unassigned
       - include-scenario: receipt
+      - url: /orders/${order_id}/audit
+        headers:
+          X-Channel: ${channel}
   receipt:
     requests:
-      - url: /orders/${order_id}/receipt
+      - set-variables:
+          channel: email
+      - url: /orders/${order_id}/receipt?channel=${channel}
 ```
+
+The included scenario reads the captured `order_id` and sets `channel` to `email`. The caller then sends `X-Channel: email` on its audit request. Each assignment takes effect where it appears and replaces any previous value for that virtual user. Returning from an include keeps the new value. The assignment itself sends no request.
+
+Use simple variable names and literal strings in `set-variables`. Put dynamic references in the requests that consume the values. Assignments inside includes are a MiniPerf extension. For compatibility with the pinned Python generator for Scala, move the assignment into the caller immediately before the include in this example.
 
 | Request field | Selector | Saved string |
 | --- | --- | --- |
@@ -160,7 +169,7 @@ Each extractor accepts a nonempty string `default` for a missing match. With an 
 | --- | --- |
 | Enabled `retrieve-resources` with a nonempty `retrieve-resources-regex` | Both pinned Python generators emit `BlackList` and `WhiteList`. Gatling 3.13.5 fails to compile those names. Miniperf reports the incompatible option before sending a request. |
 | `assert` with `subject: headers` | The Python generator omits the request's entire assertion list. Miniperf reports that subject as unsupported during preparation. |
-| `if`, `once`, `loop`, `while`, `foreach`, `transaction`, `action`, `setup`, `teardown` | The Python request parser recognizes them. The Gatling generator fails while looking up an included scenario for those blocks. Included `set-variables` blocks also lack an include name. |
+| `if`, `once`, `loop`, `while`, `foreach`, `transaction`, `action`, `setup`, `teardown` | The Python request parser recognizes them. The Gatling generator fails while looking up an included scenario for those blocks. |
 | Request `body-file` | The pinned Gatling compiler leaves the file unread. The explicit `modules.gatling.miniperf-read-body-files` extension stages text files for generated requests. |
 | Scenario or request `keepalive`, per-request `timeout` | The pinned script builder emits no connection or timeout change for these inputs. Miniperf accepts the scenario-wide timeout option. |
 | Session expressions and extractor modifiers | Generated interpolation accepts simple names. Arbitrary Gatling expression functions, feeder transforms, CSS attribute capture, XPath namespace maps and non-first regex captures fall outside the generated grammar. Use an authored native simulation for these cases. |

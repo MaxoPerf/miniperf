@@ -4,7 +4,7 @@ const seleniumRuntime = String.raw`
 from urllib.parse import parse_qs, urlsplit
 import re
 import time
-from selenium.common.exceptions import NoSuchElementException, TimeoutException
+from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException, TimeoutException
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
@@ -38,9 +38,6 @@ def resolve_variables(text, variables, encode=str):
 def native_locators(locators):
     for strategy, selector in locators:
         yield (STRATEGIES[strategy], selector)
-
-def first_locator(driver, locators):
-    return next((locator for locator in native_locators(locators) if driver.find_elements(*locator)), None)
 
 def shadow_child(driver, parent, selector):
     root = parent.get_property('shadowRoot')
@@ -93,30 +90,53 @@ def wait_for_shadow(driver, condition, path, timeout):
             if time.monotonic() >= deadline:
                 raise NoSuchElementException('Timed out waiting for shadow element')
 
+def matches(element, state):
+    if state == 'present':
+        return True
+    if not element.is_displayed():
+        return False
+    if state == 'visible':
+        return True
+    if not element.is_enabled():
+        return False
+    if state == 'editable':
+        if element.tag_name not in ('input', 'textarea'):
+            return element.get_property('isContentEditable')
+        return not element.get_property('readOnly') and element.get_property('type') not in (
+            'checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'range', 'file')
+    return True
+
 def wait_for(driver, condition, locators, timeout):
     negative = condition.startswith('not')
-    name = condition[3:] if negative else condition
-    predicate = {'present': conditions.presence_of_element_located,
-                 'visible': conditions.visibility_of_element_located,
-                 'clickable': conditions.element_to_be_clickable}[name]
-    deadline = time.monotonic() + timeout
-    if negative:
-        present = [locator for locator in native_locators(locators) if driver.find_elements(*locator)]
-        for locator in present:
-            WebDriverWait(driver, max(0, deadline - time.monotonic())).until_not(predicate(locator))
-    else:
-        locator = WebDriverWait(driver, timeout).until(lambda browser: first_locator(browser, locators))
-        WebDriverWait(driver, max(0, deadline - time.monotonic())).until(predicate(locator))
+    state = condition[3:] if negative else condition
 
-def find_element(driver, locators, timeout):
-    locator = first_locator(driver, locators)
-    if locator:
-        return driver.find_element(*locator)
-    driver.implicitly_wait(timeout)
+    # Revisit every alternative on each poll. A negative wait succeeds only when
+    # no current match satisfies the positive condition in the same pass.
+    def probe(browser):
+        for locator in native_locators(locators):
+            for element in browser.find_elements(*locator):
+                if matches(element, state):
+                    return False if negative else element
+        return negative
+
+    return WebDriverWait(driver, timeout, poll_frequency=0.1,
+                         ignored_exceptions=(StaleElementReferenceException,)).until(probe)
+
+def find_element(driver, locators, timeout, kind):
+    # Reads and assertions bind to the first attached match, regardless of value.
+    # Only readiness is retried. Never repeat a dispatched action on another node.
+    state = 'present'
+    if len(locators) > 1:
+        if kind in ('click', 'doubleclick', 'contextclick'):
+            state = 'clickable'
+        elif kind == 'type':
+            state = 'editable'
     try:
-        return driver.find_element(*next(native_locators(locators)))
-    finally:
-        driver.implicitly_wait(0)
+        return wait_for(driver, state, locators, timeout)
+    except TimeoutException:
+        if state == 'present':
+            raise NoSuchElementException('Timed out locating Selenium element') from None
+        raise
 
 POINTER_COMMANDS = {'doubleclick': 'double_click', 'contextclick': 'context_click',
                     'mousedown': 'click_and_hold', 'mouseup': 'release',
@@ -192,7 +212,7 @@ def run_actions(driver, actions, variables, timeout, host_assert, start_values, 
                 if kind == 'waitFor':
                     wait_for(driver, action['condition'], locators, action['timeout'])
                     continue
-                element = find_element(driver, locators, timeout)
+                element = find_element(driver, locators, timeout, kind)
             if kind == 'click':
                 if shadow:
                     driver.execute_script('arguments[0].click()', element)

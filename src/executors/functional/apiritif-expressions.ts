@@ -53,6 +53,49 @@ function compile(value: unknown, runtimeNames: Set<string>): string {
   }).join(' + ') + ')';
 }
 
+function assertions(input: unknown, request: number, expr: (value: unknown) => string, setup: string[]) {
+  const invalid = () => new Error(`Invalid Apiritif assertion at request ${request}`);
+  if (!Array.isArray(input) || !input.length) throw invalid();
+  const checks: string[] = [];
+  let expectsStatus = false;
+  for (const item of input) {
+    if (Array.isArray(item)) throw invalid();
+    const row: Record<string, unknown> = mapping(item) ? item : {contains:item};
+    const {subject = 'body', regexp = true, not = false, contains} = row;
+    if (Object.keys(row).some(key => !['subject','contains','regexp','not'].includes(key)) ||
+        (subject !== 'body' && subject !== 'http-code') ||
+        typeof regexp !== 'boolean' || typeof not !== 'boolean') throw invalid();
+    const patterns = Array.isArray(contains) ? contains : [contains];
+    if (!patterns.length) throw invalid();
+    for (const pattern of patterns) {
+      if (!(typeof pattern === 'string' && pattern.length) && !Number.isFinite(pattern)) throw invalid();
+      const status = subject === 'http-code';
+      const text = String(pattern);
+      if (status && (!regexp || typeof pattern === 'number') && !text.includes('${') && !/^[1-5]\d\d$/.test(text))
+        throw invalid();
+      const expected = `expected_${request}_${checks.length}`;
+      // Use the worker's Python regex dialect. Validate before any HTTP request and
+      // resolve a dynamic value exactly once per iteration, inside the redaction guard.
+      setup.push(`        ${expected} = str(${expr(text)})`);
+      if (text.includes('${')) {
+        const valid = status && !regexp ? `re.fullmatch("[1-5][0-9]{2}", ${expected})` : expected;
+        setup.push(`        if not ${valid}: raise ValueError("Invalid Apiritif assertion at request ${request}")`);
+      }
+      if (regexp) setup.push(`        re.compile(${expected})`);
+      if (status) {
+        if (!not) expectsStatus = true;
+        checks.push(regexp
+          ? `        self.assert${not ? 'Not' : ''}Regex(str(response.status_code), ${expected})`
+          : `        response.assert_${not ? 'not_' : ''}status_code(${expected})`);
+      } else {
+        checks.push(`        response.assert_${regexp ? 'regex_' : ''}${not ? 'not_' : ''}in_body(${expected})`);
+      }
+    }
+  }
+  if (!expectsStatus) checks.unshift('        response.assert_ok()');
+  return checks;
+}
+
 export function compileApiritifScenario(scenario: Record<string, unknown>) {
   const runtimeNames = new Set<string>();
   const expr = (value: unknown) => compile(value, runtimeNames);
@@ -61,13 +104,14 @@ export function compileApiritifScenario(scenario: Record<string, unknown>) {
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Expected generated Apiritif requests');
   if (scenario.variables !== undefined && !mapping(scenario.variables)) throw new Error('Apiritif variables must be a mapping');
   if (scenario.headers !== undefined && !mapping(scenario.headers)) throw new Error('Apiritif headers must be a mapping');
+  const setup: string[] = [];
   const requests = scenario.requests.map((item, index) => {
     const req = typeof item === 'string' ? {url:item} : item;
     if (!mapping(req) || typeof req.url !== 'string' || !/^(?:https?:\/\/|\$\{)/i.test(req.url) ||
         (req.method !== undefined && typeof req.method !== 'string') || (req.headers !== undefined && !mapping(req.headers))) {
       throw new Error(`Invalid generated request ${index}`);
     }
-    if (Object.keys(req).some(key => !['url','method','headers','body'].includes(key))) throw new Error(`Unsupported generated request option at ${index}`);
+    if (Object.keys(req).some(key => !['url','method','headers','body','assert'].includes(key))) throw new Error(`Unsupported generated request option at ${index}`);
     const headers = {...scenario.headers as Record<string, unknown>, ...req.headers};
     if (Object.values(headers).some(value => typeof value !== 'string')) throw new Error(`Invalid generated request headers at ${index}`);
     const method = (req.method ?? 'GET').toUpperCase();
@@ -82,11 +126,15 @@ export function compileApiritifScenario(scenario: Record<string, unknown>) {
     const payload = mapping(req.body) && argument === 'data'
       ? '[' + Object.entries(req.body).map(([key,value]) => `(${expr(key)}, ${expr(value)})`).join(', ') + ']'
       : expr(req.body ?? null);
-    return `        apiritif.http.request(${literal(method)}, ${expr(req.url)}, headers=${expr(headers)}, ${argument}=${payload}).assert_ok()`;
+    const send = `apiritif.http.request(${literal(method)}, ${expr(req.url)}, headers=${expr(headers)}, ${argument}=${payload})`;
+    if (req.assert === undefined) return `        ${send}.assert_ok()`;
+    const checks = assertions(req.assert, index, expr, setup);
+    return [`        response = ${send}`, ...checks].join('\n');
   });
-  const body = [`        variables = ${expr(scenario.variables ?? {})}`, ...requests].join('\n');
+  const body = [`        variables = ${expr(scenario.variables ?? {})}`, ...setup, ...requests].join('\n');
   const script = `import apiritif
 import os
+import re
 import unittest
 
 class MissingRuntimeValue(KeyError):

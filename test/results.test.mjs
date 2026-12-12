@@ -100,3 +100,31 @@ test('native measures preserve availability and sum only independent gauges', ()
   assert.equal(b.snapshot().responseCodes,null); assert.equal(b.snapshot().concurrency,null);
   a.merge(b); assert.equal(a.snapshot().bytes,null); assert.equal(a.snapshot().responseCodes,null);
 });
+
+test('fixed windows count quiet seconds and preserve denominators across outcome and tier changes',()=>{
+  const results=new ResultAggregator();
+  const window={fromMs:1000,toMs:5000};
+  results.add(sample(10));
+  results.add(sample(500,'failed_assertion',{timestampMs:4000}));
+  results.add(sample(80,'passed',{timestampMs:4000,sampleKind:'request'}));
+  results.add(sample(120,'failed_error_code',{timestampMs:5000}));
+  const all=results.snapshotWindow(window);
+  assert.equal(all.count,2);
+  assert.equal(all.samplesPerSecond,.5);
+  assert.equal(all.p95Ms,500);
+  for(const outcome of ['passed','failed_assertion'])
+    assert.equal(results.snapshotWindow({...window,outcome}).samplesPerSecond,.25);
+  assert.equal(results.snapshotWindow({...window,outcome:'failed_error_code'}).samplesPerSecond,0);
+  assert.equal(results.snapshotWindow({...window,sampleKind:'request'}).samplesPerSecond,.25);
+  assert.deepEqual(results.snapshotWindow(window),all);
+  for(const toMs of [1000,0,1200,undefined,NaN]) assert.throws(()=>results.snapshotWindow({...window,toMs}),RangeError);
+  assert.throws(()=>results.snapshotWindow({toMs:5000}),RangeError);
+});
+
+test('missing historical outcome data produces an unavailable rate instead of zero',()=>{
+  const results=new ResultAggregator();
+  results.addHistoricalRows([{timestamp:1,scenario_id:'s',executor:'old',label:'checkout',count:3,source_kind:'kpi'}]);
+  const filter={fromMs:1000,toMs:3000};
+  assert.equal(results.snapshotWindow(filter).samplesPerSecond,1.5);
+  assert.equal(results.snapshotWindow({...filter,outcome:'passed'}).samplesPerSecond,null);
+});

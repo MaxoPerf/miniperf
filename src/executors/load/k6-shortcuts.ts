@@ -11,6 +11,12 @@ function count(value: unknown, name: string): number {
 export function k6NativeShortcuts(script: string, execution: Record<string, unknown>, warn?: (message:string)=>void): string[] {
   const source=execution['load-source'];
   if (source!==undefined && source!=='script' && source!=='yaml') throw Error('Native k6 load-source must be script or yaml');
+  // The adapter appends cmdline after generated flags, so a second schedule
+  // could override the explicitly selected YAML load without changing the log.
+  const cmdline=isObject(execution.moduleSettings) ? execution.moduleSettings.cmdline : undefined;
+  if (source!==undefined && typeof cmdline==='string' &&
+      cmdline.split(' ').some(arg=>/^--(?:vus|stage|duration|iterations)(?:=|$)|^-[usdi]/.test(arg)))
+    throw Error('Remove native load flags from modules.k6.cmdline when using load-source: '+source);
   if (source==='script') {
     const conflicting=['concurrency','iterations','hold-for','ramp-up','throughput','steps','live-control']
       .filter(field=>execution[field]!==undefined);

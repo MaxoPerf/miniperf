@@ -95,6 +95,41 @@ async function resolveCsvPath(name: string, inputs: JmeterCsvInputs) {
   throw new Error(`JMeter data-sources path not found: ${name}`);
 }
 
+// JMeter shares a cursor by filename. Every reference to the same wide file
+// in this plan must name the same private copy, including scenario includes.
+const wideFiles = new WeakMap<JmeterCsvInputs,Map<string,string>>();
+
+async function nativeCsvPath(source: string, inputs: JmeterCsvInputs) {
+  const prior = wideFiles.get(inputs)?.get(source);
+  if (prior) return prior;
+  const file = await open(source,constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const prefix = Buffer.alloc(4);
+    const {bytesRead} = await file.read(prefix);
+    if (bytesRead===4 && [0xfffe0000,0x0000feff].includes(prefix.readUInt32BE()))
+      throw new Error('Unsupported UTF-32 JMeter CSV. Export the file as UTF-8 or UTF-16.');
+    const bom = prefix.readUInt16BE();
+    if (bom!==0xfffe && bom!==0xfeff) return source;
+    const decoder = new TextDecoder(bom===0xfffe ? 'utf-16le' : 'utf-16be',{fatal:true});
+    await mkdir(inputs.artifactsDir,{recursive:true});
+    const dir = await mkdtemp(join(inputs.artifactsDir,'csv-'));
+    const path = join(dir,'data.csv');
+    try {
+      await pipeline(file.createReadStream({start:0}),async function* (chunks:AsyncIterable<Buffer>) {
+        for await (const chunk of chunks) yield decoder.decode(chunk,{stream:true});
+        yield decoder.decode();
+      },createWriteStream(path,{flags:'wx',mode:0o600}),{signal:inputs.signal});
+    } catch (error) {
+      await rm(dir,{recursive:true,force:true});
+      throw error;
+    }
+    const files = wideFiles.get(inputs) ?? new Map<string,string>();
+    files.set(source,path);
+    wideFiles.set(inputs,files);
+    return path;
+  } finally { await file.close(); }
+}
+
 async function guessDelimiter(path: string) {
   const file = await open(path,constants.O_RDONLY | constants.O_NONBLOCK);
   try {
@@ -125,10 +160,12 @@ export async function prepareJmeterCsv(raw: unknown, inputs: JmeterCsvInputs) {
   if (spec['variable-names']!==undefined && typeof spec['variable-names']!=='string') throw new Error('JMeter CSV variable-names must be a comma-separated string');
   if (spec.delimiter!=null && typeof spec.delimiter!=='string') throw new Error('JMeter CSV delimiter must be a string');
   const dynamic = /\$\{[^}]+\}/.test(spec.path);
-  const path = dynamic ? spec.path : await resolveCsvPath(spec.path,inputs);
+  inputs.signal.throwIfAborted();
+  const source = dynamic ? spec.path : await resolveCsvPath(spec.path,inputs);
+  const path = dynamic ? source : await nativeCsvPath(source,inputs);
   const delimiter = typeof spec.delimiter==='string' && spec.delimiter
     ? spec.delimiter.replaceAll('\\t','\t').replace(/^tab$/i,'\t')
     : dynamic ? ',' : await guessDelimiter(path);
-  return {path,label:basename(path),delimiter,variables:String(spec['variable-names'] ?? ''),
+  return {path,label:basename(source),delimiter,variables:String(spec['variable-names'] ?? ''),
     loop:spec.loop===undefined ? !inputs.functionalMode : spec.loop===true,quoted:spec.quoted===true,random:spec['random-order']===true};
 }

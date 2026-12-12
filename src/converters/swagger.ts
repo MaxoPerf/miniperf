@@ -17,22 +17,38 @@ export function convertSwagger(source: string, mode: string, perPath: boolean, w
   const env: Obj = {'default-address': `${scheme}://${doc.host || 'HOST'}`};
   if (doc.basePath) env['default-path'] = doc.basePath;
 
-  function parameterMap(parameters: unknown): Map<string, Obj> {
-    const params = new Map<string, Obj>();
-    for (const raw of list(parameters)) {
-      let param = object(raw, 'parameter');
-      if (param.$ref) {
-        if (typeof param.$ref !== 'string' || !param.$ref.startsWith('#/')) throw new Error('Only local parameter references are supported');
-        let target: unknown = doc;
-        for (const token of param.$ref.slice(2).split('/')) {
-          const key = token.replace(/~1/g,'/').replace(/~0/g,'~');
-          if (!Object.hasOwn(object(target,'reference'), key)) throw new Error('Missing local parameter reference');
-          target = (target as Obj)[key];
+  function resolveParameter(raw: unknown): Obj {
+    let param = object(raw, 'parameter');
+    const seen = new Set<Obj>();
+    while (Object.hasOwn(param, '$ref')) {
+      if (seen.has(param)) throw new Error('Cyclic local parameter reference');
+      seen.add(param);
+      const ref = param.$ref;
+      if (typeof ref !== 'string' || !ref.startsWith('#')) throw new Error('Only local parameter references are supported');
+      let pointer: string;
+      try { pointer = decodeURIComponent(ref.slice(1)); }
+      catch { throw new Error('Invalid local parameter reference'); }
+      if (!pointer.startsWith('/') || /~(?![01])/.test(pointer)) throw new Error('Invalid local parameter reference');
+      let target: unknown = doc;
+      for (const token of pointer.slice(1).split('/')) {
+        const key = token.replace(/~1/g,'/').replace(/~0/g,'~');
+        if (!target || typeof target !== 'object' || !Object.hasOwn(target, key) ||
+            (Array.isArray(target) && !/^(?:0|[1-9]\d*)$/.test(key))) {
+          throw new Error('Missing local parameter reference');
         }
-        param = object(target, 'parameter reference');
+        target = (target as Obj)[key];
       }
-      if (!param.name) throw new Error('Parameter name is required');
-      params.set(param.name, param);
+      param = object(target, 'parameter reference');
+    }
+    return param;
+  }
+  function parameterMap(parameters: unknown, inherited?: Map<string, Obj>): Map<string, Obj> {
+    const params = new Map(inherited);
+    for (const raw of list(parameters)) {
+      const param = resolveParameter(raw);
+      if (typeof param.name !== 'string' || !param.name) throw new Error('Parameter name is required');
+      const name = param.in === 'header' ? param.name.toLowerCase() : param.name;
+      params.set(JSON.stringify([param.in, name]), param);
     }
     return params;
   }
@@ -56,25 +72,28 @@ export function convertSwagger(source: string, mode: string, perPath: boolean, w
   function encodeQuery(val: string): string {
     return encodeURIComponent(val).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()).replace(/%20/g, '+');
   }
-  const interpolated = new Map<string, {shared: Map<string, Obj>, operations: Map<string, {op: Obj, params: Map<string, Obj>}>}>();
-  for (const [path, raw] of Object.entries(paths)) {
+  type Operation = {path: string, op: Obj, params: Map<string, Obj>};
+  const interpolated = new Map<string, Map<string, Operation>>();
+  for (const [sourcePath, raw] of Object.entries(paths)) {
     const group = object(raw, 'path'), shared = parameterMap(group.parameters);
-    const operations = new Map<string, {op: Obj, params: Map<string, Obj>}>();
-    let url = path;
+    const operations = new Map<string, Operation>();
     for (const method of methods) {
       if (!Object.hasOwn(group, method)) continue;
       const op = object(group[method], 'operation');
-      operations.set(method, {op, params: parameterMap(op.parameters)});
-    }
-    for (const params of [...Array.from(operations.values(), operation => operation.params), shared]) {
+      const params = parameterMap(op.parameters, shared);
+      let path = sourcePath;
       for (const param of params.values()) if (param.in === 'path') {
         const val = value(param), token = '{' + param.name + '}';
-        if (val !== null) url = url.replaceAll(token, (match, pos: number, original: string) =>
+        if (val !== null) path = path.replaceAll(token, (match, pos: number, original: string) =>
           original[pos - 1] === '$' ? match : urlValue(val));
       }
+      // Preserve replacement for distinct source paths that interpolate to the same URL.
+      if (interpolated.has(path) && interpolated.get(path) !== operations) {
+        warnings.push('Duplicate interpolated path "' + path + '" replaces earlier operations');
+      }
+      operations.set(method, {path, op, params});
+      interpolated.set(path, operations);
     }
-    if (interpolated.has(url)) warnings.push(`Duplicate interpolated path "${url}" replaces earlier operations`);
-    interpolated.set(url, {shared, operations});
   }
   function security(definitions: any, scope: 'scenario'|'request', item: Obj, vars: Obj, skipBasic = false) {
     for (const name of Object.keys(list(definitions)[0] ?? {})) {
@@ -108,14 +127,17 @@ export function convertSwagger(source: string, mode: string, perPath: boolean, w
     return entry;
   }
   if (!perPath) scenario(title);
-  for (const [path, {shared, operations}] of interpolated) {
-    for (const [method, {op, params}] of operations) {
+  // A single path item can interpolate to multiple URLs. Emit its methods once, in order.
+  for (const operations of new Set(interpolated.values())) {
+    for (const [method, {path, op, params}] of operations) {
+      if (interpolated.get(path) !== operations) continue;
       const entry = scenario(perPath ? path : title);
       const req: Obj = {url: (doc.basePath ? '${default-path}' : '') + path};
       if (method !== 'get') req.method = method.toUpperCase();
       if (op.operationId != null) req.label = op.operationId;
       const form: Obj = Object.create(null), query: string[] = [];
-      for (const [name, param] of new Map([...shared, ...params])) {
+      for (const param of params.values()) {
+        const name = param.name;
         if (!param.required || param.in === 'path') continue;
         switch (param.in) {
           case 'header': (req.headers ??= Object.create(null))[name] = value(param); break;

@@ -17,6 +17,21 @@ A whole expression keeps its native type in JSON. An expression embedded in text
 
 The generated subset accepts absolute HTTP(S) URLs, scenario and request headers, string bodies, JSON objects or arrays with `Content-Type: application/json`, GET query mappings and form mappings. The native worker reports one timed case for each executed iteration. Nested function expressions, response extractors, scriptless ramps and duration-based scheduling are outside this subset.
 
+## Check a response
+
+Each generated request can include an assertion list. A string is a Python regular expression applied to the body. For literal text or a negated check, use a mapping.
+
+```yaml
+requests:
+  - url: https://example.test/removed
+    assert:
+      - {subject: http-code, contains: 404, regexp: false}
+      - {contains: "Listing removed", regexp: false}
+      - {contains: "debug dump", not: true}
+```
+
+A positive status expectation can accept an expected error response. With only body or negated checks, HTTP errors still fail. The worker validates patterns before sending requests. A mismatch stops the rest of the iteration.
+
 ## Failed HTTP exchanges
 
 On POSIX, the Apiritif adapter can record HTTP 400 and higher responses and transport failures from the worker’s Python requests session. This works for generated requests and authored pytest scripts. It records the original Apiritif address across redirects. Direct requests calls use the prepared URL. A transport failure has no HTTP status. The native case or iteration report supplies the verdict, including an assertion failure on HTTP 200. A request can produce transport evidence inside a passing test case.

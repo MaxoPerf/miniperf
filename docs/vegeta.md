@@ -21,6 +21,38 @@ reporting:
 
 With this rule, a measured failed request makes the finished run exit with code 3. Saved local results remain in the configured artifacts directory until it is removed.
 
+## Share an address and headers across generated requests
+
+Set `default-address` to an absolute HTTP or HTTPS URL. Add a trailing slash to keep a directory prefix. In this example, `items` resolves to `/api/items` and `/health` starts at the server root. Run the file with `miniperf -n catalog.yaml` against your local server.
+
+```yaml
+execution:
+  - executor: vegeta
+    scenario: catalog
+    throughput: 2
+    hold-for: 5s
+scenarios:
+  catalog:
+    default-address: http://127.0.0.1:8080/api/
+    headers:
+      Accept: application/json
+      X-Client: catalog
+    requests:
+      - items
+      - url: /health
+        label: health
+        headers:
+          x-client: probe
+```
+
+Header names match case-insensitively. The health request sends one `X-Client` value, `probe`, and inherits `Accept`. Use string values and quote numeric values. MiniPerf rejects malformed headers and URLs containing a username or password before starting Vegeta.
+
+Shared headers apply only to the origin of `default-address` (scheme, host and port). An absolute URL on a different origin receives only its own configured headers. Without a base, supply absolute URLs and keep all targets on one origin when sharing headers.
+
+**Redirects** are measured as the first 3xx response whenever the scenario has shared headers. MiniPerf passes `-redirects=-1` for the whole attack, including cohort runs, to prevent Vegeta forwarding custom headers to another origin. Generated workloads without shared headers keep Vegeta’s native redirect behavior. Use request-specific credentials only with trusted redirect destinations.
+
+For an authored Vegeta target file, use `script` alone. Set the URLs and headers in that file. MiniPerf leaves its targets and redirect behavior unchanged.
+
 ## Resize a finite generated workload
 
 Use an execution like this to control the number of requests that can be in flight. One iteration admits one generated request. Targets rotate in the order written, shared across the workers.

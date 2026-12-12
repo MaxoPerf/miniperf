@@ -12,6 +12,60 @@ import {validateCohortControlConfig} from '../../schemas/control-config.js';
 type Obj=Record<string,unknown>;
 const limit=64*1024*1024;
 const encode=promisify(execFile);
+function targetUrl(value:unknown,field:string,base?:URL) {
+  if(typeof value!=='string'||!value.trim()||/[\x00-\x1f\x7f]/.test(value)||!URL.canParse(value,base))
+    throw Error('Invalid vegeta '+field);
+  if((!base||/^[a-z][a-z0-9+.-]*:/i.test(value.trim()))&&!/^https?:\/\/[^/\\?#]/i.test(value.trim()))
+    throw Error('Invalid vegeta '+field);
+  const url=new URL(value,base);
+  if(!['http:','https:'].includes(url.protocol)||url.username||url.password)
+    throw Error('Invalid vegeta '+field);
+  return url;
+}
+
+function targetHeaders(input:unknown) {
+  const headers=new Map<string,string[]>();
+  for(const [name,value] of Object.entries(mapping(input,'vegeta headers'))) {
+    if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)||typeof value!=='string'||/[\x00-\x08\x0a-\x1f\x7f]/.test(value))
+      throw Error('Invalid vegeta header');
+    // Match Go's canonical HTTP field names, including for request overrides.
+    const key=name.toLowerCase().replace(/(^|-)[a-z]/g,part=>part.toUpperCase());
+    headers.set(key,[value]);
+  }
+  return headers;
+}
+
+function generatedTargets(scenario:Obj,labels:Map<string,string>) {
+  if(!Array.isArray(scenario.requests)||!scenario.requests.length)throw Error('vegeta requires requests');
+  const address=scenario['default-address'];
+  const base=address===undefined?undefined:targetUrl(address,'default-address');
+  const shared=targetHeaders(scenario.headers);
+  let origin=base?.origin;
+  const targets=scenario.requests.map(value=>{
+    const item=typeof value==='string'?{url:value}:mapping(value,'request');
+    if(Object.keys(item).some(k=>!['url','method','headers','body','label'].includes(k)))
+      throw Error('Unsupported vegeta request');
+    const url=targetUrl(item.url,'URL',base);
+    origin??=url.origin;
+    if(shared.size&&!base&&url.origin!==origin)
+      throw Error('Vegeta shared headers across multiple origins require a default-address');
+    const method=item.method??'GET';
+    if(typeof method!=='string'||!/^[A-Za-z]+$/.test(method)||item.body!==undefined&&typeof item.body!=='string')
+      throw Error('Invalid vegeta method or body');
+    const headers=new Map(url.origin===origin?shared:undefined);
+    for(const [key,values] of targetHeaders(item.headers))headers.set(key,values);
+    const label=item.label??url.href;
+    if(typeof label!=='string'||!label)throw Error('Invalid vegeta label');
+    const prior=labels.get(url.href);
+    if(prior&&prior!==label)throw Error('Identical vegeta URLs cannot have different labels');
+    labels.set(url.href,label);
+    return JSON.stringify({method:method.toUpperCase(),url:url.href,header:Object.fromEntries(headers),
+      ...(typeof item.body==='string'?{body:Buffer.from(item.body).toString('base64')}:{})});
+  });
+  // Vegeta cannot scope custom headers on redirects. Report the first response.
+  return {targets,redirectArgs:shared.size?['-redirects=-1']:[]};
+}
+
 class Vegeta implements LifecycleInstance {
   private child?:ChildProcess;private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private failure?:Error;private drained=false;
   private binary='';private dir='';private args:string[]=[];private labels=new Map<string,string>();
@@ -33,21 +87,25 @@ class Vegeta implements LifecycleInstance {
     if(!controlled && duration<=0)throw new Error('vegeta requires a positive hold-for');
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['path','format'].includes(k)))throw new Error('Unsupported vegeta module option');
     const binary=settings.path??process.env.MINIPERF_VEGETA_PATH??'vegeta';if(typeof binary!=='string'||!binary)throw new Error('Invalid vegeta executable');this.binary=binary;
-    const scenario=mapping(this.config.scenario,'scenario');if(Object.keys(scenario).some(k=>!['requests','script'].includes(k))||scenario.requests!==undefined&&scenario.script!==undefined)throw new Error('Unsupported vegeta scenario fields');
+    const scenario=mapping(this.config.scenario,'scenario');
+    const fields=scenario.script===undefined?['requests','default-address','headers']:['script'];
+    if(Object.keys(scenario).some(k=>!fields.includes(k)))throw Error('Unsupported vegeta scenario fields');
     this.dir=await mkdtemp(join(tmpdir(),'miniperf-vegeta-'));
     try {
-      let target:string,format:string;
+      let target:string,format:string,redirectArgs:string[]=[];
       if(scenario.script!==undefined){if(typeof scenario.script!=='string'||!scenario.script)throw new Error('Invalid vegeta target file');target=resolve(typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd(),scenario.script);if(!(await stat(target)).isFile())throw new Error('vegeta target must be a file');format=typeof settings.format==='string'?settings.format:'http';if(!['http','json'].includes(format))throw new Error('Unsupported vegeta target format');}
       else {
-        if(settings.format!==undefined&&settings.format!=='json')throw new Error('Generated vegeta targets require JSON format');if(!Array.isArray(scenario.requests)||!scenario.requests.length)throw new Error('vegeta requires requests');
-        const targets=scenario.requests.map(value=>{const item=typeof value==='string'?{url:value}:mapping(value,'request');if(Object.keys(item).some(k=>!['url','method','headers','body','label'].includes(k))||typeof item.url!=='string')throw new Error('Unsupported vegeta request');const url=new URL(item.url);if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw new Error('Invalid vegeta URL');const method=item.method??'GET';if(typeof method!=='string'||!/^[A-Za-z]+$/.test(method)||item.body!==undefined&&typeof item.body!=='string')throw new Error('Invalid vegeta method or body');const headers=mapping(item.headers,'headers');for(const [k,v] of Object.entries(headers))if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(k)||typeof v!=='string'||/[\r\n]/.test(v))throw new Error('Invalid vegeta header');const label=item.label??url.href;if(typeof label!=='string'||!label)throw new Error('Invalid vegeta label');const prior=this.labels.get(url.href);if(prior&&prior!==label)throw new Error('Identical vegeta URLs cannot have different labels');this.labels.set(url.href,label);return {method:method.toUpperCase(),url:url.href,header:Object.fromEntries(Object.entries(headers).map(([k,v])=>[k,[v]])),...(typeof item.body==='string'?{body:Buffer.from(item.body).toString('base64')}:{})};});
+        if(settings.format!==undefined&&settings.format!=='json')throw new Error('Generated vegeta targets require JSON format');
+        const generated=generatedTargets(scenario,this.labels);
+        redirectArgs=generated.redirectArgs;
+        const {targets}=generated;
         if(controlled) {
-          this.cohort=new VegetaCohort(this.config,this.binary,this.dir,targets.map(t=>JSON.stringify(t)),context,(ctx,row)=>this.emitRow(ctx,row));
+          this.cohort=new VegetaCohort(this.config,this.binary,this.dir,targets,redirectArgs,context,(ctx,row)=>this.emitRow(ctx,row));
           return;
         }
-        target=join(this.dir,'targets.jsonl');await writeFile(target,targets.map(x=>JSON.stringify(x)).join('\n')+'\n',{mode:0o600});format='json';
+        target=join(this.dir,'targets.jsonl');await writeFile(target,targets.join('\n')+'\n',{mode:0o600});format='json';
       }
-      this.args=['attack',`-targets=${target}`,`-format=${format}`,`-rate=${rate}/1s`,`-duration=${duration}ms`,`-max-body=${this.config.captureErrorBodies===true?vegetaCaptureBytes:0}`,`-output=${join(this.dir,'results.gob')}`];
+      this.args=['attack',...redirectArgs,`-targets=${target}`,`-format=${format}`,`-rate=${rate}/1s`,`-duration=${duration}ms`,`-max-body=${this.config.captureErrorBodies===true?vegetaCaptureBytes:0}`,`-output=${join(this.dir,'results.gob')}`];
     } catch (error) {await this.clean();throw error;}
   }
   async startup(context:LifecycleContext) {

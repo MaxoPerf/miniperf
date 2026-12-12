@@ -43,6 +43,20 @@ Use the same result filter across engines. Unknown outcomes can still have measu
 
 Generated Selenium scenarios accept native pointer actions (`doubleClick`, `contextClick`, `mouseDown`, `mouseUp`, `mouseMove`, `mouseOver`, and `mouseOut`), `submit`, `keys`, and `pauseFor`. For example, `doubleClickByID(canvas)` double-clicks the named element and `pauseFor(150ms)` waits within the measured transaction. Use `keysByID(field): KEY_BACKSPACE` to send a WebDriver key without clearing the input. The structured action form uses the same locator list as `click`.
 
+For generated Selenium steps, use an ordered locator list. For example, these checks verify two separate elements.
+
+```yaml
+actions:
+  - type: assertText
+    locators: [{by: id, value: renewal}, {by: css, value: "output.status"}]
+    param: Renewed
+  - type: assertText
+    locators: [{by: id, value: tier}, {by: css, value: ".plan"}]
+    param: Annual
+```
+
+You can combine `{by: css, value: ".plan"}` and older `{id: tier}` entries. Reads and assertions keep the first attached match, even if its text is wrong. When multiple targets are listed, clicks and typing skip hidden or disabled controls. A dispatched click is never repeated. A negative wait requires all alternatives to clear the condition. Keep shadow paths separate from ordinary alternatives.
+
 ## Run Siege and ApacheBench locally
 
 With Siege and ApacheBench on your path, save this as `classic.yaml` and run `miniperf classic.yaml` against your local HTTP service. Each executor issues four requests. Use different scenario names to see both in the report.
@@ -116,7 +130,7 @@ The time limit includes ramp-up and hold time, rounded down to whole seconds. A 
 
 Use absolute HTTP(S) URLs or paths beginning with a single slash under `default-address`. Request headers override scenario headers case-insensitively. Set `timeout` (default 30 seconds), `follow-redirects` (default true) or `think-time` on a scenario or request. Set `keepalive: false` on the scenario to send Connection close. A mapping body sends form data. A text body overrides a project-relative UTF-8 `body-file`. Protect the generated `requests.json` in the artifacts directory because it contains resolved headers and bodies.
 
-A string assertion searches the response body as a Python regular expression. Use `regexp: false` for literals, `not: true` to exclude matches or `subject: http-code` to inspect the status. Failed assertions produce a failing exit and retain the HTTP status in response code counts. Request extractors are unsupported here.
+A string assertion searches the response body as a Python regular expression. Use `regexp: false` for literals, `not: true` to exclude matches or `subject: http-code` to inspect the status. To check a response header, use `assert: [{subject: headers, contains: "X-State: ready", regexp: false}]`. Locust joins the response header pairs with line breaks. Matching preserves case. Use `(?i)` in a regex to ignore it. Failed assertions produce a failing exit and retain the HTTP status in response code counts. Request extractors are unsupported here.
 
 For Python tasks replace the scenario with `script: work.py` and an optional `default-address`. [Live resizing](live-control.md#authored-locust-http-sessions) requires a timed Python scenario without a request cap.
 
@@ -167,7 +181,7 @@ execution:
 | `hold-for: 5s` | `--vus 3 --duration 5s` |
 | `ramp-up: 2s` and `hold-for: 5s` | `--stage 2s:3 --stage 3s:3` |
 
-For this adapter the hold includes the ramp. Timed runs ignore iterations. Durations round down to whole seconds. A positive duration below one second or a negative second stage fails before launch. The run log prints the schedule arguments MiniPerf generates and warns about ignored or rounded settings. YAML `throughput` and `steps` have no native shortcut. Define those profiles in the script and select script scheduling.
+With either explicit load source, remove native schedule flags such as `--vus`, `--stage`, `--duration` and `--iterations` from `modules.k6.cmdline`. Conflicts stop preparation before traffic starts. For this adapter the hold includes the ramp. Timed runs ignore iterations. Durations round down to whole seconds. A positive duration below one second or a negative second stage fails before launch. The run log prints the schedule arguments MiniPerf generates and warns about ignored or rounded settings. YAML `throughput` and `steps` have no native shortcut. Define those profiles in the script and select script scheduling.
 
 If you omit `load-source`, the compatibility behavior applies. A literal `externally-controlled` anywhere in the entry file, even in a comment, leaves scheduling to k6. Otherwise MiniPerf uses YAML shortcuts, defaulting to one iteration per configured virtual user. The explicit selector applies only to native scripts. Generated HTTP workloads have their own load settings.
 

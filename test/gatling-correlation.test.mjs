@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { stringify } from 'yaml';
+import { generateGatlingSimulation } from '../dist/executors/classic/gatling-generated.js';
 import { expected, journey, witness } from './fixtures/gatling-grammar.mjs';
 
 const cli = resolve('dist/cli.js');
@@ -39,6 +40,75 @@ async function execute(t, scenarios, iterations = 1) {
 async function records(artifacts, file) {
   return (await readFile(join(artifacts,file),'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
 }
+
+function nestedAssignments(address) {
+  return {
+    journey:{'default-address':address, 'store-cache':false, requests:[
+      {url:'/root/ticket', 'extract-jsonpath':{ticket:'order.id'}},
+      {'set-variables':{stage:'start'}},
+      {'include-scenario':'checkout'},
+      {url:'/done/${ticket}/${stage}', headers:{'X-Region':'#{region}'}},
+    ]},
+    checkout:{requests:[
+      {url:'/before/${ticket}/${stage}'},
+      {'include-scenario':'payment'},
+      {url:'/after/${ticket}/${stage}'},
+    ]},
+    payment:{requests:[{'set-variables':{stage:'paid',region:'domestic'}}]},
+  };
+}
+
+test('generated Gatling applies nested assignments in the calling session at the include site', async () => {
+  const scenarioCatalog = nestedAssignments('http://localhost');
+  const source = await generateGatlingSimulation(scenarioCatalog.journey,{scenarioCatalog},[],{enabled:false});
+  // Decode the generator's data literals to inspect the Java DSL in execution order.
+  const decoded = source.replace(/text\("([a-zA-Z0-9+/=]*)"\)/g, (_,encoded) =>
+    JSON.stringify(Buffer.from(encoded,'base64').toString()));
+  assert.deepEqual(decoded.match(/\.(?:saveAs|set|httpRequest|header)\([^)]+\)/g), [
+    '.httpRequest("GET", "http://localhost/root/ticket")',
+    '.saveAs("ticket")',
+    '.set("stage", "start")',
+    '.httpRequest("GET", "http://localhost/before/#{ticket}/#{stage}")',
+    '.set("stage", "paid")',
+    '.set("region", "domestic")',
+    '.httpRequest("GET", "http://localhost/after/#{ticket}/#{stage}")',
+    '.httpRequest("GET", "http://localhost/done/#{ticket}/#{stage}")',
+    '.header("X-Region", "#{region}")',
+  ]);
+});
+
+test('a nested assignment replaces a feeder value only after earlier requests check for missing columns',async () => {
+  const scenarioCatalog = nestedAssignments('http://localhost');
+  scenarioCatalog.journey.requests.splice(1,1); // The feeder supplies the initial stage.
+  const feeders = [{resource:'orders.csv', columns:['stage'], delimiter:',', loop:true}];
+  const source = await generateGatlingSimulation(scenarioCatalog.journey,{scenarioCatalog},feeders,{enabled:false});
+  assert.deepEqual(source.match(/crashLoadGeneratorIf|\.httpRequest|\.set\(/g), [
+    '.httpRequest', 'crashLoadGeneratorIf', '.httpRequest', '.set(', '.set(', '.httpRequest', '.httpRequest',
+  ]);
+});
+
+test('generated Gatling sends captured and reassigned values after nested includes on every iteration',live,async t => {
+  const server = await witness();
+  t.after(server.close);
+  const {code, output} = await execute(t,nestedAssignments(server.address),2);
+  assert.equal(code,0,output);
+  assert.deepEqual(server.seen.map(hit=>[hit[1],hit[3]]),[1,2].flatMap(n=>[
+    ['/root/ticket',''],[`/before/ticket${n}/start`,''],[`/after/ticket${n}/paid`,''],[`/done/ticket${n}/paid`,'domestic'],
+  ]));
+});
+
+test('included assignments obey the same validation and forward-reference rules as caller assignments',async () => {
+  for (const [requests,message] of [
+    [[{url:'/${later}'},{'set-variables':{later:'yes'}}], /Unknown Gatling session variable: later/],
+    [[{'set-variables':{stage:1}}], /simple keys and string values/],
+    [[{'set-variables':{stage:'${ticket}'}}], /Unsupported Gatling dynamic expression/],
+    [[{'set-variables':{stage:'paid'},url:'/never'}], /Unsupported Gatling set-variables block: url/],
+  ]) {
+    const scenarioCatalog = nestedAssignments('http://localhost');
+    scenarioCatalog.payment.requests = requests;
+    await assert.rejects(generateGatlingSimulation(scenarioCatalog.journey,{scenarioCatalog},[],{enabled:false}),message);
+  }
+});
 
 test('generated Gatling correlates four response formats across nested includes and iterations', live, async t => {
   const server = await witness();

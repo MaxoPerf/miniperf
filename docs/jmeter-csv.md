@@ -44,6 +44,25 @@ JMeter owns its CSV parsing and thread variables. A short row only replaces colu
 
 A path containing a JMeter variable or function is passed to the native engine for evaluation. Supply an absolute path through that variable when it points outside the generated JMX directory. Without an explicit delimiter, dynamic paths use comma. The runner can verify static file existence and the UTF-8 sample used for dialect detection before launching the load.
 
+## Use a UTF-16 spreadsheet export
+
+For a local file or HTTP(S) download, MiniPerf detects UTF-16LE and UTF-16BE by the leading byte-order mark. It streams the file into a private UTF-8 copy before generating the JMX. The original stays unchanged. Delimiter detection and both sequential and random datasets use the copy. Repeated references to the same resolved local file in a plan share that copy so JMeter can share its cursor.
+
+For a tab-separated export without a header, supply the column names explicitly to use the first row as data.
+
+```yaml
+data-sources:
+  - path: inventory.tsv
+    delimiter: tab
+    variable-names: sku,department
+    quoted: true
+    loop: false
+```
+
+Malformed UTF-16 data stops preparation. MiniPerf rejects files with a UTF-32 byte-order mark. For files without a byte-order mark, save as UTF-8. Dynamic paths are resolved by JMeter and bypass conversion.
+
+The converted file contains the original test values. Protect the run artifacts directory and remove the copy when you no longer need to replay the generated JMX.
+
 ## Random order and offline runs
 
 The random option selects `bzm-random-csv` 0.8 and the verified common JAR 0.6. A plan that also uses a baseline plugin shares its common JAR 0.7. A generated sequential plan uses the CSV Data Set bundled with JMeter. The random plugin reads its native fields for delimiter, variable names and recycling. The standard dataset's `quoted` flag is specific to sequential mode.
