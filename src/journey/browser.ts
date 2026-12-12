@@ -164,12 +164,18 @@ async function publishHar(dir:string,raw:string) {
   } finally { await rm(raw,{force:true}); }
 }
 
-export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>) {
-  signal.throwIfAborted();
+// Only constant diagnostics from offline selection checks are safe for doctor output.
+export class BrowserSelectionError extends BrowserInputError {}
+function requireSelection(condition:unknown,detail:string):asserts condition {
+  if(!condition) throw new BrowserSelectionError(detail);
+}
+
+// Keep planning and actual session creation on the same compatibility checks.
+export function validateBrowser(name:string,options:Spec) {
   const normalized = name.toLowerCase();
   const engine = ['chrome','chromium','edge','msedge'].includes(normalized) ? chromium :
     normalized === 'firefox' ? firefox : normalized === 'webkit' ? webkit : undefined;
-  requireInput(engine, normalized === 'safari' ? 'Safari requires a WebDriver session' : 'Unsupported browser');
+  requireSelection(engine, normalized === 'safari' ? 'Safari requires a WebDriver session' : 'Unsupported browser');
   const parsed = optionsSchema.safeParse(options);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -178,15 +184,23 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   }
   const config = parsed.data;
   const timeout = ms(config.timeout ?? '15s');
-  requireInput(!config.cdp || engine === chromium,'CDP requires Chromium');
-  requireInput(!(config.cdp && config.wsEndpoint),'choose one remote browser transport');
-  requireInput(!(config.cdp || config.wsEndpoint) || !(config.executablePath || config.headless !== undefined),
+  requireSelection(!config.cdp || engine === chromium,'CDP requires Chromium');
+  requireSelection(!(config.cdp && config.wsEndpoint),'choose one remote browser transport');
+  requireSelection(!(config.cdp || config.wsEndpoint) || !(config.executablePath || config.headless !== undefined),
     'remote sessions cannot set launch options');
   const device = config.device && Object.hasOwn(devices,config.device) ? devices[config.device] : undefined;
-  requireInput(config.device === undefined || device,'unknown browser device');
-  requireInput(engine !== firefox || !device?.isMobile,'Firefox does not support mobile device emulation');
+  requireSelection(config.device === undefined || device,'unknown browser device');
+  requireSelection(engine !== firefox || !device?.isMobile,'Firefox does not support mobile device emulation');
   const channel = config.executablePath ? undefined : normalized === 'chrome' ? 'chrome' :
     ['edge','msedge'].includes(normalized) ? 'msedge' : undefined;
+  requireSelection(!config.wsEndpoint || /^wss?:$/.test(new URL(config.wsEndpoint).protocol),'Expected a Playwright WebSocket endpoint');
+  requireSelection(!config.cdp || /^(?:https?|wss?):$/.test(new URL(config.cdp).protocol),'Expected an HTTP or WebSocket CDP endpoint');
+  return {normalized,engine,config,timeout,device,channel};
+}
+
+export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>) {
+  signal.throwIfAborted();
+  const {normalized,engine,config,timeout,device,channel}=validateBrowser(name,options);
   const recording=config.recording;
   requireInput(!(recording || artifactDir!==undefined) || !(config.trace || config.har || config.video),
     'Use boolean recording flags instead of recording paths');

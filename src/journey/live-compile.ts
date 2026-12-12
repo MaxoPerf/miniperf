@@ -12,8 +12,8 @@ import {createTools} from './tools.js';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {launchBrowser,isBrowserStep} from './browser.js';
-import {browserOptions,mergeHeaders} from './engine.js';
-import {fields,list,only,type Fields,type Project} from './project.js';
+import {mergeHeaders} from './engine.js';
+import {browserConfiguration,fields,list,only,type Fields,type Project} from './project.js';
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 
 type Target={role:'button'|'link';name:string};
@@ -36,7 +36,7 @@ export function liveDriver(bundle:Project,options:Settings){
   if(plans.length!==1||plans[0].browsers.length!==1)
     throw Error('Live compilation requires one scenario and one browser. Select --scenario and --browsers.');
   const plan=plans[0];
-  const config={...browserOptions(project.browser),...browserOptions(plan.scenario.browser)};
+  const config=browserConfiguration(project,plan.scenario).options;
   if(!options.trustTools&&['executablePath','wsEndpoint','cdp'].some(key=>key in config))
     throw Error('Review the live browser connection before enabling --trust-tools');
   const unsupported=()=>Error('Live compilation does not support hooks, browser scripts, file actions or frame switches.');

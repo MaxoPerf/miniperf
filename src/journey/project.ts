@@ -1,4 +1,6 @@
-import {loadLoopFiles,type LoopFiles} from './data-loop.js';
+import {isObject} from '../plan.js';
+import {BrowserSelectionError,isBrowserStep,validateBrowser} from './browser.js';
+import {elementSelectors,loadLoopFiles,type LoopFiles} from './data-loop.js';
 import {tunnelNames} from './tunnels.js';
 import {estimateRuntime,sharedBudget} from './decision-budget.js';
 import {readSnapshot,type Pins} from './flow-storage.js';
@@ -27,6 +29,22 @@ export function only(value:Fields, allowed:string[], where:string) {
 export interface Journey {
   loopFiles?:LoopFiles;
   name:string; executor:string; scenarioId?:string; flowPins:Pins; pageUses?:ReturnType<typeof resolveFlows>['pageUses']; otherFiles?:Set<string>; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
+}
+
+// Shared by doctor and the managed inspector. Some API steps need a browser
+// even when the project has no navigation or interaction steps.
+export function requiresBrowser(step:Fields):boolean {
+  return isBrowserStep(step)||step.ai!==undefined||!!elementSelectors(step['for-each'])||
+    (isObject(step.assert)&&Object.hasOwn(step.assert,'css'))||
+    (step.request!==undefined&&(!isObject(step.request)||Boolean(step.request.cookieTransfer)));
+}
+
+export function browserConfiguration(project:Fields,scenario:Fields) {
+  function layer(value:unknown):Fields {
+    return typeof value==='string'?{name:value}:fields(value??{},'browser');
+  }
+  const {name='chrome',...options}={...layer(project.browser),...layer(scenario.browser)};
+  return {name,options};
 }
 
 export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[]) {
@@ -80,9 +98,15 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       if(dependencies.has(path)&&dependencies.get(path)!==digest) throw Error('Dependency changed during planning');
       dependencies.set(path,digest);
     }
-    const target=scenario.browser??project.browser??'chrome';
-    const browsers=browserOverride??list(scenario.browsers??[typeof target==='string'?target:fields(target,'browser').name??'chrome'],name+'.browsers');
-    if(!browsers.length||browsers.some(v=>typeof v!=='string'||!v.trim())||new Set(browsers).size!==browsers.length) throw Error(name+': expected distinct browser names');
+    const config=browserConfiguration(project,scenario);
+    const browsers=browserOverride??list(scenario.browsers??[config.name],name+'.browsers');
+    const channels=new Set<string>();
+    for(const browser of browsers){
+      if(typeof browser!=='string'||!browser.trim()) throw new BrowserSelectionError('Expected a non-empty browser name.');
+      const {normalized}=validateBrowser(browser,config.options);
+      channels.add(normalized==='edge'?'msedge':normalized);
+    }
+    if(!channels.size||channels.size!==browsers.length) throw new BrowserSelectionError('Expected distinct browser names. Choose Edge or msedge once.');
     plans.push({loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
   }
   if(!plans.length) throw Error('No matching execution');

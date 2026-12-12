@@ -132,3 +132,21 @@ test('browser headers apply to first-party requests and never escape through red
     ['/','first'], ['/local','first'], ['/redirect','second'], ['/external',undefined], ['/clear',undefined], ['/local',undefined]
   ]);
 });
+
+test('browser matrix inherits names and rejects duplicate channels and incompatible devices offline',async()=>{
+  const {parseProject}=await import('../dist/journey/project.js');
+  const matrix=(browser,options,override)=>parseProject(JSON.stringify({
+    browser,scenarios:{shop:{steps:[{go:'https://example.invalid'}],...options}}
+  }),join(process.cwd(),'plan.yaml'),undefined,override).plans[0].browsers;
+  for(const browser of ['firefox',{name:'firefox',headless:true}]){
+    const settings={browser:{viewport:{width:720,height:800}}};
+    assert.deepEqual(matrix(browser,settings),['firefox']);
+    assert.deepEqual(matrix(browser,{browser:{name:'webkit'}}),['webkit']);
+    assert.deepEqual(matrix(browser,settings,['chrome']),['chrome']);
+    assert.throws(()=>matrix(browser,{browser:{device:'iPhone 13'}}),/Firefox.*mobile/);
+  }
+  for(const browsers of [['Edge','msedge'],['Chrome','chrome']])
+    assert.throws(()=>matrix('chrome',{browsers}),/distinct browser/);
+  assert.throws(()=>matrix({cdp:'http://127.0.0.1:1'},{browsers:['chrome','firefox']}),/CDP/);
+  assert.throws(()=>matrix({wsEndpoint:'https://example.invalid'},{}),/WebSocket/);
+});

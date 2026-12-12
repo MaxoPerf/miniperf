@@ -1,4 +1,3 @@
-import {elementSelectors} from './data-loop.js';
 import {checkLoop,createLoop} from './loops.js';
 import {decisionsPerRun} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
@@ -12,7 +11,7 @@ import {LdjsonWriter} from '../ldjson.js';
 import type {SampleObservation} from '../results.js';
 import {condition} from './conditions.js';
 import {durationMs,isObject} from '../plan.js';
-import {fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
+import {browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 import {createTools} from './tools.js';
 import {checkedRequest} from './http.js';
@@ -48,12 +47,6 @@ export function mergeHeaders(...sources:unknown[]) {
   }
   return result;
 }
-export function browserOptions(value:unknown):Fields {
-  if(typeof value==='string'||value===undefined) return {};
-  const {name, ...options}=fields(value,'browser');
-  return options;
-}
-
 const sharedFields:Record<string,string[]>={
   publish:['name','value'],await:['variable','timeout','timeoutMs'],
   increment:['name','by'],push:['queue','value'],pop:['queue','timeout','timeoutMs'],
@@ -97,7 +90,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
   for(const plan of plans) {
     if(plan.scenario.hooks) permissions.add('hooks');
     validateHooks(plan.scenario.hooks,'scenario');
-    const opts={...browserOptions(project.browser),...browserOptions(plan.scenario.browser)};
+    const opts=browserConfiguration(project,plan.scenario).options;
     if(['trace','video','har'].some(k=>k in opts)) throw Error('Use browser.recording to save artifacts under the run directory');
     if(['executablePath','wsEndpoint','cdp','recording'].some(k=>k in opts))
       requireTrust('browser-options','Review browser paths and connections before enabling --trust-tools');
@@ -108,9 +101,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
         if(['upload','screenshot','scriptEval','storeEval','assertEval'].some(key=>key===s.action||Object.hasOwn(s,key)))
           requireTrust('browser-actions','Review browser files and scripts before enabling --trust-tools');
         if(s.hooks) permissions.add('hooks');
-        if(isBrowserStep(s)||s.ai!==undefined||elementSelectors(s['for-each'])||
-            (isObject(s.assert)&&Object.hasOwn(s.assert,'css'))||
-            (s.request!==undefined&&(!isObject(s.request)||Boolean(s.request.cookieTransfer)))) browserUsers.add(plan);
+        if(requiresBrowser(s)) browserUsers.add(plan);
         validateHooks(s.hooks,s.transaction!==undefined?'transaction':'step');
         const sharedAction=Object.keys(sharedFields).find(k=>Object.hasOwn(s,k));
         const actions=['resetVariables','transaction','if','repeat','for-each','call','ai','request','assert',...Object.keys(sharedFields)];
@@ -190,7 +181,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
       opening=true;
       try {
         return await hooks.phase('Browser',async()=>browser=await launchBrowser(browserName,
-          {...browserOptions(project.browser),...browserOptions(scenario.browser)},signal,
+          browserConfiguration(project,scenario).options,signal,
           options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture));
       } finally {opening=false;}
     }

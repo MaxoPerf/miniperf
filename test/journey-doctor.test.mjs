@@ -101,3 +101,36 @@ test('offline diagnostics validate provider settings and remote sessions without
   assert.match(missing.stdout,/--endpoint/);
   assert.ok(!(await readdir(cwd)).includes('invocation'));
 });
+
+test('browser incompatibility diagnostics omit source keys and remote credentials',async t=>{
+  const {put,run}=await fixture(t);
+  for (const [options,reason] of [
+    [{device:'iPhone 13'},/Firefox.*mobile/],
+    [{cdp:'https://example.invalid/do-not-log-this'},/CDP/],
+    [{'do-not-log-this':true},/browser compatibility/],
+  ]) {
+    await put('miniperf.yaml',{browser:'firefox',scenarios:{
+      demo:{browser:options,steps:[{go:'https://example.invalid/'}]}
+    }});
+    const result=await run('doctor','--json');
+    assert.equal(result.code,1);
+    assert.match(result.stdout,reason);
+    assert.doesNotMatch(result.stdout,/do-not-log-this|example.invalid/);
+  }
+});
+
+test('doctor reports implicit browser dependencies and runtime decisions in do blocks',async t=>{
+  const {put,run}=await fixture(t);
+  for(const step of [
+    {request:{url:'https://example.invalid/',cookieTransfer:'both'}},
+    {assert:{css:'#total',expected:'100'}},
+    {'for-each':{elements:'#line'},do:[{request:{url:'https://example.invalid/'}}]},
+    {repeat:2,do:[{ai:{mode:'runtime',action:'assert',instruction:'Check total'}}]}
+  ]){
+    await put('miniperf.yaml',{browser:{executablePath:'missing-executable'},scenarios:{demo:{steps:[step]}}});
+    const result=await run('doctor','--json');
+    assert.equal(result.code,1);
+    assert.match(result.stdout,/executablePath/);
+    if(step.repeat) assert.match(result.stdout,/--provider NAME/);
+  }
+});

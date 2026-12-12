@@ -474,3 +474,16 @@ test('frozen nested API flows return JSONPath and header values to the caller',a
   await cli('run','--frozen');
   assert.deepEqual(traffic,[['/new',undefined],['/product','inside-v1'],['/product','after-v1']]);
 });
+
+test('incompatible device selection stops a mixed project before any traffic',async t=>{
+  const {base,cli,traffic,put}=await fixture(t);
+  await put('miniperf.yaml',{version:1,browser:'firefox',scenarios:{
+    shop:{browser:{device:'iPhone 13'},steps:[{request:{url:base+'/new'}},{go:base+'/product'}]}
+  }});
+  await assert.rejects(cli('run','--json'));
+  assert.deepEqual(traffic,[]);
+  for(const args of [['plan'],['compile'],['compile','--live']]){
+    await assert.rejects(cli(...args),/Firefox.*mobile/);
+    assert.deepEqual(traffic,[]);
+  }
+});

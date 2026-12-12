@@ -4,8 +4,8 @@ import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {pathExecutable} from '../native-tools.js';
-import {isBrowserStep} from './browser.js';
-import {fields, readProject, type Fields} from './project.js';
+import {BrowserSelectionError} from './browser.js';
+import {browserConfiguration, requiresBrowser, fields, readProject} from './project.js';
 import {createProvider} from './provider.js';
 import {createVariables} from './variables.js';
 
@@ -71,10 +71,9 @@ function requirements(steps:unknown[]) {
       if (row.ai!==undefined) {
         const ai=typeof row.ai==='string'?{}:fields(row.ai,'ai');
         runtime ||= (ai.mode??row.mode)==='runtime';
-        browser=true;
       }
-      browser ||= isBrowserStep(row);
-      for (const body of [row.steps,row.then,row.else]) if (Array.isArray(body)) walk(body);
+      browser ||= requiresBrowser(row);
+      for (const body of [row.steps,row.then,row.else,row.do]) if (Array.isArray(body)) walk(body);
     }
   }
   walk(steps);
@@ -130,22 +129,15 @@ export async function doctorCommand(args:string[]):Promise<number> {
     for (const plan of plans) {
       const needs=requirements(plan.steps);
       needsVisual ||= needs.runtime;
-      const options=(value:unknown)=>typeof value==='string'?{}:fields(value??{},'browser');
-      const config:Fields={...options(project.browser),...options(plan.scenario.browser)};
-      if (project.tools||project.mcp||['executablePath','wsEndpoint','cdp','trace','video','har'].some(k=>k in config)) {
+      const config=browserConfiguration(project,plan.scenario).options;
+      if (project.tools||project.mcp||['executablePath','wsEndpoint','cdp','trace','video','har','recording'].some(k=>k in config)) {
         check('trust','warning','Review project tools and browser settings before running with --trust-tools.');
       }
       if (!needs.browser) continue;
       for (const raw of plan.browsers) {
         const name=raw.toLowerCase()==='edge'?'msedge':raw.toLowerCase();
-        if (!browserNames.includes(name)) check('browser','error','Choose --browsers '+browserNames.join(',')+' or a subset.');
-        else if (config.cdp||config.wsEndpoint) {
-          if (config.cdp && (!['chrome','msedge','chromium'].includes(name)||config.wsEndpoint)) {
-            check('browser','error','Use CDP only with a Chromium browser and omit wsEndpoint.');
-          } else if (config.executablePath || config.headless!==undefined) {
-            check('browser','error','Omit executablePath and headless for remote sessions.');
-          } else check('browser','warning','Remote '+name+' session configured. Verify connectivity separately.');
-        }
+        if (config.cdp||config.wsEndpoint)
+          check('browser','warning','Remote '+name+' session configured. Verify connectivity separately.');
         else if (config.executablePath!==undefined) {
           const found=typeof config.executablePath==='string' && await installed(config.executablePath);
           check('browser',found?'ok':'error',found?'Found custom '+name+' binary.':'Check browser.executablePath and execute permissions.');
@@ -155,9 +147,10 @@ export async function doctorCommand(args:string[]):Promise<number> {
         }
       }
     }
-  } catch {
+  } catch(error) {
     // Parser errors can contain arbitrary source text, including credentials.
-    check('project','error','Check file access, YAML structure, scenario selection, flow references and nonempty steps.');
+    if(error instanceof BrowserSelectionError) check('browser','error',error.message);
+    else check('project','error','Check file access, YAML structure, scenario selection, flow references, browser compatibility and nonempty steps.');
   }
   const selected=items.find(p=>p.name===v.provider);
   const key=v['api-key-env'];

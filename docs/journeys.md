@@ -367,6 +367,28 @@ scenarios:
 
 After adapting the example, supply `--secret PASSWORD` from the environment. Choose `both` for both directions on one request. The browser snapshot applies only to that request chain. Transfer stops at cross-origin redirects. The API accepts exact-host cookies and excludes partitioned cookies. The setting does not copy local storage or authorization headers.
 
+## Choose browsers for a run
+
+The [library browser project](../examples/journey/browsers.yaml) selects Firefox at the project level and a 720 × 800 viewport in the scenario. The scenario inherits Firefox. Use `browser.name` to switch one scenario to another browser or `browsers: [chromium, firefox]` on a scenario to run both. A command-line selection overrides the list for that run.
+
+From the built checkout, check the selected browsers before starting the fixture.
+
+```sh
+node dist/cli.js plan examples/journey/browsers.yaml --json
+node dist/cli.js doctor examples/journey/browsers.yaml --browsers chromium,firefox
+```
+
+If either executable is missing, install the matching Playwright builds with `npx playwright-core install chromium firefox`. Start `node examples/journey/server.mjs` in a separate terminal and run the same project twice.
+
+```sh
+node dist/cli.js run examples/journey/browsers.yaml --json
+node dist/cli.js run examples/journey/browsers.yaml --browsers chromium,firefox --json
+```
+
+Expect one completed iteration in the first run and two in the second. Each browser gets the configured number of users. Stop the fixture with Ctrl+C.
+
+Choose `chrome`, `chromium`, `firefox`, `webkit`, or `msedge`. The name `edge` selects `msedge`. Duplicate channels, Firefox mobile emulation, and CDP on non-Chromium engines fail during planning, before any steps run. For a remote Playwright session, use a `ws://` or `wss://` endpoint and omit local launch options. The plan checks compatibility offline. The runner verifies the browser version after connecting. WebKit does not certify Safari.
+
 ## Capture a browser session
 
 Add this top-level setting to the project and run with `--trust-tools --output out` after reviewing the project.
