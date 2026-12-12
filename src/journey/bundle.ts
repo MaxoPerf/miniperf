@@ -105,7 +105,7 @@ export function loadProject(source:Buffer,entry:string){
       Object.keys(row).some(k=>!['scenario','executor','iterations','concurrency','env'].includes(k))||names.has(name)||!Object.hasOwn(config.scenarios,name)||
       ![row.concurrency,row.iterations].every(n=>Number.isSafeInteger(n)&&n>0))invalid();
     users+=row.concurrency;
-    if(users>10000)invalid();
+    if(users>10000||!Number.isSafeInteger(row.concurrency*row.iterations))invalid();
     executions.push({
       name:name as string, executor:(row.executor??'jmeter') as 'jmeter'|'k6',
       users:row.concurrency as number, concurrency:row.concurrency as number, iterations:row.iterations as number,
@@ -133,7 +133,8 @@ export function loadProject(source:Buffer,entry:string){
     }
   }
   if(names.size!==Object.keys(config.scenarios).length)invalid();
-  return {scripts,plan:{version:2 as const,users,maxWorkers:1,permissions:[],executions}};
+  const maxWorkers=Math.min(...executions.map(e=>e.concurrency));
+  return {scripts,plan:{version:2 as const,users,maxWorkers,permissions:[],executions}};
 }
 
 /** Snapshot source bytes and static dependencies without resolving credentials or loading tools. */

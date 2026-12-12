@@ -225,6 +225,20 @@ scenarios:
     await assert.rejects(cli('project','pack','load.yaml'));
   }
   await writeFile(join(dir,'load.yaml'),source);
+  await writeFile(join(dir,'load.yaml'),source.replace('concurrency: 1','concurrency: 5').replace('concurrency: 1','concurrency: 3'));
+  const {revision:distributed}=await cli('project','pack','load.yaml');
+  await cli('project','pack','load.yaml','--revision',distributed,'--output','distributed.json');
+  const group=await cli('project','inspect','distributed.json','--revision',distributed,'--frozen');
+  assert.equal(group.plan.users,8);
+  assert.equal(group.plan.maxWorkers,3);
+  const split=await cli('project','inspect','distributed.json','--revision',distributed,'--frozen','--workers','3');
+  const {previewLoadWorkers}=await import('../dist/index.js');
+  assert.deepEqual(split.workers,previewLoadWorkers(group.plan,3));
+  assert.deepEqual(split.workers.map(w=>[w.index,w.users,w.executions.map(e=>e.totalIterations)]),[[0,3,[4,2]],[1,3,[4,2]],[2,2,[2,2]]]);
+  for(const n of [0,-1,1.5,4])assert.throws(()=>previewLoadWorkers(group.plan,n));
+  await assert.rejects(cli('project','inspect','distributed.json','--workers','2'));
+  await assert.rejects(cli('project','inspect','distributed.json','--frozen','--workers','4'),/workers/);
+  await writeFile(join(dir,'load.yaml'),source);
   await writeFile(join(dir,'purchase.js'),'changed');
   await assert.rejects(cli('project','pack','load.yaml','--revision',revision,'--output','changed.json'),/revision/);
   await writeFile(join(dir,'purchase.js'),"const password = 'private'");

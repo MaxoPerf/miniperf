@@ -722,6 +722,37 @@ console.table(plan.executions.map(({ name, executor, users, iterations }) =>
 
 For a managed run, replace both loopback URLs with a target you control that the worker can reach. Preview the new revision. Follow [project exchange](#exchange-projects-with-maxoperf) using `examples/mixed-load/load.yaml` and a fresh name such as `mixed`. At [registration](#register-and-launch-a-managed-revision), use `--workers 1` and omit synchronized start and runtime AI options. This development path requires a worker certified for both load executors. The preview should show two users. Check the revision and destination before authorizing traffic.
 
+### Preview a distributed load before launch
+
+The [two-worker example](../examples/mixed-load/group.yaml) assigns three users to JMeter and two to k6. Each scenario requests two iterations. From the repository root, preview the revision and substitute its hash for `REVISION`.
+
+```bash
+node dist/cli.js project pack examples/mixed-load/group.yaml --json
+node dist/cli.js project pack examples/mixed-load/group.yaml --revision REVISION --output group.json
+node dist/cli.js project inspect group.json --revision REVISION --frozen --workers 2 --json
+```
+
+Look at `workers` in the output. Every worker needs at least one user per scenario. The smaller scenario has two users, so a request for three workers fails before launch.
+
+| Worker index | JMeter users | JMeter iterations in total | k6 users | k6 iterations in total |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 2 | 4 | 1 | 2 |
+| 1 | 1 | 2 | 1 | 2 |
+
+The worker with the lower index receives the extra JMeter user. JMeter runs two loops on each thread. k6 shares each worker's iteration budget across its local users. This example makes one HTTP request per iteration. A script that calls several endpoints can send more requests. Native thread and virtual user numbers are local to each process.
+
+For an agent or Node.js integration, read the approved file and check the same split programmatically.
+
+```js
+import { inspectFrozenJourneyBundle, previewLoadWorkers } from '@maxoperf/miniperf';
+
+const { plan } = await inspectFrozenJourneyBundle('group.json', process.env.REVISION);
+const workers = previewLoadWorkers(plan, 2);
+console.table(workers.map(({ index, users }) => ({ index, users })));
+```
+
+To run in a development MaxoPerf installation with distributed load support, replace both loopback targets, review the new revision and [upload the project](#exchange-projects-with-maxoperf). Use `--workers 2` at registration. The CLI requests a synchronized start. A certified distributed worker image is required. Review the five users and the traffic budget before confirming. The worker applies the YAML schedule to k6. Use a self-contained script without its own scheduler. This path does not support runtime AI or live pause.
+
 ## Prepare a report without sending test traffic
 
 Run `node dist/cli.js project report RESULTS_DIRECTORY --output report.json` against a completed native journey. Add `--json` for machine-readable output. The SDK equivalent is `await externalReport(directory)`. The reader verifies the local KPI and error files, reconciles the outcome counts and emits per-second buckets with hashed labels. It omits raw messages, recordings and model responses. Hashed labels can still be correlated across reports.
@@ -788,7 +819,7 @@ Open **Local results** on the MaxoPerf project page to inspect totals, failures 
 
 ### Register and launch a managed revision
 
-These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts HTTP, browser and mixed journeys without tools, tunnels or external variable bindings. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools, tunnels or external variable bindings. Runtime AI needs the separate approval below. The provider must have a certified MiniPerf release and managed execution configured.
 
 **Save the test without running it.** Replace `REVISION` with the full digest of the uploaded project. Choose fresh request keys for each new registration and launch. The examples below use fixed keys to demonstrate retries. Each key needs 8 to 128 letters, digits, underscores or dashes.
 

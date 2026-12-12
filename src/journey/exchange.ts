@@ -89,6 +89,23 @@ export async function inspectFrozenJourneyBundle(path:string,revision?:string,si
   return inspectArchive(path,revision,signal);
 }
 
+type FrozenPlan=Awaited<ReturnType<typeof inspectFrozenJourneyBundle>>['plan'];
+
+/** Project the assignment for every worker without materializing scripts or sending traffic. */
+export function previewLoadWorkers(plan:FrozenPlan,count:number){
+  if(plan.version!==2)throw Error('Use --workers with a frozen JMeter or k6 load project.');
+  if(!Number.isSafeInteger(count)||count<1||count>10000||count>plan.maxWorkers||
+    plan.executions.some(row=>row.concurrency<count))
+    throw Error('Choose between 1 and '+plan.maxWorkers+' workers. Every scenario needs a user on every worker.');
+  return Array.from({length:count},(_,index)=>{
+    const executions=plan.executions.map(({name,executor,concurrency,iterations})=>{
+      const users=Math.floor(concurrency/count)+Number(index<concurrency%count);
+      return {name,executor,users,totalIterations:users*iterations};
+    });
+    return {index,users:executions.reduce((sum,row)=>sum+row.users,0),executions};
+  });
+}
+
 // Image-internal entry point. Keep this out of CLI, public SDK and MCP
 // receipts because the broker catalog contains private instructions.
 export async function inspectForRuntimeBroker(path:string,revision:string,signal=AbortSignal.timeout(30000)){
@@ -168,7 +185,7 @@ miniperf project import-ai FILE --output NEW.yaml [--json]
 miniperf project import-mcp [project.yaml] [--from .mcp.json] [--server NAME --method NAME]
 miniperf project tools [project.yaml] [--connect NAMESPACE --trust-tools]
 miniperf project pack [project.yaml] [--output FILE --revision SHA256]
-miniperf project inspect BUNDLE [--frozen [--revision SHA256]]
+miniperf project inspect BUNDLE [--frozen [--revision SHA256] [--workers N]]
 miniperf project activate BUNDLE [project.yaml] [--scenario NAME] [--show-source] [--apply --revision SHA256 --backup NEW_FILE]
 miniperf project report RESULTS_DIRECTORY [--output FILE]
 miniperf project diff BUNDLE [project.yaml]
@@ -188,7 +205,7 @@ export async function exchangeCommand(args:string[]){
   if(args[0]==='import-mcp') return (await import('./import-mcp.js')).importMcp(args.slice(1));
   if(args[0]==='tools') return (await import('./tool-catalog.js')).toolCommand(args.slice(1));
   const {positionals:[action,path,local,...extra],values}=parseArgs({args,allowPositionals:true,options:{
-    backup:{type:'string'},frozen:{type:'boolean'},element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
+    workers:{type:'string'},backup:{type:'string'},frozen:{type:'boolean'},element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
     json:{type:'boolean'},help:{type:'boolean',short:'h'},output:{type:'string',short:'o'},revision:{type:'string'}
   }});
   if(!action||values.help){console.log(help);return 0;}
@@ -196,6 +213,7 @@ export async function exchangeCommand(args:string[]){
   const entry='miniperf.yaml';
   if(extra.length||local!==undefined&&action!=='diff'&&action!=='activate'||output===''||revision==='') throw Error(help);
   if(values.frozen&&action!=='inspect') throw Error(help);
+  if(values.workers!==undefined&&(!values.frozen||!path||output||!/^[1-9]\d*$/.test(values.workers)))throw Error(help);
   if(action==='activate'){
     const {apply,backup,scenario}=values;
     if(!path||output||values.element!==undefined||values.only!==undefined||values.restore!==undefined||
@@ -248,7 +266,9 @@ export async function exchangeCommand(args:string[]){
   }
   if(values.frozen&&path&&!output){
     const inspection=await inspectFrozenJourneyBundle(path,revision);
-    console.log(JSON.stringify(inspection,null,values.json?0:2));
+    const result=values.workers===undefined?inspection:
+      {...inspection,workers:previewLoadWorkers(inspection.plan,Number(values.workers))};
+    console.log(JSON.stringify(result,null,values.json?0:2));
     return 0;
   }
   if(Boolean(output)!==Boolean(revision)) throw Error(help);
