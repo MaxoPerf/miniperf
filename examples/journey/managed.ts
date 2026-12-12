@@ -1,5 +1,5 @@
 import {managedJourneys, type ManagedScope, type ManagedRegistration,
-  type ManagedApproval} from '@maxoperf/miniperf';
+  type ManagedApproval, type ManagedCancelApproval, type ManagedCancelMode} from '@maxoperf/miniperf';
 import {readFile, writeFile} from 'node:fs/promises';
 
 // Configure the destination independently of the untrusted review document.
@@ -26,4 +26,15 @@ export async function launch(scope:ManagedScope, path:string, approval:ManagedAp
 export async function status(scope:ManagedScope, path:string, key:string) {
   const review:unknown = JSON.parse(await readFile(path, 'utf8'));
   return managedJourneys(scope).status(review, key);
+}
+
+// Review the run ID and stop mode before handing the digest to an approved job.
+export async function previewCancel(scope:ManagedScope, path:string, key:string, mode:ManagedCancelMode='graceful') {
+  const review:unknown = JSON.parse(await readFile(path, 'utf8'));
+  return managedJourneys(scope).previewCancel(review, key, mode);
+}
+
+export async function cancel(scope:ManagedScope, path:string, approval:ManagedCancelApproval) {
+  const review:unknown = JSON.parse(await readFile(path, 'utf8'));
+  return managedJourneys(scope).cancel(review, approval);
 }

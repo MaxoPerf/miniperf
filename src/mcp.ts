@@ -9,8 +9,8 @@ import { AssistantService } from './assistant/service.js';
 const filter = z.object({scenarioId:z.string().optional(),scenarioRef:z.string().optional(),executor:z.string().optional(),label:z.string().optional(),sampleKind:z.enum(['transaction','step','request']).optional(),stepLabel:z.string().optional(),outcome:z.enum(['all','passed','failed_error_code','failed_assertion']).optional(),fromMs:z.number().int().optional(),toMs:z.number().int().optional()}).strict();
 const text = (value:unknown) => ({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 const wrap = async (fn:()=>Promise<unknown>) => { try { return text(await fn()); } catch (error) { return {isError:true,...text({error:error instanceof Error ? error.message : 'Operation failed'})}; } };
-interface McpOptions {workspace:string; cloud?:CloudScope; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; allowBrowserDebug?:string; browserScripts?:readonly string[]; debugAI?:{origin:string;model:string}; plugins?:readonly string[]}
-export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN] [--allow-browser-debug ORIGIN [--allow-browser-ai ORIGIN MODEL] [--allow-browser-scripts [--debug-asset /PATH]...]] [--allow-cloud --origin URL --account ID --project ID --name NAME --token-env VARIABLE]';
+interface McpOptions {workspace:string; cloud?:CloudScope; allowCloudCancel?:boolean; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; allowBrowserDebug?:string; browserScripts?:readonly string[]; debugAI?:{origin:string;model:string}; plugins?:readonly string[]}
+export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN] [--allow-browser-debug ORIGIN [--allow-browser-ai ORIGIN MODEL] [--allow-browser-scripts [--debug-asset /PATH]...]] [--allow-cloud [--allow-cloud-cancel] --origin URL --account ID --project ID --name NAME --token-env VARIABLE]';
 function validDebugAsset(path:string){
   return path.length<=256&&/^\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:m?js|css|json)$/.test(path);
 }
@@ -24,11 +24,12 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
   let debugAI:McpOptions['debugAI'];
   let scripts=false;
   const assets:string[]=[];
-  let cloud=false;
+  let cloud=false,allowCloudCancel=false;
   let allowWrites = false, allowEvidenceDetails = false;
   for (let i=0; i<args.length; i++) {
     const flag = args[i];
     if(flag==='--allow-cloud'&&!cloud) cloud=true;
+    else if(flag==='--allow-cloud-cancel'&&!allowCloudCancel)allowCloudCancel=true;
     else if(['--origin','--account','--project','--name','--token-env'].includes(flag)){
       const key=flag.slice(2) as keyof CloudScope;
       const value=args[++i];
@@ -66,9 +67,10 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
   }
   if(((scripts||debugAI)&&!allowBrowserDebug)||(assets.length&&!scripts))throw new CliArgumentError(mcpUsage);
   if((allowBrowserDebug||allowLocalRun!==undefined) && workspace===undefined)throw new CliArgumentError('Local run access requires an explicit --workspace');
+  if(allowCloudCancel&&!cloud)throw new CliArgumentError(mcpUsage);
   if(cloud?(!workspace||Object.keys(scope).length!==5):Object.keys(scope).length>0)
     throw new CliArgumentError('Cloud access requires --allow-cloud, explicit --workspace and one complete cloud destination. '+mcpUsage);
-  return {...(debugAI&&{debugAI}),...(scripts&&{browserScripts:assets}),...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
+  return {...(allowCloudCancel&&{allowCloudCancel}),...(debugAI&&{debugAI}),...(scripts&&{browserScripts:assets}),...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
 }
 export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   if(options.debugAI&&(!options.workspace||!options.allowBrowserDebug||!validModel(options.debugAI.model)))
@@ -165,7 +167,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   }
   if(options.cloud) {
     const {registerCloud}=await import('./assistant/cloud.js');
-    registerCloud(server,service,options.cloud,options.allowWrites===true);
+    registerCloud(server,service,options.cloud,options.allowWrites===true,options.allowCloudCancel===true);
   }
   return server;
 }

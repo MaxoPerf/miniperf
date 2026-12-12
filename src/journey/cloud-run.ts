@@ -9,7 +9,7 @@ import {publish} from './starter.js';
 
 type Cloud=ReturnType<typeof cloudTarget>;
 type Options={
-  key?:string; revision?:string; workers?:string; seconds?:string; region?:string;
+  mode?:string; key?:string; revision?:string; workers?:string; seconds?:string; region?:string;
   'runtime-origin'?:string[]; 'runtime-mode'?:string[]; 'max-decisions'?:string; 'share-evidence'?:boolean;
   output?:string; json?:boolean; apply?:boolean; confirm?:string; 'authorize-load'?:boolean;
 };
@@ -60,6 +60,8 @@ const registration=z.strictObject({
 }).refine(r=>!r.runtime||(r.workers<=r.runtime.maxDecisions&&r.seconds<=86398));
 export type ManagedRegistration=z.infer<typeof registration>;
 export type ManagedReview=z.infer<typeof file>;
+export type ManagedCancelMode='graceful'|'kill';
+export type ManagedCancelApproval={key:string;mode:ManagedCancelMode;confirm:string};
 export type ManagedApproval={key:string;confirm:string;authorizeLoad:true};
 export type ManagedScope=Omit<CloudScope,'token-env'> & {tokenEnv:string};
 
@@ -74,7 +76,7 @@ export function managedJourneys(scope:ManagedScope,signal?:AbortSignal) {
   return client(cloudTarget({origin,account,project,name,'token-env':tokenEnv},signal));
 }
 
-function client({destination,submit}:Cloud) {
+function client({destination,submit,cancelRun}:Cloud) {
   const {name}=destination;
   async function register(input:ManagedRegistration):Promise<ManagedReview> {
     const parsed=registration.safeParse(input);
@@ -106,8 +108,10 @@ function client({destination,submit}:Cloud) {
 
   /** Read an existing receipt only. Never submit an approval or reserve workers. */
   async function status(input:unknown,key:string){
-    const plan=preview(input,key);
-    const result=managedReceipt.safeParse(await submit('receipts',key,reviewedFields(plan.test)));
+    return lookup(preview(input,key).test,key);
+  }
+  async function lookup(test:ManagedReview['test'],key:string){
+    const result=managedReceipt.safeParse(await submit('receipts',key,reviewedFields(test)));
     if(!result.success)throw Error('Invalid MiniPerf receipt response. Retry the status check with the same review and key.');
     return {...result.data,startsTest:false as const};
   }
@@ -125,7 +129,25 @@ function client({destination,submit}:Cloud) {
     return {startsTest:!result.data.replayed,...result.data};
   }
 
-  return {register,preview,launch,status};
+  async function previewCancel(input:unknown,key:string,mode:ManagedCancelMode='graceful'){
+    if(mode!=='graceful'&&mode!=='kill')throw Error('Choose a cancellation mode of graceful or kill.');
+    const plan=preview(input,key);
+    const current=await lookup(plan.test,key);
+    if(!current.found)throw Error('Receipt not found. The launch may still be pending. Check cloud status again.');
+    const confirm=createHash('sha256').update(JSON.stringify(['miniperf-cancel-v1',plan.confirm,current.runId,mode])).digest('hex');
+    return {...current,mode,confirm};
+  }
+
+  async function cancel(input:unknown,{key,mode,confirm}:ManagedCancelApproval){
+    const plan=await previewCancel(input,key,mode);
+    if(confirm!==plan.confirm)throw Error('Preview cancellation again and supply the matching --confirm digest.');
+    const result=receipt.omit({replayed:true}).safeParse(await cancelRun(plan.runId,plan.mode));
+    if(!result.success||result.data.runId!==plan.runId)
+      throw Error('Cancellation unconfirmed. Check cloud status before retrying.');
+    return {...result.data,mode:plan.mode,startsTest:false as const};
+  }
+
+  return {register,preview,launch,status,previewCancel,cancel};
 }
 
 function placementFor(region:string,workers:number,seconds:number) {
@@ -151,7 +173,7 @@ function number(input:string|undefined,max:number,option:string) {
   return Number(input);
 }
 
-export async function managedCommand(action:'register'|'run'|'status',path:string|undefined,v:Options,cloud:Cloud) {
+export async function managedCommand(action:'register'|'run'|'status'|'cancel',path:string|undefined,v:Options,cloud:Cloud) {
   const {destination}=cloud;
   const sdk=client(cloud);
   const {name,origin,account,project}=destination;
@@ -186,6 +208,21 @@ export async function managedCommand(action:'register'|'run'|'status',path:strin
   }
   if(!path)throw Error('Supply a review file from cloud register.');
   const review=await loadManagedReview(path);
+  if(action==='cancel'){
+    const mode=v.mode??'graceful';
+    if(mode!=='graceful'&&mode!=='kill')throw Error('Choose --mode graceful or kill.');
+    if(v.apply){
+      if(!v.confirm)throw Error('Preview cancellation first and supply --confirm.');
+      const result=await sdk.cancel(review,{key,mode,confirm:v.confirm});
+      return show({apply:true,...result},['Cancellation response for '+result.runId+' · '+result.status,
+        'Check cloud status with the same review and key until the run is terminal.']);
+    }
+    if(v.confirm!==undefined)throw Error('Use --confirm only with --apply.');
+    const plan=await sdk.previewCancel(review,key,mode);
+    return show({apply:false,...plan},['Cancel '+plan.runId+' · '+plan.status+' · '+mode,
+      mode==='kill'?'Force stop may lose in-flight results.':'Request a graceful shutdown.',
+      'To approve, repeat with --apply --confirm '+plan.confirm]);
+  }
   if(action==='status'){
     const result=await sdk.status(review,key);
     return show(result,[result.found?'Run '+result.runId+' · '+result.status:

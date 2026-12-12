@@ -62,7 +62,7 @@ async function prepare(service:AssistantService,scope:CloudScope,input:Request,s
   return {summary,review,apply};
 }
 
-export function registerCloud(server:McpServer,service:AssistantService,scope:CloudScope,writes:boolean){
+export function registerCloud(server:McpServer,service:AssistantService,scope:CloudScope,writes:boolean,allowCancel=false){
   scope=Object.freeze({...scope});
   const {destination}=cloudTarget(scope);
   const session=new AbortController();
@@ -106,6 +106,36 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
       return {receipt};
     } catch {
       throw new ReviewError('Receipt lookup failed. Check the original review, key and access. No launch was requested.');
+    }
+  }));
+  if(allowCancel)server.registerTool('cloud_cancel',{
+    description:'Ask for human approval to cancel a managed run. Use the original review JSON and launch key. Kill may lose in-flight results.',
+    annotations:{destructiveHint:true,readOnlyHint:false},
+    inputSchema:cloudSchemas.cloud_cancel.input,outputSchema:cloudSchemas.cloud_cancel.output
+  },async ({path,key,mode},extra)=>exclusive(async()=>{
+    const signal=AbortSignal.any([session.signal,extra.signal,AbortSignal.timeout(300000)]);
+    try {
+      const {loadManagedReview,managedJourneys}=await import('../journey/cloud-run.js');
+      const read=async()=>loadManagedReview(await service.transferPath(path,'status'));
+      const client=managedJourneys({...destination,tokenEnv:scope['token-env']},signal);
+      const review=await read();
+      const plan=await client.previewCancel(review,key,mode);
+      signal.throwIfAborted();
+      const reply=await server.server.elicitInput({mode:'form',
+        message:[
+          'Cancel '+plan.runId+' ('+plan.status+') with mode '+mode+'?',
+          destination.origin+' · '+destination.account+' / '+destination.project+' / '+destination.name,
+          'Test '+review.test.testId+' · revision '+review.test.revision,
+          mode==='kill'?'Force stop may lose in-flight results.':'Request a graceful shutdown.'
+        ].join('\n'),
+        requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Cancel this run'}},required:['confirm']}
+      },{signal});
+      if(reply.action!=='accept'||reply.content?.confirm!==true)throw new ReviewError('Cancellation declined.');
+      signal.throwIfAborted();
+      return await client.cancel(await read(),{key,mode,confirm:plan.confirm});
+    } catch(error) {
+      if(error instanceof ReviewError)throw error;
+      throw new ReviewError('Cancellation unconfirmed. Check cloud_status with the original review and key before retrying.');
     }
   }));
   if(!writes)return;

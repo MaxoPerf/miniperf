@@ -38,6 +38,8 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | mcp-run-control-output | 1.0.0 | miniperf | `sha256:9cc8dd50a478d5ace516769d84622da7d339d912d02afb1dbe24566dac0cb43c` | Initial version of the opt-in local operator tool output. |
 | mcp-run-cancel-input | 1.0.0 | miniperf | `sha256:9d9f16e25de828875cad12d0d5fa347be4271fb1bdb28b8487ccb1fcabd92b0a` | Initial version of the opt-in local operator tool input. |
 | mcp-run-cancel-output | 1.0.0 | miniperf | `sha256:ee9321c0d558e758cbfaf7843219e740f501904d16916302bfc67ad236f2567f` | Initial version of the opt-in local operator tool output. |
+| mcp-cloud-cancel-input | 1.0.0 | miniperf | `sha256:c8075fee01f8b73cd88d47242de3c0bb325844532d79f75d914c89c773ed1166` | Initial version of the opt-in cloud transfer tool input. |
+| mcp-cloud-cancel-output | 1.0.0 | miniperf | `sha256:87e67074d3d7b352151dde7b311e4fca9e79f1e22971bf11a8766554caddc4ed` | Initial version of the opt-in cloud transfer tool output. |
 | mcp-cloud-preview-input | 1.0.0 | miniperf | `sha256:81b82337b2d9ee7cff003e8d947bc86808689c223b1af1a11a384c021caebba7` | Initial version of the opt-in cloud transfer tool input. |
 | mcp-cloud-preview-output | 1.0.0 | miniperf | `sha256:2b81db0e4192228fca28340f5e105507f299af617a687c2287b1827374b4038d` | Initial version of the opt-in cloud transfer tool output. |
 | mcp-cloud-status-input | 1.0.0 | miniperf | `sha256:3724afdc2c2560cb0e1d73ee7c244308735156b40a324acefdc302d2e0cead12` | Initial version of the opt-in cloud transfer tool input. |

@@ -864,6 +864,26 @@ node dist/cli.js cloud status cart.review.json "${target[@]}" --key run-cart-001
 
 This command never supplies load authorization. It reads the receipt through `POST /v1/projects/{projectId}/miniperf/receipts` and always reports `startsTest: false` on success. A lookup needs the same actor, account, project and reviewed settings, including any runtime AI policy. Keep the token in the configured environment variable.
 
+### Cancel a managed run
+
+Use the original registration review, launch key and trusted destination. You need permission to view the launch receipt and cancel the run. The first command only reads the current receipt.
+
+```bash
+stop=(cloud cancel cart.review.json "${target[@]}" --key run-cart-001 --mode graceful)
+node dist/cli.js "${stop[@]}" --json
+```
+
+Check the account, project, run ID and current status. For a graceful shutdown the runner can finish work in progress. To request an immediate stop instead, change `--mode graceful` to `--mode kill` and preview again. **Force stopping can lose results.**
+
+After approval, replace `CANCEL_DIGEST` with the cancellation preview's `confirm` value. A launch digest cannot authorize a stop. A graceful digest cannot authorize a kill.
+
+```bash
+node dist/cli.js "${stop[@]}" --apply --confirm CANCEL_DIGEST --json
+node dist/cli.js cloud status cart.review.json "${target[@]}" --key run-cart-001 --json
+```
+
+MiniPerf checks the receipt again before sending `POST /v1/runs/{runId}/cancel`. The digest covers the reviewed project, original key, resolved run ID and mode. A missing or changed receipt stops the request. The server can return `stopping` while workers drain. Check status again until the run reaches a terminal state. If the response is lost, check status before retrying. Cancellation cannot undo actions that the test already performed.
+
 ### Approve managed runtime AI
 
 Use this path on a MaxoPerf installation with the matching inspector, worker and runtime broker. Compile and upload your journey first. Review every runtime step, including steps in shared flows. Inspect the pages for sensitive information before allowing the broker to send redacted browser evidence to the configured model. Masking cannot detect every secret.
@@ -927,6 +947,25 @@ if (receipt.found) console.log(receipt.runId, receipt.status);
 else console.log('No receipt yet. Check again with the same key.');
 ```
 
+Use the [TypeScript cancellation helpers](../examples/journey/managed.ts) to separate stop review from execution in CI. The first job only reads the receipt.
+
+```ts
+import {previewCancel} from './managed.js';
+
+console.log(await previewCancel(scope, path, 'run-cart-001', 'graceful'));
+```
+
+In a separately approved job, supply the saved digest from the cancellation review.
+
+```ts
+import {cancel} from './managed.js';
+
+const result = await cancel(scope, path, {
+  key:'run-cart-001', mode:'graceful', confirm:approvedCancellationDigest
+});
+console.log(result.runId, result.status);
+```
+
 For the runtime cart example, pass the same explicit policy when registering with the [TypeScript helper](../examples/journey/managed.ts). The preview returns `runtime` so reviewers can see exactly what the launch digest covers.
 
 ```ts
@@ -950,6 +989,8 @@ node dist/cli.js mcp --workspace "$PWD" --allow-cloud \
 This enables read-only comparisons. Add `--allow-writes` to enable `cloud_apply` and the local editing tools. Use a client that supports MCP form elicitation and shows the confirmation to a human. Access to cloud transfers and permission to run local HTTP tests are independent.
 
 To [check a launch](#check-a-launch-without-starting-work), call `cloud_status` with `{"schemaVersion":"1.0.0","path":"library.review.json","key":"run-library-001"}`. Use the original private review file inside the workspace for the configured project. The tool returns `receipt.found` and, when available, `receipt.runId` and `receipt.status`. It needs only `--allow-cloud`.
+
+To let an agent request a stop, add `--allow-cloud-cancel` to the server's `--allow-cloud` configuration. This permission is independent of `--allow-writes`. Call `cloud_cancel` with `{"schemaVersion":"1.0.0","path":"library.review.json","key":"run-library-001","mode":"graceful"}`. The client must show the human approval form. Verify the destination, revision, run ID and mode. The server reopens the review and checks the receipt again after approval. It rejects a changed review, a different run and an expired or declined prompt. Use `cloud_status` to check the outcome. Treat `kill` as a separate decision because it can lose results.
 
 Call `cloud_preview` with one of these inputs. Paths are relative to the workspace.
 

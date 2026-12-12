@@ -24,7 +24,13 @@ export const managedReceipt=z.discriminatedUnion('found',[
   z.strictObject({found:z.literal(true),runId:z.string().regex(/^run-[a-f0-9]{10}$/),status:z.string().regex(/^[a-z_]{1,48}$/)})
 ]);
 
+const cancelMode=z.enum(['graceful','kill']);
 export const cloudSchemas={
+  cloud_cancel:{
+    input:z.strictObject({...version,path:selection.path,key:z.string().regex(/^[A-Za-z0-9_-]{8,128}$/),mode:cancelMode}),
+    output:z.strictObject({...version,startsTest:z.literal(false),runId:z.string().regex(/^run-[a-f0-9]{10}$/),
+      status:z.string().regex(/^[a-z_]{1,48}$/),mode:cancelMode})
+  },
   cloud_preview:{input:z.strictObject({...version,...selection}),output:z.strictObject({...result,previewId:previewId.optional()})},
   cloud_status:{
     input:z.strictObject({...version,path:selection.path,key:z.string().regex(/^[A-Za-z0-9_-]{8,128}$/)}),

@@ -238,6 +238,7 @@ async function agent(t,setup,settings={}){
   const {root,origin,target}=setup;
   const args=[resolve('dist/cli.js'),'mcp','--workspace',root];
   if(settings.cloud!==false)args.push('--allow-cloud','--origin',origin,...target);
+  if(settings.cancel)args.push('--allow-cloud-cancel');
   if(settings.write!==false)args.push('--allow-writes');
   const client=new Client({name:'transfer-test',version:'1.0.0'},{capabilities:{elicitation:{form:{}}}});
   const prompts=[];
@@ -269,7 +270,7 @@ test('MCP cloud access requires a startup destination and independent write perm
   const {parseMcpOptions}=await import('../dist/mcp.js');
   const setup=await fixture(t);
   const scope=['--origin',setup.origin,...setup.target];
-  for(const args of [scope,['--allow-cloud',...scope],['--allow-cloud','--workspace',setup.root],
+  for(const args of [['--allow-cloud-cancel'],['--workspace',setup.root,'--allow-cloud','--allow-cloud-cancel','--allow-cloud-cancel',...scope],scope,['--allow-cloud',...scope],['--allow-cloud','--workspace',setup.root],
     ['--allow-cloud','--workspace',setup.root,...scope,...scope]])assert.throws(()=>parseMcpOptions(args));
   const names=async client=>(await client.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('cloud_'));
   assert.deepEqual(await names((await agent(t,setup,{cloud:false})).client),[]);
@@ -624,4 +625,79 @@ test('read-only receipt lookup binds the actor destination, key and reviewed pol
     assert.equal(call.headers['idempotency-key'],key);
     assert.deepEqual(call.body,fields);
   }
+});
+
+test('cancel rechecks the approved receipt and mode in CLI, SDK and opt-in MCP',async t=>{
+  const setup=await fixture(t);
+  const {root,origin,state,cli}=setup;
+  const {managedJourneys}=await import('../dist/index.js');
+  const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_CANCEL_TEST_TOKEN'};
+  process.env[scope.tokenEnv]=token;
+  t.after(()=>delete process.env[scope.tokenEnv]);
+  const sdk=managedJourneys(scope),key='cancel-0001',runId='run-0000000001';
+  const review={schemaVersion:'1.0.0',destination:{origin,account:scope.account,project:scope.project,name:scope.name},
+    test:{name:'e2e',revision:'a'.repeat(64),proof:'b'.repeat(64),testId:'tst-0000000001',users:1,
+      browsers:[],count:1,estimatedVuHours:1,placement:{region:'us-east-1',count:1,maxDurationMs:3600000,runnerSize:'s'}}};
+  await writeFile(join(root,'review.json'),JSON.stringify(review));
+  let lookup={found:false},code=202,reply={runId,status:'stopping'};
+  state.override=(req,_res,send)=>req.url.endsWith('/receipts')?send(200,lookup):send(code,reply);
+  const args=['cancel','review.json','--key',key];
+  const writes=()=>state.calls.filter(c=>!c.path.endsWith('/receipts'));
+  await assert.rejects(cli(...args,'--apply'),/confirm/i);
+  await assert.rejects(cli(...args,'--authorize-load'));
+  await assert.rejects(sdk.previewCancel(review,key,'other'),/mode/i);
+  assert.equal(state.calls.length,0);
+  await assert.rejects(sdk.previewCancel(review,key),/not found/i);
+  lookup={found:true,runId,status:'running'};
+  const plan=await cli(...args);
+  assert.equal(plan.runId,runId);
+  assert.equal(plan.mode,'graceful');
+  assert.equal(plan.startsTest,false);
+  assert.equal(plan.confirm,(await sdk.previewCancel(review,key)).confirm);
+  assert.notEqual(plan.confirm,sdk.preview(review,key).confirm);
+  const approval={key,mode:'graceful',confirm:plan.confirm};
+  for(const changed of [{mode:'kill'},{key:'cancel-0002'},{confirm:sdk.preview(review,key).confirm}])
+    await assert.rejects(sdk.cancel(review,{...approval,...changed}),/confirm/i);
+  lookup.runId='run-0000000002';
+  await assert.rejects(sdk.cancel(review,approval),/confirm/i);
+  lookup.runId=runId;
+  assert.equal(writes().length,0);
+  assert.equal((await cli(...args,'--apply','--confirm',plan.confirm)).status,'stopping');
+  assert.equal(writes().length,1);
+  assert.deepEqual(writes()[0].body,{mode:'graceful'});
+  assert.equal(writes()[0].headers['idempotency-key'],undefined);
+  assert.equal(writes()[0].path,'/v1/runs/'+runId+'/cancel');
+  for(const bad of [200,403,503,202]){
+    code=bad;
+    reply=bad===202?{runId:'run-0000000002',status:'stopping'}:{detail:'private-response'};
+    const n=writes().length;
+    await assert.rejects(sdk.cancel(review,approval),e=>!e.message.includes('private-response'));
+    assert.equal(writes().length,n+1);
+  }
+  reply={runId,status:'cancelled'};
+  const plain=await agent(t,setup);
+  assert.equal((await plain.client.listTools()).tools.some(tool=>tool.name==='cloud_cancel'),false);
+  let accept=false;
+  const operator=await agent(t,setup,{cancel:true,write:false,approve:msg=>{
+    assert.match(msg,/kill/);assert.ok(msg.includes(runId));
+    if(accept==='change')lookup.runId='run-0000000002';
+    if(accept==='replace')return writeFile(join(root,'review.json'),JSON.stringify({...review,test:{...review.test,proof:'c'.repeat(64)}})).then(()=>true);
+    return accept;
+  }});
+  const input={path:'review.json',key,mode:'kill'};
+  const n=writes().length;
+  await operator.call('cloud_cancel',input,true);
+  accept='change';
+  await operator.call('cloud_cancel',input,true);
+  assert.equal(writes().length,n);
+  lookup.runId=runId;
+  accept='replace';
+  await operator.call('cloud_cancel',input,true);
+  assert.equal(writes().length,n);
+  await writeFile(join(root,'review.json'),JSON.stringify(review));
+  accept=true;
+  assert.equal((await operator.call('cloud_cancel',input)).status,'cancelled');
+  assert.equal(writes().length,n+1);
+  assert.deepEqual(writes().at(-1).body,{mode:'kill'});
+  assert.ok(writes().every(w=>w.method==='POST'&&w.path==='/v1/runs/'+runId+'/cancel'));
 });

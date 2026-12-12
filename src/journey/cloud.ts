@@ -14,6 +14,7 @@ miniperf cloud register --revision SHA256 --region REGION --workers N --seconds 
 miniperf cloud run REVIEW.json --key REQUEST_ID [--apply --confirm SHA256 --authorize-load]
 
 miniperf cloud status REVIEW.json --key ORIGINAL_LAUNCH_KEY
+miniperf cloud cancel REVIEW.json --key ORIGINAL_LAUNCH_KEY [--mode graceful|kill] [--apply --confirm SHA256]
 
 Required for all commands
   --origin URL --account ID --project ID --name NAME --token-env VARIABLE
@@ -26,7 +27,7 @@ function parse(args:string[]) {
   try {
     const parsed=parseArgs({args,tokens:true,allowPositionals:true,options:{
       'runtime-origin':{...str,multiple:true},'runtime-mode':{...str,multiple:true},'max-decisions':str,'share-evidence':flag,
-      workers:str,seconds:str,key:str,region:str,confirm:str,'authorize-load':flag,
+      mode:str,workers:str,seconds:str,key:str,region:str,confirm:str,'authorize-load':flag,
       at:str,origin:str,account:str,project:str,name:str,'token-env':str,revision:str,digest:str,
       base:str,'base-sequence':str,direction:str,output:{...str,short:'o'},apply:flag,json:flag,help:{...flag,short:'h'}
     }});
@@ -58,22 +59,24 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
   if(!token||!/^[\x21-\x7e]+$/.test(token)) throw Error('Set the bearer token in the environment variable named by --token-env.');
   const destination={origin:url.origin,account,project,name};
   const endpoint=url.origin+'/v1/projects/'+project+'/miniperf/'+name;
-  async function request(body?:unknown,report=false,post?:{action:'tests'|'runs'|'receipts';key:string}) {
+  async function request(body?:unknown,report=false,post?:{action:'tests'|'runs'|'receipts';key:string}|{action:'cancel';runId:string}) {
     const write=body!==undefined;
     const max=write?65536:24*1024*1024;
     try {
-      const target=post?.action==='runs'?destination.origin+'/v1/runs':
+      const target=post?.action==='cancel'?destination.origin+'/v1/runs/'+post.runId+'/cancel':
+        post?.action==='runs'?destination.origin+'/v1/runs':
         post?destination.origin+'/v1/projects/'+project+'/miniperf/'+post.action:
         endpoint+(report?'/reports':!write&&v.at?'?revision='+v.at:'');
       const response=await fetch(target,{
         method:post?'POST':write?'PUT':'GET',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(post?90000:30000),...(signal?[signal]:[])]),
         headers:{Authorization:'Bearer '+token,'X-Account-Id':destination.account,Accept:'application/json',
-          ...(post?{'Idempotency-Key':post.key}:{}),
+          ...(post&&'key' in post?{'Idempotency-Key':post.key}:{}),
           ...(write?{'Content-Type':'application/json'}:{})},
         body:write?JSON.stringify(body):undefined
       });
       if(!response.ok) {
         await response.body?.cancel();
+        if(post?.action==='cancel')throw new CloudError('Cancellation returned HTTP '+response.status+'. Check cloud status before retrying.');
         if(!write&&response.status===404) return null;
         if(post?.action==='receipts'&&response.status===409)throw new CloudError('Receipt conflict. Use the original launch key and unchanged review.');
         if(post?.action==='runs'&&response.status>=500)throw new CloudError('Launch unconfirmed (HTTP '+response.status+'). Check cloud status with the same review and key before retrying.');
@@ -96,6 +99,7 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
       }
       const result:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
       if(!result || typeof result!=='object') throw Error();
+      if(post?.action==='cancel'&&response.status!==202)throw Error();
       if(post?.action==='receipts'&&response.status!==200)throw Error();
       if(post?.action==='runs'){
         const replayed=response.headers.get('idempotent-replayed')==='true';
@@ -106,6 +110,7 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
     } catch (error) {
       // Neither transport nor parser diagnostics may include remote bodies or credentials.
       if(error instanceof CloudError) throw error;
+      if(post?.action==='cancel')throw new CloudError('Cancellation unconfirmed. Check cloud status before retrying.');
       if(post?.action==='runs')throw new CloudError('Launch unconfirmed. Check cloud status with the same review and key before retrying.');
       if(post?.action==='receipts')throw new CloudError('Receipt lookup failed. Check the destination and retry cloud status with the same review and key.');
       if(post) throw new CloudError('Cloud operation unconfirmed. Retry only with the same destination, body and request key.');
@@ -141,7 +146,11 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
     return write({revision,payload:report},revision,report.contentSha256,true);
   }
   const submit=(action:'tests'|'runs'|'receipts',key:string,body:unknown)=>request(body,false,{action,key});
-  return {destination,read,push,upload,submit};
+  const cancelRun=(runId:string,mode:'graceful'|'kill')=>{
+    if(!/^run-[a-f0-9]{10}$/.test(runId))throw Error('Invalid run ID.');
+    return request({mode},false,{action:'cancel',runId});
+  };
+  return {destination,read,push,upload,submit,cancelRun};
 }
 
 type Bundle=ReturnType<typeof checked>;
@@ -168,10 +177,10 @@ export async function cloudCommand(args:string[]):Promise<number> {
   const {positionals:[action,path,...extra],values:v}=parse(args);
   if(!action||v.help){console.log(help);return 0;}
   const runtime=['runtime-origin','runtime-mode','max-decisions','share-evidence'];
-  const managed=[...runtime,'workers','seconds','region','key','confirm','authorize-load'];
-  if(action==='register'||action==='run'||action==='status'){
+  const managed=[...runtime,'mode','workers','seconds','region','key','confirm','authorize-load'];
+  if(action==='register'||action==='run'||action==='cancel'||action==='status'){
     const allowed=['origin','account','project','name','token-env','json','key',...(action==='status'?[]:['apply']),
-      ...(action==='status'?[]:action==='run'?['confirm','authorize-load']:[...runtime,'revision','region','workers','seconds','output'])];
+      ...(action==='status'?[]:action==='cancel'?['mode','confirm']:action==='run'?['confirm','authorize-load']:[...runtime,'revision','region','workers','seconds','output'])];
     if(extra.length||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);
     const {managedCommand}=await import('./cloud-run.js');
     return managedCommand(action,path,v,cloudTarget(v));
