@@ -19,8 +19,8 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `gatling` | A Java simulation in a Maven project or [generated HTTP requests](gatling-generated.md) | The binary simulation log supplies measured labels and durations. Generated checks distinguish native HTTP failures and explicit assertion failures. A generic KO can lack the failure class. |
 | `locust` | Python locustfile making HTTP requests, including [resizable local sessions](live-control.md#authored-locust-http-sessions) | The request listener records individual requests, duration and native verdict. |
 | `molotov` | Python scenario with multiple requests and processes | Worker events separate HTTP requests from scenario exceptions. [How the reader finalizes the last record](results.md#end-of-a-molotov-json-report). |
-| `ab` | Fixed HTTP GET, including concurrent and keep-alive requests | A [pinned ApacheBench build](../examples/apachebench/README.md) records each response status with its native timing and can capture failed exchanges. Stock GNUplot timings are sorted by duration. A single fixed-count plaintext HTTP request has an attributable status. A fixed plaintext run without keepalive can also classify a uniformly passing or failing population when the report proves complete, equal positive body lengths and contains every timing. Mixed outcomes, empty bodies, variable lengths, duration-based runs and HTTPS lack that proof. |
-| `siege` | Generated URL workload with successful and failed responses | Per-request native output includes duration, URL and HTTP status. |
+| `ab` | Fixed HTTP GET, including concurrent and keep-alive requests | A [pinned ApacheBench build](../examples/apachebench/README.md) records each response status with its native timing and can capture failed exchanges. Stock GNUplot timings are sorted by duration. A single fixed-count plaintext HTTP request has an attributable status. A fixed plaintext run with or without keepalive can also classify a uniformly passing or failing population when the report proves complete, equal positive body lengths and contains every timing. Mixed outcomes, empty bodies, variable lengths, duration-based runs and HTTPS lack that proof. |
+| `siege` | Native URL file or generated workload | Per-request native output includes duration, URL, size and HTTP status. Concurrency reflects the configured target. |
 | `tsung` | Generated HTTP session | Protocol dump records include elapsed time and status. An explicit XML plan requires text protocol dumps for this reader. |
 | `vegeta` | Rate-limited HTTP workload | Native results supply request latency, HTTP status or a transport failure. [Failed request capture](vegeta.md) can retain the measured response. |
 | `grinder` | Jython script with an instrumented Test | Native data log records durations and counts errors. An error count alone leaves its cause unknown. |
@@ -42,6 +42,44 @@ For a bridge project, the executor names are `remote-jmeter`, `remote-selenium`,
 Use the same result filter across engines. Unknown outcomes can still have measured latency. A case with known failure and missing duration can still affect a failure criterion. Choosing the passed population keeps only measurements whose outcome has been established. [Result semantics](results.md) · [Functional input and output details](functional-capabilities.json) · [Which workloads can grow and drain](live-control.md) · [Native tool installation](native-tools.md)
 
 Generated Selenium scenarios accept native pointer actions (`doubleClick`, `contextClick`, `mouseDown`, `mouseUp`, `mouseMove`, `mouseOver`, and `mouseOut`), `submit`, `keys`, and `pauseFor`. For example, `doubleClickByID(canvas)` double-clicks the named element and `pauseFor(150ms)` waits within the measured transaction. Use `keysByID(field): KEY_BACKSPACE` to send a WebDriver key without clearing the input. The structured action form uses the same locator list as `click`.
+
+## Run Siege and ApacheBench locally
+
+With Siege and ApacheBench on your path, save this as `classic.yaml` and run `miniperf classic.yaml` against your local HTTP service. Each executor issues four requests. Use different scenario names to see both in the report.
+
+```yaml
+modules:
+  siege:
+    cmdline: --no-parser --no-follow
+execution:
+  - executor: siege
+    scenario: catalog
+    concurrency: 2
+    iterations: 2
+  - executor: ab
+    scenario: health
+    concurrency: 2
+    iterations: 2
+scenarios:
+  catalog:
+    variables:
+      ITEM: books
+    headers:
+      X-Scope: catalog
+    requests:
+      - http://127.0.0.1:8080/$(ITEM)
+  health:
+    timeout: 1200ms
+    requests:
+      - url: http://127.0.0.1:8080/health
+        keepalive: false
+```
+
+Siege expands `$(ITEM)` from the generated URL file. A scenario `script` selects a native Siege URL file and takes precedence over `requests` and generated variables. Put native variable definitions in that file. Iterations take precedence over `hold-for`. Use scenario `think-time` for delay. Otherwise MiniPerf selects benchmark mode.
+
+For a custom Siege configuration, set `rc-file: custom.rc` on the execution. Both input paths resolve from the project directory. Keep verbose CSV output with full URLs and display IDs enabled. Disable timestamp prefixes. MiniPerf rejects unreadable records and empty reports. Use trusted configuration files and flags. MiniPerf splits `modules.siege.cmdline` on spaces and passes the arguments directly to Siege. Native flags can change the workload or output format.
+
+ApacheBench uses the first request and requires GET. Keep-alive defaults to enabled. A request setting overrides the scenario setting. The timeout rounds up to whole seconds. A hold duration replaces the fixed request count. For exact status per request in mixed runs, use the [instrumented binary](../examples/apachebench/README.md).
 
 ## k6 HTTP metrics
 

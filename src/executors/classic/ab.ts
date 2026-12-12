@@ -20,7 +20,7 @@ function request(config:Obj) {
   if(extra.length)throw new Error(`Unsupported ab scenario fields: ${extra.join(', ')}`);
   if(!Array.isArray(scenario.requests)||!scenario.requests.length)throw new Error('ab requires one GET request');
   const first=scenario.requests[0]; const item=typeof first==='string'?{url:first}:mapping(first,'request');
-  const unknown=Object.keys(item).filter(k=>!['url','method','headers','label'].includes(k));
+  const unknown=Object.keys(item).filter(k=>!['url','method','headers','label','keepalive'].includes(k));
   if(unknown.length)throw new Error(`Unsupported ab request fields: ${unknown.join(', ')}`);
   if(typeof item.url!=='string')throw new Error('ab URL is required');
   const url=new URL(item.url);if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.hash)throw new Error('ab requires an HTTP URL without credentials or fragment');
@@ -29,7 +29,8 @@ function request(config:Obj) {
   const headers={...mapping(scenario.headers,'scenario headers'),...mapping(item.headers,'request headers')};
   for(const [name,value] of Object.entries(headers))if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)||typeof value!=='string'||/[\r\n]/.test(value))throw new Error('Invalid ab header');
   if(scenario.keepalive!==undefined && typeof scenario.keepalive!=='boolean')throw new Error('ab keepalive must be boolean');
-  return {url:url.href, label:typeof item.label==='string'?item.label:url.href, headers:headers as Record<string,string>, keepalive:scenario.keepalive===true, timeout:scenario.timeout, count:scenario.requests.length};
+  if(item.keepalive!==undefined && typeof item.keepalive!=='boolean')throw new Error('ab request keepalive must be boolean');
+  return {url:url.href, label:typeof item.label==='string'?item.label:url.href, headers:headers as Record<string,string>, keepalive:item.keepalive??scenario.keepalive??true, timeout:scenario.timeout, count:scenario.requests.length};
 }
 class ApacheBench implements LifecycleInstance {
   private child?:ChildProcess; private done=false; private code:number|null=null; private childError?:Error; private signalName:NodeJS.Signals|null=null;
@@ -66,7 +67,9 @@ class ApacheBench implements LifecycleInstance {
     // The GNUplot report is sorted by duration, independently of status/header order. Exactly one
     // request has an unambiguous join. Under TLS, native verbosity also prints session details.
     if (!this.exchange && count === 1 && this.config['hold-for'] === undefined && req.url.startsWith('http:')) this.single=new AbSingleResponse();
-    if (!this.exchange && count > 1 && this.config['hold-for'] === undefined && !req.keepalive && req.url.startsWith('http:')) {
+    // Stock ab applies the same per-document length check to reused and
+    // closed connections. Keep that check enabled for the population proof.
+    if (!this.exchange && count > 1 && this.config['hold-for'] === undefined && req.url.startsWith('http:')) {
       this.fixedPopulation = count;
     }
     this.args=[...(this.single ? ['-v','3'] : []),'-c',String(concurrency),...(this.config['hold-for']!==undefined?['-t',String(Math.ceil(durationMs(this.config['hold-for'])/1000))]:['-n',String(count)]),'-g',this.output,...(req.keepalive?['-k']:[]),...(req.timeout!==undefined?['-s',String(Math.ceil(durationMs(req.timeout)/1000))]:[]),...Object.entries(req.headers).flatMap(([k,v])=>['-H',`${k}: ${v}`]),req.url];

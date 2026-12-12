@@ -6,6 +6,7 @@ const profiles = {
     ['ab-exchanges', '^native AB exchange-v1', 1],
     ['ab-outcomes', '^native AB single-response', 1],
     ['ab-population', '^native AB CLI pools uniform', 1],
+    ['classic-http-options', '^(Siege|ApacheBench) CLI', 2],
     ['classic-siege', '^native siege', 2],
     ['classic-tsung', '^actual Tsung', 1],
     ['classic-vegeta', '^actual vegeta', 1],
