@@ -115,6 +115,19 @@ node dist/cli.js ai probe --provider local --endpoint http://127.0.0.1:8080/v1 -
 
 For an installed CLI, try `node dist/cli.js ai probe --provider codex --check compile`. For a compatible HTTPS gateway, use `--provider byo --endpoint URL --model MODEL --api-key-env MY_KEY`. Supply the variable name only. The output omits the credential, endpoint and raw reply. A failed check exits with code 1. Check the account and credential for `unauthorized`, capacity for `rate_limited` and the selected role for `unsupported_operation`. If `tools` returns `invalid_response` and `toolCalled: false`, the model failed to request a usable host tool. Test a different model before relying on its tool use. The CLI never switches providers automatically.
 
+For Codex, MiniPerf starts a fresh read-only session for each turn and asks the CLI to disable shell execution, file image lookup, web search, additional agents and goal updates. The visual evaluator attaches the masked image directly. Tool requests travel through MiniPerf so the same project grants apply during compilation and runtime. Use a trusted CLI installation. Your installed version controls which built-in tools are available.
+
+For Claude Code, MiniPerf requests restricted mode, disables built-in tools and slash commands, and uses strict MCP configuration. With an API key the CLI runs in bare mode. Without one, the CLI handles sign-in. Visual requests use streaming JSON in both directions. MiniPerf accepts a single successful result and ignores intermediate assistant messages.
+
+To check these adapters on Linux, run the following commands from the built source checkout with Codex CLI 0.174.0 and Claude Code 2.1.346 installed.
+
+```sh
+node scripts/ci/agent-provider.mjs dist/cli.js codex
+node scripts/ci/agent-provider.mjs dist/cli.js claude
+```
+
+Each check creates a disposable home and points the installed CLI at a loopback server. The server reads synthetic inputs and returns scripted decisions. The check rejects unexpected executable tools in requests and verifies session cleanup. To evaluate the quality of your chosen model, run each probe with `--send` separately.
+
 Agents should inspect `status`, require `passed` for the intended capability and keep `preview` separate from success. A pass applies to that request and configuration. It cannot certify sustained throughput, streaming, the user's MCP service or the correctness of a real test. Get authorization for each paid or external check.
 
 ```js

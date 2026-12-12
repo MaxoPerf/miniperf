@@ -123,11 +123,16 @@ async function agent(command:string,options:JourneyProviderOptions,signal:AbortS
     let args:string[], input=text;
     if(command==='codex') {
       if(image) await writeFile(join(dir,'viewport.png'),Buffer.from(image,'base64'),{mode:0o600});
-      args=['exec','--ephemeral','--ignore-user-config','--skip-git-repo-check','--sandbox','read-only',...model,...(image?['--image','viewport.png']:[]),'-'];
+      // A read-only filesystem still permits independent searches and shell reads.
+      // Route tool requests through the same grant checks as direct inference.
+      const disabled=['shell_tool','unified_exec','view_image','multi_agent','multi_agent_v2','goals']
+        .flatMap(feature=>['-c','features.'+feature+'=false']);
+      args=['exec','-c','web_search="disabled"',...disabled,'--ephemeral','--ignore-user-config','--skip-git-repo-check','--sandbox','read-only',...model,...(image?['--image','viewport.png']:[]),'-'];
     } else if(command==='claude') {
-      args=['--print','--tools','','--strict-mcp-config','--no-session-persistence','--output-format','text',...model];
+      args=['--print','--restricted','--disable-slash-commands','--tools','','--strict-mcp-config','--no-session-persistence',
+        '--output-format',image?'stream-json':'text',...model];
       if(image) {
-        args.push('--input-format','stream-json');
+        args.push('--input-format','stream-json','--verbose');
         input=JSON.stringify({type:'user',message:{role:'user',content:[{type:'text',text},{type:'image',source:{type:'base64',media_type:'image/png',data:image}}]}})+'\n';
       }
     } else if(command==='agy') {
@@ -143,6 +148,7 @@ async function agent(command:string,options:JourneyProviderOptions,signal:AbortS
     const credential=command==='codex'?'CODEX_API_KEY':command==='claude'?'ANTHROPIC_API_KEY':command==='cursor-agent'?'CURSOR_API_KEY':undefined;
     const key=options.apiKey??(credential&&options.inheritAgentKey!==false?process.env[credential]:undefined);
     if(credential&&key) env[credential]=key;
+    if(command==='claude' && key) args.push('--bare');
     signal.throwIfAborted();
     const child=spawn(command,args,{cwd:dir,env,detached:process.platform!=='win32',stdio:['pipe','pipe','ignore']});
     const closed=new Promise<number|null>(resolve=>child.once('close',resolve));
@@ -171,6 +177,13 @@ async function agent(command:string,options:JourneyProviderOptions,signal:AbortS
       const results=output.split('\n').map(json).filter(item=>item?.event==='result');
       if(results.length!==1) throw invalid();
       return json(results[0].result?.response);
+    }
+    if(command==='claude' && image) {
+      // Only a successful final result represents a decision. Intermediate turns
+      // may contain valid-looking JSON, including replays of the original input.
+      const results=output.split('\n').map(json).filter(item=>item?.type==='result');
+      if(results.length!==1 || results[0].subtype!=='success' || results[0].is_error!==false) throw invalid();
+      return json(results[0].result);
     }
     return json(output);
   } finally {

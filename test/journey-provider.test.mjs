@@ -89,6 +89,9 @@ test('scoped agent environment, stdin-only requests and cleanup', {skip:process.
     if (!input.includes('private-task') || process.argv.join(' ').includes('private-task') ||
         process.env.JOURNEY_EXTERNAL_VALUE || !process.argv.includes('--ephemeral') ||
         !process.argv.includes('read-only')) process.exit(1);
+    for(const setting of ['web_search="disabled"', ...['shell_tool','unified_exec','view_image','multi_agent','multi_agent_v2','goals'].map(f=>'features.'+f+'=false')]){
+      if(!process.argv.includes(setting))process.exit(1);
+    }
     console.log(JSON.stringify({steps:[{click:{css:'#submit'}}]}));
   `;
   await writeFile(join(root,'codex'),script,{mode:0o700});
@@ -190,7 +193,12 @@ test('all CLI adapters use approved host calls without launching their own tools
       input.toolResults[0].result.sku!=='test-sku' ? null :
       input.evidence ? {decision:${JSON.stringify(decision)}} : ${JSON.stringify(finalSteps)};
     const response=JSON.stringify(answer);
-    console.log(agy?JSON.stringify({event:'result',result:{response}}):response);
+    if(process.argv[1].endsWith('/claude') && process.argv.includes('stream-json')){
+      if(!process.argv.includes('--verbose')||process.argv[process.argv.indexOf('--output-format')+1]!=='stream-json')process.exit(1);
+      console.log(JSON.stringify({type:'assistant',message:'intermediate'}));
+      console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:response}));
+      process.exitCode=0;
+    }else console.log(agy?JSON.stringify({event:'result',result:{response}}):response);
   `;
   process.env.PATH=root+':'+saved.PATH;
   process.env.HOME=root;
@@ -214,4 +222,29 @@ test('live compilation exposes bounded target IDs and refuses an unknown selecti
   assert.deepEqual(calls[0].response_format.json_schema.schema.properties.target.enum,['t1','unresolved']);
   assert.deepEqual(JSON.parse(calls[0].messages[1].content).targets,[{id:'t1',...target}]);
   await assert.rejects(provider.compile('Reserve a book',undefined,page),/invalid_response/);
+});
+
+test('Claude vision requires one successful result and never accepts intermediate JSON',{skip:process.platform==='win32'},async t=>{
+  const {mkdtemp, writeFile, rm}=await import('node:fs/promises');
+  const {resolve,join}=await import('node:path');
+  const root=await mkdtemp(resolve('.claude-stream-'));
+  const saved={PATH:process.env.PATH,HOME:process.env.HOME};
+  t.after(async()=>{
+    Object.assign(process.env,saved);
+    await rm(root,{recursive:true,force:true});
+  });
+  process.env.PATH=root+':'+saved.PATH;
+  process.env.HOME=root;
+  const client=createProvider({provider:'claude',apiKey:'fixture',signal:new AbortController().signal});
+  const result={type:'result',subtype:'success',is_error:false,result:JSON.stringify(decision)};
+  const intermediate={type:'assistant',message:result.result};
+  for(const rows of [[intermediate],[result,result],[{...result,is_error:true}],[{...result,subtype:'error_max_turns'}],[{...result,result:'invalid'}]]){
+    const script=`#!/usr/bin/env node
+      if(!['--restricted','--bare','--disable-slash-commands','--strict-mcp-config'].every(f=>process.argv.includes(f))) process.exit(1);
+      for await(const chunk of process.stdin){}
+      for(const row of ${JSON.stringify(rows)}) console.log(JSON.stringify(row));
+    `;
+    await writeFile(join(root,'claude'),script,{mode:0o700});
+    await assert.rejects(client.decide('inspect',evidence),/invalid_response/);
+  }
 });
