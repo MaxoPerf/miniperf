@@ -51,7 +51,11 @@ function parse(text: string) {
         const server = tool.mcp
           ? serverSchema.parse(Object.hasOwn(servers, tool.mcp) ? servers[tool.mcp] : undefined)
           : undefined;
-        collectCredentials(secrets, tool.headers, server && ('command' in server ? server.env : server.headers));
+        collectCredentials(
+          secrets,
+          tool.headers,
+          server && ('command' in server ? server.env : server.headers),
+        );
         const source = server
           ? 'command' in server
             ? 'mcp-stdio'
@@ -75,6 +79,7 @@ function parse(text: string) {
         return {
           namespace,
           source,
+          ...(server?.expectedVersion ? { expectedVersion: server.expectedVersion } : {}),
           page: !!tool.inject,
           timeoutMs: tool.timeoutMs ?? 60000,
           dynamic: !tool.functions,
@@ -87,6 +92,7 @@ function parse(text: string) {
     }
     for (const tool of tools) {
       check(tool.namespace);
+      if (tool.expectedVersion) check(tool.expectedVersion);
       for (const method of tool.methods) {
         check(method.name);
         method.parameters?.forEach(check);
@@ -133,7 +139,11 @@ async function discover(text: string, root: string, namespace: string) {
               )
                 ? value.type
                 : 'unknown';
-            return { name: check(id(key)), type, required: schema.required?.includes(key) ?? false };
+            return {
+              name: check(id(key)),
+              type,
+              required: schema.required?.includes(key) ?? false,
+            };
           })
           .sort((a, b) => compare(a.name, b.name));
         return {
@@ -200,6 +210,7 @@ export async function toolCommand(args: string[]) {
       console.log(
         t.namespace + ' · ' + t.source + ' · ' + t.timeoutMs + 'ms' + (t.page ? ' · page' : ''),
       );
+      if (t.expectedVersion) console.log('  Requires MCP server ' + t.expectedVersion);
       if (t.dynamic) console.log('  Dynamic methods, AI disabled');
       for (const m of t.methods)
         console.log(

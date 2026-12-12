@@ -12,9 +12,13 @@ import {callExternal,toolFile} from './tool-external.js';
 
 type Fields = Record<string, unknown>;
 const strings = z.record(z.string(),z.string());
+const expectedVersion=z.string().regex(/^\d+(?:\.\d+){0,3}$/).max(40).optional();
+class VersionMismatch extends Error {
+  constructor(){super('MCP server version mismatch. Review the server release before changing expectedVersion.');}
+}
 export const serverSchema = z.union([
-  z.strictObject({command:z.string().min(1), args:z.array(z.string()).optional(), env:strings.optional()}),
-  z.strictObject({url:z.url({protocol:/^https?$/}), headers:strings.optional()})
+  z.strictObject({expectedVersion,command:z.string().min(1), args:z.array(z.string()).optional(), env:strings.optional()}),
+  z.strictObject({expectedVersion,url:z.url({protocol:/^https?$/}), headers:strings.optional()})
 ]);
 export const toolSchema = z.strictObject({
   module:z.string().min(1).optional(),
@@ -148,13 +152,17 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
     if(prior) return prior;
     const parsed=serverSchema.safeParse(own(own(project.mcp,'servers'),alias));
     if(!parsed.success) throw Error('Invalid or missing MCP server '+alias);
-    const spec=parsed.data;
+    const {expectedVersion,...spec}=parsed.data;
     const transport='command' in spec ?
       new StdioClientTransport({...spec,cwd:workspace,stderr:'ignore'}) :
       new StreamableHTTPClientTransport(new URL(spec.url),{requestInit:{headers:spec.headers,redirect:'error'}});
     const client=new Client({name:'miniperf',version:'1'});
     sessions.set(client,transport);
-    const connected=client.connect(transport,{signal:active,timeout}).then(()=>client);
+    const connected=client.connect(transport,{signal:active,timeout}).then(()=>{
+      if(expectedVersion!==undefined&&client.getServerVersion()?.version!==expectedVersion)
+        throw new VersionMismatch();
+      return client;
+    });
     clients.set(alias,connected);
     return connected;
   }
@@ -181,7 +189,10 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
         }
       } while(cursor!==undefined);
       return {version:client.getServerVersion()?.version,methods};
-    } catch {throw Error('MCP discovery failed. Check connectivity, server limits and credentials.');}
+    } catch(error) {
+      if(error instanceof VersionMismatch)throw error;
+      throw Error('MCP discovery failed. Check connectivity, server limits and credentials.');
+    }
   }
 
   async function invoke(namespace:string,method:string,tool:Tool,args:Fields,ctx:Fields,aborted:AbortSignal,ai:boolean) {
@@ -206,8 +217,9 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
         }
         if(content.length===1 && content[0].type==='text') return content[0].text;
         return content;
-      } catch {
+      } catch(error) {
         aborted.throwIfAborted();
+        if(error instanceof VersionMismatch)throw error;
         throw Error('MCP tool '+name+' failed. Verify the server and call outcome before retrying.');
       }
     }
@@ -306,7 +318,10 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
         if(attempts.size>=32) throw Error('AI tool call limit reached');
         attempt=execute(grant,JSON.parse(input),context,true).then(
           output=>aiJson(output,secrets,16384),
-          ()=>{throw Error('AI tool failed. Verify the call outcome before retrying.');}
+          error=>{
+            if(error instanceof VersionMismatch)throw error;
+            throw Error('AI tool failed. Verify the call outcome before retrying.');
+          }
         );
         attempts.set(key,attempt);
       }

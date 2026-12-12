@@ -2,6 +2,7 @@ version: 1
 mcp:
   servers:
     warehouse:
+      expectedVersion: "1.0.0"
       command: node
       args: [warehouse.mjs]
 tools:

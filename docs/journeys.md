@@ -347,6 +347,22 @@ node ../../dist/cli.js compile inventory.yaml
 node ../../dist/cli.js run inventory.yaml --trust-tools --frozen --json
 ```
 
+## Check an MCP server version
+
+The inventory project expects the stdio server to report `1.0.0`. Use the same optional field for a remote server.
+
+```yaml
+mcp:
+  servers:
+    warehouse:
+      url: https://warehouse.example.test/mcp
+      expectedVersion: "1.0.0"
+```
+
+Use a quoted string of one to four numeric components. MiniPerf compares the exact server version from the MCP handshake. A mismatch stops the connection before listing or calling tools. This applies to discovery, direct calls, hooks and AI consultations. A process may already have started or received credentials during initialization. The version is self-reported, so review the service and its source independently.
+
+On mismatch, check the selected endpoint or local installation and its release notes. Restore the reviewed version or review the new release, edit `expectedVersion` and recompile affected scenarios. Changing the declaration invalidates their frozen locks. Without a pin, the catalog can display a numeric version and the client accepts other versions too.
+
 ## Compile a tool call for replay
 
 The [inventory example](../examples/journey/inventory.yaml) calls the warehouse twice per user iteration. The first step calls the function directly. The second lookup uses an explicit AI instruction that the compiler can resolve locally.
