@@ -477,6 +477,26 @@ node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVI
 node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVISION --apply --revision REVISION --digest DIGEST
 ```
 
+### Move a Git project between workspaces
+
+Use the source project’s target array from the exchange example. Pull into a fresh directory, even when you already have a working copy. Review the project before granting tools access. MiniPerf transfers referenced files, including local imports from your tools. It leaves Git metadata and unreferenced files behind. Keep Git history in your repository.
+
+```bash
+node dist/cli.js cloud pull "${target[@]}" --json
+node dist/cli.js cloud pull "${target[@]}" --apply --revision REVISION --output transfer
+dest=(--origin "$MAXOPERF_ORIGIN" --account "$DEST_ACCOUNT_ID" --project "$DEST_PROJECT_ID" --name library --token-env DEST_TOKEN)
+node dist/cli.js cloud push transfer/miniperf.yaml "${dest[@]}" --json
+```
+
+Substitute the source revision from the first preview and use the actual entry filename. Confirm the destination account, project, name and file hashes. For a new name, check that `base` is `new` and that the revision matches the source. If the destination already has content, inspect `cloud diff` and resolve any differences before applying.
+
+```bash
+node dist/cli.js cloud push transfer/miniperf.yaml "${dest[@]}" --apply --revision REVISION --base new
+node dist/cli.js cloud diff transfer/miniperf.yaml "${dest[@]}" --json
+```
+
+Expect empty `added`, `changed` and `removed` arrays. Inspect `missingLocalBindings` on the machine that will run the test. For a reference such as `${secret.READER}`, set READER through the destination’s secret manager and pass `--secret READER` at execution. The transfer never copies your environment. A project that uses a reviewed local tool also needs `--trust-tools` to execute. The destination has its own update sequence. To share an external report there, explicitly upload it to that project.
+
 ### Make an older revision current again
 
 Pull the older revision into a new directory as above. Review its files, then preview a push from that directory. Use the actual entry filename from the pull receipt. This example assumes `miniperf.yaml`.
