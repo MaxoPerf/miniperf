@@ -1,3 +1,4 @@
+import {managedReceipt} from '../schemas/mcp-cloud.js';
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
@@ -99,24 +100,39 @@ function client({destination,submit}:Cloud) {
     return {...review,key,confirm};
   }
 
+  function reviewedFields({revision,testId,placement,users,proof,runtime}:ManagedReview['test']){
+    return {testId,name,revision,placement,users,proof,...(runtime&&{runtime})};
+  }
+
+  /** Read an existing receipt only. Never submit an approval or reserve workers. */
+  async function status(input:unknown,key:string){
+    const plan=preview(input,key);
+    const result=managedReceipt.safeParse(await submit('receipts',key,reviewedFields(plan.test)));
+    if(!result.success)throw Error('Invalid MiniPerf receipt response. Retry the status check with the same review and key.');
+    return {...result.data,startsTest:false as const};
+  }
+
   async function launch(input:unknown,{key,confirm,authorizeLoad}:ManagedApproval) {
     const plan=preview(input,key);
     if(authorizeLoad!==true||confirm!==plan.confirm)
       throw Error('Review this destination, load and request key, then supply the exact --confirm digest and --authorize-load.');
-    const {revision,testId,placement,users,proof,runtime}=plan.test;
-    const result=receipt.safeParse(await submit('runs',key,{name,revision,testId,placement,users,proof,...(runtime&&{runtime}),authorized:true}));
-    if(!result.success)throw Error('Run receipt unconfirmed. Retry with exactly the same request key and review.');
+    const {testId,...fields}=reviewedFields(plan.test);
+    const result=receipt.safeParse(await submit('runs',key,{
+      testId,engineKind:'miniperf',
+      miniPerf:{projectId:destination.project,...fields,authorized:true}
+    }));
+    if(!result.success)throw Error('Run receipt unconfirmed. Check cloud status with the same review and key before retrying.');
     return {startsTest:!result.data.replayed,...result.data};
   }
 
-  return {register,preview,launch};
+  return {register,preview,launch,status};
 }
 
 function placementFor(region:string,workers:number,seconds:number) {
   return {region,count:workers,maxDurationMs:seconds*1000,runnerSize:'s',...(workers>1?{syncStartSeconds:30}:{})};
 }
 
-async function load(path:string) {
+export async function loadManagedReview(path:string) {
   try {
     const fd=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
     try {
@@ -135,7 +151,7 @@ function number(input:string|undefined,max:number,option:string) {
   return Number(input);
 }
 
-export async function managedCommand(action:'register'|'run',path:string|undefined,v:Options,cloud:Cloud) {
+export async function managedCommand(action:'register'|'run'|'status',path:string|undefined,v:Options,cloud:Cloud) {
   const {destination}=cloud;
   const sdk=client(cloud);
   const {name,origin,account,project}=destination;
@@ -169,7 +185,12 @@ export async function managedCommand(action:'register'|'run',path:string|undefin
     ]);
   }
   if(!path)throw Error('Supply a review file from cloud register.');
-  const review=await load(path);
+  const review=await loadManagedReview(path);
+  if(action==='status'){
+    const result=await sdk.status(review,key);
+    return show(result,[result.found?'Run '+result.runId+' · '+result.status:
+      'Receipt not found. The launch may still be pending. Check again with the same key.']);
+  }
   const {confirm}=sdk.preview(review,key);
   const {revision,testId,placement:target,users,browsers,estimatedVuHours}=review.test;
   if(!v.apply){
@@ -184,5 +205,6 @@ export async function managedCommand(action:'register'|'run',path:string|undefin
   }
   if(!v['authorize-load']||!v.confirm)throw Error('Supply the reviewed --confirm digest and --authorize-load.');
   const result=await sdk.launch(review,{key,confirm:v.confirm,authorizeLoad:true});
-  return show({apply:true,...result},[(result.replayed?'Existing run ':'Accepted ')+result.runId+' · '+result.status+' · request key '+key]);
+  return show({apply:true,...result},[(result.replayed?'Existing run ':'Accepted ')+result.runId+' · '+result.status+' · request key '+key,
+    'Check progress with cloud status using the same review file, destination and key.']);
 }

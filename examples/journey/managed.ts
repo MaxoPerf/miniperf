@@ -21,3 +21,9 @@ export async function launch(scope:ManagedScope, path:string, approval:ManagedAp
   const review:unknown = JSON.parse(await readFile(path, 'utf8'));
   return managedJourneys(scope).launch(review, approval);
 }
+
+// Read-only recovery after a lost response. Keep the original launch key.
+export async function status(scope:ManagedScope, path:string, key:string) {
+  const review:unknown = JSON.parse(await readFile(path, 'utf8'));
+  return managedJourneys(scope).status(review, key);
+}

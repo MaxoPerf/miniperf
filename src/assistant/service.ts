@@ -255,7 +255,11 @@ export class AssistantService {
       throw Error('Cannot compile journey. Check the project and its dependencies locally.');
     }
   }
-  async transferPath(path:string,action:'push'|'pull'|'diff'|'upload-results') {
+  async transferPath(path:string,action:'push'|'pull'|'diff'|'upload-results'|'status') {
+    if(action==='status'){
+      if(!/\.json$/i.test(path)) throw Error('Expected a JSON review.');
+      return this.path(path,true);
+    }
     if(action==='pull'){
       if(!/^[a-zA-Z0-9_-][a-zA-Z0-9_-]{0,99}$/.test(path)||
           /^(node_modules|con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(path)||await realpath(this.root)!==this.root)

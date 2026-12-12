@@ -274,7 +274,7 @@ test('MCP cloud access requires a startup destination and independent write perm
   const names=async client=>(await client.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('cloud_'));
   assert.deepEqual(await names((await agent(t,setup,{cloud:false})).client),[]);
   const {client,preview,call}=await agent(t,setup,{write:false});
-  assert.deepEqual(await names(client),['cloud_preview']);
+  assert.deepEqual(await names(client),['cloud_preview','cloud_status']);
   assert.equal((await preview()).previewId,undefined);
   await call('cloud_preview',{action:'push',path:'miniperf.yaml',origin:'http://elsewhere.test'},true);
   assert.deepEqual(setup.state.calls.map(c=>c.method),['GET']);
@@ -410,7 +410,7 @@ test('register a frozen revision and approve one exact launch with an account-sc
   let saved=response;
   state.override=(req,res,send)=>{
     if(req.url==='/v1/projects/proj-1/miniperf/tests')return send(200,saved);
-    if(req.url==='/v1/projects/proj-1/miniperf/runs')return send(201,{runId:'run-0000000001',status:'allocating'});
+    if(req.url==='/v1/runs')return send(201,{runId:'run-0000000001',status:'allocating'});
     send(400,{});
   };
   assert.equal((await cli(...save)).startsTest,false);
@@ -441,7 +441,9 @@ test('register a frozen revision and approve one exact launch with an account-sc
   const result=await cli(...run,...consent);
   assert.equal(result.runId,'run-0000000001');
   assert.equal(result.startsTest,true);
-  assert.deepEqual(state.calls.at(-1).body,{...source,proof,testId:response.testId,users:2,authorized:true});
+  assert.deepEqual(state.calls.at(-1).body,{testId:response.testId,engineKind:'miniperf',
+    miniPerf:{projectId:'proj-1',...source,proof,users:2,authorized:true}});
+  assert.equal(state.calls.at(-1).method,'POST');
   assert.equal(state.calls.at(-1).headers['idempotency-key'],'launch-0001');
   state.override=(_req,res,send)=>{
     res.setHeader('Idempotent-Replayed','true');
@@ -487,7 +489,16 @@ test('SDK and CLI share review digests and reject changed approvals before dispa
   assert.equal((await sdk.launch(review,approval)).runId,'run-0000000001');
   assert.equal(state.calls.length,2);
   assert.equal(state.calls.at(-1).headers['idempotency-key'],key);
-  assert.equal(state.calls.at(-1).body.authorized,true);
+  assert.equal(state.calls.at(-1).path,'/v1/runs');
+  assert.equal(state.calls.at(-1).body.miniPerf.authorized,true);
+  for(const status of [404,503,200]){
+    state.override=(_req,_res,send)=>send(status,{detail:'private-response'});
+    const before=state.calls.length;
+    await assert.rejects(sdk.launch(review,approval),e=>!e.message.includes('private-response')&&(status===404||/cloud status/.test(e.message)));
+    assert.equal(state.calls.length,before+1);
+    assert.equal(state.calls.at(-1).path,'/v1/runs');
+    assert.deepEqual(state.calls.at(-1).body,state.calls[1].body);
+  }
 });
 
 test('runtime approval is explicit, echoed exactly and bound to the launch digest',async t=>{
@@ -530,7 +541,7 @@ test('runtime approval is explicit, echoed exactly and bound to the launch diges
   await assert.rejects(cli(...run,'--max-decisions','5','--apply','--confirm',confirm,'--authorize-load'));
   assert.equal(state.calls.length,2);
   await cli(...run,'--apply','--confirm',confirm,'--authorize-load');
-  assert.deepEqual(state.calls.at(-1).body.runtime,runtime);
+  assert.deepEqual(state.calls.at(-1).body.miniPerf.runtime,runtime);
 });
 
 test('managed runtime partitions require synchronized placement and one reviewed group budget',async t=>{
@@ -555,6 +566,62 @@ test('managed runtime partitions require synchronized placement and one reviewed
   const run=['run','group.json','--key','group-start'];
   const {confirm}=await cli(...run);
   await cli(...run,'--confirm',confirm,'--apply','--authorize-load');
-  assert.equal(state.calls.at(-1).body.placement.count,2);
-  assert.deepEqual(state.calls.at(-1).body.runtime,runtime);
+  assert.equal(state.calls.at(-1).body.miniPerf.placement.count,2);
+  assert.deepEqual(state.calls.at(-1).body.miniPerf.runtime,runtime);
+});
+
+test('read-only receipt lookup binds the actor destination, key and reviewed policy without a launch',async t=>{
+  const setup=await fixture(t);
+  const {root,origin,state,cli,human}=setup;
+  const {managedJourneys}=await import('../dist/index.js');
+  const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_STATUS_TEST_TOKEN'};
+  process.env[scope.tokenEnv]=token;
+  t.after(()=>{delete process.env[scope.tokenEnv]});
+  const sdk=managedJourneys(scope);
+  const key='lookup-0001',runId='run-0000000001';
+  const runtime={origins:['https://shop.example'],modes:['assert'],maxDecisions:2,shareEvidence:true};
+  const fields={revision:'b'.repeat(64),name:'e2e',testId:'tst-0000000001',proof:'a'.repeat(64),users:1,runtime,
+    placement:{region:'us-east-1',count:1,maxDurationMs:3600000,runnerSize:'s'}};
+  const review={schemaVersion:'1.0.0',destination:{origin,account:scope.account,project:scope.project,name:scope.name},
+    test:{...fields,browsers:['chrome'],count:1,estimatedVuHours:1}};
+  await writeFile(join(root,'review.json'),JSON.stringify(review));
+  const args=['status','review.json','--key',key];
+  for(const option of [['--apply'],['--confirm','x'],['--authorize-load'],['--output','other']])
+    await assert.rejects(cli(...args,...option));
+  await assert.rejects(sdk.status({...review,destination:{...review.destination,project:'other'}},key),/destination/i);
+  assert.equal(state.calls.length,0);
+  let result={found:false};
+  state.override=(_req,_res,send)=>send(200,result);
+  assert.deepEqual(await sdk.status(review,key),{found:false,startsTest:false});
+  assert.match(await human(...args),/not found.*pending/i);
+  result={found:true,runId,status:'running'};
+  assert.deepEqual(await sdk.status(review,key),{...result,startsTest:false});
+  const {call,prompts}=await agent(t,setup,{write:false});
+  const argsMcp={path:'review.json',key};
+  const before=state.calls.length;
+  for(const extra of [{path:'../review.json'},{origin:'https://other.invalid'},{authorized:true},{key:'invalid'}])
+    await call('cloud_status',{...argsMcp,...extra},true);
+  assert.equal(state.calls.length,before);
+  assert.deepEqual((await call('cloud_status',argsMcp)).receipt,result);
+  assert.equal(prompts.length,0);
+  result={found:false};
+  assert.deepEqual((await call('cloud_status',argsMcp)).receipt,result);
+  result={found:true,runId,status:'running'};
+  const observed=await cli(...args);
+  assert.equal(observed.runId,runId);
+  assert.equal(observed.startsTest,false);
+  for(const invalid of [{found:true},{found:false,runId},{...result,private:'private-response'}]){
+    result=invalid;
+    await assert.rejects(sdk.status(review,key),e=>/receipt/i.test(e.message)&&!e.message.includes('private-response'));
+  }
+  for(const status of [403,404,409,503]){
+    state.override=(_req,_res,send)=>send(status,{detail:'private-response'});
+    await assert.rejects(sdk.status(review,key),e=>!e.message.includes('private-response'));
+  }
+  for(const call of state.calls){
+    assert.equal(call.path,'/v1/projects/proj-1/miniperf/receipts');
+    assert.equal(call.method,'POST');
+    assert.equal(call.headers['idempotency-key'],key);
+    assert.deepEqual(call.body,fields);
+  }
 });

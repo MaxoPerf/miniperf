@@ -846,7 +846,23 @@ The preview makes no network request. Its `confirm` digest covers the parsed rev
 node dist/cli.js "${launch[@]}" --apply --authorize-load --confirm CONFIRM --json
 ```
 
-An accepted request returns a run ID and initial status. Monitor that run in MaxoPerf. If the connection drops, retry with the **same key, destination, credentials, review and confirmation**. A recovered receipt has `replayed: true` and `startsTest: false`, even when the original run was cancelled. A new key can create a second billable run. For a changed release, placement or project, register and review again. If registration succeeded but the local file could not be saved, repeat the registration with its original key and a new output path.
+The CLI and SDK submit approved runs to `POST /v1/runs` with `engineKind: miniperf`. Registration remains project-scoped. Use an API version that supports reviewed MiniPerf launches on the standard endpoint. The client sends one launch request per invocation and never switches endpoints after an error.
+
+An accepted request returns a run ID and initial status. Monitor that run in MaxoPerf. If the connection drops, [check the receipt first](#check-a-launch-without-starting-work). If you still intend to start work, retry with the **same key, destination, credentials, review and confirmation**. A recovered receipt has `replayed: true` and `startsTest: false`, even when the original run was cancelled. A new key can create a second billable run. For a changed release, placement or project, register and review again. If registration succeeded but the local file could not be saved, repeat the registration with its original key and a new output path.
+
+### Check a launch without starting work
+
+Use the original launch key and registration review. You can check the current status even if you lost the response before saving the run ID.
+
+```bash
+node dist/cli.js cloud status cart.review.json "${target[@]}" --key run-cart-001 --json
+```
+
+* `found: true` includes the original `runId` and current `status`. Use that ID to inspect results in MaxoPerf.
+* `found: false` means no committed receipt was visible. The launch may still be pending. Check again with the same key. A fresh key can start another billable run.
+* A changed review, missing access or unavailable API produces an error. Preserve the review and key while you resolve it.
+
+This command never supplies load authorization. It reads the receipt through `POST /v1/projects/{projectId}/miniperf/receipts` and always reports `startsTest: false` on success. A lookup needs the same actor, account, project and reviewed settings, including any runtime AI policy. Keep the token in the configured environment variable.
 
 ### Approve managed runtime AI
 
@@ -901,6 +917,16 @@ console.log(await preview(scope, path, 'run-cart-001'));
 
 Set `revision` to the uploaded SHA-256 digest. The preview needs the configured token variable but sends no network request. Preserve the private file and present the preview to the approver. In the approved job, import `launch` and call `await launch(scope, path, {key:'run-cart-001', confirm:approvedDigest, authorizeLoad:true})`. Supply the digest from the approval record. Computing a fresh digest during launch would bypass human review. Keep the same key on retries and record the returned run ID.
 
+To recover the run ID in a separate read-only CI job, use the same path and launch key.
+
+```ts
+import {status} from './managed.js';
+
+const receipt = await status(scope, path, 'run-cart-001');
+if (receipt.found) console.log(receipt.runId, receipt.status);
+else console.log('No receipt yet. Check again with the same key.');
+```
+
 For the runtime cart example, pass the same explicit policy when registering with the [TypeScript helper](../examples/journey/managed.ts). The preview returns `runtime` so reviewers can see exactly what the launch digest covers.
 
 ```ts
@@ -922,6 +948,8 @@ node dist/cli.js mcp --workspace "$PWD" --allow-cloud \
 ```
 
 This enables read-only comparisons. Add `--allow-writes` to enable `cloud_apply` and the local editing tools. Use a client that supports MCP form elicitation and shows the confirmation to a human. Access to cloud transfers and permission to run local HTTP tests are independent.
+
+To [check a launch](#check-a-launch-without-starting-work), call `cloud_status` with `{"schemaVersion":"1.0.0","path":"library.review.json","key":"run-library-001"}`. Use the original private review file inside the workspace for the configured project. The tool returns `receipt.found` and, when available, `receipt.runId` and `receipt.status`. It needs only `--allow-cloud`.
 
 Call `cloud_preview` with one of these inputs. Paths are relative to the workspace.
 

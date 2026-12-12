@@ -61,7 +61,7 @@ If `project_validate` or `project_preview` returns `valid: false`, check `diagno
 
 A local server has no cloud tools by default. To compare versions, start it with an explicit workspace, `--allow-cloud` and a single destination. To publish source, pull files or upload local results, also enable `--allow-writes` and use a client that supports confirmation forms. Each transfer needs its own review. The [project exchange guide](journeys.md#share-projects-from-an-editor-agent) includes startup flags, JSON inputs and a [runnable client](../examples/journey/cloud-agent.mjs).
 
-Discover `cloud_preview` and `cloud_apply` with `tools/list`. Both accept `schemaVersion` set to `1.0.0` and return successful results as structured content and JSON text. The [schema catalog](schemas.md) lists the contracts. Compare revisions first. If you have permission to transfer, present the file counts, destination and revision to the user. Never approve a request on their behalf. Treat downloaded code as untrusted until reviewed.
+Discover `cloud_preview`, `cloud_status` and, when writes are enabled, `cloud_apply` with `tools/list`. Use [cloud_status](journeys.md#share-projects-from-an-editor-agent) to recover a receipt without approving a launch. These tools accept `schemaVersion` set to `1.0.0` and return successful results as structured content and JSON text. The [schema catalog](schemas.md) lists the contracts. Compare revisions first. If you have permission to transfer, present the file counts, destination and revision to the user. Never approve a request on their behalf. Treat downloaded code as untrusted until reviewed.
 
 ### Installed extension tools
 

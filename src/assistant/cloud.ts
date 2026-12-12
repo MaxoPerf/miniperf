@@ -91,6 +91,23 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
       pending={id:randomUUID(),input,key:JSON.stringify(summary),expires:Date.now()+300000};
     return {...summary,previewId:pending?.id};
   }));
+  server.registerTool('cloud_status',{
+    description:'Look up an existing managed run with its workspace review JSON and original launch key. A missing receipt may still be pending. Never starts a test.',
+    annotations:{readOnlyHint:true},
+    inputSchema:cloudSchemas.cloud_status.input,outputSchema:cloudSchemas.cloud_status.output
+  },async ({path,key},extra)=>exclusive(async()=>{
+    const signal=AbortSignal.any([session.signal,extra.signal]);
+    try {
+      const {loadManagedReview,managedJourneys}=await import('../journey/cloud-run.js');
+      const review=await loadManagedReview(await service.transferPath(path,'status'));
+      signal.throwIfAborted();
+      const sessionClient=managedJourneys({...destination,tokenEnv:scope['token-env']},signal);
+      const {startsTest,...receipt}=await sessionClient.status(review,key);
+      return {receipt};
+    } catch {
+      throw new ReviewError('Receipt lookup failed. Check the original review, key and access. No launch was requested.');
+    }
+  }));
   if(!writes)return;
   server.registerTool('cloud_apply',{
     description:'Request client approval for the latest cloud_preview. One use within five minutes. Never starts a test.',
