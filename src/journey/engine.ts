@@ -102,7 +102,8 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
           requireTrust('browser-actions','Review browser files and scripts before enabling --trust-tools');
         if(s.hooks) permissions.add('hooks');
         if(requiresBrowser(s)) browserUsers.add(plan);
-        validateHooks(s.hooks,s.transaction!==undefined?'transaction':'step');
+        validateHooks(s.hooks,s.transaction!==undefined?'transaction':
+          s.repeat!==undefined||s['for-each']!==undefined?'loop':s.if!==undefined?'branch':'step');
         const sharedAction=Object.keys(sharedFields).find(k=>Object.hasOwn(s,k));
         const actions=['resetVariables','transaction','if','repeat','for-each','call','ai','request','assert',...Object.keys(sharedFields)];
         if(actions.filter(k=>Object.hasOwn(s,k)).length+Number(isBrowserStep(s))!==1) throw Error('Expected exactly one step action in '+plan.name);
@@ -114,7 +115,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
           checkLoop(s,plan);
           check(list(s.steps??s.do,'steps'));
         } else if(s.if!==undefined) {
-          only(s,['id','label','if','then','else'],'if');
+          only(s,['id','label','hooks','if','then','else'],'if');
           predicates.set(s,condition(s.if));
           check(list(s.then,'then'));
           check(list(s.else??[],'else'));
@@ -221,11 +222,14 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           continue;
         }
         if(s.repeat!==undefined||s['for-each']!==undefined) {
-          await loop(s,scope,body=>walk(body,transaction,headers));
+          await hooks.phase('Loop',()=>hooks.local(s.hooks,'loop',()=>
+            loop(s,scope,body=>hooks.phase('LoopItem',()=>
+              hooks.item(s.hooks,()=>walk(body,transaction,headers))))));
           continue;
         }
         if(s.if!==undefined) {
-          await walk(list(predicates.get(s)!(scope)?s.then:s.else??[],'branch'),transaction,headers);
+          await hooks.phase('Branch',()=>hooks.local(s.hooks,'branch',()=>
+            walk(list(predicates.get(s)!(scope)?s.then:s.else??[],'branch'),transaction,headers)));
           continue;
         }
         const label=String(s.label??s.id??('Step '+(index+1)));

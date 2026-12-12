@@ -12,7 +12,7 @@ async function scaffold(destination, typescript) {
   await mkdir(dir); // Refuse to overwrite an existing project.
   const pkg = {name, version:'0.1.0', type:'module', exports:'./index.js', files:['index.js'], peerDependencies:{'@maxoperf/miniperf-sdk':'^0.1.0'}};
   if (typescript) {
-    pkg.exports = { '.': { types: './dist/index.d.ts', import: './dist/index.js' } };
+    pkg.exports = { '.': { types: './dist/index.d.ts', import: './dist/index.js', default: './dist/index.js' } };
     pkg.files = ['dist'];
     pkg.scripts = { build: 'tsc -p tsconfig.json', prepack: 'npm run build' };
     pkg.devDependencies = { '@types/node': '^22.15.0', typescript: '~5.9.3' };

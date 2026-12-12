@@ -81,6 +81,18 @@ test('packed TypeScript scaffold builds independently and a production consumer 
   assert.ok(existsSync(join(installed, 'dist/index.js.map')));
   assert.ok(!existsSync(join(installed, 'node_modules/typescript')));
   assert.match(run(project, sdkBin, 'check', join(installed, 'dist/index.js')), /Conformance passed/);
+  // The very same package also supplies a typed loop hook and named journey tool.
+  const journey = join(project,'books.yaml');
+  writeFileSync(journey,readFileSync(join(examples,'sdk-hooks.yaml')));
+  run(project,cliBin,'compile',journey);
+  assert.equal(JSON.parse(run(project,cliBin,'run',journey,'--trust-tools','--frozen','--json')).completed,1);
+  const compiled=join(installed,'dist/index.js');
+  const original=readFileSync(compiled,'utf8');
+  writeFileSync(compiled,original+'\n// changed after review\n');
+  const changed=spawnSync(process.execPath,[cliBin,'run',journey,'--trust-tools','--frozen','--json'],{cwd:project,env,encoding:'utf8'});
+  assert.equal(changed.status,1);
+  assert.match(changed.stderr,/dependency drift/);
+  writeFileSync(compiled,original);
   const plan = 'settings:\n  plugins: [measured-plugin]\n  artifacts-dir: artifacts\nexecution:\n  - executor: measured-plugin:hello\n    scenario: package-read\n    scenario-id: file-scope\nscenarios:\n  package-read: {}\nreporting:\n  - module: measured-plugin:output\n';
   writeFileSync(join(project, 'plan.yml'), plan);
   const output = run(project, cliBin, 'plan.yml');

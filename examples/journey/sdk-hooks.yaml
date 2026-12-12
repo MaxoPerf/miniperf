@@ -1,0 +1,20 @@
+version: 1
+tools:
+  measured:
+    package: measured-plugin
+    functions: {bookKey: {}, checkBook: {}}
+scenarios:
+  stock:
+    steps:
+      - for-each: [17, 23]
+        as: book
+        hooks:
+          beforeEach:
+            - call: measured.bookKey
+              with: {id: "${book}"}
+              save: key
+        steps:
+          - call: measured.checkBook
+            with: {id: "${book}", key: "${key}"}
+            save: matched
+          - assert: "matched === true"

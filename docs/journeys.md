@@ -539,11 +539,50 @@ A successful request exposes `step.response.status` to `afterRequest`. Request t
 | Run | Once around all local users |
 | User, Iteration | Around each admitted user and iteration |
 | Transaction, Step | Around a transaction and each executable leaf |
+| Loop, LoopItem | Around the whole loop and each visited item |
+| Branch | Around the predicate and its chosen body |
 | Request | Around an API request including its redirects |
 | Browser | Around the first browser launch for a user |
 | Tool, Decision | Around a direct tool step or runtime AI evaluation |
 
-Project `after` hooks run during cleanup even if work fails. Scenario, transaction and leaf `hooks` accept `before`, `after`, `onFailure`, `onCancel` and `teardown`. Scenario `after` runs on every exit. Leaf and transaction `after` run on success. Use `teardown` for unconditional cleanup. Project `onFailure`, `onCancel` and `teardown` apply once to the whole run. Hook calls run in declaration order. Cancellation gives each cleanup list a fresh registry with a five-second deadline. Keep cleanup idempotent and avoid relying on an open browser after cancellation.
+Project `after` hooks run during cleanup even if work fails. Scenario, transaction, loop, branch and leaf `hooks` accept `before`, `after`, `onFailure`, `onCancel` and `teardown`. Scenario `after` runs on every exit. Leaf, transaction, loop and branch `after` run on success. Use `teardown` for unconditional cleanup. Project `onFailure`, `onCancel` and `teardown` apply once to the whole run. Hook calls run in declaration order. Cancellation gives each cleanup list a fresh registry with a five-second deadline. Keep cleanup idempotent and avoid relying on an open browser after cancellation.
+
+## Prepare each loop item
+
+The [loop example](../examples/journey/loop-hooks.yaml) uses a [plain JavaScript function](../examples/journey/catalog.mjs) to build a URL before evaluating each branch. It checks both generated URLs without sending a request. From a built checkout, run these commands.
+
+```sh
+node dist/cli.js compile examples/journey/loop-hooks.yaml
+node dist/cli.js run examples/journey/loop-hooks.yaml --frozen --trust-tools --json
+```
+
+Choose the scope based on when you need the data.
+
+- Put `before` and `after` on a `repeat` or `for-each` block for setup and successful completion of the whole loop. They run even for an empty loop.
+- Put `beforeEach` on the loop to read the current item, index or counter after MiniPerf binds it. Use `save` to make the return value available to the body.
+- Put `afterEach` on the loop to clean up every entered item, including one whose setup failed or whose body was cancelled. An empty loop never enters an item. Inner loops restore the outer bindings before the outer cleanup runs.
+- Put `hooks` on an `if` block to wrap evaluation and the selected body. Put hooks on a leaf in `then` or `else` for work specific to that path.
+
+For each item, project `beforeLoopItem` runs first, followed by local `beforeEach`, the body, local `afterEach` and project `afterLoopItem`. If the body fails, item cleanup precedes the enclosing loop's `onFailure` and `teardown`. Cancellation selects `onCancel`. Project `beforeStep` and `afterStep` still count executable leaves only. These are execution hooks. Live compilation currently refuses projects with hooks.
+
+## Package a TypeScript hook and step
+
+The SDK scaffold exports two named functions alongside its default executor plugin. The [SDK example](../examples/journey/sdk-hooks.yaml) calls `measured.bookKey` in a loop hook, saves its return value and calls `measured.checkBook` in the body. The second function checks that the key belongs to the current user and book.
+
+From a project with matching builds of the CLI and SDK installed, create the example package in a new directory. Inspect `measured-plugin/src/index.ts` before installing the tarball.
+
+```sh
+npx miniperf-sdk scaffold measured-plugin --typescript
+(cd measured-plugin && npm install && npm pack)
+npm install ./measured-plugin/measured-plugin-0.1.0.tgz
+cp node_modules/@maxoperf/miniperf/examples/journey/sdk-hooks.yaml books.yaml
+npx miniperf compile books.yaml
+npx miniperf run books.yaml --frozen --trust-tools --json
+```
+
+Expect one completed iteration with both assertions passing. Replacing the installed entry file or package manifest invalidates the lock. Keep your package manager lock and review the whole installed dependency tree. An older import-only package may need a default export condition pointing to the same compiled ESM file so the compiler can resolve its entry.
+
+Use `JourneyTool<Input, Output>` for editor feedback. The host passes arguments as the first parameter and `JourneyToolContext` as the second. Validate values at runtime, check `signal` before effects and narrow optional fields for each caller. A run hook can execute outside any virtual user. The SDK supplies types and does not sandbox local code.
 
 ## Move a project between local workspaces
 

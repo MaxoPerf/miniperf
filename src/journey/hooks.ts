@@ -2,15 +2,16 @@ import {fields,list,only,type Fields} from './project.js';
 import {createTools} from './tools.js';
 import {assign,interpolate} from './variables.js';
 
-const phases=['Run','User','Iteration','Transaction','Step','Request','Tool','Decision','Browser'] as const;
+const phases=['Run','User','Iteration','Transaction','Loop','LoopItem','Branch','Step','Request','Tool','Decision','Browser'] as const;
 const cleanup=['onFailure','onCancel','teardown'];
 const localEvents=['before','after',...cleanup];
+const loopEvents=[...localEvents,'beforeEach','afterEach'];
 const projectEvents=[...phases.flatMap(phase=>['before'+phase,'after'+phase]),...cleanup];
-type Scope='project'|'scenario'|'transaction'|'step';
+type Scope='project'|'scenario'|'transaction'|'loop'|'branch'|'step';
 export function validateHooks(value:unknown,scope:Scope) {
   if(value===undefined) return;
   const hooks=fields(value,scope+'.hooks');
-  only(hooks,scope==='project'?projectEvents:localEvents,scope+'.hooks');
+  only(hooks,scope==='project'?projectEvents:scope==='loop'?loopEvents:localEvents,scope+'.hooks');
   for(const [event,calls] of Object.entries(hooks)){
     for(const entry of list(calls,event)){
       const spec=fields(entry,'hook');
@@ -78,6 +79,7 @@ export function lifecycle(project:Fields,root:string,signal:AbortSignal,tools:Re
   return {
     phase:<T>(phase:typeof phases[number],work:()=>Promise<T>)=>
       around(project.hooks,'project',phase,work,true),
+    item:<T>(source:unknown,work:()=>Promise<T>)=>around(source,'loop','Each',work,true),
     local:<T>(source:unknown,scope:Exclude<Scope,'project'>,work:()=>Promise<T>)=>
       around(source,scope,'',work,scope==='scenario')
   };

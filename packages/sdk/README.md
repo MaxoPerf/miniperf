@@ -132,3 +132,37 @@ A reporter can implement any of `prepare`, `startup`, `check`, `shutdown` and `p
 With a custom provisioner, preparation visits the aggregator and listeners, services, provisioner, then reporters. Startup visits services, aggregator and listeners, reporters, then provisioner. Each poll checks the provisioner, aggregator and listeners, services, then reporters. A true return completes the run after the remaining checks in that pass. An exception stops the pass. Shutdown and post-processing each visit the provisioner, aggregator and listeners, reporters, then services. Modules that started receive shutdown, and modules that entered preparation receive post-processing. The host drains sample delivery and seals results before flushing reporters. Built-in service finalizers that consume the final verdict run after that flush.
 
 Local execution has a separate scheduler for prerequisite services, unpacking inputs and admitting executors. It polls service, listener and reporter hooks alongside active executions. A short local workload can finish between polls. Observe the context signal and release active resources in shutdown when a run ends early.
+
+## Export a journey function
+
+A named export can serve a YAML step or lifecycle hook alongside the default plugin. The TypeScript scaffold includes `bookKey` and `checkBook`. Here is a separate example for a per-user hook.
+
+```ts
+import type { JourneyTool } from '@maxoperf/miniperf-sdk';
+
+export const userKey: JourneyTool<{ prefix: string }, string> = (args, ctx) => {
+  ctx.signal.throwIfAborted();
+  if (typeof args.prefix !== 'string' || !ctx.user) throw Error('Expected prefix and user');
+  return args.prefix + ctx.user.id;
+};
+```
+
+In a project that has installed your package, declare the package name in `tools`. This example uses `measured-plugin` with the extra export above.
+
+```yaml
+tools:
+  keys:
+    package: measured-plugin
+    functions: {userKey: {}}
+hooks:
+  beforeUser:
+    - call: keys.userKey
+      with: {prefix: "reader-"}
+      save: key
+scenarios:
+  demo:
+    steps:
+      - assert: 'key === "reader-1"'
+```
+
+The example assumes one user and one iteration. Review local code before running with `--trust-tools`. Hook context includes `hook.scope` and `hook.event`. The optional `phase` field identifies compile or runtime model consultations. Plain calls and hooks omit it. Pass a browser page type as the third type parameter if needed. Access to an open page depends on where the host invokes the function. Runtime validation and cancellation remain the function's responsibility.

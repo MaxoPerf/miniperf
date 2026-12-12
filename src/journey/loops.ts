@@ -42,7 +42,7 @@ function loopAliases(step:Fields) {
 export function checkLoop(s:Fields,plan:Journey) {
   const reference=(v:unknown)=>typeof v==='string' && /^\$\{[^{}]+\}$/.test(v);
   const each=s['for-each']!==undefined;
-  only(s,['id','label','steps','do','index',...(each?['for-each','as']:['repeat','counter'])],'loop');
+  only(s,['id','label','hooks','steps','do','index',...(each?['for-each','as']:['repeat','counter'])],'loop');
   loopAliases(s);
   repeatCounter(s);
   if(!each && !reference(s.repeat)) repeatCount(s.repeat);

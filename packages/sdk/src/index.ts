@@ -1,3 +1,4 @@
+export type {JourneyTool, JourneyToolContext, JourneyHook, JourneyPhase} from './journey.js';
 import type {InferenceProvider} from './inference.js';
 export * from './inference.js';
 import type { McpReadTool } from './mcp.js';

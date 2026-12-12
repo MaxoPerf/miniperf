@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { Plugin } from '@maxoperf/miniperf-sdk';
+import type { Plugin, JourneyTool } from '@maxoperf/miniperf-sdk';
 
 const id = __PLUGIN_ID__;
 const plugin: Plugin = {
@@ -58,3 +58,16 @@ const plugin: Plugin = {
 };
 
 export default plugin;
+
+// Named exports are callable from native YAML alongside the default plugin.
+export const bookKey: JourneyTool<{id: number}, string> = ({id}, {signal, hook, user}) => {
+  signal.throwIfAborted();
+  if (hook?.scope !== 'loop' || hook.event !== 'beforeEach' || !user || !Number.isSafeInteger(id))
+    throw Error('Expected a book ID from a loop item');
+  return user.id + '/' + id;
+};
+
+export const checkBook: JourneyTool<{id: number; key: string}, boolean> = ({id, key}, ctx) => {
+  ctx.signal.throwIfAborted();
+  return Number.isSafeInteger(id) && !!ctx.user && key === ctx.user.id + '/' + id;
+};

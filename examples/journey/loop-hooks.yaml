@@ -1,0 +1,19 @@
+version: 1
+tools:
+  catalog: ./catalog.mjs
+scenarios:
+  books:
+    steps:
+      - for-each: [17, 23]
+        as: book
+        hooks:
+          beforeEach:
+            - call: catalog.link
+              with: {origin: "https://example.test", id: "${book}"}
+              save: detail
+        steps:
+          - if: "loop.first"
+            then:
+              - assert: 'detail === "https://example.test/books/17"'
+            else:
+              - assert: 'detail === "https://example.test/books/23"'

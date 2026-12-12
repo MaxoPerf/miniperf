@@ -13,7 +13,7 @@ async function fixture(t,steps,hooks) {
   await writeFile(join(root,'log.mjs'),`
     import {appendFileSync} from 'node:fs';
     export function note(args,{hook}){
-      appendFileSync(new URL('./events',import.meta.url),[hook.scope,hook.event].join('.')+' ');
+      appendFileSync(new URL('./events',import.meta.url),[hook.scope,hook.event].join('.')+(args.position?'-'+args.position+'-'+args.item:'')+' ');
       if(args.fail || (args.status!==undefined && args.status!==201)) throw Error('private');
     }
     export function sign(args,{user}){return {'x-signed':'user-'+user.id,'x-remove':null}}
@@ -88,4 +88,71 @@ test('request hooks override and remove headers for this step, then see the resp
   await run();
   assert.deepEqual(seen,[['user-1',undefined]]);
   assert.deepEqual(await result(),['scenario.before','project.afterRequest','scenario.after','scenario.teardown']);
+});
+
+test('loop and branch hooks wrap each visit, preserve the current item and skip unselected bodies',async t=>{
+  const hooks=events('beforeLoop beforeLoopItem beforeBranch afterBranch afterLoopItem afterLoop');
+  const each=events('before beforeEach afterEach after teardown');
+  for(const name of ['beforeEach','afterEach'])each[name][0].with={position:'${loop.number}',item:'${item}'};
+  const branch=events('before after teardown');
+  const {run,result}=await fixture(t,[
+    {'for-each':['red','blue'],hooks:each,do:[
+      {if:true,hooks:branch,then:[{assert:true}],else:[{assert:false,hooks:events('before')}]}
+    ]},
+    {repeat:0,hooks:each,steps:[{assert:false}]}
+  ],hooks);
+  await run();
+  assert.deepEqual(await result(),[
+    'scenario.before','project.beforeLoop','loop.before',
+    ...['1-red','2-blue'].flatMap(label=>[
+      'project.beforeLoopItem','loop.beforeEach-'+label,'project.beforeBranch','branch.before','branch.after',
+      'branch.teardown','project.afterBranch','loop.afterEach-'+label,'project.afterLoopItem']),
+    'loop.after','loop.teardown','project.afterLoop',
+    'project.beforeLoop','loop.before','loop.after','loop.teardown','project.afterLoop',
+    'scenario.after','scenario.teardown'
+  ]);
+});
+
+test('loop item cleanup drains after a nested failure and restores the outer loop binding',async t=>{
+  const outer=events('afterEach onFailure teardown');
+  outer.afterEach[0].with={position:'${loop.number}',item:'${item}'};
+  const {run,result}=await fixture(t,[{'for-each':['outer'],hooks:outer,steps:[
+    {'for-each':['inner'],hooks:outer,steps:[
+      {if:false,hooks:events('after onFailure teardown'),then:[],else:[{assert:false}]}
+    ]}
+  ]}],events('afterBranch afterLoopItem afterLoop'));
+  await assert.rejects(run(),/Assertion failed/);
+  assert.deepEqual(await result(),[
+    'scenario.before','branch.onFailure','branch.teardown','project.afterBranch',
+    ...['inner','outer'].flatMap(value=>['loop.afterEach-1-'+value,'project.afterLoopItem','loop.onFailure','loop.teardown','project.afterLoop']),
+    'scenario.onFailure','scenario.after','scenario.teardown'
+  ]);
+});
+
+test('misplaced per-item hooks fail before the first step',async t=>{
+  const {run,result}=await fixture(t,[{assert:true,hooks:events('before')},
+    {if:true,hooks:events('beforeEach'),then:[]}],{});
+  await assert.rejects(run(),/beforeEach/);
+  await assert.rejects(result(),{code:'ENOENT'});
+});
+
+test('cancellation drains the active item and branch and never enters a second item',async t=>{
+  const {run,result}=await fixture(t,[{repeat:2,hooks:events('beforeEach afterEach onCancel teardown'),steps:[
+    {if:true,hooks:events('onCancel teardown'),then:[
+      {await:{variable:'missing',timeout:'10s'},hooks:events('before')}
+    ]}
+  ]}],events('afterBranch afterLoopItem afterLoop onCancel'));
+  const controller=new AbortController();
+  const rejected=assert.rejects(run(controller.signal),/abort/i);
+  for(let i=0;i<100;i++){
+    if((await result().catch(()=>[])).includes('step.before')) break;
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  controller.abort();
+  await rejected;
+  assert.deepEqual(await result(),[
+    'scenario.before','loop.beforeEach','step.before','branch.onCancel','branch.teardown','project.afterBranch',
+    'loop.afterEach','project.afterLoopItem','loop.onCancel','loop.teardown','project.afterLoop',
+    'scenario.onCancel','scenario.after','scenario.teardown','project.onCancel'
+  ]);
 });
