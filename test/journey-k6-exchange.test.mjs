@@ -109,6 +109,55 @@ test('generated k6 requires explicit YAML ownership, bounded counts and literal 
 });
 
 for(const executor of ['k6','jmeter','locust']){
+  test(executor+' preserves portable origin defaults, request overrides and standalone absolute URLs',async t=>{
+    const {root,file}=await workspace(t);
+    for(const [index,origin] of ['https://shop.invalid','http://127.0.0.1:41417',undefined].entries()){
+      const config=project(executor);
+      const scenario=config.scenarios.catalog;
+      if(origin){
+        scenario['default-address']=origin;
+        scenario.requests[0]='/catalog?sort=price';
+        scenario.requests[1].url='/cart';
+        scenario.requests.push(origin+'/checkout');
+      }
+      const source=stringify(config);
+      await writeFile(file,source);
+      const {revision}=previewJourneyBundle(file);
+      const archive=join(root,index+'.json');
+      await packJourney(file,archive,revision);
+      const inspected=await inspectFrozenJourneyBundle(archive,revision);
+      assert.equal(inspected.plan.executions[0].executor,executor);
+      assert.doesNotMatch(JSON.stringify(inspected),/shop\.invalid|127\.0\.0\.1|sort=price|override-value/);
+      const copy=join(root,'copy-'+index);
+      await unpackJourney(archive,copy,revision);
+      assert.equal(await readFile(join(copy,'shop.yaml'),'utf8'),source);
+    }
+  });
+
+  test(executor+' portable default-address requires a literal origin and unambiguous same-origin requests',async t=>{
+    const {file}=await workspace(t);
+    const origin='https://shop.invalid';
+    async function reject(base,requests){
+      const config=project(executor);
+      config.scenarios.catalog={'default-address':base,requests};
+      await writeFile(file,stringify(config));
+      assert.throws(()=>previewJourneyBundle(file),Error,JSON.stringify([base,requests]));
+    }
+    for(const base of [null,42,'','shop.invalid','//shop.invalid','ftp://shop.invalid','HTTPS://shop.invalid',
+      'https://SHOP.invalid','https://shop.invalid:65536','https://user@shop.invalid','https://${HOST}',
+      origin+'/',origin+'/catalog',origin+'?sort=price',origin+'#fragment',origin+'\\path']){
+      await reject(base,['/catalog']);
+    }
+    for(const path of ['catalog','//shop.invalid/catalog','//other.invalid/catalog','/\\other.invalid/catalog',
+      '/a\\b','/a#fragment','/a/./b','/a/../b','/a/%2e%2e/b','/a/${ITEM}',origin+'/a/../b',
+      'https://other.invalid/catalog','http://shop.invalid/catalog','https://shop.invalid:8443/catalog']){
+      await reject(origin,[path]);
+      await reject(origin,['/catalog',{url:path}]);
+    }
+    await reject(origin,[{url:'/cart',method:'POST',body:'${ITEM}'}]);
+    await reject(origin,[{url:'/cart',headers:{'X-Shop':'${SHOP}'}}]);
+  });
+
   test(executor+' portable headers reject malformed, private and duplicate fields in either scope',async t=>{
     const {file}=await workspace(t);
     for(const headers of [[],null,{'Bad Name':'v'},{'X-Shop':42},{'X-Shop':'a\r\nX-Other: b'},
@@ -127,9 +176,10 @@ for(const executor of ['k6','jmeter','locust']){
 
 test('frozen k6 inspection rechecks load ownership, header policy and asset closure even with a matching digest',async t=>{
   const {archive}=await workspace(t);
-  for(const change of ['implicit schedule','duplicate header','extra file']){
+  for(const change of ['implicit schedule','duplicate header','cross-origin default','extra file']){
     const config=project();
     if(change==='implicit schedule')delete config.execution[0]['load-source'];
+    if(change==='cross-origin default')config.scenarios.catalog['default-address']='https://other.invalid';
     if(change==='duplicate header')config.scenarios.catalog.headers['x-shop']='duplicate';
     const files={'shop.yaml':Buffer.from(stringify(config)).toString('base64')};
     if(change==='extra file')files['generated.js']=Buffer.from('throw Error("unrelated")').toString('base64');
@@ -138,4 +188,17 @@ test('frozen k6 inspection rechecks load ownership, header policy and asset clos
     assert.deepEqual(await inspectJourneyBundle(archive),summary);
     await assert.rejects(inspectFrozenJourneyBundle(archive,summary.revision),Error,change);
   }
+});
+
+test('portable default-address cannot be attached to a native k6 script',async t=>{
+  const {root,file}=await workspace(t);
+  const config=project();
+  delete config.execution[0]['load-source'];
+  config.scenarios.catalog={script:'native.js'};
+  await writeFile(join(root,'native.js'),'export default function(){}');
+  await writeFile(file,stringify(config));
+  assert.doesNotThrow(()=>previewJourneyBundle(file));
+  config.scenarios.catalog['default-address']='https://shop.invalid';
+  await writeFile(file,stringify(config));
+  assert.throws(()=>previewJourneyBundle(file));
 });

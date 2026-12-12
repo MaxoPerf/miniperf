@@ -6,13 +6,14 @@ execution:
     iterations: 4
 scenarios:
   library:
+    default-address: http://127.0.0.1:41417
     headers:
       X-Reader: demo
       X-Edition: paperback
     requests:
-      - url: http://127.0.0.1:41417/api/books
+      - url: /api/books
         label: List books
-      - url: http://127.0.0.1:41417/books/17
+      - url: /books/17
         label: Book details
         headers:
           x-reader: detail

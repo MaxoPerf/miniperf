@@ -95,6 +95,10 @@ For a custom Siege configuration, set `rc-file: custom.rc` on the execution. Bot
 
 ApacheBench uses the first request and requires GET. Keep-alive defaults to enabled. A request setting overrides the scenario setting. The timeout rounds up to whole seconds. A hold duration replaces the fixed request count. For exact status per request in mixed runs, use the [instrumented binary](../examples/apachebench/README.md).
 
+## Share a target across generated requests
+
+For a portable JMeter, k6 or Locust request list, set `default-address` on the scenario to a lowercase HTTP or HTTPS origin with an optional port, such as `https://library.example:8443`. Leave off the trailing slash. Use paths like `/api/books` or absolute URLs on that same origin. Omit the setting for standalone absolute URLs and for portable script scenarios. See the [URL rules and loopback example](journeys.md#share-an-origin-across-requests).
+
 ## Run a Locust request list
 
 Start a local HTTP service that returns 200 on GET /health and accepts POST /form. Save the following as `load.yaml`, install Locust in your active Python environment and run `miniperf -n load.yaml`. Set `MINIPERF_LOCUST_PATH` to select a specific Locust executable.
@@ -132,7 +136,7 @@ Use absolute HTTP(S) URLs or paths beginning with a single slash under `default-
 
 A string assertion searches the response body as a Python regular expression. Use `regexp: false` for literals, `not: true` to exclude matches or `subject: http-code` to inspect the status. To check a response header, use `assert: [{subject: headers, contains: "X-State: ready", regexp: false}]`. Locust joins the response header pairs with line breaks. Matching preserves case. Use `(?i)` in a regex to ignore it. Failed assertions produce a failing exit and retain the HTTP status in response code counts. Request extractors are unsupported here.
 
-For Python tasks replace the scenario with `script: work.py` and an optional `default-address`. [Live resizing](live-control.md#authored-locust-http-sessions) requires a timed Python scenario without a request cap.
+For local Python tasks replace the scenario with `script: work.py` and an optional `default-address`. [Live resizing](live-control.md#authored-locust-http-sessions) requires a timed Python scenario without a request cap.
 
 ## Choose the k6 schedule
 

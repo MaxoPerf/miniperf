@@ -77,13 +77,27 @@ export function readBundleFile(root:string,name:string,remaining:number,uses?:Se
   } finally {closeSync(fd);}
 }
 
+// Keep relative targets identical across URL resolution and Locust's host concatenation.
+function portableOrigin(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^https?:\/\//.test(value) || !URL.canParse(value) ||
+      new URL(value).origin !== value || value.includes('${')) throw Error('Use a canonical HTTP(S) origin without a trailing slash for default-address.');
+  return value;
+}
+
+function portableTarget(url: string, origin: string): boolean {
+  if (/[\s\p{Cc}#\\]/u.test(url) || /\/(?:\.|%2e){1,2}(?:\/|$)/i.test(url.split('?')[0]!)) return false;
+  if (url.startsWith('/')) return !url.startsWith('//');
+  return url === origin || url.startsWith(origin + '/') || url.startsWith(origin + '?');
+}
+
 // Generated code must use only the destinations and headers in the reviewed file.
-function literalRequest(request:Record<string,unknown>,engine:string) {
-  const invalid=():never=>{throw Error('Invalid portable '+engine+' request. Use an absolute HTTP(S) URL and literal request fields.');};
+function literalRequest(request:Record<string,unknown>,engine:string,origin?:string) {
+  const invalid=():never=>{throw Error('Invalid portable '+engine+' request. Use an absolute HTTP(S) URL or a same-origin path with default-address and literal request fields.');};
   const {url,method,label}=request;
   if(Object.values(request).some(value=>typeof value==='string'&&value.includes('${'))||
-    typeof url!=='string'||!/^https?:\/\/[^/?#]/i.test(url)||/[\s\p{Cc}\\#]/u.test(url)||
-    /^https?:\/\/[^/?#]*@/i.test(url)||!URL.canParse(url)||
+    typeof url!=='string'||(origin ? !portableTarget(url,origin) : !/^https?:\/\/[^/?#]/i.test(url)||/[\s\p{Cc}\\#]/u.test(url)||
+    /^https?:\/\/[^/?#]*@/i.test(url)||!URL.canParse(url))||
     (method!==undefined&&(typeof method!=='string'||!/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i.test(method)))||
     (label!==undefined&&(typeof label!=='string'||!label.trim())))invalid();
   if(request.headers!==undefined)literalHeaders(request.headers,engine);
@@ -146,10 +160,12 @@ export function loadProject(source:Buffer,entry:string){
       if(row.env!==undefined)strings(row.env,true);
       scripts.add(path);
     }else{
-      const literal=generatedK6||row.executor==='locust';
-      const engine=generatedK6?'k6':literal?'Locust':'JMeter';
-      if((literal?name.includes('${'):row.executor!==undefined&&row.executor!=='jmeter')||row.env!==undefined||
-        !Array.isArray(scenario?.requests)||!scenario.requests.length||Object.keys(scenario).some(k=>k!=='requests'&&k!=='headers'))invalid();
+      const origin=portableOrigin(scenario?.['default-address']);
+      const literal=generatedK6||row.executor==='locust'||origin!==undefined;
+      const engine=generatedK6?'k6':row.executor==='locust'?'Locust':'JMeter';
+      if((row.executor!==undefined&&!['jmeter','locust','k6'].includes(row.executor))||
+        (literal&&name.includes('${'))||row.env!==undefined||
+        !Array.isArray(scenario?.requests)||!scenario.requests.length||Object.keys(scenario).some(k=>k!=='requests'&&k!=='headers'&&k!=='default-address'))invalid();
       if(scenario.headers!==undefined){
         strings(scenario.headers);
         literalHeaders(scenario.headers,engine);
@@ -161,7 +177,7 @@ export function loadProject(source:Buffer,entry:string){
           if(key==='headers')strings(value);
           else if(!['url','label','method','body'].includes(key)||typeof value!=='string')invalid();
         }
-        if(literal)literalRequest(request,engine);
+        if(literal)literalRequest(request,engine,origin);
         else if(scenario.headers!==undefined&&request.headers!==undefined)literalHeaders(request.headers,engine);
       }
     }
