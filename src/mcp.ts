@@ -53,7 +53,26 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   if(options.allowLocalRun!==undefined) {
     const {registerLocalOperator}=await import('./assistant/operator.js');
     const close=await registerLocalOperator(server,options.workspace,options.allowLocalRun);
-    server.server.onclose=()=>{void close().catch(()=>{process.exitCode=1;});};
+    const session=new AbortController();
+    const origin=options.allowLocalRun;
+    let debugging=false;
+    server.registerTool('journey_debug',{
+      description:'Approve one local HTTP journey and return per-request timings and the first failing step. No redirects, cookies, browser, tools or inference.',
+      inputSchema:{schemaVersion:z.literal('1.0.0'),path:z.string().min(1)}
+    },async ({path},extra)=>wrap(async()=>{
+      if(debugging) throw Error('A debug run is already pending');
+      debugging=true;
+      try {
+        const signal=AbortSignal.any([session.signal,extra.signal]);
+        const result=await service.debugJourney(path,origin,signal,async summary=>{
+          const reply=await server.server.elicitInput({mode:'form',message:'Run these GET requests once, in order, without redirects or cookies? '+summary,
+            requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Run once'}},required:['confirm']}},{signal});
+          return reply.action==='accept'&&reply.content?.confirm===true;
+        });
+        return {schemaVersion:'1.0.0',...result};
+      } finally {debugging=false;}
+    }));
+    server.server.onclose=()=>{session.abort();void close().catch(()=>{process.exitCode=1;});};
   }
   return server;
 }

@@ -153,3 +153,51 @@ test('stdio EOF stops a held native run, removes IPC state and leaves reconnect 
   assert.equal((await newPeer.ok('run_review',{path})).plan.planDigest,start.planDigest);
   assert.equal(hits,1);
 });
+
+test('journey debug runs only the approved GET projection and reports failed steps without bodies', {skip:!posixGroup},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mp-debug-test-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const seen=[];
+  const target=createServer((req,res)=>{
+    seen.push([req.url,req.headers.cookie]);
+    if(req.url==='/start') res.writeHead(302,{Location:'/forbidden','Set-Cookie':'token=private'});
+    else res.writeHead(404);
+    res.end('private response');
+  });
+  target.listen(0,'127.0.0.1');await once(target,'listening');
+  t.after(()=>{target.closeAllConnections();target.close();});
+  const origin='http://127.0.0.1:'+target.address().port;
+  const path='debug.yaml';
+  const save=(...steps)=>writeFile(join(dir,path),JSON.stringify({scenarios:{debug:{steps}}}));
+  const first={request:{url:origin+'/start',status:302}};
+  const second={request:{url:origin+'/missing',status:200}};
+  let approved=false,edit=false;
+  const {call,denied}=await connect(t,dir,origin,async message=>{
+    assert.match(message,/without redirects/);
+    if(edit) await save(first);
+    return approved;
+  });
+  await save(first,second);
+  await denied('journey_debug',{path});
+  approved=edit=true;
+  assert.match(await denied('journey_debug',{path}),/changed/);
+  edit=false;
+  for(const unsafe of [{go:origin},{call:'unsafe.fn'},{request:{url:origin+'/start',method:'POST'}},{request:{url:'https://example.test/'}}]){
+    await save(first,unsafe);
+    await denied('journey_debug',{path});
+  }
+  assert.equal(seen.length,0);
+  await save(first,second,first);
+  const result=await call('journey_debug',{path});
+  assert.ok(!result.isError,JSON.stringify(result.content));
+  const report=JSON.parse(result.content[0].text);
+  assert.equal(report.failedStep,2);
+  assert.equal(report.passed,false);
+  assert.equal(report.samples[0].responseCode,'302');
+  assert.doesNotMatch(JSON.stringify(report),/private/);
+  assert.deepEqual(seen,[['/start',undefined],['/missing',undefined]]);
+  await save(first,{request:{...second.request,status:404}});
+  const passed=JSON.parse((await call('journey_debug',{path})).content[0].text);
+  assert.equal(passed.passed,true);
+  assert.deepEqual(passed.samples.map(s=>s.responseCode),['302','404']);
+});

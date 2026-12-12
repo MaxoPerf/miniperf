@@ -120,4 +120,16 @@ Project hooks accept lists of calls at `beforeUser`, `beforeIteration`, `afterIt
 
 Launch `node /absolute/path/to/dist/cli.js mcp --workspace /absolute/path/to/project` as a stdio server. Start with `project_validate` and a relative path. Call `journey_compile` with `{"path":"miniperf.yaml","frozen":true}` to check a lock offline. Omit frozen to preview deterministic compilation. Neither call executes the test.
 
-For edits to an existing file, use `project_preview` with the path and proposed content. Review the diff. Applying requires a server started with `--allow-writes`, the original content proposal, preview ID, base digest, explicit confirmation and client approval. A changed flow invalidates the preview. Use fresh previews after edits. Launch the native run through the CLI or Node API. The MCP run operator currently has a separate, restricted local workload contract.
+For edits to an existing file, use `project_preview` with the path and proposed content. Review the diff. Applying requires a server started with `--allow-writes`, the original content proposal, preview ID, base digest, explicit confirmation and client approval. A changed flow invalidates the preview. Use fresh previews after edits. For a local HTTP fixture, start the server with `--workspace /absolute/path/to/project --allow-local-run http://127.0.0.1:41417`. Try this project with the library server.
+
+```yaml
+scenarios:
+  check:
+    steps:
+      - request: {url: http://127.0.0.1:41417/record, status: 200}
+      - request: {url: http://127.0.0.1:41417/api/books, status: 200}
+```
+
+Call `journey_debug` with `{"schemaVersion":"1.0.0","path":"check.yaml"}`. Review the exact requests in the approval prompt. The second request should fail because it lacks the required reader header. Change its expected status to 401 to test access denial, then run again. The report lists each attempt in order with its outcome and elapsed milliseconds. It excludes response bodies.
+
+The debug command accepts one scenario with up to ten literal GET requests to the configured origin. It disables redirects and cookies, caps each response at 1 MiB and allows 15 seconds for execution. For custom headers, browser actions, inference or tools, use the CLI or Node API. The MCP run operator has a separate local workload contract.

@@ -48,14 +48,14 @@ function inside(root:string,actual:string) {
   const part=relative(root,actual);
   return part !== '..' && !part.startsWith('..'+sep) && !isAbsolute(part);
 }
-function checkedOrigin(text:string) {
+export function checkedOrigin(text:string) {
   let url:URL;
   try {url=new URL(text);} catch {throw Error('A literal loopback HTTP fixture origin is required');}
   if (url.protocol!=='http:' || url.hostname !== '127.0.0.1' || !url.port || text!==url.origin && text!==url.origin+'/')
     throw Error('A literal loopback HTTP fixture origin with an explicit port is required');
   return url.origin;
 }
-function checkedRequest(input:unknown,origin:string) {
+export function checkedRequest(input:unknown,origin:string) {
   const req=typeof input==='string' ? {url:input} : allowed(input,['url','label','method'],'request field');
   if (req.method!==undefined && req.method!=='GET') throw Error('The local run profile permits GET requests only');
   if (typeof req.url!=='string' || req.url.length>1024 || !req.url.startsWith(origin+'/') || /[\s\\?#$]/.test(req.url))

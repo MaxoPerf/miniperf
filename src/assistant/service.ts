@@ -137,6 +137,21 @@ export class AssistantService {
       return {validation:{valid:false, diagnostics:[{message}]}};
     }
   }
+  async debugJourney(path:string,origin:string,signal:AbortSignal,approve:(summary:string)=>Promise<boolean>){
+    const {debugPlan,executeDebug}=await import('./journey-debug.js');
+    const review=async()=>{
+      const file=await this.read(path,true);
+      const plan=debugPlan(file,origin);
+      return {plan,key:digest(JSON.stringify([file.path,file.text,[...plan.bundle.dependencies],plan.targets]))};
+    };
+    const prior=await review();
+    signal.throwIfAborted();
+    if(!await approve(JSON.stringify({targets:prior.plan.targets,digest:prior.key}))) throw Error('Debug run declined');
+    const current=await review();
+    if(prior.key!==current.key) throw Error('Debug project changed after review');
+    signal.throwIfAborted();
+    return executeDebug(current.plan,signal);
+  }
   async previewCompilation(path:string,frozen:boolean,scenario?:string) {
     const file=await this.read(path,true);
     try {

@@ -131,3 +131,9 @@ test('only explicit positive status checks acknowledge HTTP error responses', as
   assert.equal(expectsStatus({assert:{status:200,not:true}}),false);
   await assert.rejects(request({url,status:200},context()),{name:'AssertionError',status:404});
 });
+
+test('debug byte limit counts the complete response before returning content',async t=>{
+  const url=await fixture(t,(_,res)=>{res.write('123');res.end('é');});
+  assert.equal((await request({url},{...context(),maxResponseBytes:5})).body,'123é');
+  await assert.rejects(request({url},{...context(),maxResponseBytes:4}),/byte limit/);
+});

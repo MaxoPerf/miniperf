@@ -4,7 +4,7 @@ import {fetch, FormData, getSetCookies, Headers, type BodyInit} from 'undici';
 import {z} from 'zod';
 import {durationMs} from '../plan.js';
 
-type Context = {headers: Record<string,string>; signal: AbortSignal; cookies: Map<string,string>};
+type Context = {maxResponseBytes?:number; headers: Record<string,string>; signal: AbortSignal; cookies: Map<string,string>};
 const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
 const path = z.string().regex(/^\$(?:\.[\w-]+|\[\d+\])*$/, 'Expected JSONPath using fields and array indices');
@@ -181,7 +181,18 @@ export async function request(input:Record<string,unknown>, ctx:Context) {
     if (includeCookies) rememberCookies(ctx.cookies,url,response.headers);
     const location = response.headers.get('location');
     if (!location || ![301,302,303,307,308].includes(status) || !(spec.followRedirects ?? spec['follow-redirects'] ?? true)) {
-      const text = await response.text();
+      let text:string;
+      if(ctx.maxResponseBytes===undefined) text=await response.text();
+      else {
+        const chunks:Uint8Array[]=[];
+        let size=0;
+        if(response.body) for await(const chunk of response.body) {
+          size+=chunk.byteLength;
+          if(size>ctx.maxResponseBytes) throw Error('HTTP response exceeded the configured byte limit');
+          chunks.push(chunk);
+        }
+        text=new TextDecoder().decode(Buffer.concat(chunks));
+      }
       return {status,body:text,headers:Object.fromEntries(response.headers),extracted:inspect(spec,status,response.headers,text)};
     }
     await response.body?.cancel();

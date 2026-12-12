@@ -16,6 +16,7 @@ import type {createProvider} from './provider.js';
 
 interface RunOptions {
   directory:string;
+  maxResponseBytes?:number;
   signal:AbortSignal;
   profile?:string;
   secrets?:Record<string,string>;
@@ -239,7 +240,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               const spec=fields(resolve(s.request),'request');
               const resolvedHeaders=mergeHeaders(...headers.map(resolve));
               const response=await measure('request',transaction,label,async()=>{
-                const r=await request(spec,{headers:resolvedHeaders,signal,cookies});
+                const r=await request(spec,{headers:resolvedHeaders,signal,cookies,maxResponseBytes:options.maxResponseBytes});
                 if(r.status>=400 && !expectsStatus(spec))
                   throw Object.assign(Error('HTTP '+r.status),{status:r.status});
                 return r;
