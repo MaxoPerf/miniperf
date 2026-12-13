@@ -7,7 +7,8 @@ import type {LifecycleContext,LifecycleInstance,LifecycleModule} from '@maxoperf
 import {mapping} from '../../plan.js';
 import {generateGatlingSimulation,generatedFailure,gatlingPom} from './gatling-generated.js';
 import {stageGatlingFeeders} from './gatling-feeders.js';
-import {nativeInputFailure,nativeInputPom,selectedSimulation} from './gatling-classpath.js';
+import {legacyArgs,parseGatling395} from './gatling-legacy.js';
+import {stageJars,nativeInputFailure,nativeInputPom,selectedSimulation} from './gatling-classpath.js';
 import {GatlingEvidence,stageKoLogging} from './gatling-evidence.js';
 import {parseGatlingBinary} from './gatling-log.js';
 type Obj=Record<string,unknown>;
@@ -17,6 +18,7 @@ class Gatling implements LifecycleInstance {
   constructor(private readonly config:Obj){}
   private stagedProject?:string;
   private generated = false;
+  private legacy?:string[];
   private evidence?: GatlingEvidence;
   private bufferSize?:number;
   async prepare(context: LifecycleContext) {
@@ -60,8 +62,13 @@ class Gatling implements LifecycleInstance {
     const settings = mapping(this.config.moduleSettings, 'moduleSettings');
     if (!standaloneInput && (scenario['additional-classpath'] !== undefined || settings['additional-classpath'] !== undefined))
       throw new Error('Gatling additional-classpath requires a compiled JAR, Scala source or a source directory');
-    if (Object.keys(settings).some(key => !['path','java-home','maven-repository','additional-classpath','miniperf-read-body-files','properties'].includes(key)))
+    if (Object.keys(settings).some(key => !['version','path','java-home','maven-repository','additional-classpath','miniperf-read-body-files','properties'].includes(key)))
       throw new Error('Unsupported Gatling module option');
+    const legacy = settings.version === '3.9.5';
+    if(settings.version!==undefined && !legacy && settings.version!=='3.13.5')throw Error('Supported Gatling versions are 3.9.5 and 3.13.5');
+    if(legacy && (!standaloneInput?.toLowerCase().endsWith('.jar') || !(await stat(standaloneInput)).isFile()))
+      throw Error('Gatling 3.9.5 requires a compiled simulation JAR');
+    if(legacy && settings['maven-repository']!==undefined) throw Error('Gatling 3.9.5 uses its distribution libraries directly');
     for (const source of [settings.properties,scenario.properties]) {
       const properties=mapping(source,'Gatling properties');
       for (const [key,value] of Object.entries(properties)) {
@@ -97,7 +104,11 @@ class Gatling implements LifecycleInstance {
     if (staged) {
       this.stagedProject = await mkdtemp(join(tmpdir(), 'miniperf-gatling-'));
       let pom = gatlingPom;
-      if (standaloneInput !== undefined) {
+      if (legacy && standaloneInput) {
+        const jars=await stageJars([standaloneInput],project,this.stagedProject,scenario,settings,context.signal);
+        this.legacy=await legacyArgs(project,settings.path ?? process.env.MINIPERF_GATLING_PATH,this.stagedProject,jars,this.className,join(this.dir,'results'),this.bufferSize);
+        this.binary=java ? resolve(project,java,'bin','java') : 'java';
+      } else if (standaloneInput !== undefined) {
         pom = await nativeInputPom(standaloneInput, project, this.stagedProject, scenario, settings, context.signal);
       } else {
         const javaDir = join(this.stagedProject, 'src/test/java');
@@ -119,7 +130,7 @@ class Gatling implements LifecycleInstance {
         });
         await writeFile(join(javaDir,'MiniperfSimulation.java'), source, {mode:0o600});
       }
-      await writeFile(join(this.stagedProject,'pom.xml'), pom, {mode:0o600});
+      if(!legacy)await writeFile(join(this.stagedProject,'pom.xml'), pom, {mode:0o600});
       // The bundled wrapper reads .mvn/local-settings.xml relative to its working directory.
       // -f always directs Maven to the private POM and its own target directory.
       this.project = basename(this.binary) === 'mvnw' && this.binary.includes(sep) ? dirname(this.binary) : this.stagedProject;
@@ -129,7 +140,7 @@ class Gatling implements LifecycleInstance {
   }
   async startup(context: LifecycleContext) {
     if (context.signal.aborted) throw context.signal.reason ?? new Error('Run aborted');
-    const args = ['-o', ...(this.stagedProject ? ['-B', '-f', join(this.stagedProject,'pom.xml')] : []),
+    const args = this.legacy ?? ['-o', ...(this.stagedProject ? ['-B', '-f', join(this.stagedProject,'pom.xml')] : []),
       ...(this.repository ? [`-Dmaven.repo.local=${this.repository}`] : []), 'gatling:test',
       ...(this.bufferSize !== undefined ? [`-Dgatling.data.file.bufferSize=${this.bufferSize}`] : []),
       ...(this.className ? [`-Dgatling.simulationClass=${this.className}`] : []), `-Dgatling.resultsFolder=${join(this.dir,'results')}`, '-Dgatling.noReports=true'];
@@ -149,7 +160,7 @@ class Gatling implements LifecycleInstance {
     if(!this.drained){this.drained=true;const root=join(this.dir,'results');let children:string[]=[];try{children=(await readdir(root,{withFileTypes:true})).filter(entry=>entry.isDirectory()).map(entry=>entry.name);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
       const logs:string[]=[];for(const child of children){const path=join(root,child,'simulation.log');try{if((await stat(path)).isFile())logs.push(path);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
       if(logs.length!==1){if(this.code===0)throw new Error(`Expected one Gatling simulation log, found ${logs.length}`);}
-      else {const size=(await stat(logs[0])).size;if(size>64*1024*1024)throw new Error('Gatling log exceeds 64 MiB limit');const rows=parseGatlingBinary(await readFile(logs[0]));
+      else {const size=(await stat(logs[0])).size;if(size>64*1024*1024)throw new Error('Gatling log exceeds 64 MiB limit');const rows=(this.legacy ? parseGatling395 : parseGatlingBinary)(await readFile(logs[0]));
         if(!rows.length&&this.generated)throw new Error('Generated Gatling simulation produced no request measurements');
         if(!rows.length)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'gatling',message:'Gatling completed without request observations'});
         for(const row of rows){const base={timestamp:row.timestampMs,timestampMs:row.timestampMs,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'gatling',label:row.label,sampleKind:this.generated?'transaction':'request',elapsedMs:row.elapsedMs,evidenceAvailability:'unavailable',groups:row.groups};

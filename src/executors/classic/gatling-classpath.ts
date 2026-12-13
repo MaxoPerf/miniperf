@@ -101,9 +101,16 @@ export async function nativeInputPom(input: string, project: string, stage: stri
   else if (extname(input).toLowerCase() === '.jar') jars.push(input);
   else throw new Error('Gatling standalone input requires a compiled JAR, Scala source or source directory');
 
+  const staged=await stageJars(jars,project,stage,scenario,module,signal);
+  const dependencies = staged.map((path,i)=>`<dependency><groupId>local.miniperf.inputs</groupId><artifactId>input-${i}</artifactId><version>1</version><scope>system</scope><systemPath>\${project.basedir}/${path}</systemPath></dependency>`);
+  const pom = gatlingPom.replace('</dependencies>',dependencies.join('\n') + '</dependencies>');
+  return scala ? pom.replace('</plugins>',scalaPlugin+'</plugins>') : pom;
+}
+
+export async function stageJars(jars:string[],project:string,stage:string,scenario:Obj,module:Obj,signal:AbortSignal){
   jars.push(...await dependencyJars(project,scenario['additional-classpath']), ...await dependencyJars(project,module['additional-classpath']));
   const unique = new Set<string>();
-  const dependencies: string[] = [];
+  const staged: string[] = [];
   await mkdir(join(stage,'lib'));
   for (const jar of jars) {
     signal.throwIfAborted();
@@ -112,10 +119,9 @@ export async function nativeInputPom(input: string, project: string, stage: stri
     const id = 'input-' + unique.size;
     unique.add(path);
     await copyFile(path,join(stage,'lib',id+'.jar'));
-    dependencies.push(`<dependency><groupId>local.miniperf.inputs</groupId><artifactId>${id}</artifactId><version>1</version><scope>system</scope><systemPath>\${project.basedir}/lib/${id}.jar</systemPath></dependency>`);
+    staged.push('lib/'+id+'.jar');
   }
-  const pom = gatlingPom.replace('</dependencies>',dependencies.join('\n') + '</dependencies>');
-  return scala ? pom.replace('</plugins>',scalaPlugin+'</plugins>') : pom;
+  return staged;
 }
 
 export async function nativeInputFailure(directory: string, selected: string, generated = false) {
@@ -136,6 +142,7 @@ export async function nativeInputFailure(directory: string, selected: string, ge
     const source = /Feeder csv\(miniperf-data-(\d+)\.csv\) is now empty, stopping engine/.exec(tail);
     return source ? `Gatling data source ${Number(source[1]) + 1} exhausted its queue` : undefined;
   }
+  if (/NoSuchMethodError: .*io\.gatling\./.test(tail)) return 'Gatling simulation API mismatch. Check the JAR build version and modules.gatling.version';
   if (tail.includes('more than 1 simulation is available')) return 'Ambiguous Gatling simulations. Set scenario.simulation to the fully qualified class name';
   if (tail.includes('No simulations to run')) return 'No Gatling simulation found on the staged classpath';
   if (selected && (tail.includes('ClassNotFoundException: ' + selected) || tail.includes('Class ' + selected + ' not found')))

@@ -32,7 +32,7 @@ const profiles = {
     ['gatling-correlation', '^generated Gatling ', 7],
     ['gatling-feeders-cli', '^generated Gatling ', 3],
     ['gatling-generated-cli', '^(generated Gatling CLI|default Gatling load)', 3],
-    ...['JAR selects','source directory','rejects ambiguous','compiles Scala'].map(mode =>
+    ...['3[.]9[.]5 runs','JAR selects','source directory','rejects ambiguous','compiles Scala'].map(mode =>
       ['gatling-native-inputs', '^standalone Gatling ' + mode, 1]),
     ['classic-grinder', '^native Grinder', 1],
     ['native-load-cli', '^CLI launches native (gatling|grinder) ', 2],

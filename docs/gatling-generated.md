@@ -178,6 +178,30 @@ Each extractor accepts a nonempty string `default` for a missing match. With an 
 
 Each HTTP request record in a generated simulation contributes one transaction with its native completion timestamp, duration, label and verdict. This makes request failures visible to transaction-based pass/fail criteria. A generated check name identifies authored assertion failures. The pinned native default status check identifies HTTP-code failures and their observed code. Other KO reasons remain observed failures with an unknown class. The log carries overall elapsed time and the first native failure message. It supplies no failed-exchange body or separate connection/first-byte timing. Raw Java simulations continue to report the native request tier.
 
+## Run a JAR compiled against Gatling 3.9.5
+
+If a compiled simulation reports a Gatling `NoSuchMethodError`, check the version in the project's build file. A simulation compiled against 3.9.5 can load on 3.13.5 and still fail when it constructs a scenario. For a trusted 3.9.5 JAR, unpack the Gatling 3.9.5 distribution, install JDK 21 and point MiniPerf at both.
+
+```yaml
+modules:
+  gatling:
+    version: "3.9.5"
+    path: /opt/gatling-charts-highcharts-bundle-3.9.5
+    javaHome: /opt/jdk-21
+execution:
+  - executor: gatling
+    scenario: checkout
+scenarios:
+  checkout:
+    script: compiled/catalog.jar
+    simulation: catalog.Checkout
+    additionalClasspath: [shared-libraries]
+```
+
+Run `miniperf -n suite.yml`. The simulation defines its own destinations and load. Inspect them before running. Omit `simulation` if the input JAR contains exactly one concrete simulation. Both `java-home` and `additional-classpath` are also accepted. Use only one spelling per option.
+
+MiniPerf stages the input and dependency JARs in a private directory. The JDK runs a small Java source launcher against the distribution libraries and writes a 3.9.5 text log. The native reader keeps grouped requests, timestamps and failure messages. Review the Gatling artifact directory for stdout, stderr and the native log. This path requires no Maven repository. It accepts compiled JARs only. Leave `version` unset for the default 3.13.5 Maven path, including generated HTTP, source trees and current JARs.
+
 ## Run a compiled JAR or a source tree
 
 Use `script` for the JAR, Java source directory, Scala source directory, or individual Scala file. `simulation` selects the fully qualified class. When omitted, Gatling selects a single simulation on its assembled classpath. Batch mode reports an error if several simulations qualify.

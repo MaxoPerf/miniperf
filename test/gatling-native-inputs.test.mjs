@@ -16,7 +16,7 @@ const javaHome = process.env.MINIPERF_GATLING_JAVA_HOME;
 const repository = process.env.MINIPERF_GATLING_MAVEN_REPOSITORY;
 const live = {timeout:140_000, skip:bundle && javaHome && repository ? false : 'requires the offline Gatling Maven bundle and JDK'};
 
-async function fixture(t) {
+async function fixture(t, legacy) {
   const root = await mkdtemp(join(tmpdir(), 'native-gatling-inputs-'));
   t.after(() => rm(root,{recursive:true,force:true}));
   const temp = join(root,'tmp');
@@ -69,9 +69,9 @@ public class Other extends Simulation {{
 }}`);
   // Compile independently of the adapter and its generated POM.
   const official = join(repository,'io/gatling');
-  const gatlingJars=['gatling-core-java','gatling-http-java','gatling-core','gatling-http','gatling-commons']
+  const gatlingJars=legacy ? [join(legacy,'lib','*')] : ['gatling-core-java','gatling-http-java','gatling-core','gatling-http','gatling-commons']
     .map(name=>join(official,name,'3.13.5',name+'-3.13.5.jar'));
-  await run(javac,['--release','11','-classpath',[dependency,...gatlingJars,join(repository,'org/scala-lang/scala-library/2.13.16/scala-library-2.13.16.jar')].join(delimiter),
+  await run(javac,['--release','11','-classpath',[dependency,...gatlingJars,...(legacy?[]:[join(repository,'org/scala-lang/scala-library/2.13.16/scala-library-2.13.16.jar')])].join(delimiter),
     '-d',classes,primary,second]);
   await copyFile(join(source,'resources','witness.txt'),join(classes,'witness.txt'));
   await run(jar,['--create','--file',join(root,'multiple.jar'),'-C',classes,'.']);
@@ -182,4 +182,26 @@ class Selected extends Simulation {
   assert.notEqual(invalid.code,0);
   assert.match(invalid.output,/missingFixtureSymbol|Scala compilation failed/i);
   assert.equal(hits.length,2);
+});
+
+const legacy = process.env.MINIPERF_GATLING_395;
+test('standalone Gatling 3.9.5 runs older bytecode and rejects ambiguous or mismatched inputs',
+  {...live,skip:legacy?live.skip:'requires Gatling 3.9.5'},async t=>{
+  const {checkPositive,launch,hits,dependency,extra}=await fixture(t,legacy);
+  const settings={version:'3.9.5',path:legacy,javaHome,additionalClasspath:[extra]};
+  await checkPositive('named',{script:'multiple.jar',simulation:'catalog.Selected',additionalClasspath:[dependency]},settings);
+  await checkPositive('auto',{script:'one.jar','additional-classpath':[dependency]},{...settings,path:join(legacy,'bin/gatling.sh')});
+  for(const [id,spec,options,reason] of [
+    ['ambiguous',{script:'multiple.jar',additionalClasspath:[dependency]},settings,/ambiguous/i],
+    ['missing',{script:'one.jar',simulation:'catalog.Missing'},settings,/catalog.Missing/],
+    ['wrong-input',{script:'source'},settings,/compiled simulation JAR/],
+    ['wrong-runtime',{script:'one.jar'},{...settings,path:bundle},/Expected the Gatling 3.9.5/],
+    ['unknown',{script:'one.jar'},{...settings,version:'3.9.6'},/Supported Gatling versions/],
+    ['duplicates',{script:'one.jar'},{...settings,'java-home':javaHome},/javaHome.*java-home|java-home.*javaHome/],
+  ]){
+    const result=await launch(id,spec,options);
+    assert.notEqual(result.code,0,id);
+    assert.match(result.cliOutput,reason);
+    assert.equal(hits.length,2);
+  }
 });

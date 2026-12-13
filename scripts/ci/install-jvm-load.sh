@@ -26,6 +26,9 @@ acquire() {
 
 acquire gatling.zip io/gatling/highcharts/gatling-charts-highcharts-bundle/3.13.5/gatling-charts-highcharts-bundle-3.13.5.zip \
   fdd75671381cac8919f94fca835f2fb08607e88ee2d72fee91a4108c1f10cb19
+acquire gatling-3.9.5.zip io/gatling/highcharts/gatling-charts-highcharts-bundle/3.9.5/gatling-charts-highcharts-bundle-3.9.5-bundle.zip \
+  a2be52b221ab31b60a8d46a8ed42451f9f43af90ad37af8adebcd7eac880cc53
+echo "MINIPERF_GATLING_395=$RUNNER_TEMP/gatling-charts-highcharts-bundle-3.9.5" >> "$GITHUB_ENV"
 acquire grinder.zip net/sf/grinder/grinder/3.11/grinder-3.11-binary.zip \
   fa71e8e47d6ab7f3401b91f0087c20d6964e08712e303faeb1f12ea6e5d25ccd
 
