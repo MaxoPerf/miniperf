@@ -238,9 +238,13 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
     if (!panel.renderView) return {id, title:id, render:async () => await panel.render?.(context) ?? ''};
     const owner = resolved.find(plugin => id.startsWith(plugin.id + ':'))!;
     return {id, title:id, async render(selection, dismissed) {
-      const signal = AbortSignal.any([dismissed, context.signal, AbortSignal.timeout(5000)]);
+      const deadline = AbortSignal.timeout(5000);
+      const signal = AbortSignal.any([dismissed, context.signal, deadline]);
       const output = await callExtensionWorker(new URL('./terminal/panel-worker.js', import.meta.url),
-        {projectDir:options.projectDir, packageName:owner.package, id, selection}, signal);
+        {projectDir:options.projectDir, packageName:owner.package, id, selection}, signal).catch(error => {
+          if (deadline.aborted && error === deadline.reason) throw new Error('Panel timed out after 5 seconds');
+          throw error;
+        });
       if (typeof output !== 'string') throw new Error('Panel must return text');
       return output;
     }};

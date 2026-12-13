@@ -70,10 +70,10 @@ function exchangeScope(window: TerminalWindow, filter: TerminalFilter): boolean 
 /** Render a read-only selection of the canonical result population. */
 export function renderTerminal(state: TerminalState, columns = 80, rows = 24): string {
   const index = state.aggregator.scopeIndex(state.tier ?? 'transaction',state.filter);
-  return renderScope(state,index,columns,rows);
+  return renderScope(state,index,columns,rows).text;
 }
 
-function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['scopeIndex']>, columns: number, rows: number): string {
+function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['scopeIndex']>, columns: number, rows: number) {
   columns = Math.max(20,Math.floor(columns)); rows = Math.max(5,Math.floor(rows));
   const aggregate = state.aggregator;
   const tier = state.tier ?? 'transaction';
@@ -159,7 +159,6 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
       }
     }
   }
-  if((state.detail || state.explain) && state.detailScroll) details.splice(1,Math.min(state.detailScroll,Math.max(0,details.length-2)));
   const wide = columns >= 120;
   const available = Math.max(0,rows - lines.length - 1);
   const panel = state.panelText?.split('\n').slice(0,Math.floor(available / 3)) ?? [];
@@ -176,11 +175,17 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
     const stats = id === selected ? detail! : aggregate.snapshot({...scoped, scenarioId:id});
     table.push(`${id===selected?'>':' '} ${pad(bucket.scenarioRef ?? id,22)} ${pad(bucket.multipleExecutors ? 'Multiple' : bucket.executor,12)} ${pad(count(stats),11)} ${ms(stats.selectionUnavailable ? null : stats.p95Ms)}`);
   }
+  // The selected scenario heading stays pinned. Clamp the live offset too so one
+  // reverse keystroke works after holding the scroll key or enlarging the window.
+  const detailRows = wide ? contentRows : Math.max(0,contentRows-table.length-1);
+  const maxScroll = Math.max(0,details.length - Math.max(2,detailRows));
+  const scroll = state.detail || state.explain ? Math.min(maxScroll,Math.max(0,state.detailScroll ?? 0)) : 0;
+  details.splice(1,scroll);
   if (wide) {
     const left=Math.floor(columns*.56), right=columns-left-3;
     for(let i=0;i<Math.min(contentRows,Math.max(table.length,details.length));i++) lines.push(`${pad(table[i]??'',left)} | ${fit(details[i]??'',right)}`);
   } else {
-    lines.push(...table,'',...details.slice(0,Math.max(0,contentRows-table.length-1)));
+    lines.push(...table,'',...details.slice(0,detailRows));
   }
   if(panel.length)lines.push('',...panel);
   const leave = ['completed','failed','saved'].includes(state.status) ? 'q exit' : 'q stop';
@@ -193,7 +198,8 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
   while (hints.length>2 && width([...hints,leave].join('  '))>columns) hints.pop();
   const footerKeys = [...hints,leave].join('  ');
   lines.push('',footerKeys);
-  const footer=lines.pop()!; return [...lines.slice(0,rows-1),footer].map(line=>fit(line,columns)).join('\n');
+  const footer=lines.pop()!;
+  return {scroll, text:[...lines.slice(0,rows-1),footer].map(line=>fit(line,columns)).join('\n')};
 }
 
 function keyboardHelp(hasControls:boolean, query: string, status: TerminalStatus, columns: number, rows: number): string {
@@ -238,9 +244,11 @@ export function attachTerminal(options: TerminalOptions) {
       if ((detail || explain) && scenario && !scenario.multipleExecutors && exchangeScope(window,filter) && options.evidenceEnabled) {
         try { evidence = options.evidence?.(); } catch(error) { evidenceError=error instanceof Error ? error.message : String(error); }
       }
-      base = renderScope({hasControls:Boolean(options.controls),aggregator:options.aggregator,runVerdict:options.runVerdict,status,filter,tier,window,selectedId,evidence,evidenceError,
+      const rendered = renderScope({hasControls:Boolean(options.controls),aggregator:options.aggregator,runVerdict:options.runVerdict,status,filter,tier,window,selectedId,evidence,evidenceError,
         evidenceEnabled:options.evidenceEnabled,evidenceNotice:options.evidenceNotice,detail,explain,detailScroll,evidenceIndex,panelText},
         index,output.columns || 80,output.rows || 24);
+      base = rendered.text;
+      detailScroll = rendered.scroll;
     }
     let view = controls.open ? controls.lines(output.rows || 24).map(line=>fit(line,output.columns || 80)).join('\n') : base;
     if (helpOpen) view = keyboardHelp(Boolean(options.controls),helpQuery,status,output.columns || 80,output.rows || 24);

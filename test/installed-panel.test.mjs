@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 
@@ -26,6 +26,11 @@ export default {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,8000);
         return 'stale stalled reply';
       }},
+      crashed:{renderView(){
+        if (isMainThread) throw new Error('workload thread used for rendering');
+        console.error('private worker marker');
+        process.exit(17);
+      }},
       oversized:{renderView(){return 'x'.repeat(16385)}},
       legacy:{render(ctx){return 'legacy lifecycle '+typeof ctx.emit}},
     }
@@ -37,8 +42,8 @@ import os,pty,fcntl,termios,struct,select,subprocess,sys,time
 from pathlib import Path
 master,slave=pty.openpty()
 fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',48,160,0,0))
+original=termios.tcgetattr(slave)
 p=subprocess.Popen(sys.argv[1:],stdin=slave,stdout=slave,stderr=slave)
-os.close(slave)
 data=b''
 def until(ready, description):
     global data
@@ -61,16 +66,26 @@ try:
     until(lambda:Path('entered').is_file(),'worker entry')
     before=Path('ticks').stat().st_size
     until(lambda:Path('ticks').stat().st_size >= before+3,'workload continues during stalled render')
+    until(lambda:b'probe:stalled: Panel timed out after 5 seconds' in data,'timeout diagnostic')
+    key(b'p',b'Extension exited before replying (status 17)')
+    assert b'private worker marker' not in data
     key(bytes([27]),b'Transactions: Passed')
     key(b'p',b'Panel output exceeds 16 KiB')
     key(b'p',b'legacy lifecycle function')
+    Path('entered').unlink()
+    key(b'p',b'population passed transaction')
+    key(b'p',b'probe:stalled: loading')
+    until(lambda:Path('entered').is_file(),'second worker entry')
+    key(bytes([27]),b'Transactions: Passed')
     assert b'stale stalled reply' not in data
     Path('finished').touch()
     until(lambda:bytes([27])+b'[?1049l' in data,'terminal restoration')
     assert p.wait(timeout=12)==0
+    assert termios.tcgetattr(slave)==original
 finally:
     if p.poll() is None: p.kill()
     p.wait()
+    os.close(slave)
     os.close(master)
 `;
 
@@ -82,8 +97,10 @@ test('installed views use the terminal selection, isolate blocking work and leav
   await writeFile(join(source,'package.json'),JSON.stringify({name:'panel-probe',version:'1.0.0',type:'module',exports:'./index.js'}));
   await writeFile(join(source,'index.js'),plugin);
   await writeFile(join(project,'package.json'),'{"name":"consumer","version":"1.0.0","private":true}');
-  execFileSync('npm',['pack','--silent','--pack-destination',dir],{cwd:source});
-  execFileSync('npm',['install','--offline','--ignore-scripts','--no-audit','--no-fund',join(dir,'panel-probe-1.0.0.tgz')],{cwd:project});
+  const pack=cwd=>join(dir,execFileSync('npm',['pack','--silent','--ignore-scripts','--pack-destination',dir],{cwd,encoding:'utf8'}).trim());
+  execFileSync('npm',['install','--prefer-offline','--ignore-scripts','--no-audit','--no-fund',
+    pack(resolve('packages/sdk')),pack(resolve('.')),pack(source)],{cwd:project});
+  const cli=join(project,'node_modules/@maxoperf/miniperf/dist/cli.js');
   await writeFile(join(project,'run.yml'),`settings:
   artifacts-dir: artifacts
   check-interval: 50ms
@@ -94,6 +111,9 @@ execution:
 scenarios:
   cart: {}
 `);
-  const result=spawnSync('python3',['-c',drive,process.execPath,resolve('dist/cli.js'),'run.yml'],{cwd:project,encoding:'utf8',timeout:45000});
+  const result=spawnSync('python3',['-c',drive,process.execPath,cli,'run.yml'],{cwd:project,encoding:'utf8',timeout:45000});
   assert.equal(result.status,0,result.stderr || result.error?.message);
+  const {summary}=JSON.parse(execFileSync(process.execPath,[cli,'inspect','artifacts'],{cwd:project,encoding:'utf8'}));
+  assert.equal(summary.count,(await stat(join(project,'ticks'))).size);
+  assert.equal(summary.p95Ms,17);
 });

@@ -32,3 +32,20 @@ test('a normal plain YAML run emits append-only results, its real verdict, and n
   assert.match(saved,/passed transactions 1, known failures 0, p95 10 ms/);
   assert.doesNotMatch(saved,/\x1b/);
 });
+
+test('plain output identifies combined executors and matches interactive tail latency',async()=>{
+  const {ResultAggregator}=await import('../dist/results.js');
+  const {plainSummary,plainScenarios}=await import('../dist/terminal/plain.js');
+  const {renderTerminal}=await import('../dist/terminal/index.js');
+  const aggregate=new ResultAggregator();
+  for(const [executor,count,ms,outcome] of [['one',98,10,'passed'],['two',2,800,'failed_error_code']]){
+    const row={schema_version:1,source_kind:'kpi',timestamp:100,scenario_id:'cart',executor,label:'pay',
+      sample_kind:'transaction',count,sum_rt_ms:count*ms,sumsq_rt_ms:count*ms*ms,min_rt_ms:ms,max_rt_ms:ms,rt_hist:{[ms]:count}};
+    aggregate.addHistoricalRows([{...row,outcome:'all'},{...row,outcome}]);
+  }
+  const screen=renderTerminal({status:'saved',tier:'transaction',filter:'all',window:'all',selectedId:'cart',aggregator:aggregate},160,48);
+  assert.match(screen,/Multiple/);
+  assert.match(screen,/p95 10 ms.*p99 800 ms/);
+  assert.deepEqual(plainScenarios(aggregate,'all'),['cart (Multiple): 100 transactions, p95 10 ms, p99 800 ms, known failures 2']);
+  assert.equal(plainSummary(aggregate,'all'),'all transactions 100, known failures 2, p95 10 ms, p99 800 ms');
+});

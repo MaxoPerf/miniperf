@@ -4,19 +4,26 @@ import type { ResultAggregator, SampleKind, SampleOutcome } from '../results.js'
 type Population = SampleOutcome | 'all';
 const printable = (text: string) => displayNames(text).replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
 
+function describe(stats: ReturnType<ResultAggregator['snapshot']>) {
+  const available = (value: number | null, unit = '') =>
+    stats.selectionUnavailable || value === null ? 'unavailable' : value + unit;
+  return {
+    count: available(stats.count),
+    failures: 'known failures ' + available(stats.knownFailures),
+    latency: `p95 ${available(stats.p95Ms, ' ms')}, p99 ${available(stats.p99Ms, ' ms')}`,
+  };
+}
+
 export function plainSummary(aggregate: ResultAggregator, outcome: Population, tier: SampleKind = 'transaction'): string {
-  const result = aggregate.snapshot({outcome,sampleKind:tier});
-  const count = result.selectionUnavailable ? 'unavailable' : String(result.count);
-  const latency = result.p95Ms === null ? 'unavailable' : `${result.p95Ms} ms`;
-  const failures = result.selectionUnavailable ? 'unavailable' : result.knownFailures;
-  return `${outcome} ${tier}s ${count}, known failures ${failures}, p95 ${latency}`;
+  const {count, failures, latency} = describe(aggregate.snapshot({outcome,sampleKind:tier}));
+  return `${outcome} ${tier}s ${count}, ${failures}, ${latency}`;
 }
 
 export function plainScenarios(aggregate: ResultAggregator, outcome: Population, tier: SampleKind = 'transaction'): string[] {
   return [...aggregate.sampleIndex(tier,outcome).scenarios].sort(([a],[b]) => a.localeCompare(b)).map(([id,scenario]) => {
-    const stats = aggregate.snapshot({scenarioId:id,outcome,sampleKind:tier});
-    const count = stats.selectionUnavailable ? 'unavailable' : String(stats.count);
-    return `${printable(scenario.scenarioRef ?? id)} (${printable(scenario.executor)}): ${count} ${tier}s, p95 ${stats.p95Ms === null ? 'unavailable' : stats.p95Ms+' ms'}`;
+    const {count, failures, latency} = describe(aggregate.snapshot({scenarioId:id,outcome,sampleKind:tier}));
+    const executor = scenario.multipleExecutors ? 'Multiple' : printable(scenario.executor);
+    return `${printable(scenario.scenarioRef ?? id)} (${executor}): ${count} ${tier}s, ${latency}, ${failures}`;
   });
 }
 

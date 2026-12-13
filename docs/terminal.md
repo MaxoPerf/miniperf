@@ -4,7 +4,7 @@ The interactive view shows counts, p95 and p99 from the run’s result aggregato
 
 To start a run with failed transactions excluded, use `miniperf --exclude-failed-transactions test.yml`. You can also save `filter: passed` under `modules.console`. The available values are `all`, `passed`, `failed_error_code` and `failed_assertion`. The initial population applies to interactive and plain output. Run verdicts and the retained KPI and error records still include every observed outcome.
 
-For a screen reader or an append-only terminal transcript, run `miniperf -o modules.console.mode=plain test.yml`. Progress lines show the transaction count, known failures and p95. The final line for each scenario uses the same filtered populations as the interactive display. A saved run supports `miniperf inspect DIR --plain --exclude-failed-transactions`. Include `--show-evidence` to print retained exchanges for the selected failure population. Plain mode leaves the keyboard and terminal screen under the caller’s control.
+For a screen reader or an append-only terminal transcript, run `miniperf -o modules.console.mode=plain test.yml`. Progress lines show the transaction count, known failures, p95 and p99. The final line for each scenario shows the same measurements for that scenario. If two executors contribute transactions to one scenario, the transcript labels the combined row `Multiple`. A saved run supports `miniperf inspect DIR --plain --exclude-failed-transactions`. Include `--show-evidence` to print retained exchanges for the selected failure population. Plain mode leaves the keyboard and terminal screen under the caller’s control.
 
 On color terminals, the status heading and selected row have visual emphasis. `NO_COLOR=1` uses the same text and selection marker without color. The scenario list scrolls around the selected row to leave room for details on compact terminals.
 
@@ -25,6 +25,26 @@ The latest second follows the selected tier across all outcomes. For example, sw
 Press `a` in the results view to compare the same scenario and time window across all samples and passing samples. Each p95 comes from its own merged histogram. The explanation also shows the selected cohort’s known failures and any unavailable verdicts. For whole-run failure scopes with exchange capture enabled, it counts retained error-group and related-sample roles. Several roles can refer to one exchange. In saved runs, `--show-evidence` enables these role counts. The action runs locally and shows no request or response content. Use `[` and `]` to scroll the detail pane.
 
 Press `e` to open a captured exchange for a whole-run failure in the selected tier when capture is enabled. Captures carry scenario, executor and label identity. A narrower time window, the passed filter or a scenario shared by multiple executors leaves exchange details unavailable. Press `p` to cycle extension panels. Press `q` to stop an active run, then `y` to confirm or `n` or Escape to cancel. Ctrl-C requests a stop immediately.
+
+## Diagnose a slow extension panel
+
+Press `p` during a live run to open an installed panel. The panel receives a snapshot of the current selection. Press Escape to dismiss it or `p` to move to the next panel. If the panel times out, the workload continues. Check the saved count with `miniperf inspect DIR --plain` after the run.
+
+For a new plugin, define `contributions.panels` with a `renderView` function. MiniPerf runs each view in a worker with a five-second deadline and a 16 KiB text limit. Check the abort signal before starting expensive work. A worker exit or oversized response appears inside the panel. Install only trusted plugins. Legacy `render(context)` runs in the workload process and can block collection.
+
+```js
+const panels = {
+  latency: {
+    renderView(view, signal) {
+      signal.throwIfAborted();
+      const p99 = view.p99Ms === null ? 'unavailable' : view.p99Ms + ' ms';
+      return `${view.sampleKind} (${view.outcome}) p99 ${p99}`;
+    }
+  }
+};
+```
+
+## Embed the terminal
 
 Call `attachTerminal({ aggregator, onStop })`, add observations to that same aggregator, and call `refresh()` after updates. Call `finish('completed')` or `finish('failed')`, then `dispose()` after cleanup to restore raw mode and the original screen. Optional `evidence` returns validated, already-redacted items; `evidenceEnabled` must be true before bodies display. Optional panels provide `{id, title, render, dispose?}`; their rendering runs asynchronously and failures appear in the panel. The caller owns evidence access, lifecycle cancellation, control authorization and sample aggregation.
 

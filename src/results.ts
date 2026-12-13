@@ -203,7 +203,7 @@ export class ResultAggregator {
       if (!scenario) {
         scenario = {scenarioRef:ref,executor,labels:new Set()};
         scenarios.set(id,scenario);
-      } else if (seconds && scenario.executor !== executor) {
+      } else if (scenario.executor !== executor) {
         scenario.multipleExecutors = true;
       }
       if (kind !== tier) return;

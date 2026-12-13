@@ -157,3 +157,23 @@ test('terminal refreshes native observations before first preview and again befo
  const controls={targets:()=>[target],refreshSnapshots:async()=>{calls++;target.observed={vus:calls===1?2:5}},command:async(...a)=>sent.push(a)};
  const ui=attachTerminal({aggregator:aggregate(),input,output,controls});ui.refresh();input.emit('data',Buffer.from('c'));await new Promise(r=>setImmediate(r));assert.equal(target.observed.vus,2);input.emit('data',Buffer.from('3\ry'));await new Promise(r=>setImmediate(r));assert.equal(calls,2);assert.equal(sent.length,0);assert.match(output.text,/supports increases only/);ui.dispose();
 });
+
+test('exchange scrolling stops at the last full page and clamps on resize',t=>{
+  const input=Object.assign(new EventEmitter(),{isTTY:true,setRawMode(){},resume(){},pause(){}});
+  let frame='';
+  const output=Object.assign(new EventEmitter(),{isTTY:true,columns:80,rows:24,write(text){frame=text;return true;}});
+  const body_text=Array.from({length:24},(_,i)=>'payload line '+i).join('\n');
+  const evidence=[{scenario_id:'cart',scenario_ref:'cart',label_id:'checkout',executor:'jmeter',sample_label:'checkout',
+    response_code:'503',response_message:'unavailable',role:'first',request:{method:'GET',url:'/checkout',body_text:null},
+    response:{status:503,body_text,body_bytes:body_text.length,body_availability:'captured',body_encoding:'utf-8'}}];
+  const ui=attachTerminal({aggregator:aggregate(),input,output,onStop(){},evidenceEnabled:true,evidence:()=>evidence});
+  t.after(()=>ui.dispose());
+  input.emit('data',Buffer.from('e'+']'.repeat(60)));
+  assert.match(frame,/payload line 23/);
+  assert.match(frame,/payload line 22/);
+  input.emit('data',Buffer.from('['));
+  assert.doesNotMatch(frame,/payload line 23/);
+  output.columns=160;output.rows=48;output.emit('resize');
+  assert.match(frame,/Response status: 503/);
+  assert.match(frame,/payload line 23/);
+});

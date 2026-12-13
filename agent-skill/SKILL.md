@@ -192,6 +192,11 @@ Disable local exchange snapshots with `settings.captureErrorBodies: false` or
 inspection. Managed workers use the assigned capture policy. Counts and failure
 criteria apply even when bodies are unavailable.
 
+Use `miniperf inspect DIR --plain` for a readable transcript with counts, known
+failures, p95 and p99. A `Multiple` row combines executors. Avoid attributing its
+latency to one executor. For automation, read the redirected JSON from
+`miniperf inspect DIR`. Check the run verdict separately from panel timeouts.
+
 Use `results_explain` on KPI LDJSON. State the scenario, sample kind, outcome, count
 and p95 in milliseconds. Preserve unavailable values as unknown. Use `evidence_list`
 and `evidence_detail` on a saved evidence JSON file. Omit both filters to list all
