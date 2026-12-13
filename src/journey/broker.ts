@@ -101,7 +101,9 @@ export async function brokerStep(broker:Broker,runId:string,runnerId:string,node
     if(hello.schemaVersion!==2||hello.runId!==runId||hello.runnerId!==runnerId||
        grant?.id!==stepId||grant.mode!==mode||grant.op!==(mode==='act'?'click':mode)||
        !Array.isArray(grant.refs)||grant.refs.length||!Array.isArray(grant.origins)||
-       !(grant.origins.includes(origin)||(grant.origins.length===1&&grant.origins[0]==='*')))
+       grant.input!==(mode==='type'?'worker':undefined)||
+       grant.variable!==(mode==='read'?'worker':undefined)||
+       !grant.origins.includes(origin)||grant.origins.includes('*'))
       throw new RuntimeFailure('NOT_AUTHORIZED');
     let index=0,receipt:Receipt|undefined;
     const provider:Evaluator={async decide(_instruction,evidence,stepSignal){

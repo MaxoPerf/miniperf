@@ -155,3 +155,21 @@ test('broker checks the resolved origin of a managed public URL before receiving
   assert.equal(frames[3].body.outcome,'passed');
   assert.doesNotMatch(JSON.stringify(frames)+stdout,/private-sentinel/);
 });
+
+test('managed value operations require worker markers and exact approved origins',linux,async t=>{
+  const {state,broker,frames}=await fixture(t);
+  const page={url:()=>origin+'/checkout'};
+  for(const mode of ['type','read']){
+    const field=mode==='type'?'input':'variable';
+    const allowed={...grant.node,mode,op:mode,[field]:'worker'};
+    const run=fn=>brokerStep(broker,'run','worker',{...node,mode},page,t.signal,assert.fail,fn);
+    state.hello={...grant,node:allowed};
+    assert.equal(await run(async()=>true),true);
+    for(const patch of [{[field]:'otherValue'},{[field]:undefined},{origins:['*']},{origins:[origin,'*']},
+      {[mode==='type'?'variable':'input']:'worker'}]){
+      state.hello={...grant,node:{...allowed,...patch}};
+      await assert.rejects(run(assert.fail),/NOT_AUTHORIZED/);
+    }
+  }
+  assert.ok(frames.every(frame=>!frame.operation));
+});
