@@ -196,3 +196,96 @@ test('no grant or initial values reach a server with the wrong identity',linux,a
   }finally{await new Promise(done=>endpoint.close(done));}
   assert.equal(bytes,0);
 });
+
+test('supervisor relays isolated CLI sockets and refuses a different runner before joining',linux,async t=>{
+  const {relayJourneyWorker}=await import('@maxoperf/miniperf');
+  assert.equal(typeof relayJourneyWorker,'function');
+  const {spawn}=await import('node:child_process');
+  const root=await mkdtemp(join(tmpdir(),'mp-relay-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const {hub,ca,clients}=await fixture(t);
+  const manifest=join(root,'manifest.json');
+  await writeFile(manifest,JSON.stringify({version:1,scenarios:[
+    {executor:'journey',scenarioRef:'handoff',executionIndex:0,scenarioId:'scn-0000000001',artifactStem:'00-scn-0000000001'},
+  ]}));
+  async function run(index,override={}){
+    const runnerId=runnerIds[index];
+    const child=spawn(process.execPath,[resolve('dist/cli.js'),'run',resolve('examples/journey/shared-workers.yaml'),
+      '--json','--frozen','--worker-partition',index+'/2','--output',join(root,'out-'+index)],{
+      cwd:root,signal:t.signal,timeout:14000,killSignal:'SIGKILL',stdio:['ignore','pipe','pipe','ignore','pipe'],
+      env:{PATH:process.env.PATH,HOME:root,MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerId,
+        MAXOPERF_SCENARIO_MANIFEST:manifest,MAXOPERF_SHARED_FD:'4',...override}
+    });
+    let stdout='',stderr='';
+    child.stdout.on('data',chunk=>{stdout+=chunk;});
+    child.stderr.on('data',chunk=>{stderr+=chunk;});
+    const relay=relayJourneyWorker(child.stdio[4],{tls:{host,port:hub.port,serverName,ca,...clients[index]},
+      token:hub.tokens[index]},{runId,runnerId,partition:{index,count:2}},t.signal);
+    try {
+      const [code]=await once(child,'close');
+      assert.doesNotMatch(stdout+stderr,/PRIVATE KEY/);
+      for(const token of hub.tokens)assert.ok(!(stdout+stderr).includes(token));
+      return {code,stdout,stderr};
+    }finally{relay.close();}
+  }
+  for(const override of [{MAXOPERF_RUNNER_ID:'east'},{MAXOPERF_SHARED_FD:'3'},{MAXOPERF_SHARED_SOCKET:'/unused'}]){
+    const rejected=await run(0,override);
+    assert.equal(rejected.code,1,rejected.stderr);
+    assert.match(rejected.stderr,/shared coordinator/i);
+  }
+  const results=await Promise.all([run(0),run(1)]);
+  for(const {code,stdout,stderr} of results){
+    assert.equal(code,0,stderr);
+    assert.equal(JSON.parse(stdout).completed,1);
+  }
+});
+
+test('revoking a supervisor relay breaks the roster and interrupts a remote wait',linux,async t=>{
+  const {relayJourneyWorker}=await import('@maxoperf/miniperf');
+  const {createServer}=await import('node:net');
+  const {hub,ca,clients,worker}=await fixture(t);
+  const controller=new AbortController();
+  const identity={runId,runnerId:runnerIds[0],partition:{index:0,count:2}};
+  const server=createServer(socket=>relayJourneyWorker(socket,{
+    tls:{host,port:hub.port,serverName,ca,...clients[0]},token:hub.tokens[0],
+  },identity,controller.signal));
+  server.listen(0,host);
+  await once(server,'listening');
+  t.after(()=>{controller.abort();server.close();});
+  const peer=createConnection(server.address().port,host);
+  peer.on('error',()=>peer.destroy());
+  t.after(()=>peer.destroy());
+  const hello=Buffer.from(JSON.stringify({runId,runnerId:runnerIds[0],index:0,count:2,
+    digest:'a'.repeat(64),initial:{tickets:40},id:0})+'\n');
+  peer.write(hello.subarray(0,20));
+  peer.write(hello.subarray(20));
+  const [other]=await Promise.all([worker(1),once(peer,'data')]);
+  const pending=assert.rejects(other.apply({action:'pop',name:'empty',timeoutMs:60000}),/coordinator/);
+  await other.apply({action:'snapshot'});
+  const closed=once(peer,'close');
+  controller.abort();
+  await Promise.all([pending,closed]);
+  assert.ok(other.signal.aborted);
+});
+
+test('the SDK launcher example completes both frozen partitions with private descriptors',linux,async t=>{
+  const {launchPartition}=await import('../examples/journey/shared-relay.mjs');
+  const {hub,ca,clients}=await fixture(t);
+  const root=await mkdtemp(join(tmpdir(),'mp-relay-example-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const manifestPath=join(root,'manifest.json');
+  await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[
+    {executor:'journey',scenarioRef:'handoff',executionIndex:0,scenarioId:'scn-0000000001',artifactStem:'00-scn-0000000001'},
+  ]}));
+  const results=await Promise.allSettled(runnerIds.map((runnerId,index)=>launchPartition({
+    cli:resolve('dist/cli.js'),file:resolve('examples/journey/shared-workers.yaml'),
+    manifestPath,output:join(root,runnerId),signal:t.signal,
+    identity:{runId,runnerId,partition:{index,count:2}},
+    shared:{tls:{host,port:hub.port,serverName,ca,...clients[index]},token:hub.tokens[index]}
+  })));
+  for(const item of results)if(item.status==='rejected')throw item.reason;
+  for(const id of runnerIds){
+    const rows=(await readFile(join(root,id,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
+    assert.ok(rows.some(row=>row.sample_kind==='transaction'&&row.label==='handoff'&&row.outcome==='passed'&&row.count===1));
+  }
+});

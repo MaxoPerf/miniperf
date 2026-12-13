@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {closeSync,constants,fstatSync,openSync,readSync} from 'node:fs';
 import {isIP,type Socket} from 'node:net';
 import {isAbsolute} from 'node:path';
-import {connect,createServer} from 'node:tls';
+import {connect,createServer,type TLSSocket} from 'node:tls';
 import {z} from 'zod';
 
 const invalid=()=>Error('Invalid shared coordinator TLS configuration');
@@ -50,7 +50,7 @@ export function readTlsBinding(path:string):SharedTlsBinding {
   }
 }
 
-export function tlsWorkerSocket(binding:SharedTlsBinding):Socket {
+export function tlsWorkerSocket(binding:SharedTlsBinding):TLSSocket {
   const {tls:{host,port,ca,key,cert,serverName}}=parseTlsBinding(binding);
   try{
     return connect({host,port,ca,key,cert,servername:serverName,rejectUnauthorized:true,

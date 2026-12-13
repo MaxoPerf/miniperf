@@ -495,6 +495,25 @@ miniperf run shared-workers.yaml --frozen --worker-partition 0/2 --output ./work
 
 Launch `worker-1` concurrently with its own file, output directory and partition `1/2`. Expect one completed iteration and zero failures per worker. If a worker cannot join, check the selected port, server certificate name, trusted CAs, roster order and certificate digest for that slot. Never disable verification or reuse a token. After an interrupted operation, reconcile any effects before starting a new run with fresh tokens.
 
+### Keep TLS credentials in the supervisor
+
+On Linux a Node supervisor can launch the CLI on a private socket pair. Use this when the worker process should never receive the coordinator token or TLS private key. Give each supervisor its own `shared` credentials from the TLS example. Each child receives only its run identity, manifest path and the descriptor number. Start all partitions concurrently.
+
+The [Node SDK launcher](../examples/journey/shared-relay.mjs) accepts the absolute paths to the CLI, journey, output directory and manifest. Call it once per partition. The supervisor reads credentials through your trusted provisioning channel and passes them to `relayJourneyWorker`.
+
+```js
+import {launchPartition} from './examples/journey/shared-relay.mjs';
+
+await launchPartition({
+  cli, file, output, manifestPath,
+  identity: {runId, runnerId, partition},
+  shared: {tls: {host, port, serverName, ca, cert, key}, token},
+  signal
+});
+```
+
+Derive `identity` from the trusted roster. For example, the first worker has `{runId: 'demo', runnerId: 'worker-0', partition: {index: 0, count: 2}}`. Keep descriptor 3 reserved for secret bindings. Do not mix descriptor 4 with a coordinator file, socket path or token in the environment. The supervisor checks the child's identity before sending the grant over authenticated TLS. Use an abort signal tied to cancellation and lease expiry. Losing a worker breaks pending waits across the group. Discard the run after an uncertain operation.
+
 ## Connect an editor agent
 
 Launch `node /absolute/path/to/dist/cli.js mcp --workspace /absolute/path/to/project` as a stdio server. Start with `project_validate` and a relative path. Call `journey_compile` with `{"path":"miniperf.yaml","frozen":true}` to check a lock offline. Omit frozen to preview deterministic compilation. Neither call executes the test.

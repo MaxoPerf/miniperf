@@ -1,13 +1,14 @@
 import {parseTlsBinding,tlsListener,tlsWorkerSocket,type SharedTlsBinding,type TlsListener} from './shared-tls.js';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {addAbortListener,once} from 'node:events';
+import {fstatSync} from 'node:fs';
 import {chmod,mkdtemp,rmdir} from 'node:fs/promises';
 import {createConnection,createServer,Socket} from 'node:net';
 import {TLSSocket} from 'node:tls';
 import {isAbsolute,join,resolve} from 'node:path';
 import {SharedOperations} from './shared-operations.js';
 
-export type SharedBinding={path:string;token:string}|SharedTlsBinding;
+export type SharedBinding={path:string;token:string}|SharedTlsBinding|{fd:4};
 type Identity={runId:string;runnerId:string;partition:{index:number;count:number}};
 type Frame=Record<string,unknown>;
 const maxBytes=1024*1024;
@@ -18,6 +19,10 @@ const validPath=(path:unknown):path is string=>typeof path==='string'&&isAbsolut
 
 export function validateShared(binding:SharedBinding){
   if(!object(binding))throw failure();
+  if('fd' in binding){
+    if(binding.fd!==4||Object.keys(binding).length!==1)throw failure();
+    return;
+  }
   if('tls' in binding){parseTlsBinding(binding);return;}
   if(!validPath(binding.path)||!validToken(binding.token))throw failure();
 }
@@ -185,7 +190,13 @@ export async function startJourneyCoordinator(options:Roster&{directory:string})
 export async function connectShared(binding:SharedBinding,identity:Identity,digest:string,initial:Frame,signal:AbortSignal){
   validateShared(binding);
   signal.throwIfAborted();
-  const socket='tls' in binding?tlsWorkerSocket(binding):createConnection(binding.path);
+  let socket:Socket;
+  try {
+    if('fd' in binding){
+      if(!fstatSync(binding.fd).isSocket())throw failure();
+      socket=new Socket({fd:binding.fd,readable:true,writable:true});
+    }else socket='tls' in binding?tlsWorkerSocket(binding):createConnection(binding.path);
+  }catch{throw failure();}
   const lost=new AbortController();
   const pending=new Map<number,{snapshot:boolean;resolve:(value:unknown)=>void;reject:(reason:Error)=>void}>();
   let seq=0,done=false;
@@ -230,7 +241,7 @@ export async function connectShared(binding:SharedBinding,identity:Identity,dige
       await once(socket,'secureConnect',{signal:handshake}).catch(()=>{throw failure();});
       if(!socket.authorized||handshake.aborted)throw failure();
     }
-    await request({runId:identity.runId,runnerId:identity.runnerId,...identity.partition,token:binding.token,digest,initial},30000);
+    await request({runId:identity.runId,runnerId:identity.runnerId,...identity.partition,...('fd' in binding?{}:{token:binding.token}),digest,initial},30000);
   }catch(error){disconnect();throw error;}
   return {
     signal:lost.signal,

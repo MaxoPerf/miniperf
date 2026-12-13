@@ -96,12 +96,18 @@ export function assignmentFromEnv():Assignment|undefined {
   const {MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerId,MAXOPERF_SCENARIO_MANIFEST:manifestPath}=process.env;
   const path=process.env.MAXOPERF_SHARED_SOCKET,token=process.env.MAXOPERF_SHARED_TOKEN;
   const tlsFile=process.env.MAXOPERF_SHARED_TLS_FILE;
+  const fd=process.env.MAXOPERF_SHARED_FD;
+  delete process.env.MAXOPERF_SHARED_FD;
   delete process.env.MAXOPERF_SHARED_TLS_FILE;
   delete process.env.MAXOPERF_SHARED_SOCKET;
   delete process.env.MAXOPERF_SHARED_TOKEN;
-  if(runId===undefined&&runnerId===undefined&&manifestPath===undefined&&path===undefined&&token===undefined&&tlsFile===undefined) return;
+  if(runId===undefined&&runnerId===undefined&&manifestPath===undefined&&path===undefined&&token===undefined&&tlsFile===undefined&&fd===undefined) return;
   const assignment={runId:runId??'',runnerId:runnerId??'',manifestPath:manifestPath??''};
-  if(tlsFile!==undefined){
+  if(fd!==undefined){
+    if(fd!=='4'||path!==undefined||token!==undefined||tlsFile!==undefined)
+      throw Error('Invalid shared coordinator descriptor or conflicting binding');
+    Object.assign(assignment,{shared:{fd:4}});
+  }else if(tlsFile!==undefined){
     if(path!==undefined||token!==undefined)throw Error('Conflicting shared coordinator bindings');
     Object.assign(assignment,{shared:readTlsBinding(tlsFile)});
   }else if(path!==undefined||token!==undefined)Object.assign(assignment,{shared:{path,token}});

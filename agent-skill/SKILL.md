@@ -77,6 +77,12 @@ not identify a shared journey.
 
 ## Coordinate workers across hosts
 
+For a supervised Linux CLI, keep credentials in the parent and use the
+`relayJourneyWorker` from the MiniPerf SDK.
+Descriptor 4 belongs to that socket pair and descriptor 3 is reserved for
+secret values. Never put a coordinator key in project files or tool arguments.
+Abort the relay on revocation. A failed operation may have already taken effect.
+
 Only use approved hosts and an explicit SDK supervisor. For TLS 1.3 mutual
 authentication, use `startJourneyTlsCoordinator` with a server certificate,
 private key and explicit client CA. Set `clientSha256` in runner order to the

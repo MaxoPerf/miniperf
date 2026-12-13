@@ -34,3 +34,4 @@ export {managedJourneys,type ManagedCancelApproval,type ManagedCancelMode,type M
 export type {RuntimeNode,LiveReceipt,ReplayReceipt} from './journey/runtime-step.js';
 
 export {startJourneyCoordinator,startJourneyTlsCoordinator} from './journey/coordinator.js';
+export {relayJourneyWorker} from './journey/worker-relay.js';
