@@ -132,7 +132,6 @@ export async function compileJourney(path:string,options:CompileSettings) {
 }
 
 export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'> & {freeRuntime?:FreeRuntimeOptions;runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment}) {
-  if(options.controls&&!options.assignment) throw Error('Journey controls require a managed assignment');
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   if(options.assignment?.partition!==undefined&&(!options.frozen||options.browsers!==undefined))

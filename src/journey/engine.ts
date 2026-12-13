@@ -168,7 +168,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   const trace=assignment?.trace?traceSession(assignment.trace):undefined;
   const budget={remaining:decisionsPerRun};
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
-  const run={id:assignment?.runId??randomUUID()};
+  const run={id:assignment?.runId??options.controls?.runId??randomUUID()};
   const partition=assignment?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const {predicates,sharedSteps}=checkProject({project,plans},{
@@ -362,7 +362,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
       const start=release!==undefined&&partition.count>1?performance.now()+(release-Date.now()):undefined;
       if(start!==undefined&&plans.some(plan=>plan.pacing.durationMs!==null&&start+plan.pacing.durationMs<=performance.now()))
         throw Error('Managed release window already ended');
-      const jobs=plans.map(async plan=>{
+      const jobs=plans.map(async (plan,planIndex)=>{
         // Stripe the globally numbered user slots across workers, including browser matrices.
         const first=(partition.index-id%partition.count+partition.count)%partition.count;
         const size=plan.concurrency*plan.browsers.length;
@@ -372,10 +372,12 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         localUsers+=slots;
         const pacer=createPacer(plan.pacing,slots,signal,options.drainSignal,
           start===undefined?undefined:{start,first,stride:partition.count,total:size});
-        const actorId='journey-'+plan.scenarioId;
-        if(options.controls&&assignment&&plan.scenarioId){
-          options.controls.registerNative(actorId,{runnerId:assignment.runnerId,scenarioId:plan.scenarioId},pacer.control);
-        }
+        // Execution rows can repeat the same scenario. Keep local actor keys unique
+        // and filesystem-safe while preserving the name used by saved samples.
+        const actorId='journey-'+(plan.scenarioId??'local-'+(planIndex+1));
+        options.controls?.registerNative(actorId,{
+          runnerId:assignment?.runnerId??'local',scenarioId:plan.scenarioId??plan.name
+        },pacer.control);
         try {
           const users=Array.from({length:slots},(_,index)=>{
             const slot=first+index*partition.count;

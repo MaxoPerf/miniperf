@@ -76,6 +76,13 @@ Review every target and action in the start form.
 
 - **HTTP** — `--allow-local-run ORIGIN` enables `journey_debug` for one scenario
   of 1–10 literal GETs without cookies or redirects. Inspect the first failed step.
+- **Local journey execution** — For a user operating `miniperf run`, press
+  `c` and select the intended row with `t`. Preview pause, resume or drain with
+  `p`, `r` or `s`, then confirm with `y`. For automation use the SDK registry
+  or private control socket. Bind the discovered actor and revision, check the
+  receipt and keep credentials private. The MCP browser debugger controls a
+  separate debug session. Never send journey actor IDs to the k6 tools.
+
 - **Finite k6 load** — The same flag on Linux or macOS enables `run_review` for a
   generated GET cohort. Check limits, then pass the five-minute review ID and plan
   digest to `run_start`. Poll `run_status` with run ID and digest. Use the current

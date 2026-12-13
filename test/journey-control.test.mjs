@@ -22,7 +22,7 @@ test('draining interrupts pending ramp slots while a pause respects the duration
   assert.equal(finite.control.snapshot().admitted,0);
 });
 
-test('scenario IPC pauses before next iteration, resumes once and drains an active request', {timeout:30000}, async t=>{
+for(const local of [false,true]) test((local?'local':'managed')+' scenario IPC pauses before next iteration, resumes once and drains an active request', {timeout:30000}, async t=>{
   const dir=await mkdtemp(join(process.cwd(),'.ipc-'));
   const socketPath=join(dir,'control.sock');
   const token='only-used-by-this-fixture';
@@ -44,8 +44,8 @@ test('scenario IPC pauses before next iteration, resumes once and drains an acti
   await writeFile(file,stringify({execution:[{scenario:'read',iterations:5}],
     scenarios:{read:{steps:[{request:{url:'http://127.0.0.1:'+server.address().port}}]}}}));
   const run=promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run',file,'--json','--frozen'],{
-    signal:controller.signal,timeout:20000,cwd:dir,env:{...process.env,MAXOPERF_RUN_ID:'run-1',MAXOPERF_RUNNER_ID:'worker-1',
-    MAXOPERF_SCENARIO_MANIFEST:manifest,MINIPERF_CONTROL_TOKEN:token,MINIPERF_CONTROL_SOCKET:socketPath}
+    signal:controller.signal,timeout:20000,cwd:dir,env:{...process.env,...(local?{MINIPERF_CONTROL_RUN_ID:'run-1'}:{
+    MAXOPERF_RUN_ID:'run-1',MAXOPERF_RUNNER_ID:'worker-1',MAXOPERF_SCENARIO_MANIFEST:manifest}),MINIPERF_CONTROL_TOKEN:token,MINIPERF_CONTROL_SOCKET:socketPath}
   });
   const wait=async n=>Promise.race([run.then(()=>assert.fail('premature exit')), (async()=>{
     for(let i=0;i<800;i++){
@@ -66,7 +66,8 @@ test('scenario IPC pauses before next iteration, resumes once and drains an acti
   await wait(1);
   assert.equal((await send({op:'targets',token:'incorrect'})).error,'Unauthorized');
   const [target]=(await send({op:'targets'})).targets;
-  assert.equal(target.scenarioId,scenarioId);
+  assert.equal(target.scenarioId,local?'read':scenarioId);
+  assert.equal(target.runnerId,local?'local':'worker-1');
   assert.equal(target.observed.admitted,1);
   const command=(kind,revision,correlationId=kind)=>send({op:'command',actorId:target.actorId,registrationId:target.registrationId,
     command:{kind,revision,previousRevision:revision-1,correlationId,sessionId:target.sessionId,runId:target.runId}});
@@ -144,4 +145,57 @@ test('a run drain releases paused admissions while cancellation takes priority',
   cancel.abort(Error('cancel now'));
   await assert.rejects(pacer.admit(0,3),/cancel now/);
   pacer.dispose();
+});
+
+test('SDK isolates repeated local execution rows and preserves the run identity',{timeout:15000},async t=>{
+  const {runJourney,ActiveControlRegistry}=await import('@maxoperf/miniperf');
+  const root=await mkdtemp(join(process.cwd(),'.local-control-'));
+  const pending=[];
+  const server=createServer((req,res)=>pending.push({path:req.url,res}));
+  const controller=new AbortController();
+  t.after(async()=>{
+    controller.abort();
+    server.closeAllConnections();
+    server.close();
+    await rm(root,{recursive:true,force:true});
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  const file=join(root,'local.yaml');
+  const url='http://127.0.0.1:'+server.address().port+'/${run.id}/${user.id}';
+  await writeFile(file,stringify({execution:[1,2].map(()=>({scenario:'cart',iterations:2})),
+    scenarios:{cart:{steps:[{request:{url}}]}}}));
+  const controls=new ActiveControlRegistry({runId:'demo',sessionId:'session'});
+  const run=runJourney(file,{controls,directory:join(root,'results'),signal:controller.signal});
+  await Promise.race([run.then(()=>assert.fail('premature exit')),(async()=>{
+    for(let i=0;i<200&&pending.length<2&&!controller.signal.aborted;i++)await delay(10);
+  })()]);
+  assert.deepEqual(pending.map(r=>r.path).sort(),['/demo/1','/demo/2']);
+  await controls.refreshRevisions();
+  const targets=controls.targets();
+  assert.deepEqual(targets.map(t=>t.scenarioId),['cart','cart']);
+  assert.notEqual(targets[0].actorId,targets[1].actorId);
+  const command={kind:'stop',revision:1,previousRevision:0,runId:'demo',sessionId:'session',
+    correlationId:'stop-one',selector:{runnerId:'local',scenarioId:'cart'}};
+  assert.equal((await controls.command(targets[0].actorId,command)).status,'applied');
+  for(const item of pending)item.res.end('ok');
+  for(let i=0;i<200&&pending.length<3;i++)await delay(10);
+  assert.equal(pending[2]?.path,'/demo/2');
+  pending[2].res.end('ok');
+  assert.equal((await run).completed,3);
+  assert.deepEqual(controls.targets(),[]);
+});
+
+test('local control rejects invalid run paths and partial managed identities before listening',async t=>{
+  const dir=await mkdtemp(join(process.cwd(),'.control-input-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const socket=join(dir,'control.sock');
+  const file=join(dir,'demo.yaml');
+  await writeFile(file,stringify({scenarios:{demo:{steps:[{request:{url:'http://127.0.0.1:1/'}}]}}}));
+  for(const extra of [{MINIPERF_CONTROL_RUN_ID:'x/../../other'},{MAXOPERF_RUNNER_ID:'partial'}]){
+    await assert.rejects(promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run',file,'--json'],{
+      cwd:dir,timeout:8000,env:{...process.env,MINIPERF_CONTROL_RUN_ID:'test',
+        MINIPERF_CONTROL_SOCKET:socket,MINIPERF_CONTROL_TOKEN:'private-test-token',...extra}
+    }),error=>/invalid local control run ID|managed.*assignment|managed.*identity/i.test(error.stderr));
+    await assert.rejects(stat(socket),{code:'ENOENT'});
+  }
 });

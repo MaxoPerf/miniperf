@@ -89,6 +89,18 @@ miniperf run miniperf.yaml --frozen --json
 
 Use the explicit `run` command for unversioned journeys. A numeric `steps` in a workload's execution settings still describes load pacing. Existing workload files support composition, aliases and `-o` overrides. Supply one native project at a time and use its profiles, variables and flow files. Mixing a versioned journey into a workload configuration fails before execution.
 
+## Pause one scenario locally
+
+Run `miniperf run project.yaml` in an interactive terminal. Choose a journey with multiple iterations or a duration so there is time to pause it. Press **c** to open controls, then **t** to select the execution row. Check the actor, scenario and revision before confirming.
+
+| Key | What happens after you press **y** |
+| --- | --- |
+| **p** | Pause new iterations. Requests in progress finish. |
+| **r** | Resume admissions within the original time limit. |
+| **s** | Drain this row and permanently stop its admissions. Other rows continue. |
+
+Press **n** to discard the preview or **Esc** to close the panel. Wait for the applied receipt and current state. Pausing never extends the test duration. If two rows share a scenario name, select by actor ID. Plain output and JSON runs support the [local control socket](journey-internals.md#pause-resume-and-drain).
+
 ## Start your own project
 
 From the checkout root, with the fixture running, try an isolated API check. The starter writes a new file without contacting the target. It refuses to overwrite an existing project.

@@ -40,7 +40,9 @@ interface PlannedTarget {
   declaredUnit?: string;
   direction?: string;
 }
-interface Plan { total: number; each: number; targets: PlannedTarget[] }
+const actions={p:'pause',r:'resume',s:'stop'} as const;
+type Action=typeof actions[keyof typeof actions];
+interface Plan { action?:Action; total: number; each: number; targets: PlannedTarget[] }
 interface ReceiptLine { status: string; lines: string[] }
 
 // The selected write scope lives here independently of terminal read filters.
@@ -94,18 +96,21 @@ export class ConcurrencySheet {
   }
   lines(height: number): string[] {
     const targets = this.members(), target = targets[0];
-    const hint = this.preview ? 'Confirm this change? y apply · n cancel' :
+    const available=Object.entries(actions).filter(([,kind])=>targets.length&&targets.every(t=>t.capabilities.some(c=>c.kind===kind)));
+    const hint = this.preview ? (this.preview.action?'Confirm '+this.preview.action+'? y apply · n cancel':'Confirm this change? y apply · n cancel') :
+      target&&!capability(target)?'t next target · Esc close':
       'Enter preview · t next runner · a All runners · Esc close';
     const lines = ['Controls'];
     if (this.fleet) {
-      lines.push(`All runners · scenario ${this.anchor?.scenarioId} · ${targets.length} targets`,
-        `Fleet target: ${this.draft || '(enter a number)'}`);
+      lines.push(`All runners · scenario ${this.anchor?.scenarioId} · ${targets.length} targets`);
+      if(target&&capability(target))lines.push(`Fleet target: ${this.draft || '(enter a number)'}`);
     } else if (target) {
       lines.push(`Target: ${target.actorId} · runner ${target.runnerId} · scenario ${target.scenarioId}`,
-        `Revision: ${target.revision ?? 'unavailable'} · observed: ${target.observationError ?? this.describe(target.observed)}`,
-        `Requested concurrency: ${this.draft || '(enter a number)'}${capability(target)?.direction ? ' · increase only' : ''}`);
+        `Revision: ${target.revision ?? 'unavailable'} · observed: ${target.observationError ?? this.describe(target.observed)}`);
+      if(capability(target))lines.push(`Requested concurrency: ${this.draft || '(enter a number)'}${capability(target)?.direction ? ' · increase only' : ''}`);
     } else lines.push(this.targets().length ? 'Selected runner is no longer active. Use t to choose another runner.' : 'No active control targets.');
-    if (this.preview && this.fleet) {
+    if(available.length)lines.push(available.map(([key,kind])=>key+' '+kind).join(' · '));
+    if (this.preview && !this.preview.action && this.fleet) {
       const {total,each,targets:planned} = this.preview;
       lines.push(`${total} requested · ${planned.length} runners × ${each} each · ${planned.length*each} effective ${planned[0].unit ?? 'units'}`);
     }
@@ -122,23 +127,25 @@ export class ConcurrencySheet {
     lines.push(this.pending ? 'Waiting for control results · Esc close' : this.running() ? hint : 'Read only · Esc close');
     return lines;
   }
-  private plan(targets: Target[], total: number): Plan {
+  private plan(targets: Target[], total: number, action?:Action): Plan {
     if (!this.running() || !targets.length) throw Error('Select an active target and enter a concurrency value.');
     const each = this.fleet ? runnerTarget(total,targets.length,0) : total;
     if (new Set(targets.map(t=>t.runnerId)).size !== targets.length || new Set(targets.map(t=>t.actorId)).size !== targets.length)
       throw Error('Multiple targets identify the same runner. Select one runner.');
     const first = targets[0];
     const planned = targets.map(target => {
-      const cap = capability(target), observed = observation(target), current = capacity(target);
+      const cap = target.capabilities.find(item=>item.kind===(action??'concurrency')), observed = observation(target), current = capacity(target);
       if (![target.actorId,target.runnerId,target.scenarioId,target.runId,target.sessionId].every(id=>typeof id==='string' && id.length>0))
         throw Error('Control target has an incomplete scope.');
-      if (!cap) throw Error(`${target.runnerId}: concurrency is unavailable.`);
+      if (!cap) throw Error(`${target.runnerId}: ${action??'concurrency'} is unavailable.`);
       if (target.revision === undefined || !Number.isSafeInteger(target.revision + 1) || target.revision < 0 ||
           observed.stopped || observed.complete || observed.finishing || target.observationError)
         throw Error(`${target.runnerId}: ${target.observationError || 'target is no longer ready'}`);
       for (const key of ['runId','sessionId','runnerId','scenarioId'] as const) {
         if (observed[key] !== undefined && observed[key] !== target[key]) throw Error(`${target.runnerId}: observed scope changed.`);
       }
+      if(action)return {actorId:target.actorId,identity:identity(target),runnerId:target.runnerId,scenarioId:target.scenarioId,
+        runId:target.runId,sessionId:target.sessionId,revision:target.revision};
       if (typeof observed['vus-max'] === 'number' && each > observed['vus-max']) throw Error(`${target.runnerId}: requested share exceeds the observed VU limit.`);
       if (observed.running === false) throw Error(`${target.runnerId}: workload is no longer active.`);
       if (cap.direction === 'increase-only' && (current === undefined || each < Math.max(current,typeof observed.target === 'number' ? observed.target : 0)))
@@ -151,7 +158,7 @@ export class ConcurrencySheet {
         runId:target.runId,sessionId:target.sessionId,revision:target.revision,current,desired:typeof observed.target==='number' ? observed.target : undefined,unit:unit(target),
         declaredUnit:cap.unit,direction:cap.direction};
     });
-    return {total,each,targets:planned};
+    return {action,total,each,targets:planned};
   }
   private async apply(plan: Plan, generation: number) {
     this.pending=true; this.preview=undefined; this.notice='Checking current targets'; this.render();
@@ -160,7 +167,7 @@ export class ConcurrencySheet {
       if (this.refreshing) await this.refreshing;
       await this.refresh();
       if (!this.open || this.generation!==generation || !this.running()) throw Error('Control review expired.');
-      const fresh = this.plan(this.members(),plan.total);
+      const fresh = this.plan(this.members(),plan.total,plan.action);
       if (fresh.targets.length !== plan.targets.length || fresh.targets.some((target,i) => {
         const original=plan.targets[i];
         return target.identity!==original.identity || target.revision!==original.revision ||
@@ -172,7 +179,8 @@ export class ConcurrencySheet {
       await Promise.all(plan.targets.map(async (target,i) => {
         const {actorId,runnerId,runId,sessionId,scenarioId,revision,declaredUnit} = target;
         const command: ControlCommand = {runId,sessionId,previousRevision:revision,revision:revision+1,correlationId:randomUUID(),
-          kind:'concurrency',target:plan.each,selector:{runnerId,scenarioId},...(declaredUnit ? {unit:declaredUnit} : {})};
+          selector:{runnerId,scenarioId},...(plan.action ? {kind:plan.action} :
+            {kind:'concurrency',target:plan.each,...(declaredUnit ? {unit:declaredUnit} : {})})};
         try {
           const receipt = await this.controls!.command(actorId,command);
           if (receipt.correlationId!==command.correlationId || receipt.runId!==command.runId ||
@@ -213,7 +221,11 @@ export class ConcurrencySheet {
       return;
     }
     const selected=this.members();
-    if (value==='\r') {
+    if (Object.hasOwn(actions,value)) {
+      this.reset();
+      try { this.preview=this.plan(selected,0,actions[value as keyof typeof actions]); }
+      catch(error){ this.notice=message(error); }
+    } else if (value==='\r') {
       try {
         if (!this.draft) { this.notice='Select an active target and enter a concurrency value.'; this.render(); return; }
         if (this.draftMembership!==this.membership(selected)) throw Error('Targets changed. Enter a new value.');

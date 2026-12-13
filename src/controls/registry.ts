@@ -48,6 +48,7 @@ export class ActiveControlRegistry {
   constructor(private readonly options: {runId:string; sessionId:string; store?:FileRevisionStore}) {
     if (!options.runId || !options.sessionId) throw new Error('Run and session are required');
   }
+  get runId(){return this.options.runId;}
   registerNative(actorId:string, scope:{runnerId:string; scenarioId:string}, registration:NativeControlRegistration): void {
     if (!actorId || !scope.runnerId || !scope.scenarioId || this.actors.has(actorId) || !Array.isArray(registration.capabilities) || typeof registration.apply !== 'function') throw new Error('Invalid or duplicate control actor');
     this.actors.set(actorId,{registrationId:randomUUID(),kind:'native',scope,registration,epoch:0,snapshotSequence:0,queue:Promise.resolve(),cache:new Map()});

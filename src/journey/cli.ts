@@ -27,6 +27,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --suggest-pages       Preview local page maps with --live --json
   --share-page          Send accessible button and link names to the compile provider
   --progress            Stream compilation decisions or runtime receipts on stderr
+  Interactive run       c controls · t next target · p pause · r resume · s stop · y confirm
   --scenario NAME       Select one scenario
   --browsers LIST       Comma-separated browser matrix
   --tunnel NAME=ENV     Bind a ready tunnel origin from an environment variable
@@ -149,8 +150,8 @@ export async function journeyCommand(command:string,args:string[]) {
     if(!v.json&&budget) console.log('Shared runtime AI limit · '+budget.decisionsPerRun+' decisions per run · '+budget.status);
     return 0;
   }
-  const ipcOptions=takeControlOptions();
-  if(ipcOptions&&!assignment) throw Error('Journey controls require a managed run assignment');
+  const ipcOptions=takeControlOptions(command==='run'&&!assignment);
+  if(ipcOptions&&command!=='run') throw Error('Journey controls require run');
   const controller=new AbortController();
   const {signal}=controller;
   const stop=()=>controller.abort();
@@ -191,11 +192,12 @@ export async function journeyCommand(command:string,args:string[]) {
       return 0;
     }
     const directory=resolve(v.output??join(dirname(file),'.miniperf','results',randomUUID()));
-    const controls=ipcOptions?new ActiveControlRegistry({runId:ipcOptions.runId,sessionId:ipcOptions.sessionId??randomUUID(),
-      store:new FileRevisionStore(join(directory,'control-'+ipcOptions.runId))}):undefined;
     const interactive=!v.progress&&!v.json&&!v.plain&&process.stdin.isTTY&&process.stdout.isTTY;
+    const controls=ipcOptions?new ActiveControlRegistry({runId:ipcOptions.runId,sessionId:ipcOptions.sessionId??randomUUID(),
+      store:new FileRevisionStore(join(directory,'control-'+ipcOptions.runId))}):
+      interactive&&!assignment?new ActiveControlRegistry({runId:randomUUID(),sessionId:randomUUID()}):undefined;
     const aggregator=new ResultAggregator();
-    const terminal=interactive?attachTerminal({aggregator,onStop:stop}):undefined;
+    const terminal=interactive?attachTerminal({aggregator,onStop:stop,controls:assignment?undefined:controls}):undefined;
     const result=await (async()=>{
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined;
       try {

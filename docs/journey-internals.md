@@ -244,6 +244,36 @@ try {
 
 For a single scenario, use a scoped control command. Other scenarios keep running.
 
+For a local CLI run, give the child process `MINIPERF_CONTROL_RUN_ID` (a fresh UUID), `MINIPERF_CONTROL_SOCKET` and `MINIPERF_CONTROL_TOKEN`. Leave the managed assignment variables unset. The runner ID is `local`. Each execution row gets a unique actor ID, including repeated scenarios. Query targets at runtime. The terminal and socket use the same registry, so refresh after a competing revision. A controller needs no MaxoPerf account. Keep the token and socket private.
+
+An SDK caller can pass a registry directly to `runJourney`. Use a fresh registry per run. This example drains one selected row after your application calls `stopRow` with its discovered actor ID.
+
+```js
+import { randomUUID } from 'node:crypto'
+import { ActiveControlRegistry, runJourney } from '@maxoperf/miniperf'
+
+const controls = new ActiveControlRegistry({ runId: randomUUID(), sessionId: randomUUID() })
+const run = runJourney('project.yaml', {
+  signal: AbortSignal.timeout(60000), directory: './results', controls
+})
+async function stopRow(actorId) {
+  await controls.refreshRevisions()
+  const row = controls.targets().find(t => t.actorId === actorId)
+  if (!row || row.revision === undefined) throw Error('Row unavailable')
+  const receipt = await controls.command(actorId, {
+    kind: 'stop', runId: row.runId, sessionId: row.sessionId,
+    selector: { runnerId: row.runnerId, scenarioId: row.scenarioId },
+    previousRevision: row.revision, revision: row.revision + 1,
+    correlationId: randomUUID()
+  })
+  if (receipt.status !== 'applied') throw Error(receipt.reason || receipt.status)
+}
+// Connect your action handler to stopRow while the run is active.
+await run
+```
+
+See [the SDK and socket tests](../test/journey-control.test.mjs) for two execution rows sharing one name, duplicate commands and stale revisions.
+
 On a managed CLI run, supply `MINIPERF_CONTROL_SOCKET` and `MINIPERF_CONTROL_TOKEN` through the worker launcher. Use an absolute, unused socket path inside a private directory owned by the worker and a fresh random token of at least 16 bytes. Keep the token out of YAML and logs. The CLI removes the control token from its environment before creating providers. Treat any extension running in the worker as trusted code.
 
 Send one newline-terminated JSON request per connection. Start with `{"id":"probe","token":"REPLACE_LOCALLY","op":"targets"}`. Wait for the assigned scenario to appear. Bind the command to the returned actor, registration, session, worker and scenario. For a target at revision zero, the first pause request looks like this before serialization.

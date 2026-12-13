@@ -121,3 +121,29 @@ test('revision changes and cancellation during preflight prevent every fleet com
     ui.sheet.show();release();await ui.wait(/review expired/);assert.equal(calls.length,0);
   });
 });
+
+test('journey actions require confirmation and stay on the selected scenario',async()=>{
+  const {registry,calls,register}=setup();
+  const capabilities=['pause','resume','stop'].map(kind=>({kind}));
+  register('one','local',{capabilities});
+  register('two','local',{capabilities,scenario:'billing'});
+  const ui=view(registry);
+  ui.sheet.show();
+  await ui.wait(/"vus":1/);
+  assert.doesNotMatch(ui.frame(),/Requested concurrency/);
+  ui.keys('pn');
+  assert.equal(calls.length,0);
+  ui.keys('t');
+  for(const [key,kind] of [['p','pause'],['r','resume'],['s','stop']]){
+    ui.keys(key);
+    assert.match(ui.frame(),new RegExp('Confirm '+kind));
+    ui.keys('y');
+    await ui.wait(/1 of 1 applied/);
+    const {actorId,command}=calls.at(-1);
+    assert.equal(actorId,'two');
+    assert.equal(command.kind,kind);
+    assert.deepEqual(command.selector,{scenarioId:'billing',runnerId:'local'});
+    assert.equal('target' in command,false);
+  }
+  assert.equal(calls.length,3);
+});
