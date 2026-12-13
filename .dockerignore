@@ -27,3 +27,4 @@ packages/sdk/test/
 !native/dotnet/packages.lock.json
 !scripts/
 !scripts/locked-runtime.mjs
+!scripts/cli-archive.mjs

@@ -63,13 +63,14 @@ def qualify(image):
         if receipt["runtimeLockSha256"] != hashlib.sha256(lock.encode()).hexdigest():
             raise ValueError("Production lock does not match the receipt")
         installed = json.loads(read("node_modules/.package-lock.json"))["packages"]
-        for name in ("@maxoperf/miniperf", "@maxoperf/miniperf-sdk"):
-            path = "node_modules/" + name
-            expected = receipt["packages"][name]["integrity"]
-            if not expected.startswith("sha512-") or any(
-                packages[path]["integrity"] != expected for packages in (installed, json.loads(lock)["packages"])
-            ):
-                raise ValueError(f"Unverified npm integrity for {name}")
+        cli = "node_modules/@maxoperf/miniperf"
+        sdk = cli + "/node_modules/@maxoperf/miniperf-sdk"
+        archive = receipt["packages"]["@maxoperf/miniperf"]
+        if archive["sha256"] != identity["archiveSha256"] or not archive["integrity"].startswith("sha512-"):
+            raise ValueError("Worker archive differs from the reviewed npm package")
+        for packages in (installed, json.loads(lock)["packages"]):
+            if packages[cli]["integrity"] != archive["integrity"] or not packages[sdk]["inBundle"]:
+                raise ValueError("Unverified CLI or missing embedded SDK")
         docker(*options, "--workdir", "/opt/miniperf", "--entrypoint", "node", image,
                "--input-type=module", "-e", """
             import {Client} from '@modelcontextprotocol/sdk/client/index.js';

@@ -3,7 +3,8 @@
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {access,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
-import {dirname,join,resolve} from 'node:path';
+import {packCli} from './cli-archive.mjs';
+import {basename,dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 
@@ -39,20 +40,49 @@ async function install(target) {
     const spec=packages[path];
     if(spec.name!==name || spec.version!==version || !isDeepStrictEqual(spec.dependencies,dependencies))
       throw Error('Package differs from lock for '+name);
-    const [pack]=JSON.parse(npm(source,['pack','--json','--pack-destination',target]));
-    const resolved='file:'+pack.filename;
-    project.dependencies[name]=resolved;
-    const {workspaces,devDependencies,...production}=spec;
-    locked['node_modules/'+name]={...production,resolved,integrity:pack.integrity};
-    receipt.packages[name]={version,file:pack.filename,integrity:pack.integrity};
   }
+  const {archives:[archive],pkg:manifest,bundled}=await packCli(target);
+  const {name,version}=manifest;
+  const file=basename(archive);
+  const data=await readFile(archive);
+  const integrity='sha512-'+createHash('sha512').update(data).digest('base64');
+  const resolved='file:'+file;
+  const parent='node_modules/'+name;
+  project.dependencies[name]=resolved;
+  const {workspaces,devDependencies,...production}=packages[''];
+  locked[parent]={...production,bundleDependencies:manifest.bundleDependencies,resolved,integrity};
+  receipt.packages[name]={version,file,integrity,sha256:sha256(data)};
+  // npm records nested packages as inBundle. The parent archive pins their bytes.
+  for(const child of bundled){
+    const path='node_modules/'+child;
+    const source=child==='@maxoperf/miniperf-sdk'?packages['packages/sdk']:locked[path];
+    if(!source) throw Error('Unpinned bundled dependency '+child);
+    const {version,dependencies,bin,license}=source;
+    locked[parent+'/'+path]={version,inBundle:true,dependencies,bin,license};
+  }
+  // Only dependencies used outside the archive need another top-level copy.
+  const external=new Set();
+  function requireExternal(pkg){
+    for(const child of Object.keys({...pkg.dependencies,...pkg.peerDependencies,...pkg.optionalDependencies})){
+      if(!bundled.includes(child) || external.has(child)) continue;
+      external.add(child);
+      requireExternal(locked['node_modules/'+child]);
+    }
+  }
+  for(const [path,pkg] of Object.entries(locked)){
+    if(path===parent || pkg.inBundle || bundled.includes(path.slice('node_modules/'.length))) continue;
+    requireExternal(pkg);
+  }
+  for(const child of bundled) if(!external.has(child)) delete locked['node_modules/'+child];
   const lock=JSON.stringify({...project,lockfileVersion,requires:true,packages:locked},null,2)+'\n';
   await writeFile(join(target,'package.json'),JSON.stringify(project)+'\n');
   await writeFile(join(target,'package-lock.json'),lock);
   npm(target,['ci','--omit=dev']);
   const installed=(await read(join(target,'node_modules','.package-lock.json'))).packages;
   for(const [path,pkg] of Object.entries(installed)){
-    if(!pkg.integrity || pkg.integrity!==locked[path]?.integrity || pkg.version!==locked[path].version)
+    const expected=locked[path];
+    if(!expected || pkg.version!==expected.version ||
+        (expected.inBundle ? !pkg.inBundle : !pkg.integrity || pkg.integrity!==expected.integrity))
       throw Error('Installed package differs from lock for '+path);
   }
   for(const path of Object.keys(locked)){

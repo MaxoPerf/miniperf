@@ -28,10 +28,22 @@ test('offline runtime installs the packed CLI and SDK with only pinned productio
   for(const [path,pkg] of Object.entries(source.packages)){
     if(!path.startsWith('node_modules/') || pkg.link) continue;
     if(pkg.dev) assert.equal(installed.packages[path],undefined,path);
-    else if(!pkg.optional) assert.equal(installed.packages[path].integrity,pkg.integrity,path);
+    else if(!pkg.optional){
+      const nested=installed.packages['node_modules/@maxoperf/miniperf/'+path];
+      if(!installed.packages[path] && nested?.inBundle) assert.equal(nested.version,pkg.version,path);
+      else assert.equal(installed.packages[path].integrity,pkg.integrity,path);
+    }
   }
-  for(const key of ['@maxoperf/miniperf','@maxoperf/miniperf-sdk']){
-    const {file,integrity}=receipt.packages[key];
+  assert.deepEqual(Object.keys(receipt.packages),['@maxoperf/miniperf']);
+  const cli='node_modules/@maxoperf/miniperf';
+  const sdk=cli+'/node_modules/@maxoperf/miniperf-sdk';
+  assert.equal(installed.packages[sdk].inBundle,true);
+  assert.equal(installed.packages[sdk].version,source.packages['packages/sdk'].version);
+  assert.equal(installed.packages['node_modules/@maxoperf/miniperf-sdk'],undefined);
+  await run(process.execPath,['--input-type=module','-e',"import {SDK_VERSION} from '@maxoperf/miniperf/sdk'; if(!SDK_VERSION) process.exit(1)"],{cwd:target});
+  for(const key of Object.keys(receipt.packages)){
+    const {file,integrity,sha256}=receipt.packages[key];
+    assert.equal(createHash("sha256").update(await readFile(join(target,file))).digest("hex"),sha256);
     assert.equal('sha512-'+createHash('sha512').update(await readFile(join(target,file))).digest('base64'),integrity);
     assert.equal(installed.packages['node_modules/'+key].integrity,integrity);
   }

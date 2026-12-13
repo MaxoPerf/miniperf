@@ -84,6 +84,9 @@ try{
     const worker=join(cwd,'worker');
     // Build offline from npm ci's cache, outside the consumer registry and cache.
     await promisify(execFile)(process.execPath,['scripts/locked-runtime.mjs',worker],{timeout:120000});
+    const receipt=JSON.parse(readFileSync(join(worker,'runtime.json')));
+    assert.equal(receipt.packages[name].integrity,integrity,'Worker installed a different archive');
+    assert.equal(receipt.packages[name].sha256,sha256,'Worker archive differs from npm review');
     const parity=verifyRuntimeParity(join(prefix,'lib/node_modules',name),join(worker,'node_modules',name));
     console.log(JSON.stringify({integrity,firstPartySha256:parity}));
   }

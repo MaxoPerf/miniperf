@@ -125,15 +125,16 @@ Local JMeter runs load four default properties into the JVM. The values for `jme
 
 ## Verify the runtime used in an image
 
-After `npm ci` and `npm run build`, create a clean installation from the same checkout.
+After `npm ci` and `npm run pack:cli`, create a clean installation from the same checkout.
 
 ```sh
 node scripts/locked-runtime.mjs ./runtime-check
+cmp release/maxoperf-miniperf-0.1.1.tgz runtime-check/maxoperf-miniperf-0.1.1.tgz
 docker build -t miniperf:local .
 docker run --rm --network none --entrypoint cat miniperf:local /opt/runtime/runtime.json > image-runtime.json
 cmp runtime-check/runtime.json image-runtime.json
 ```
 
-Use a new directory. The script packs the CLI and SDK and installs production dependencies offline with lifecycle scripts disabled. A missing cache entry stops the build. Run `npm ci` on a connected build machine to populate its cache.
+Use a new directory. The script builds one scoped CLI archive with the SDK inside and installs production dependencies offline with lifecycle scripts disabled. A missing cache entry stops the build. Run `npm ci` on a connected build machine to populate its cache.
 
-The receipt contains SHA-512 integrity values for both npm archives and SHA-256 digests for the source and production lockfiles. Build from a clean checkout with matching Node and npm versions. Keep the receipt and archives with the immutable image digest. Compare receipts before accepting a managed runner build, then verify the installed files and run the workload checks. A receipt alone cannot establish who built the image.
+The receipt contains the SHA-256 digest and npm SHA-512 integrity value of the scoped archive and SHA-256 digests for the source and production lockfiles. Build from a clean checkout with matching Node and npm versions. Keep the receipt and archive with the immutable image digest. Compare receipts before accepting a managed runner build, then verify the installed files and run the workload checks. A receipt alone cannot establish who built the image.
