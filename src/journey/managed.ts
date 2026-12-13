@@ -155,6 +155,11 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
       }
     }
   }
+  await bindManifest(plans,manifestPath);
+  return {runId,runnerId,partition,shared,releasedAtUnixMs,broker:input.broker,trace};
+}
+
+export async function bindManifest(plans:Project['plans'],manifestPath:string){
   const entries=parseScenarioManifest(await readFile(manifestPath,'utf8'));
   if(entries.length!==plans.length||entries.length>100)
     throw Error('Managed manifest must cover every execution with a two-digit artifact index');
@@ -166,5 +171,4 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
       throw Error('Managed manifest does not match journey execution '+executionIndex);
     plan.scenarioId=scenarioId;
   }
-  return {runId,runnerId,partition,shared,releasedAtUnixMs,broker:input.broker,trace};
 }

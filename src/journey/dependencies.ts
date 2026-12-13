@@ -79,3 +79,10 @@ export function compilationInputs(bundle:Project,plan:Journey){
   return {dependencyHashes:dependencyHashes(bundle,plan),
     dependencies:lifetime==='virtualUser'?{variablesLifetime:lifetime}:undefined};
 }
+
+/** Identical bytes for independent supervisor inspection and worker admission. */
+export function coordinationDigest(bundle:Project){
+  return createHash('sha256').update(JSON.stringify([bundle.project,bundle.plans.map(plan=>[
+    plan.scenarioId,plan.steps,dependencyHashes(bundle,plan)
+  ])])).digest('hex');
+}

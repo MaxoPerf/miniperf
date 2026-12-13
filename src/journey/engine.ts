@@ -6,10 +6,10 @@ import {checkLoop,createLoop} from './loops.js';
 import {decisionsPerRun} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
-import {uploadFiles,localFile,dependencyHashes} from './dependencies.js';
+import {uploadFiles,localFile,coordinationDigest} from './dependencies.js';
 import {journeyPool} from './pool.js';
 import {createPacer} from './pacing.js';
-import {randomUUID,createHash} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {LdjsonWriter} from '../ldjson.js';
@@ -390,9 +390,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   try {
     if(assignment?.shared){
       if(!assignment.partition)throw Error('Missing shared worker partition');
-      const hash=createHash('sha256').update(JSON.stringify([project,plans.map(plan=>[
-        plan.scenarioId,plan.steps,dependencyHashes(bundle,plan)
-      ])])).digest('hex');
+      const hash=coordinationDigest(bundle);
       coordinator=await connectShared(assignment.shared,{...assignment,partition},hash,vars.shared.values,signal);
       signal=AbortSignal.any([signal,coordinator.signal]);
     }

@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
-import {stringify} from 'yaml';
+import {parse,stringify} from 'yaml';
 import {startJourneyCoordinator} from '@maxoperf/miniperf';
 
 const exec=promisify(execFile);
@@ -14,7 +14,7 @@ const cli=resolve('dist/cli.js');
 const unix={timeout:65000,skip:process.platform==='win32'};
 const runId='demo',runnerIds=['worker-0','worker-1'];
 
-async function fixture(t,failure=false){
+async function fixture(t,{failure=false,authorize}={}){
   const root=await mkdtemp(resolve('.shared-'));
   const traffic=[];
   const server=createServer((req,res)=>{traffic.push(req.url);res.end('ok');});
@@ -65,14 +65,14 @@ async function fixture(t,failure=false){
   }));
   const options={cwd:root,timeout:30000,killSignal:'SIGKILL',signal:t.signal};
   await exec(process.execPath,[cli,'compile','shop.yaml'],options);
-  hub=await startJourneyCoordinator({runId,runnerIds,directory:root});
+  hub=await startJourneyCoordinator({runId,runnerIds,directory:root,authorize});
   const worker=(index,token=hub.tokens[index])=>exec(process.execPath,[
     cli,'run','shop.yaml','--json','--frozen','--worker-partition',index+'/2','--output','out-'+index,
   ],{...options,env:{
     ...process.env,MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerIds[index],
     MAXOPERF_SCENARIO_MANIFEST:manifestPath,MAXOPERF_SHARED_SOCKET:hub.path,MAXOPERF_SHARED_TOKEN:token,
   }});
-  return {worker,traffic,hub};
+  return {worker,traffic,hub,root,file:join(root,'shop.yaml'),manifestPath};
 }
 
 test('two frozen CLI partitions share counters, barrier generations and a queue handoff',unix,async t=>{
@@ -101,7 +101,7 @@ test('reusing another worker token fails before any target traffic',unix,async t
 });
 
 test('one failed user interrupts its sibling and remote queue readers',unix,async t=>{
-  const {worker,traffic}=await fixture(t,true);
+  const {worker,traffic}=await fixture(t,{failure:true});
   const runs=await Promise.allSettled([worker(0),worker(1)]);
   for(const run of runs){
     assert.equal(run.status,'rejected');
@@ -149,4 +149,66 @@ test('inspection distinguishes shared state from literal payload keys and one-us
     assert.equal(plan.maxWorkers,expected?1:users,name);
     assert.doesNotMatch(JSON.stringify({scenario,plan}),/private-/);
   }
+});
+
+test('read-only inspection binds the frozen project and assignment to both workers at admission',unix,async t=>{
+  const {inspectJourneyCoordinationDigest,compileJourney}=await import('@maxoperf/miniperf');
+  const joins=[];
+  let approved;
+  const {worker,traffic,root,file,manifestPath}=await fixture(t,{
+    authorize:async ({phase,runnerId,digest})=>{
+      if(phase==='join')joins.push([runnerId,digest]);
+      return digest===approved;
+    },
+  });
+  const inspect=()=>inspectJourneyCoordinationDigest(file,manifestPath,t.signal);
+  const files=async()=>(await readdir(root,{recursive:true})).sort();
+  const yaml=await readFile(file,'utf8');
+  const assignment=await readFile(manifestPath,'utf8');
+  // A supervisor stages its approved copy independently from the worker directory.
+  const staged=await mkdtemp(join(root,'review-'));
+  const stagedFile=join(staged,'shop.yaml'),stagedManifest=join(staged,'assignment.json');
+  await writeFile(stagedFile,yaml);
+  await writeFile(stagedManifest,assignment);
+  const before=await files();
+  approved=await inspectJourneyCoordinationDigest(stagedFile,stagedManifest,t.signal);
+  assert.match(approved,/^[a-f0-9]{64}$/);
+  assert.equal(await inspect(),approved);
+  assert.equal(await readFile(file,'utf8'),yaml);
+  assert.equal(await readFile(manifestPath,'utf8'),assignment);
+  assert.deepEqual(await files(),before);
+
+  const manifest=JSON.parse(assignment);
+  const entry=manifest.scenarios[0];
+  entry.scenarioRef='another-shop';
+  await writeFile(manifestPath,JSON.stringify(manifest));
+  await assert.rejects(inspect(),/manifest/i);
+  Object.assign(entry,{scenarioRef:'shop',scenarioId:'scn-0000000002',artifactStem:'00-scn-0000000002'});
+  await writeFile(manifestPath,JSON.stringify(manifest));
+  const reassigned=await inspect();
+  await writeFile(manifestPath,assignment);
+
+  const edit=async change=>{
+    const project=parse(yaml);
+    change(project);
+    await writeFile(file,stringify(project));
+    await compileJourney(file,{signal:t.signal});
+    return inspect();
+  };
+  const changedStep=await edit(project=>{project.scenarios.shop.steps[0].request.url+='/changed';});
+  const changedDefault=await edit(project=>{project.variables.shared.total=41;});
+  assert.equal(new Set([approved,reassigned,changedStep,changedDefault]).size,4);
+  await writeFile(file,yaml);
+  await compileJourney(file,{signal:t.signal});
+  assert.equal(await inspect(),approved);
+  assert.deepEqual(traffic,[]);
+  assert.deepEqual(joins,[]);
+
+  const runs=await Promise.allSettled([worker(0),worker(1)]);
+  for(const run of runs){
+    if(run.status==='rejected')throw run.reason;
+    assert.equal(JSON.parse(run.value.stdout).completed,1);
+  }
+  assert.deepEqual(joins.sort(),runnerIds.map(id=>[id,approved]));
+  assert.equal(traffic.length,7);
 });

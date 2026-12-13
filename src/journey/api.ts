@@ -4,10 +4,10 @@ import type {LiveReceipt} from './runtime-step.js';
 import type {PageSuggestion} from './page-suggestions.js';
 import {parseTunnelOrigins,validateTunnels,withTunnels,type TunnelBindings} from './tunnels.js';
 import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtime.js';
-import {bindAssignment,type Assignment} from './managed.js';
+import {bindAssignment,bindManifest,type Assignment} from './managed.js';
 import {liveDriver} from './live-compile.js';
 import {createTools} from './tools.js';
-import {compilationInputs} from './dependencies.js';
+import {compilationInputs,coordinationDigest} from './dependencies.js';
 import {resolve} from 'node:path';
 import {beginCompilation,compileSteps,lockPath,type CompileOptions} from './compile.js';
 import {estimateRuntime,sharedBudget} from './decision-budget.js';
@@ -73,6 +73,19 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   signal.throwIfAborted();
   batch.commit();
   return generated;
+}
+
+// Supervisors use an independently staged, approved copy of the project and
+// manifest. Never derive the expected digest from an incoming worker frame.
+export async function inspectJourneyCoordinationDigest(file:string,manifestPath:string,signal=AbortSignal.timeout(30000)){
+  signal.throwIfAborted();
+  const bundle=readProject(resolve(file));
+  if(bundle.project.tools||bundle.project.hooks||bundle.project.mcp)
+    throw Error('Shared coordinator requires isolated frozen replay');
+  await bindManifest(bundle.plans,manifestPath);
+  await prepare(bundle,{signal,frozen:true});
+  signal.throwIfAborted();
+  return coordinationDigest(bundle);
 }
 
 export type BrokerNode={id:string;mode:string;instruction:string;refs:string[];input?:string;variable?:string};

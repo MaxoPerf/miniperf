@@ -103,7 +103,9 @@ This SDK path grants no fleet admission or extra managed worker capacity.
 
 Both `startJourneyCoordinator` and `startJourneyTlsCoordinator` accept an optional
 async `authorize({runId, runnerId, partition, digest, phase}, signal)` callback.
-Check the current lease against that worker and journey digest. Forward the signal.
+Compute the expected digest with `inspectJourneyCoordinationDigest(file, manifestPath, signal)`
+on the supervisor’s approved copy. Reject a mismatch before checking the live worker
+lease. Never learn the approved digest from a worker. Forward the signal.
 Only `true` within three seconds allows access. Errors, timeouts and other values
 disconnect the group. Check every member at `join` when the roster is complete, each operation
 at `dispatch` including snapshots and `done`, and asynchronous results at `reply`

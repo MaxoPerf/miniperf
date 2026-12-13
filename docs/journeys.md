@@ -521,16 +521,20 @@ Both [Unix](#share-a-queue-across-two-local-workers) and [mutual TLS](#share-sta
 For example, provide a trusted `checkLease` function that checks the current lease against the run, worker, partition index and count, and approved journey digest. Forward the abort signal to the lookup. The journey digest identifies the coordinated execution and is distinct from the TLS certificate fingerprint.
 
 ```js
-import {startJourneyCoordinator} from '@maxoperf/miniperf';
+import {inspectJourneyCoordinationDigest, startJourneyCoordinator} from '@maxoperf/miniperf';
 
-export function startWithLeases({runId, runnerIds, directory, checkLease}) {
+export async function startWithLeases({runId, runnerIds, directory, file, manifestPath, checkLease}) {
+  const approved = await inspectJourneyCoordinationDigest(file, manifestPath);
   const authorize = async ({runId, runnerId, partition, digest, phase}, signal) => {
+    if (digest !== approved) return false;
     const allowed = await checkLease({runId, runnerId, partition, digest, phase}, signal);
     return allowed === true;
   };
   return startJourneyCoordinator({runId, runnerIds, directory, authorize});
 }
 ```
+
+Compute the expected digest from an independently verified, read-only copy of the approved project and the supervisor’s scenario manifest. The SDK binds scenario IDs in execution order and resolves the frozen steps and dependency hashes without launching a browser or sending test requests. Pass an optional third argument, an abort signal, to cancel inspection. Keep the approved archive revision and engine version pinned separately. A digest reported by a worker cannot establish its own approval.
 
 Pass the same callback as `authorize` in the options to `startJourneyTlsCoordinator` for remote workers. Only a literal `true` within three seconds permits the operation. A thrown error, timeout or any other return value denies access and disconnects the whole group. Keep the lookup fast and safe to repeat.
 
