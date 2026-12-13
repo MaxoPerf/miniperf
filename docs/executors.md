@@ -141,7 +141,7 @@ On a worker configured for recording, the host can append its Playwright reporte
 
 Use `modules.playwright.caseIsolation: true` or `modules.playwright.case-isolation: true` for independently scheduled tests. Discovery lists cases without recording them. Keep recording directories separate for independent Playwright processes because each process starts numbering worker slots at zero.
 
-For a host integration, set `MINIPERF_PLAYWRIGHT_REPORT_DIR` only when supplying a compatible per-slot network metrics producer. MiniPerf reads one complete new context record for the current attempt from `.maxoperf-netmetrics.pw-<slot>.jsonl`. Ambiguous or partial records leave network measurements unavailable. The older `TAURUS_PWREPORT_DIR` is a fallback. Local runs use built-in browser instrumentation when neither variable is set. Keep preloads, reporter paths and recording permissions under host control.
+For a host integration, set `MINIPERF_PLAYWRIGHT_REPORT_DIR` only when supplying a compatible per-slot network metrics producer. MiniPerf reads one complete new context record for the current attempt from `.maxoperf-netmetrics.pw-<slot>.jsonl`. Ambiguous or partial records leave network measurements unavailable. The legacy report directory setting remains a fallback. Local runs use built-in browser instrumentation when no directory is configured. Keep preloads, reporter paths and recording permissions under host control.
 
 ## Run a Postman collection
 

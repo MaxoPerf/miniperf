@@ -5,8 +5,8 @@ Select `proxy2jmx` to record an owned Linux workload using the BlazeMeter record
 ```yaml
 services:
   - module: proxy2jmx
-    simple-output: checkout.simple.jmx
-    smart-output: checkout.smart.jmx
+    simpleOutput: checkout.simple.jmx
+    smartOutput: checkout.smart.jmx
 modules:
   proxy2jmx:
     token: ${RECORDER_API_TOKEN}
@@ -18,10 +18,12 @@ scenarios:
     script: test_checkout.py
 ```
 
-The service reads `token` and `address` from its module settings, falling back to `modules.blazemeter`. The default API address is `https://a.blazemeter.com`. Use HTTPS for the API, or HTTP on loopback. Recorder discovery supports existing unauthenticated proxies and requests a new one when discovery returns null. A credential-protected proxy is refused. The service skips a mismatched `run-at`.
+Set `simpleOutput` and `smartOutput` on a service to override the module defaults. The spellings `simple-output`, `smart-output` and `run-at` also work. Choose one spelling per option in each mapping. For example, `-o services.0.smartOutput=review.jmx` changes the first service's Smart JMX file for one run.
+
+The service reads `token` and `address` from its module settings, falling back to `modules.blazemeter`. The default API address is `https://a.blazemeter.com`. Use HTTPS for the API, or HTTP on loopback. Recorder discovery supports existing unauthenticated proxies and requests a new one when discovery returns null. A credential-protected proxy is refused. The service skips a mismatched `runAt`.
 
 The recorder address is supplied as `http_proxy`, `https_proxy`, `HTTP_PROXY`, `HTTPS_PROXY` and in `CHROMIUM_USER_FLAGS` for functional, k6, JMeter, Locust and Molotov workload children. The client must honor these variables or explicitly select that address. Existing `NO_PROXY` exclusions still apply. The session, sibling services, and tool acquisition use their ordinary environments. Other adapters reject recorder selection. Use an owned account and coordinate runs across independent CLI processes because the API exposes an account-wide recorder.
 
-Successful completion and Ctrl-C retrieve both files. Other failures and SIGTERM stop the recorder and skip conversion. Each file is written only after the peer returns a complete JMX XML document. A failure retrieving Smart JMX leaves an already completed simple JMX available. Service-level output paths override module defaults. Relative output paths resolve from the project directory. Default files use `generated_<scenario>.simple.jmx` and `generated_<scenario>.smart.jmx` for a single named scenario. Multiple executions use `generated`. Downloads must refer to the configured API origin. The service refuses redirects and cross-origin credential forwarding.
+Successful completion and Ctrl-C retrieve both files. Other failures and SIGTERM stop the recorder and skip conversion. Each file is written only after the peer returns a complete JMX XML document. A failure retrieving Smart JMX leaves an already completed simple JMX available. Relative output paths resolve from the project directory. Default files use `generated_<scenario>.simple.jmx` and `generated_<scenario>.smart.jmx` for a single named scenario. Multiple executions use `generated`. Downloads must refer to the configured API origin. The service refuses redirects and cross-origin credential forwarding.
 
 Local verification covers the API sequence, a native pytest HTTP workload and direct replay of both downloaded plans with JMeter 5.6.3. Browser launcher behavior, TLS interception, Windows Chrome loaders, macOS integration, and real hosted conversion remain unqualified. The service does not install a certificate authority.

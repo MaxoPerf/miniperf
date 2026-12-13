@@ -268,7 +268,7 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
         if (value === null) continue;
         if (!isMapping(value)) throw new Error('Configuration document must be a mapping');
         validateValue(value);
-        const normalized = workloadKeys(value);
+        const normalized = workloadKeys(value,config);
         const includes = normalized['included-configs'];
         if (Array.isArray(includes)) for (const entry of includes) if (typeof entry === 'string') origins.set(entry, actualPath);
         merge(config, normalized);
@@ -283,14 +283,14 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
   };
   for (const file of options.baseFilesBeforeDefaults ?? []) await load(file, 'base-file');
   if (options.defaults) {
-    validateValue(options.defaults); merge(config, workloadKeys(options.defaults));
+    validateValue(options.defaults); merge(config, workloadKeys(options.defaults,config));
     sources.push({kind: 'defaults', id: 'defaults'});
   }
   for (const file of options.baseFiles ?? []) await load(file, 'base-file');
   for (const file of files) await load(file, 'file');
   for (const [index, document] of (options.generated ?? []).entries()) {
     validateValue(document);
-    const normalized = workloadKeys(document);
+    const normalized = workloadKeys(document,config);
     merge(config, normalized); merge(merged, normalized);
     sources.push({kind: 'generated', id: String(index)});
   }
@@ -308,8 +308,10 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
     if (!isMapping(aliases) || !Object.hasOwn(aliases, alias)) throw new Error(`Unknown alias ${safeLabel(alias)}. Available aliases: ${isMapping(aliases) ? Object.keys(aliases).sort().map(safeLabel).join(', ') : ''}`);
     const value = aliases[alias];
     if (!isMapping(value)) throw new Error(`Alias ${safeLabel(alias)} must be a mapping`);
-    merge(config, workloadKeys(structuredClone(value))); sources.push({kind: 'alias', id: safeLabel(alias)});
+    merge(config, workloadKeys(structuredClone(value),config)); sources.push({kind: 'alias', id: safeLabel(alias)});
   }
+  // An include may declare the class after the service that uses it.
+  Object.assign(config,workloadKeys(config));
   const literalMappings = new WeakSet<Mapping>();
   for (const [index, override] of (options.overrides ?? []).entries()) {
     applyOverride(config, override, literalMappings); sources.push({kind: 'override', id: String(index)});

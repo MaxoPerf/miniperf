@@ -244,7 +244,7 @@ test('every registered workload option normalizes both spellings and rejects col
       visit(child,[...path,key],value=>wrap({[key]:value}));
     if(rule.values) visit(rule.values,[...path,'myScenario'],value=>wrap({myScenario:value}));
     if(rule.items) visit(rule.items,[...path,'0'],value=>wrap([value]));
-    for(const [module,options] of Object.entries(rule.reporters??{}))
+    for(const [module,options] of Object.entries(rule.byModule??{}))
       visit(options,path,value=>wrap({module,...value}));
   }
   visit(workloadGrammar(),[],value=>value);

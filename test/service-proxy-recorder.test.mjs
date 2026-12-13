@@ -6,6 +6,7 @@ import {once} from 'node:events';
 import {mkdtemp, mkdir, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
+import {stringify} from 'yaml';
 import {createProxyRecorder} from '../dist/services/proxy-recorder.js';
 
 const bin=process.env.MINIPERF_RECORDER_TEST_CLI ?? resolve('dist/cli.js');
@@ -64,7 +65,7 @@ async function fixture(t, options={}) {
 }
 const step=(r)=>r.method+' '+r.path;
 async function launch(t, f, mode, onRequest) {
-  const script=join(f.dir,'test_owned.py'), file=join(f.dir,'project.json');
+  const script=join(f.dir,'test_owned.py'), file=join(f.dir,'project.yml');
   const workload=['import os, urllib.request, time','def test_owned():',
     '    assert os.environ["HTTP_PROXY"] == os.environ["https_proxy"]',
     '    assert urllib.request.urlopen('+JSON.stringify(f.target+'/record-me')+', timeout=5).read() == b"owned target"',
@@ -72,9 +73,10 @@ async function launch(t, f, mode, onRequest) {
   await writeFile(script,workload);
   const module={class:'bzt.modules.proxy2jmx.Proxy2JMX',...(mode==='success' && {'simple-output':'selected.jmx'})};
   const config={modules:{rec:module,blazemeter:{address:f.peer,token:mode==='success'?'fixture:pair':'fixture-key'},pytest:{command:pytest}},
-    services:[{module:'rec',...(mode==='success' && {'simple-output':'override.jmx'})},{module:'shellexec',startup:'echo "$HTTP_PROXY" > sibling-env'}],
+    services:[{module:'rec',...(mode==='success' && {simpleOutput:'override.jmx'})},{module:'shellexec',startup:'echo "$HTTP_PROXY" > sibling-env'}],
     settings:{'artifacts-dir':f.artifacts},execution:[{executor:'pytest',scenario:'shopping'}],scenarios:{shopping:{script}}};
-  await writeFile(file,JSON.stringify(config));
+  if(mode==='duplicate') Object.assign(config.services[0],{smartOutput:'same.jmx','smart-output':'same.jmx'});
+  await writeFile(file,stringify(config));
   const child=spawn(process.execPath,[bin,'-n',file],{cwd:f.dir,env:{...process.env,HOME:f.dir,HTTP_PROXY:'',http_proxy:'',HTTPS_PROXY:'',https_proxy:'',NO_PROXY:'',no_proxy:'',ALL_PROXY:'',all_proxy:'',PYTEST_DISABLE_PLUGIN_AUTOLOAD:'1'}});
   const closed=once(child,'close');let output='';
   child.stdout.on('data',v=>output+=v);child.stderr.on('data',v=>output+=v);
@@ -159,3 +161,26 @@ test('JMeter independently replays the two downloaded plans against the owned ta
     }
     assert.equal(f.recorded.length,1);assert.equal(f.active(),false);
   });
+
+test('empty Smart JMX warns once and keeps both valid plans',async t=>{
+  const f=await fixture(t), messages=[];
+  const recorder=service(f,{output:line=>messages.push(line)});
+  await recorder.prepare(ctx);await recorder.startup(ctx);await recorder.shutdown(ctx);await recorder.postProcess(ctx);
+  assert.deepEqual(messages.filter(line=>line.includes('WARNING')),['WARNING: Recorder smart JMX contains no HTTP samplers']);
+  assert.deepEqual((await readdir(f.artifacts)).sort(),['generated.simple.jmx','generated.smart.jmx']);
+});
+test('missing recorder credentials fail before discovery',async t=>{
+  const f=await fixture(t);
+  assert.throws(()=>service(f,{moduleSettings:{address:f.peer}}),/API token/);
+  assert.deepEqual(f.calls,[]);
+});
+
+test('conflicting recorder options fail before the CLI contacts the recorder',native,async t=>{
+  const f=await fixture(t);
+  const {code,output}=await launch(t,f,'duplicate');
+  assert.notEqual(code,0);
+  assert.match(output,/not both/);
+  assert.deepEqual(f.calls,[]);
+  assert.deepEqual(f.targetRequests,[]);
+  assert.deepEqual(await readdir(f.artifacts),[]);
+});

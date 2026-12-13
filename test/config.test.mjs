@@ -237,3 +237,51 @@ test('environment expansion uses two passes and preserves boolean scalar spellin
     ENABLED:'True', DISABLED:'False', LITERAL:'false', COUNT:'0',
   });
 });
+
+test('recorder spelling follows the built-in class across files and dotted overrides',async t=>{
+  const cwd=await fixtures(t,{
+    'base.yml':'modules:\n  rec: {class: bzt.modules.proxy2jmx.Proxy2JMX}\n',
+    'outputs.yml':`modules:
+  rec: {simpleOutput: a.jmx, smart-output: b.jmx}
+services:
+  - {module: rec, runAt: local, simpleOutput: c.jmx}
+  - {module: custom, simpleOutput: literal, smart-output: literal}
+`});
+  const files=['base.yml','outputs.yml'];
+  const config=await loadConfig(files,{cwd,overrides:['modules.rec.smartOutput=d.jmx','services.0.simple-output=e.jmx']});
+  assert.deepEqual(config.modules.rec,{class:'bzt.modules.proxy2jmx.Proxy2JMX','simple-output':'a.jmx','smart-output':'d.jmx'});
+  assert.deepEqual(config.services,[{module:'rec','run-at':'local','simple-output':'e.jmx'},
+    {module:'custom',simpleOutput:'literal','smart-output':'literal'}]);
+});
+
+test('late built-in classes select only their registered module, service and reporting keys',async t=>{
+  const cwd=await fixtures(t,{
+    'config.yml':`includedConfigs: [classes.yml]
+modules:
+  load: {javaPath: jvm, properties: {javaPath: literal}}
+services: [{module: capture, smartOutput: result.jmx}]
+reporting: [{module: metrics, sendData: false}]
+`,
+    'classes.yml':`modules:
+  load: {class: bzt.modules.jmeter.JMeterExecutor}
+  metrics: {class: bzt.modules.influxdb_reporter.InfluxdbStatusReporter}
+  capture: {class: bzt.modules.proxy2jmx.Proxy2JMX}
+`});
+  const config=await loadConfig(['config.yml'],{cwd});
+  assert.equal(config.modules.load['java-path'],'jvm');
+  assert.deepEqual(config.modules.load.properties,{javaPath:'literal'});
+  assert.equal(config.services[0]['smart-output'],'result.jmx');
+  assert.equal(config.reporting[0]['send-data'],false);
+});
+
+test('both recorder key styles agree and conflicts fail for the same value',async t=>{
+  for(const keys of [['simpleOutput','simple-output'],['smartOutput','smart-output']]){
+    for(const prefix of ['modules: {proxy2jmx: {','services: [{module: proxy2jmx, ']){
+      const yaml=value=>prefix+value+(prefix.startsWith('modules')?'}}':'}]')+'\n';
+      const cwd=await fixtures(t,{'a.yml':yaml(keys[0]+': a.jmx'),'b.yml':yaml(keys[1]+': a.jmx'),
+        'ab.yml':yaml(keys.join(': a.jmx, ')+': a.jmx'),'ba.yml':yaml([...keys].reverse().join(': a.jmx, ')+': a.jmx')});
+      assert.deepEqual(await loadConfig(['a.yml'],{cwd}),await loadConfig(['b.yml'],{cwd}));
+      for(const file of ['ab.yml','ba.yml'])await assert.rejects(loadConfig([file],{cwd}),/not both/);
+    }
+  }
+});

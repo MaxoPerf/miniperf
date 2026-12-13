@@ -1,3 +1,4 @@
+import {builtinClasses} from './builtin-modules.js';
 import {aliasFor, YamlKeyConflict} from './yaml-spelling.js';
 
 type Row = Record<string,unknown>;
@@ -6,7 +7,7 @@ type Rule = {
   fields?:Record<string,Rule>;
   values?:Rule;
   items?:Rule;
-  reporters?:Record<string,Rule>;
+  byModule?:Record<string,Rule>;
 };
 
 // Only descend through MiniPerf grammar positions. Scenario names, headers,
@@ -33,13 +34,17 @@ const cachedTool:Rule={keys:cacheKeys};
 const pythonLoad:Rule={keys:[...cacheKeys,'python-path','auto-install']};
 const bridge:Rule={keys:['bridge-url','bridge-token','remote-os']};
 const providerReport:Rule={keys:['send-data','session-id','test-id','upload-artifacts','public-report','master-id','calibration-id','calibration-step-id']};
-const reporter:Rule={reporters:{blazemeter:providerReport,'influxdb-reporter':{keys:['send-data']}}};
-function reporterOptions(rule:Rule,input:unknown){
+const recorder={keys:['simple-output','smart-output']};
+const recorderService:Rule={keys:[...recorder.keys,'run-at']};
+const service:Rule={byModule:{proxy2jmx:recorderService}};
+const reporter:Rule={byModule:{blazemeter:providerReport,'influxdb-reporter':{keys:['send-data']}}};
+function moduleOptions(rule:Rule,input:unknown){
   const module=(input as Row | undefined)?.module;
-  return rule.reporters && typeof module==='string' && Object.hasOwn(rule.reporters,module)
-    ? rule.reporters[module] : undefined;
+  return rule.byModule && typeof module==='string' && Object.hasOwn(rule.byModule,module)
+    ? rule.byModule[module] : undefined;
 }
 const modules:Rule={fields:{
+  proxy2jmx:recorder,
   blazemeter:{keys:['generate-failed-transactions','data-address','send-monitoring','send-concurrency-metric','happysocks-address']},
   'remote-pytest':bridge,'remote-selenium':bridge,'remote-jmeter':bridge,'remote-playwright':bridge,'remote-junit':bridge,
   k6:{keys:[...cacheKeys,'disable-native-api']},
@@ -53,8 +58,33 @@ const modules:Rule={fields:{
 }};
 const root:Rule={
   keys:['cli-aliases','included-configs','locations-weighted','install-id'],
-  fields:{settings,modules,reporting:{items:reporter},cli:{fields:{linter:{keys:['ignored-warnings','lint-and-exit']}}},execution:{...execution,items:execution},scenarios:{values:scenario}},
+  fields:{settings,modules,services:{items:service},reporting:{items:reporter},cli:{fields:{linter:{keys:['ignored-warnings','lint-and-exit']}}},execution:{...execution,items:execution},scenarios:{values:scenario}},
 };
+
+// Resolve user-chosen IDs once their built-in class is known. Each scope
+// inherits only its own rule. Unregistered plugin arguments stay literal.
+function grammar(config:Row, previous?:Row):Rule {
+  const aliases=new Map<string,string>();
+  for(const source of [previous,config]){
+    if(!source?.modules || typeof source.modules!=='object')continue;
+    for(const [id,entry] of Object.entries(source.modules)){
+      const cls=(entry as Row | null)?.class;
+      if(typeof cls==='string')aliases.set(id,builtinClasses[cls]);
+    }
+  }
+  if(!aliases.size)return root;
+  function extend(original:Record<string,Rule>={}){
+    const rules={...original};
+    for(const [id,target] of aliases){
+      if(Object.hasOwn(original,target))rules[id]=original[target];
+      else delete rules[id];
+    }
+    return rules;
+  }
+  return {...root,fields:{...root.fields,modules:{fields:extend(modules.fields)},
+    services:{items:{byModule:extend(service.byModule)}},
+    reporting:{items:{byModule:extend(reporter.byModule)}}}};
+}
 
 function field(rule:Rule,name:string) {
   const modifier = /^[~^$]/.test(name) ? name[0] : '';
@@ -68,7 +98,7 @@ function field(rule:Rule,name:string) {
 function normalize(input:unknown,rule?:Rule):unknown {
   if (!rule || !input || typeof input!=='object') return input;
   if (Array.isArray(input)) return rule.items ? input.map(item=>normalize(item,rule.items)) : input;
-  const options=reporterOptions(rule,input);
+  const options=moduleOptions(rule,input);
   if(options)return normalize(input,options);
   const names=new Map<string,string>();
   return Object.fromEntries(Object.entries(input).map(([key,value])=>{
@@ -89,20 +119,21 @@ export function workloadReporter<T extends {module:string}>(input:T):T {
   return normalize(input,reporter) as T;
 }
 export function workloadExecution(input:unknown):unknown {return normalize(input,execution);}
-export function workloadKeys(input:Row):Row {return normalize(input,root) as Row;}
+export function workloadKeys(input:Row,previous?:Row):Row {return normalize(input,grammar(input,previous)) as Row;}
 
 // Resolve dotted overrides before mutating the merged document, including a
 // complete mapping supplied as the value. A later override replaces the same
 // option even when it uses a different spelling from the file.
 export function workloadOverride(path:string[],config:Row) {
-  let rule:Rule|undefined=root;
+  let rule:Rule|undefined=grammar(config);
   for (let i=0;rule && i<path.length;i++) {
     if (/^-?\d+$/.test(path[i]) && rule.items) {
       rule=rule.items;
-      // Only a known reporter owns these fields. A whole replacement item
+      // Only a known built-in owns these fields. A whole replacement item
       // chooses its own grammar from the incoming module declaration.
-      if(rule.reporters && i+1<path.length && Array.isArray(config.reporting))
-        rule=reporterOptions(rule,config.reporting[Number(path[i])])??rule;
+      const items=config[path[0]];
+      if(rule.byModule && i+1<path.length && Array.isArray(items))
+        rule=moduleOptions(rule,items[Number(path[i])])??rule;
     } else {
       const match=field(rule,path[i]);
       path[i]=match.name;
