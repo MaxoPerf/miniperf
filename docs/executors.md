@@ -32,7 +32,7 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `mocha` | Node test suite, including a delayed final report | Mocha JSON records the native verdict and case duration. A runtime exception can remain unclassified. |
 | `nunit`, `xunit` | .NET project or compiled test assembly | TRX results preserve case identity, verdict and recorded duration. |
 | `robot` | Robot suite with variables, tags and repeated iterations | Native output XML supplies case verdicts and nested keyword timings. The transaction view counts cases. Select the step tier to inspect executed keywords. |
-| `newman` | Postman collection | Newman JSON records HTTP response time and status separately from script assertions. |
+| `newman` | [Postman collection with variables](#run-a-postman-collection) | Newman JSON records HTTP response time and status separately from script assertions. |
 | `wdio` | WebdriverIO and ChromeDriver | The configured JUnit reporter supplies native case durations and verdicts. In Mocha suites, matching case observations identify Node and WebdriverIO matcher assertions. Untyped failures retain their native duration with an unknown failure subtype. |
 | `external` | An explicit executable with an argument list | The runner preserves native process exit and output. A process that emits no measured test results produces an empty KPI stream. |
 | `external-results-loader` | Reprocess retained test results | Reads native k6 CSV with Unix-second timestamps, supported JTL CSV/XML, Gatling text logs, ApacheBench TSV and aggregate LDJSON. Only the observations present in the input can be recovered. |
@@ -56,6 +56,33 @@ actions:
 ```
 
 You can combine `{by: css, value: ".plan"}` and older `{id: tier}` entries. Reads and assertions keep the first attached match, even if its text is wrong. When multiple targets are listed, clicks and typing skip hidden or disabled controls. A dispatched click is never repeated. A negative wait requires all alternatives to clear the condition. Keep shadow paths separate from ordinary alternatives.
+
+## Run a Postman collection
+
+Save your Postman collection as `orders.json`. In the collection, use `{{baseUrl}}/orders/{{orderId}}` as the request URL and set the `X-Region` header to `{{region}}`. Start your local API and save this configuration as `orders.yaml`.
+
+```yaml
+execution:
+  - executor: newman
+    scenario: orders
+    iterations: 2
+scenarios:
+  orders:
+    script: orders.json
+    environment:
+      baseUrl: http://127.0.0.1:8080
+      orderId: '17'
+    globals:
+      - {key: region, value: west, enabled: true}
+    timeout: 5s
+    thinkTime: 250ms
+```
+
+Run `miniperf orders.yaml`. Newman repeats the collection twice, waits 250 milliseconds between requests and gives each request five seconds to finish. You can also write `think-time`. Use one spelling per scenario.
+
+Both `environment` and `globals` accept a mapping, a list of Postman variable entries or a path to a local JSON export containing a `values` array. Use each variable name once per scope. Names stay literal, so `orderId` and `order-id` can hold different values. To use an export, replace the entire environment mapping with `environment: dev.postman_environment.json`. Resolve relative paths from the project directory.
+
+The runner stages the two scopes in separate private files and removes them after the run. Use non-sensitive examples in YAML. Inline values may appear in effective configuration, and the collection can include resolved values in requests or reports. Check case verdicts separately from process exit. To fail a run on any failed assertion, add a `passfail` reporting rule with `criteria: ['fail>0']`.
 
 ## Run Siege and ApacheBench locally
 
