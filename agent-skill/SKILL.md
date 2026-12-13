@@ -83,6 +83,9 @@ Review every target and action in the start form.
   receipt and keep credentials private. The MCP browser debugger controls a
   separate debug session. Never send journey actor IDs to the k6 tools.
 
+- **Terminal fleet control** — Check each planned share before confirming.
+  The terminal splits an odd target exactly. A zero share drains that runner.
+  Compare receipts and observed workers with the plan before reporting success.
 - **Finite k6 load** — The same flag on Linux or macOS enables `run_review` for a
   generated GET cohort. Check limits, then pass the five-minute review ID and plan
   digest to `run_start`. Poll `run_status` with run ID and digest. Use the current

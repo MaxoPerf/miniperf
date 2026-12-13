@@ -47,7 +47,7 @@ test('a confirmed fleet command shows each matching receipt, including ambiguous
   });
   await ready(registry,ui);
   ui.keys('5\r');
-  assert.match(ui.frame(),/5 requested · 4 runners × 2 each · 8 effective/);
+  assert.match(ui.frame(),/5 requested · 4 runners · 5 planned/);
   assert.equal(calls.length,0);
   ui.keys('yyyy\r');
   await ui.wait(/Control receipts · 1 of 4 applied/);
@@ -59,7 +59,7 @@ test('a confirmed fleet command shows each matching receipt, including ambiguous
   assert.equal(new Set(calls.map(x=>x.command.correlationId)).size,4);
   for(const {actorId,command} of calls) {
     assert.deepEqual(command.selector,{runnerId:actorId,scenarioId:'cart'});
-    assert.equal(command.target,2);assert.equal(command.previousRevision,0);assert.equal(command.revision,1);
+    assert.equal(command.target,actorId==='four'?2:1);assert.equal(command.previousRevision,0);assert.equal(command.revision,1);
   }
 });
 
@@ -67,9 +67,9 @@ test('scope changes, membership changes and replacement registrations invalidate
   const {registry,calls,register}=setup();register('one');register('two');
   const ui=view(registry);
   await ready(registry,ui);
-  ui.keys('4\r');assert.match(ui.frame(),/4 requested · 2 runners × 2 each · 4 effective/);
+  ui.keys('4\r');assert.match(ui.frame(),/4 requested · 2 runners × 2 each · 4 planned/);
   ui.keys('t\r');assert.match(ui.frame(),/enter a concurrency value/);
-  ui.keys('a0\r');assert.match(ui.frame(),/0 requested · 2 runners × 0 each · 0 effective/);
+  ui.keys('a0\r');assert.match(ui.frame(),/0 requested · 2 runners × 0 each · 0 planned/);
   ui.keys('n3');register('third');ui.keys('\r');assert.match(ui.frame(),/Targets changed/);
   registry.unregister('third');ui.keys('3\r');assert.match(ui.frame(),/Confirm this change/);
   registry.unregister('two');register('two');await registry.refreshRevisions();await registry.refreshSnapshots();
@@ -96,7 +96,7 @@ test('a fresh observation failure at confirmation fences the entire fleet before
   const {registry,register,calls}=setup();let failed=false;register('one');
   register('two','two',{snapshot:async()=>{if(failed)throw Error('observation unavailable');return {vus:1};}});
   const ui=view(registry);await ready(registry,ui);ui.keys('3\r');
-  assert.match(ui.frame(),/2 each/);failed=true;ui.keys('yy');await ui.wait(/observation unavailable/);
+  assert.match(ui.frame(),/one · planned 2/);assert.match(ui.frame(),/two · planned 1/);failed=true;ui.keys('yy');await ui.wait(/observation unavailable/);
   assert.equal(calls.length,0);assert.equal(registry.history().length,0);
 });
 
@@ -146,4 +146,31 @@ test('journey actions require confirmation and stay on the selected scenario',as
     assert.equal('target' in command,false);
   }
   assert.equal(calls.length,3);
+});
+
+test('smaller fleet target shows zero shares and sums exactly before dispatch',async()=>{
+  const {registry,calls,register}=setup();
+  for(const name of ['z','b','a'])register(name);
+  const ui=view(registry);
+  await ready(registry,ui);
+  ui.keys('1\r');
+  assert.match(ui.frame(),/a · planned 1/);
+  assert.match(ui.frame(),/b · planned 0/);
+  assert.equal(calls.length,0);
+  ui.keys('y');
+  await ui.wait(/3 of 3 applied/);
+  assert.deepEqual(Object.fromEntries(calls.map(c=>[c.actorId,c.command.target])),{a:1,b:0,z:0});
+});
+
+test('zero share on an increase-only runner blocks the entire split',async()=>{
+  const {registry,calls,register}=setup();
+  const options={capabilities:[{kind:'concurrency',unit:'virtual-users',direction:'increase-only'}]};
+  register('one','one',options);
+  register('two','two',options);
+  const ui=view(registry);
+  await ready(registry,ui);
+  ui.keys('1\ry');
+  assert.match(ui.frame(),/two supports increases only/);
+  assert.equal(calls.length,0);
+  assert.equal(registry.history().length,0);
 });

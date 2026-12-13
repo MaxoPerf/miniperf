@@ -27,6 +27,13 @@ export interface CohortSnapshot {
   throughputUnit: string; rate?: number; properties: Readonly<Record<string, unknown>>; config: Readonly<Record<string, unknown>>; workers: { id: string; busy: boolean; draining: boolean }[];
 }
 interface Worker { id: string; busy: boolean; draining: boolean; state: Record<string, unknown>; abort: AbortController }
+/** Exact share in stable runner order. A zero share requests a graceful drain. */
+export function exactRunnerTarget(total:number, selectedRunners:number, index:number):number {
+  if(!Number.isSafeInteger(index)||index<0||index>=selectedRunners||
+    !Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(selectedRunners)||selectedRunners<1)
+    throw Error('Invalid fleet allocation');
+  return Math.floor(total/selectedRunners)+(index<total%selectedRunners?1:0);
+}
 /** Divide a fleet-wide target using upward rounding and a minimum share. */
 export function runnerTarget(total: number, selectedRunners: number, minimum = 1): number {
   if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(selectedRunners) || selectedRunners < 1 || !Number.isSafeInteger(minimum) || minimum < 0) throw new Error('Invalid fleet target');

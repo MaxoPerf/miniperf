@@ -113,3 +113,15 @@ test('finite cohort is not complete until native retirement finishes',async()=>{
  const controller=new CohortController({runId:'run',sessionId:'session',runnerId:'r1',scenarioId:'s1',cases:['one'],throughputUnit:'cases/s',execute:async()=>{},retire:async()=>{entered=true;await cleanup;}});
  controller.start(1);await until(()=>entered);assert.equal(controller.snapshot().complete,false);let done=false;controller.finished.then(()=>{done=true});await new Promise(r=>setTimeout(r,20));assert.equal(done,false);release();await controller.finished;assert.equal(controller.snapshot().complete,true);
 });
+
+test('exact runner allocation preserves zero, odd and large totals',async()=>{
+  const {exactRunnerTarget}=await import('@maxoperf/miniperf');
+  for(const total of [0,1,3,7,100,Number.MAX_SAFE_INTEGER]){
+    for(let count=1;count<=32;count++){
+      const values=Array.from({length:count},(_,i)=>exactRunnerTarget(total,count,i));
+      assert.equal(values.reduce((a,b)=>a+b),total);
+      assert.ok(Math.max(...values)-Math.min(...values)<=1);
+    }
+  }
+  for(const args of [[-1,2,0],[1,0,0],[3,2,2],[4,2,-1],[1,2,.5]])assert.throws(()=>exactRunnerTarget(...args));
+});

@@ -14,7 +14,7 @@ const observedWorkers=()=>Object.fromEntries(['one','two'].map(id=>[id,new Set(h
 const server=createServer((req,res)=>{
   hits.push(req.url);res.on('error',()=>{});
   const counts=observedWorkers();
-  if(counts.one===2 && counts.two===2) process.stderr.write('Loopback target holds two workers for each runner\\n');
+  if(counts.one===2 && counts.two===1) process.stderr.write('Loopback target holds two plus one\\n');
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const aggregate=new ResultAggregator();
@@ -62,10 +62,10 @@ key(b'f',b'19 samples')
 key(b'c',b'Requested concurrency')
 key(b'a',b'All runners')
 key(b'3',b'Fleet target: 3')
-key(bytes([13]),b'2 each')
+key(bytes([13]),b'3 planned')
 key(b'y',b'two: applied')
-wait_for(b'Loopback target holds two workers for each runner')
-assert b'one: applied' in data and b'4 effective' in data
+wait_for(b'Loopback target holds two plus one')
+assert b'one: applied' in data and b'3 planned' in data
 key(b'a',b'Requested concurrency: (enter a number)')
 fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',48,160,0,0));os.kill(p.pid,28)
 key(b'4',b'Requested concurrency: 4')
