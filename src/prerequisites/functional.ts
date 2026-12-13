@@ -76,7 +76,12 @@ async function installPython(name: 'pytest' | 'robot', options: InstallOptions):
       imports.push(workDir);
     }
   }
-  const entrypoint = name === 'pytest' ? 'from pytest import console_main\nsys.exit(console_main())' : 'from robot import run_cli\nrun_cli()';
+  // xdist workers import pytest before they receive the controller's sys.path.
+  const entrypoint = name === 'pytest' ? `if '-n' in sys.argv:
+    import os
+    os.environ['PYTHONPATH'] = os.pathsep.join(${JSON.stringify(imports)} + ([os.environ['PYTHONPATH']] if os.environ.get('PYTHONPATH') else []))
+from pytest import console_main
+sys.exit(console_main())` : 'from robot import run_cli\nrun_cli()';
   const command = join(workDir, name);
   await writeFile(command, `#!/usr/bin/env python3\nimport sys\nsys.path[:0] = ${JSON.stringify(imports)}\n${entrypoint}\n`, {mode:0o700});
   return command;

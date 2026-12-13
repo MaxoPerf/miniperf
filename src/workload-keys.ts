@@ -22,7 +22,7 @@ function normalize(row:Row, keys:string[]):Row {
 
 function scenario(input:unknown) {
   if (!mapping(input)) return input;
-  return normalize(input,['default-address','follow-redirects','retrieve-resources','think-time','data-sources']);
+  return normalize(input,['default-address','follow-redirects','retrieve-resources','think-time','data-sources','report-granularity','report-exclude-prefix']);
 }
 
 export function workloadExecution(input:unknown):unknown {

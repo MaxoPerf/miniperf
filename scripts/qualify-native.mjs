@@ -39,6 +39,7 @@ const lanes = [
   {file:'test/apiritif-expressions.test.mjs',min:3},
   {file:'test/python-browser-case-cohort.test.mjs',pattern:process.arch === 'x64' ? undefined : '^(apiritif |admission rejects)',min:process.arch === 'x64' ? 6 : 3},
   {file:'test/functional-playwright.test.mjs',min:3},
+  {file:'test/playwright-options.test.mjs',min:3},
   {file:'test/playwright-case-cohort.test.mjs',min:5},
   {file:'test/dotnet-control.test.mjs',min:2},
   {file:'test/dotnet-load.test.mjs',pattern:'^native scheduled',min:2},

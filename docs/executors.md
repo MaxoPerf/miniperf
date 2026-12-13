@@ -57,6 +57,65 @@ actions:
 
 You can combine `{by: css, value: ".plan"}` and older `{id: tier}` entries. Reads and assertions keep the first attached match, even if its text is wrong. When multiple targets are listed, clicks and typing skip hidden or disabled controls. A dispatched click is never repeated. A negative wait requires all alternatives to clear the condition. Keep shadow paths separate from ordinary alternatives.
 
+## Run pytest with multiple workers
+
+```yaml
+execution:
+  - executor: pytest
+    concurrency: 2
+    iterations: 1
+    scenario:
+      script: suite
+```
+
+With two workers, pytest-xdist distributes groups of tests by Python module or class
+(`--dist=loadscope`). Each collected test runs once. A single group may leave a worker
+idle. The managed installation includes xdist. If you supply your own pytest command,
+install pytest-xdist in the same environment. One worker runs ordinary pytest.
+
+Functional results distinguish a skipped test from a broken setup. Performance
+statistics omit skipped tests and count setup failures as errors. Use the separate
+`caseIsolation` option for live control over individually launched cases.
+
+## Choose Playwright measurements
+
+```yaml
+execution:
+  - executor: playwright
+    concurrency: 1
+    iterations: 2
+    scenario: shop
+scenarios:
+  shop:
+    script: checkout.spec.js
+    reportGranularity: step-leaf
+    reportExcludePrefix: "setup:"
+```
+
+This runs each test twice. For an ordinary suite MiniPerf sets the worker count
+from `concurrency` and repeats each test `concurrency × iterations` times.
+Isolated cases use their own scheduling. Choose the unit to measure for each attempt.
+
+| reportGranularity | For a test called Checkout with an outer Pay step containing two Confirm steps |
+| --- | --- |
+| `test` | One Checkout measurement |
+| `step` | One Pay measurement |
+| `step-leaf` | Two Confirm measurements, even with identical labels |
+| `auto` | One Pay measurement, or Checkout when no top-level user step survives |
+
+Use Playwright's `test.step` for named steps. The prefix is case-sensitive and
+excludes matching tests and entire matching step trees. Skipped tests are omitted.
+An assertion outside the measured steps adds a zero-duration
+`__untracked_failure__` when no selected step already records the failure.
+A completed failing attempt contributes to the results. Interrupted runs and
+missing or malformed reports remain execution errors.
+
+The same options work with `remote-playwright`. You can spell them
+`report-granularity` and `report-exclude-prefix`. Choose one spelling per option
+in each mapping. Unknown modes fail validation. With no reporting options and
+no repeats, MiniPerf retains the final attempt and its nested step timings.
+Set `reportGranularity: auto` explicitly to select measurements even for a single run.
+
 ## Run a Postman collection
 
 Save your Postman collection as `orders.json`. In the collection, use `{{baseUrl}}/orders/{{orderId}}` as the request URL and set the `X-Region` header to `{{region}}`. Start your local API and save this configuration as `orders.yaml`.

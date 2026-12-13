@@ -1,3 +1,4 @@
+import {playwrightMeasurements,type PlaywrightOptions} from './playwright-options.js';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { applyWdioAttempt, type WdioAttempts } from './wdio.js';
 import type { RobotKeyword } from './robot-results.js';
@@ -33,32 +34,49 @@ export function readJUnitCases(text: string, wdioAttempts?: WdioAttempts): Funct
   for (const suite of array(root.testsuites?.testsuite ?? root.testsuite)) visit(suite, Date.now());
   return cases;
 }
-export function readPlaywrightCases(text: string): {cases: FunctionalCase[]; traces: {path:string;label:string}[]} {
+export function readPlaywrightCases(text: string,options?:PlaywrightOptions) {
   const report = JSON.parse(text), cases: FunctionalCase[] = [], traces: {path:string;label:string}[] = [];
   if (!Array.isArray(report.suites)) throw new Error('Invalid Playwright result report');
+  let attempts=0, failed=false, complete=!report.errors?.length;
   const visit = (node: any) => {
     for (const spec of node.specs ?? []) for (const test of spec.tests ?? []) {
-      const last = test.results?.at(-1), raw = last?.status ?? test.status;
-      const status = raw === 'passed' ? 'passed' : raw === 'skipped' || test.expectedStatus === 'skipped' ? 'skipped' : raw === 'failed' ? 'failed' : 'broken';
-      for (const attachment of last?.attachments ?? []) if (attachment.name === 'trace' && typeof attachment.path === 'string') traces.push({path:attachment.path,label:spec.title});
-      const parsed = Date.parse(last?.startTime ?? '');
-      const steps: {label:string; elapsedMs:number; failed:boolean}[] = [];
-      const visitSteps = (children:any[], prefix:string) => { for (const step of children) { const label=prefix ? `${prefix} > ${step.title}` : step.title; if (typeof step.title !== 'string') throw new Error('Invalid Playwright step title'); if (typeof step.duration === 'number' && Number.isFinite(step.duration) && step.duration >= 0) steps.push({label,elapsedMs:step.duration,failed:!!step.error}); if (Array.isArray(step.steps)) visitSteps(step.steps,label); } };
-      if (Array.isArray(last?.steps)) visitSteps(last.steps,'');
-      const receipt = last?.attachments?.find((item: any) => item.name === networkAttachment && typeof item.body === 'string');
-      let metrics: NavigationMetrics & {verdictCode?: '200'|'500'} = {};
-      if (receipt) {
-        const data = JSON.parse(Buffer.from(receipt.body, 'base64').toString('utf8'));
-        metrics = normalizeNavigation({status:typeof data.responseCode === 'string' ? Number(data.responseCode) : null,
-          connectTime:data.connectMs, latency:data.latencyMs, byteCount:data.bytes});
-        if (!metrics.responseCode && (data.verdictCode === '200' || data.verdictCode === '500')) metrics.verdictCode = data.verdictCode;
+      const results=options?.explicit ? test.results : [test.results?.at(-1)];
+      if(!Array.isArray(results)||!results.length)throw Error('Missing Playwright attempts');
+      for(const last of results){
+        const raw = last?.status ?? test.status;
+        if(options?.explicit && (!last || !['passed','failed','skipped','timedOut','interrupted'].includes(raw) ||
+          typeof spec.title!=='string'||!Number.isFinite(Date.parse(last.startTime))||!Number.isFinite(last.duration)||last.duration<0))
+          throw Error('Invalid Playwright attempt');
+        attempts++;
+        if((raw==='failed'||raw==='timedOut')&&test.expectedStatus!=='failed')failed=true;
+        if(raw==='interrupted'||(raw==='passed'&&test.expectedStatus==='failed'))complete=false;
+        const status = raw === 'passed' ? 'passed' : raw === 'skipped' || test.expectedStatus === 'skipped' ? 'skipped' : raw === 'failed' ? 'failed' : 'broken';
+        for (const attachment of last?.attachments ?? []) if (attachment.name === 'trace' && typeof attachment.path === 'string') traces.push({path:attachment.path,label:spec.title});
+        const parsed = Date.parse(last?.startTime ?? '');
+        const steps: {label:string; elapsedMs:number; failed:boolean}[] = [];
+        const visitSteps = (children:any[], prefix:string) => { for (const step of children) { const label=prefix ? `${prefix} > ${step.title}` : step.title; if (typeof step.title !== 'string') throw new Error('Invalid Playwright step title'); if (typeof step.duration === 'number' && Number.isFinite(step.duration) && step.duration >= 0) steps.push({label,elapsedMs:step.duration,failed:!!step.error}); if (Array.isArray(step.steps)) visitSteps(step.steps,label); } };
+        if (!options?.explicit && Array.isArray(last?.steps)) visitSteps(last.steps,'');
+        const receipt = last?.attachments?.find((item: any) => item.name === networkAttachment && typeof item.body === 'string');
+        let metrics: NavigationMetrics & {verdictCode?: '200'|'500'} = {};
+        if (receipt) {
+          const data = JSON.parse(Buffer.from(receipt.body, 'base64').toString('utf8'));
+          metrics = normalizeNavigation({status:typeof data.responseCode === 'string' ? Number(data.responseCode) : null,
+            connectTime:data.connectMs, latency:data.latencyMs, byteCount:data.bytes});
+          if (!metrics.responseCode && (data.verdictCode === '200' || data.verdictCode === '500')) metrics.verdictCode = data.verdictCode;
+        }
+        const whole:FunctionalCase={...metrics,label:spec.title,status,timestampMs:Number.isFinite(parsed)?parsed:Date.now(),elapsedMs:typeof last?.duration === 'number' ? last.duration : null,message:last?.error?.message,stacktrace:last?.error?.stack,...(status === 'failed' ? {failureKind: /(?:expect\(|AssertionError|assertion)/i.test(last?.error?.message ?? '') ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}),steps};
+        if(options?.explicit){
+          const measured=playwrightMeasurements(last,whole,options);
+          if((raw==='failed'||raw==='timedOut')&&!measured.length)complete=false;
+          cases.push(...measured);
+        }
+        else cases.push(whole);
       }
-      cases.push({...metrics,label:spec.title,status,timestampMs:Number.isFinite(parsed)?parsed:Date.now(),elapsedMs:typeof last?.duration === 'number' ? last.duration : null,message:last?.error?.message,stacktrace:last?.error?.stack,...(status === 'failed' ? {failureKind: /(?:expect\(|AssertionError|assertion)/i.test(last?.error?.message ?? '') ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}),steps});
     }
     for (const child of node.suites ?? []) visit(child);
   };
   for (const suite of report.suites) visit(suite);
-  return {cases,traces};
+  return {cases,traces,attempts,completed:complete&&failed};
 }
 export function readNewmanCase(item:any, runStarted:number):FunctionalCase {
   const failures = (item.assertions ?? []).filter((entry:any) => entry.error);

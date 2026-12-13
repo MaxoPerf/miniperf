@@ -8,11 +8,11 @@ import { copyFile, mkdir, mkdtemp, open, readFile, readdir, rm, symlink, writeFi
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { uploadResources } from '../dist/executors/remote/resources.js';
 import { FileCursor } from '../dist/executors/remote/bridge.js';
-import { CaseJournal } from '../dist/executors/remote/cases.js';
+import { CaseJournal, playwrightReporter } from '../dist/executors/remote/cases.js';
 import { ResultWatermarks, resultPartition } from '../dist/result-watermarks.js';
 import { resultSources } from '../dist/session.js';
 
@@ -147,13 +147,13 @@ async function fixture(t) {
     await rm(root, { force: true, recursive: true });
   });
   const out = join(root, 'out');
-  const start = async (id, scenario, criteria = [], files = []) => {
+  const start = async (id, scenario, criteria = [], files = [], load = {}) => {
     const file = join(project, 'case.json');
     await writeFile(
       file,
       JSON.stringify({
         settings: { 'artifacts-dir': out, 'bridge-url': 'http://127.0.0.1:' + bridge.address().port },
-        execution: [{ executor: id, scenario: 'suite', files }],
+        execution: [{ executor: id, scenario: 'suite', files, ...load }],
         scenarios: { suite: scenario },
         modules: { [id]: { 'bridge-token': token } },
         reporting: [{ module: 'passfail', criteria }],
@@ -206,6 +206,71 @@ async function until(fn, proc, timeout = 60000) {
   } while (Date.now() < expires);
   assert.fail('timed out waiting for live evidence: ' + (proc?.log() ?? ''));
 }
+
+test('remote Playwright journal preserves duplicate user steps and attaches metadata even with retries', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'remote-reporter-'));
+  t.after(() => rm(dir, {recursive: true, force: true}));
+  const reporterFile = join(dir, 'reporter.cjs');
+  await writeFile(reporterFile, playwrightReporter(true));
+  const {default: Reporter} = await import(pathToFileURL(reporterFile).href);
+  const reporter = new Reporter();
+  const testInfo = {title: 'cart', expectedStatus: 'passed'};
+  const startTime = new Date('2026-01-01T00:00:00Z');
+  const step = {title: 'item', category: 'test.step', duration: 1, startTime, steps: []};
+  const result = () => ({status: 'passed', duration: 4, startTime, attachments: [], steps: [step, step]});
+  const journal = new CaseJournal('playwright-json', {scenarioId: 'suite', executor: 'remote-playwright'},
+    {mode: 'step', prefix: 'setup:', args: [], explicit: true});
+  const events = [];
+  const ctx = {signal: t.signal, emit: async event => events.push(event)};
+  reporter.onBegin({}, {allTests: () => [{retries: 0}]});
+  reporter.onTestEnd({...testInfo, title: 'setup: skipped'}, result());
+  reporter.onTestEnd(testInfo, result());
+  const live = await readFile(join(dir, 'cases.ndjson'));
+  await journal.append(live, ctx);
+  const labels = () => events.filter(event => event.kind === 'observation').map(event => event.label);
+  assert.deepEqual(labels(), ['item', 'item']);
+  const final = live.toString().trim().split('\n').map(JSON.parse);
+  const suites = final.flatMap(report => report.suites);
+  await journal.finish(Buffer.from(JSON.stringify({suites})), ctx);
+  assert.deepEqual(labels(), ['item', 'item']);
+
+  reporter.onBegin({}, {allTests: () => [{retries: 1}]});
+  const retry = result();
+  reporter.onTestEnd(testInfo, retry);
+  assert.ok(retry.attachments.some(a => a.name === 'miniperf-user-steps' && Buffer.isBuffer(a.body)));
+  assert.deepEqual(await readFile(join(dir, 'cases.ndjson')), live);
+});
+
+test('remote Playwright reconciles repeated leaf measurements and out-of-step failures', {
+  skip: !playwright, timeout: 100000,
+}, async (t) => {
+  const f = await fixture(t);
+  await mkdir(join(f.project, 'suite'));
+  await writeFile(join(f.project, 'suite', 'native.spec.js'), `
+    const {test, expect} = require('@playwright/test');
+    test('setup: ignored', async () => { await test.step('ignored', async () => {}); });
+    test('cart', async () => {
+      await test.step('setup: load', async () => { await test.step('ignored', async () => {}); });
+      await test.step('purchase', async () => {
+        await test.step('item', async () => {});
+        await test.step('item', async () => {});
+      });
+      expect(1).toBe(2);
+    });
+  `);
+  const {result} = await f.start('remote-playwright', {
+    script: 'suite', reportGranularity: 'step-leaf', 'report-exclude-prefix': 'setup:',
+  }, ['fail>0, continue as failed'], [], {concurrency: 1, iterations: 2});
+  const ended = await result;
+  assert.equal(ended.code, 3, ended.log);
+  assert.ok(f.retried(), 'must exercise a retry of the journal range');
+  const counts = {};
+  for (const row of await f.rows()) {
+    if (row.sample_kind !== 'transaction' || row.outcome !== 'all' || row.label === 'COMBINED') continue;
+    counts[row.label] = (counts[row.label] ?? 0) + row.count;
+  }
+  assert.deepEqual(counts, {item: 4, __untracked_failure__: 2});
+});
 
 for (const mode of ['pytest', 'criterion', 'playwright'])
   test(

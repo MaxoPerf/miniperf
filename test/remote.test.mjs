@@ -14,7 +14,7 @@ async function serverFixture(options={}) {
   if(u.pathname==='/info')return res.end(JSON.stringify({rootPath:'/fixture',os:'linux'}));
   if(u.pathname==='/upload')return res.end('{}');
   if(u.pathname==='/command'){const c=JSON.parse(body);if(c.command.startsWith('kill '))running=false;return res.end(JSON.stringify({pid:options.badPid?'invalid':42,output:c.command.includes('-o args=')&&running?(options.wrongIdentity?'sh /unrelated/run.sh':`sh ${c.workingDir}/run.sh`):c.command.startsWith('ps ')&&running?'42':''}));}
-  if(u.pathname==='/file'){if(u.searchParams.get('path').endsWith('cases.ndjson')){res.statusCode=404;return res.end('{}');}if(u.searchParams.get('path').endsWith('kpi.jtl') && readAttempts++===0){res.statusCode=503;return res.end('{}');}const content=u.searchParams.get('path').endsWith('exit.status')?(options.exit??'0'):(u.searchParams.get('path').endsWith('report.xml')||u.searchParams.get('path').endsWith('TEST-junit-jupiter.xml'))?'<testsuite timestamp="2026-01-01T00:00:00Z"><testcase classname="case" name="passes" time="0.01"/><testcase classname="case" name="fails" time="0.02"><failure message="bad"/></testcase></testsuite>':u.searchParams.get('path').endsWith('report.json')?JSON.stringify({suites:[{specs:[{title:'checkout',tests:[{results:[{status:'passed',duration:10,startTime:'2026-01-01T00:00:00Z'}]}]}]}]}):'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,10,checkout,200,OK,true\n';const offset=Number(u.searchParams.get('offset'));return res.end(JSON.stringify({chunk:Buffer.from(content.slice(offset,offset+17)).toString('base64')}));}
+  if(u.pathname==='/file'){if(u.searchParams.get('path').endsWith('cases.ndjson')){res.statusCode=404;return res.end('{}');}if(u.searchParams.get('path').endsWith('kpi.jtl') && readAttempts++===0){res.statusCode=503;return res.end('{}');}const content=u.searchParams.get('path').endsWith('exit.status')?(options.exit??'0'):(u.searchParams.get('path').endsWith('report.xml')||u.searchParams.get('path').endsWith('TEST-junit-jupiter.xml'))?'<testsuite timestamp="2026-01-01T00:00:00Z"><testcase classname="case" name="passes" time="0.01"/><testcase classname="case" name="fails" time="0.02"><failure message="bad"/></testcase></testsuite>':u.searchParams.get('path').endsWith('report.json')?JSON.stringify(options.report??{suites:[{specs:[{title:'checkout',tests:[{results:[{status:'passed',duration:10,startTime:'2026-01-01T00:00:00Z'}]}]}]}]}):'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,10,checkout,200,OK,true\n';const offset=Number(u.searchParams.get('offset'));return res.end(JSON.stringify({chunk:Buffer.from(content.slice(offset,offset+17)).toString('base64')}));}
   res.statusCode=404;res.end('{}');
  });await new Promise(r=>server.listen(0,'127.0.0.1',r));return {server,calls,url:`http://127.0.0.1:${server.address().port}`};
 }
@@ -85,4 +85,39 @@ test('JUnit and Selenium modes form bridge commands and consume shared result fi
    if(id==='remote-junit')assert.ok(fixture.calls.some(c=>c.path==='/upload'&&c.params.path.endsWith('/console.jar')));
   }finally{await new Promise(r=>fixture.server.close(r));await rm(dir,{recursive:true,force:true});}
  }
+});
+
+test('remote Playwright accepts exit 1 only for completed, explicitly scoped failures',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'remote-playwright-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await writeFile(join(dir,'case.spec.js'),'native fixture');
+  const scenario={script:'case.spec.js','report-granularity':'test'};
+  const report=(status,errors=[])=>({errors,suites:[{specs:[{title:'cart',tests:[{expectedStatus:'passed',results:[
+    {status,duration:12,startTime:'2026-01-01T00:00:00.000Z',...(status==='failed'&&{error:{message:'AssertionError: expected 2'}})}
+  ]}]}]}]});
+  async function check(data,exit,options=scenario){
+    const fixture=await serverFixture({report:data,exit});
+    const events=[],context=ctx(events);
+    let instance;
+    try {
+      instance=remoteExecutors['remote-playwright'].create({scenario:options,scenarioId,projectDir:dir,
+        moduleSettings:{'bridge-url':fixture.url}},context);
+      await instance.prepare(context);
+      await instance.startup(context);
+      assert.equal(await instance.check(context),true);
+      return events;
+    }finally{
+      await new Promise(resolve=>fixture.server.close(resolve));
+      await instance?.postProcess(context);
+    }
+  }
+  const events=await check(report('failed'),'1');
+  assert.equal(events.filter(e=>e.kind==='observation'&&e.outcome==='failed_assertion').length,1);
+  await assert.rejects(check(report('failed'),'1',{script:'case.spec.js'}),/exited 1/);
+  await assert.rejects(check(report('failed'),'2'),/exited 2/);
+  for(const data of [report('passed'),report('failed',[{message:'setup failed'}]),report('interrupted'),{suites:[]}])
+    await assert.rejects(check(data,'1'),/exited 1/);
+  await assert.rejects(check({suites:[]},'0'),/no test cases/);
+  const filtered=await check(report('passed'),'0',{...scenario,reportExcludePrefix:'cart'});
+  assert.deepEqual(filtered,[]);
 });

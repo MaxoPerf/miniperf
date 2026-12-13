@@ -6,6 +6,7 @@ import type { LifecycleContext, LifecycleInstance, LifecycleModule, SampleEvent 
 import { createReplayReader } from './replay.js';
 import { Bridge, FileCursor } from './remote/bridge.js';
 import { relativeResource, reserved, uploadResources } from './remote/resources.js';
+import { playwrightOptions } from './functional/playwright-options.js';
 import { CaseJournal, pytestReporter, playwrightReporter } from './remote/cases.js';
 
 type Obj = Record<string, unknown>;
@@ -32,6 +33,9 @@ function executor(
             ...(id === 'remote-junit' ? ['console-jar'] : []),
             ...(id === 'remote-selenium' ? ['runner'] : []),
             ...(id === 'remote-pytest' ? ['additional-args'] : []),
+            ...(id === 'remote-playwright'
+              ? ['report-granularity', 'reportGranularity', 'report-exclude-prefix', 'reportExcludePrefix']
+              : []),
           ].includes(k),
       );
       if (extra.length) throw new Error(`${id} unsupported scenario settings: ${extra.join(', ')}`);
@@ -61,7 +65,8 @@ function executor(
       if (new Set(files).size !== files.length || files.some((file) => reserved.has(file.split('/')[0])))
         throw new Error('Duplicate or reserved remote resource path');
       for (const key of ['concurrency', 'iterations', 'ramp-up', 'hold-for', 'throughput', 'steps', 'distributed'])
-        if (config[key] !== undefined) throw new Error(`${id} does not yet support execution ${key}`);
+        if (config[key] !== undefined && !(id === 'remote-playwright' && ['concurrency', 'iterations'].includes(key)))
+          throw new Error(`${id} does not yet support execution ${key}`);
       for (const key of ['cmdline', 'properties', 'gui', 'system-properties'])
         if (settings[key] !== undefined) throw new Error(`${id} does not yet support ${key}`);
       if (settings['bridge-token'] !== undefined && typeof settings['bridge-token'] !== 'string')
@@ -88,7 +93,9 @@ function executor(
         ...(typeof config.scenarioName === 'string' ? { scenarioRef: config.scenarioName } : {}),
         executor: id,
       };
-      const journal = new CaseJournal(playwright ? 'playwright-json' : 'junit-xml', identity);
+      const options = playwright ? playwrightOptions(scenario, config) : undefined;
+      const reporting = options?.explicit ? options : undefined;
+      const journal = new CaseJournal(playwright ? 'playwright-json' : 'junit-xml', identity, reporting);
       const cursor = new FileCursor();
       let dir = '',
         remote = '',
@@ -130,7 +137,7 @@ function executor(
           (remoteExited || /<\/testsuites?>\s*$/.test(suiteTail)) &&
           cursor.offset
         ) {
-          junitCases = await journal.finish(Buffer.concat(suiteChunks), ctx);
+          junitCases = (await journal.finish(Buffer.concat(suiteChunks), ctx)).attempts;
           suiteChunks.length = 0;
         }
         return eof;
@@ -170,7 +177,7 @@ function executor(
           if (id === 'remote-junit' && !directory && !scriptName.endsWith('.jar'))
             throw new Error('remote-junit requires a test JAR or a compiled class directory');
           if (python) await upload('miniperf_cases.py', Buffer.from(pytestReporter));
-          if (playwright) await upload('miniperf_cases.cjs', Buffer.from(playwrightReporter));
+          if (playwright) await upload('miniperf_cases.cjs', Buffer.from(playwrightReporter(!!reporting)));
           const working = playwright && directory ? remote + '/' + scriptName : remote;
           const entry = quote(remote + '/' + scriptName),
             report = quote(remote + '/' + reportName);
@@ -178,9 +185,10 @@ function executor(
           if (jmeter) nativeCommand = `jmeter -n -t ${entry} -l ${report} -Jjmeter.save.saveservice.autoflush=true`;
           else if (python)
             nativeCommand = `python -m pytest -p miniperf_cases${selection} ${entry} --junitxml=${report}`;
-          else if (playwright)
-            nativeCommand = `env PLAYWRIGHT_JSON_OUTPUT_NAME=${report} npx --no-install playwright test ${directory ? '' : entry} --reporter=${quote(remote + '/miniperf_cases.cjs,json')}`;
-          else
+          else if (playwright) {
+            const args = options?.args.map(quote).join(' ') ?? '';
+            nativeCommand = `env PLAYWRIGHT_JSON_OUTPUT_NAME=${report} npx --no-install playwright test ${directory ? '' : entry} --reporter=${quote(remote + '/miniperf_cases.cjs,json')} ${args}`;
+          } else
             nativeCommand = `java -jar ${quote(remote + '/' + scenario['console-jar'])} execute --class-path ${entry} --scan-class-path --reports-dir ${quote(remote)} --disable-ansi-colors`;
           // Record the actual engine exit status for a separate, explicit final verdict.
           const wrapper = `#!/bin/sh\ncd ${quote(working)} || exit 1\nsetsid ${nativeCommand} &\nchild=$!\nstop_child() {\n  trap '' TERM INT\n  kill -TERM "-$child" 2>/dev/null\n  i=0\n  while kill -0 "-$child" 2>/dev/null; do\n    if [ "$i" -ge 10 ]; then kill -KILL "-$child" 2>/dev/null; break; fi\n    sleep 0.1; i=$((i + 1))\n  done\n  wait "$child"; exit 143\n}\ntrap stop_child TERM INT\nwait "$child"\ncode=$?\nprintf '%s' "$code" > ${quote(`${remote}/exit.status`)}\n`;
@@ -216,6 +224,7 @@ function executor(
           const status = (await bridge.pull(remote + '/exit.status', signal, 3)).toString();
           if (!/^\d{1,3}$/.test(status) || Number(status) > 255)
             throw new Error('Remote process exit status unavailable');
+          let completedFailure = false;
           if (jmeter) {
             if (!reader!.seen) throw new Error(id + ' result is missing or empty');
           } else if (id === 'remote-junit') {
@@ -224,11 +233,12 @@ function executor(
           } else {
             const data = await bridge.pull(remote + '/' + reportName, signal);
             if (!data.length) throw new Error(id + ' result is missing');
-            if ((await journal.finish(data, context)) === 0 && Number(status) === 0)
-              throw new Error(id + ' produced no test cases');
+            const result = await journal.finish(data, context);
+            if (!result.attempts && Number(status) === 0) throw new Error(id + ' produced no test cases');
+            completedFailure = !!reporting && Number(status) === 1 && result.completed && result.measurements > 0;
           }
           done = true;
-          if (Number(status) !== 0) {
+          if (Number(status) !== 0 && !completedFailure) {
             terminalError = new Error(id + ' exited ' + status);
             throw terminalError;
           }

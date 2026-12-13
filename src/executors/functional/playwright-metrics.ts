@@ -1,3 +1,4 @@
+import {attachPlaywrightSteps} from './playwright-options.js';
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,6 +95,7 @@ export default class MetricsReporter {
   }
   onTestEnd(test: {ok():boolean}, result: Attempt) {
     if (result.workerIndex < 0) return;
+    if(process.env.MINIPERF_PLAYWRIGHT_STEPS==='1')attachPlaywrightSteps(result);
     let measured: NavigationMetrics | undefined;
     if (this.slots) measured = this.slots.end(result.parallelIndex);
     else {

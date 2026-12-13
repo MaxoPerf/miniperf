@@ -1,3 +1,4 @@
+import { attachPlaywrightSteps, type PlaywrightOptions } from '../functional/playwright-options.js';
 import { StringDecoder } from 'node:string_decoder';
 import type { LifecycleContext } from '@maxoperf/miniperf-sdk';
 import {
@@ -49,16 +50,18 @@ def pytest_runtest_logreport(report):
 `;
 
 // Retries may replace outcomes already observed by onTestEnd. Use the final native JSON in that mode.
-export const playwrightReporter = `const fs = require('node:fs');
+export const playwrightReporter = (scoped: boolean) => `const fs = require('node:fs');
 const path = require('node:path');
+${scoped ? 'const attach = ' + attachPlaywrightSteps.toString() + ';' : ''}
 module.exports = class {
   onBegin(config,suite) { this.live = suite.allTests().every(test => test.retries === 0); }
   onTestEnd(test,result) {
+    ${scoped ? 'attach(result);' : ''}
     if (!this.live) return;
     function step(s) { return {title:s.title,duration:s.duration,error:s.error,steps:s.steps.filter(x=>x.category==='test.step').map(step)}; }
     const last = {status:result.status,duration:result.duration,startTime:result.startTime.toISOString(),
-      error:result.error, steps:result.steps.filter(s=>s.category==='test.step').map(step),
-      attachments:result.attachments.filter(a=>a.name==='miniperf-navigation-metrics' && a.body).map(a=>({name:a.name,body:a.body.toString('base64')}))};
+      error:result.error, steps:${scoped ? '[]' : "result.steps.filter(s=>s.category==='test.step').map(step)"},
+      attachments:result.attachments.filter(a=>(a.name==='miniperf-navigation-metrics' || a.name==='miniperf-user-steps') && a.body).map(a=>({name:a.name,body:a.body.toString('base64')}))};
     const report = {suites:[{specs:[{title:test.title,tests:[{expectedStatus:test.expectedStatus,results:[last]}]}]}]};
     fs.appendFileSync(path.join(__dirname,'cases.ndjson'),JSON.stringify(report)+'\\n');
   }
@@ -72,11 +75,16 @@ export class CaseJournal {
   constructor(
     private format: 'junit-xml' | 'playwright-json',
     private identity: FunctionalIdentity,
+    private reporting?: PlaywrightOptions,
   ) {}
   private read(text: string) {
-    return this.format === 'junit-xml' ? readJUnitCases(text) : readPlaywrightCases(text).cases;
+    if (this.format === 'playwright-json') return readPlaywrightCases(text, this.reporting);
+    const cases = readJUnitCases(text);
+    return { cases, attempts: cases.length, completed: false };
   }
   private key(item: FunctionalCase) {
+    // Explicit Playwright measurements carry the native timestamp in both reports.
+    if (this.reporting) return JSON.stringify(item);
     const { timestampMs, ...fields } = item;
     return JSON.stringify(fields);
   }
@@ -88,17 +96,20 @@ export class CaseJournal {
         throw new Error('Remote completed-case record exceeds limit');
       const value = JSON.parse(this.text.slice(0, at));
       this.text = this.text.slice(at + 1);
-      const cases = this.read(this.format === 'junit-xml' ? value : JSON.stringify(value));
-      if (cases.length !== 1) throw new Error('Invalid remote completed-case record');
-      const key = this.key(cases[0]);
+      const { cases, attempts } = this.read(this.format === 'junit-xml' ? value : JSON.stringify(value));
+      // A single attempt can yield no rows after filtering, repeated labels or a failure marker.
+      if (attempts !== 1) throw new Error('Invalid remote completed-case record');
       for (const event of caseEvents(cases, this.identity)) await ctx.emit(event);
-      this.reported.set(key, (this.reported.get(key) ?? 0) + 1);
+      for (const item of cases) {
+        const key = this.key(item);
+        this.reported.set(key, (this.reported.get(key) ?? 0) + 1);
+      }
     }
     if (Buffer.byteLength(this.text) > 1024 * 1024) throw new Error('Remote completed-case record exceeds limit');
   }
   async finish(report: Buffer, ctx: LifecycleContext) {
     if ((this.text + this.decoder.end()).trim()) throw new Error('Incomplete remote completed-case record');
-    const final = this.read(report.toString('utf8')),
+    const { cases: final, attempts, completed } = this.read(report.toString('utf8')),
       remaining = [];
     for (const item of final) {
       const key = this.key(item),
@@ -109,6 +120,6 @@ export class CaseJournal {
     }
     if (this.reported.size) throw new Error('Remote completed cases conflict with final native report');
     for (const event of caseEvents(remaining, this.identity)) await ctx.emit(event);
-    return final.length;
+    return { attempts, completed, measurements: final.length };
   }
 }

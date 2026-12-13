@@ -28,7 +28,7 @@ paths. Include `schemaVersion: "1.0.0"` for run, debug and cloud calls.
 
 ## Inspect and repair YAML
 
-Prefer camelCase in new native journey YAML. Accept kebab-case too. Keep the author's
+Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's
 spelling in edits and use exact source paths. Reject both spellings in one mapping,
 even with equal values. Never rename user data, headers, tool arguments, enum
 values or third-party configuration. Repeat actions as separate list entries.

@@ -60,7 +60,7 @@ test('packed CLI acquires locked functional tools and verifies each offline cach
     await t.test(name, async () => {
       async function run(label, offline) {
         const yaml = join(project, 'suite.yml');
-        await writeFile(yaml, `settings:\n  artifacts-dir: ${join(project, name+'-'+label)}\nmodules:\n  ${name}:\n    cache-dir: ${cache}\n    downloads-disabled: ${offline}\n${label === 'isolated' ? '    caseIsolation: true\n' : ''}execution:\n  executor: ${name}\n  scenario: suite\nscenarios:\n  suite:\n    script: ${script}\n${name === 'robot' ? '    variables: {expected: verified}\n' : ''}reporting:\n  - module: final-stats\n`);
+        await writeFile(yaml, `settings:\n  artifacts-dir: ${join(project, name+'-'+label)}\nmodules:\n  ${name}:\n    cache-dir: ${cache}\n    downloads-disabled: ${offline}\n${label === 'isolated' ? '    caseIsolation: true\n' : ''}execution:\n  executor: ${name}\n${label==='parallel'?'  concurrency: 2\n':''}  scenario: suite\nscenarios:\n  suite:\n    script: ${script}\n${name === 'robot' ? '    variables: {expected: verified}\n' : ''}reporting:\n  - module: final-stats\n`);
         return exec(cli, ['-n', yaml], {cwd:project, env, timeout:120_000});
       }
       const offlineFailure = err => err.code !== 0 && /missing or corrupt in offline cache/i.test(err.stdout + err.stderr);
@@ -70,6 +70,8 @@ test('packed CLI acquires locked functional tools and verifies each offline cach
         assert.match(stdout + stderr, /Samples count: 1, 0.00% failures/);
       }
       if (name === 'pytest') {
+        const parallel = await run('parallel', true);
+        assert.match(parallel.stdout + parallel.stderr, /Samples count: 1, 0.00% failures/);
         const {stdout,stderr} = await run('isolated', true);
         assert.match(stdout + stderr, /Samples count: 1, 0.00% failures/);
       }
@@ -84,7 +86,7 @@ test('packed CLI acquires locked functional tools and verifies each offline cach
         await writeFile(join(cache, 'npm','_cacache','content-v2','sha512',hash.slice(0,2),hash.slice(2,4),hash.slice(4)), 'corrupt');
       }
       await assert.rejects(run('corrupt', true), offlineFailure);
-      if (name !== 'robot') assert.equal(hits.filter(path => path === '/'+name).length, name === 'pytest' ? 3 : 2);
+      if (name !== 'robot') assert.equal(hits.filter(path => path === '/'+name).length, name === 'pytest' ? 4 : 2);
     });
   }
   assert.deepEqual(await Promise.all(['package.json','package-lock.json'].map(file => readFile(join(project,file),'utf8'))), projectFiles);

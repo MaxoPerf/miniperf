@@ -9,7 +9,7 @@ import { discoverMocha } from './mocha-discovery.js';
 import { discoverPlaywright } from './playwright-discovery.js';
 
 export interface PytestCaseCohortOptions {
-  script: string; projectDir: string; command: string; isolated: boolean;
+  scenario?:Record<string,unknown>; script: string; projectDir: string; command: string; isolated: boolean;
   runId: string; sessionId: string; runnerId: string; scenarioId: string; scenarioRef?: string;
   context: LifecycleContext; executor?: PytestFramework; captureErrorBodies?: boolean;
 }
@@ -32,7 +32,7 @@ function caseCohort(options: Omit<PytestCaseCohortOptions,'executor'>, cases:str
       const {adapter,script}=select(id);
       const context:LifecycleContext = {...options.context,signal:worker.signal,
         emit:event=>options.context.emit({...event,workerId:worker.workerId,caseId:id})};
-      const module = await adapter.create({scenario:{script},scenarioId:options.scenarioId,scenarioName:options.scenarioRef,
+      const module = await adapter.create({scenario:{...options.scenario,script},scenarioId:options.scenarioId,scenarioName:options.scenarioRef,
         projectDir:options.projectDir,captureErrorBodies:options.captureErrorBodies,moduleSettings:{command:options.command}},context);
       const abort=()=>{void module.shutdown?.(context);};
       worker.signal.addEventListener('abort',abort,{once:true});

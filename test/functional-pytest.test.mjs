@@ -78,3 +78,34 @@ test('real pytest observations survive LDJSON and public schema validation', { s
 test('native pytest runtime exception remains a known unclassified failure', {skip:!process.env.MINIPERF_TEST_PYTEST && 'Set MINIPERF_TEST_PYTEST'}, async()=>{
  const {events,error}=await run("def test_runtime(): raise RuntimeError('broken runtime')\n");assert.ok(error);const event=events.find(e=>e.kind==='replay-unclassified');assert.equal(event?.failureObserved,true);assert.equal(event?.outcome,'unclassified');assert.equal(events.filter(e=>e.kind==='observation' && e.outcome==='failed_assertion').length,0);
 });
+
+test('two pytest workers partition modules without duplicating cases', {skip:!process.env.MINIPERF_TEST_PYTEST}, async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'pytest-workers-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const {readFile}=await import('node:fs/promises');
+  for(const name of ['one','two']){
+    await writeFile(join(dir,'test_'+name+'.py'),`import os, pytest
+@pytest.fixture
+def unavailable():
+    raise RuntimeError('setup')
+def test_pass():
+    with open('${name}.txt','a') as f: f.write(os.getenv('PYTEST_XDIST_WORKER','missing')+'\\n')
+@pytest.mark.skip(reason='disabled')
+def test_skip(): pass
+def test_setup(unavailable): pass
+`);
+  }
+  const events=[];
+  const ctx={signal:t.signal,emit:async e=>events.push(e),reportFailure:()=>{}};
+  const instance=await functionalExecutors.pytest.create({scenario:{script:dir},settings:{concurrency:2,iterations:1},
+    projectDir:dir,moduleSettings:{command:pytest},functionalMode:true},ctx);
+  try{
+    await instance.prepare(ctx);
+    await instance.startup(ctx);
+    while(!await instance.check(ctx))await new Promise(r=>setTimeout(r,20));
+  } finally {await instance.shutdown(ctx);await instance.postProcess(ctx);}
+  const workers=await Promise.all(['one','two'].map(name=>readFile(join(dir,name+'.txt'),'utf8')));
+  assert.deepEqual(workers.sort(),['gw0\n','gw1\n']);
+  assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),
+    ['broken','broken','passed','passed','skipped','skipped']);
+});

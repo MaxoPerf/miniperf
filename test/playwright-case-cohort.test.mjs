@@ -16,7 +16,7 @@ async function until(check) {
     await sleep(20);
   }
 }
-async function fixture(t, body, config) {
+async function fixture(t, body, config, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'playwright-isolated-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const held = new Map(),
@@ -64,7 +64,7 @@ async function fixture(t, body, config) {
     {
       ...scope,
       projectDir: dir,
-      scenario: { script },
+      scenario: { script, ...options },
       captureErrorBodies: false,
       moduleSettings: { command: process.env.MINIPERF_TEST_PLAYWRIGHT, caseIsolation: true },
     },
@@ -229,4 +229,21 @@ test('cancelling native discovery terminates the loader before any cases start',
   await assert.rejects(pending, /cancel discovery|abort/i);
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   assert.deepEqual(f.seen, []);
+});
+
+test('isolated Playwright children retain reporting options and repeated leaf labels', native, async t => {
+  const f = await fixture(t, `test('parent', async () => {
+    await test.step('setup', async () => {});
+    await test.step('outer', async () => {
+      await test.step('leaf', async () => {});
+      await test.step('leaf', async () => {});
+    });
+  });`, undefined, {reportGranularity:'step-leaf', reportExcludePrefix:'setup'});
+  await f.start();
+  const end = Date.now() + 15000;
+  while (!(await f.module.check(f.ctx))) {
+    assert.ok(Date.now() < end);
+    await sleep(25);
+  }
+  assert.deepEqual(f.events.filter(e=>e.kind==='observation').map(e=>e.label),['leaf','leaf']);
 });
