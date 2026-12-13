@@ -1,4 +1,4 @@
-// Exercise normal npm package resolution before the first public release.
+// Exercise normal npm package resolution before staging a public release.
 import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {execFile,execFileSync} from 'node:child_process';
@@ -70,7 +70,33 @@ scenarios:
   assert.deepEqual(hits,[['GET','/list','installed'],['GET','/item/42','installed']]);
   if(scoped){
     await run('npm','install','--prefix',cwd,name);
-    await run(process.execPath,'--input-type=module','-e',"import '@maxoperf/miniperf';import '@maxoperf/miniperf/schemas'");
+    await run(process.execPath,'--input-type=module','-e',`
+      import '@maxoperf/miniperf';
+      import '@maxoperf/miniperf/schemas';
+      import {SDK_VERSION} from '@maxoperf/miniperf/sdk';
+      if(SDK_VERSION!==${JSON.stringify(manifest.dependencies['@maxoperf/miniperf-sdk'])})throw Error('Incorrect bundled SDK');
+    `);
+    for(const typescript of [false,true]){
+      const plugin=typescript?'measured-plugin':'hello-extension';
+      await run('miniperf','sdk','scaffold',plugin,...(typescript?['--typescript']:[]));
+      const dir=join(cwd,plugin);
+      const pkg=JSON.parse(readFileSync(join(dir,'package.json')));
+      assert.deepEqual(Object.keys(pkg.peerDependencies),[name]);
+      const inPlugin=async(cmd,...args)=>(await promisify(execFile)(cmd,args,{cwd:dir,env,timeout:120000})).stdout;
+      await inPlugin('npm','install','--ignore-scripts');
+      if(typescript)await inPlugin('npm','run','build');
+      assert.match(await inPlugin('miniperf','sdk','check',typescript?'dist/index.js':'index.js'),/Conformance passed/);
+      if(typescript){
+        const archive=await inPlugin('npm','pack','--silent','--ignore-scripts');
+        await run('npm','install','--prefix',cwd,'--ignore-scripts',join(dir,archive.trim()));
+        assert.match(await run('miniperf','sdk','check','node_modules/measured-plugin/dist/index.js'),/Conformance passed/);
+        writeFileSync(join(cwd,'hooks.yaml'),readFileSync(resolve('examples/journey/sdk-hooks.yaml')));
+        await run('miniperf','compile','hooks.yaml');
+        const result=await run('miniperf','run','hooks.yaml','--trust-tools','--frozen','--output','plugin-results','--json');
+        assert.equal(JSON.parse(result).completed,1);
+      }
+      console.log('Passed single-package SDK scaffold and check for '+plugin);
+    }
   }
   console.log('Passed npx, global install, offline plan and native HTTP replay for '+name+' '+version);
 }finally{

@@ -14,6 +14,12 @@ async function main(argv: string[]): Promise<number> {
     delete process.env.MAXOPERF_TUNNEL_ORIGINS;
     throw new CliArgumentError('Managed tunnel origins require a frozen journey run');
   }
+  if (first === 'sdk') {
+    const commands = new URL('../bin/commands.mjs', import.meta.resolve('@maxoperf/miniperf-sdk'));
+    const {sdkCommand} = await import(commands.href);
+    await sdkCommand(argv.slice(1), true);
+    return 0;
+  }
   if (argv[0] === 'cloud') return (await import('./journey/cloud.js')).cloudCommand(argv.slice(1));
   if (argv[0] === 'project') return (await import('./journey/exchange.js')).exchangeCommand(argv.slice(1));
   if (argv[0] === 'init') return (await import('./journey/starter.js')).initCommand(argv.slice(1));

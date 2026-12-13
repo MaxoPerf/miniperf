@@ -69,7 +69,7 @@ test('creates verified offline package bundle and installs in a clean project', 
  await writeFile(join(project,'package.json'),original);
  await phase('restore offline',[join(bundle,'install.mjs'),'install',bundle,project,'--tool-cache',restoredTools],{cwd:dir,env:{...process.env,npm_config_registry:'http://127.0.0.1:9'}});
  const result=await phase('installed CLI version',[join(project,'node_modules/@maxoperf/miniperf/dist/cli.js'),'--version'],{cwd:project});
- assert.match(result.stdout,/miniperf 0\.1\.0/);
+ assert.ok(result.stdout.includes('miniperf '+JSON.parse(await readFile('package.json','utf8')).version));
  assert.equal(await readFile(join(restoredTools,'cache-entry'),'utf8'),'cached bytes');
  if(archive){
    const cli=join(project,'node_modules/@maxoperf/miniperf/dist/cli.js');

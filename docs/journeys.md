@@ -2,15 +2,14 @@
 
 Use Node.js 22.12 or later and Google Chrome. The [library project](../examples/journey/miniperf.yaml) exercises one HTTP request, a reusable flow, a local function and a browser session. Its explicit instruction compiles without a model, API key or account.
 
-**Before release**, install the CLI from a trusted source checkout. The official `miniperf` package is not yet published on npm. Run these commands at the repository root.
+Install once with npm. The same package includes the SDK.
 
 ```sh
-npm ci
-npm run pack:cli
-npm install -g ./release/maxoperf-miniperf-0.1.0.tgz
+npm install -g @maxoperf/miniperf
+miniperf --version
 ```
 
-**After publication**, use `npm install -g @maxoperf/miniperf` to install the CLI or `npx @maxoperf/miniperf plan miniperf.yaml` for a single command. For JavaScript imports install `@maxoperf/miniperf` locally. Once the separate short package is published, `npm install -g miniperf` and `npx miniperf plan miniperf.yaml` are also available. Choose one global install.
+For one command, use `npx @maxoperf/miniperf plan miniperf.yaml`. For JavaScript imports install `@maxoperf/miniperf` locally. The `miniperf sdk` commands and `@maxoperf/miniperf/sdk` import require version 0.1.1 or later.
 
 The examples below use paths relative to the repository root unless a section specifies another directory. Start the library fixture in one terminal.
 
@@ -987,7 +986,7 @@ The SDK scaffold exports two named functions alongside its default executor plug
 From a project with matching builds of the CLI and SDK installed, create the example package in a new directory. Inspect `measured-plugin/src/index.ts` before installing the tarball.
 
 ```sh
-npx miniperf-sdk scaffold measured-plugin --typescript
+miniperf sdk scaffold measured-plugin --typescript
 (cd measured-plugin && npm install && npm pack)
 npm install ./measured-plugin/measured-plugin-0.1.0.tgz
 cp node_modules/@maxoperf/miniperf/examples/journey/sdk-hooks.yaml books.yaml

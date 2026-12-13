@@ -276,14 +276,33 @@ test('CLI examples use the installed command and CI qualifies the public package
   }
   for(const path of ['README.md','docs/journeys.md']){
     const guide=await read(path);
-    assert.match(guide,/npm install -g miniperf/);
-    assert.match(guide,/npx miniperf /);
+    assert.match(guide,/npm install -g @maxoperf\/miniperf/);
+    assert.match(guide,/npx @maxoperf\/miniperf /);
     assert.match(guide,/^miniperf /m);
   }
-  for(const path of ['test.yml','publish-cli.yml']){
+  for(const path of ['test.yml','cli-publish.yml']){
     const workflow=parse(await read('.github/workflows/'+path));
     const steps=Object.values(workflow.jobs).flatMap(job=>job.steps.map(step=>step.run));
     assert.ok(steps.includes('node scripts/ci/qualify-npm.mjs'),path);
     assert.ok(steps.includes('node scripts/ci/qualify-npm.mjs --scoped'),path);
+  }
+});
+
+test('trusted publishing stages only the reviewed scoped tarball and keeps the SDK bundled',async()=>{
+  const workflow=parse(await read('.github/workflows/cli-publish.yml'));
+  const {qualify,stage}=workflow.jobs;
+  assert.equal(qualify.permissions?.['id-token'],undefined);
+  assert.equal(stage.needs,'qualify');
+  assert.equal(stage.environment,undefined);
+  assert.equal(stage.permissions['id-token'],'write');
+  assert.equal(stage.if,"github.ref == 'refs/heads/main'");
+  const commands=stage.steps.map(step=>step.run).join('\n');
+  assert.match(commands,/sha256sum --check SHA256SUMS/);
+  assert.ok(commands.includes('npm stage publish "./maxoperf-miniperf-$VERSION.tgz" --access public'));
+  assert.doesNotMatch(commands,/npm publish|NPM_TOKEN|NODE_AUTH_TOKEN/);
+  for(const path of ['README.md','packages/sdk/README.md','docs/journeys.md','agent-skill/SKILL.md']){
+    const guide=await read(path);
+    assert.doesNotMatch(guide,/npx miniperf-sdk|npm install .*@maxoperf\/miniperf-sdk/);
+    assert.ok(guide.includes('miniperf sdk scaffold'),path);
   }
 });

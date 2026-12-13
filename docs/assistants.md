@@ -2,7 +2,7 @@
 
 [Choose between MiniPerf and the MaxoPerf CLI](cli-boundaries.md)
 
-These examples assume an installed `miniperf` command. Once the CLI release is available on npm, install it with `npm install -g @maxoperf/miniperf`. For a one-off check, use `npx @maxoperf/miniperf --help`.
+These examples assume an installed `miniperf` command. Install it with `npm install -g @maxoperf/miniperf`. For a one-off check, use `npx @maxoperf/miniperf --help`.
 
 The local assistant can inspect a workspace configuration, preview a proposed YAML change, and summarize an existing KPI LDJSON artifact. The built-in inspection tools operate on local files. Validation uses the shared YAML compiler and linter. A project may use nested `included-configs` entries for regular files inside the workspace. The compiler searches the workspace root first and then the primary file’s directory, including for nested references. Configuration paths through symlinks, paths leaving the workspace, home-directory shortcuts and URLs are refused. Inspection reads up to 128 included files, with a 1 MiB per-file limit and 8 MiB total. It reads configuration and builds the plan without launching executors or making HTTP requests.
 

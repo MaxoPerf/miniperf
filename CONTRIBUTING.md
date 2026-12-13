@@ -9,7 +9,7 @@ Use Node.js 22.12 or newer and npm. From the repository root, install the locked
 ```sh
 npm ci
 npm run pack:cli
-npm install -g ./release/maxoperf-miniperf-0.1.0.tgz
+npm install -g ./release/maxoperf-miniperf-0.1.1.tgz
 miniperf plan examples/journey/miniperf.yaml --explain --json
 ```
 
@@ -87,41 +87,23 @@ For changes to managed execution, include version compatibility, migration order
 
 ## Release the CLI
 
-Use the installed `miniperf` command in examples. Both package names provide this executable. Use the scoped package for the JavaScript library and the official CLI.
+Publish `@maxoperf/miniperf` with its bundled SDK. Keep the SDK workspace for internal builds, offline distribution and compatibility checks. Consumers use the `@maxoperf/miniperf/sdk` export.
 
-From a clean, reviewed checkout, prepare the first scoped release with Node 22.12 or later and npm.
+From a clean checkout run
 
 ```sh
 npm ci
 npm run pack:cli
 node scripts/ci/qualify-npm.mjs --scoped
-npm publish ./release/maxoperf-miniperf-0.1.0.tgz --access public --dry-run
 ```
 
-The check serves the actual package metadata and tarball on loopback, fetches ordinary dependencies from npm, and uses an isolated npm cache and global prefix. It verifies the executable, `npx`, the library and schema imports without publishing. The package includes the SDK and its production dependencies.
+The check uses an isolated npm cache and global prefix. It verifies the executable, library, schemas, extension scaffolding and native HTTP execution against loopback.
 
-### Approve the first release on npmjs.com
+For [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), configure GitHub Actions for `MaxoPerf/miniperf` with workflow filename `cli-publish.yml`. Leave the environment field empty. Grant stage-only access. The workflow must exist on the default branch. Dispatch **Stage MiniPerf for npm approval** on main with the reviewed package version. The job that builds and tests the archive has no publishing token. The staging job verifies the archive checksum and uses GitHub OIDC.
 
-Use npm 11.15 or later, Node 22.14 or later and an account with 2FA and publish rights in the MaxoPerf organization. From the reviewed checkout run
+Open **Staged Packages** on npmjs.com, check the package, version and checksum against the reviewed artifact, then approve with 2FA. Verify the public release from an empty directory.
 
 ```sh
-npm login
-npm stage publish ./release/maxoperf-miniperf-0.1.0.tgz --access public
+npm view @maxoperf/miniperf version dist.integrity
+npx --yes @maxoperf/miniperf@latest --version
 ```
-
-Open **Staged Packages** on npmjs.com, review the name and version, choose **Approve** and complete 2FA. [Staging a new package](https://docs.npmjs.com/staged-publishing/) immediately creates a public placeholder. Its pending contents stay private until approval. Use one publication method per version.
-
-### Publish directly from the CLI
-
-An npm maintainer with permission to publish under `@maxoperf` can create the package by publishing the verified archive. Check the version and complete npm authentication before the first publication.
-
-```sh
-npm login
-npm whoami
-npm publish ./release/maxoperf-miniperf-0.1.0.tgz --access public
-npm view @maxoperf/miniperf@0.1.0 version dist.integrity
-```
-
-For later versions, configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for `MaxoPerf/miniperf`, workflow `publish-cli.yml`, environment `npm`. Require approval for that environment. Run **Publish MiniPerf CLI** on main with the reviewed version and package name. Verify the public install before removing prerelease instructions.
-
-The separate short command `npx miniperf` requires a second publication of `release/miniperf-0.1.0.tgz` under the unscoped name. Confirm ownership separately and run `node scripts/ci/qualify-npm.mjs` before publishing that archive. Use the matching version in each command when releasing a newer build.

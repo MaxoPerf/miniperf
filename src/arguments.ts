@@ -27,6 +27,7 @@ export const helpText = `Usage: miniperf [options] [configs] [-aliases]
 
 Run performance tests from configuration files, URLs, scripts, or result files.
 
+  miniperf sdk scaffold|check                 Create or check an extension with the bundled SDK
   miniperf cloud push|pull|diff|sync|upload-results  Exchange projects and external reports
   miniperf cloud review                    Recover a validated launch review without starting load
   miniperf cloud sources                   List uploaded and restored project revisions

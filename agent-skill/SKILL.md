@@ -8,6 +8,12 @@ description: >
 
 # Operate MiniPerf
 
+Install with `npm install -g @maxoperf/miniperf` or run `npx @maxoperf/miniperf --help`.
+Check `miniperf --version` before using extension commands. From 0.1.1, use
+`miniperf sdk scaffold my-plugin --typescript` and import plugin types from
+`@maxoperf/miniperf/sdk`. The SDK is bundled. Run `miniperf sdk check dist/index.js`
+only for a trusted plugin after installing and building it. The check runs plugin code.
+
 Use MiniPerf to run tests. Use the MaxoPerf CLI to manage platform resources as code.
 Where both support a cloud operation, preserve the same destination, revision and retry
 semantics. Choose one execution path to avoid duplicate traffic.

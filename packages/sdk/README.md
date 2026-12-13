@@ -1,24 +1,24 @@
 # miniperf SDK
 
-The SDK provides TypeScript contracts for extension manifests, lifecycle modules, reporters, panels, installers, providers and tools. Install `@maxoperf/miniperf-sdk` as a peer dependency of an extension. A plugin is an ESM default export with `manifest` and `contributions`; contribution IDs are exposed by the host as `manifest-id:contribution-id`. Use lowercase letters, digits, `.`, `_` or `-` for IDs, starting with a letter or digit.
+The SDK provides TypeScript contracts for extension manifests, lifecycle modules, reporters, panels, installers, providers and tools. Starting with MiniPerf 0.1.1, run `npm install -g @maxoperf/miniperf` for the CLI and use `@maxoperf/miniperf` as the peer dependency of an extension. The generated project declares this dependency. The public SDK entry point is `@maxoperf/miniperf/sdk`. Only check trusted plugins because the checker loads and exercises their code. A plugin is an ESM default export with `manifest` and `contributions`; contribution IDs are exposed by the host as `manifest-id:contribution-id`. Use lowercase letters, digits, `.`, `_` or `-` for IDs, starting with a letter or digit.
 
 Create a starting plugin in a new directory:
 
 ```sh
-npx --package @maxoperf/miniperf-sdk miniperf-sdk scaffold hello-extension
+miniperf sdk scaffold hello-extension
 cd hello-extension
 npm install
-npx miniperf-sdk check ./index.js
+miniperf sdk check ./index.js
 ```
 
 The default JavaScript scaffold emits a raw `request` event for its reporter. To build a TypeScript plugin that contributes a measured transaction to the CLI's KPI stream, generate the TypeScript template.
 
 ```sh
-npx --package @maxoperf/miniperf-sdk miniperf-sdk scaffold measured-plugin --typescript
+miniperf sdk scaffold measured-plugin --typescript
 cd measured-plugin
 npm install
 npm run build
-npx miniperf-sdk check dist/index.js
+miniperf sdk check dist/index.js
 npm pack
 ```
 
@@ -27,8 +27,8 @@ The template uses strict TypeScript and packages the compiled ESM entry, declara
 In a separate project, install the resulting tarball alongside the runner and SDK.
 
 ```sh
-npm install @maxoperf/miniperf @maxoperf/miniperf-sdk ../measured-plugin/measured-plugin-0.1.0.tgz
-npx miniperf-sdk check node_modules/measured-plugin/dist/index.js
+npm install @maxoperf/miniperf ../measured-plugin/measured-plugin-0.1.0.tgz
+miniperf sdk check node_modules/measured-plugin/dist/index.js
 ```
 
 Save this configuration as `run.yml` in that project.
@@ -48,8 +48,8 @@ reporting:
 ```
 
 ```sh
-npx miniperf run.yml
-npx miniperf inspect artifacts --filter=passed
+miniperf run.yml
+miniperf inspect artifacts --filter=passed
 ```
 
 The inspection reports one passed transaction. The reporter's byte count comes from the actual installed file, and the retained KPI gives its measured duration in milliseconds. A measured event uses `kind: 'observation'` and declares `transaction`, `step` or `request` in both the event's `sampleKind` and the manifest's `sampleKinds`. Raw event kinds also remain available to reporters.
@@ -57,7 +57,7 @@ The inspection reports one passed transaction. The reporter's byte count comes f
 To check configuration fixtures and a previous lockfile, run the checker from the installed project.
 
 ```sh
-npx miniperf-sdk check node_modules/measured-plugin/dist/index.js \
+miniperf sdk check node_modules/measured-plugin/dist/index.js \
   --valid valid-config.json --invalid invalid-config.json \
   --previous-lock previous-package-lock.json
 ```
@@ -111,8 +111,8 @@ The [latency budget package](https://github.com/MaxoPerf/miniperf/blob/6823af4d5
 npm pack ./examples/mcp-result-tools --pack-destination /tmp
 cd /path/to/project
 npm install /tmp/example-miniperf-latency-1.0.0.tgz
-npx miniperf-sdk check node_modules/example-miniperf-latency/index.js --capabilities mcp:read
-npx miniperf mcp --workspace . --plugin example-miniperf-latency
+miniperf sdk check node_modules/example-miniperf-latency/index.js --capabilities mcp:read
+miniperf mcp --workspace . --plugin example-miniperf-latency
 ```
 
 A client lists `plugin.latency.budget`, including its input schema. Names use `plugin.<manifest-id>.<contribution-id>`. Repeated or ambiguous names fail registration. Launching the server explicitly enables the named installed package for that session. Install trusted packages. The host calls their code in disposable Node workers, which retain the local account's operating-system permissions.
@@ -138,7 +138,7 @@ Local execution has a separate scheduler for prerequisite services, unpacking in
 A named export can serve a YAML step or lifecycle hook alongside the default plugin. The TypeScript scaffold includes `bookKey` and `checkBook`. Here is a separate example for a per-user hook.
 
 ```ts
-import type { JourneyTool } from '@maxoperf/miniperf-sdk';
+import type { JourneyTool } from '@maxoperf/miniperf/sdk';
 
 export const userKey: JourneyTool<{ prefix: string }, string> = (args, ctx) => {
   ctx.signal.throwIfAborted();

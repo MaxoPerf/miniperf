@@ -18,7 +18,7 @@ miniperf runs performance and functional tests from YAML on your machine. Use th
 
 ## Install the MiniPerf CLI
 
-Use Node.js 22.12 or later and npm. After public release, install the official scoped package once and use `miniperf` in any project.
+Use Node.js 22.12 or later and npm. Install the official scoped package once and use `miniperf` in any project.
 
 ```sh
 npm install -g @maxoperf/miniperf
@@ -26,16 +26,28 @@ miniperf --version
 miniperf --help
 ```
 
-For one-off use after release, run `npx @maxoperf/miniperf --help`. The separate short package supports `npm install -g miniperf` and `npx miniperf --help` once published. Install only one package globally because both provide the same executable. All examples below use the installed command.
+For one-off use, run `npx @maxoperf/miniperf --help`. The [public package](https://www.npmjs.com/package/@maxoperf/miniperf) includes the runner and SDK. The examples below use the installed command.
 
-### Install from this checkout before the first release
+### Create an extension
+
+Starting with 0.1.1, the [extension SDK](packages/sdk/README.md) is available through the same command and the `@maxoperf/miniperf/sdk` import. Install the package locally for JavaScript and TypeScript imports.
+
+```sh
+miniperf sdk scaffold measured-plugin --typescript
+cd measured-plugin
+npm install
+npm run build
+miniperf sdk check dist/index.js
+```
+
+### Install from this checkout
 
 From the repository root, build and install this revision. The tarball includes the matching SDK.
 
 ```sh
 npm ci
 npm run pack:cli
-npm install -g ./release/maxoperf-miniperf-0.1.0.tgz
+npm install -g ./release/maxoperf-miniperf-0.1.1.tgz
 miniperf --version
 ```
 

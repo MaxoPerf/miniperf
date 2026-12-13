@@ -1,4 +1,4 @@
-/** @type {import('@maxoperf/miniperf-sdk').Plugin} */
+/** @type {import('@maxoperf/miniperf/sdk').Plugin} */
 export default {
   manifest: {
     id: 'latency', packageVersion: '1.0.0', sdkVersion: '^0.1.0',
