@@ -1,0 +1,33 @@
+version: 1
+browser: chrome
+variables:
+  quantity: "1"
+scenarios:
+  cart:
+    steps:
+      - scriptEval:
+          vars:
+            read: [quantity]
+            write: [quantity]
+          code: |
+            vars.quantity = Number(vars.quantity) + 1
+            document.title = `Items ${vars.quantity}`
+      - storeEval:
+          vars: {}
+          expression: document.title
+        save: summary
+      - assertEval:
+          vars:
+            read: [summary]
+          expression: vars.summary === "Items 2"
+      - scriptEval:
+          vars:
+            reset: [quantity]
+            write: [summary]
+          code: |
+            vars.reset("quantity")
+            delete vars.summary
+      - assertEval:
+          vars:
+            read: [quantity, summary]
+          expression: vars.quantity === "1" && !("summary" in vars)

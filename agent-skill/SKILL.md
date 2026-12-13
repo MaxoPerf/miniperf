@@ -100,6 +100,10 @@ Run `doctor` before launch. A short dataset needs more rows or a smaller plan.
 Only enable `exhaustion: reuse` when sharing records is intentional. Timed runs
 draw from worker-local stripes and may exhaust a stripe during execution.
 
+## Review browser scripts
+
+For `scriptEval`, `storeEval` and `assertEval`, declare `vars.read`, `vars.write` and `vars.reset` explicitly as needed. Use `vars: {}` for literal page code with no inputs. Keep secrets out of the browser. Review the entire project before approving `--trust-tools`. Live compilation executes these scripts. Never turn on trust automatically to make a run pass. Hosted admission rejects the `browser-actions` permission. See [the cart example](../examples/journey/page-script.yaml).
+
 ## Verify an offline installation
 
 Use `miniperf -install-tools prewarm.yaml` with an explicit

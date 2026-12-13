@@ -425,8 +425,9 @@ export function createVariables(project:Scope,root:string,options:VariableOption
         const initial=new Map(Object.keys(defaults).map(name=>[name,structuredClone(result[name])]));
         const written=new Set<string>();
         if(prior){
-          for(const name of bindings.get(prior)!.written)if(Object.hasOwn(prior,name)){
-            result[name]=structuredClone(prior[name]);
+          for(const name of bindings.get(prior)!.written){
+            if(Object.hasOwn(prior,name))result[name]=structuredClone(prior[name]);
+            else delete result[name];
             written.add(name);
           }
         }
@@ -436,4 +437,25 @@ export function createVariables(project:Scope,root:string,options:VariableOption
       };
     }
   };
+}
+
+// A page may only receive explicitly selected ordinary variables. Reset snapshots
+// stay on the runner unless the script is also allowed to read that name.
+export function scriptInputs(scope:Scope,read:string[],reset:string[]) {
+  const state=bindings.get(scope);
+  if(!state)throw Error('Script variables require an active iteration');
+  const select=(names:string[],get:(name:string)=>unknown)=>Object.fromEntries(names.map(name=>{
+    const value=get(name);
+    return [name,typeof value==='string'?value:JSON.stringify(value)];
+  }));
+  return {
+    values:select(read.filter(name=>Object.hasOwn(scope,name)),name=>scope[name]),
+    start:select(reset.filter(name=>read.includes(name)&&state.initial.has(name)),name=>state.initial.get(name))
+  };
+}
+
+export function unsetVariable(scope:Scope,name:string){
+  resetNames([name]);
+  delete scope[name];
+  bindings.get(scope)?.written.add(name);
 }

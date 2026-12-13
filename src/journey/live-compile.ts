@@ -1,3 +1,4 @@
+import {scriptAccess} from './script-vars.js';
 import {reviewMaps} from './flows.js';
 import {runtimeNode,checkRuntimeStep,runRuntimeStep,type Evaluator,type LiveReceipt} from './runtime-step.js';
 import {admitFreeRuntime,type FreeRuntimeOptions} from './free-runtime.js';
@@ -97,7 +98,11 @@ export function liveDriver(bundle:Project,options:Settings){
           runtimeSteps.push(step);
         }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act'&&ai.action!=='assert')throw unsupported();
       }
-      if(['scriptEval','storeEval','assertEval','upload','screenshot','switchFrame','repeat','if','for-each','steps','do','then','else'].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
+      if(['scriptEval','storeEval','assertEval'].some(k=>step.action===k||Object.hasOwn(step,k))) {
+        if(!scriptAccess(step)) throw unsupported();
+        if(!options.trustTools) throw Error('Review live browser scripts before enabling --trust-tools');
+      }
+      if(['upload','screenshot','switchFrame','repeat','if','for-each','steps','do','then','else'].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
       headers.set(key,layers);
     }
   }
@@ -316,7 +321,9 @@ export function liveDriver(bundle:Project,options:Settings){
         return;
       }
       checkDispatch();
-      const result=await active.execute(fields(resolve(action),'live browser action'));
+      const access=scriptAccess(action);
+      if(access&&(!options.trustTools||generated)) throw unsupported();
+      const result=await active.execute(access?action:fields(resolve(action),'live browser action'),scope);
       if(typeof save==='string') assign(scope,save,result);
     },
     async close(){

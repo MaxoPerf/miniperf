@@ -1,3 +1,4 @@
+import {scriptAccess} from './script-vars.js';
 import {connectShared} from './coordinator.js';
 import {traceSession} from './trace.js';
 import {brokerStep} from './broker.js';
@@ -109,6 +110,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
         const s=fields(value,'step');
         if(['upload','screenshot','scriptEval','storeEval','assertEval'].some(key=>key===s.action||Object.hasOwn(s,key)))
           requireTrust('browser-actions','Review browser files and scripts before enabling --trust-tools');
+        scriptAccess(s);
         if(s.hooks) permissions.add('hooks');
         if(requiresBrowser(s)) browserUsers.add(plan);
         validateHooks(s.hooks,s.transaction!==undefined?'transaction':
@@ -333,13 +335,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               const {save,hooks,id,label,headers:stepHeaders,...action}=s;
               const active=await session();
               await active.setHeaders(mergeHeaders(...headers.map(resolve),resolve(stepHeaders)));
-              const resolved=fields(resolve(action),'browser action');
+              const resolved=scriptAccess(action)?action:fields(resolve(action),'browser action');
               const files=uploadFiles(action);
               if(files) {
                 const spec=action.action==='upload'?resolved:fields(resolved.upload,'upload');
                 spec.files=files.map(file=>localFile(root,file));
               }
-              result=await active.execute(resolved);
+              result=await active.execute(resolved,scope);
             }
             if(typeof s.save==='string') assign(scope,s.save,result);
             options.debug?.afterStep(scope);

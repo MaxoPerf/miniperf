@@ -323,7 +323,7 @@ node dist/cli.js compile examples/journey/live.yaml --live --progress \
 - `--allow-generated` permits the compiler to act on a provider selection, including previously generated actions from a lock. For a new provider selection, begin the instruction with click, choose, select, tap, press or activate. The provider chooses an ID from the unique visible targets allowed by the runtime masking and link policy. If the page replaces that element before the reply arrives, compilation stops. Use an explicit locator when labels repeat.
 - `--trust-tools` separately authorizes reviewed tools, executable paths and remote browser connections. Check the destination and tool sources first.
 
-Select one scenario and one browser with `--scenario` and `--browsers` when needed. The compiler runs one pass through the selected steps, regardless of load settings. Partial compilation replays prerequisites. Live mode supports browser and API actions, transactions, expanded flows, extraction, headers, trusted calls, assertions, branches and loops. Runtime steps require [explicit evaluation](#compile-through-runtime-ai-steps). Use ordinary compilation for lifecycle hooks, frame switches, file actions and browser scripts. Preview and frozen compilation cannot be combined with live mode.
+Select one scenario and one browser with `--scenario` and `--browsers` when needed. The compiler runs one pass through the selected steps, regardless of load settings. Partial compilation replays prerequisites. Live mode supports browser and API actions, transactions, expanded flows, extraction, headers, trusted calls, assertions, branches and loops. Runtime steps require [explicit evaluation](#compile-through-runtime-ai-steps). Live mode accepts [reviewed page scripts](#run-reviewed-page-scripts) with explicit variable access. Use ordinary compilation for lifecycle hooks, frame switches, file actions and scripts without a `vars` mapping. Preview and frozen compilation cannot be combined with live mode.
 
 The SDK uses the same path. This example operates on the original exact-name instruction.
 
@@ -872,6 +872,43 @@ browser:
 For video, install the Playwright encoder with `node_modules/.bin/playwright-core install ffmpeg` in the source checkout. Each session writes under `out/user-N/session-*/`. The HAR contains request methods, origins, paths, response status and timing data. It omits query strings, cookies, headers and bodies. Paths can still identify users. Traces, screenshots and video can contain sensitive page content. Keep those files private.
 
 Use `- screenshot: receipt.png` for a named capture. Use `- upload: { css: 'input[type=file]', file: fixtures/receipt.txt }` to pick a file. File uploads require literal paths inside the YAML project directory. Recompile after changing a file. File actions and page scripts require `--trust-tools`.
+
+## Run reviewed page scripts
+
+Use a page script when a browser action needs the page’s JavaScript context. Start with [a five-step cart example](../examples/journey/page-script.yaml). It uses the initial blank tab in local Chrome. No server, provider or MaxoPerf account is required.
+
+```sh
+miniperf compile examples/journey/page-script.yaml --live --trust-tools --json
+miniperf run examples/journey/page-script.yaml --frozen --trust-tools --json
+```
+
+Expect five steps, one completed iteration and zero failures. Both commands execute the scripts. Review the entire project before enabling `--trust-tools`. This permission also authorizes other trusted features in the project. Local permission does not grant hosted execution.
+
+```yaml
+- scriptEval:
+    vars:
+      read: [quantity]
+      write: [quantity]
+    code: |
+      vars.quantity = Number(vars.quantity) + 1
+      document.title = `Items ${vars.quantity}`
+- storeEval:
+    vars: {}
+    expression: document.title
+  save: summary
+- assertEval:
+    vars: {read: [summary]}
+    expression: vars.summary === "Items 2"
+```
+
+With a `vars` mapping, the runner treats JavaScript as literal source. Pass values through `vars.name` instead of splicing values into code. An empty mapping gives the script no journey variables. Scripts without this mapping retain the earlier interpolation behavior during ordinary replay.
+
+- `read` supplies only the named ordinary variables. The page can see their values. Keep credentials out of these lists. Accessing a missing value fails the step.
+- `write` allows assignment and deletion. It grants no access to the previous value. Strings stay strings. Other JSON values become JSON text. Use `JSON.parse` to read structured data.
+- `reset` allows `vars.reset("quantity")` to restore the current iteration’s starting value. With no arguments, `vars.reset()` restores all names on that list. A variable without a starting value becomes unset.
+- A successful step commits changes for the current virtual user. With `variablesLifetime: virtualUser`, assignments and deletions persist until reset. A failed assertion discards variable changes. Browser side effects can still occur.
+
+MaxoPerf exports static variable references for these three actions. Convert computed access such as `vars[key]` and embedded configuration placeholders to explicit names before export. Keep scripts separate from AI-generated actions. The MaxoPerf managed runner currently rejects projects requiring the browser script permission.
 
 ## Add a hook to every HTTP request
 

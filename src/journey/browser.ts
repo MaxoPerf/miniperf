@@ -1,3 +1,4 @@
+import {pageScript,scriptAccess} from './script-vars.js';
 import {watchPageRequests} from './pending.js';
 import type {TraceSession} from './trace.js';
 import {randomUUID} from 'node:crypto';
@@ -690,7 +691,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     }
   }
 
-  async function execute(step:Spec):Promise<unknown> {
+  async function execute(step:Spec,scope?:Spec):Promise<unknown> {
     signal.throwIfAborted();
     requireInput(!closing,'browser session closed');
     const names = Object.keys(step).filter(k => actions.has(k));
@@ -698,6 +699,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     requireInput(actions.has(action) && (step.action !== undefined || names.length === 1),'Unsupported or ambiguous browser action');
     const raw = step.action === undefined ? step[action] : step;
     const spec = isObject(raw) ? raw : {};
+    const access=scriptAccess(step);
+    let changes:Awaited<ReturnType<typeof pageScript>>|undefined;
     const limit = spec.timeout === undefined ? timeout : ms(spec.timeout);
     const read = action === 'read' || action.startsWith('store') || action.startsWith('assert') || action === 'screenshot';
     const budget = (action === 'pauseFor' ? ms(spec.duration ?? raw) : limit) + 1000 + (read ? Math.min(limit,4000) : 0);
@@ -708,6 +711,12 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           if (apmTrace && !intercepting) await setHeaders(headers);
           if (read) await settle(limit);
           if (!read && !['wait','waitFor','dialog','pauseFor'].includes(action)) needsSettle = true;
+          if(access){
+            requireInput(scope!==undefined,'script variables require a journey');
+            changes=await pageScript(frame,action,string(action==='scriptEval'?spec.code:spec.expression),access,scope);
+            if(action==='assertEval'&&!changes.ok)mismatch();
+            return changes.value;
+          }
           return perform(action,raw,spec,limit);
         })(),
         new Promise<never>((_,reject) => {
@@ -719,6 +728,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       ]);
       clearTimeout(timer);
       await waitForEffects(frame,action);
+      signal.throwIfAborted();
+      changes?.commit();
       return result;
     } catch (error) {
       signal.throwIfAborted();

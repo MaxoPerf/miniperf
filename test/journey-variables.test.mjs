@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync, writeFileSync, rmSync, symlinkSync} from 'node:fs';
 import {join} from 'node:path';
-import {assign, createVariables, interpolate, SharedState, resetVariables} from '../dist/journey/variables.js';
+import {assign, createVariables, interpolate, SharedState, resetVariables, unsetVariable, scriptInputs} from '../dist/journey/variables.js';
 
 test('references preserve types, avoid recursive expansion and reject unknown or inherited names', () => {
   const scope = {user:{age:20},nested:[false,null,{id:'${secret.bad}'}]};
@@ -166,4 +166,18 @@ test('virtualUser preserves writes per user, refreshes unmodified rows and reset
  const ordinary=vars.user(3,{variablesLifetime:'iteration'});
  assign(ordinary(1),'extra','local');
  assert.equal(ordinary(2).extra,undefined);
+});
+
+test('page script deletion persists for one user until reset and write grants do not pass previous values',()=>{
+ const vars=createVariables({variablesLifetime:'virtualUser',variables:{cart:'initial',privateName:'private'}},'.');
+ const alice=vars.user(1),bob=vars.user(2);
+ const first=alice(1);
+ assert.deepEqual(scriptInputs(first,['cart'],['privateName']),{values:{cart:'initial'},start:{}});
+ unsetVariable(first,'cart');
+ const next=alice(2);
+ assert.ok(!Object.hasOwn(next,'cart'));
+ assert.equal(bob(1).cart,'initial');
+ resetVariables(next,['cart']);
+ assert.equal(next.cart,'initial');
+ assert.equal(alice(3).cart,'initial');
 });
