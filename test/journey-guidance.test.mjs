@@ -128,3 +128,39 @@ test('all selected executions share one decision limit',async t=>{
   assert.equal(budget().status,'initial-demand-over-limit');
   assert.equal(sdk.planJourney(file,{explain:true,scenario:'b'})[0].runtimeAI.runBudget.status,'follow-ups-may-exceed-limit');
 });
+
+test('file directives preserve legacy prompts, order, flow-relative paths and frozen pins',async t=>{
+  const {root,project,file,write,cli}=await fixture(t);
+  const plan=()=>sdk.planJourney(file,{explain:true,showGuidance:true})[0].resolution[0].guidance;
+  const legacy=plan().map(g=>g.text);
+  delete project.workspace.instructions;
+  project.workspace.directives.unshift({file:'guide.md'});
+  await write('miniperf.yaml',project);
+  assert.deepEqual(plan().map(g=>g.text),legacy);
+  const {mkdir}=await import('node:fs/promises');
+  await mkdir(join(root,'flows'));
+  await write('flows/style.md','Shared rule');
+  await write('flows/cart.yaml',{directives:['Before',{file:'style.md'},'After'],steps:[{ai:'Open cart'}]});
+  await write('miniperf.yaml',{scenarios:{shop:{steps:[{use:'./flows/cart.yaml',directives:[{file:'local.md'}]}]}}});
+  const args=await cli('plan','--explain','--show-guidance');
+  assert.deepEqual(args.scenarios[0].resolution[0].guidance.map(g=>g.text),['Before','Shared rule','After','Scenario guidance']);
+  const prompts=[];
+  await sdk.compileJourney(file,{signal:t.signal,compileProvider:{compile:async text=>{prompts.push(text);return [{click:{css:'#cart'}}];}}});
+  assert.deepEqual(prompts,['Before\nShared rule\nAfter\nScenario guidance\nOpen cart']);
+  await sdk.compileJourney(file,{signal:t.signal,frozen:true});
+  await write('flows/style.md','Changed');
+  await assert.rejects(sdk.compileJourney(file,{signal:t.signal,frozen:true}));
+  for(const entry of [{file:''},{file:1},{file:'local.md',extra:true},{file:'../outside.md'},{file:'${name}'},null]){
+    await write('miniperf.yaml',{directives:[entry],scenarios:{shop:{steps:[{ai:'Open cart'}]}}});
+    assert.throws(()=>sdk.planJourney(file));
+  }
+});
+
+test('flow parameters cannot select local directive files',async t=>{
+  const {file,write}=await fixture(t);
+  for(const [entry,arg] of [[{file:'${name}'},'guide.md'],['${name}',{file:'guide.md'}]]){
+    await write('cart.yaml',{steps:[{ai:{instruction:'Open cart',directives:[entry]}}]});
+    await write('miniperf.yaml',{scenarios:{shop:{steps:[{use:'./cart.yaml',with:{name:arg}}]}}});
+    assert.throws(()=>sdk.planJourney(file),/literal/);
+  }
+});

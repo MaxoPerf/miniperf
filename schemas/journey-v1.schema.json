@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.7.0",
+  "$id": "urn:miniperf:journey-project:1.8.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -9,13 +9,32 @@
       "items": {
         "type": "string",
         "minLength": 1
-      }
+      },
+      "deprecated": true,
+      "description": "Legacy file list. Use directives with {file: path}."
     },
     "directives": {
       "type": "array",
       "items": {
-        "type": "string",
-        "minLength": 1
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "file"
+            ],
+            "additionalProperties": false
+          }
+        ]
       }
     },
     "ai": {
@@ -72,13 +91,32 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "deprecated": true,
+          "description": "Legacy file list. Use directives with {file: path}."
         },
         "directives": {
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 1
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
         },
         "ai": {
@@ -343,13 +381,32 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "deprecated": true,
+          "description": "Legacy file list. Use directives with {file: path}."
         },
         "directives": {
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 1
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
         },
         "ai": {
@@ -671,13 +728,32 @@
               "items": {
                 "type": "string",
                 "minLength": 1
-              }
+              },
+              "deprecated": true,
+              "description": "Legacy file list. Use directives with {file: path}."
             },
             "directives": {
               "type": "array",
               "items": {
-                "type": "string",
-                "minLength": 1
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "file"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
               }
             },
             "call": {
@@ -2242,13 +2318,32 @@
           "items": {
             "type": "string",
             "minLength": 1
-          }
+          },
+          "deprecated": true,
+          "description": "Legacy file list. Use directives with {file: path}."
         },
         "directives": {
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 1
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
         },
         "mode": {

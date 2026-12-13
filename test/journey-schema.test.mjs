@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { catalog, validate, inferVersion } from '../dist/schemas/index.js';
 
 const id = 'journey-project';
-const errors = (value) => validate(id, '1.7.0', value);
+const errors = (value) => validate(id, '1.8.0', value);
 test('editor and CLI expose the registered schema offline and all standalone project examples conform', async () => {
   const schema = catalog.find((e) => e.id === id)?.schema;
   assert.ok(schema);
@@ -33,7 +33,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
       [],
       name + ': ' + errors(project).slice(0, 4).join(', '),
     );
-    assert.equal(inferVersion(id, project), name==='checkout.yaml'?'1.7.0':name==='reviewed-form.yaml'?'1.5.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['debug.yaml','twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0',name);
+    assert.equal(inferVersion(id, project), ['checkout.yaml','guidance.yaml'].includes(name)?'1.8.0':name==='reviewed-form.yaml'?'1.5.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['debug.yaml','twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0',name);
   }
   assert.ok(count >= 20);
 });
@@ -241,4 +241,23 @@ test('synthetic compile data has an explicit reader and is distinct from literal
   assert.deepEqual(errors(project({})),[]);
   for(const other of [{data:true},{data:'supplied'},{formInputs:{'#city':'Portland'}},{'form-inputs':{'#city':'Portland'}},{mode:'runtime',action:'type'},{tools:['shop']}])
     assert.ok(errors(project(other)).length);
+});
+
+test('file directives select 1.8 only in guidance scopes and preserve step fields',async()=>{
+  const {minimumVersion,checkCompatibility}=await import('../dist/schemas/index.js');
+  const directives=['Guest only',{file:'guide.md'}];
+  const sample=()=>({workspace:{},scenarios:{shop:{steps:[{ai:{instruction:'Checkout'}}]}}});
+  for(const scope of [p=>p,p=>p.workspace,p=>p.scenarios.shop,p=>p.scenarios.shop.steps[0],p=>p.scenarios.shop.steps[0].ai]){
+    const p=sample();
+    scope(p).directives=directives;
+    assert.deepEqual(errors(p),[]);
+    assert.equal(minimumVersion(id,p),'1.8.0');
+    assert.equal(inferVersion(id,p),'1.8.0');
+    assert.ok(validate(id,'1.7.0',p).length);
+  }
+  assert.equal(inferVersion(id,{scenarios:{shop:{steps:[{request:{url:'https://example.test',body:{directives}}}]}}}),'1.0.0');
+  const schema=v=>structuredClone(catalog.find(e=>e.id===id&&e.version===v).schema);
+  const changed=schema('1.8.0');
+  delete changed.$defs.step.anyOf[1].properties.ai;
+  assert.ok(checkCompatibility(schema('1.7.0'),changed,'1.7.0','1.8.0','Changed').some(e=>e.includes('ai removed')));
 });

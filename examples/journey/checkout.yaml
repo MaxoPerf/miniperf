@@ -3,14 +3,13 @@ name: MaxoMart guest checkout
 browser: {name: chrome, timeout: 15s, viewport: {width: 1280, height: 800}}
 scenarios:
   guest:
+    directives: [{file: maxomart.md}]
     steps:
       - go: https://demo.maxoperf.com/catalog?category=Books
       - id: book
         ai: Open Eco Handbook
-        instructions: [maxomart.md]
       - id: product
         ai: Check the title and wait up to 15s for the photo
-        instructions: [maxomart.md]
       - id: photo
         ai:
           mode: runtime
@@ -21,6 +20,5 @@ scenarios:
           instruction: Perform checkout
           data: synthetic
           directives: [Guest only, Verify $73.42]
-          instructions: [maxomart.md]
       - storeText: {css: '[data-testid="order-id"]'}
         save: orderId

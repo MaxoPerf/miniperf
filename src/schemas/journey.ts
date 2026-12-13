@@ -321,7 +321,24 @@ function syntheticDataSchema(){
   });
   return schema;
 }
+function directiveFileSchema(){
+  const schema=syntheticDataSchema();
+  schema.$id='urn:miniperf:journey-project:1.8.0';
+  type Scope={properties:Shape};
+  const {properties,$defs}=schema as unknown as {properties:Shape; $defs:{ai:Scope;scenario:Scope;step:{anyOf:Scope[]}}};
+  for(const scope of [properties,(properties.workspace as Scope).properties,$defs.scenario.properties,
+      $defs.step.anyOf[1].properties,$defs.ai.properties]){
+    scope.directives=list({anyOf:[string,object({file:string},['file'])]});
+    scope.instructions={...scope.instructions as Shape,deprecated:true,description:'Legacy file list. Use directives with {file: path}.'};
+  }
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.8.0' as const,
+    changes:'Mix inline guidance and file references in directives.',
+    schema:directiveFileSchema(),
+  },
   {
     kind:'project', version:'1.7.0' as const,
     changes:'Allow explicit generation of synthetic public form data at compile time.',

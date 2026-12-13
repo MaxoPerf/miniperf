@@ -12,7 +12,8 @@ type Scope='workspace'|'project'|'scenario'|'flow'|'call'|'step'|'ai'|'temporary
 type Guidance={scope:Scope;text:string;file?:string;index:number};
 type Mode={mode:string;modeSource:Scope|'default'};
 export type Resolution={compiled?:'active'|'inactive';path:string;source:FlowSource;id?:string;guidance:Guidance[]}&Mode;
-type Layer={instructions?:string[];directives?:string[];mode?:string};
+export type Directive=string|{file:string};
+type Layer={instructions?:string[];directives?:Directive[];mode?:string};
 export interface FlowOptions {
   workspace?:Layer;
   scenario?:Layer;
@@ -21,7 +22,7 @@ export interface FlowOptions {
   frozen?: boolean;
   pages?: Record<string,string>;
   instructions?: string[];
-  directives?: string[];
+  directives?: Directive[];
   temporary?: string[];
   mode?: string;
 }
@@ -142,6 +143,24 @@ function bind(value:unknown, args:Fields, outputs:Record<string,string>):unknown
   if (Array.isArray(value)) return value.map(v=>bind(v,args,outputs));
   if (record(value)) return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,bind(v,args,outputs)]));
   return value;
+}
+
+// Bind inline text normally, but never let a caller turn a parameter into
+// a local file read. Only visit step scopes, leaving HTTP/tool data alone.
+function checkDirectivePaths(authored:unknown,bound:unknown){
+  if(!Array.isArray(bound))return;
+  for(const [i,step] of bound.entries()){
+    if(!record(step))continue;
+    const source=Array.isArray(authored)?authored[i]:undefined;
+    for(const [before,after] of [[source,step],[source?.ai,step.ai]]){
+      if(!record(after)||!Array.isArray(after.directives))continue;
+      for(const [j,item] of after.directives.entries()){
+        if(record(item)&&typeof item.file==='string'&&before?.directives?.[j]?.file!==item.file)
+          throw Error('Directive file paths must be literal');
+      }
+    }
+    for(const key of ['steps','then','else','do'])checkDirectivePaths(source?.[key],step[key]);
+  }
 }
 
 function parameters(flow:Fields, inputs:unknown):Fields {
@@ -272,13 +291,18 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
   const pageUses:{file:string;target:string;path:string;stamp:string}[]=[];
   function guidance(value:Layer|Fields,file:string,scope:Scope):Guidance[]{
     const files=strings(value.instructions,'instructions');
-    return [
-      ...files.map((ref,index)=>{
-        const path=load(ref,file,'instruction');
-        return {scope,file:path,index,text:pins[path].content.trim()};
-      }),
-      ...strings(value.directives,'directives').map((text,index)=>({scope,index,text}))
-    ];
+    const entries=value.directives===undefined?[]:value.directives;
+    if(!Array.isArray(entries))throw Error('directives must be a list');
+    function fromFile(ref:string,index:number){
+      const path=load(ref,file,'instruction');
+      return {scope,file:path,index,text:pins[path].content.trim()};
+    }
+    return [...files.map(fromFile),...entries.map((item,index)=>{
+      if(typeof item==='string' && item.trim())return {scope,index,text:item};
+      if(record(item)&&Object.keys(item).length===1&&Object.hasOwn(item,'file')&&typeof item.file==='string')
+        return fromFile(item.file,index);
+      throw Error('directives must contain non-empty strings or {file: path}');
+    })];
   }
   function choose(parent:Mode|undefined,mode:unknown,scope:Scope):Mode|undefined{
     if(mode===undefined) return parent;
@@ -412,6 +436,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           const authored=structuredClone(flow.steps);
           destinations(authored,outputs);
           const bound=bind(authored,args,outputs) as unknown[];
+          checkDirectivePaths(authored,bound);
           const children=walk(bound,key,calls,inherited,chosen,'steps',dst,offset+result.length,prefix+(step.id??output)+'.');
           result.push(...children);
           continue;

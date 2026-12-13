@@ -341,19 +341,22 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 // Earlier structural schemas accepted any single mapping for a pin. Check
 // only step containers so a payload that resembles a pin stays literal.
-function hasJourneyFormField(project:unknown,field:'pin'|'inputs'|'synthetic'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'pin'|'inputs'|'synthetic'|'file'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
+  const files=(scope:unknown)=>field==='file'&&record(scope)&&Array.isArray(scope.directives)&&scope.directives.some(record);
+  if(files(project)||(record(project)&&files(project.workspace)))return true;
   function visit(steps:unknown):boolean {
     return Array.isArray(steps)&&steps.some(step=>{
       if(!record(step))return false;
+      if(files(step)||files(step.ai))return true;
       const pin=record(step.ai)?step.ai.compiled:undefined;
-      return (field==='synthetic' ? record(step.ai) && Object.hasOwn(step.ai,'data') :
+      return (field==='file'?false:field==='synthetic' ? record(step.ai) && Object.hasOwn(step.ai,'data') :
         field==='inputs' ? record(step.ai) && ('formInputs' in step.ai || 'form-inputs' in step.ai) :
         record(pin)&&['go','press','wait'].some(k=>Object.hasOwn(pin,k)))||
         ['steps','do','then','else'].some(k=>visit(step[k]));
     });
   }
-  return record(project)&&record(project.scenarios)&&Object.values(project.scenarios).some(s=>record(s)&&visit(s.steps));
+  return record(project)&&record(project.scenarios)&&Object.values(project.scenarios).some(s=>record(s)&&(files(s)||visit(s.steps)));
 }
 export function inferVersion(id: string, value: unknown): Version {
   if (id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
@@ -361,9 +364,10 @@ export function inferVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
-  if(id==='journey-project'&&hasJourneyFormField(value,'synthetic'))return '1.7.0';
-  if(id==='journey-project'&&hasJourneyFormField(value,'inputs'))return '1.6.0';
-  if(id==='journey-project'&&hasJourneyFormField(value))return '1.5.0';
+  if(id==='journey-project'&&hasJourneyFeature(value,'file'))return '1.8.0';
+  if(id==='journey-project'&&hasJourneyFeature(value,'synthetic'))return '1.7.0';
+  if(id==='journey-project'&&hasJourneyFeature(value,'inputs'))return '1.6.0';
+  if(id==='journey-project'&&hasJourneyFeature(value))return '1.5.0';
   if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
@@ -404,9 +408,10 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
-  if(id==='journey-project'&&hasJourneyFormField(value,'synthetic'))return '1.7.0';
-  if(id==='journey-project'&&hasJourneyFormField(value,'inputs'))return '1.6.0';
-  if(id==='journey-project'&&hasJourneyFormField(value))return '1.5.0';
+  if(id==='journey-project'&&hasJourneyFeature(value,'file'))return '1.8.0';
+  if(id==='journey-project'&&hasJourneyFeature(value,'synthetic'))return '1.7.0';
+  if(id==='journey-project'&&hasJourneyFeature(value,'inputs'))return '1.6.0';
+  if(id==='journey-project'&&hasJourneyFeature(value))return '1.5.0';
   if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
@@ -489,6 +494,10 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
               Array.isArray(test?.required) && test.required.some(newKey)) &&
               same(guard,{if:guard.if,then:guard.then});
           })) additive=true;
+      else if(key==='anyOf'&&source?.id==='journey-project'&&path==='$/$defs/step'&&
+          Array.isArray(a.anyOf)&&Array.isArray(b.anyOf)&&a.anyOf.length===2&&b.anyOf.length===2&&
+          same(a.anyOf[0],b.anyOf[0])&&a.anyOf[1]?.properties&&b.anyOf[1]?.properties)
+        walk(a.anyOf[1],b.anyOf[1],path+'/mapping');
       else if (key === 'anyOf' && Array.isArray(a[key]) && Array.isArray(b[key]) &&
         (a[key] as unknown[]).every((v,i)=>same(v,(b[key] as unknown[])[i]))) additive = true;
       else if (key === 'enum' && Array.isArray(a[key]) && Array.isArray(b[key]) && (a[key] as unknown[]).every(v => (b[key] as unknown[]).includes(v))) additive = true;

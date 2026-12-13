@@ -1382,7 +1382,7 @@ Project editors can list uploads and restores without downloading files. Unlike 
 miniperf cloud sources --origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" --token-env MAXOPERF_TOKEN --json
 ```
 
-Use the Bash target above with a project containing [compile-on-run instructions](#compile-an-instruction-on-every-run). Supply its uploaded SHA256 revision and an existing test ID in the same project. Choose an unused output name and a fresh request key. Preview works offline.
+Use the Bash target above with a project containing unpinned AI steps. Auto and compiled steps can reuse valid locks. Choose [compile-on-run](#compile-an-instruction-on-every-run) for fresh resolution. Supply its uploaded SHA256 revision and an existing test ID in the same project. Choose an unused output name and a fresh request key. Preview works offline.
 
 ```bash
 selection=("${target[@]}" --revision "$SOURCE_SHA" --test "$TEST_ID"
@@ -2091,7 +2091,7 @@ miniperf plan examples/journey/guidance.yaml --explain --json --show-guidance --
 
 Look for `first.submit` in the JSON output. Its expanded path is `steps[1]`. Its source is `steps[0]` in `reserve.yaml`. The call selects compiled mode. By default the explanation includes source paths, step IDs and zero-based directive indexes. Only add `--show-guidance` in a trusted terminal because it prints the original guidance text.
 
-The resolver appends guidance in order. Workspace settings come from the portable `workspace` section of the project. Next come project and scenario settings. At each nested call the flow contributes guidance before the calling step. Step settings precede settings inside the AI object. Within each scope, Markdown files in `instructions` precede inline `directives`. Repeat `--directive` to append temporary guidance in command order. The provider receives those lines before the instruction. A deterministic native action needs no model.
+The resolver appends guidance in order. Workspace settings come from the portable `workspace` section of the project. Next come project and scenario settings. At each nested call the flow contributes guidance before the calling step. Step settings precede settings inside the AI object. Within each scope, MiniPerf reads `directives` in list order. Mix short rules with files, for example `directives: [Guest only, {file: store.md}]`. Use literal paths relative to the declaring YAML file. Shared guidance reaches every AI step in its scope, including runtime checks. Keep secrets out of these files. Older projects can still use `instructions: [store.md]`. MiniPerf reads those files first. Repeat `--directive` to append temporary guidance in command order. The provider receives those lines before the instruction. A deterministic native action needs no model.
 
 The most specific explicit mode wins in the same scope order. The default is auto. Workspace, project and scenario settings use `ai.mode`. Flows, calls and steps use `mode`. An explicit mode inside a step's AI object takes precedence over its outer step.
 
@@ -2230,9 +2230,9 @@ miniperf run examples/journey/checkout.yaml --frozen --runtime-provider codex --
 
 The recorded checkout expands into 21 ordered actions. Fresh compilation can differ. Check the subtotal, all eight field bindings and the single order submission. The photo assertion still calls your visual provider on every run. If confirmation fails after submission, check the order before retrying.
 
-The singular `instruction` is the goal. The plural `instructions` loads shared Markdown context. Inline `directives` like `Guest only` guide the agent. Review the explicit price assertion to see what the replay enforces.
+Use `instruction` for the goal and `directives` for optional guidance. A short step like `- ai: Open Eco Handbook` is shorthand for an instruction. The guest scenario loads the public store guide once with `directives: [{file: maxomart.md}]`. Only checkout adds `Guest only` and `Verify $73.42`. Review the explicit price assertion to see what the replay enforces.
 
-Use `ai.data: synthetic` with a journey 1.7.0 reader to generate public test data. Review the proposed fields and values before replay. Each generated fill needs a unique simple CSS ID. Values are 1–256 characters with fewer than 12 digits. Use demo payment controls only. The lock saves the chosen values, so frozen runs reuse them. This option is for offline compilation without tools. The source does not need a field map.
+Use a journey 1.8.0 reader for file directives. Use `ai.data: synthetic` with a journey 1.7.0 or newer reader to generate public test data. Review the proposed fields and values before replay. Each generated fill needs a unique simple CSS ID. Values are 1–256 characters with fewer than 12 digits. Use demo payment controls only. The lock saves the chosen values, so frozen runs reuse them. This option is for offline compilation without tools. The source does not need a field map.
 
 For exact values, use `ai.formInputs` or `ai.form-inputs` instead. Map each simple CSS ID to a literal string. Quote values with leading zeros. Each field must be typed once with its matching value. The compiler sees these values and the lock contains them. Keep credentials and real payment data out of both. Omit the mapping for inline compiled actions, live compilation, tools and runtime AI.
 

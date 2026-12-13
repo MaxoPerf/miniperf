@@ -18,7 +18,7 @@ test('recorded checkout expands one intent into the reviewed lock without contac
   await writeFile(join(dir,'maxomart.md'),await readFile(new URL('../examples/journey/maxomart.md',import.meta.url)));
   const intent=parse(lab.source).scenarios.guest.steps;
   assert.ok(intent.filter(step=>step.ai).length>intent.length/2);
-  assert.doesNotMatch(lab.source,/formInputs|form-inputs|Demo Reader|DEMO-4242|#checkout-/);
+  assert.doesNotMatch(lab.source,/instructions:|formInputs|form-inputs|Demo Reader|DEMO-4242|#checkout-/);
   assert.equal(intent[4].ai.data,'synthetic');
   await writeFile(expanded,lab.compiled);
   const steps=parse(lab.compiled).scenarios.guest.steps;
@@ -49,7 +49,7 @@ test('recorded checkout expands one intent into the reviewed lock without contac
   }
 });
 
-test('example directives stay short and leave reusable context in instruction files',async()=>{
+test('example directives stay short and leave reusable context in directive files',async()=>{
   const {readdir}=await import('node:fs/promises');
   const root=new URL('../examples/journey/',import.meta.url);
   for(const name of await readdir(root)){
@@ -57,6 +57,7 @@ test('example directives stay short and leave reusable context in instruction fi
     const project=parse(await readFile(new URL(name,root),'utf8'));
     JSON.stringify(project,(key,value)=>{
       if(key==='directives')for(const line of value){
+        if(typeof line==="object"){assert.deepEqual(Object.keys(line),["file"]);continue;}
         assert.ok(line.trim().split(/\s+/).length<=3 && line.length<=24,name+': '+line);
       }
       return value;

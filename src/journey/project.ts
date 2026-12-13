@@ -11,7 +11,7 @@ import {parsePacing} from './pacing.js';
 import {readFileSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {LineCounter,parseDocument} from 'yaml';
-import {resolveFlows,type Resolution} from './flows.js';
+import {resolveFlows,type Directive,type Resolution} from './flows.js';
 
 export type Fields = Record<string,unknown>;
 export function fields(value:unknown, where:string):Fields {
@@ -70,7 +70,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   function layer(config:Fields){
     const ai=fields(config.ai??{},'ai');
     return {mode:ai.mode as string|undefined,instructions:config.instructions as string[]|undefined,
-      directives:config.directives as string[]|undefined};
+      directives:config.directives as Directive[]|undefined};
   }
   const scenarios=fields(project.scenarios,'scenarios');
   const plans:Journey[]=[];

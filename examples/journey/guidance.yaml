@@ -1,6 +1,6 @@
 version: 1
 workspace:
-  instructions: [style.md]
+  directives: [{file: style.md}]
   ai: {mode: auto}
 directives: [Use English]
 scenarios:
