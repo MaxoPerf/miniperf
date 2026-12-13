@@ -10,4 +10,17 @@ scenarios:
       - click: {css: summary}
       - storeText: {css: p}
         save: displayed
-      - assertText: {locators: [{by: css, value: "#reader"}, {by: css, value: p}], expected: "${reader}"}
+      - id: profile
+        ai:
+          mode: compiled
+          action: assert
+          instruction: Check the profile heading and reader name
+          compiled:
+            - id: heading
+              assertText:
+                locators: [{by: id, value: heading}, {by: css, value: summary}]
+                expected: Show name
+            - id: reader
+              assertText:
+                locators: [{by: id, value: reader}, {by: css, value: p}]
+                expected: "${reader}"

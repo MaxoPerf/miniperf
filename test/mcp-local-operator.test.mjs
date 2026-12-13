@@ -293,6 +293,40 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
   assert.equal(current.samples.length,5);
   assert.deepEqual(current.variables.map(v=>v.name),['reader','label']);
   assert.deepEqual(seen,[['GET','/api',undefined],['GET','/page',undefined]]);
+  // One reviewed intent can contain two separately inspectable text checks.
+  const checks=[
+    {id:'heading','assert-text':{locators:[{by:'id',value:'missing'},{by:'css',value:'summary'}],expected:'Open'}},
+    {id:'reader',assertText:{locators:[{by:'id',value:'private-id'},{by:'css',value:'summary'}],expected:''}}
+  ];
+  const pinned=compiled=>({id:'confirmed',ai:{mode:'compiled',action:'assert',instruction:'Check both labels',compiled}});
+  const beforeApproval=prompts.length;
+  for(const invalid of [pinned([]),pinned([checks[0],checks[0]]),pinned([{click:{css:'summary'}}]),
+    pinned([{assertText:{css:'p',expected:'${env.TOKEN}'}}]),pinned([{assertText:{css:'p',expected:'x'}}].flatMap(x=>Array(20).fill(x))),
+    {ai:{mode:'compiled',action:'act',instruction:'Open',compiled:[{go:'https://example.test/'}]}}]){
+    await save([go,invalid]);
+    assert.match(await denied(start,{path}),/Expected one/);
+  }
+  assert.equal(prompts.length,beforeApproval);
+  await save([go,pinned(checks)]);
+  current=await ok(start,{path});
+  assert.equal(current.total,3);
+  assert.match(prompts.at(-1),/heading/);
+  await send('step');await wait('paused');
+  assert.equal(current.action,'assertText');
+  assert.deepEqual((await ok(inspect,view())).nodes.filter(n=>n.target).map(n=>n.tag),['summary']);
+  await send('step');await wait('paused');
+  assert.equal(current.step,3);
+  assert.equal(current.matches,1);
+  assert.deepEqual((await ok(inspect,view())).nodes.filter(n=>n.target).map(n=>n.tag),['other']);
+  await send('step');await wait('passed');
+  assert.equal(current.samples.length,3);
+  assert.deepEqual(seen.slice(2),[['GET','/page',undefined]]);
+  // A mismatch on the first present locator cannot fall through to passing text.
+  await save([go,pinned([checks[0],{assertText:{...checks[1].assertText,expected:'Open'}}])]);
+  current=await ok(start,{path});
+  await send('resume');await wait('failed');
+  assert.equal(current.step,3);
+  assert.deepEqual(current.samples.map(x=>x.outcome),['passed','passed','failed_assertion']);
   await save([{go:origin+'/redirect'}]);
   current=await ok(start,{path});
   await denied(status,{sessionId:first.sessionId});

@@ -267,6 +267,9 @@ Review every target and action in the start form.
   exit 1 can wrap native k6 exit 99 (threshold) or 108 (abort). Check the abort
   phase in worker details. Never infer the exit code from script console output.
 - **Chrome** — `--allow-browser-debug ORIGIN` enables `journey_debug_start`.
+  For inline `mode: compiled`, review the expanded actions and `pins` in the
+  approval. Each action has a separate step number, even for repeated assertions.
+  Map failures to parent and child IDs. Check ID and CSS locator order in the snapshot.
   Poll `journey_debug_status`. Use `journey_debug_control` with the session ID and
   latest revision to step, resume, pause or cancel. After navigation, inspect
   `journey_debug_snapshot` at a paused revision. Scripts default off. Only for

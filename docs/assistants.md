@@ -262,6 +262,10 @@ args = ["mcp", "--workspace", "/absolute/path/to/examples/journey", "--allow-bro
 
 Open [debug.yaml](../examples/journey/debug.yaml). The API returns a reader name. A click reveals the profile, then the test stores the displayed name and compares it with the API result. The browser stays open between steps.
 
+The final AI step contains two ordered `assertText` actions. The approval lists each action and maps its step number to the parent and child IDs under `pins`. Step 5 checks the heading. Step 6 checks the reader name. In each list the first matching locator wins. If that element contains the wrong text, the assertion fails without trying another locator.
+
+For this debugger, use explicit `mode: compiled` with inline actions. You can step through `go`, `click`, `storeText` with a parent `save`, and `assertText`. Use simple tags, classes, IDs or ordered ID and CSS locators. Each action counts toward the 20-step fixture limit. These actions run without a model or lock file. Debugging reports individual action samples. Use normal replay for transaction metrics.
+
 1. Call `journey_debug_start` with `{"schemaVersion":"1.0.0","path":"debug.yaml"}`. Review the target URLs and actions in the client. On approval, expect `paused` at step 1 with no traffic. Editing the source during review invalidates approval.
 2. Send `journey_debug_control` with the session ID and revision from that result. For example, replace the ID and revision in the following request with the returned values.
 
@@ -277,7 +281,7 @@ Open [debug.yaml](../examples/journey/debug.yaml). The API returns a reader name
    ```
 
    Find the `summary` node with `target: true`. The `details` node should have `expanded: false`. Send `step`, poll again, and request a snapshot at the new revision. The section should now be expanded and its paragraph visible. If the correct element is hidden or disabled, check the preceding actions before changing its selector.
-5. Send `resume` and poll until the state is `passed` or `failed`. Expect five samples, two variable names and exactly two fixture requests. To reproduce a failure, change the paragraph text in the fixture, restart it and start a fresh debug session. Expect failure at step 5. Stop the fixture with Ctrl+C.
+5. Send `resume` and poll until the state is `passed` or `failed`. Expect six samples, two variable names and exactly two fixture requests. To reproduce a failure, change the paragraph text in the fixture, restart it and start a fresh debug session. Expect failure at step 6. Stop the fixture with Ctrl+C.
 
 Snapshots list up to 128 body descendants in document order. Depth starts at zero for direct children. A node marks `target` only for the current approved selector. Unrecognized tags appear as `other`. A truncated snapshot can omit the target, so check the full match count in status. Visibility describes layout at the pause and does not guarantee a successful click. The snapshot contains no text, input values, URLs, IDs or class names. It cannot run arbitrary selectors. Each new revision invalidates the previous snapshot.
 

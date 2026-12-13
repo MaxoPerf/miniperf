@@ -197,10 +197,10 @@ Inputs · `schemaVersion*`, `sessionId*`, `revision*`
 
 ### `journey_debug_start`
 
-Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. Scripts disabled. Expires after two minutes.
+Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. Step through inline compiled actions in order. Scripts disabled. Expires after two minutes.
 
 Inputs · `schemaVersion*`, `path*`
-<!-- contract 57df753afdfa04de7c2b8e75fb387dd9e11298b8bd1388dcb80e7446c5622d1b -->
+<!-- contract 72e97fea842c1610cc8bde6c44eb1ac90a27a836f9cb48cc59d714efddb1bb20 -->
 
 ### `journey_debug_status`
 
@@ -213,10 +213,10 @@ Inputs · `schemaVersion*`, `sessionId*`
 
 ### `journey_debug_start`
 
-Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. JavaScript enabled. Expires after two minutes.
+Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. Step through inline compiled actions in order. JavaScript enabled. Expires after two minutes.
 
 Inputs · `schemaVersion*`, `path*`
-<!-- contract 956fcb5de68bcece28a3f7647a5e42965062e9bfe440ab00f684609d2761988e -->
+<!-- contract 39093609d8f0b03553349ae37d110720bb40fde7fa03086081f51a9b1e42dee1 -->
 
 ## --allow-browser-debug --allow-browser-ai
 
@@ -229,10 +229,10 @@ Inputs · `schemaVersion*`, `sessionId*`, `revision*`, `command*`
 
 ### `journey_ai_debug_start`
 
-Include explicit runtime AI steps with the configured local vision provider. Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. Scripts disabled. Expires after two minutes.
+Include explicit runtime AI steps with the configured local vision provider. Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. Step through inline compiled actions in order. Scripts disabled. Expires after two minutes.
 
 Inputs · `schemaVersion*`, `path*`
-<!-- contract 6ef084a8b79bdbf1b544eef967a6c56f88f75009b3c96c858442c727101392dd -->
+<!-- contract f6a90266ffa1e78eacdb346f842c1c4763d47095a0dfd4dd7d4b270065c0ed66 -->
 
 ### `journey_ai_debug_status`
 
@@ -245,10 +245,10 @@ Inputs · `schemaVersion*`, `sessionId*`
 
 ### `journey_ai_debug_start`
 
-Include explicit runtime AI steps with the configured local vision provider. Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. JavaScript enabled. Expires after two minutes.
+Include explicit runtime AI steps with the configured local vision provider. Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. Step through inline compiled actions in order. JavaScript enabled. Expires after two minutes.
 
 Inputs · `schemaVersion*`, `path*`
-<!-- contract d393506725ff61afbd481f48e595b956e70482bb1521c662f4f630125d1fd081 -->
+<!-- contract 081ad13033749351671538880887f1f869239aad65482f01b738b0dde27641fc -->
 
 ## --allow-cloud
 

@@ -9,6 +9,8 @@ import {createProvider} from '../journey/provider.js';
 import {decisionsPerStep,decisionsPerRun} from '../journey/decision-budget.js';
 import {runtimeNode} from '../journey/runtime-step.js';
 import {aiDebugSchemas,debugSchemas,debugTags} from '../schemas/mcp-debug.js';
+import {compiledTwin} from '../journey/twin.js';
+import {normalizeProjectKeys} from '../journey/yaml-keys.js';
 import {parseProject} from '../journey/project.js';
 import {executeProject} from '../journey/engine.js';
 import {checkedRequest as fetchPage} from '../journey/http.js';
@@ -18,7 +20,10 @@ import type {AssistantService} from './service.js';
 
 const css=z.string().regex(/^[.#]?[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 const element=z.strictObject({css});
-const fallback=z.strictObject({locators:z.array(z.strictObject({by:z.literal('css'),value:css})).min(1).max(100)});
+const fallback=z.strictObject({locators:z.array(z.union([
+  z.strictObject({by:z.literal('css'),value:css}),
+  z.strictObject({by:z.literal('id'),value:z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/)})
+])).min(1).max(100)});
 const target=z.union([element,fallback]);
 const variable=z.string().regex(/^[A-Za-z]\w{0,47}$/);
 type DebugAI={origin:string;model:string};
@@ -37,10 +42,43 @@ const step=z.union([
   z.strictObject({storeText:target,save:variable}),
   z.strictObject({assertText:z.union([element.extend({expected:z.string().max(128)}),fallback.extend({expected:z.string().max(128)})])})
 ]);
+const pinned=z.strictObject({
+  id:z.string().min(1).max(128).optional(),
+  ai:z.strictObject({mode:z.literal('compiled'),instruction,action:z.enum(['act','assert','read']),compiled:z.unknown()}),
+  save:variable.optional()
+});
+
+// Reuse the runner's intent and child-ID checks. Every expanded action must
+// independently pass the same narrow fixture policy as a handwritten step.
+function expand(steps:unknown[]){
+  const ids=new Set<string>();
+  const reviewed:z.infer<typeof step>[]=[];
+  const positions:number[]=[];
+  const pins:{step:number;parent:string;child:string|number}[]=[];
+  for(const [index,raw] of steps.entries()){
+    const parsed=pinned.safeParse(raw);
+    if(!parsed.success){
+      reviewed.push(step.parse(raw));
+      positions.push(index);
+      continue;
+    }
+    const {ai,id='steps['+index+']',save}=parsed.data;
+    const children=compiledTwin(ai,save,ai.mode,id);
+    if(!children||ids.has(id)||(save!==undefined&&ai.action!=='read')||reviewed.length+children.length>20)throw Error();
+    ids.add(id);
+    for(const [i,child] of children.entries()){
+      reviewed.push(step.parse(save===undefined?child.action:{...child.action,save}));
+      positions.push(index);
+      pins.push({step:reviewed.length,parent:id,child:child.id??i+1});
+    }
+  }
+  if(reviewed.length>20)throw Error();
+  return {reviewed,positions,pins};
+}
 const source=z.strictObject({
   version:z.literal(1).optional(),name:z.string().optional(),
   scenarios:z.record(z.string().regex(/^[A-Za-z]\w{0,63}$/),z.strictObject({
-    browser:z.literal('chrome').optional(),steps:z.array(step).min(1).max(20)
+    browser:z.literal('chrome').optional(),steps:z.array(z.unknown()).min(1).max(20)
   }))
 });
 class DebugError extends Error {}
@@ -95,12 +133,14 @@ async function review(service:AssistantService,path:string,origin:string,assets?
     const doc=parseDocument(file.text,{prettyErrors:false});
     if(doc.errors.length||doc.warnings.length)throw Error();
     // Reject source references before resolving any project dependencies.
-    const project=source.parse(doc.toJS({maxAliasCount:0}));
+    const project=source.parse(normalizeProjectKeys(doc.toJS({maxAliasCount:0})));
     if(Object.keys(project.scenarios).length!==1)throw Error();
     const [scenario]=Object.values(project.scenarios);
+    const {reviewed,positions,pins}=expand(scenario.steps);
+    scenario.steps=reviewed;
     const names=new Set<string>();
     let opened=false;
-    for(const s of scenario.steps){
+    for(const s of reviewed){
       if('request'in s||'go'in s){
         const url='go'in s?s.go:s.request.url;
         checkedRequest({url},origin);
@@ -127,15 +167,15 @@ async function review(service:AssistantService,path:string,origin:string,assets?
     bundle.plans[0].scenario.browser={name:'chrome',timeout:'5s'};
     if(ai){
       const plan=bundle.plans[0];
-      // Only flat, runtime-only projections are accepted. Bind the same path
+      // Preserve original runtime indices after expanding pins. Bind the same path
       // identities as compileSteps without reading workspace compilation locks.
       plan.runtimeNodes=new Map();
-      for(const [i,s] of scenario.steps.entries()){
-        if('ai'in s)plan.runtimeNodes.set(plan.steps[i] as object,runtimeNode(plan.name,'steps['+i+']',s.ai.action));
+      for(const [i,s] of reviewed.entries()){
+        if('ai'in s)plan.runtimeNodes.set(plan.steps[i] as object,runtimeNode(plan.name,'steps['+positions[i]+']',s.ai.action));
       }
       if(!plan.runtimeNodes.size)throw Error();
     }
-    return {bundle,digest,steps:scenario.steps,names,assets,origin,ai};
+    return {bundle,digest,steps:reviewed,pins,names,assets,origin,ai};
   }catch{throw new DebugError('Expected one workspace scenario with 1–20 approved fixture GET or Chrome steps. Check paths, variables and selectors.');}
 }
 
@@ -236,7 +276,7 @@ function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
             const spec='click'in s?s.click:'assertText'in s?s.assertText:'storeText'in s?s.storeText:undefined;
             let selector:string|undefined;
             if(page&&spec){
-              const choices='css' in spec?[spec.css]:spec.locators.map(item=>item.value);
+              const choices='css' in spec?[spec.css]:spec.locators.map(item=>item.by==='id'?'#'+item.value:item.value);
               for(const choice of choices){
                 selector=choice;
                 status.matches=await page.locator(choice).count();
@@ -332,20 +372,20 @@ export function registerBrowserDebug(server:McpServer,service:AssistantService,o
       journey_debug_status:aiDebugSchemas.journey_ai_debug_status
     }:debugSchemas;
     server.registerTool(prefix+'start',{
-      description:(ai?'Include explicit runtime AI steps with the configured local vision provider. ':'')+'Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. '+(assets?'JavaScript enabled. ':'Scripts disabled. ')+'Expires after two minutes.',
+      description:(ai?'Include explicit runtime AI steps with the configured local vision provider. ':'')+'Review one local fixture journey and pause before step 1. Offline Chrome and literal GET only. Step through inline compiled actions in order. '+(assets?'JavaScript enabled. ':'Scripts disabled. ')+'Expires after two minutes.',
       inputSchema:start.input,outputSchema:start.output
     },async({path},extra)=>reply(async()=>{
       if(starting||current?.active())throw new DebugError('A session is already pending.');
       starting=true;
       try{
         const signal=AbortSignal.any([parent.signal,extra.signal]);
-        const {digest,steps}=await review(service,path,origin,assets,ai);
+        const {digest,steps,pins}=await review(service,path,origin,assets,ai);
         const answer=await server.server.elicitInput({mode:'form',
           message:'Allow one two-minute debug run? Fixture GET only. Offline Chrome. '+
             (assets?'Run JavaScript from this trusted fixture. The first go fetches these assets once. '+JSON.stringify(assets.map(path=>origin+path))+'. ':'Scripts disabled. ')+
             (ai?'Send masked screenshots, visible page content and instructions to '+ai.origin+'/v1/chat/completions (model '+ai.model+'). '+
               'Allow runtime decisions including clicks, scrolling and typing. Up to '+decisionsPerStep+' per AI step and '+decisionsPerRun+' per session. Use public fixture data only. ':'')+
-            'Share variable names, types, timings, selector counts and a redacted page structure with visibility and control states. '+JSON.stringify({path,digest,steps}),
+            'Share variable names, types, timings, selector counts and a redacted page structure with visibility and control states. '+JSON.stringify({path,digest,steps,...(pins.length?{pins}:{})}),
           requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Approve once'}},required:['confirm']}
         },{signal});
         if(answer.action!=='accept'||answer.content?.confirm!==true)throw new DebugError('Debug declined.');
