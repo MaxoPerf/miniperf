@@ -131,7 +131,7 @@ test('validate every step and the complete native plan before any disclosure or 
     project([{ request }]),
     project([{ request }, { ai: { mode: 'runtime', action: 'assert', instruction: 'Check' } }]),
     project([intent, { request: { url } }]),
-    project([intent, { request: { url, status: 200, headers: {} } }]),
+    project([intent, { request: { url, status: 200, headers: {Host: 'example.org'} } }]),
     project([intent, { ai: { action: 'request', instruction: 'GET ' + url + ' expecting 200; post again' } }]),
     project([intent, { ai: { ...intent.ai, mode: 'runtime' } }]),
     project([{ mode: 'runtime', ...intent }]),

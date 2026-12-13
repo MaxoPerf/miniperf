@@ -5,7 +5,7 @@ import {actionSequence,compiledTwin,twinTarget,runtimeAction,InvalidRuntimeActio
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import {LineCounter,parseDocument} from 'yaml';
+import {LineCounter,parseDocument,visit,isScalar} from 'yaml';
 
 type Fields = Record<string, unknown>;
 export interface FlowPin { sha256: string; content: string }
@@ -16,6 +16,7 @@ export type Resolution={compiled?:'active'|'inactive';path:string;source:FlowSou
 export type Directive=string|{file:string};
 type Layer={instructions?:string[];directives?:Directive[];mode?:string};
 export interface FlowOptions {
+  nativeApi?: boolean;
   workspace?:Layer;
   scenario?:Layer;
   /** External Git, package and workspace references must already have been acquired by the caller. */
@@ -130,19 +131,25 @@ function destinations(steps:unknown, outputs?:Record<string,string>) {
   return writes;
 }
 
-function bind(value:unknown, args:Fields, outputs:Record<string,string>):unknown {
+function bind(value:unknown, args:Fields, outputs:Record<string,string>, charge?:(value:string)=>void):unknown {
   if (typeof value === 'string') {
     const whole = /^\$\{([A-Za-z_]\w*)\}$/.exec(value);
-    if (whole && Object.hasOwn(args,whole[1])) return args[whole[1]];
+    if (whole && Object.hasOwn(args,whole[1])) {
+      const bound=args[whole[1]];
+      charge?.(typeof bound==='string'?bound:JSON.stringify(bound));
+      return bound;
+    }
+    charge?.(value);
     return value.replace(/(?<!\$)\$\{([A-Za-z_]\w*)(\.[^{}]+)?\}/g,(match,key,suffix)=>{
       if (Object.hasOwn(outputs,key)) return '${'+outputs[key]+(suffix??'')+'}';
       if (suffix || !Object.hasOwn(args,key)) return match;
       if (typeof args[key]==='object') throw Error(`Cannot interpolate structured parameter ${key}`);
+      charge?.(String(args[key]));
       return String(args[key]);
     });
   }
-  if (Array.isArray(value)) return value.map(v=>bind(v,args,outputs));
-  if (record(value)) return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,bind(v,args,outputs)]));
+  if (Array.isArray(value)) return value.map(v=>bind(v,args,outputs,charge));
+  if (record(value)) return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,bind(v,args,outputs,charge)]));
   return value;
 }
 
@@ -151,10 +158,16 @@ function bind(value:unknown, args:Fields, outputs:Record<string,string>):unknown
 function checkDirectivePaths(authored:unknown,bound:unknown){
   if(!Array.isArray(bound))return;
   for(const [i,step] of bound.entries()){
-    if(!record(step))continue;
     const source=Array.isArray(authored)?authored[i]:undefined;
+    const call=(value:unknown)=>typeof value==='string'?splitUse(value)?.use:undefined;
+    if(typeof step==='string'&&call(step)!==call(source))throw Error('Flow paths must be literal');
+    if(!record(step))continue;
+    if(step.use!==source?.use||call(step.ai)!==call(source?.ai))throw Error('Flow paths must be literal');
     for(const [before,after] of [[source,step],[source?.ai,step.ai]]){
-      if(!record(after)||!Array.isArray(after.directives))continue;
+      if(!record(after))continue;
+      if(Array.isArray(after.instructions)&&after.instructions.some((item,j)=>item!==before?.instructions?.[j]))
+        throw Error('Instruction file paths must be literal');
+      if(!Array.isArray(after.directives))continue;
       for(const [j,item] of after.directives.entries()){
         if(record(item)&&typeof item.file==='string'&&before?.directives?.[j]?.file!==item.file)
           throw Error('Directive file paths must be literal');
@@ -251,9 +264,16 @@ function dependencyReader(root:string,options:FlowOptions){
     const doc = parseDocument(pins[key].content,{prettyErrors:false,lineCounter:lines});
     const issue=doc.errors[0]??doc.warnings[0];
     if(issue){const {line,col}=lines.linePos(issue.pos[0]);throw Error(key+':'+line+':'+col+' Invalid YAML in '+key+' ('+issue.code+')');}
+    if(options.nativeApi)visit(doc,{Pair(_,pair){
+      if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error('API plan requires string mapping keys');
+    }});
     if(kind==='flow')checkSourceActions(doc,key,lines);
     const data:unknown = normalizeFlowKeys(doc.toJS({maxAliasCount:0}));
     if (!record(data)) throw Error(`Expected mapping in ${key}`);
+    if(options.nativeApi&&kind==='flow'){
+      const supported=['steps','parameters','outputs','mode','directives','instructions'];
+      if(Object.keys(data).some(field=>!supported.includes(field)))throw Error('Unsupported native API flow field in '+key);
+    }
     documents.set(cacheKey,data);
     return data;
   }
@@ -289,6 +309,13 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
   const {base,pins,otherFiles,load,document}=dependencyReader(root,options);
   const sources:Record<string,FlowSource> = Object.create(null);
   const resolution:Resolution[]=[];
+  // Bound allocation before interpolation or repeated file guidance can grow
+  // a small project into a large intermediate string.
+  let remaining=16*1024*1024;
+  const charge=options.nativeApi?(value:string)=>{
+    remaining-=Buffer.byteLength(value);
+    if(remaining<0)throw Error('Native API flow expansion exceeds 16 MiB');
+  }:undefined;
   const pageUses:{file:string;target:string;path:string;stamp:string}[]=[];
   function guidance(value:Layer|Fields,file:string,scope:Scope):Guidance[]{
     const files=strings(value.instructions,'instructions');
@@ -307,7 +334,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
   }
   function choose(parent:Mode|undefined,mode:unknown,scope:Scope):Mode|undefined{
     if(mode===undefined) return parent;
-    if(typeof mode!=='string'||!['auto','runtime','compiled','compile-on-run'].includes(mode))
+    if(typeof mode!=='string'||!(options.nativeApi?['runtime','compile']:['auto','runtime','compiled','compile-on-run']).includes(mode))
       throw Error('Invalid AI mode in '+scope);
     return {mode,modeSource:scope};
   }
@@ -420,7 +447,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
             const parsed=readUse(step.ai);
             delete step.ai;
             Object.assign(step,parsed);
-          }
+          }else if(options.nativeApi)throw Error('Missing native API flow. For literal text use ai.instruction.');
         }
         if ('use' in step) {
           for (const key of Object.keys(step)) {
@@ -442,9 +469,11 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           const outputs=aliases(flow,step.save);
           const authored=structuredClone(flow.steps);
           destinations(authored,outputs);
-          const bound=bind(authored,args,outputs) as unknown[];
+          const bound=bind(authored,args,outputs,charge) as unknown[];
           checkDirectivePaths(authored,bound);
-          const children=walk(bound,key,calls,inherited,chosen,'steps',dst,offset+result.length,prefix+(step.id??output)+'.');
+          if(options.nativeApi&&step.id!==undefined&&(typeof step.id!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(step.id)))throw Error('Invalid flow call id');
+          const generated=options.nativeApi?'call-'+(offset+result.length+1):output;
+          const children=walk(bound,key,calls,inherited,chosen,'steps',dst,offset+result.length,prefix+(step.id??generated)+'.');
           result.push(...children);
           continue;
         }
@@ -456,6 +485,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           let ai=bindAlternative(rawAI,output);
           if(ai!==rawAI)step.ai=ai;
           const effective=[...directives,...guidance(step,file,'step'),...guidance(ai,file,'ai'),...temporary];
+          if(charge)for(const item of effective)charge(item.text);
           const chosen=choose(choose(mode,step.mode,'step'),ai.mode,'ai');
           actionSequence(ai,chosen?.mode,output);
           if(Array.isArray(ai.tools)&&ai.tools.some(t=>typeof t!=='string'))runtimeTools(ai.tools,chosen?.mode??'auto');

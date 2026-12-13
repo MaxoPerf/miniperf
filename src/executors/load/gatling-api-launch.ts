@@ -25,7 +25,8 @@ export async function gatlingApiLaunch(host:NativeApiHost):Promise<NativeApiCoun
   const sources=['MiniPerfSimulation.java',...(live?['MiniPerfRuntime.java']:[])];
   const correlate=summary.files.includes('MiniPerfCorrelation.java');
   if(correlate)sources.push('MiniPerfCorrelation.java');
-  const files=correlate?[...sources,'logback.xml']:sources;
+  const quiet=correlate||summary.files.includes('logback.xml');
+  const files=quiet?[...sources,'logback.xml']:sources;
   if(summary.executor!=='gatling'||summary.files.length!==files.length||files.some(name=>!summary.files.includes(name)))
     throw Error('Invalid Gatling export');
   const project=process.env.MINIPERF_GATLING_PROJECT;
@@ -60,7 +61,7 @@ export async function gatlingApiLaunch(host:NativeApiHost):Promise<NativeApiCoun
     phase='simulation';
     signal.throwIfAborted();
     const exit=await host.run(java('java'),['-Dgatling.data.enableAnalytics=false',
-      ...(correlate?['-Dlogback.configurationFile=logback.xml']:[]),
+      ...(quiet?['-Dlogback.configurationFile=logback.xml']:[]),
       '--add-opens=java.base/java.lang=ALL-UNNAMED','-cp',classes+delimiter+dependencies,
       'io.gatling.app.Gatling','-s','MiniPerfSimulation','-nr','-rf',results],{env,grant:live});
     signal.throwIfAborted();

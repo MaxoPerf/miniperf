@@ -1,3 +1,4 @@
+import {expandNativeApi} from '../journey/api-native-flows.js';
 import {InvalidActionSequence,InvalidRuntimeAction} from '../journey/twin.js';
 import {DatasetExhausted,prepareDatasets} from '../journey/variables.js';
 import {YamlKeyConflict} from '../journey/yaml-keys.js';
@@ -247,13 +248,13 @@ export class AssistantService {
   }
   async previewCompilation(path:string,frozen:boolean,scenario?:string,executor?:string,correlate?:string,portable=false) {
     if(portable&&executor!=='k6')throw Error('Use portable with executor k6.');
-    const file=await this.read(path,true);
+    const file=await this.read(path,true).catch(()=>{throw Error('Cannot read the project. Check its workspace path and file type.');});
     if(correlate!==undefined){
       if(frozen||scenario!==undefined||executor!==undefined)throw Error('Use correlate alone with a native HTTP project.');
-      const recordings=await this.read(correlate,true);
       const {discoverApiCorrelation,parseCorrelationJson}=await import('../journey/api-correlation.js');
       try{
-        const result=discoverApiCorrelation(file.text,parseCorrelationJson(recordings.text));
+        const recordings=await this.read(correlate,true);
+        const result=discoverApiCorrelation(expandNativeApi(file.text,dirname(file.path)).yaml,parseCorrelationJson(recordings.text));
         return {preview:true,...result};
       }catch{throw Error('Cannot compare recordings. Check file types, request order, origins and statuses.');}
     }
@@ -261,7 +262,9 @@ export class AssistantService {
       if(frozen||scenario!==undefined)throw Error('Native API export requires a single scenario without lock selection.');
       const {compileNativeApi}=await import('../journey/api-native-export.js');
       try{
-        const {summary}=portable?(await import('../journey/api-portable-k6.js')).compilePortableK6(file.text):compileNativeApi(file.text,executor);
+        const {yaml}=expandNativeApi(file.text,dirname(file.path));
+        const {summary}=portable?(await import('../journey/api-portable-k6.js')).compilePortableK6(yaml):compileNativeApi(yaml,executor);
+        if(yaml!==file.text)summary.files.push('reviewed.yaml');
         const {users,iterations,requests,runtimeCalls,files}=summary;
         return {preview:true,executor,users,iterations,requests,runtimeCalls,files};
       }catch{throw Error('Cannot export HTTP plan. Check literal request URLs, explicit status codes and runtime assertions locally.');}

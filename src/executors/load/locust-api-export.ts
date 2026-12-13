@@ -1,4 +1,5 @@
 import type {apiNativePlan} from '../../journey/api-native-plan.js';
+import {validateNativePayload} from '../../journey/api-native-payload.js';
 import {locustCorrelationPlugin} from './locust-correlation-plugin.js';
 import {locustRuntimePlugin} from './locust-runtime-plugin.js';
 
@@ -19,9 +20,16 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
   if (!Number.isSafeInteger(users) || users<1 || !Number.isSafeInteger(iterations) || iterations<1 ||
       !Number.isSafeInteger(users*iterations) || !plan.steps.length)
     throw Error('Invalid Locust execution budget');
-  const steps=plan.steps.map(({id,url,method,status,assertions,extract,query})=>({
-    id,url,method,status,extract,query,checks:assertions.map(check=>check.id),
-  }));
+  const steps=plan.steps.map(step=>{
+    const {headers,body}=validateNativePayload(step);
+    const {id,url,method,status,assertions,extract,query}=step;
+    return {id,url,method,status,extract,query,headers,body,checks:assertions.map(check=>check.id)};
+  });
+  // Keep the serialized bytes independent of Requests' form and JSON encoders.
+  // Never update client defaults; an override belongs to exactly one request.
+  const payload=steps.some(step=>step.headers!==undefined||step.body!==undefined) ? `
+                                     headers=step.get("headers"),
+                                     data=step["body"].encode("utf-8") if "body" in step else None,` : '';
   const correlated=steps.some(step=>step.extract||step.query);
   const extract=correlated ? `
                 if "extract" in step:
@@ -93,7 +101,7 @@ class Journey(HttpUser):
     def run_steps(self, iteration):${correlated ? '\n        variables = {}' : ''}
         for step in plan["steps"]:
             with self.client.request(step["method"], step["url"], name=step["id"],${correlated ? `
-                                     params=query(step.get("query", {}), variables),` : ''}
+                                     params=query(step.get("query", {}), variables),` : ''}${payload}
                                      allow_redirects=False, catch_response=True, timeout=30) as response:
                 if response.error:
                     response.failure(RuntimeError("HTTP request failed"))

@@ -1,3 +1,4 @@
+import {expandNativeApi} from './api-native-flows.js';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {correlationCommand,readApiFile} from './api-correlation-cli.js';
 import {sharedBudget,type estimateRuntime} from './decision-budget.js';
@@ -166,7 +167,7 @@ export async function journeyCommand(command:string,args:string[]) {
       if(key&&!apiKey)throw Error('Empty provider key binding');
       const runtime=config?{allowRuntime:true,maxCalls:Number(budget),secrets:apiKey?[apiKey]:[],
         provider:createProvider({...config,apiKey,signal,inheritAgentKey:false})}:undefined;
-      const result=await runNativeApi(await readApiFile(file,16*1024*1024),v.executor,{signal,allowGenerated:true,runtime});
+      const result=await runNativeApi(expandNativeApi(await readApiFile(file,16*1024*1024),dirname(file)).yaml,v.executor,{signal,allowGenerated:true,runtime});
       console.log(v.json?JSON.stringify(result):[
         result.ok?'PASS':'FAIL',v.executor,result.observed.requests+' requests',
         result.observed.failed+' failed samples',result.runtime.passed+'/'+result.summary.runtimeCalls+' runtime checks passed'
@@ -185,7 +186,8 @@ export async function journeyCommand(command:string,args:string[]) {
       if(existing)throw Error('Use --output with a new directory');
     }
     const config=role('compile-');
-    let yaml=await readApiFile(file,16*1024*1024);
+    const source=await readApiFile(file,16*1024*1024);
+    let {yaml}=expandNativeApi(source,dirname(file));
     if(config){
       const controller=new AbortController();
       const stop=()=>controller.abort();
@@ -201,7 +203,7 @@ export async function journeyCommand(command:string,args:string[]) {
       }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
     }
     const {summary,files}=v.portable?(await import('./api-portable-k6.js')).compilePortableK6(yaml):compileNativeApi(yaml,v.executor);
-    if(config){
+    if(config||yaml!==source){
       Object.assign(files,{'reviewed.yaml':yaml});
       summary.files.push('reviewed.yaml');
     }

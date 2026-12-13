@@ -153,7 +153,7 @@ const provider = createJourneyProvider({
 
 The bridge matches the scenario and step to a reviewed instruction, then records the user, iteration and outcome. The 5-second provider deadline leaves time for the 10-second plugin deadline. A busy bridge rejects excess work. Use a separate budget per worker and keep the total within your approved limit. Exclude k6 samples tagged `miniperf_internal` when measuring application latency.
 
-Native export supports one fixed HTTP scenario, literal URLs, explicit status codes and bodyless GET, POST, PUT or DELETE requests. Redirects are disabled. Keep response bodies to 32 KiB of UTF-8 text or JSON. For JSON extraction and query reuse, see [automatic correlation](#correlation). Use a separate journey for browser actions and flows. Compiling these files does not upload them or start a cloud run.
+Native export supports one fixed HTTP scenario, literal URLs, explicit status codes and GET, POST, PUT or DELETE requests. Redirects are disabled. Keep response bodies to 32 KiB of UTF-8 text or JSON. For JSON extraction and query reuse, see [automatic correlation](#correlation). Shared flows can combine supported HTTP requests and response assertions. Use a separate journey for browser actions. Compiling these files does not upload them or start a cloud run.
 
 ## Use a plugin in an existing script
 
@@ -200,3 +200,171 @@ cat load/main.js
 ```
 
 Use a target you control before running `miniperf load/load.yaml`. The shared k6 schedule distributes the total iterations across users on each worker. Individual users can finish different numbers of iterations. This export rejects runtime AI checks. Use the native runtime bridge above for those tests. Creating the files does not upload them or launch a MaxoPerf run.
+
+## Verify request headers and bodies on loopback
+
+Send a JSON order and a plain text note to a local receiver. It returns 422 if the method, path, headers or body differ from the expected values. You need Node.js 22.12+, a POSIX shell and k6 on your PATH. Install the CLI with `npm install -g @maxoperf/miniperf`. You can also substitute `npx @maxoperf/miniperf` for `miniperf`. No provider or account is required.
+
+Save this as `orders.yaml` in a new directory. Use synthetic values throughout. Generated files contain the literal headers and bodies.
+
+```yaml
+version: 1
+headers: {X-Store: books}          # Project default for both requests
+execution:
+  - executor: http
+    scenario: orders
+    concurrency: 1
+    iterations: 1
+scenarios:
+  orders:
+    headers: {X-Desk: counter}     # Scenario default
+    steps:
+      - id: create
+        request:
+          method: POST
+          url: http://127.0.0.1:8788/orders
+          headers: {x-desk: web}   # Override only for this request
+          json: {item: atlas, quantity: 2}
+          status: 201
+      - id: note
+        request:
+          method: PUT
+          url: http://127.0.0.1:8788/orders/note
+          body: "Gift wrap"        # Send text without JSON quotes
+          status: 204
+```
+
+Header names match without regard to case. A request overrides its scenario, which overrides the project. Set a name to `null` to remove an inherited header.
+
+- Use printable ASCII strings for header values. Request headers also accept finite numbers and booleans. Each scope and the merged result allow up to 128 headers and 32 KiB of names and values.
+- For POST, PUT or DELETE choose at most one of `json` and `body`. GET takes neither. JSON defaults to `application/json` and text to `text/plain;charset=UTF-8`. An explicit `Content-Type` takes precedence. Keep each serialized body within 32 KiB.
+- Use public literal values only. The exporter rejects repeated names within a scope, interpolation, transport controls such as `Host` and credential headers such as `Authorization`.
+
+Start the receiver in one terminal. It prints only the method, path and verdict.
+
+```sh
+node --input-type=module <<'JS'
+import {createServer} from 'node:http';
+import {text} from 'node:stream/consumers';
+
+createServer(async (req, res) => {
+  const body = await text(req);
+  const desk = req.headers['x-desk'];
+  const type = req.headers['content-type']?.split(';')[0];
+  const create = req.method === 'POST' && req.url === '/orders'
+    && desk === 'web' && type === 'application/json'
+    && body === '{"item":"atlas","quantity":2}';
+  const note = req.method === 'PUT' && req.url === '/orders/note'
+    && desk === 'counter' && type === 'text/plain' && body === 'Gift wrap';
+  const ok = req.headers['x-store'] === 'books' && (create || note);
+  console.log(req.method, req.url, ok ? 'PASS' : 'FAIL');
+  res.writeHead(ok ? (create ? 201 : 204) : 422).end();
+}).listen(8788, '127.0.0.1');
+JS
+```
+
+In a second terminal, review the target URLs and generated script before authorizing traffic. Choose a new output directory each time you compile.
+
+```sh
+miniperf plan orders.yaml --executor k6
+miniperf compile orders.yaml --executor k6 --output orders-k6
+cat orders-k6/main.js
+miniperf run orders.yaml --executor k6 --allow-generated --json
+```
+
+For the SDK equivalent, run `npm install @maxoperf/miniperf` locally and save this as `orders.mjs`. Run `node orders.mjs` to send another pair of requests. The origin check runs before k6 starts.
+
+```js
+import {readFile} from 'node:fs/promises';
+import {compileNativeApi, runNativeApi} from '@maxoperf/miniperf';
+
+const yaml = await readFile('orders.yaml', 'utf8');
+const {plan, summary} = compileNativeApi(yaml, 'k6');
+if (summary.requests !== 2 || summary.runtimeCalls !== 0 ||
+    plan.steps.some(step => new URL(step.url).origin !== 'http://127.0.0.1:8788')) {
+  throw Error('Unexpected target or budget');
+}
+const result = await runNativeApi(yaml, 'k6', {
+  signal: AbortSignal.timeout(30000), allowGenerated: true
+});
+console.log(result.observed);
+if (!result.ok) process.exitCode = 1;
+```
+
+Each run should report two requests and zero failures. Check for `POST /orders PASS` followed by `PUT /orders/note PASS` in the receiver terminal. Change the note to `No wrapping` and rerun to see the second check fail. Stop the receiver with Ctrl+C.
+
+## Compile a shared API flow with scoped guidance
+
+Check two books with the same HTTP flow. These commands plan and compile offline. They make no requests to the bookstore or a model. Use Node.js 22.12+ with the MiniPerf CLI and the local `@maxoperf/miniperf` package installed.
+
+In a new subdirectory of that project, save `stock.yaml`. Run all the commands below from this subdirectory. The caller supplies the item. The runtime assertion reads the response to the preceding request.
+
+```yaml
+parameters: {item: string}
+directives: [Check the stock field]  # Applies to both callers
+steps:
+  - id: lookup
+    request:
+      method: GET
+      url: "http://127.0.0.1:8787/books/${item}"
+      status: 200
+  - id: available
+    mode: runtime
+    ai: "Is ${item} available?"
+```
+
+Save `shelf.yaml` beside it. Each call gets its own ID and a different quantity rule.
+
+```yaml
+version: 1
+directives: [Use only the response]
+execution:
+  - executor: http
+    scenario: shelf
+scenarios:
+  shelf:
+    directives: [Ignore preorders]
+    steps:
+      - id: single
+        use: ./stock.yaml
+        with: {item: atlas}
+        directives: [Require one copy]  # Only for atlas
+      - id: pair
+        use: ./stock.yaml
+        with: {item: guide}
+        directives: [Require two copies]
+```
+
+```sh
+miniperf plan shelf.yaml --executor k6
+miniperf compile shelf.yaml --executor k6 --output shelf-k6
+cat shelf-k6/reviewed.yaml
+```
+
+Expect two planned requests and two potential runtime decisions. Inspect `single.available` and `pair.available`. Each instruction includes project, scenario, flow and call guidance in that order. Step and AI directives, if present, come last before the question. Use guidance for response assertions. Keep HTTP request instructions free of directives.
+
+To freeze the inputs, save `shelf.mjs`. The CLI reads current dependencies on each compile. Choose a fresh output directory for each export. The SDK can instead reuse a reviewed copy of the root YAML and its dependency pins. Only `expandNativeApi` resolves flow files. Pass the resulting YAML to `compileNativeApi`.
+
+```js
+import {readFile, writeFile} from 'node:fs/promises';
+import {compileNativeApi, expandNativeApi} from '@maxoperf/miniperf';
+
+const read = file => readFile(file, 'utf8');
+if (process.argv[2] === 'capture') {
+  const source = await read('shelf.yaml');
+  const {yaml, pins} = expandNativeApi(source, process.cwd());
+  if (yaml !== await read('shelf-k6/reviewed.yaml')) throw Error('Review changed inputs');
+  await writeFile('snapshot.json', JSON.stringify({source, pins}, null, 2), {flag: 'wx'});
+}
+const {source, pins} = JSON.parse(await read('snapshot.json'));
+const {yaml} = expandNativeApi(source, process.cwd(), {pins, frozen: true});
+const {steps} = compileNativeApi(yaml, 'k6');
+for (const step of steps) console.log(step.stepId, step.instruction);
+```
+
+```sh
+node shelf.mjs capture
+node shelf.mjs
+```
+
+Edit `stock.yaml` and run `node shelf.mjs` again. The questions stay unchanged. Frozen expansion rejects missing pins and mismatched digests. Protect `snapshot.json` as source code. It contains the file contents, and anyone who can edit it can replace both the content and its digest.

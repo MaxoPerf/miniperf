@@ -59,3 +59,4 @@ export {gatlingCorrelationPlugin} from './executors/load/gatling-correlation-plu
 export {nativeReportFormats,replayFormats,readNativeReport,type NativeReportFormat} from './executors/import-snapshot.js';
 export {compilePortableK6} from './journey/api-portable-k6.js';
 export {materializeApiIntent} from './journey/api-intent.js';
+export {expandNativeApi} from './journey/api-native-flows.js';

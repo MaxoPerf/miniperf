@@ -1,3 +1,4 @@
+import {nativePayload} from './api-native-payload.js';
 import {isScalar,LineCounter,parseDocument,visit} from 'yaml';
 import {redactProviderText} from '../assistant/provider.js';
 import {redactEvidenceText} from '../evidence.js';
@@ -19,6 +20,8 @@ export interface ApiNativePlan {
     method:string;
     url:string;
     status:number;
+    headers?:Record<string,string>;
+    body?:string;
     extract?:Record<string,string[]>;
     query?:Record<string,string>;
     assertions:Array<{id:string;instruction:string}>;
@@ -93,9 +96,9 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
   return result;
 }
 
-function request(value:unknown,where:string,origins:Map<string,string>) {
+function request(value:unknown,where:string,origins:Map<string,string>,...defaults:unknown[]) {
   const spec=fields(value,where);
-  only(spec,['method','url','status','followRedirects','extract','query'],where);
+  only(spec,['method','url','status','followRedirects','extract','query','headers','body','json'],where);
   if(spec.followRedirects!==undefined&&spec.followRedirects!==false)
     throw Error(where+'.followRedirects must be false. Native API exports check the direct response.');
   const {method='GET',url,status}=spec;
@@ -110,7 +113,7 @@ function request(value:unknown,where:string,origins:Map<string,string>) {
   // emitter enforcing a single code must never silently narrow that to 200.
   if(typeof status!=='number'||!Number.isInteger(status)||status<100||status>599)
     throw Error(where+'.status must be an explicit integer from 100 to 599');
-  return {method:method.toUpperCase(),url,status,...correlation(spec,url,where,origins)};
+  return {method:method.toUpperCase(),url,status,...nativePayload(method.toUpperCase(),spec,where,...defaults),...correlation(spec,url,where,origins)};
 }
 
 function assertion(step:Fields,where:string) {
@@ -151,7 +154,7 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
     if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error('API plan requires string mapping keys');
   }});
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
-  only(project,['version','execution','scenarios'],'project');
+  only(project,['version','execution','scenarios','headers'],'project');
   if(project.version!==1)throw Error('API plan requires version: 1');
   const execution=list(project.execution,'execution');
   if(execution.length!==1)throw Error('API plan requires exactly one execution');
@@ -167,7 +170,7 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
     throw Error('Define one literal scenario matching execution[0].scenario (1–128 characters)');
   checkSourceActions(doc,'API plan',lines,scenario);
   const source=fields(scenarios[scenario],'scenario');
-  only(source,['steps'],'scenario');
+  only(source,['steps','headers'],'scenario');
   const actions=list(source.steps,'scenario.steps');
   if(!actions.length||actions.length>10000)throw Error('API plan requires 1–10000 steps');
   if(!Number.isSafeInteger(users*iterations*actions.length))
@@ -188,7 +191,7 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
       latest.assertions.push({id,instruction:assertion(step,where)});
     }else{
       only(step,['id','request'],where);
-      steps.push({id,...request(step.request,where+'.request',origins),assertions:[]});
+      steps.push({id,...request(step.request,where+'.request',origins,project.headers,source.headers),assertions:[]});
     }
   }
   return {scenario,users,iterations,steps};

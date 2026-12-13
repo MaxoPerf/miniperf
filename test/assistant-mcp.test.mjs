@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile, symlink, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, writeFile, readFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Client } from './mcp-client.mjs';
@@ -485,4 +485,78 @@ scenarios:
     assert.equal((await call(extra)).isError,true);
   await writeFile(join(dir,correlate),JSON.stringify(visits).replace('"id":"first"','"id":"wrong","id":"first"'));
   assert.equal((await call({})).isError,true);
+});
+
+test('journey_compile expands shared HTTP steps for native export and recording review without exposing dependencies',async t=>{
+  const {client,dir}=await setup(t);
+  const root=join(dir,'private-suite');
+  await mkdir(root);
+  const path='private-suite/orders.yaml',correlate='private-suite/recordings.json';
+  const project=`version: 1
+execution: [{executor: http, scenario: confidential, concurrency: 2, iterations: 3}]
+scenarios:
+  confidential:
+    steps:
+      - {id: order, use: ./internal-flow.yaml, with: {site: 'https://private.test'}}
+      - {id: lookup, request: {url: 'https://private.test/lookup', status: 200}}
+`;
+  const flow=`parameters: {site: string}
+directives: [Internal guidance]
+steps:
+  - {id: create, request: {method: POST, url: '\${site}/new', status: 201}}
+  - {id: verify, ai: {mode: runtime, action: assert, instruction: 'Internal decision'}}
+`;
+  const visits=['captureOne','captureTwo'].map(item=>[
+    {id:'order.create',url:'https://private.test/new',status:201,body:JSON.stringify({item})},
+    {id:'lookup',url:'https://private.test/lookup?ref='+item,status:200,body:'{}'}
+  ]);
+  const dependency=join(root,'internal-flow.yaml');
+  await writeFile(join(dir,path),project);
+  await writeFile(dependency,flow);
+  await writeFile(join(dir,correlate),JSON.stringify(visits));
+  const preview=async args=>{
+    const reply=await client.callTool({name:'journey_compile',arguments:{path,...args}});
+    const wire=JSON.stringify(reply);
+    assert.doesNotMatch(wire,/miniperf-mcp-|miniperf-outside-/);
+    assert.doesNotMatch(wire,/private-suite|internal-flow|private\.test|captureOne|captureTwo|confidential|internal guidance|internal decision|\.ya?ml:[0-9]/i);
+    return reply;
+  };
+  assert.deepEqual(body(await preview({executor:'k6'})),{
+    preview:true,executor:'k6',users:2,iterations:3,requests:12,runtimeCalls:6,
+    files:['main.js','runtime.js','reviewed.yaml']
+  });
+  const report=body(await preview({correlate}));
+  assert.match(report.digest,/^[0-9a-f]{64}$/);
+  assert.equal(report.candidates.length,1);
+  const [{id}]=report.candidates;
+  assert.match(id,/^c-[0-9a-f]{64}$/);
+  assert.deepEqual(report,{preview:true,version:1,digest:report.digest,candidates:[
+    {id,producer:'order.create',path:'$.item',consumer:'lookup',parameter:'ref',ambiguous:false}
+  ]});
+  assert.deepEqual((await readdir(root)).sort(),['internal-flow.yaml','orders.yaml','recordings.json']);
+  assert.equal(await readFile(join(dir,path),'utf8'),project);
+  assert.equal(await readFile(dependency,'utf8'),flow);
+
+  assert.equal((await preview({executor:'k6',portable:true})).isError,true);
+  await writeFile(dependency,flow.split('  - {id: verify')[0]);
+  assert.deepEqual(body(await preview({executor:'k6',portable:true})),{
+    preview:true,executor:'k6',users:2,iterations:3,requests:12,runtimeCalls:0,
+    files:['load.yaml','main.js','reviewed.yaml']
+  });
+  assert.equal(await readFile(join(dir,correlate),'utf8'),JSON.stringify(visits));
+
+  // Neither preview may reuse a previous expansion or disclose a failed dependency path.
+  for(const broken of ['steps: [{use: ./internal-flow.yaml}]','steps: [{use: ../escape/secret.yml}]','steps: [']){
+    await writeFile(dependency,broken);
+    for(const args of [{executor:'k6'},{correlate}])assert.equal((await preview(args)).isError,true);
+  }
+  await rm(dependency);
+  await writeFile(join(root,'other.yaml'),flow);
+  await symlink('other.yaml',dependency);
+  for(const args of [{executor:'k6'},{correlate}])assert.equal((await preview(args)).isError,true);
+  await rm(dependency);
+  for(const args of [{executor:'k6'},{correlate}])assert.equal((await preview(args)).isError,true);
+  await writeFile(dependency,flow);
+  assert.equal((await preview({executor:'k6',path:'private-suite/missing.yaml'})).isError,true);
+  assert.equal((await preview({correlate:'private-suite/missing.json'})).isError,true);
 });

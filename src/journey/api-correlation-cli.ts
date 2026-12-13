@@ -1,7 +1,8 @@
+import {expandNativeApi} from './api-native-flows.js';
 import {constants} from 'node:fs';
 import {open,writeFile,mkdir} from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
-import {join} from 'node:path';
+import {join,dirname} from 'node:path';
 import {createHash} from 'node:crypto';
 import {discoverApiCorrelation,parseCorrelationJson} from './api-correlation.js';
 import {approveApiCorrelation} from './api-correlation-lock.js';
@@ -31,7 +32,7 @@ export async function correlationCommand(options:{
   provider?:Pick<ReturnType<typeof createProvider>,'selectCorrelation'>;
   approval?:{digest:string;ids:string[];output:string};
 }){
-  const yaml=await readApiFile(options.file,512*1024);
+  const {yaml}=expandNativeApi(await readApiFile(options.file,512*1024),dirname(options.file));
   const raw=await readApiFile(options.recordings,8*1024*1024);
   let recordings:unknown;
   try{recordings=parseCorrelationJson(raw);}catch{throw Error('Invalid correlation JSON. Supply an array of recordings without duplicate keys.');}

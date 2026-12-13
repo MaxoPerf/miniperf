@@ -83,7 +83,7 @@ test('one literal HTTP scenario with a finite positive load is required',()=>{
 
 test('reject unsupported request settings even after valid requests and assertions',()=>{
   for(const [key,value] of [
-    ['body','text'],['json',{}],['headers',{}],['retry',{}],['follow-redirects',true],['followRedirects',null],
+    ['body','text'],['json',{}],['headers',{'Host':'example.org'}],['retry',{}],['follow-redirects',true],['followRedirects',null],
     ['method','PATCH'],['method',null],['status',99],['status',600],['status',200.5],
     ['status','200'],['status',undefined],['url','/${item}'],['url','https://example.org/${item}'],
     ['url','file:///etc/hosts'],['url','https://alice:private@example.org/'],['url','http://@site/'],

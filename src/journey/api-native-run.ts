@@ -1,3 +1,4 @@
+import {requestEchoes} from './api-request-echoes.js';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -56,6 +57,8 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
       throw Error('Review the plan and authorize all runtime calls with --runtime-provider and --runtime-budget');
     if(summary.users>256)throw Error('Live API runs support at most 256 concurrent users per bridge');
   }else if(runtime)throw Error('No API runtime assertions in this plan');
+  // Runtime evidence accepts 128 secrets, including the bridge's own grant.
+  const secrets=runtime?[...requestEchoes(plan.steps,127,runtime.secrets)]:[];
   const cwd=await mkdtemp(join(tmpdir(),'miniperf-api-'));
   let bridge:Awaited<ReturnType<typeof startApiRuntimeBridge>>|undefined;
   let passed=0,failed=0,errors=0;
@@ -79,7 +82,7 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
     for(const [name,text] of Object.entries(files))
       await writeFile(join(cwd,name),text,{mode:0o600,flag:'wx',signal});
     if(runtime)bridge=await startApiRuntimeBridge({
-      ...runtime,steps,signal,timeoutMs:runtime.timeoutMs??5000,
+      ...runtime,secrets,steps,signal,timeoutMs:runtime.timeoutMs??5000,
       maxCalls:summary.runtimeCalls,maxCallsPerUser:summary.runtimeCalls/summary.users,parallelism:summary.users,
       onReceipt:r=>{
         if(r.outcome==='passed')passed++;

@@ -1,3 +1,4 @@
+import {requestEchoes} from './api-request-echoes.js';
 import {parseStrictJson} from './strict-json.js';
 import {createHash} from 'node:crypto';
 import {types} from 'node:util';
@@ -107,7 +108,7 @@ export function discoverApiCorrelation(yaml:string,recordings:unknown){
   try {steps=apiNativePlan(yaml).steps;} catch {throw Error('Invalid API correlation plan');}
   check(steps.length<=256,'API correlation supports at most 256 requests');
   const origins=steps.map(s=>origin(s.url));
-  const privateValues=new Set<string>();
+  const privateValues=requestEchoes(steps,512);
   const hash=createHash('sha256').update(JSON.stringify([1,yaml]));
   let remaining=2*1024*1024;
   const runs=array(recordings,2,16).map(run=>array(run,steps.length,steps.length).map((entry,index)=>{

@@ -1,20 +1,19 @@
 import { redactEvidenceText } from '../evidence.js';
 import { redactResultText } from '../ldjson.js';
 import { portableK6Header } from '../executors/load/k6-results.js';
+import { k6RequestSource } from '../executors/load/k6-api-export.js';
 import { k6CorrelationPlugin } from '../executors/load/k6-correlation-plugin.js';
 import { apiNativePlan, type ApiNativePlan } from './api-native-plan.js';
 import { checkContent } from './bundle.js';
 
 function standalone({scenario, users, iterations, steps}: ApiNativePlan): string {
-  const correlate = steps.some(s => s.extract || s.query);
+  const {requests, correlate, send, headerOption, bodyArgument} = k6RequestSource(steps);
   // The standalone plugin imports the same k6 primitives as a plain request.
   // Embed the complete reviewed source without rewriting or evaluating it.
   const prelude = correlate ? k6CorrelationPlugin() : `import http from 'k6/http';
 import exec from 'k6/execution';
 import { check, fail } from 'k6';
 `;
-  const send = correlate ? 'bindings.request(step.method, step.url, step.query' : 'http.request(step.method, step.url, null';
-  const requests = steps.map(({ id, method, url, status, extract, query }) => ({ id, method, url, status, extract, query }));
   return `${portableK6Header}
 // Run through MiniPerf with load.yaml or directly with k6 run main.js.
 ${correlate ? "import { Rate } from 'k6/metrics';\nconst extraction = new Rate('miniperf_extract');" : ''}
@@ -56,11 +55,11 @@ function request(step${correlate ? ', bindings' : ''}) {
     ? 'extract:' + exec.scenario.iterationInTest + ':' + step.id : 'request';
   try {
     const response = ${send}, {
-      redirects: 0,
+      redirects: 0,${headerOption}
       tags,
       responseCallback: http.expectedStatuses(step.status),
       responseType: step.extract ? 'text' : 'none',
-    });
+    }${bodyArgument});
     if (!check(response, { [step.id + ' HTTP ' + step.status]: r => r.status === step.status }))
       fail('Unexpected HTTP status for ' + step.id);${correlate ? `
     if (step.extract) {

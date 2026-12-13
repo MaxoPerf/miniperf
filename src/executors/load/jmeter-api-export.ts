@@ -1,4 +1,5 @@
 import { apiCorrelationKey, apiCorrelationVariable, type apiNativePlan } from '../../journey/api-native-plan.js';
+import { validateNativePayload } from '../../journey/api-native-payload.js';
 import { bool, element, prop } from './jmeter-elements.js';
 import { jmeterCorrelationPlugin } from './jmeter-correlation-plugin.js';
 import { jmeterRuntimePlugin } from './jmeter-runtime-plugin.js';
@@ -47,7 +48,31 @@ if ((port ==~ /[1-9][0-9]{0,4}/) && port.toInteger() <= 65535 &&
   ]);
 }
 
-function sampler({ id, method, url, status, assertions, query, extract }: Plan['steps'][number], origins: Map<string, string>) {
+function argumentsFor(body: string | undefined) {
+  if (body === undefined)
+    return ['<elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>'];
+  // Preserve CR/LF exactly through both JMX pretty printing and XML newline normalization.
+  const value = prop('Argument.value', body).replace(/[\r\n\u2028\u2029]/g, c => '&#' + c.charCodeAt(0) + ';');
+  const raw = '<elementProp name="" elementType="HTTPArgument">' +
+    bool('HTTPArgument.always_encode', false) + value + prop('Argument.metadata', '=') + '</elementProp>';
+  return [
+    '<elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments">' +
+      raw + '</collectionProp></elementProp>',
+    bool('HTTPSampler.postBodyRaw', true),
+    prop('HTTPSampler.contentEncoding', 'UTF-8'),
+  ];
+}
+
+function sampler(step: Plan['steps'][number], origins: Map<string, string>) {
+  const { id, method, url, status, assertions, query, extract } = step;
+  const { headers, body } = validateNativePayload(step);
+  const fields = Object.entries(headers ?? {}).map(([name, value]) =>
+    '<elementProp name="" elementType="Header">' + prop('Header.name', name) +
+      prop('Header.value', value) + '</elementProp>');
+  // Keep the merged headers local to this sampler, including for correlated requests.
+  const managers = fields.length ? [tree('HeaderManager', 'HeaderPanel', 'Headers', [
+    '<collectionProp name="HeaderManager.headers">' + indent(fields) + '</collectionProp>',
+  ])] : [];
   if (
     typeof id !== 'string' ||
     !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(id) ||
@@ -121,7 +146,7 @@ function sampler({ id, method, url, status, assertions, query, extract }: Plan['
     'HttpTestSampleGui',
     id,
     [
-      '<elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>',
+      ...argumentsFor(body),
       prop('HTTPSampler.domain', target.hostname),
       prop('HTTPSampler.port', target.port),
       prop('HTTPSampler.protocol', target.protocol.slice(0, -1)),
@@ -133,7 +158,7 @@ function sampler({ id, method, url, status, assertions, query, extract }: Plan['
       prop('HTTPSampler.connect_timeout', 30000),
       prop('HTTPSampler.response_timeout', 30000),
     ],
-    [check, ...correlation, ...live],
+    [...managers, check, ...correlation, ...live],
   );
 }
 
