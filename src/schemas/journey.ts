@@ -333,7 +333,35 @@ function directiveFileSchema(){
   }
   return schema;
 }
+function retrySchema() {
+  const schema = directiveFileSchema();
+  schema.$id = 'urn:miniperf:journey-project:1.9.0';
+  type Request = { properties: Shape; allOf: Shape[] };
+  const defs = schema.$defs as { step: { anyOf: { properties: { request: Request } }[] } };
+  const request = defs.step.anyOf[1].properties.request;
+  request.properties.retry = withYamlAliases({
+    ...object({
+      attempts: { type: 'integer', minimum: 2, maximum: 5, description: 'Total attempts including the first request.' },
+      delayMs: { ...integer, maximum: 60000, description: 'Milliseconds to wait before each retry.' },
+      statuses: { ...list({ enum: [429, 502, 503, 504] }), minItems: 1, uniqueItems: true },
+    }, ['attempts', 'delayMs', 'statuses']),
+    description: 'Retry a bodyless GET (default) or HEAD when the response status is listed.',
+  });
+  request.allOf.push({
+    if: { anyOf: [{ required: ['retry'] }] },
+    then: {
+      properties: { method: { pattern: '^(?:[Gg][Ee][Tt]|[Hh][Ee][Aa][Dd])$' } },
+      not: { anyOf: ['body', 'json', 'form', 'multipart'].map(key => ({ required: [key] })) },
+    },
+  });
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind: 'project', version: '1.9.0' as const,
+    changes: 'Allow bounded retries for specified transient HTTP statuses on bodyless GET and HEAD requests.',
+    schema: retrySchema(),
+  },
   {
     kind:'project', version:'1.8.0' as const,
     changes:'Mix inline guidance and file references in directives.',

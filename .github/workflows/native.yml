@@ -17,7 +17,8 @@ jobs:
             k6_arch: arm64
             k6_sha256: 6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe246655b1f
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    # The amd64 job also runs the full MCP client suite and offline package restore.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,9 +42,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf 'MINIPERF_JAVA_BAD_HOME=%s\n' "$JAVA_HOME" >> "$GITHUB_ENV"
-          printf 'MINIPERF_INCOMPATIBLE_JAVA_PATH=%s\n' "$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
-          printf 'JAVA_HOME=%s\n' "$MINIPERF_JAVA_GOOD_HOME" >> "$GITHUB_ENV"
+          {
+            printf 'MINIPERF_JAVA_BAD_HOME=%s\n' "$JAVA_HOME"
+            printf 'MINIPERF_INCOMPATIBLE_JAVA_PATH=%s\n' "$JAVA_HOME/bin/java"
+            printf 'JAVA_HOME=%s\n' "$MINIPERF_JAVA_GOOD_HOME"
+          } >> "$GITHUB_ENV"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.406
@@ -64,12 +67,14 @@ jobs:
           printf '%s  %s\n' f68efc17fe060f698c48a6abe2599a933927486bda2924dbe14c74895318ddde jmeter.tgz | sha256sum --check
           tar -xzf k6.tar.gz
           tar -xzf jmeter.tgz
-          printf 'MINIPERF_K6_PATH=%s\n' "$PWD/k6-v0.54.0-linux-${K6_ARCH}/k6" >> "$GITHUB_ENV"
-          printf 'MINIPERF_NATIVE_K6_BINARY=%s\n' "$PWD/k6-v0.54.0-linux-${K6_ARCH}/k6" >> "$GITHUB_ENV"
-          printf 'MINIPERF_JMETER_PATH=%s\n' "$PWD/apache-jmeter-5.6.3/bin/jmeter" >> "$GITHUB_ENV"
-          printf 'MINIPERF_NATIVE_K6_ARCHIVE=%s\n' "$PWD/k6.tar.gz" >> "$GITHUB_ENV"
-          printf 'MINIPERF_NATIVE_JMETER_ARCHIVE=%s\n' "$PWD/jmeter.tgz" >> "$GITHUB_ENV"
-          printf 'MINIPERF_NATIVE_JAVA=%s\n' "$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
+          {
+            printf 'MINIPERF_K6_PATH=%s\n' "$PWD/k6-v0.54.0-linux-${K6_ARCH}/k6"
+            printf 'MINIPERF_NATIVE_K6_BINARY=%s\n' "$PWD/k6-v0.54.0-linux-${K6_ARCH}/k6"
+            printf 'MINIPERF_JMETER_PATH=%s\n' "$PWD/apache-jmeter-5.6.3/bin/jmeter"
+            printf 'MINIPERF_NATIVE_K6_ARCHIVE=%s\n' "$PWD/k6.tar.gz"
+            printf 'MINIPERF_NATIVE_JMETER_ARCHIVE=%s\n' "$PWD/jmeter.tgz"
+            printf 'MINIPERF_NATIVE_JAVA=%s\n' "$JAVA_HOME/bin/java"
+          } >> "$GITHUB_ENV"
       - name: Install verified Vegeta for mixed native workloads
         run: bash scripts/ci/install-vegeta.sh
       - name: Reuse checked native JMeter plugin downloads
@@ -103,15 +108,17 @@ jobs:
           npm install --prefix "$GITHUB_WORKSPACE/.native-js" --no-save --ignore-scripts --no-audit --no-fund '@playwright/test@1.50.1' 'mocha@11.1.0' 'newman@6.2.1'
           "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright" install --with-deps chromium
           mkdir -p "$HOME/.nuget/packages"
-          printf 'MINIPERF_REAL_BRIDGE_PYTHON=%s\n' "$(command -v python)" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_PYTEST=%s\n' "$(command -v pytest)" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_ROBOT=%s\n' "$(command -v robot)" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_DOTNET=%s\n' "$(command -v dotnet)" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_NUGET_PACKAGES=%s\n' "$HOME/.nuget/packages" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_PLAYWRIGHT=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_MOCHA=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/mocha" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_NEWMAN=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/newman" >> "$GITHUB_ENV"
-          printf 'NODE_PATH=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules" >> "$GITHUB_ENV"
+          {
+            printf 'MINIPERF_REAL_BRIDGE_PYTHON=%s\n' "$(command -v python)"
+            printf 'MINIPERF_TEST_PYTEST=%s\n' "$(command -v pytest)"
+            printf 'MINIPERF_TEST_ROBOT=%s\n' "$(command -v robot)"
+            printf 'MINIPERF_TEST_DOTNET=%s\n' "$(command -v dotnet)"
+            printf 'MINIPERF_TEST_NUGET_PACKAGES=%s\n' "$HOME/.nuget/packages"
+            printf 'MINIPERF_TEST_PLAYWRIGHT=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright"
+            printf 'MINIPERF_TEST_MOCHA=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/mocha"
+            printf 'MINIPERF_TEST_NEWMAN=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/newman"
+            printf 'NODE_PATH=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules"
+          } >> "$GITHUB_ENV"
       - name: Install x64 browser and WebDriver fixtures
         if: matrix.k6_arch == 'amd64'
         shell: bash
@@ -126,12 +133,14 @@ jobs:
           printf '%s  %s\n' 7a444e38b944dee838f6063712382c3dff7ccae395821dbb9dbde28ec5d08468 chromedriver.zip | sha256sum --check
           unzip -q chrome.zip
           unzip -q chromedriver.zip
-          printf 'MINIPERF_TEST_SELENIUM_PYTEST=%s\n' "$(command -v pytest)" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_SELENIUM_PYTHON=%s\n' "$(command -v python)" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_WDIO=%s\n' "$GITHUB_WORKSPACE/.native-wdio/node_modules/.bin/wdio" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_WDIO_NODE_MODULES=%s\n' "$GITHUB_WORKSPACE/.native-wdio/node_modules" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_CHROME=%s\n' "$PWD/chrome-linux64/chrome" >> "$GITHUB_ENV"
-          printf 'MINIPERF_TEST_CHROMEDRIVER=%s\n' "$PWD/chromedriver-linux64/chromedriver" >> "$GITHUB_ENV"
+          {
+            printf 'MINIPERF_TEST_SELENIUM_PYTEST=%s\n' "$(command -v pytest)"
+            printf 'MINIPERF_TEST_SELENIUM_PYTHON=%s\n' "$(command -v python)"
+            printf 'MINIPERF_TEST_WDIO=%s\n' "$GITHUB_WORKSPACE/.native-wdio/node_modules/.bin/wdio"
+            printf 'MINIPERF_TEST_WDIO_NODE_MODULES=%s\n' "$GITHUB_WORKSPACE/.native-wdio/node_modules"
+            printf 'MINIPERF_TEST_CHROME=%s\n' "$PWD/chrome-linux64/chrome"
+            printf 'MINIPERF_TEST_CHROMEDRIVER=%s\n' "$PWD/chromedriver-linux64/chromedriver"
+          } >> "$GITHUB_ENV"
       - name: Cache pinned TestNG and browser archives
         uses: actions/cache@v4
         with:

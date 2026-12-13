@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.8.0",
+  "$id": "urn:miniperf:journey-project:1.9.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -879,6 +879,72 @@
                 },
                 "extractJsonpath": {
                   "type": "object"
+                },
+                "retry": {
+                  "type": "object",
+                  "properties": {
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "maximum": 5,
+                      "description": "Total attempts including the first request."
+                    },
+                    "delayMs": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 60000,
+                      "description": "Milliseconds to wait before each retry."
+                    },
+                    "delay-ms": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 60000,
+                      "description": "Milliseconds to wait before each retry."
+                    },
+                    "statuses": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          429,
+                          502,
+                          503,
+                          504
+                        ]
+                      },
+                      "minItems": 1,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "attempts",
+                    "statuses"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Retry a bodyless GET (default) or HEAD when the response status is listed.",
+                  "allOf": [
+                    {
+                      "not": {
+                        "required": [
+                          "delayMs",
+                          "delay-ms"
+                        ]
+                      }
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "delayMs"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "delay-ms"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
                 }
               },
               "allOf": [
@@ -888,6 +954,48 @@
                       "extract-jsonpath",
                       "extractJsonpath"
                     ]
+                  }
+                },
+                {
+                  "if": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "retry"
+                        ]
+                      }
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "method": {
+                        "pattern": "^(?:[Gg][Ee][Tt]|[Hh][Ee][Aa][Dd])$"
+                      }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "body"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "json"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "form"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "multipart"
+                          ]
+                        }
+                      ]
+                    }
                   }
                 }
               ]

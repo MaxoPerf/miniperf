@@ -178,7 +178,7 @@ export class AssistantService {
     };
     const prior=await review();
     signal.throwIfAborted();
-    if(!await approve(JSON.stringify({targets:prior.plan.targets,digest:prior.key}))) throw Error('Debug run declined');
+    if(!await approve(JSON.stringify({maxRequests:prior.plan.maxRequests,targets:prior.plan.targets,digest:prior.key}))) throw Error('Debug run declined');
     const current=await review();
     if(prior.key!==current.key) throw Error('Debug project changed after review');
     signal.throwIfAborted();

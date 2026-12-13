@@ -175,7 +175,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     const origin=options.allowLocalRun;
     let debugging=false;
     server.registerTool('journey_debug',{
-      description:'Approve one local HTTP journey and return per-request timings and the first failing step. No redirects, cookies, browser, tools or inference.',
+      description:'Approve up to ten local GET attempts including retries. Return logical request timings and the first failing step. No redirects, cookies, browser, tools or inference.',
       inputSchema:{schemaVersion:z.literal('1.0.0'),path:z.string().min(1)}
     },async ({path},extra)=>wrap(async()=>{
       if(debugging) throw Error('A debug run is already pending');
@@ -183,8 +183,8 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
       try {
         const signal=AbortSignal.any([session.signal,extra.signal]);
         const result=await service.debugJourney(path,origin,signal,async summary=>{
-          const reply=await server.server.elicitInput({mode:'form',message:'Run these GET requests once, in order, without redirects or cookies? '+summary,
-            requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Run once'}},required:['confirm']}},{signal});
+          const reply=await server.server.elicitInput({mode:'form',message:'Run this GET plan with the listed retry limits, without redirects or cookies? '+summary,
+            requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Run reviewed plan'}},required:['confirm']}},{signal});
           return reply.action==='accept'&&reply.content?.confirm===true;
         });
         return {schemaVersion:'1.0.0',...result};

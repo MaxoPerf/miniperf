@@ -13,7 +13,7 @@ import {compiledTwin} from '../journey/twin.js';
 import {normalizeProjectKeys} from '../journey/yaml-keys.js';
 import {parseProject} from '../journey/project.js';
 import {executeProject} from '../journey/engine.js';
-import {checkedRequest as fetchPage} from '../journey/http.js';
+import {checkedRequest as fetchPage,retryPolicy} from '../journey/http.js';
 import {resetNames} from '../journey/variables.js';
 import {checkedOrigin,checkedRequest} from './local-run.js';
 import type {AssistantService} from './service.js';
@@ -34,7 +34,7 @@ const step=z.union([
   z.strictObject({ai:z.strictObject({mode:z.literal('runtime'),instruction,action:z.literal('type'),input:z.string().max(128).regex(/^[^$]*$/)})}),
   z.strictObject({request:z.strictObject({
     url:z.string(),method:z.literal('GET').optional(),status:z.int().min(100).max(599).optional(),
-    cookies:z.literal(false).optional(),followRedirects:z.literal(false).optional(),
+    retry:retryPolicy.optional(),cookies:z.literal(false).optional(),followRedirects:z.literal(false).optional(),
     extract:z.record(variable,z.string().regex(/^\$\.[A-Za-z]\w{0,47}$/)).optional()
   })}),
   z.strictObject({go:z.string()}),
@@ -137,6 +137,8 @@ async function review(service:AssistantService,path:string,origin:string,assets?
     if(Object.keys(project.scenarios).length!==1)throw Error();
     const [scenario]=Object.values(project.scenarios);
     const {reviewed,positions,pins}=expand(scenario.steps);
+    const maxStepAttempts=reviewed.reduce((n,s)=>n+('request' in s?s.request.retry?.attempts??1:1),0);
+    if(maxStepAttempts>20)throw Error();
     scenario.steps=reviewed;
     const names=new Set<string>();
     let opened=false;
@@ -175,8 +177,8 @@ async function review(service:AssistantService,path:string,origin:string,assets?
       }
       if(!plan.runtimeNodes.size)throw Error();
     }
-    return {bundle,digest,steps:reviewed,pins,names,assets,origin,ai};
-  }catch{throw new DebugError('Expected one workspace scenario with 1–20 approved fixture GET or Chrome steps. Check paths, variables and selectors.');}
+    return {bundle,digest,steps:reviewed,pins,maxStepAttempts,names,assets,origin,ai};
+  }catch{throw new DebugError('Expected one workspace scenario with 1–20 approved fixture GET or Chrome steps including retries. Check paths, variables and selectors.');}
 }
 
 function launch(plan:Awaited<ReturnType<typeof review>>,parent:AbortSignal){
@@ -379,13 +381,13 @@ export function registerBrowserDebug(server:McpServer,service:AssistantService,o
       starting=true;
       try{
         const signal=AbortSignal.any([parent.signal,extra.signal]);
-        const {digest,steps,pins}=await review(service,path,origin,assets,ai);
+        const {digest,steps,pins,maxStepAttempts}=await review(service,path,origin,assets,ai);
         const answer=await server.server.elicitInput({mode:'form',
           message:'Allow one two-minute debug run? Fixture GET only. Offline Chrome. '+
             (assets?'Run JavaScript from this trusted fixture. The first go fetches these assets once. '+JSON.stringify(assets.map(path=>origin+path))+'. ':'Scripts disabled. ')+
             (ai?'Send masked screenshots, visible page content and instructions to '+ai.origin+'/v1/chat/completions (model '+ai.model+'). '+
               'Allow runtime decisions including clicks, scrolling and typing. Up to '+decisionsPerStep+' per AI step and '+decisionsPerRun+' per session. Use public fixture data only. ':'')+
-            'Share variable names, types, timings, selector counts and a redacted page structure with visibility and control states. '+JSON.stringify({path,digest,steps,...(pins.length?{pins}:{})}),
+            'Share variable names, types, timings, selector counts and a redacted page structure with visibility and control states. '+JSON.stringify({path,digest,steps,maxStepAttempts,...(pins.length?{pins}:{})}),
           requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Approve once'}},required:['confirm']}
         },{signal});
         if(answer.action!=='accept'||answer.content?.confirm!==true)throw new DebugError('Debug declined.');

@@ -53,7 +53,10 @@ const help = `miniperf plan|compile|run [project.yaml]
   --trust-tools         Allow the project's tools and hooks to execute
   --output DIR          Save measured samples to this directory
   --plain               Stream outcomes instead of opening the terminal dashboard
-  --json                Write machine-readable output`;
+  --json                Write machine-readable output
+
+HTTP reads run once by default. For bodyless GET or HEAD requests only,
+request.retry can set attempts, delayMs and statuses. See examples/journey/retry.yaml.`;
 
 function bindings(names:string[]=[]){
   return Object.fromEntries(names.map(name=>{

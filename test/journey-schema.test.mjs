@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { catalog, validate, inferVersion } from '../dist/schemas/index.js';
 
 const id = 'journey-project';
-const errors = (value) => validate(id, '1.8.0', value);
+const errors = (value) => validate(id, '1.9.0', value);
 test('editor and CLI expose the registered schema offline and all standalone project examples conform', async () => {
   const schema = catalog.find((e) => e.id === id)?.schema;
   assert.ok(schema);
@@ -33,7 +33,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
       [],
       name + ': ' + errors(project).slice(0, 4).join(', '),
     );
-    assert.equal(inferVersion(id, project), ['checkout.yaml','guidance.yaml'].includes(name)?'1.8.0':name==='reviewed-form.yaml'?'1.5.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['debug.yaml','twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0',name);
+    assert.equal(inferVersion(id, project), name==='retry.yaml'?'1.9.0':['checkout.yaml','guidance.yaml'].includes(name)?'1.8.0':name==='reviewed-form.yaml'?'1.5.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['debug.yaml','twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0',name);
   }
   assert.ok(count >= 20);
 });
@@ -260,4 +260,64 @@ test('file directives select 1.8 only in guidance scopes and preserve step field
   const changed=schema('1.8.0');
   delete changed.$defs.step.anyOf[1].properties.ai;
   assert.ok(checkCompatibility(schema('1.7.0'),changed,'1.7.0','1.8.0','Changed').some(e=>e.includes('ai removed')));
+});
+
+test('retry policies select the 1.9 reader only on native request steps', async () => {
+  const { minimumVersion } = await import('../dist/schemas/index.js');
+  const retry = { attempts: 2, delayMs: 100, statuses: [503] };
+  const make = fields => ({
+    scenarios: { cart: { steps: [{ if: true, then: [{ repeat: 1, do: [
+      { request: { url: 'https://example.test/', ...fields } },
+    ] }] }] } },
+  });
+  const input = make({ retry });
+  for (const project of [input, { ...input, directives: [{ file: 'guide.md' }] }]) {
+    assert.equal(inferVersion(id, project), '1.9.0');
+    assert.equal(minimumVersion(id, project), '1.9.0');
+    assert.deepEqual(errors(project), []);
+  }
+  // Old schemas leave additional request keys open. Never infer support from validation alone.
+  assert.deepEqual(validate(id, '1.8.0', input), []);
+  const literal = make({ method: 'POST', json: { request: { retry }, retry: true } });
+  assert.equal(inferVersion(id, literal), '1.0.0');
+  assert.equal(minimumVersion(id, literal), '1.0.0');
+  assert.deepEqual(errors(literal), []);
+});
+
+test('retry requires a bounded policy on a bodyless GET or HEAD', () => {
+  const policy = { attempts: 2, delayMs: 1, statuses: [503] };
+  const make = (retry, fields = {}) => ({
+    scenarios: { cart: { steps: [{ request: { url: '/items', retry, ...fields } }] } },
+  });
+  for (const method of ['GET', 'gEt', 'HEAD', 'heAd']) {
+    assert.deepEqual(errors(make(policy, { method })), []);
+    assert.deepEqual(errors(make({
+      attempts: 5, 'delay-ms': 60000, statuses: [504, 503, 502, 429],
+    }, { method })), []);
+  }
+  for (const key of Object.keys(policy)) {
+    const incomplete = { ...policy };
+    delete incomplete[key];
+    assert.ok(errors(make(incomplete)).length, key);
+  }
+  for (const invalid of [
+    null, true, [], {}, { ...policy, jitter: true }, { ...policy, 'delay-ms': 1 },
+    ...[1, 6, 2.5, '3'].map(attempts => ({ ...policy, attempts })),
+    ...[0, 60001, 1.1, '10'].map(delayMs => ({ ...policy, delayMs })),
+    ...[[], [429, 429], [500], [503, 200], ['503'], 503].map(statuses => ({ ...policy, statuses })),
+  ]) assert.ok(errors(make(invalid)).length, JSON.stringify(invalid));
+  for (const fields of [
+    { method: 'POST' }, { method: 'put' }, { method: 'GETTER' }, { method: 'GET\n' },
+    { body: '' }, { json: null }, { form: {} }, { multipart: {} },
+  ]) assert.ok(errors(make(policy, fields)).length, JSON.stringify(fields));
+});
+
+test('request retry guards cannot change existing request constraints', async () => {
+  const { checkCompatibility } = await import('../dist/schemas/index.js');
+  const schema = version => structuredClone(catalog.find(e => e.id === id && e.version === version).schema);
+  const after = schema('1.9.0');
+  const compare = () => checkCompatibility(schema('1.8.0'), after, '1.8.0', '1.9.0', 'Add retry');
+  assert.deepEqual(compare(), []);
+  after.$defs.step.anyOf[1].properties.request.allOf.push({ not: { required: ['method'] } });
+  assert.ok(compare().some(e => e.includes('allOf')));
 });

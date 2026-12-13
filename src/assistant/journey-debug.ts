@@ -1,3 +1,4 @@
+import {retryPolicy} from '../journey/http.js';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -8,7 +9,7 @@ import {executeProject} from '../journey/engine.js';
 import type {SampleObservation} from '../results.js';
 
 const step=z.strictObject({request:z.strictObject({
-  method:z.literal('GET').optional(),url:z.string(),status:z.number().int().min(100).max(599).optional(),
+  retry:retryPolicy.optional(),method:z.literal('GET').optional(),url:z.string(),status:z.number().int().min(100).max(599).optional(),
   followRedirects:z.literal(false).optional(),cookies:z.literal(false).optional()
 })});
 const source=z.strictObject({
@@ -25,16 +26,18 @@ export function debugPlan(file:{path:string;text:string},allowedOrigin:string){
     const [plan]=bundle.plans;
     if(!/^[a-zA-Z0-9_-]{1,64}$/.test(plan.name)) throw Error();
     const steps=z.array(step).min(1).max(10).parse(plan.steps);
-    const targets=steps.map(({request:{url,method,status}})=>{
+    const maxRequests=steps.reduce((n,step)=>n+(step.request.retry?.attempts??1),0);
+    if(maxRequests>10)throw Error();
+    const targets=steps.map(({request:{url,method,status,retry}})=>{
       const checked=checkedRequest({url,method},origin);
       if(!/^\/[a-zA-Z0-9_./-]*$/.test(new URL(url).pathname)) throw Error();
-      return {url:checked.url,status};
+      return {url:checked.url,status,...(retry&&{retry})};
     });
     // Execute a fresh projection. Never delegate arbitrary project fields to the engine.
     plan.steps=targets.map(target=>({request:{...target,followRedirects:false,cookies:false}}));
-    return {bundle,targets};
+    return {bundle,targets,maxRequests};
   } catch {
-    throw Error('Debug requires one scenario with 1–10 literal GET steps at the approved loopback origin. Only numeric status checks are supported.');
+    throw Error('Debug requires one scenario with up to ten literal GET attempts including retries at the approved loopback origin. Only numeric status checks are supported.');
   }
 }
 

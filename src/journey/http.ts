@@ -1,3 +1,4 @@
+import {setTimeout as delay} from 'node:timers/promises';
 import {AssertionError} from 'node:assert';
 import {isDeepStrictEqual} from 'node:util';
 import {fetch, FormData, parseCookie, Headers, type BodyInit} from 'undici';
@@ -37,7 +38,33 @@ const check = z.strictObject({
   status:z.number().int().optional(), not:z.boolean().optional(),
 }).refine(row => row.contains !== undefined || row.status !== undefined);
 const jsonCheck = z.strictObject({jsonpath:path,validate:z.boolean().optional(),'expected-value':z.unknown().optional()});
+export const retryPolicy=z.strictObject({
+  attempts:z.number().int().min(2).max(5),
+  delayMs:z.number().int().min(1).max(60000),
+  statuses:z.array(z.literal([429,502,503,504])).min(1).max(4)
+    .refine(items=>new Set(items).size===items.length),
+});
+
+// Check expanded flows before dispatch, and resolved inputs at the transport boundary.
+export function validateRetry(input:Record<string,unknown>) {
+  if(!Object.hasOwn(input,'retry'))return;
+  if((input.method!==undefined&&(typeof input.method!=='string'||!/^(GET|HEAD)$/i.test(input.method)))||
+      ['body','json','multipart','form'].some(key=>Object.hasOwn(input,key)))
+    throw Error('HTTP retry requires a bodyless GET or HEAD');
+  if(!retryPolicy.safeParse(input.retry).success)
+    throw Error('Invalid HTTP retry. Use attempts 2–5, delayMs 1–60000 and unique statuses from 429, 502, 503, 504.');
+}
+
+// Never shorten a server's requested wait. If it cannot be honored, keep the
+// current response and apply its normal assertion and error policy.
+function retryDelay(header:string|null,minimum:number) {
+  if(header===null)return minimum;
+  const wait=/^\d+$/.test(header)?Number(header)*1000:
+    header.endsWith(' GMT')?Date.parse(header)-Date.now():NaN;
+  return Number.isFinite(wait)&&wait<=60000?Math.max(minimum,wait):undefined;
+}
 const schema = z.strictObject({
+  retry:retryPolicy.optional(),
   url:z.string().min(1), label:z.string().optional(), method:z.string().regex(/^[a-z]+$/i).default('GET'),
   headers:z.record(z.string(),value.nullable()).optional(),params:fields.optional(),query:fields.optional(),
   json:z.json().optional(), body:z.string().optional(), form:fields.optional(),
@@ -194,6 +221,7 @@ export function expectsStatus(spec:Record<string,unknown>):boolean {
 
 export async function request(input:Record<string,unknown>, ctx:Context, browser?:BrowserContext) {
   ctx.signal.throwIfAborted();
+  validateRetry(input);
   const result = schema.safeParse(input);
   if (!result.success) {
     const issue = result.error.issues[0];
@@ -250,7 +278,9 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
   const cookieRemoved = removed.has('cookie');
   const active = fromBrowser && !cookieRemoved ? await browserJar(browser!,url) : ctx.cookies;
   let includeCookies = spec.cookies;
-  for (let hop=0;;hop++) {
+  let attempts=1;
+  for (let hop=0;;) {
+    signal.throwIfAborted();
     const outgoing = new Headers(headers);
     if (includeCookies && !cookieRemoved && !outgoing.has('cookie')) {
       const cookies = cookieHeader(active,url);
@@ -267,6 +297,17 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
     const response = await fetch(url,{headers:outgoing,method,body,redirect:'manual',signal});
     span?.received();
     const {status} = response;
+    const policy=spec.retry;
+    if(policy && attempts<policy.attempts && policy.statuses.some(code=>code===status)){
+      const wait=retryDelay(response.headers.get('retry-after'),policy.delayMs);
+      if(wait!==undefined){
+        await response.body?.cancel();
+        try {await delay(wait,undefined,{signal});}
+        catch(error){signal.throwIfAborted();throw error;}
+        attempts++;
+        continue;
+      }
+    }
     if (includeCookies) {
       const updates = rememberCookies(ctx.cookies,url,response.headers,active);
       if (toBrowser && updates.length) {
@@ -294,10 +335,16 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
         }
         text=new TextDecoder().decode(Buffer.concat(chunks));
       }
-      return {status,body:text,headers:Object.fromEntries(response.headers),extracted:inspect(spec,status,response.headers,text)};
+      const details=spec.retry?{attempts}:{};
+      try {
+        return {status,...details,body:text,headers:Object.fromEntries(response.headers),extracted:inspect(spec,status,response.headers,text)};
+      } catch(error) {
+        if(error instanceof AssertionError) Object.assign(error,details);
+        throw error;
+      }
     }
     await response.body?.cancel();
-    if (hop>=20) throw Error('HTTP redirect limit exceeded');
+    if (hop++>=20) throw Error('HTTP redirect limit exceeded');
     const next = httpUrl(location,url);
     if ((status === 303 && method !== 'HEAD') || ((status === 301 || status === 302) && method === 'POST')) {
       method='GET';
@@ -319,8 +366,9 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
 /** Shared status policy for live compilation and measured requests. */
 export async function checkedRequest(input:Record<string,unknown>,ctx:Context,browser?:BrowserContext,step?:Record<string,unknown>){
   const response=await request(input,ctx,browser);
-  if(step) step.response={status:response.status};
+  const summary={status:response.status,...(response.attempts!==undefined&&{attempts:response.attempts})};
+  if(step) step.response=summary;
   if(response.status>=400&&!expectsStatus(input))
-    throw Object.assign(Error('HTTP '+response.status),{status:response.status});
+    throw Object.assign(Error('HTTP '+response.status),summary);
   return response;
 }

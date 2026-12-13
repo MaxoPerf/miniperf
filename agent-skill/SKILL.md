@@ -246,7 +246,10 @@ Use an owned origin such as `http://127.0.0.1:8080` with an explicit workspace.
 Review every target and action in the start form.
 
 - **HTTP** — `--allow-local-run ORIGIN` enables `journey_debug` for one scenario
-  of 1–10 literal GETs without cookies or redirects. Inspect the first failed step.
+  of up to ten literal GET attempts without cookies or redirects. Inspect the first failed step.
+  Review `maxRequests` including retries before approval. Only add `request.retry` for
+  safe reads when the user wants extra traffic. See `examples/journey/retry.yaml`.
+  Never retry writes, tool calls or inference after uncertain outcomes.
 - **Local journey execution** — For a user operating `miniperf run`, press
   `c` and select the intended row with `t`. Preview pause, resume or drain with
   `p`, `r` or `s`, then confirm with `y`. For automation use the SDK registry
@@ -275,6 +278,7 @@ Review every target and action in the start form.
   exit 1 can wrap native k6 exit 99 (threshold) or 108 (abort). Check the abort
   phase in worker details. Never infer the exit code from script console output.
 - **Chrome** — `--allow-browser-debug ORIGIN` enables `journey_debug_start`.
+  Review `maxStepAttempts` including retries before approval. One step command runs the entire request policy.
   For inline pins in compiled or auto mode, review the expanded actions and `pins` in the
   approval. Each action has a separate step number, even for repeated assertions.
   Map failures to parent and child IDs. Check ID and CSS locator order in the snapshot.

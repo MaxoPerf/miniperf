@@ -1,3 +1,4 @@
+import {validateRetry} from './http.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
 import {timingKeys} from './timing-keys.js';
 import {checkGuidance,checkSourceActions} from './source-actions.js';
@@ -98,6 +99,9 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const {steps,pins,resolution,pageUses,otherFiles}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
       pins:snapshot?.pins,frozen:!!snapshot,...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
       pages:project.pages as Record<string,string>|undefined
+    });
+    countSteps(steps,row=>{
+      if(isObject(row.request))validateRetry(row.request);
     });
     if(snapshot&&Object.keys(pins).length!==Object.keys(snapshot.pins).length)
       throw Error('Flow snapshot has unused references. Review and refresh this scenario.');

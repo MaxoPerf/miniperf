@@ -161,6 +161,7 @@ test('journey debug runs only the approved GET projection and reports failed ste
   const target=createServer((req,res)=>{
     seen.push([req.url,req.headers.cookie]);
     if(req.url==='/start') res.writeHead(302,{Location:'/forbidden','Set-Cookie':'token=private'});
+    else if(req.url==='/retry')res.writeHead(seen.filter(([path])=>path==='/retry').length===1?503:200);
     else res.writeHead(404);
     res.end('private response');
   });
@@ -171,8 +172,9 @@ test('journey debug runs only the approved GET projection and reports failed ste
   const save=(...steps)=>writeFile(join(dir,path),JSON.stringify({scenarios:{debug:{steps}}}));
   const first={request:{url:origin+'/start',status:302}};
   const second={request:{url:origin+'/missing',status:200}};
-  let approved=false,edit=false;
+  let approved=false,edit=false,review='';
   const {call,denied}=await connect(t,dir,origin,async message=>{
+    review=message;
     assert.match(message,/without redirects/);
     if(edit) await save(first);
     return approved;
@@ -200,6 +202,20 @@ test('journey debug runs only the approved GET projection and reports failed ste
   const passed=JSON.parse((await call('journey_debug',{path})).content[0].text);
   assert.equal(passed.passed,true);
   assert.deepEqual(passed.samples.map(s=>s.responseCode),['302','404']);
+  const retry={request:{url:origin+'/retry',status:200,retry:{attempts:3,'delay-ms':10,statuses:[503]}}};
+  await save(retry,retry,retry,retry);
+  await denied('journey_debug',{path});
+  await save(retry);
+  approved=false;
+  await denied('journey_debug',{path});
+  assert.match(review,/"maxRequests":3/);
+  assert.match(review,/"delayMs":10/);
+  assert.match(review,/"statuses":\[503\]/);
+  assert.equal(seen.length,4);
+  approved=true;
+  const recovered=JSON.parse((await call('journey_debug',{path})).content[0].text);
+  assert.equal(recovered.passed,true);
+  assert.deepEqual(seen.slice(4),[['/retry',undefined],['/retry',undefined]]);
 });
 
 test('browser debug binds consent and revisions, pauses in a mixed native journey, and closes on EOF',
@@ -212,6 +228,7 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
     seen.push([req.method,req.url,req.headers.cookie]);
     res.setHeader('Set-Cookie','key=never');
     if(req.url==='/page')return res.end('<img src="/extra"><script>fetch("/js")</script><details><summary>Open</summary><p>private-name</p></details><input disabled value="private-input"><private-tag id="private-id"></private-tag>'+'<br>'.repeat(150));
+    if(req.url==='/busy'&&seen.filter(([,url])=>url==='/busy').length===1)return res.writeHead(503).end();
     if(req.url==='/wait'){release=()=>res.end();return;}
     if(req.url==='/redirect'){res.writeHead(302,{location:'/extra'});return res.end();}
     res.end(JSON.stringify({name:'private-name'}));
@@ -332,6 +349,20 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
   await denied(status,{sessionId:first.sessionId});
   await send('resume');await wait('failed');
   assert.equal(seen.at(-1)[1],'/redirect');
+  const busy={request:{...request.request,url:origin+'/busy',retry:{attempts:3,'delay-ms':10,statuses:[503]}}};
+  await save(Array(7).fill(busy));
+  const approvals=prompts.length;
+  assert.match(await denied(start,{path}),/Expected one/);
+  assert.equal(prompts.length,approvals);
+  await save([busy,go]);
+  current=await ok(start,{path});
+  assert.match(prompts.at(-1),/"maxStepAttempts":4/);
+  assert.match(prompts.at(-1),/"delayMs":10/);
+  await send('step');await wait('paused');
+  assert.equal(current.step,2);
+  assert.deepEqual(current.variables,[{name:'reader',type:'string'}]);
+  assert.deepEqual(seen.slice(-2),[['GET','/busy',undefined],['GET','/busy',undefined]]);
+  await send('cancel');
   await save([{request:{url:origin+'/wait'}},request]);
   current=await ok(start,{path});
   await send('resume');

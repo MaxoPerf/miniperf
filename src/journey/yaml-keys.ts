@@ -22,7 +22,7 @@ const hooks:Rule={aliases:aliases(...projectEvents,...loopEvents)};
 const condition:Rule={aliases:aliases('notEquals')};
 const request:Rule={
   aliases:aliases('cookieTransfer','followRedirects','extract-jsonpath','assert-jsonpath'),
-  fields:{'assert-jsonpath':{items:{aliases:aliases('expected-value')}}},
+  fields:{retry:{aliases:aliases('delayMs')},'assert-jsonpath':{items:{aliases:aliases('expected-value')}}},
 };
 const selectors=['testId','elementId'];
 const selector:Rule={aliases:aliases(...selectors)};

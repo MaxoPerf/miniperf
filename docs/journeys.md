@@ -574,7 +574,7 @@ Call `journey_debug` with `{"schemaVersion":"1.0.0","path":"check.yaml"}`. Revie
 
 For API extraction and Chrome actions in the same session, [step through a mixed journey](assistants.md#step-through-a-mixed-journey). This uses a separate permission and an offline browser.
 
-The debug command accepts one scenario with up to ten literal GET requests to the configured origin. It disables redirects and cookies, caps each response at 1 MiB and allows 15 seconds for execution. For custom headers, browser actions, inference or tools, use the CLI or Node API. The MCP run operator has a separate local workload contract.
+The debug command accepts one scenario with up to ten literal GET attempts to the configured origin, including [retries](#retry-a-busy-http-endpoint). Review `maxRequests` and each retry policy before accepting. It disables redirects and cookies, caps each response at 1 MiB and allows 15 seconds for execution. For custom headers, browser actions, inference or tools, use the CLI or Node API. The MCP run operator has a separate local workload contract.
 
 ## Keep edits reviewable
 
@@ -939,6 +939,27 @@ With a `vars` mapping, the runner treats JavaScript as literal source. Pass valu
 - A successful step commits changes for the current virtual user. With `variablesLifetime: virtualUser`, assignments and deletions persist until reset. A failed assertion discards variable changes. Browser side effects can still occur.
 
 MaxoPerf exports static variable references for these three actions. Convert computed access such as `vars[key]` and embedded configuration placeholders to explicit names before export. Keep scripts separate from AI-generated actions. The MaxoPerf managed runner currently rejects projects requiring the browser script permission.
+
+## Retry a busy HTTP endpoint
+
+Use [retry.yaml](../examples/journey/retry.yaml) with the [local library server](../examples/journey/server.mjs). Start the server with `node examples/journey/server.mjs`, then run `miniperf run examples/journey/retry.yaml --output retry-results --json`. A healthy server returns 200 immediately. To test recovery, use a fixture that returns 503 once and then 200.
+
+```yaml
+- request:
+    url: http://127.0.0.1:41417/record
+    status: 200
+    retry:
+      attempts: 3
+      delayMs: 200
+      statuses: [429, 502, 503, 504]
+  save: reply
+```
+
+By default MiniPerf sends a request once. This policy allows **three attempts total** for a bodyless GET or HEAD. Choose 2–5 attempts, a delay of 1–60000 milliseconds and one or more distinct statuses from the list above. The editor uses journey schema 1.9.0. You can also spell `delayMs` as `delay-ms`. Pick one spelling per policy.
+
+Only enable retries when repeating the read is safe. Budget for the extra traffic on every virtual user, including during live compilation. MiniPerf retries the current URL after a redirect. It waits at least the configured delay and honors a longer valid `Retry-After` up to 60 seconds. A malformed or longer server delay ends retries. One request timeout covers the whole operation. Cancellation interrupts the wait. Network errors, failed assertions and writes never trigger another attempt.
+
+The request hooks and result sample cover the whole operation, including waits. MiniPerf checks assertions and extracts values from the final response. A retryable status can repeat even if you expected that status. Remove the policy when testing the first response. With a retry policy, read `reply.attempts` or inspect `step.response.attempts` in the after-request hook to count attempts. Redirects do not increase that count.
 
 ## Add a hook to every HTTP request
 

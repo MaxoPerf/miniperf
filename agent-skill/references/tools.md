@@ -139,10 +139,10 @@ Inputs · `path*`, `output*`, `revision*`
 
 ### `journey_debug`
 
-Approve one local HTTP journey and return per-request timings and the first failing step. No redirects, cookies, browser, tools or inference.
+Approve up to ten local GET attempts including retries. Return logical request timings and the first failing step. No redirects, cookies, browser, tools or inference.
 
 Inputs · `schemaVersion*`, `path*`
-<!-- contract dcfafc3efc7328515c7d0c5c6092388f26270b5d67fc43ed2a46dff4f5757871 -->
+<!-- contract e659e78a5ebb8ff43447df99ae59bf512b464fa9df9d2f625c935c4b31e8c6ce -->
 
 ### `run_cancel`
 
