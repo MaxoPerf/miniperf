@@ -203,3 +203,59 @@ test('frozen runtime identities match live and replay for repeated labels and ne
     assert.deepEqual(rows.map(r=>r.path),[nodes[0].path,nodes[0].path,nodes[1].path]);
   }
 });
+
+test('required runtime lookups precede decisions and grant no additional model permissions',native,async t=>{
+  const {root,file,save,options,lock}=await fixture(t);
+  await writeFile(join(root,'catalog.mjs'),`import {appendFileSync} from 'node:fs';
+    export const count=args=>{
+      appendFileSync(new URL('attempts',import.meta.url),'x');
+      return {stock:args['item-id']+'-reference'};
+    };`);
+  const tools={catalog:{module:'catalog.mjs',functions:{count:{ai:true},other:{ai:true}}}};
+  const lookup={call:'catalog.count',with:{'item-id':'book'}};
+  await save([ai('assert',{tools:[lookup,'catalog.other']})],{tools});
+  let calls=0;
+  const runtimeProvider={async decide(_,e,signal,access){
+    assert.deepEqual(e.lookups,[{name:'catalog.count',result:{stock:'book-reference'}}]);
+    assert.deepEqual(access.names,['catalog.other']);
+    await assert.rejects(access.call('catalog.count',{}),/denied/);
+    if(++calls%2)return {schemaVersion:2,observationId:e.observationId,kind:'wait',ms:1};
+    return verdict(e);
+  }};
+  await compileJourney(file,{...options,runtimeProvider});
+  await runJourney(file,{signal:options.signal,trustTools:true,runtimeProvider,frozen:true,directory:join(root,'out')});
+  assert.equal(calls,4);
+  assert.equal(await readFile(join(root,'attempts'),'utf8'),'xx');
+  assert.doesNotMatch(await readFile(lock,'utf8'),/book-reference/);
+  tools.catalog.module='unsafe.mjs';
+  await writeFile(join(root,'unsafe.mjs'),`export const count=()=>({password:'unsafe'});`);
+  await save([ai('assert',{tools:[lookup]})],{tools});
+  await assert.rejects(compileJourney(file,{...options,runtimeProvider}),/PROVIDER_UNAVAILABLE/);
+  assert.equal(calls,4);
+  assert.equal(await readFile(join(root,'attempts'),'utf8'),'xx');
+});
+
+test('required runtime lookups reject ambiguous or unsafe grants before browser traffic',async t=>{
+  const {file,save,options,visits}=await fixture(t);
+  const lookup={call:'catalog.count'};
+  for(const tools of [[lookup,'catalog.count'],[{...lookup,with:{password:'unsafe'}}],[{...lookup,with:[]}],[{...lookup,extra:1}]]){
+    await save([ai('assert',{tools})]);
+    await assert.rejects(compileJourney(file,{...options,runtimeProvider:{decide:async()=>{}}}),/lookup|AI tool/i);
+  }
+  await save([{ai:{instruction:'Read stock',tools:[lookup]}}]);
+  await assert.rejects(compileJourney(file,options),/runtime lookup/i);
+  assert.deepEqual(visits,[]);
+});
+
+test('CLI supplies required MCP evidence to a visual provider without exposing a callable method',native,async t=>{
+  const {root,save,origin,calls,cli}=await fixture(t);
+  const example=parse(await readFile('examples/journey/runtime-lookup.yaml','utf8'));
+  await writeFile(join(root,'warehouse.mjs'),await readFile('examples/journey/warehouse.mjs'));
+  await save([example.scenarios.stock.steps[1]],{tools:example.tools,mcp:example.mcp});
+  const {stdout,stderr}=await cli('--live','--evaluate-runtime','--runtime-provider','local','--runtime-model','reader','--runtime-endpoint',origin);
+  assert.equal(calls.length,1);
+  const data=JSON.parse(calls[0].body.messages[1].content[0].text);
+  assert.deepEqual(data.evidence.lookups,[{name:'inventory.lookup',result:{quantity:3}}]);
+  assert.equal(data.tools,undefined);
+  assert.doesNotMatch(stdout+stderr,/quantity/);
+});

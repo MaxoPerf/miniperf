@@ -239,6 +239,8 @@ can send traffic. Treat `--share-page`,
 labels, evaluating runtime steps and executing generated actions. For AI tool calls,
 require `ai: true`, an explicit step method list and reviewed `--trust-tools`.
 Preview `miniperf ai probe --provider local --endpoint URL --model MODEL --check tools --json` before sending synthetic data with `--send`. Check for a pass. Test visual lookups separately with `--check runtime-tools`. Use an explicit `call` for a mandatory lookup. For a lookup followed by exactly one click, use `action: [click]` and review the selector. A lookup is a host request and never belongs inside `compiled`. Check for side effects before retrying.
+
+For required visual evidence use runtime `tools: [{call: inventory.lookup, with: {sku: book}}]` (journey 1.11.0). String grants are optional. Review trust and data sharing first. A model verdict cannot replace a deterministic assertion.
 Results can reach the model. Check side effects before retrying.
 
 ## Debug a disposable local fixture

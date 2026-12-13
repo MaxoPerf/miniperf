@@ -1,3 +1,4 @@
+import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
 import {scriptAccess} from './script-vars.js';
 import {reviewMaps} from './flows.js';
@@ -244,7 +245,7 @@ export function liveDriver(bundle:Project,options:Settings){
         await active.setHeaders(mergeHeaders(...headers.get(path)!.map(resolve)));
         await active.settle();
         const access=Array.isArray(ai.tools)&&ai.tools.length
-          ?tools!.aiAccess(ai.tools,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
+          ?tools!.aiAccess(runtimeTools(ai.tools).names,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
           :undefined;
         const value=await runRuntimeStep(ai,resolve(ai.input),active,evaluator,options.signal,access,{
           budget,checkSource:options.checkSource,onReceipt:receipt=>options.onRuntimeReceipt?.({scenario:plan.name,...runtimeNode(plan.name,path,String(ai.action)),...receipt})

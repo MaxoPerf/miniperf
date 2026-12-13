@@ -1,3 +1,4 @@
+import {runtimeTools} from './runtime-tools.js';
 import {actions,lockedActions,entry,hashes,lockSchema,scheduled} from './artifacts.js';
 import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
@@ -455,6 +456,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       ids.add(id);
       let inputHash:string|undefined;
       chain.push(()=>{inputHash=prefix=hash([prefix,step]);return true;});
+      if(Array.isArray(ai.tools)&&ai.tools.some(t=>typeof t!=='string'))runtimeTools(ai.tools,mode);
       const form=authorizedForm(ai,mode,!!options.live,where);
       const sequence=actionSequence(ai,mode,where);
       const runtimeKind=mode==='runtime'?runtimeAction(ai,where):undefined;

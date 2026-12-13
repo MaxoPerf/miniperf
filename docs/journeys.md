@@ -712,6 +712,29 @@ Use exactly one method in `tools` and set `ai: true` on its declaration. Supply 
 
 When the compiler needs a tool's answer to decide what action to generate, follow the next section. Such a consultation can have effects during ordinary compilation.
 
+## Require evidence for a visual check
+
+When a visual check depends on a warehouse lookup, put the call inside the runtime step. MiniPerf asks the warehouse first and sends the result and screenshot together. The model can still misinterpret either one. For a strict stock threshold, also use a direct call and a deterministic assertion as in the [inventory example](../examples/journey/inventory.yaml).
+
+```yaml
+- ai:
+    mode: runtime
+    instruction: Verify that the forest cover book is shown and the warehouse reports positive stock.
+    tools:
+      - call: inventory.lookup
+        with: {sku: book}
+```
+
+Try the [complete project](../examples/journey/runtime-lookup.yaml) with journey schema 1.11.0 or later. Review the [warehouse MCP server](../examples/journey/warehouse.mjs), then start the library with `node examples/journey/server.mjs`. In another terminal, substitute your local vision model and endpoint.
+
+```sh
+miniperf plan examples/journey/runtime-lookup.yaml --explain
+miniperf compile examples/journey/runtime-lookup.yaml --live --evaluate-runtime --trust-tools --runtime-provider local --runtime-model MODEL --runtime-endpoint http://127.0.0.1:8080/v1
+miniperf run examples/journey/runtime-lookup.yaml --frozen --trust-tools --runtime-provider local --runtime-model MODEL --runtime-endpoint http://127.0.0.1:8080/v1
+```
+
+Both live evaluation and frozen execution invoke the tool. Use read-only methods with `ai: true` and literal, public JSON arguments. Omit `with` for a method without parameters. Each step visit can fetch up to four distinct methods in order. A wait reuses the same results. Missing grants, tool failures and unsafe results stop the decision. Required calls give the model no permission to change arguments or call the method again. Add a different method as a string to allow discretionary use. Free evaluation and managed replay exclude project tools.
+
 ## Let AI consult a tool
 
 Check compile-time lookups with `--check tools` and runtime lookups with `--check runtime-tools`. A model can pass vision and compilation while skipping a lookup during a visual assertion. A method grant lets the model ask for a result. It does not guarantee a call. When the test must consult inventory, use an explicit `call` step and assert its saved result.

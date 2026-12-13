@@ -1,3 +1,4 @@
+import {runtimeTools} from './runtime-tools.js';
 import {scriptAccess} from './script-vars.js';
 import {connectShared} from './coordinator.js';
 import {traceSession} from './trace.js';
@@ -295,7 +296,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               await active.setHeaders(mergeHeaders(...headers.map(resolve)));
               await active.settle();
               const access=Array.isArray(ai.tools)&&ai.tools.length
-                ?tools!.aiAccess(ai.tools,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
+                ?tools!.aiAccess(runtimeTools(ai.tools).names,{phase:'runtime',page:active.page,user:scope.user,run},sensitive)
                 :undefined;
               const record:NonNullable<RuntimeOptions['onReceipt']>=receipt=>{
                 const row={scenario:name,...node,userId:id,iteration:iterationNumber,browser:browserName,...receipt};

@@ -1,3 +1,4 @@
+import {runtimeTools} from './runtime-tools.js';
 import {normalizeFlowKeys,YamlKeyConflict} from './yaml-keys.js';
 import {InvalidGuidance,ActionConflict,checkSourceActions} from './source-actions.js';
 import {actionSequence,compiledTwin,twinTarget,runtimeAction,InvalidRuntimeAction,InvalidActionSequence} from './twin.js';
@@ -451,6 +452,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           const effective=[...directives,...guidance(step,file,'step'),...guidance(ai,file,'ai'),...temporary];
           const chosen=choose(choose(mode,step.mode,'step'),ai.mode,'ai');
           actionSequence(ai,chosen?.mode,output);
+          if(Array.isArray(ai.tools)&&ai.tools.some(t=>typeof t!=='string'))runtimeTools(ai.tools,chosen?.mode??'auto');
           if(chosen?.mode==='runtime'){
             ai={...ai,action:runtimeAction(ai,output)};
             step.ai=ai;

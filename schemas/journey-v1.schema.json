@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.10.0",
+  "$id": "urn:miniperf:journey-project:1.11.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -3110,11 +3110,34 @@
         "tools": {
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 1,
-            "pattern": "^[\\w-]+(?:\\.[\\w-]+)+$",
-            "description": "A declared namespace.method. Execution requires explicit trust."
-          }
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[\\w-]+(?:\\.[\\w-]+)+$",
+                "description": "A declared namespace.method. Execution requires explicit trust."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "call": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[\\w-]+(?:\\.[\\w-]+)+$",
+                    "description": "A declared namespace.method. Execution requires explicit trust."
+                  },
+                  "with": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "call"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "description": "A name permits a model request. A runtime call fetches required evidence before evaluation."
         },
         "formInputs": {
           "description": "Public fixture inputs for a generated form. Enter each value once at the corresponding simple CSS ID.",

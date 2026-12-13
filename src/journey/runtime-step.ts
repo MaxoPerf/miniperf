@@ -1,3 +1,4 @@
+import {runtimeTools} from './runtime-tools.js';
 import {runtimeAction} from './twin.js';
 import {createHash} from 'node:crypto';
 import {list,type Fields} from './project.js';
@@ -19,8 +20,7 @@ export type ReplayReceipt=LiveReceipt & {userId:number;iteration:number;browser:
 export function checkRuntimeStep(ai:Fields,trustTools?:boolean){
   runtimeAction(ai,'AI step');
   if(ai.tools!==undefined) {
-    if(!Array.isArray(ai.tools)||ai.tools.some(n=>typeof n!=='string')) throw Error('Expected a list of AI tools');
-    if(ai.tools.length&&!trustTools) throw Error('Runtime AI tools require --trust-tools');
+    if(runtimeTools(ai.tools).names.length&&!trustTools) throw Error('Runtime AI tools require --trust-tools');
   }
 }
 
@@ -32,8 +32,31 @@ export async function runRuntimeStep(ai:Fields,input:unknown,active:Awaited<Retu
   provider:Evaluator,signal:AbortSignal,access:JourneyToolAccess|undefined,options:RuntimeOptions){
   const instruction=runtimeInstruction(ai);
   const deadline=performance.now()+20000;
-  const result=await evaluateRuntime({...ai,instruction,input},active.page,
-    (prompt,evidence,stepSignal)=>provider.decide(prompt,evidence,stepSignal,access),signal,options);
+  const {required,optional}=runtimeTools(ai.tools);
+  const modelAccess:JourneyToolAccess|undefined=!required.length?access:optional.length?{
+    names:[...optional],
+    async call(name,args){
+      if(!access||!optional.includes(name))throw Error('AI tool access denied');
+      return access.call(name,args);
+    }
+  }:undefined;
+  const result=await evaluateRuntime({...ai,instruction,input},active.page,async(prompt,evidence,stepSignal)=>{
+    if(required.length){
+      if(!access)throw Error('AI tool access denied');
+      // The step grant caches each attempt, including failures, across wait decisions.
+      const lookups=[];
+      for(const item of required){
+        stepSignal.throwIfAborted();
+        options.checkSource?.();
+        const result=await access.call(item.call,item.with??{});
+        stepSignal.throwIfAborted();
+        options.checkSource?.();
+        lookups.push({name:item.call,result});
+      }
+      evidence={...evidence as object,lookups};
+    }
+    return provider.decide(prompt,evidence,stepSignal,modelAccess);
+  },signal,options);
   if(ai.action==='act'||ai.action==='type')await active.markChanged(ai.action==='act'?'click':'type',deadline-performance.now());
   return result;
 }

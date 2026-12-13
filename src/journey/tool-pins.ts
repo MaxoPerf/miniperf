@@ -96,7 +96,7 @@ function references(project:Fields,scenario:Fields,steps:unknown[]) {
     for(const step of items) {
       if(!record(step)) continue;
       if(Object.hasOwn(step,'call')) add(step.call);
-      if(record(step.ai)&&Array.isArray(step.ai.tools)) for(const tool of step.ai.tools) add(tool);
+      if(record(step.ai)&&Array.isArray(step.ai.tools)) for(const tool of step.ai.tools) add(record(tool)?tool.call:tool);
       hooks(step.hooks);
       for(const field of ['steps','do','then','else']) visit(step[field]);
     }

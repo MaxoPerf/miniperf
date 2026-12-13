@@ -370,7 +370,22 @@ function runtimeAssertionSchema() {
     'Runtime AI defaults to assert when action is omitted. For generated actions, use an ordered list and repeat a kind for each required check.';
   return schema;
 }
+function runtimeLookupSchema(){
+  const schema=runtimeAssertionSchema();
+  schema.$id='urn:miniperf:journey-project:1.11.0';
+  const defs=schema.$defs as Record<string,{properties:Record<string,unknown>}>;
+  defs.ai.properties.tools={
+    ...list({anyOf:[method,object({call:method,with:mapping},['call'])]}),
+    description:'A name permits a model request. A runtime call fetches required evidence before evaluation.'
+  };
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.11.0' as const,
+    changes:'Fetch required tool results before runtime AI decisions.',
+    schema:runtimeLookupSchema(),
+  },
   {
     kind: 'project', version: '1.10.0' as const,
     changes: 'Default omitted runtime AI actions to assert, including shorthand instructions and inherited runtime mode.',

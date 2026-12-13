@@ -347,7 +347,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'pin'|'inputs'|'synthetic'|'file'|'retry'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'pin'|'inputs'|'synthetic'|'file'|'retry'|'lookups'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
   const files=(scope:unknown)=>field==='file'&&record(scope)&&Array.isArray(scope.directives)&&scope.directives.some(record);
   if(files(project)||(record(project)&&files(project.workspace)))return true;
@@ -356,6 +356,7 @@ function hasJourneyFeature(project:unknown,field:'pin'|'inputs'|'synthetic'|'fil
     return Array.isArray(steps)&&steps.some(step=>{
       if(!record(step))return false;
       if(files(step)||files(step.ai))return true;
+      if(field==='lookups'&&record(step.ai)&&Array.isArray(step.ai.tools)&&step.ai.tools.some(record))return true;
       if(field==='implicitAssert' && (aiMode(step) ?? step.mode ?? inherited)==='runtime' &&
         (typeof step.ai==='string' || (record(step.ai) && !Object.hasOwn(step.ai,'action'))))return true;
       if(field==='retry' && record(step.request) && Object.hasOwn(step.request,'retry'))return true;
@@ -410,6 +411,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'lookups'))return '1.11.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'implicitAssert'))return '1.10.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'retry'))return '1.9.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'file'))return '1.8.0';
