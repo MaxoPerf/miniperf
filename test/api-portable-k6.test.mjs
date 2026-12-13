@@ -4,12 +4,13 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { compilePortableK6 } from '../dist/journey/api-portable-k6.js';
 import { bundleJourney, loadProject } from '../dist/journey/bundle.js';
+import { K6Results } from '../dist/executors/load/k6-results.js';
 import { k6NativeShortcuts } from '../dist/executors/load/k6-shortcuts.js';
 
 const project = (base, scenario = 'Books') => `version: 1
@@ -112,27 +113,54 @@ test('portable k6 executes only on request, supports uneven shards and fails clo
   const cwd = await save(t, files);
   const run = async (args, code, env = {}) => {
     const result = await promisify(execFile)(binary, ['run', '--quiet', '--no-summary', '--address', '',
-      '--no-usage-report', ...args, 'main.js'], { cwd, env: { HOME: cwd, PATH: process.env.PATH, ...env }, signal: t.signal })
+      '--no-usage-report', '--out', 'json=metrics.json', '--out', 'csv=metrics.csv', ...args, 'main.js'], { cwd, env: { HOME: cwd, PATH: process.env.PATH, ...env }, signal: t.signal })
       .then(out => ({ ...out, code: 0 }), err => err);
     assert.equal(result.code, code, result.stderr);
+    if (code === 108) return;
+    const points = (await readFile(join(cwd, 'metrics.json'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    const [header, ...csv] = (await readFile(join(cwd, 'metrics.csv'), 'utf8')).trim().split('\n').map(line => line.split(','));
+    const expected = args.length ? Number(args[args.indexOf('--iterations')+1]) : 6;
+    assert.equal(points.filter(p => p.type === 'Point' && p.metric === 'iterations').length, expected);
+    assert.ok(!points.some(p => p.metric === 'miniperf_budget_accounted'));
+    for (const format of ['json', 'csv']) {
+      const reader = new K6Results(), rows = [];
+      if (format === 'json') for (const p of points) reader.json(p, JSON.stringify(p).length);
+      else for (const fields of csv) reader.csv(fields, header, fields.join(',').length);
+      await reader.flush(async row => { rows.push(row); }, true);
+      assert.equal(rows.filter(row => row.label === 'issue').length, expected);
+      if (code === 99) {
+        assert.equal(rows.length, expected);
+        for (const row of rows) {
+          assert.equal(row.outcome, mode === 'invalid' ? 'failed_assertion' : 'failed_error_code');
+          assert.equal(row.responseCode, mode === 'invalid' ? '201' : '302');
+          if (mode === 'invalid') assert.match(row.error.message, /extraction/i);
+        }
+      } else assert.ok(rows.every(row => row.outcome === 'passed'));
+    }
   };
   const flags = concurrency => k6NativeShortcuts(files['main.js'], {
     'load-source': 'yaml', concurrency, iterations: 2,
   });
   await run(['--vus', '1', '--iterations', '1'], 108);
   await run(flags(4), 108);
+  await run(flags(1), 108);
+  await run(flags(1), 108, { MINIPERF_K6_SHARD_USERS: '1' });
   await run(flags(1), 108, { K6_NO_THRESHOLDS: 'true' });
   assert.deepEqual(seen, []);
-  await run(flags(2), 0);
+  const worker = (n, code) => run(flags(n), code, {
+    MINIPERF_K6_SHARD_USERS: String(n), MAXOPERF_RUN_ID: 'run-1', MAXOPERF_RUNNER_ID: 'runner-1',
+    MAXOPERF_SCENARIO_MANIFEST: join(cwd,'manifest.json'),
+  });
+  await worker(2, 0);
   assert.equal(seen.length, 8);
-  await run(flags(1), 0);
+  await worker(1, 0);
   assert.equal(seen.length, 12);
   assert.equal(pending.size, 0);
   await run([], 0);
   assert.equal(seen.length, 24);
   for (mode of ['invalid', 'redirect']) {
     seen.length = 0;
-    await run(flags(1), 99);
+    await worker(1, 99);
     assert.deepEqual(seen, [['POST', '/issue'], ['POST', '/issue']]);
   }
 
@@ -142,8 +170,54 @@ test('portable k6 executes only on request, supports uneven shards and fails clo
   await writeFile(join(cwd, 'main.js'), plain.files['main.js']);
   seen.length = 0;
   mode = 'ok';
-  await run(flags(1), 0);
+  await worker(1, 0);
   assert.deepEqual(seen, [['POST', '/issue'], ['POST', '/issue']]);
   mode = 'redirect';
-  await run(flags(1), 99);
+  await worker(1, 99);
+});
+
+test('extractions pair by iteration and step across windows, with bounded incomplete streams', async t => {
+  const request = (key, time) => ({ type:'Point',metric:'http_req_duration',data:{
+    value:4, time, metadata:{miniperf_portable_v1:key},
+    tags:{name:'item',status:'200',expected_response:'true'},
+  }});
+  const result = (key,value) => ({type:'Point',metric:'miniperf_extract',data:{
+    time:'2026-03-04T00:00:01.001Z',value,metadata:{miniperf_portable_v1:key},tags:{name:'item'},
+  }});
+  const a = request('extract:1:item','2026-03-04T00:00:00.997Z');
+  const b = request('extract:2:item','2026-03-04T00:00:00.999Z');
+  const reader = new K6Results(), rows = [];
+  const emit = async row => { rows.push(row); };
+  reader.json(a,100);
+  reader.json(b,100);
+  reader.json(result('extract:2:item',1),100);
+  await reader.flush(emit,false,true);
+  assert.deepEqual(rows,[]);
+  reader.json(result('extract:1:item',0),100);
+  await reader.flush(emit,true);
+  assert.deepEqual(rows.map(row=>[row.timestampMs,row.outcome,row.elapsedMs]),[
+    [Date.parse(a.data.time),'failed_assertion',4], [Date.parse(b.data.time),'passed',4],
+  ]);
+  assert.equal(reader.pendingRequests,false);
+  assert.throws(()=>reader.json(result('extract:1:item',0),100), /extraction/i);
+  const missing = new K6Results();
+  missing.json(a,100);
+  await assert.rejects(missing.flush(emit,true), /extraction/i);
+  const now = performance.now();
+  t.mock.method(performance, 'now', () => now + 5001);
+  await assert.rejects(missing.flush(emit,false,true), /extraction/i);
+  assert.equal(rows.length,2);
+});
+
+test('unmarked request and checks with the same names keep native k6 semantics', async () => {
+  const reader = new K6Results(), rows = [];
+  const time = '2026-03-04T00:00:00.997Z';
+  for (const [metric,value] of [['http_req_duration',4],['checks',0],['miniperf_extract',0]]) {
+    reader.json({type:'Point',metric,data:{time,value,tags:{
+      name:'item',check:'MiniPerf correlation',status:'201',expected_response:'true',
+    }}},100);
+  }
+  await reader.flush(async row => { rows.push(row); },true);
+  assert.deepEqual(rows.map(row=>row.outcome),['passed']);
+  assert.equal(reader.portableFailure,false);
 });

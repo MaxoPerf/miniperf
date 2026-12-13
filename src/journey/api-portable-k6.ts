@@ -1,5 +1,6 @@
 import { redactEvidenceText } from '../evidence.js';
 import { redactResultText } from '../ldjson.js';
+import { portableK6Header } from '../executors/load/k6-results.js';
 import { k6CorrelationPlugin } from '../executors/load/k6-correlation-plugin.js';
 import { apiNativePlan, type ApiNativePlan } from './api-native-plan.js';
 import { checkContent } from './bundle.js';
@@ -14,49 +15,71 @@ import { check, fail } from 'k6';
 `;
   const send = correlate ? 'bindings.request(step.method, step.url, step.query' : 'http.request(step.method, step.url, null';
   const requests = steps.map(({ id, method, url, status, extract, query }) => ({ id, method, url, status, extract, query }));
-  return `// Run through MiniPerf with load.yaml or directly with k6 run main.js.
-import { Counter } from 'k6/metrics';
+  return `${portableK6Header}
+// Run through MiniPerf with load.yaml or directly with k6 run main.js.
+${correlate ? "import { Rate } from 'k6/metrics';\nconst extraction = new Rate('miniperf_extract');" : ''}
 ${prelude}
 const scenario = ${JSON.stringify(scenario)};
 const steps = ${JSON.stringify(requests, null, 2)};
-const accounted = new Counter('miniperf_budget_accounted');
+const assigned = __ENV.MINIPERF_K6_SHARD_USERS;
+const users = assigned === undefined ? ${users} : Number(assigned);
+const budget = users * ${iterations};
 
 export const options = {
-  vus: ${users},
-  iterations: ${users * iterations},
+  vus: users,
+  iterations: budget,
   thresholds: {
     checks: ['rate==1'],
-    miniperf_budget_accounted: ['count==${users * iterations}'],
+    iterations: ['count==' + budget],
   },
 };
 
 function verifySchedule() {
   const settings = exec.test.options;
   const shard = settings.scenarios.default;
-  if (!shard || Object.keys(settings.scenarios).length !== 1 ||
-      shard.executor !== 'shared-iterations' || shard.vus < 1 || shard.vus > ${users} ||
-      shard.iterations !== shard.vus * ${iterations} || settings.executionSegment ||
+  if ((assigned !== undefined && (!__ENV.MAXOPERF_RUN_ID || !__ENV.MAXOPERF_RUNNER_ID ||
+      !__ENV.MAXOPERF_SCENARIO_MANIFEST || !/^[1-9][0-9]{0,4}$/.test(assigned))) ||
+      !shard || Object.keys(settings.scenarios).length !== 1 ||
+      shard.executor !== 'shared-iterations' || shard.vus !== users || users > ${users} ||
+      shard.iterations !== budget || settings.executionSegment ||
       settings.executionSegmentSequence || settings.httpDebug || settings.hosts ||
       /^(1|t|true)$/i.test(__ENV.K6_NO_THRESHOLDS))
     exec.test.abort('Expected the portable MiniPerf YAML schedule and thresholds');
-  return shard.iterations;
 }
 
-export default function () {
-  const budget = verifySchedule();${correlate ? '\n  const bindings = createCorrelation();' : ''}
-  for (const step of steps) {
+function request(step${correlate ? ', bindings' : ''}) {
+  const tags = { name: step.id, miniperf_scenario: scenario };
+  // Metadata travels with both JSON and CSV points without creating a
+  // high-cardinality time series for every iteration.
+  const metadata = exec.vu.metrics.metadata;
+  metadata.miniperf_portable_v1 = step.extract
+    ? 'extract:' + exec.scenario.iterationInTest + ':' + step.id : 'request';
+  try {
     const response = ${send}, {
       redirects: 0,
-      tags: { name: step.id, miniperf_scenario: scenario },
+      tags,
       responseCallback: http.expectedStatuses(step.status),
       responseType: step.extract ? 'text' : 'none',
     });
     if (!check(response, { [step.id + ' HTTP ' + step.status]: r => r.status === step.status }))
-      fail('Unexpected HTTP status for ' + step.id);${correlate ? '\n    if (step.extract) bindings.extract(response, step.extract);' : ''}
+      fail('Unexpected HTTP status for ' + step.id);${correlate ? `
+    if (step.extract) {
+      let passed = false;
+      try {
+        bindings.extract(response, step.extract);
+        passed = true;
+      } finally {
+        extraction.add(passed, tags);
+      }
+    }` : ''}
+  } finally {
+    delete metadata.miniperf_portable_v1;
   }
-  // Each worker checks a fixed global threshold. Account for work assigned
-  // elsewhere once, then count only fully completed local iterations.
-  accounted.add(exec.scenario.iterationInTest === 0 ? ${users * iterations} - budget + 1 : 1);
+}
+
+export default function () {
+  if (exec.vu.iterationInScenario === 0) verifySchedule();${correlate ? '\n  const bindings = createCorrelation();' : ''}
+  for (const step of steps) request(step${correlate ? ', bindings' : ''});
 }
 `;
 }

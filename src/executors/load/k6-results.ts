@@ -1,10 +1,12 @@
 import {randomUUID} from 'node:crypto';
 import {isObject} from '../../plan.js';
 
+export const portableK6Header = '// MiniPerf portable k6 v1';
+
 type Tags = Record<string,string>;
-type Request = {timestampMs:number; tags:Tags; elapsedMs:number|null};
+type Request = {timestampMs:number; tags:Tags; elapsedMs:number|null; extractionFailed?:boolean};
 type CsvGroup = {request:Request; count:number; durations:number[]};
-type Interval = {gauge?:number; requests:Request[]; csv:Map<string,CsvGroup>; size:number};
+type Interval = {gauge?:number; waiting:number; requests:Request[]; csv:Map<string,CsvGroup>; size:number};
 type Emit = (row:ReturnType<typeof observation>)=>Promise<void>;
 
 // k6 normally copies the custom request name into the URL system tag.
@@ -21,12 +23,13 @@ function isRuntimeBridge(tags:Tags, csv=false):boolean {
     (url.hostname==='localhost' || url.hostname==='[::1]' || /^127(?:\.\d+){3}$/.test(url.hostname));
 }
 
-function observation({timestampMs,tags,elapsedMs}:Request, gauge:number, partitionId:string) {
+function observation({timestampMs,tags,elapsedMs,extractionFailed}:Request, gauge:number, partitionId:string) {
   const code=tags.status || '', failed=!!tags.error || tags.expected_response==='false';
   const known=failed || tags.expected_response==='true';
   return {kind:known?'observation':'replay-unclassified', timestamp:timestampMs,timestampMs,
     label:tags.name || tags.url || '',sampleKind:'transaction',elapsedMs,
-    ...(known ? {outcome:failed?'failed_error_code':'passed'} : {outcomeAvailability:'unavailable'}),
+    ...(known ? {outcome:failed?'failed_error_code':extractionFailed?'failed_assertion':'passed'} : {outcomeAvailability:'unavailable'}),
+    ...(extractionFailed && {error:{code,message:'MiniPerf response extraction failed'}}),
     ...(failed && {error:{code,message:tags.error || `Response code: ${code}`}}),
     ...(code && {responseCode:code}),partitionId,concurrency:Math.max(gauge,tags.scenario ? 1 : 0)};
 }
@@ -56,11 +59,46 @@ export class K6Results {
   private entries=0;
   private bytes=0;
   private latest=-1;
+  // Only portable requests that expect extraction need to wait for a second
+  // point. k6 emits the HTTP sample first. The verdict may cross a UTC second.
+  private pending = new Map<string,{request:Request; window:Interval; expires:number}>();
+  private failedPortable = false;
+  get portableFailure() {return this.failedPortable;}
+  private portable(marker:unknown, request:Request, window:Interval) {
+    if (marker === undefined) return;
+    if (typeof marker !== 'string' || (marker !== 'request' &&
+        !/^extract:\d{1,16}:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(marker)))
+      throw Error('Invalid portable k6 request metadata');
+    const {tags}=request;
+    if (tags.error || tags.expected_response === 'false') {
+      this.failedPortable = true;
+      return;
+    }
+    if (tags.expected_response !== 'true') throw Error('Missing portable k6 HTTP status verdict');
+    if (marker === 'request') return;
+    if (marker.split(':')[2] !== tags.name || this.pending.has(marker))
+      throw Error('Invalid k6 extraction request');
+    this.pending.set(marker,{request,window,expires:performance.now()+5000});
+    window.waiting++;
+  }
+  private extraction(marker:unknown, name:unknown, value:number) {
+    if (marker === undefined) return;
+    if (typeof marker !== 'string') throw Error('Invalid k6 extraction metadata');
+    const pending = this.pending.get(marker);
+    if (!pending || name !== pending.request.tags.name || (value !== 0 && value !== 1))
+      throw Error('Invalid k6 extraction result');
+    if (value === 0) {
+      pending.request.extractionFailed = true;
+      this.failedPortable = true;
+    }
+    pending.window.waiting--;
+    this.pending.delete(marker);
+  }
   get pendingRequests() {return this.entries>0;}
   private window(timestampMs:number):Interval {
     const second=Math.floor(timestampMs/1000);
     let window=this.windows.get(second);
-    if (!window) {window={requests:[],csv:new Map(),size:0};this.windows.set(second,window);}
+    if (!window) {window={requests:[],csv:new Map(),size:0,waiting:0};this.windows.set(second,window);}
     this.latest=Math.max(this.latest,second);
     return window;
   }
@@ -93,18 +131,24 @@ export class K6Results {
     const day=Number(data.time.slice(8,10));
     if (!Number.isFinite(timestampMs) || (day>28 && new Date(data.time.slice(0,10)).getUTCDate()!==day))
       throw Error('Invalid k6 timestamp');
-    if (metric!=='vus' && metric!=='http_req_duration') return;
+    if (metric!=='vus' && metric!=='http_req_duration' && metric!=='miniperf_extract') return;
+    const marker = isObject(data.metadata) ? data.metadata.miniperf_portable_v1 : undefined;
+    if (metric==='miniperf_extract') return this.extraction(marker,data.tags?.name,data.value);
     if (metric==='vus') {this.gauge(this.window(timestampMs),data.value);return;}
     const request=readRequest({value:data.value,tags:data.tags},timestampMs);
     if (isRuntimeBridge(request.tags)) return;
     const window=this.window(timestampMs);
     this.reserve(window,size);
+    this.portable(marker,request,window);
     window.requests.push(request);
   }
   csv(fields:string[],header:string[],size:number) {
     if (fields.length!==header.length) throw Error('Invalid k6 CSV column count');
     const {metric_name:metric,timestamp,metric_value:value,...tags}=Object.fromEntries(header.map((h,i)=>[h,fields[i]!]));
-    if (!['http_reqs','http_req_duration','vus'].includes(metric!)) return;
+    if (!['http_reqs','http_req_duration','vus','miniperf_extract'].includes(metric!)) return;
+    const marker = tags.metadata?.includes('miniperf_portable_v1=') ?
+      new URLSearchParams(tags.metadata).get('miniperf_portable_v1') ?? undefined : undefined;
+    if (metric==='miniperf_extract') return this.extraction(marker,tags.name,value ? Number(value) : NaN);
     const seconds=nonnegative(timestamp,'CSV epoch seconds');
     const timestampMs=seconds*1000;
     if (!Number.isSafeInteger(seconds) || seconds>253402300799) throw Error('Invalid k6 CSV epoch seconds');
@@ -117,13 +161,17 @@ export class K6Results {
     if (!group) {group={request:{timestampMs,tags,elapsedMs:null},count:0,durations:[]};window.csv.set(key,group);}
     if (metric==='http_reqs') {
       if (Number(value)!==1) throw Error('Expected one request per native k6 http_reqs point');
+      this.portable(marker,group.request,window);
       group.count++;
     } else group.durations.push(nonnegative(value,'duration'));
   }
   async flush(emit:Emit,final=false,live=false) {
+    const oldest = this.pending.values().next().value;
+    if (oldest && (final || performance.now() >= oldest.expires))
+      throw Error('Missing k6 extraction result');
     const cutoff=final ? Infinity : Math.max(this.latest-1,live ? Math.floor((Date.now()-400)/1000) : -Infinity);
     for (const [second,window] of this.windows) {
-      if (second>=cutoff) continue;
+      if (second>=cutoff || window.waiting) continue;
       const send=(r:Request)=>emit(observation(r,window.gauge ?? 0,this.partitionId));
       for (const r of window.requests) await send(r);
       this.entries-=window.requests.length;

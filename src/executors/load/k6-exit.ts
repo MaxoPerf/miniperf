@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 /** Retain the native process status through scheduler cleanup without parsing CLI text. */
 export class K6Exit extends Error {
-  constructor(readonly code:number, readonly scenarioId:string, readonly directory:string) {
+  constructor(readonly code:number, readonly scenarioId:string, readonly directory:string, readonly portableFailure=false) {
     super(`k6 exited ${code}; see ${directory}`);
   }
 }
@@ -40,6 +40,7 @@ export async function reportK6Exit(error:K6Exit) {
   if(!process.send || !process.connected) return;
   const message={
     type:'miniperf.k6.exit.v1',scenarioId:error.scenarioId,code:error.code,
+    ...(error.code===99 && error.portableFailure && {portableFailure:true}),
     ...(error.code===108 && {outsideIteration:await outsideIteration(error.directory).catch(()=>true)}),
   };
   await new Promise<void>(resolve=>{

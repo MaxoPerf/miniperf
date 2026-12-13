@@ -36,7 +36,7 @@ import { downloadsDisabled, resolveNativeTool } from '../native-tools.js';
 import { pythonEvidence } from './load/python-evidence.js';
 import { parseRequests as requests, type HttpRequest as Request } from './load/http-requests.js';
 import { escapeJmx, jmeterHandlerNames, prepareJmeterRequestTree } from './jmeter-dsl.js';
-import { K6Results } from './load/k6-results.js';
+import { K6Results, portableK6Header } from './load/k6-results.js';
 import { k6GeneratedIterations, k6NativeShortcuts } from './load/k6-shortcuts.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
@@ -167,6 +167,7 @@ class NativeLoad implements LifecycleInstance {
   private iterationPlan?:string;
   private native = false;
   private readonly k6Results = new K6Results();
+  private portableK6 = false;
   private k6Args: string[] = [];
   private binary = '';
   private pythonWorkDir?: string;
@@ -326,7 +327,24 @@ class NativeLoad implements LifecycleInstance {
       const source = await readFile(this.script);
       if (this.id === 'k6') {
         const warnings:string[]=[];
-        const schedule=k6NativeShortcuts(source.toString('utf8'),this.config,message=>warnings.push(message));
+        const scriptText = source.toString('utf8');
+        this.portableK6 = scriptText.startsWith(portableK6Header + '\n');
+        if (this.portableK6) {
+          const reserved = 'MINIPERF_K6_SHARD_USERS';
+          if ([...Object.keys(this.executionEnv), ...Object.keys(process.env)].some(k => k.toUpperCase() === reserved) ||
+              this.k6Args.some(arg => arg.toUpperCase().includes(reserved) || /^--no-thresholds(?:=|$)/.test(arg)))
+            throw Error('Remove portable k6 shard or threshold overrides');
+          // Only a runner with a bound scenario manifest can partition the
+          // reviewed YAML schedule. Never give other native scripts this flag.
+          const {MAXOPERF_RUN_ID, MAXOPERF_RUNNER_ID, MAXOPERF_SCENARIO_MANIFEST} = process.env;
+          const vus = this.config.concurrency;
+          if (MAXOPERF_RUN_ID && MAXOPERF_RUNNER_ID && MAXOPERF_SCENARIO_MANIFEST &&
+              this.config.runId === MAXOPERF_RUN_ID && this.config.runnerId === MAXOPERF_RUNNER_ID &&
+              this.config.artifactStem && this.config['scenario-id'] === this.config.scenarioId &&
+              this.config['load-source'] === 'yaml' && typeof vus === 'number' && Number.isSafeInteger(vus) && vus > 0)
+            this.k6Args.push('--env', reserved + '=' + vus);
+        }
+        const schedule=k6NativeShortcuts(scriptText,this.config,message=>warnings.push(message));
         this.k6Args.unshift(...schedule);
         // Keep user flags, paths and environment values out of the diagnostics.
         for (const message of warnings)
@@ -544,7 +562,7 @@ class NativeLoad implements LifecycleInstance {
     if (this.childError) throw new Error(`Failed to start ${this.id}: ${this.childError.message}`);
     if(this.code===0 && this.rampBinding) await this.rampBinding.verify();
     if (this.id === 'k6' && this.code !== null && this.code !== 0)
-      throw new K6Exit(this.code, String(this.config.scenarioId), this.dir);
+      throw new K6Exit(this.code, String(this.config.scenarioId), this.dir, this.portableK6 && this.k6Results.portableFailure);
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
     // Explicit managed iterations are an assignment. The native time limit can
     // end the child successfully before that assignment has been fulfilled.
