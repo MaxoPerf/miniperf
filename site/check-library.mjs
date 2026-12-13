@@ -29,6 +29,15 @@ try{
       await visit(path);
       if(process.env.CAPTURE_DIR)await page.screenshot({path:process.env.CAPTURE_DIR+'/'+width+'-'+path.split('/').pop()+'.png'});
     }
+    assert.ok(await page.locator('article').evaluate(el=>el.querySelector('figure').previousElementSibling.tagName==='DIV'));
+    const yaml=page.locator('pre[data-language="yaml"]').first();
+    const colors=await yaml.locator('span').evaluateAll(nodes=>new Set(nodes.map(el=>getComputedStyle(el).color)).size);
+    assert.ok(colors>=4,'YAML needs distinct colors for keys, values, symbols and comments');
+    const original=await page.evaluate(async()=>await (await fetch(location.pathname.replace('.html','.txt'))).text());
+    assert.equal(await yaml.textContent(),original);
+    await page.context().grantPermissions(['clipboard-write','clipboard-read']);
+    await yaml.locator('..').getByRole('button',{name:'Copy',exact:true}).click();
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),original);
     const tour=page.locator('figure img');
     assert.ok(await tour.evaluate(img=>img.naturalWidth>0));
     assert.equal((await tour.getAttribute('src')).endsWith('.gif'),width!==320);
@@ -42,6 +51,11 @@ try{
     await page.locator('#rail summary').filter({hasText:'Monitoring'}).click();
     await page.getByText('Monitor a slowdown',{exact:true}).click();
     assert.match(page.url(),/guide-monitoring.html$/);
+    for(const [file,lang] of [['guide-start','bash'],['docs-monitoring-graphite','yaml'],['examples-load-lab-k6-js','js']]){
+      await visit('/library/'+file+'.html');
+      assert.ok(await page.locator('pre[data-language="'+lang+'"] .syn-'+(lang==='yaml'?'name':'keyword')).count());
+      assert.equal(await page.locator('.code figure').count(),0);
+    }
     await visit('/library/docs-terminal.html');
     const clips=page.locator('figure img[data-motion]');
     assert.equal(await clips.count(),2);

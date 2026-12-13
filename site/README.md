@@ -42,16 +42,16 @@ Write a Markdown guide under `site/guides/` with an H1 title, a short opening pa
 
 Every tracked example YAML needs comments that explain the purpose and the important fields. Add a record keyed by repository path in `site/example-notes.json` with `title`, `why`, `read`, `verify` and `command`. Describe required permissions, traffic and file writes before the command. For a fragment, use an executable parent and explain the relationship. Verify the command and its failure case against the same CLI package as the download.
 
-The walkthroughs illustrate control flow. They do not execute commands. Keep slide text within the viewport and only include verified observations. With ffmpeg and Chrome installed, regenerate the GIFs and reduced-motion posters from the root of the repository.
+### Highlight every code block
 
-```bash
-set -euo pipefail
-export MINIPERF_TEST_CHROME=/usr/bin/google-chrome
-scratch=$(mktemp -d "$HOME/.miniperf-walkthrough-XXXXXXXX")
-trap 'rm -r -- "$scratch"' EXIT
-node site/walkthroughs.mjs
-python3 site/watch-examples.py "$scratch/examples.json"
-node site/walkthroughs.mjs "$scratch/examples.json"
-```
+Declare the language on every fenced block, including short commands and YAML fragments. For generated snippets use the same language class as the Markdown renderer. Add new file types to `LANGUAGES` in `site/syntax.py`. The shared build step escapes tokens, checks that their concatenation matches the input and uses the palette in `assets/docs.css`. Keep token markup out of Markdown, downloads and clipboard text. Plain text is for prose and output only.
+
+### Record the operation at the point of use
+
+Use the installed preview CLI and the local fixture. Record real terminal frames or browser interactions. Show the input, the command and its observed outcome. Do not substitute animated explanations. A plan, preview or help screen must say what it shows. Never imply that it completed a cloud launch or called an AI provider. Avoid credentials, usernames, private paths and unrelated windows in every frame.
+
+The current recordings use an isolated Xterm with 90 columns and 16 lines. Capture the example, type the command, capture it before Enter, then capture its result. Leave enough time to read each frame. The load examples use plain output filtered to the final lines. Keep pipeline failure propagation enabled and check exit codes before publishing. The checkout replay intentionally returns 3. Use a fresh loopback fixture for each repeatable experiment.
+
+Save a looping GIF and a same-size PNG poster under `site/assets/tours/`. The example basename is `example-` followed by the path below `examples/` in lowercase with runs of punctuation replaced by a single hyphen. Map guide recordings to a nearby command in `site/recordings.py`. Each YAML article shows its clip after the command. Keep keyboard controls, direct links and reduced-motion posters accessible. Refresh the recording when the example, CLI behavior or terminal layout changes.
 
 Include the generated media in the change. Rebuild the preview archive after editing examples. The site check compares the YAML file on disk with both the raw download and its entry in the ZIP. Re-run the local and managed image comparisons after changing the preview archive.

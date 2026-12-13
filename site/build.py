@@ -2,7 +2,6 @@
 from pathlib import Path
 import hashlib, html, json, os, re, shutil, subprocess, sys, zipfile
 import markdown
-import pygments,pygments.lexers,pygments.formatters
 
 site=Path(__file__).resolve().parent
 mp=site.parent
@@ -40,23 +39,20 @@ files=mp/'examples/journey'
 esc=html.escape
 def code(text,lang='bash'):
     text=text.strip()
-    content=pygments.highlight(text,pygments.lexers.get_lexer_by_name(lang),pygments.formatters.HtmlFormatter(noclasses=True,nowrap=True,style='github-dark'))
-    return f'<div class="code"><button data-copy="{esc(text,quote=True)}">Copy</button><pre><code>{content}</code></pre></div>'
+    return f'<div class="code"><button data-copy="">Copy</button><pre><code class="language-{lang}">{esc(text)}</code></pre></div>'
 def example(file):
     return code((files/file).read_text(),'yaml')
-def demo(which):
-    return f'<img class="demo" alt="Illustrated terminal walkthrough of {which}" src="assets/{which}.gif" width="900" height="468">'
 pages={}
 def add(id,section,title,desc,body):
     pages[id]=dict(section=section,title=title,desc=desc,body=body)
 add('start','Getting started','Run your first journey','Combine an API lookup, a reusable flow and a browser assertion in a local test. No model key is needed for this example.','''
 <h2>1. Install MiniPerf</h2><p>Use Node.js 22.12 or later and Google Chrome. The public npm build is 0.1.0. Use the <a href="#preview">preview package</a> for the newest examples, including SDK scaffolding and quoted response keys.</p>'''+code('npm install -g @maxoperf/miniperf\nminiperf --version')+'''
 <h2>2. Start the library</h2><p><a href="assets/miniperf-examples.zip" download>Download the example projects ↓</a> and unpack them. Start the fixture in the folder containing <code>examples</code>. Leave this terminal open.</p>'''+code('node examples/journey/server.mjs')+'''
-<h2>3. Compile, inspect and replay</h2><p>Open a second terminal in the same folder. Review <a href="library/examples-journey-catalog-mjs.html">catalog.mjs</a> before granting tool access. Inspect the new lock file before replay.</p>'''+code('miniperf plan examples/journey/miniperf.yaml\nminiperf compile examples/journey/miniperf.yaml\nminiperf run examples/journey/miniperf.yaml --frozen --trust-tools --json')+demo('replay')+'''
+<h2>3. Compile, inspect and replay</h2><p>Open a second terminal in the same folder. Review <a href="library/examples-journey-catalog-mjs.html">catalog.mjs</a> before granting tool access. Inspect the new lock file before replay.</p>'''+code('miniperf plan examples/journey/miniperf.yaml\nminiperf compile examples/journey/miniperf.yaml\nminiperf run examples/journey/miniperf.yaml --frozen --trust-tools --json')+'''
 <p>Expect one completed iteration and zero failures. Open the reported directory for the LDJSON samples. Stop the fixture with Ctrl+C.</p><h2>Read the project</h2>'''+example('miniperf.yaml'))
 add('preview','Getting started','Install the preview','The 0.1.1 development archive contains the CLI, runner and extension SDK. It has not been published to npm.','''
 <p><a href="assets/maxoperf-miniperf-0.1.1.tgz" download>Download the archive ↓</a> and <a href="assets/maxoperf-miniperf-0.1.1.tgz.sha256" download>its SHA-256 checksum</a>. Run these commands from the download directory. The global command switches to this build.</p>'''+code('sha256sum -c maxoperf-miniperf-0.1.1.tgz.sha256\nnpm install -g ./maxoperf-miniperf-0.1.1.tgz\nminiperf --version')+'''<p>To switch back to the public package, run <code>npm install -g @maxoperf/miniperf@latest</code>.</p>''')
-add('ai','Intent and execution','Compile intent into actions','Describe a step once, inspect the actions MiniPerf generated and replay those actions without asking a model to choose them again.',demo('compile')+'''
+add('ai','Intent and execution','Compile intent into actions','Describe a step once, inspect the actions MiniPerf generated and replay those actions without asking a model to choose them again.','''
 <h2>Start with a precise intent</h2><p>The native compiler understands explicit instructions like <code>Click CSS #reserve</code>. A live compiler can inspect the browser for a visible label. Start the <a href="#start">library fixture</a> first.</p>'''+example('live.yaml')+code('miniperf compile examples/journey/live.yaml --live --progress\nminiperf run examples/journey/live.yaml --frozen --json')+'''
 <h2>Inspect the lock</h2><p>This excerpt comes from the quickstart. The source and dependency hashes detect edits. Recompile and review after a change. Deterministic actions still operate on a real application whose state can change.</p>'''+code((Path('quickstart-lock.yaml')).read_text(),'yaml')+'''
 <h2>Use a local model</h2><p>Point the compiler at a compatible model endpoint. Replace MODEL with an installed model name. Review the data that may be sent before running.</p>'''+code('miniperf compile examples/journey/live.yaml --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL')+'''
@@ -85,7 +81,7 @@ add('agents','Build and extend','Connect a coding agent','Give your agent a loca
 <h2>Configure a stdio MCP server</h2><p>Replace the workspace path below. The client starts the installed CLI. Begin with a small project and minimal grants.</p>'''+code(json.dumps({'mcpServers':{'miniperf':{'command':'miniperf','args':['mcp','--workspace','/absolute/path/to/project']}}},indent=2),'json')+'''
 <h2>Give your agent a bounded task</h2>'''+code('Validate miniperf.yaml with project_validate. Explain the planned browser and API steps. Show the proposed changes before editing. Do not start a run or upload anything.','text')+'''
 <p>Inspect compiler output and permissions before running. Never put tokens in a project file. <a href="library/docs-assistants.html">Agent setup and troubleshooting →</a></p>''')
-add('sdk','Build and extend','Write a TypeScript extension','Use the bundled SDK to extend MiniPerf. Generate a measured transaction, build it and check the plugin contract.',demo('sdk')+'''
+add('sdk','Build and extend','Write a TypeScript extension','Use the bundled SDK to extend MiniPerf. Generate a measured transaction, build it and check the plugin contract.','''
 <h2>Scaffold and check</h2><p>Install the <a href="#preview">0.1.1 preview</a> first. From the directory containing the downloaded archive, run the following. The local dependency supplies the import <code>@maxoperf/miniperf/sdk</code>.</p>'''+code('miniperf sdk scaffold measured-plugin --typescript\ncd measured-plugin\nnpm install --save-dev ../maxoperf-miniperf-0.1.1.tgz\nnpm run build\nminiperf sdk check dist/index.js')+'''
 <p>The checker loads plugin code. Run it only on trusted projects. Look for a successful conformance result before wiring a plugin into a test.</p><h2>Call a plugin from YAML</h2>'''+example('sdk-hooks.yaml')+'''
 <p><a href="library/packages-sdk-README.html">SDK contract, hooks and MCP examples →</a></p>''')

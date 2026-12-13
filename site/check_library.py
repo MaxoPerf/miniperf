@@ -7,12 +7,18 @@ from html.parser import HTMLParser
 class Page(HTMLParser):
     def __init__(self,path):
         super().__init__()
+        self.languages=[]
+        self.motion=[]
+        self.tokens=0
         self.entries=[]
         self.ids=set()
         self.links=[]
         self.feed(path.read_text())
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
+        if tag=='pre':self.languages.append(attrs.get('data-language'))
+        if tag=='span' and attrs.get('class','').startswith('syn-'):self.tokens+=1
+        if 'data-motion' in attrs:self.motion.append(attrs['data-motion'])
         if 'id' in attrs:self.ids.add(attrs['id'])
         if tag=='a' and 'data-source' in attrs:self.entries.append((attrs['data-source'],attrs['href']))
         for key in ('href','src'):
@@ -39,6 +45,15 @@ with zipfile.ZipFile(site/'assets/miniperf-examples.zip') as archive:
 terminal=(site/'library/docs-terminal.md').read_text()
 for name in ('terminal-explain.png','terminal-applied.png','terminal-results.gif','terminal-control.gif'):
     assert f'](../assets/tours/{name})' in terminal and (site/'assets/tours'/name).is_file()
+for path,page in pages.items():
+    if path.parent!=site/'library':continue
+    assert all(page.languages) and page.tokens>=len(page.languages),path
+    if path.name.startswith(('guide-','topic-')) or path.name.endswith(('-yaml.html','-yml.html')):
+        assert page.motion and '<article><figure' not in path.read_text(),path
+    for base in page.motion:
+        for ext in ('.gif','.png'):
+            assert (path.parent/(base+ext)).is_file(),(path,base)
+print('Highlighted',sum(len(p.languages) for p in pages.values()),'code blocks')
 errors=set()
 for path,page in pages.items():
     for href in page.links:

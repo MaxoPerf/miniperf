@@ -32,3 +32,7 @@ Every MaxoPerf customer feature also needs MaxoPerf CLI management as code along
 Describe which component owns the change and which entry points it affects. Update command help, examples, SDK and MCP guidance together. Preserve public JSON and exit codes. Keep tokens out of files and output. Check explicit approval for data sharing, remote tools and billable operations.
 
 Test success and failure at each affected boundary. Compare the same revision across local and managed execution when semantics change. For shared hosted operations, check denied access, stale revisions, retries and final state. Report which environments actually ran. A local simulation cannot establish hosted support.
+
+## Keep documentation readable and executable
+
+Every code block in the docs and reference library must use syntax highlighting, including YAML examples, generated snippets and source files. Label Markdown fences and use the shared renderer. Preserve exact copyable text and agent Markdown. Every guide, topic and YAML example needs a real recording of the relevant command or example beside the operation it demonstrates. Keep full-size stills for terminal views. See [the publishing checks](site/README.md#add-a-guide-or-an-example) and run them for every change.

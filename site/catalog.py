@@ -3,6 +3,8 @@ import json,re,html,os
 from pathlib import Path
 from urllib.parse import unquote
 import markdown
+from syntax import highlight,LANGUAGES
+from recordings import clip,inline,topics,guides as guide_clips
 from jinja2 import Environment,FileSystemLoader,StrictUndefined
 
 groups={
@@ -11,7 +13,6 @@ groups={
  'engines':'Load executors','monitoring':'Monitoring','results':'Results and debugging',
  'cloud':'MaxoPerf and tunnels','tools':'SDK, tools and services'
 }
-tours={'engines':'load'}
 routes={
  'setup':'start preview installation','ai':'checkout compilation ai runtime',
  'browser':'forest selectors playwright selenium','agents':'local-agents mcp agents',
@@ -73,7 +74,7 @@ def render(out,mp,tracked,pages,revision):
     catalog=[]
     content={}
     full=[]
-    def add(src,file,title,group,kind,body,plain='',lead='',tour='',raw='',label=''):
+    def add(src,file,title,group,kind,body,plain='',lead='',raw='',label=''):
         entry=dict(source=src,href='library/'+file,title=title,group=group,kind=kind,short=label or title)
         catalog.append(entry)
         md=''
@@ -81,7 +82,7 @@ def render(out,mp,tracked,pages,revision):
             md=file.removesuffix('.html')+'.md'
             (library/md).write_text(plain)
             full.append(plain)
-        content[file]=dict(body=body,lead=lead,tour=tour,markdown=md,raw=raw)
+        content[file]=dict(body=body,lead=lead,markdown=md,raw=raw)
     def target(dest,src):
         if re.match(r'^(?:[a-z]+:|/)',dest):return dest
         if dest.startswith('#'):
@@ -106,8 +107,6 @@ def render(out,mp,tracked,pages,revision):
         for key in keys.split():
             path=Path('guides/'+key+'.md')
             file='guide-'+key+'.html'
-            tour=key if Path('assets/tours/'+key+'.gif').exists() else tours.get(group,group)
-            if key=='controls':tour='terminal-control'
             if path.exists():
                 source=path.read_text()
                 title,body=source.split('\n',1)
@@ -119,7 +118,7 @@ def render(out,mp,tracked,pages,revision):
                 if key=='checkout':
                     recorded=json.loads(Path('assets/checkout.json').read_text())['compiled']
                     caption='# Inspect each action in order. Only the visual check stays live.'
-                    body+='<h2>Recorded checkout actions</h2><pre><code>'+esc(caption+'\n'+recorded)+'</code></pre>'
+                    body+='<h2>Recorded checkout actions</h2><pre><code class="language-yaml">'+esc(caption+'\n'+recorded)+'</code></pre>'
                     source+='\n## Recorded checkout actions\n\n```yaml\n'+caption+'\n'+recorded.rstrip()+'\n```\n'
                     body='<p><a href="../index.html#lab">Replay the checkout Lab ↗</a> · <a href="../assets/maxomart-checkout.zip">Download the recorded checkout ↓</a></p>'+body
                 if key in ['k6','jmeter','gatling','locust','selenium','playwright']:
@@ -136,9 +135,10 @@ def render(out,mp,tracked,pages,revision):
                 body=re.sub('<img class="demo"[^>]+>','',body)
                 article=re.sub('<button .*?</button>','',body,flags=re.S)
                 article=re.sub('<a href="([^"]+)"[^>]*>(.*?)</a>',r'[\2](\1)',article)
-                article=article.replace('<h2>','## ').replace('<pre><code>','\n```\n').replace('</code></pre>','\n```\n\n')
+                article=re.sub(r'<pre><code class="language-([^"]+)">',lambda m:'\n```'+m[1]+'\n',article)
+                article=article.replace('<h2>','## ').replace('</code></pre>','\n```\n\n')
                 plain='# '+title+'\n\n'+lead+'\n\n'+html.unescape(re.sub('<[^>]+>','',re.sub('</(?:p|h2)>','\n\n',article)))
-            add(src,file,title,group,'Guide',body,plain,lead,tour,label=short[key])
+            add(src,file,title,group,'Guide',inline(body,key),plain,lead,label=short[key])
     for name,file in links.items():
         text=(mp/name).read_text()
         group=group_for(name)
@@ -183,7 +183,12 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
 """
             body=markdown.markdown(md[md.index('## Before'):],extensions=['fenced_code'])
             tour='example-'+re.sub('[^a-z0-9]+','-',name[9:].lower())
-            add(name,file,title,group,'YAML',body,md,item['why'],tour,raw)
+            caption='Run the local example'
+            if item['command'].startswith('miniperf plan'):caption='Inspect the execution plan'
+            if 'project pack' in item['command']:caption='Inspect the package contents'
+            if 'import-mcp' in item['command']:caption='Preview the MCP import'
+            if stem=='run' and 'checkout/' in name:caption='Replay the failed assertion'
+            add(name,file,title,group,'YAML',body+clip(tour,caption),md,item['why'],raw)
         elif name.endswith('.md'):
             heading=re.search(r'^# (.+)$',text,re.M)
             title=heading[1] if heading else name
@@ -193,8 +198,8 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
                 text=intro+'\n\n'+Path('terminal.md').read_text()+'\n'+rest
             body=convert(text,name)
             if name=='docs/terminal.md':
-                for clip,caption in [('results','Dashboard and keyboard help'),('control','Resize from one to two users')]:
-                    base='../assets/tours/terminal-'+clip
+                for panel,caption in [('results','Dashboard and keyboard help'),('control','Resize from one to two users')]:
+                    base='../assets/tours/terminal-'+panel
                     figure=f'<figure><img alt="{caption}" width="1010" height="468" data-motion="{base}" src="{base}.png"><figcaption>{caption} <button class="toggle">Play</button></figcaption></figure>'
                     marker=f'<p><a href="{base}.gif">'
                     assert marker in body
@@ -207,15 +212,13 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
             if stem=='functional-capabilities':title='Functional executor capabilities'
             raw=file[:-5]+'.txt'
             (library/raw).write_text(text)
-            add(name,file,title,group,'Source','<pre><code>'+esc(text)+'</code></pre>',f'# {title}\n\n```\n{text}\n```\n',raw=raw)
-    def publish(path,title,group,kind,body='',lead='',tour='',markdown='',raw='',entries=()):
-        if tour:
-            for ext in ['png','gif']:
-                if not (out/f'assets/tours/{tour}.{ext}').is_file():raise ValueError(tour)
+            lang=LANGUAGES[Path(name).suffix[1:]]
+            add(name,file,title,group,'Source',f'<pre><code class="language-{lang}">'+esc(text)+'</code></pre>',f'# {title}\n\n```{lang}\n{text}\n```\n',raw=raw)
+    def publish(path,title,group,kind,body='',lead='',markdown='',raw='',entries=()):
         download=next((Path(row['source']).name for row in catalog if row['href']==path),'')
         desc=lead or f'{title} in MiniPerf. Browse the related guides, examples and reference files.'
         page=template.render(download=download,root='../' if '/' in path else '',groups=groups,catalog=catalog,path=path,
-            title=title,group=group,kind=kind,body=body,desc=desc,lead=lead,tour=tour,alt=title+' illustrated in steps',
+            title=title,group=group,kind=kind,body=highlight(body),desc=desc,lead=lead,
             markdown=markdown,raw=raw,entries=entries)
         (out/path).write_text(page)
     for row in catalog:
@@ -228,7 +231,10 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         guides=[r for r in subset if r['kind']=='Guide']
         lead=' · '.join(r['short'] for r in guides)
         hubs.append(('topic-'+group+'.html',label,lead))
-        publish('library/topic-'+group+'.html',label,group,'Topic',lead=lead,tour=tours.get(group,group),entries=subset)
+        key=topics[group]
+        recording,_,caption=guide_clips[key]
+        body='<h2>In the terminal</h2><p>Follow along in '+guide_link(key)+'.</p>'+clip(recording,caption)
+        publish('library/topic-'+group+'.html',label,group,'Topic',body=body,lead=lead,entries=subset)
     featured=tiles([
         ('library/guide-checkout.html','Perform checkout','Turn one instruction into 21 actions and verify the photo.'),
         ('library/guide-local-agents.html','Bring your agent','Connect Claude, Codex, agy or Cursor for compile and runtime.'),

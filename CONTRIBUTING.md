@@ -134,3 +134,7 @@ To reproduce locally, use the same clean build as above. Set `REVIEWED_SHA256` t
 node scripts/ci/qualify-npm.mjs --scoped --public-tag=candidate --sha256="$REVIEWED_SHA256"
 node scripts/ci/qualify-npm.mjs --scoped --public-tag=latest --sha256="$REVIEWED_SHA256"
 ```
+
+## Publish code and recordings
+
+Use the [documentation rules](AGENTS.md#keep-documentation-readable-and-executable) for every new guide, reference and sample. Give each code fence a language and each new source extension a lexer. Verify syntax colors and copy fidelity in the built site. Capture actual command output with a local fixture, label previews and plans precisely, and place the GIF by the relevant command. Check playback, reduced motion, download links and mobile layouts with the [site checks](site/README.md#verify-the-library).
