@@ -1,3 +1,4 @@
+import {K6Exit} from './load/k6-exit.js';
 import {locustPlan,locustTask,locustHook} from './load/locust.js';
 import {shutdownJmeter} from './load/jmeter-shutdown.js';
 import {nativeChildEnvironment,nativeTerminationSignal} from '../graceful-marker.js';
@@ -498,6 +499,8 @@ class NativeLoad implements LifecycleInstance {
     if (!final) return false;
     if (this.childError) throw new Error(`Failed to start ${this.id}: ${this.childError.message}`);
     if(this.code===0 && this.rampBinding) await this.rampBinding.verify();
+    if (this.id === 'k6' && this.code !== null && this.code !== 0)
+      throw new K6Exit(this.code, String(this.config.scenarioId), this.dir);
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
     // Explicit managed iterations are an assignment. The native time limit can
     // end the child successfully before that assignment has been fulfilled.

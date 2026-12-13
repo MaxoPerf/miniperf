@@ -168,6 +168,9 @@ Review every target and action in the start form.
   actor ID, registration ID and expected revision for `run_control` or graceful
   `run_cancel`. Each start, adjustment and stop needs approval. Poll for actual
   capacity or exit. A timeout leaves the effect uncertain.
+- **k6 failures** — Check worker status even when every request succeeded. MiniPerf
+  exit 1 can wrap native k6 exit 99 (threshold) or 108 (abort). Check the abort
+  phase in worker details. Never infer the exit code from script console output.
 - **Chrome** — `--allow-browser-debug ORIGIN` enables `journey_debug_start`.
   Poll `journey_debug_status`. Use `journey_debug_control` with the session ID and
   latest revision to step, resume, pause or cancel. After navigation, inspect

@@ -1,3 +1,4 @@
+import {K6Exit,reportK6Exit} from './executors/load/k6-exit.js';
 import {k6Snapshot} from './executors/load/k6-shortcuts.js';
 import {isJourneyDocument} from './journey/dispatch.js';
 import {takeControlOptions} from './controls/environment.js';
@@ -26,6 +27,9 @@ import { KeyboardInterrupt, runSession, resolveBuiltinPlan, resultSources } from
 
 export async function runCli(options: Arguments, version: string): Promise<number> {
   const ipcOptions=takeControlOptions();
+  const reportNativeExit = process.env.MAXOPERF_K6_EXIT_IPC === '1' &&
+    !!process.env.MAXOPERF_SCENARIO_MANIFEST && !ipcOptions?.sessionId;
+  delete process.env.MAXOPERF_K6_EXIT_IPC;
   const logger = createEarlyLogger({logPath:options.logFile ?? undefined, consoleLevel:options.verbose ? 'debug' : options.quiet ? 'warning' : 'info', verbose: options.verbose});
   const controller = new AbortController();
   const termination = new AbortController();
@@ -147,6 +151,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
         : {status:'completed',exit_code:0,reason:'criterion_stop',criterion:error.position};
     } else if (error instanceof KeyboardInterrupt) verdict = {status:'interrupted',exit_code:1,reason:'interrupt'};
     if (!termination.signal.aborted) {
+      if (reportNativeExit && error instanceof K6Exit) await reportK6Exit(error);
       terminal?.finish(exitCode ? 'failed' : 'completed');
       logger.write(exitCode ? 'error' : 'info',message);
     }

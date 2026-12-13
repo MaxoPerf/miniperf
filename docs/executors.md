@@ -292,6 +292,10 @@ For generated requests, `load-source: yaml` requires explicit positive integers 
 
 A nonzero k6 exit fails the run after MiniPerf drains observations. Look for the native exit code and artifact directory in the error message. A failed HTTP response can still appear in a successful process. Set thresholds or failure criteria to enforce your policy.
 
+Two HTTP 200 responses can still end in a failed run. For example, a threshold of `http_req_failed: ['rate<0']` is impossible to satisfy. MiniPerf exits with 1 and reports native k6 exit 99 for that threshold breach. Native exit 108 indicates a script abort. Check whether it happened in an iteration, during initialization, in setup or in teardown.
+
+When the managed worker supports native exit reporting, check the failed worker’s details in MaxoPerf. With multiple workers, an iteration abort or threshold breach can yield a warning while other workers finish. An abort outside an iteration or in an unknown phase is fatal. Older workers may show only exit 1. Check the MiniPerf log for the native code.
+
 The live reader uses each native HTTP duration point’s status and expected-response tag. For example, an explicitly accepted 418 contributes to both `rc418` and `succ`. A native error or an unexpected response contributes to `fail`. A missing verdict stays unavailable.
 
 A nonempty scenario tag on a completed request establishes at least one active VU. Setup and teardown requests normally carry an empty scenario tag and have a floor of zero. The reader takes the greater of that floor and the first periodic `vus` measurement available from the same process and UTC second. Each controlled worker has its own single-VU process. The configured VU ceiling and the `vus_max` gauge describe capacity.
