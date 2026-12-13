@@ -5,29 +5,22 @@ scenarios:
   guest:
     steps:
       - go: https://demo.maxoperf.com/catalog?category=Books
-      - click: {css: '[data-testid="product-card-eco-handbook"] a:not([aria-hidden])'}
-      - assertText: {css: h1, expected: Eco Handbook}
-      - wait: {css: 'img[alt="Eco Handbook"]', condition: visible, timeout: 15s}
+      - id: book
+        ai: Open Eco Handbook
+        instructions: [maxomart.md]
+      - id: product
+        ai: Check the title and wait up to 15s for the photo
+        instructions: [maxomart.md]
       - id: photo
         ai:
           mode: runtime
           action: assert
-          instruction: Verify the Eco Handbook product photo shows a person facing a mountain lake.
+          instruction: Verify the photo shows a person facing a mountain lake.
       - id: checkout
         ai:
           instruction: Perform checkout
-          directives:
-            - Add one book using add-to-cart. Wait for nav-cart labelled Cart, 1 items. Check cart-subtotal is $73.42.
-            - Follow the checkout link. Use checkout-next for shipping and payment. Verify Review your order before checkout-place-order.
-            - Wait for order-id and assert Order Confirmed! in the order-confirmation heading. These names are data-testid values.
-          formInputs:
-            "#checkout-full-name": Demo Reader
-            "#checkout-address": 123 Test Street
-            "#checkout-city": Portland
-            "#checkout-postal": "97201"
-            "#checkout-country": US
-            "#checkout-card": DEMO-4242
-            "#checkout-expiry": "12/35"
-            "#checkout-cvv": "000"
+          data: synthetic
+          directives: [Guest only, Verify $73.42]
+          instructions: [maxomart.md]
       - storeText: {css: '[data-testid="order-id"]'}
         save: orderId

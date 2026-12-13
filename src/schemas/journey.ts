@@ -309,7 +309,24 @@ function formInputSchema(){
   });
   return schema;
 }
+function syntheticDataSchema(){
+  const schema=formInputSchema();
+  schema.$id='urn:miniperf:journey-project:1.7.0';
+  const defs=schema.$defs as Record<string,{properties: Record<string,unknown>;allOf:unknown[]}>;
+  defs.ai.properties.data={const:'synthetic',description:'Let the compiler propose fictional form values for review and frozen replay.'};
+  defs.ai.allOf.push({
+    if:{anyOf:[{required:['data']}]},
+    then:{not:{anyOf:[...['formInputs','form-inputs','compiled','input','tools'].map(name=>({required:[name]})),
+      {required:['mode'],properties:{mode:{const:'runtime'}}}]}}
+  });
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.7.0' as const,
+    changes:'Allow explicit generation of synthetic public form data at compile time.',
+    schema:syntheticDataSchema(),
+  },
   {
     kind:'project', version:'1.6.0' as const,
     changes:'Bind approved public fixture data to generated form fields by CSS ID.',

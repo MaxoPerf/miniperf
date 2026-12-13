@@ -2220,7 +2220,7 @@ Expect two active AI steps, two `pinned` decisions and one completed iteration. 
 
 ## Compile a guest checkout
 
-The [MaxoMart project](../examples/journey/checkout.yaml) opens Eco Handbook and asks a visual evaluator to inspect its photo. Then the instruction `Perform checkout` uses store directives and eight public demo values. [Connect your agent](local-agents.md) and run these commands with the preview CLI and Chrome.
+The [MaxoMart project](../examples/journey/checkout.yaml) opens Eco Handbook and asks a visual evaluator to inspect its photo. For `Perform checkout`, the agent infers the fields from the [store guide](../examples/journey/maxomart.md) and proposes fictional values at compile time. [Connect your agent](local-agents.md) and run these commands with the preview CLI and Chrome.
 
 ```sh
 miniperf compile examples/journey/checkout.yaml --compile-provider codex
@@ -2228,9 +2228,13 @@ miniperf compile examples/journey/checkout.yaml --compile-provider codex
 miniperf run examples/journey/checkout.yaml --frozen --runtime-provider codex --json
 ```
 
-The [recorded lock](../site/assets/checkout.lock.yaml) contains 21 ordered actions. Fresh compilation can differ. Check the subtotal, all eight field bindings and the single order submission. The photo assertion still calls your visual provider on every run. If confirmation fails after submission, check the order before retrying.
+The recorded checkout expands into 21 ordered actions. Fresh compilation can differ. Check the subtotal, all eight field bindings and the single order submission. The photo assertion still calls your visual provider on every run. If confirmation fails after submission, check the order before retrying.
 
-Use `ai.formInputs` or `ai.form-inputs` for offline generation with public fixtures. Map each simple CSS ID to a literal string. Quote values with leading zeros. Each field must be typed once with its matching value. The compiler sees these values and the lock contains them. Keep credentials and real payment data out of both. Omit the mapping for inline compiled actions, live compilation, tools and runtime AI.
+The singular `instruction` is the goal. The plural `instructions` loads shared Markdown context. Inline `directives` like `Guest only` guide the agent. Review the explicit price assertion to see what the replay enforces.
+
+Use `ai.data: synthetic` with a journey 1.7.0 reader to generate public test data. Review the proposed fields and values before replay. Each generated fill needs a unique simple CSS ID. Values are 1–256 characters with fewer than 12 digits. Use demo payment controls only. The lock saves the chosen values, so frozen runs reuse them. This option is for offline compilation without tools. The source does not need a field map.
+
+For exact values, use `ai.formInputs` or `ai.form-inputs` instead. Map each simple CSS ID to a literal string. Quote values with leading zeros. Each field must be typed once with its matching value. The compiler sees these values and the lock contains them. Keep credentials and real payment data out of both. Omit the mapping for inline compiled actions, live compilation, tools and runtime AI.
 
 ### Compile an instruction on every run
 
@@ -2242,7 +2246,7 @@ Choose `mode: compile-on-run` for fresh resolution on each run. When one instruc
     mode: compile-on-run
     action: [click, assertText, assertText]
     instruction: Reserve a book and check the reservation status and button label
-    directives: [Use both reservation controls]
+    directives: [Check both controls]
 ```
 
 MiniPerf asks the compiler once for the list. It checks the number, order and kind of actions before executing that group or replacing the lock. A single check with two fallback locators still counts as **one** check. The [SDK example](../examples/journey/compile-on-run.mjs) tries an ID and then CSS for the first check. The second uses CSS directly.

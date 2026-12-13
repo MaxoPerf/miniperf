@@ -8,7 +8,7 @@ let calls=0;
 const compileProvider={
   async compile(prompt){
     calls++;
-    assert.match(prompt,/Use both reservation controls\nReserve a book and check the reservation status and button label/);
+    assert.match(prompt,/Check both controls\nReserve a book and check the reservation status and button label/);
     assert.match(prompt,/click, assertText, assertText/);
     return [
       {click:{css:"#reserve"}},

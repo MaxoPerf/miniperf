@@ -2,10 +2,29 @@ version: 1
 compiler: 1.0.0
 scenarios:
   guest:
-    sourceHash: sha256:f571456afd1201e5555cff5f798b459421dab61c0d2106374e4f9512f1770906
+    sourceHash: sha256:460a2f48da74a881181dde5f996ca8f6407d21646d1fad63f6106b1bfef70c87
     steps:
+      - id: book
+        sourceHash: sha256:5f762523c60b6b8efa8e4c53327bae2622725b56ac67442d7e96c5584d4fb23d
+        provider: codex
+        outputHash: sha256:5878bf5b6556e86c3353f496bb6fb93db000a197ce9f5c241e2c3715fdc79800
+        actions:
+          - click:
+              css: '[data-testid="product-card-eco-handbook"] a:not([aria-hidden])'
+      - id: product
+        sourceHash: sha256:2c35bac4300d32f5b35710f59061f5f86a1effcdbce4394ce0da81abc1fa2cb8
+        provider: codex
+        outputHash: sha256:33944366afcceef954b89d19e2fb260ca01c232426133cc93262662538f05072
+        actions:
+          - assertText:
+              css: h1
+              expected: Eco Handbook
+          - wait:
+              css: img[alt="Eco Handbook"]
+              condition: visible
+              timeout: 15s
       - id: checkout
-        sourceHash: sha256:1eee1fa0b6a55a77785600dfb4a27215278c250666140a50684e16e21ef037d3
+        sourceHash: sha256:2a318633ed247f0b2faf8da6a88a5184a9af9cff86713da486a5c6aa5bd5a6f9
         provider: codex
         outputHash: sha256:41903c5909ee3bab9625dfdb39dde3be5a3e705dfba3c07fcf3979890e6a0840
         actions:
@@ -70,3 +89,5 @@ scenarios:
           - assertText:
               css: '[data-testid="order-confirmation"] h1'
               expected: Order Confirmed!
+    dependencyHashes:
+      maxomart.md: f24b0608f002bc684f8499f63a5513cb9c6afd0e4565cb535acfa4babb92c630

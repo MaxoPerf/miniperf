@@ -8,4 +8,4 @@ scenarios:
           mode: compile-on-run
           action: [click, assertText, assertText]
           instruction: Reserve a book and check the reservation status and button label
-          directives: [Use both reservation controls]
+          directives: [Check both controls]

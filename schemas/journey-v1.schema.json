@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.6.0",
+  "$id": "urn:miniperf:journey-project:1.7.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -2933,6 +2933,10 @@
             "maxLength": 8192,
             "pattern": "^(?!.*\\$\\{)[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]+$"
           }
+        },
+        "data": {
+          "const": "synthetic",
+          "description": "Let the compiler propose fictional form values for review and frozen replay."
         }
       },
       "allOf": [
@@ -2962,6 +2966,58 @@
           "then": {
             "not": {
               "anyOf": [
+                {
+                  "required": [
+                    "compiled"
+                  ]
+                },
+                {
+                  "required": [
+                    "input"
+                  ]
+                },
+                {
+                  "required": [
+                    "tools"
+                  ]
+                },
+                {
+                  "required": [
+                    "mode"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "const": "runtime"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "data"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "formInputs"
+                  ]
+                },
+                {
+                  "required": [
+                    "form-inputs"
+                  ]
+                },
                 {
                   "required": [
                     "compiled"

@@ -15,18 +15,27 @@ test('recorded checkout expands one intent into the reviewed lock without contac
   assert.equal(lab.source,await readFile(new URL('../examples/journey/checkout.yaml',import.meta.url),'utf8'));
   const source=join(dir,'checkout.yaml'),expanded=join(dir,'compiled.yaml');
   await writeFile(source,lab.source);
+  await writeFile(join(dir,'maxomart.md'),await readFile(new URL('../examples/journey/maxomart.md',import.meta.url)));
+  const intent=parse(lab.source).scenarios.guest.steps;
+  assert.ok(intent.filter(step=>step.ai).length>intent.length/2);
+  assert.doesNotMatch(lab.source,/formInputs|form-inputs|Demo Reader|DEMO-4242|#checkout-/);
+  assert.equal(intent[4].ai.data,'synthetic');
   await writeFile(expanded,lab.compiled);
   const steps=parse(lab.compiled).scenarios.guest.steps;
-  assert.equal(steps[4].ai.mode,'runtime');
-  assert.equal(steps[5].ai.instruction,'Perform checkout');
-  assert.deepEqual(steps[5].ai.compiled,actions);
+  assert.equal(steps[3].ai.mode,'runtime');
+  assert.equal(steps[4].ai.instruction,'Perform checkout');
+  assert.deepEqual(steps[4].ai.compiled,actions);
   assert.equal(actions.length,21);
   assert.equal(actions.filter(a=>a.click?.css.includes('place-order')).length,1);
   const result=await compileJourney(source,{signal:t.signal,providerId:'codex',compileProvider:{compile:async prompt=>{
-    assert.match(prompt,/Perform checkout/);
+    assert.match(prompt,/MaxoMart guest store/);
+    if(prompt.endsWith('Open Eco Handbook'))return steps[1].ai.compiled;
+    if(prompt.endsWith('for the photo'))return steps[2].ai.compiled;
+    assert.match(prompt,/Guest only\nVerify \$73.42\nPerform checkout/);
+    assert.doesNotMatch(prompt,/Demo Reader|DEMO-4242|123 Test Street/);
     return actions;
   }}});
-  assert.deepEqual(result.generated,['guest.checkout']);
+  assert.deepEqual(result.generated,['guest.book','guest.product','guest.checkout']);
   assert.deepEqual(parse(await readFile(join(dir,'checkout.lock.yaml'),'utf8')),parse(await asset('checkout.lock.yaml')));
   for(const file of [source,expanded]){
     await compileJourney(file,{signal:t.signal});
@@ -37,5 +46,20 @@ test('recorded checkout expands one intent into the reviewed lock without contac
     assert.ok(lab.compiled.split('\n')[scene.line-1]?.trim());
     assert.match(scene.image,/^\.\.\/assets\/shop\/[a-z]+\.jpg$/);
     assert.ok((await asset(scene.image.slice(10))).length>1000);
+  }
+});
+
+test('example directives stay short and leave reusable context in instruction files',async()=>{
+  const {readdir}=await import('node:fs/promises');
+  const root=new URL('../examples/journey/',import.meta.url);
+  for(const name of await readdir(root)){
+    if(!name.endsWith('.yaml'))continue;
+    const project=parse(await readFile(new URL(name,root),'utf8'));
+    JSON.stringify(project,(key,value)=>{
+      if(key==='directives')for(const line of value){
+        assert.ok(line.trim().split(/\s+/).length<=3 && line.length<=24,name+': '+line);
+      }
+      return value;
+    });
   }
 });

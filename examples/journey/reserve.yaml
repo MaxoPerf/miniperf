@@ -1,4 +1,4 @@
-directives: [Check the reservation status]
+directives: [Check status]
 steps:
   - id: submit
     ai: "Click CSS #reserve"

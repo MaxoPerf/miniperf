@@ -341,13 +341,14 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 // Earlier structural schemas accepted any single mapping for a pin. Check
 // only step containers so a payload that resembles a pin stays literal.
-function hasJourneyFormField(project:unknown,inputs=false):boolean {
+function hasJourneyFormField(project:unknown,field:'pin'|'inputs'|'synthetic'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
   function visit(steps:unknown):boolean {
     return Array.isArray(steps)&&steps.some(step=>{
       if(!record(step))return false;
       const pin=record(step.ai)?step.ai.compiled:undefined;
-      return (inputs ? record(step.ai) && ('formInputs' in step.ai || 'form-inputs' in step.ai) :
+      return (field==='synthetic' ? record(step.ai) && Object.hasOwn(step.ai,'data') :
+        field==='inputs' ? record(step.ai) && ('formInputs' in step.ai || 'form-inputs' in step.ai) :
         record(pin)&&['go','press','wait'].some(k=>Object.hasOwn(pin,k)))||
         ['steps','do','then','else'].some(k=>visit(step[k]));
     });
@@ -360,7 +361,8 @@ export function inferVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
-  if(id==='journey-project'&&hasJourneyFormField(value,true))return '1.6.0';
+  if(id==='journey-project'&&hasJourneyFormField(value,'synthetic'))return '1.7.0';
+  if(id==='journey-project'&&hasJourneyFormField(value,'inputs'))return '1.6.0';
   if(id==='journey-project'&&hasJourneyFormField(value))return '1.5.0';
   if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
@@ -402,7 +404,8 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
-  if(id==='journey-project'&&hasJourneyFormField(value,true))return '1.6.0';
+  if(id==='journey-project'&&hasJourneyFormField(value,'synthetic'))return '1.7.0';
+  if(id==='journey-project'&&hasJourneyFormField(value,'inputs'))return '1.6.0';
   if(id==='journey-project'&&hasJourneyFormField(value))return '1.5.0';
   if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
     if(!validate(id,'1.1.0',value).length)return '1.1.0';

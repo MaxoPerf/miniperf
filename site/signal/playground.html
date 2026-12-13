@@ -306,7 +306,8 @@ async function loadCheckout(){
   if(!result.ok)throw Error();
   const data=await result.json(), raw=data.source.split('\n'), plan=data.compiled.split('\n');
   const initial=raw.findIndex(line=>line.includes('Perform checkout'))+1;
-  const expansion=plan.findIndex(line=>line.trim()==='compiled:')+1;
+  const checkoutLine=plan.findIndex(line=>line.includes('Perform checkout'));
+  const expansion=checkoutLine<0?0:plan.findIndex((line,i)=>i>checkoutLine&&line.trim()==='compiled:')+1;
   if(!initial||!expansion||typeof data.commands!=='string'||!data.commands.trim()||
      !Array.isArray(data.scenes)||data.scenes.length!==sample.steps.length||
      data.scenes.some((scene,index)=>!Number.isInteger(scene.line)||!plan[scene.line-1]?.trim()||
@@ -358,9 +359,9 @@ function paintCheckout(){
  $('.label span').textContent=scene?.ai?'Runtime AI  ·  Before cart':active>=0?scene.title:sample.label;
  $('#description strong').textContent=!ready?'Checkout recording':commands?'Run against MaxoMart':active>=0?scene.title:compiled?'21 deterministic actions':'One checkout instruction';
  $('#description p').textContent=!ready?(loading?'Loading the MaxoMart example…':'The example could not load. Retry or select another test.'):
-  commands?'Use the preview CLI. Save the intent as checkout.yaml. These commands use Codex and can submit a demo order. Review the compiled actions before running.':
+  commands?'Download the project for the store guide and preview CLI instructions. Review the generated values before submitting one demo order.':
   active>=0?scene.detail:compiled?'Add to cart → verify $73.42 → fill shipping and payment → review → place order → verify confirmation.':
-  'Compile “Perform checkout” with the store directives and demo values. A separate runtime AI step checks the product photo.';
+  'The AI chooses demo values at compile time. The photo check runs live on each real checkout.';
  $('#scene').textContent=scene?.ai?'Runtime AI · Photo check':'MaxoMart · '+sample.steps[Math.max(active,0)];
  $('#shop').classList.toggle('inspect',!!scene?.ai);
  frame(scene);
