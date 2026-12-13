@@ -4,13 +4,20 @@ scenarios:
     steps:
       - id: receipt
         ai:
-          mode: compiled
-          action: act
           instruction: Open the book, reserve it with Enter and confirm the status
           compiled:
             - go: http://127.0.0.1:41417/record
-            - wait: {css: '#reserve', condition: clickable, timeout: 5s}
-            - press: {css: '#reserve', key: Enter}
+            - wait:
+                locators:
+                  - {by: id, value: reserve-book}
+                  - {by: css, value: '#reserve'}
+                condition: clickable
+                timeout: 5s
+            - press:
+                locators:
+                  - {by: id, value: reserve-book}
+                  - {by: css, value: '#reserve'}
+                key: Enter
             - assertText:
                 locators:
                   - {by: id, value: status}

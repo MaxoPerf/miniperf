@@ -507,6 +507,8 @@ Provider-generated clicks, input and text checks can carry ordered `locators`. T
 
 ### Verify selector and provider behavior
 
+Reviewed `press` and `wait` actions accept ordered locator lists starting with journey schema 1.14.0. Page resolution binds the referenced selectors before validating active and inactive alternatives. Page data supplies selectors only. The step owns the key, condition and duration. A press dispatches once to the first attached match. A visible wait searches for any visible match, and a negative presence wait requires every alternative to be absent. Provider responses and generated locks retain their existing key press and wait shapes. Exercise both live compilation and frozen replay with `test/journey-twins.test.mjs` and `MINIPERF_TEST_CHROME`.
+
 Reads use the first attached alternative. Assertions keep that choice even if a different element would satisfy the expectation. For clicks the driver checks visibility, enabled state, stability and pointer access before dispatch. It uses a hover trial for hit testing because a timed-out click trial can deliver a real event. A slow hover probe alone does not justify choosing the next locator. The driver checks for an obstruction or disappearance before skipping the target. Once the driver sends a click, a failed acknowledgement ends the step. Retrying on a second target could submit an order twice.
 
 From a built checkout, run the same regression cases against installed Chrome and Playwright Firefox.

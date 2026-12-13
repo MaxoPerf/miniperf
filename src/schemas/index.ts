@@ -354,7 +354,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
   if(field==='toolTunnel')return record(project)&&record(project.mcp)&&record(project.mcp.servers)&&
     Object.values(project.mcp.servers).some(server=>record(server)&&Object.hasOwn(server,'tunnel'));
@@ -376,6 +376,8 @@ function hasJourneyFeature(project:unknown,field:'toolTunnel'|'pin'|'inputs'|'sy
         if(field==='synthetic' && Object.hasOwn(step.ai,'data'))return true;
         if(field==='inputs' && ('formInputs' in step.ai || 'form-inputs' in step.ai))return true;
         const pin=step.ai.compiled;
+        if(field==='formLocator'&&(Array.isArray(pin)?pin:[pin]).some(item=>record(item)&&
+          [item.wait,item.press].some(spec=>record(spec)&&('locators' in spec||'target' in spec))))return true;
         if(field==='pin' && record(pin) && ['go','press','wait'].some(k=>Object.hasOwn(pin,k)))return true;
       }
       return ['steps','do','then','else'].some(k=>visit(step[k], inherited));
@@ -423,6 +425,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'formLocator'))return '1.14.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'toolTunnel'))return '1.13.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'resource'))return '1.12.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'lookups'))return '1.11.0';

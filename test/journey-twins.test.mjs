@@ -391,3 +391,123 @@ test('omitting action cannot enable runtime AI or bypass pin checks',async t=>{
     await assert.rejects(compileSteps([step],options),error);
   }
 });
+
+test('ordered wait and press pins use fallback locators and press once after delayed visibility in Chrome',{
+  timeout:45000,skip:!process.env.MINIPERF_TEST_CHROME
+},async t=>{
+  const {createServer}=await import('node:http');
+  const {runJourney}=await import('@maxoperf/miniperf');
+  const {file,options:{signal}}=await setup(t);
+  const server=createServer((req,res)=>res.writeHead(200,{'content-type':'text/html'}).end(`
+    <input id="other"><input id="query"><button>Start</button>
+    <div hidden id="ready">Ready</div><output></output>
+    <script>
+      const marker=document.querySelector('#ready');
+      document.querySelector('button').onclick=()=>setTimeout(()=>marker.hidden=false,250);
+      let presses=0;
+      document.onkeydown=event=>{
+        document.querySelector('output').textContent=[
+          ++presses,event.target.id,event.key,marker.hidden?'early':'ready'
+        ].join(':');
+      };
+    </script>`));
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>server.close());
+  const missing={by:'id',value:'missing'};
+  const wait={locators:[missing,{by:'css',value:'#ready'}],condition:'visible',timeout:'5s'};
+  const press={locators:[{...missing},{by:'id',value:'query'},{by:'css',value:'#other'}],key:'Enter'};
+  const compiled=[
+    {go:'http://127.0.0.1:'+server.address().port+'/'},
+    {click:{css:'button'}},
+    {id:'ready',wait},
+    {id:'submit',press},
+    {id:'receipt',assertText:{css:'output',expected:'1:query:Enter:ready'}}
+  ];
+  const step={id:'form',ai:{instruction:'Wait for the form and submit once',action:'act',mode:'compiled',compiled}};
+  const write=()=>writeFile(file,stringify({browser:{executablePath:process.env.MINIPERF_TEST_CHROME},
+    scenarios:{shop:{steps:[step]}}}));
+  await write();
+  await compileJourney(file,{signal,live:true,trustTools:true});
+  const samples=[];
+  const run=directory=>runJourney(file,{signal,trustTools:true,frozen:true,directory:file+directory,sample:s=>{
+    if(s.sampleKind==='step')samples.push([s.stepLabel,s.outcome]);
+  }});
+  assert.equal((await run('.ok')).completed,1);
+  assert.deepEqual(samples,['form.1','form.2','form.ready','form.submit','form.receipt'].map(id=>[id,'passed']));
+
+  const pageFile=file+'.map';
+  await writeFile(pageFile,stringify({elements:{ready:{locators:wait.locators},submit:{locators:press.locators}}}));
+  const named=structuredClone(step);
+  named.ai.compiled[2].wait={target:'form.ready',condition:'visible',timeout:'5s'};
+  named.ai.compiled[3].press={target:'form.submit',key:'Enter'};
+  await writeFile(file,stringify({pages:{form:'shop.yaml.map'},browser:{executablePath:process.env.MINIPERF_TEST_CHROME},
+    scenarios:{shop:{steps:[named]}}}));
+  await compileJourney(file,{signal});
+  samples.length=0;
+  assert.equal((await run('.named')).completed,1);
+  assert.deepEqual(samples,['form.1','form.2','form.ready','form.submit','form.receipt'].map(id=>[id,'passed']));
+
+  // An absent fallback must time out on this child, before pressing any keys.
+  wait.locators[1].value='#never';
+  wait.timeout='150ms';
+  await write();
+  await compileJourney(file,{signal});
+  samples.length=0;
+  await assert.rejects(run('.timeout'),/Browser wait: timed out after 150ms/);
+  assert.deepEqual(samples,[['form.1','passed'],['form.2','passed'],['form.ready','failed_error_code']]);
+});
+
+test('both active and inactive wait and press pins validate the entire locator list before compilation',async t=>{
+  const {file,put,options}=await setup(t);
+  const first={by:'id',value:'first'};
+  for(const mode of ['compiled','runtime']){
+    for(const [kind,fields] of [['wait',{condition:'visible',timeout:'5s'}],['press',{key:'Enter'}]]){
+      const valid={locators:[first,{by:'css',value:'#alternate'}],...fields};
+      const pin=spec=>({id:'group',ai:{mode,action:'act',instruction:'Use the form',compiled:[
+        {click:{css:'button'}},{[kind]:spec}
+      ]}});
+      await put(pin(valid));
+      assert.equal(planJourney(file,{explain:true})[0].resolution[0].compiled,mode==='compiled'?'active':'inactive');
+      for(const spec of [
+        {...valid,locators:[]},
+        {...valid,locators:[first,{by:'id',value:''}]},
+        {...valid,locators:[first,{by:'unsupported',value:'x'}]},
+        {...valid,locators:[first,{by:'css',value:'#other',extra:true}]},
+        {...valid,css:'#duplicate'},
+        {...valid,target:{css:'#duplicate'}},
+        {...valid,call:'tools.submit'},
+        kind==='wait'?{...valid,timeout:'-1s'}:{...valid,key:''},
+        kind==='wait'?{...valid,condition:'unknown'}:{...valid,key:42},
+      ]){
+        const step=pin(spec);
+        await put(step);
+        assert.throws(()=>planJourney(file),/compiled|locator/);
+        await assert.rejects(compileSteps([step],options),/compiled|locator/);
+      }
+    }
+  }
+});
+
+test('named wait and press targets preserve page fallbacks and reject selector overrides',async t=>{
+  const {file}=await setup(t);
+  const locators=[{by:'id',value:'old'},{by:'css',value:'#reserve'}];
+  await writeFile(file+'.map',stringify({elements:{reserve:{locators}}}));
+  const target='form.reserve';
+  const write=async (mode,compiled)=>writeFile(file,stringify({
+    pages:{form:'shop.yaml.map'},scenarios:{shop:{steps:[
+      {ai:{instruction:'Reserve',mode,action:'act',compiled}}
+    ]}}
+  }));
+  const pins=[{wait:{target,condition:'clickable',timeout:'5s'}},{press:{target,key:'Enter'}}];
+  for(const mode of ['compiled','runtime']){
+    await write(mode,pins);
+    const plan=planJourney(file,{explain:true})[0];
+    assert.deepEqual(plan.pageUses.map(use=>use.target),[target,target]);
+    assert.equal(plan.resolution[0].compiled,mode==='compiled'?'active':'inactive');
+    for(const bad of [{wait:{target,css:'other'}},{press:{target,key:'Enter',locators}},
+        {wait:{target,key:'Space'}},{press:{target,timeout:'1s',key:'Enter'}}]){
+      await write(mode,[bad]);
+      assert.throws(()=>planJourney(file),/compiled page target/);
+    }
+  }
+});

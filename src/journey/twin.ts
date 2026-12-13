@@ -25,6 +25,10 @@ export const timedWait=(text:z.ZodString)=>z.strictObject({
   timeout: z.string().regex(/^[1-9][0-9]{0,4}(ms|s)$/),
 });
 export const keyPress=(text:z.ZodString)=>z.strictObject({ press: z.strictObject({ css: text, key: text }) });
+// Reviewed alternatives are source-owned. Keep generated actions and the lock
+// reader on their existing provider contract.
+export const fallbackWait=timedWait(text).omit({css:true}).extend({locators});
+export const fallbackPress=z.strictObject({locators,key:text});
 const destination=text.refine(value=>{
   try {
     const url=new URL(value);
@@ -32,7 +36,8 @@ const destination=text.refine(value=>{
   } catch {return false;}
 });
 const twin=z.union([
-  z.strictObject({go:destination}),keyPress(text),z.strictObject({wait:z.union([single,timedWait(text)])}),
+  z.strictObject({go:destination}),keyPress(text),z.strictObject({press:fallbackPress}),
+  z.strictObject({wait:z.union([twinTarget,timedWait(text),fallbackWait])}),
   z.strictObject({click:twinTarget}),
   z.strictObject({type:z.union([
     z.strictObject({target:single,value:text}),z.strictObject({css:text,value:text}),z.strictObject({locators,text}),z.strictObject({locators,value:text})

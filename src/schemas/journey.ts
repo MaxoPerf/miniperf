@@ -1,5 +1,5 @@
 import {withYamlAliases} from './yaml-aliases.js';
-import {generatedKinds,maxCompiledActions} from '../journey/twin.js';
+import {fallbackPress,fallbackWait,generatedKinds,locators,maxCompiledActions} from '../journey/twin.js';
 import { archiveSchema, lockSchema, originalLockSchema } from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
@@ -399,7 +399,32 @@ function tunnelServerSchema(){
   (schema.$defs as Record<string,unknown>).server=withYamlAliases(definition);
   return schema;
 }
+function formLocatorSchema(){
+  const schema=tunnelServerSchema();
+  schema.$id='urn:miniperf:journey-project:1.14.0';
+  // Older structural schemas already accepted open mappings. Offer explicit
+  // editor completions while retaining the legacy forms for older projects.
+  const page=z.string().min(1);
+  const target=z.strictObject({target:page});
+  const pin=z.strictObject({
+    id:z.string().optional(),
+    wait:z.union([z.strictObject({locators}),fallbackWait,target,fallbackWait.omit({locators:true}).extend({target:page})])
+  }).or(z.strictObject({
+    id:z.string().optional(),
+    press:z.union([fallbackPress,fallbackPress.omit({locators:true}).extend({target:page})])
+  }));
+  const {$schema,...choice}=z.toJSONSchema(pin);
+  const compiled=(schema.$defs as {ai:{properties:{compiled:{anyOf:Shape[];description:string}}}}).ai.properties.compiled;
+  compiled.anyOf.push(choice,{...list({anyOf:[choice,withYamlAliases(compiledItem),formItem]}),minItems:1,maxItems:maxCompiledActions});
+  compiled.description='Use ordered locators or a named page target for reviewed waits and key presses. A press dispatches once.';
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.14.0' as const,
+    changes:'Allow reviewed waits and key presses to use ordered locator lists or named page elements.',
+    schema:formLocatorSchema(),
+  },
   {
     kind:'project', version:'1.13.0' as const,
     changes:'Bind MCP servers to named tunnel origins and fixed paths.',

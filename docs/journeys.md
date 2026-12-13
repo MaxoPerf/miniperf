@@ -2482,7 +2482,7 @@ Inspect the instruction and directives before sending them to any provider. A pr
 
 ### Replay a reviewed form without a provider
 
-Use [reviewed-form.yaml](../examples/journey/reviewed-form.yaml) with a journey 1.5.0 reader. Start the library server in a separate terminal with `node examples/journey/server.mjs`, then run these commands from the repository root.
+Use [reviewed-form.yaml](../examples/journey/reviewed-form.yaml) with a journey 1.14.0 or newer reader. Start the library server in a separate terminal with `node examples/journey/server.mjs`, then run these commands from the repository root.
 
 ```sh
 miniperf compile examples/journey/reviewed-form.yaml --json
@@ -2490,6 +2490,24 @@ miniperf run examples/journey/reviewed-form.yaml --frozen --json
 ```
 
 The example opens a book, waits for the reservation button, presses Enter and runs two text checks. Expect five steps and one completed iteration with zero failures. Neither command needs a model key.
+
+The first selector in each list deliberately misses. The second matches the button. The wait checks for a clickable button. The key press picks the first attached match in list order and sends Enter once. A failed key press stops the test. MiniPerf never retries it on another element.
+
+```yaml
+- wait:
+    locators:
+      - {by: id, value: reserve-book}
+      - {by: css, value: '#reserve'}
+    condition: clickable
+    timeout: 5s
+- press:
+    locators:
+      - {by: id, value: reserve-book}
+      - {by: css, value: '#reserve'}
+    key: Enter
+```
+
+Inside a reviewed `compiled` list, use `wait: {locators: [...]}` for a visible wait with the browser timeout. For a shared page element that defines CSS or a locator list, use `press: {target: form.reserve, key: Enter}` and `wait: {target: form.reserve, condition: clickable, timeout: 5s}`. Choose one selector source per action. For MaxoPerf CLI imports, keep at most eight locators per action. The editor can also reuse an existing saved page element for an active compiled sequence. Use inline selectors to retain the sequence as a runtime alternative.
 
 ### Save a frozen copy
 

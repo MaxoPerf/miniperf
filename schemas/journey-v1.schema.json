@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.13.0",
+  "$id": "urn:miniperf:journey-project:1.14.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -3102,9 +3102,797 @@
               },
               "minItems": 1,
               "maxItems": 40
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "wait": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "locators": {
+                              "minItems": 1,
+                              "maxItems": 100,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "by": {
+                                    "type": "string",
+                                    "enum": [
+                                      "id",
+                                      "name",
+                                      "css",
+                                      "xpath",
+                                      "linktext"
+                                    ]
+                                  },
+                                  "value": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 8192
+                                  }
+                                },
+                                "required": [
+                                  "by",
+                                  "value"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "locators"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "condition": {
+                              "type": "string",
+                              "enum": [
+                                "visible",
+                                "notvisible",
+                                "present",
+                                "notpresent",
+                                "clickable"
+                              ]
+                            },
+                            "timeout": {
+                              "type": "string",
+                              "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                            },
+                            "locators": {
+                              "minItems": 1,
+                              "maxItems": 100,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "by": {
+                                    "type": "string",
+                                    "enum": [
+                                      "id",
+                                      "name",
+                                      "css",
+                                      "xpath",
+                                      "linktext"
+                                    ]
+                                  },
+                                  "value": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 8192
+                                  }
+                                },
+                                "required": [
+                                  "by",
+                                  "value"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "condition",
+                            "timeout",
+                            "locators"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "target": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "target"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "condition": {
+                              "type": "string",
+                              "enum": [
+                                "visible",
+                                "notvisible",
+                                "present",
+                                "notpresent",
+                                "clickable"
+                              ]
+                            },
+                            "timeout": {
+                              "type": "string",
+                              "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                            },
+                            "target": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "condition",
+                            "timeout",
+                            "target"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "wait"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "press": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "locators": {
+                              "minItems": 1,
+                              "maxItems": 100,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "by": {
+                                    "type": "string",
+                                    "enum": [
+                                      "id",
+                                      "name",
+                                      "css",
+                                      "xpath",
+                                      "linktext"
+                                    ]
+                                  },
+                                  "value": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 8192
+                                  }
+                                },
+                                "required": [
+                                  "by",
+                                  "value"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "key": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 8192
+                            }
+                          },
+                          "required": [
+                            "locators",
+                            "key"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 8192
+                            },
+                            "target": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "key",
+                            "target"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "press"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "wait": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "locators": {
+                                    "minItems": 1,
+                                    "maxItems": 100,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "by": {
+                                          "type": "string",
+                                          "enum": [
+                                            "id",
+                                            "name",
+                                            "css",
+                                            "xpath",
+                                            "linktext"
+                                          ]
+                                        },
+                                        "value": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 8192
+                                        }
+                                      },
+                                      "required": [
+                                        "by",
+                                        "value"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "locators"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "condition": {
+                                    "type": "string",
+                                    "enum": [
+                                      "visible",
+                                      "notvisible",
+                                      "present",
+                                      "notpresent",
+                                      "clickable"
+                                    ]
+                                  },
+                                  "timeout": {
+                                    "type": "string",
+                                    "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                                  },
+                                  "locators": {
+                                    "minItems": 1,
+                                    "maxItems": 100,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "by": {
+                                          "type": "string",
+                                          "enum": [
+                                            "id",
+                                            "name",
+                                            "css",
+                                            "xpath",
+                                            "linktext"
+                                          ]
+                                        },
+                                        "value": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 8192
+                                        }
+                                      },
+                                      "required": [
+                                        "by",
+                                        "value"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "timeout",
+                                  "locators"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "target": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "target"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "condition": {
+                                    "type": "string",
+                                    "enum": [
+                                      "visible",
+                                      "notvisible",
+                                      "present",
+                                      "notpresent",
+                                      "clickable"
+                                    ]
+                                  },
+                                  "timeout": {
+                                    "type": "string",
+                                    "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                                  },
+                                  "target": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "timeout",
+                                  "target"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "wait"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "press": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "locators": {
+                                    "minItems": 1,
+                                    "maxItems": 100,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "by": {
+                                          "type": "string",
+                                          "enum": [
+                                            "id",
+                                            "name",
+                                            "css",
+                                            "xpath",
+                                            "linktext"
+                                          ]
+                                        },
+                                        "value": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 8192
+                                        }
+                                      },
+                                      "required": [
+                                        "by",
+                                        "value"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "key": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 8192
+                                  }
+                                },
+                                "required": [
+                                  "locators",
+                                  "key"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 8192
+                                  },
+                                  "target": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "target"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "press"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "click": {
+                        "anyOf": [
+                          {
+                            "type": "object"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        ]
+                      },
+                      "type": {
+                        "type": "object"
+                      },
+                      "storeText": {
+                        "anyOf": [
+                          {
+                            "type": "object"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        ]
+                      },
+                      "store-text": {
+                        "anyOf": [
+                          {
+                            "type": "object"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        ]
+                      },
+                      "storeValue": {
+                        "anyOf": [
+                          {
+                            "type": "object"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        ]
+                      },
+                      "store-value": {
+                        "anyOf": [
+                          {
+                            "type": "object"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        ]
+                      },
+                      "assertText": {
+                        "type": "object"
+                      },
+                      "assert-text": {
+                        "type": "object"
+                      },
+                      "assertValue": {
+                        "type": "object"
+                      },
+                      "assert-value": {
+                        "type": "object"
+                      },
+                      "assertTitle": {
+                        "type": "object"
+                      },
+                      "assert-title": {
+                        "type": "object"
+                      },
+                      "assertPageContains": {
+                        "type": "object"
+                      },
+                      "assert-page-contains": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false,
+                    "oneOf": [
+                      {
+                        "required": [
+                          "click"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "type"
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "storeText"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "store-text"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "storeValue"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "store-value"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "assertText"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "assert-text"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "assertValue"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "assert-value"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "assertTitle"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "assert-title"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "assertPageContains"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "assert-page-contains"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ],
+                    "allOf": [
+                      {
+                        "not": {
+                          "required": [
+                            "storeText",
+                            "store-text"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "storeValue",
+                            "store-value"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "assertText",
+                            "assert-text"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "assertValue",
+                            "assert-value"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "assertTitle",
+                            "assert-title"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "assertPageContains",
+                            "assert-page-contains"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "go": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "press": {
+                        "type": "object"
+                      },
+                      "wait": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false,
+                    "oneOf": [
+                      {
+                        "required": [
+                          "go"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "press"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "wait"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 40
             }
           ],
-          "description": "Pin reviewed actions in order, including go, press and wait. Use locators for alternatives within one action."
+          "description": "Use ordered locators or a named page target for reviewed waits and key presses. A press dispatches once."
         },
         "input": {},
         "tools": {

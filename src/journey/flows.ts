@@ -337,7 +337,8 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     const {id,...fields}=item;
     if(Object.keys(fields).length!==1)return item;
     const [action,field]=Object.entries(fields)[0];
-    if(!['click','storeText','storeValue','type','assertText','assertValue'].includes(action))return item;
+    if(!['click','storeText','storeValue','type','assertText','assertValue','wait','press'].includes(action))return item;
+    if((action==='wait'||action==='press')&&!record(field))return item;
     const target=record(field)?field.target:field;
     const locator=pageLocator(target,path);
     if(!locator)return item;
@@ -347,7 +348,12 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
     delete details.target;
     const value=parsed.data;
     let resolved:Fields=value;
-    if(action==='type'||action==='assertText'||action==='assertValue'){
+    if(action==='wait'||action==='press'){
+      const allowed=action==='wait'?['condition','timeout']:['key'];
+      if(Object.keys(details).some(key=>!allowed.includes(key)))
+        throw Error('Unexpected fields alongside compiled page target');
+      resolved={...value,...details};
+    }else if(action==='type'||action==='assertText'||action==='assertValue'){
       const key=action==='type'?'value':'expected';
       if(Object.keys(details).length!==1||!Object.hasOwn(details,key))
         throw Error('Expected only '+key+' alongside compiled page target');
