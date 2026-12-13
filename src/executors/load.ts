@@ -20,7 +20,7 @@ import { jmeterThroughputPlugin, jmeterCommonPlugin, jmeterConcurrencyPlugin, ty
 import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
-import { mkdir, mkdtemp, open, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, readdir, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
@@ -189,7 +189,7 @@ class NativeLoad implements LifecycleInstance {
   async prepare(): Promise<void> {
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','scenario-ref','scenarioRef','artifactStem','env','runId','sessionId','runnerId','live-control','delay','start-at','concurrency','iterations','hold-for','ramp-up','throughput'];
     if (this.id === 'jmeter') accepted.push('scenarioCatalog','fileSearchPaths','functionalMode','distributed');
-    if (this.id === 'k6') accepted.push('steps','load-source');
+    if (this.id === 'k6') accepted.push('steps','load-source','files');
     if (this.id === 'locust') accepted.push('master','workers');
     if (this.id === 'molotov') accepted.push('processes','fail-on-error');
     const unknown=Object.keys(this.config).filter(key => !accepted.includes(key));
@@ -251,6 +251,16 @@ class NativeLoad implements LifecycleInstance {
     if (typeof selected !== 'string' || !selected) throw new Error(`Invalid ${this.id} executable path`);
     this.binary = selected;
     const script = scenario.script;
+    if(this.id==='k6'&&this.config.files!==undefined){
+      const files=this.config.files;
+      if(typeof script!=='string'||!Array.isArray(files)||!files.length)
+        throw Error('k6 execution.files requires a native script and a list of input files');
+      const project=typeof this.config.projectDir==='string'?this.config.projectDir:this.owner.provenance?.source??process.cwd();
+      for(const path of files){
+        if(typeof path!=='string'||!path||!(await stat(resolve(project,path))).isFile())
+          throw Error('Expected a regular k6 input file');
+      }
+    }
     const k6Iterations = this.id==='k6' && script===undefined && this.config['load-source']!==undefined
       ? k6GeneratedIterations(this.config,this.executionEnv) : undefined;
     const root = typeof this.config.artifactsDir === 'string' ? this.config.artifactsDir : tmpdir();

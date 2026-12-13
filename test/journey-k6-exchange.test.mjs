@@ -100,7 +100,7 @@ test('generated k6 requires explicit YAML ownership, bounded counts and literal 
   }
   for(const execution of [{concurrency:10001},{env:{TARGET:url}},{'hold-for':'1s'},{'ramp-up':'1s'}])await reject(execution);
   await reject({'load-source':undefined},{script:'native.js',headers:undefined});
-  await reject({},{script:'native.js',requests:undefined,headers:undefined});
+  await reject({files:['items.csv']});
   for(const scenario of [{script:'native.js'},{env:{TEST_VALUE:'x'}},{'load-source':'yaml'},{requests:[]}])await reject({},scenario);
   for(const request of ['/relative','ftp://shop.invalid','https://user@shop.invalid','https://shop.invalid/${ID}',
     null,{url,method:'BAD METHOD'},{url,body:{}},{url,label:'${ID}'},{url,body:'${ID}'},{url,'body-file':'native.js'}]){
@@ -261,4 +261,62 @@ test('portable groups bound depth and keep controller settings specific to JMete
   await pack();
   scenario.requests=[{transaction:'Too deep',do:scenario.requests}];
   await assert.rejects(pack(),/deeply nested/);
+});
+
+test('native k6 and generated JMeter share a pinned dataset across worker assignments',async t=>{
+  const {root,file,archive}=await workspace(t);
+  const csv='item\natlas\nnovel\n';
+  const config={
+    execution:[
+      {executor:'k6',scenario:'shop',loadSource:'yaml',files:['items.csv'],concurrency:3,iterations:2},
+      {executor:'jmeter',scenario:'books',concurrency:2,iterations:2},
+    ],
+    scenarios:{
+      shop:{script:'books.js'},
+      books:{dataSources:[{path:'items.csv',quoted:true,loop:false,randomOrder:false,variableNames:'item',delimiter:','}],
+        requests:[url+'?item=${item}']},
+    },
+  };
+  await writeFile(file,stringify(config));
+  await writeFile(join(root,'books.js'),"const items=open('./items.csv');");
+  await writeFile(join(root,'items.csv'),csv);
+  await writeFile(join(root,'private.csv'),'password\nno\n');
+  const {revision,assets}=previewJourneyBundle(file);
+  assert.deepEqual(assets.map(a=>a.path),['books.js','items.csv','shop.yaml']);
+  await packJourney(file,archive,revision);
+  await writeFile(join(root,'items.csv'),'item\nnew\n');
+  assert.notEqual(previewJourneyBundle(file).revision,revision);
+  const {plan}=await inspectFrozenJourneyBundle(archive,revision);
+  assert.equal(plan.maxWorkers,2);
+  await unpackJourney(archive,join(root,'copy'),revision);
+  assert.equal(await readFile(join(root,'copy/items.csv'),'utf8'),csv);
+  config.scenarios.books={'data-sources':['items.csv'],requests:[url]};
+  delete config.execution[0].loadSource;
+  await writeFile(file,stringify(config));
+  assert.doesNotThrow(()=>previewJourneyBundle(file));
+});
+
+test('reject invalid, unreviewed and private load datasets before transfer',async t=>{
+  const {root,file}=await workspace(t);
+  for(const name of ['items.csv','Items.csv','books.js','file.txt'])await writeFile(join(root,name),'item\natlas\n');
+  await writeFile(join(root,'private.csv'),'item,"password"\natlas,private\n');
+  for(const executor of ['k6','jmeter','locust']){
+    const bad=[[],null,'items.csv',['items.csv','Items.csv'],['items.csv','items.csv'],['private.csv'],['file.txt'],['../items.csv'],['missing.csv']];
+    if(executor==='k6')bad.push([{path:'items.csv'}]);
+    if(executor==='locust')bad.push(['items.csv']);
+    if(executor==='jmeter'){
+      for(const field of [{loop:0},{quoted:'true'},{variableNames:'item,password'},{delimiter:null},{randomOrder:3},{extra:true},{randomOrder:true,'random-order':false}]){
+        bad.push([{path:'items.csv',...field}]);
+      }
+    }
+    for(const files of bad){
+      const config=project(executor);
+      if(executor==='k6'){
+        config.execution[0].files=files;
+        config.scenarios.catalog={script:'books.js'};
+      }else config.scenarios.catalog.dataSources=files;
+      await writeFile(file,stringify(config));
+      assert.throws(()=>previewJourneyBundle(file),Error,executor+' '+JSON.stringify(files));
+    }
+  }
 });

@@ -114,6 +114,10 @@ When combining workload files, MiniPerf merges repeated instances of `install-ch
 
 Preserve `transaction` and its ordered `do` list when editing load projects. Generated k6 and Locust run the leaves, while JMeter retains transaction controllers. Count Locust iterations as request slots. For portable test plans, check every nested request against the configured origin before packing.
 
+Before sharing a portable load project, inspect `miniperf project pack FILE.yaml --json` and review each asset. For a native k6 script, give the scenario one field, `script`, naming the adjacent `.js` file. List all required CSVs once on its execution, for example `files: [items.csv]`. Use `loadSource: yaml` or omit it. Generated k6 requests require `loadSource: yaml` and reject `files`. For generated JMeter set scenario `dataSources: [items.csv]` or use mappings with `path`, `delimiter`, `variableNames`, `quoted`, `loop` and `randomOrder` as needed. Keep `${item}` in an absolute request URL without `defaultAddress`. Never silently discard a CSV or replace substitutions with constants to pass validation.
+
+List only explicit adjacent UTF-8 `.csv` files. Every worker reads the whole dataset independently. Do not promise globally unique rows. Check the target in `examples/load-lab/k6.js` or `examples/load-lab/jmeter.yaml` before remote execution. The lab uses loopback. Replace it with an authorized reachable target, recheck the script's assertions and review the new revision. See [portable CSV inputs](../docs/journeys.md#package-csv-inputs-for-k6-and-jmeter).
+
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's
 spelling in edits and use exact source paths. Reject both spellings in one mapping,
 even with equal values. Never rename user data, headers, tool arguments, enum

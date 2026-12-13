@@ -57,10 +57,12 @@ The [load lab](../../examples/load-lab/server.mjs) uses a separate YAML per exec
 
 | Lab file | What to change in a separate portable copy |
 | --- | --- |
-| [jmeter.yaml](../../examples/load-lab/jmeter.yaml) | Replace CSV input and variable expansion with a generated request list using literal public values. A JMX script or live control also prevents packaging. |
-| [k6.yaml](../../examples/load-lab/k6.yaml) | The script opens a CSV that the packer cannot include. Use a self-contained adjacent JavaScript file as in the mixed example. Reserve `loadSource: yaml` for [generated k6 requests](../../examples/mixed-load/requests.yaml) in the portable format. |
+| [jmeter.yaml](../../examples/load-lab/jmeter.yaml) | Keep the generated requests and `dataSources`. Change the loopback origin in the absolute URL and retain `?item=${item}`. Omit `defaultAddress` for this substitution. JMX and live control stay local. |
+| [k6.yaml](../../examples/load-lab/k6.yaml) | Keep `loadSource: yaml` and `files: [items.csv]` on the execution. Change the loopback URL inside [k6.js](../../examples/load-lab/k6.js). Choose a service that returns the item ID in the HTML expected by the script. |
 | [locust.yaml](../../examples/load-lab/locust.yaml) | Replace the Python script and live timing with [generated requests](../../examples/mixed-load/locust.yaml), concurrency and fixed iterations. Verify the Locust worker capability. |
 | [Gatling](../../examples/load-lab/gatling.yaml), [Playwright](../../examples/load-lab/playwright.yaml) and [Selenium](../../examples/load-lab/selenium.yaml) | These executor scripts run locally. Reauthor supported browser or HTTP behavior as a native journey for managed replay. |
+
+Both finite lab plans can be packed as supplied for offline inspection. Each uses one user, so inspect with `--workers 1`. The [data file](../../examples/load-lab/items.csv) must sit beside the YAML. Each worker receives the complete file and reads it independently. With more than one worker, the same book can appear on each worker. The lab server listens only on loopback. Review the changed target and repack before uploading.
 
 The portable load format accepts only `execution` and `scenarios` at the root. Keep local tool settings outside this file. Managed load plans cannot use runtime AI, workspace secret references, tunnel references or public environment bindings.
 

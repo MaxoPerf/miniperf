@@ -1228,7 +1228,7 @@ scenarios:
 
 **Check the load before running.** Portable generated k6 requires `loadSource: yaml` on the execution and positive integer `concurrency` and `iterations`. Three users share 3 × 4 = 12 iterations. Each iteration calls both endpoints, giving 24 requests against this fixture. Omitting `loadSource` keeps the older local budget of four iterations total and prevents packing. See [k6 scheduling](executors.md#count-generated-k6-requests).
 
-For portable generated k6, use a URL string for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials, substitutions and execution `env`. To pack an authored k6 script instead, keep `script` in the scenario and omit `loadSource` from its execution.
+For portable generated k6, use a URL string for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials, substitutions and execution `env`. For an authored k6 script, put `script` in the scenario. Its execution may omit `loadSource` or set it to `yaml`. Declare [CSV inputs](#package-csv-inputs-for-k6-and-jmeter) explicitly.
 
 ### Group requests in portable load tests
 
@@ -1310,6 +1310,77 @@ Look for `plan.version` equal to 2. Read `workers[].executions[].totalIterations
 
 Before [managed execution](#register-and-launch-a-managed-revision), replace the loopback `defaultAddress` with an authorized origin reachable from the workers. Review the new revision and verify that the API and worker build support generated k6 requests, scenario headers and shared origins. Local inspection starts no workers.
 
+## Package CSV inputs for k6 and JMeter
+
+The [k6 script](../examples/load-lab/k6.js) and [generated JMeter plan](../examples/load-lab/jmeter.yaml) use the same [items.csv](../examples/load-lab/items.csv). Each plan runs one user twice. The fixture accepts book IDs `atlas` and `novel`. Keep the files together under `examples/load-lab`.
+
+| Plan | CSV declaration | Files to expect in the manifest |
+| --- | --- | --- |
+| [Native k6](../examples/load-lab/k6.yaml) | `files: [items.csv]` alongside `iterations` on the execution. The script calls `open('./items.csv')`. | `k6.yaml`, `k6.js`, `items.csv` |
+| [Generated JMeter](../examples/load-lab/jmeter.yaml) | `dataSources` alongside `requests` in the scenario. Use a string filename or a mapping with `path`. | `jmeter.yaml`, `items.csv` |
+
+For a local npm installation, run the following from the directory containing `examples`. With a global install, use `miniperf` in place of `npx miniperf`. Packing reads the files without running the script or contacting the target.
+
+```sh
+npm install --save-dev --save-exact @maxoperf/miniperf
+npx miniperf project pack examples/load-lab/k6.yaml --json
+npx miniperf project pack examples/load-lab/jmeter.yaml --json
+```
+
+Check the manifest against the table. To inspect the k6 package, replace `REVISION` with its full revision hash. Choose a new output file. For JMeter, use its own YAML, hash and output filename.
+
+```sh
+npx miniperf project pack examples/load-lab/k6.yaml --revision REVISION --output books-k6.json
+npx miniperf project inspect books-k6.json --revision REVISION --frozen --workers 1 --json
+```
+
+Both plans have room for one worker. Expect two planned iterations. A different CSV changes the revision, so review all rows before approving the new package. The archive contains the full data. Use public synthetic values and keep credentials out of filenames, headers and records.
+
+### Choose the CSV declaration
+
+For native k6, the execution can include `loadSource: yaml` to make the schedule explicit. Give the scenario a single `script` key pointing to an adjacent JavaScript file. The packer does not discover files by evaluating `open()` or following imports. A missing declaration can produce a package that fails when the script runs.
+
+```yaml
+execution:
+  - executor: k6
+    scenario: books
+    loadSource: yaml
+    concurrency: 1
+    iterations: 2
+    files: [items.csv]  # Explicit package dependencies
+scenarios:
+  books:
+    script: k6.js
+```
+
+For generated JMeter, `dataSources: [items.csv]` uses the load defaults, including row recycling. Use a mapping for a finite input. This scenario uses the header row for the variable name.
+
+```yaml
+execution:
+  - executor: jmeter
+    scenario: books
+    concurrency: 1
+    iterations: 2
+scenarios:
+  books:
+    dataSources:
+      - path: items.csv
+        loop: false  # Stop this thread at end of file
+    requests:
+      - url: http://127.0.0.1:8787/?item=${item}
+        label: Find book
+```
+
+A JMeter mapping accepts `path`, string `delimiter` and `variableNames`, and booleans `loop`, `quoted` and `randomOrder`. See [JMeter CSV options](jmeter-csv.md). To substitute a column in the URL, keep the origin literal and omit `defaultAddress`. A portable plan with `defaultAddress` requires literal request URLs. Generated k6 and Locust lists accept neither kind of CSV declaration.
+
+### Review file paths and worker behavior
+
+- List each CSV once per declaration. Use a plain filename such as `items.csv`, next to the YAML. Use letters, digits, underscores, hyphens and interior dots. The suffix must be `.csv`. Directories, URL downloads, globs, generated paths, symbolic links and hard links are excluded.
+- Use regular UTF-8 files. The portable load bundle allows up to 100 distinct assets besides the YAML, including scripts. Avoid names that differ only by case. The combined decoded size limit is 16 MiB including the entry file.
+- Every worker receives the complete dataset. The worker split divides the workload without partitioning CSV rows. JMeter threads share a sequential cursor within one process. A separate worker starts its own cursor. The k6 lab uses each virtual user's `__ITER`. Repeated IDs are possible even with `loop: false` on JMeter.
+- For local execution, start `node examples/load-lab/server.mjs` and run `npx miniperf -n examples/load-lab/k6.yaml` or `npx miniperf -n examples/load-lab/jmeter.yaml` in another terminal. Check the server log for both IDs. Stop the fixture with Ctrl+C.
+- The lab binds only to loopback. Before a remote run, change the target in `k6.js` or the JMeter request to an authorized endpoint reachable from every worker. Check the response format and local run again. Review the new revision and use a deployment that supports these assets.
+
 ## Package JMeter requests and k6 together
 
 The [mixed example](../examples/mixed-load/load.yaml) runs one user per scenario for two iterations each. JMeter reads the request list. k6 runs [purchase.js](../examples/mixed-load/purchase.js) with the target from its execution row. Both point to the local library fixture.
@@ -1340,7 +1411,7 @@ Preview the files and revision without starting a load test.
 miniperf project pack examples/mixed-load/load.yaml --json
 ```
 
-You should see only `load.yaml` and `purchase.js`. Packing reads the script without running it. Changing either file changes the revision. Keep each script beside the YAML. Use self-contained scripts and review their contents before sharing. Only `TARGET` and `TEST_*` string values are supported in the k6 environment. Keep secrets out of both files.
+You should see only `load.yaml` and `purchase.js`. Packing reads the script without running it. Changing either file changes the revision. Keep each script beside the YAML. Review the script and [declare any CSV files](#package-csv-inputs-for-k6-and-jmeter) before sharing. Only `TARGET` and `TEST_*` string values are supported in the k6 environment. Keep secrets out of both files.
 
 To check the worker count and the users per scenario locally, replace `REVISION` with the preview hash and use a new output file.
 
@@ -1390,7 +1461,7 @@ const workers = previewLoadWorkers(plan, 2);
 console.table(workers.map(({ index, users }) => ({ index, users })));
 ```
 
-To run in a development MaxoPerf installation with distributed load support, replace both loopback targets, review the new revision and [upload the project](#exchange-projects-with-maxoperf). Use `--workers 2` at registration. The CLI requests a synchronized start. A certified distributed worker image is required. Review the five users and the traffic budget before confirming. The worker applies the YAML schedule to k6. Use a self-contained script without its own scheduler. This path does not support runtime AI or live pause.
+To run in a development MaxoPerf installation with distributed load support, replace both loopback targets, review the new revision and [upload the project](#exchange-projects-with-maxoperf). Use `--workers 2` at registration. The CLI requests a synchronized start. A certified distributed worker image is required. Review the five users and the traffic budget before confirming. The worker applies the YAML schedule to k6. Keep the schedule in YAML and omit competing schedule options from the script. This path does not support runtime AI or live pause.
 
 ## Package a generated Locust request list
 

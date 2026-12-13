@@ -117,7 +117,7 @@ function literalHeaders(headers:unknown,engine:string) {
 }
 
 // Standard load files share the portable manifest with journeys. Read only
-// explicitly referenced scripts, never the surrounding directory or a module.
+// explicitly referenced scripts and datasets, never the surrounding directory or a module.
 export function loadProject(source:Buffer,entry:string){
   let config;
   try {config=parseYaml(source.toString('utf8'),{maxAliasCount:100,logLevel:'silent'});}
@@ -126,9 +126,39 @@ export function loadProject(source:Buffer,entry:string){
       !config.scenarios||typeof config.scenarios!=='object'||
       !Object.values(config.scenarios).some(v=>v&&typeof v==='object'&&('requests' in v||'script' in v)))return;
   config=workloadKeys(config);
-  const scripts=new Set<string>(),names=new Set<string>();
+  const assets=new Set<string>(),names=new Set<string>();
   const invalid=():never=>{throw Error('Use named JMeter or Locust requests, a local k6 .js file or generated k6 requests with load-source: yaml. Set concurrency and iterations.');};
   const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
+  const paths=new Map([[entry.toLowerCase(),entry]]);
+  function asset(path:string){
+    const folded=path.toLowerCase();
+    if(folded===entry.toLowerCase()||(paths.has(folded)&&paths.get(folded)!==path))invalid();
+    paths.set(folded,path);
+    if(paths.size>101)invalid();
+    assets.add(path);
+  }
+  function csv(list:unknown,jmeter:boolean){
+    if(!Array.isArray(list)||!list.length||list.length>100)return invalid();
+    const seen=new Set<string>();
+    for(const item of list){
+      const spec=typeof item==='string'?{path:item}:item;
+      if(!record(spec)||(!jmeter&&typeof item!=='string'))return invalid();
+      const path=spec.path;
+      if(typeof path!=='string'||!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,180}\.csv$/.test(path)||seen.has(path))
+        throw Error('Use unique adjacent .csv filenames for portable load data.');
+      for(const [key,value] of Object.entries(spec)){
+        if(key==='path')continue;
+        if(['loop','quoted','random-order'].includes(key)){
+          if(typeof value!=='boolean')invalid();
+        }else if(['variable-names','delimiter'].includes(key)){
+          if(typeof value!=='string'||value.includes('${'))return invalid();
+          if(key==='variable-names'&&value.split(',').some(field=>privateField.test(field.trim())))reject(entry);
+        }else invalid();
+      }
+      seen.add(path);
+      asset(path);
+    }
+  }
   function strings(v:unknown,env=false){
     if(!record(v))return invalid();
     for(const [key,value] of Object.entries(v)){
@@ -143,7 +173,7 @@ export function loadProject(source:Buffer,entry:string){
   for(const row of config.execution){
     const name=row?.scenario;
     if(typeof name!=='string'||!name||name.trim()!==name||name.length>256||
-      Object.keys(row).some(k=>!['scenario','executor','iterations','concurrency','env','load-source'].includes(k))||names.has(name)||!Object.hasOwn(config.scenarios,name)||
+      Object.keys(row).some(k=>!['scenario','executor','iterations','concurrency','env','load-source','files'].includes(k))||names.has(name)||!Object.hasOwn(config.scenarios,name)||
       ![row.concurrency,row.iterations].every(n=>Number.isSafeInteger(n)&&n>0))invalid();
     users+=row.concurrency;
     if(users>10000||!Number.isSafeInteger(row.concurrency*row.iterations))invalid();
@@ -155,21 +185,28 @@ export function loadProject(source:Buffer,entry:string){
     names.add(name);
     const scenario=config.scenarios[name];
     if(!record(scenario))return invalid();
-    const generatedK6=row.executor==='k6'&&row['load-source']==='yaml';
-    if(row['load-source']!==undefined&&!generatedK6)invalid();
+    const nativeK6=row.executor==='k6'&&Object.hasOwn(scenario,'script');
+    const generatedK6=row.executor==='k6'&&!nativeK6&&row['load-source']==='yaml';
+    if(row.files!==undefined&&!nativeK6)invalid();
+    if(row['load-source']!==undefined&&(row.executor!=='k6'||row['load-source']!=='yaml'))invalid();
     if(row.executor==='k6'&&!generatedK6){
       const path=scenario?.script;
       if(typeof path!=='string'||!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,180}\.js$/.test(path)||
           Object.keys(scenario).length!==1)return invalid();
       if(row.env!==undefined)strings(row.env,true);
-      scripts.add(path);
+      asset(path);
+      if(row.files!==undefined)csv(row.files,false);
     }else{
       const origin=portableOrigin(scenario?.['default-address']);
       const literal=generatedK6||row.executor==='locust'||origin!==undefined;
       const engine=generatedK6?'k6':row.executor==='locust'?'Locust':'JMeter';
       if((row.executor!==undefined&&!['jmeter','locust','k6'].includes(row.executor))||
         (literal&&name.includes('${'))||row.env!==undefined||
-        !Array.isArray(scenario?.requests)||!scenario.requests.length||Object.keys(scenario).some(k=>k!=='requests'&&k!=='headers'&&k!=='default-address'))return invalid();
+        !Array.isArray(scenario?.requests)||!scenario.requests.length||Object.keys(scenario).some(k=>k!=='requests'&&k!=='headers'&&k!=='default-address'&&k!=='data-sources'))return invalid();
+      if(scenario['data-sources']!==undefined){
+        if(engine!=='JMeter')invalid();
+        csv(scenario['data-sources'],true);
+      }
       if(scenario.headers!==undefined){
         strings(scenario.headers);
         literalHeaders(scenario.headers,engine);
@@ -188,7 +225,7 @@ export function loadProject(source:Buffer,entry:string){
   }
   if(names.size!==Object.keys(config.scenarios).length)invalid();
   const maxWorkers=Math.min(...executions.map(e=>e.concurrency));
-  return {scripts,plan:{version:2 as const,users,maxWorkers,permissions:[],executions}};
+  return {assets,plan:{version:2 as const,users,maxWorkers,permissions:[],executions}};
 }
 
 /** Snapshot source bytes and static dependencies without resolving credentials or loading tools. */
@@ -200,9 +237,9 @@ export function bundleJourney(file:string) {
   const uses=new Set<string>();
   const source=readBundleFile(root,entry,16*1024*1024,uses);
   let remaining=16*1024*1024-source.length;
-  const scripts=loadProject(source,entry)?.scripts;
-  if(scripts){
-    const files=Object.fromEntries([entry,...scripts].sort().map(name=>{
+  const assets=loadProject(source,entry)?.assets;
+  if(assets){
+    const files=Object.fromEntries([entry,...assets].sort().map(name=>{
       const bytes=name===entry?source:readBundleFile(root,name,remaining,uses);
       if(bytes.includes(0)||!Buffer.from(bytes.toString('utf8')).equals(bytes))throw Error('Expected UTF-8 project file: '+name);
       if(uses.size||/\$\{(?:secret|env)\./.test(bytes.toString('utf8')))throw Error('Load archives do not support journey bindings.');

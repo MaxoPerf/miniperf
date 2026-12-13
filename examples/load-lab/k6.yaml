@@ -8,6 +8,7 @@ execution:
     loadSource: yaml  # MiniPerf passes the load settings to the script.
     concurrency: 1
     iterations: 2     # One reader makes two lookups.
+    files: [items.csv]  # Include the CSV when packaging this script.
 scenarios:
   books:
     script: k6.js     # The script reads items.csv beside it.

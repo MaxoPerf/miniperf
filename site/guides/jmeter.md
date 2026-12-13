@@ -23,9 +23,28 @@ miniperf inspect ./artifacts/jmeter --plain
 
 The server should log `GET /?item=atlas` and then `GET /?item=novel`. Look for `books (jmeter): 2 transactions` and `known failures 0`. These requests measure HTTP results. Check the server log to verify which IDs JMeter sent.
 
-The `dataSources` entry points to [items.csv](../../examples/load-lab/items.csv). JMeter reads the header `item` as a variable name. At the start of each iteration it reads a row and substitutes the value in `/?item=${item}`. With `loop: false`, a thread stops when it runs out of rows. Multiple threads share the file cursor.
+The `dataSources` entry points to [items.csv](../../examples/load-lab/items.csv). JMeter reads the header `item` as a variable name. At the start of each iteration it reads a row and substitutes the value in `/?item=${item}`. With `loop: false`, a thread stops when it runs out of rows. Threads in the same JMeter process share the sequential file cursor.
 
 To try a third book, copy the lab directory, append another URL-safe ID to the CSV and change `iterations` to `3` in the copy. With a single thread, the new ID should appear last in the log.
+
+## Package the generated requests
+
+```sh
+miniperf project pack examples/load-lab/jmeter.yaml --json
+```
+
+Check for exactly `jmeter.yaml` and `items.csv`. The scenario can use `dataSources: [items.csv]` to accept the load test defaults, including recycling. Keep the mapping below to stop at the end of the file.
+
+```yaml
+# Under scenarios.books
+dataSources:
+  - path: items.csv
+    loop: false
+```
+
+Use a literal adjacent CSV filename. A mapping also accepts `delimiter`, `quoted`, `variableNames` and `randomOrder`. Supply `variableNames` only when the first row is data. Every worker reads its own copy, so `loop: false` cannot enforce unique IDs across workers.
+
+The Books server listens only on loopback. For a remote run, replace the origin in the absolute request URL with one the workers can reach. Keep the `${item}` substitution in the query and omit `defaultAddress`, which requires literal URLs. Check the revised manifest before uploading. The native JMX and timed variants below are local examples.
 
 ## Run a native plan
 

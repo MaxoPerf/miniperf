@@ -370,6 +370,12 @@ With either explicit load source, remove native schedule flags such as `--vus`, 
 
 For a native script with no `load-source`, a literal `externally-controlled` anywhere in the entry file, even in a comment, leaves scheduling to k6. Otherwise MiniPerf uses YAML shortcuts, defaulting to one iteration per configured virtual user.
 
+### Include CSV input with a portable k6 script
+
+The [book lookup](../examples/load-lab/k6.yaml) puts `files: [items.csv]` on its k6 execution alongside `iterations`. Keep the script and CSV beside the YAML. The [script](../examples/load-lab/k6.js) uses `open('./items.csv')` to read the declared file. Each virtual user starts its own row sequence and each worker has the entire dataset. Plan for duplicate rows across users and workers.
+
+For portable native scripts, set positive integer `concurrency` and `iterations` and either specify `loadSource: yaml` or leave the key out. Keep `loadSource: script` for local runs. Only native k6 scripts accept `files` in portable load projects. See [package review and remote target checks](journeys.md#package-csv-inputs-for-k6-and-jmeter).
+
 ### Count generated k6 requests
 
 For a scenario with `requests`, each k6 iteration runs the entire list in order. With three virtual users and four configured iterations, the finite workload depends on the execution's load source.
