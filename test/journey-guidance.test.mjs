@@ -16,7 +16,7 @@ async function fixture(t){
   await write('guide.md','Private style guide\n');
   await write('local.md','Scenario guidance');
   await write('inner.yaml',{mode:'runtime',directives:['Inner rule'],steps:[
-    {id:'choose',directives:['Step rule'],ai:{instruction:'Find the book',directives:['AI rule']}},
+    {id:'choose',directives:['Step rule'],ai:{instruction:'Find the book',action:'act',directives:['AI rule']}},
     {id:'verify',ai:{instruction:'Check it',mode:'runtime',action:'assert'}}
   ]});
   await write('outer.yaml',{directives:['Outer rule'],steps:[
@@ -87,7 +87,7 @@ test('offline decision estimate expands flows, loops, branches and every configu
   const steps=[{transaction:'reserve',steps:[{repeat:2,do:[{if:'ready',then:[
     {use:'./inner.yaml',mode:'runtime',id:'active'}
   ],else:[{use:'./inner.yaml',mode:'compiled',id:'alternative'}]}]}]},
-    {'for-each':[1,2,3],as:'row',steps:[{mode:'runtime',ai:'Check item'}]}];
+    {'for-each':[1,2,3],as:'row',steps:[{mode:'runtime',ai:{instruction:'Check item',action:'assert'}}]}];
   await write('miniperf.yaml',{execution:[{scenario:'shop',concurrency:100,iterations:10}],
     scenarios:{shop:{steps,browsers:['chrome','firefox']}}});
   const result=await cli('plan','--explain');
@@ -104,7 +104,7 @@ test('unknown repetition and finite precision never produce a false zero or roun
     await write('miniperf.yaml',{execution:[{scenario:'a',...pacing}],scenarios:{a:{ai:{mode:'runtime'},steps}}});
     return sdk.planJourney(file,{explain:true})[0].runtimeAI;
   }
-  const check={ai:'Check order'};
+  const check={ai:{instruction:'Check order',action:'assert'}};
   const dynamic={repeat:'${rows}',steps:[check]};
   assert.equal((await estimate([dynamic])).peakDemand,null);
   assert.equal((await estimate([{repeat:0,steps:[dynamic]}])).peakDemand,0);
@@ -116,7 +116,7 @@ test('unknown repetition and finite precision never produce a false zero or roun
 
 test('all selected executions share one decision limit',async t=>{
   const {file,write}=await fixture(t);
-  const scenario={steps:[{ai:'Inspect',mode:'runtime'}]};
+  const scenario={steps:[{ai:{instruction:'Inspect',action:'assert'},mode:'runtime'}]};
   const plan=iterations=>write('miniperf.yaml',{scenarios:{a:scenario,b:scenario},
     execution:['a','b'].map(scenario=>({scenario,iterations}))});
   await plan(5);
@@ -199,4 +199,31 @@ test('flows can still accept an entire inline rule list while file paths remain 
   assert.deepEqual(step.guidance.map(item=>item.text),['Guest only','Verify total']);
   await use([{file:'guide.md'}]);
   assert.throws(()=>sdk.planJourney(file),/literal/);
+});
+
+test('reject incomplete runtime steps before any inference or lock publication, including inherited mode',async t=>{
+  const {file,write,cli}=await fixture(t);
+  const calls=[];
+  const options={signal:t.signal,compileProvider:{compile:async text=>{
+    calls.push(text);
+    return [{click:{css:'#book'}}];
+  }}};
+  const first={ai:'Choose a book'};
+  for(const ai of [{instruction:'PRIVATE'},{instruction:'PRIVATE',action:'unknown'},
+    {instruction:'PRIVATE',action:'type'}]){
+    await write('cart.yaml',{steps:[{if:'ready',then:[{ai}]}]});
+    await write('miniperf.yaml',{scenarios:{shop:{steps:[first,{use:'./cart.yaml',mode:'runtime'}]}}});
+    const invalid=error=>error.diagnostic?.code==='invalid_runtime_action'&&!error.message.includes('PRIVATE');
+    await assert.rejects(sdk.compileJourney(file,options),invalid);
+    assert.deepEqual(calls,[]);
+    assert.throws(()=>sdk.planJourney(file),invalid);
+    assert.throws(()=>sdk.previewJourneyBundle(file),invalid);
+    await assert.rejects(readFile(file.replace('.yaml','.lock.yaml')),{code:'ENOENT'});
+  }
+  await assert.rejects(cli('plan'),/runtime.*input/i);
+  await write('miniperf.yaml',{workspace:{ai:{mode:'runtime'}},scenarios:{shop:{steps:[
+    {ai:'Choose a book',mode:'auto'},{ai:{instruction:'Check book',action:'assert'}}
+  ]}}});
+  await sdk.compileJourney(file,options);
+  assert.deepEqual(calls,['Choose a book']);
 });

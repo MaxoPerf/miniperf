@@ -26,7 +26,7 @@ test('nested flow calls preserve typed arguments, late-bound variables and scope
       '    with: {email: "${name}", pass: "${password}"}',
       '  - repeat: ${tries}',
       '    steps:',
-      '      - ai: {instruction: "Find ${name}", directives: [Ignore ads]}'
+      '      - ai: {instruction: "Find ${name}", action: act, directives: [Ignore ads]}'
     ].join('\n'),
     'flows/form.yaml': 'steps:\n  - type: {css: "#name", value: "${email}"}\n  - type: {css: "#pass", value: "${pass}"}',
     'guide.md': 'Test environment only'
@@ -36,7 +36,7 @@ test('nested flow calls preserve typed arguments, late-bound variables and scope
   const {steps: result,pins,sources} = resolveFlows(steps, root, options);
   assert.deepEqual(result[0].steps, [
     {type:{css:'#name',value:'${user.email}'}}, {type:{css:'#pass',value:'${secret.LOGIN}'}},
-    {repeat:2,steps:[{ai:{instruction:'Find ${user.email}', mode:'runtime', directives:['Test environment only','Use English','Use labels','Ignore ads','Try again']}}]}
+    {repeat:2,steps:[{ai:{instruction:'Find ${user.email}', action:'act', mode:'runtime', directives:['Test environment only','Use English','Use labels','Ignore ads','Try again']}}]}
   ]);
   assert.equal(steps[0].steps[0].use,'login');
   assert.equal(sources['steps[0].steps[0]'].file,'flows/form.yaml');

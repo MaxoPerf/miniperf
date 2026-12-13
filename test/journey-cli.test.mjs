@@ -549,3 +549,40 @@ test('incompatible device selection stops a mixed project before any traffic',as
     assert.deepEqual(traffic,[]);
   }
 });
+
+test('inherited runtime action errors stop compilation and execution before provider or HTTP traffic',async t=>{
+  const {base,cwd,put,cli,traffic}=await fixture(t);
+  await put('miniperf.yaml',{scenarios:{shop:{steps:[
+    {request:{url:base+'/new'}},
+    {ai:'Choose a product'},
+    {use:'./visual.yaml',mode:'runtime'}
+  ]}}});
+  await put('visual.yaml',{steps:[{ai:'PRIVATE'}]});
+  const provider=['--provider','local','--model','writer','--endpoint',base];
+  for(const args of [['compile',...provider],['run',...provider],['project','pack','miniperf.yaml']]){
+    await assert.rejects(cli(...args),error=>{
+      assert.match(error.stderr,/runtime action act, assert, type or read/);
+      assert.doesNotMatch(error.stderr,/PRIVATE/);
+      return true;
+    });
+  }
+  assert.deepEqual(traffic,[]);
+  assert.deepEqual((await readdir(cwd)).sort(),['miniperf.yaml','visual.yaml']);
+});
+
+test('SDK reports execution start once after validation and before any scenario traffic',async t=>{
+  const {runJourney}=await import('@maxoperf/miniperf');
+  const {base,cwd,put,traffic}=await fixture(t);
+  const file=join(cwd,'miniperf.yaml');
+  const starts=[];
+  const settings={directory:join(cwd,'results'),signal:t.signal,onExecutionStart:()=>starts.push(traffic.length)};
+  const main={steps:[{request:{url:base+'/new'}}]};
+  await put('miniperf.yaml',{scenarios:{main,invalid:{steps:[{ai:'Check',mode:'runtime'}]}}});
+  await assert.rejects(runJourney(file,settings),/runtime action/);
+  assert.deepEqual(starts,[]);
+  assert.deepEqual(traffic,[]);
+  await put('miniperf.yaml',{scenarios:{main,second:main}});
+  await runJourney(file,settings);
+  assert.deepEqual(starts,[0]);
+  assert.equal(traffic.length,2);
+});

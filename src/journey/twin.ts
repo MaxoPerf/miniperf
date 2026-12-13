@@ -48,6 +48,25 @@ const twin=z.union([
 export const maxCompiledActions=40;
 export const generatedKinds=['click','assertText','assert-text','go','wait','press','type'] as const;
 
+export class InvalidRuntimeAction extends Error {
+  readonly diagnostic;
+  constructor(where:string, message:string) {
+    super(where+': '+message);
+    this.diagnostic={code:'invalid_runtime_action',message};
+  }
+}
+
+// Check the effective mode after expanding flows, before collecting provider jobs.
+// This also protects archived sources written by older clients.
+export function runtimeAction(ai:Record<string,unknown>,where:string) {
+  const action=ai.action;
+  if(action!=='act'&&action!=='assert'&&action!=='type'&&action!=='read')
+    throw new InvalidRuntimeAction(where,'Expected runtime action act, assert, type or read. Set ai.action or choose a compilation mode.');
+  if(action==='type'&&typeof ai.input!=='string')
+    throw new InvalidRuntimeAction(where,'A runtime type action requires a string input.');
+  return action;
+}
+
 export class InvalidActionSequence extends Error {
   readonly diagnostic = {
     code:'invalid_action_sequence',

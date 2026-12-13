@@ -1,3 +1,4 @@
+import {runtimeAction} from './twin.js';
 import {createHash} from 'node:crypto';
 import {list,type Fields} from './project.js';
 import {evaluateRuntime,type RuntimeOptions} from './runtime.js';
@@ -16,7 +17,7 @@ export type LiveReceipt=RuntimeNode & Parameters<NonNullable<RuntimeOptions['onR
 export type ReplayReceipt=LiveReceipt & {userId:number;iteration:number;browser:string};
 
 export function checkRuntimeStep(ai:Fields,trustTools?:boolean){
-  if(typeof ai.action!=='string'||!['act','assert','type','read'].includes(ai.action)) throw Error('Expected runtime action act, assert, type or read');
+  runtimeAction(ai,'AI step');
   if(ai.tools!==undefined) {
     if(!Array.isArray(ai.tools)||ai.tools.some(n=>typeof n!=='string')) throw Error('Expected a list of AI tools');
     if(ai.tools.length&&!trustTools) throw Error('Runtime AI tools require --trust-tools');

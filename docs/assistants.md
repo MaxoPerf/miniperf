@@ -94,6 +94,8 @@ If `project_validate` or `project_preview` returns `valid: false`, check `diagno
 
 For `invalid_guidance`, inspect the reported key or list item. Use `instruction` for one goal inside an AI step. Write optional rules as a list, such as `directives: [Guest only, {file: store.md}]`. At workspace, project and scenario scope, place the list alongside `ai`. Inside a step, put it next to the goal. Preview again before applying the edit.
 
+For `invalid_runtime_action`, check the effective mode on the step and its parent flow, call and scenario. Give the step one explicit runtime action. For `type`, supply a string `input`. If the step should compile, set `mode: auto` on that step. Avoid guessing an interaction from a visual assertion. A failed validation grants no write permission.
+
 ### Exchange projects with MaxoPerf
 
 A local server has no cloud tools by default. To compare versions, start it with an explicit workspace, `--allow-cloud` and a single destination. To publish source, pull files or upload local results, also enable `--allow-writes` and use a client that supports confirmation forms. Each transfer needs its own review. The [project exchange guide](journeys.md#share-projects-from-an-editor-agent) includes startup flags, JSON inputs and a [runnable client](../examples/journey/cloud-agent.mjs).

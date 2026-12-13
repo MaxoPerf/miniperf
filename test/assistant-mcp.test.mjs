@@ -408,3 +408,18 @@ test('guidance corrections point to the owning YAML key without disclosing file 
     assert.doesNotMatch(JSON.stringify(result),/PRIVATE|SECRET|test.yml|miniperf-mcp/i);
   }
 });
+
+test('agent rejects inherited runtime mode without an action before granting a preview',async t=>{
+  const {client,dir}=await setup(t);
+  const path='test.yml';
+  const content='scenarios:\n  main:\n    ai: {mode: runtime}\n    steps:\n      - ai: PRIVATE\n';
+  await writeFile(join(dir,path),content);
+  for(const [name,args] of [['project_validate',{path}],['project_preview',{path,content}]]){
+    const result=body(await client.callTool({name,arguments:args}));
+    assert.equal(result.valid,false);
+    assert.equal(result.previewId,undefined);
+    assert.equal(result.diagnostics[0].code,'invalid_runtime_action');
+    assert.match(result.diagnostics[0].message,/act, assert, type or read/);
+    assert.doesNotMatch(JSON.stringify(result),/PRIVATE|test.yml|miniperf-mcp/i);
+  }
+});

@@ -44,6 +44,8 @@ interface RunOptions {
   trustTools?:boolean;
   provider?:Evaluator;
   onRuntimeReceipt?:(receipt:import('./runtime-step.js').ReplayReceipt)=>void;
+  /** Once per execution after run setup and before dispatching scenario workers. */
+  onExecutionStart?:()=>void;
   sample?:(sample:SampleObservation)=>void;
 }
 // HTTP needs explicit removals until the transport applies its cookie policy.
@@ -401,6 +403,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       const start=release!==undefined&&partition.count>1?performance.now()+(release-Date.now()):undefined;
       if(start!==undefined&&plans.some(plan=>plan.pacing.durationMs!==null&&start+plan.pacing.durationMs<=performance.now()))
         throw Error('Managed release window already ended');
+      signal.throwIfAborted();
+      options.onExecutionStart?.();
       const jobs=plans.map(async (plan,planIndex)=>{
         // Stripe the globally numbered user slots across workers, including browser matrices.
         const first=(partition.index-id%partition.count+partition.count)%partition.count;

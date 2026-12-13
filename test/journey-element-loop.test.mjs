@@ -29,7 +29,7 @@ async function fixture(t,html){
 
 test('element count stays unknown in runtime plans and invalid sources fail offline',async t=>{
   const {file,hits,save}=await fixture(t,'');
-  await save([each('.row',[{ai:'Check item',mode:'runtime'}])]);
+  await save([each('.row',[{ai:{instruction:'Check item',action:'assert'},mode:'runtime'}])]);
   assert.equal(sdk.planJourney(file,{explain:true})[0].runtimeAI.initialDecisions,null);
   for(const source of [{elements:[]},{elements:''},{elements:{by:'unknown',value:'x'}},{elements:{id:'x',css:'a'}},{elements:['.item',null]},{elements:'li',file:'cities.csv'}]){
     await save([{'for-each':source,steps:[]}]);

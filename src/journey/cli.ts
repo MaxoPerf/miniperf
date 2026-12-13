@@ -207,10 +207,10 @@ export async function journeyCommand(command:string,args:string[]) {
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
-        terminal?.refresh();
         const report=await runJourney(file,{...settings,projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
             receipt.path+' · user '+receipt.userId+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
+          onExecutionStart:terminal?.refresh,
           sample:v.json?undefined:s=>{
             if(terminal) {aggregator.add(s);terminal.refresh();}
             else console.log(s.scenarioRef+' · '+(s.stepLabel??s.label)+' · '+s.outcome+' · '+s.elapsedMs+' ms');

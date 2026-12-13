@@ -1,6 +1,6 @@
 import {normalizeFlowKeys,YamlKeyConflict} from './yaml-keys.js';
 import {InvalidGuidance,ActionConflict,checkSourceActions} from './source-actions.js';
-import {actionSequence,compiledTwin,twinTarget,InvalidActionSequence} from './twin.js';
+import {actionSequence,compiledTwin,twinTarget,runtimeAction,InvalidRuntimeAction,InvalidActionSequence} from './twin.js';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -451,6 +451,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           const effective=[...directives,...guidance(step,file,'step'),...guidance(ai,file,'ai'),...temporary];
           const chosen=choose(choose(mode,step.mode,'step'),ai.mode,'ai');
           actionSequence(ai,chosen?.mode,output);
+          if(chosen?.mode==='runtime')runtimeAction(ai,output);
           const pinned=compiledTwin(ai,step.save,chosen?.mode,output);
           resolution.push({
             ...(pinned?{compiled:chosen?.mode==='runtime'?'inactive' as const:'active' as const}:{}),
@@ -468,7 +469,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         }
         result.push(step);
       } catch(error) {
-        if(error instanceof InvalidActionSequence || error instanceof ActionConflict || error instanceof InvalidGuidance || error instanceof YamlKeyConflict) throw error;
+        if(error instanceof InvalidRuntimeAction || error instanceof InvalidActionSequence || error instanceof ActionConflict || error instanceof InvalidGuidance || error instanceof YamlKeyConflict) throw error;
         throw Error(`${file?file+':':''}${path}: ${(error as Error).message}`);
       }
     }

@@ -1356,10 +1356,13 @@ const report = await runJourney('examples/journey/miniperf.yaml', {
   projectRevision: 'REVISION',
   trustTools: true,
   directory: 'library-results',
+  onExecutionStart: () => console.log('Starting scenario workers'),
   signal: AbortSignal.timeout(60000)
 });
 console.log(report.directory);
 ```
+
+The terminal stays in `STARTING` during validation, compilation and run setup. The SDK calls `onExecutionStart` once before dispatching scenario workers. This is when the terminal switches to `RUNNING`. A project that fails validation goes straight to `FAILED`. Wait for samples to confirm traffic.
 
 If another writer updates the cloud project, keep the original results directory intact. Add `--at REVISION` to both upload commands below to select the original snapshot. For MCP, set `at` on `cloud_preview`. A mismatched revision stops the transfer. The local `project.revision` file contains only the source hash. It cannot certify the run or its environment.
 
@@ -2096,6 +2099,18 @@ The resolver appends guidance in order. Workspace settings come from the portabl
 The most specific explicit mode wins in the same scope order. The default is auto. Workspace, project and scenario settings use `ai.mode`. Flows, calls and steps use `mode`. An explicit mode inside a step's AI object takes precedence over its outer step.
 
 For a generated step like `- ai: Open Eco Handbook`, omit both `mode` and `action`. Add `action` if you want to constrain the generated actions. Runtime steps require one explicit action (`assert`, `act`, `read` or `type`), even when they inherit runtime mode. When you write `compiled` actions yourself, set the matching `action` too. A generated lock needs no change to the original step.
+
+Run `miniperf plan project.yaml --explain` before compiling. If a flow inherits runtime mode, expand its short AI step to give it an action. Use `assert` for a visual check, `act` for a browser interaction, `read` to extract a value or `type` to fill a field. Supply a string `input` for `type`. If you meant to compile the step, override the inherited mode with `auto`. The planner checks these choices before the compiler can send an earlier instruction to a provider.
+
+```yaml
+scenarios:
+  cart:
+    ai: {mode: runtime}
+    steps:
+      - go: https://demo.maxoperf.com/catalog?category=Books
+      - ai: {instruction: 'Click CSS [data-testid="product-card-eco-handbook"] a:not([aria-hidden])', mode: auto}
+      - ai: {instruction: Verify the product photo, action: assert}
+```
 
 If the planner points to a guidance key, check its scope. The `ai` settings on a workspace, project or scenario set the default mode. Put shared `directives` alongside those settings. Inside an AI step, use `instruction` for one goal and a list for `directives`. See [the complete example](../examples/journey/guidance.yaml).
 

@@ -75,3 +75,24 @@ with tempfile.TemporaryDirectory() as root, ThreadingHTTPServer(('127.0.0.1',0),
         server.shutdown()
 `,process.execPath,resolve('dist/cli.js'),mode],{timeout:27000});
   });
+
+test('TUI rejects invalid runtime steps without showing a running test', {skip:process.platform==='win32'},()=>{
+  execFileSync('python3',['-c',String.raw`
+import os, pty, select, subprocess, sys, tempfile
+with tempfile.TemporaryDirectory() as root:
+    with open(os.path.join(root,'miniperf.yaml'),'w') as f:
+        f.write('scenarios:\n  main:\n    ai: {mode: runtime}\n    steps:\n      - ai: PRIVATE\n')
+    master,slave=pty.openpty()
+    try:
+        result=subprocess.run([sys.argv[1],sys.argv[2],'run'],cwd=root,stdin=slave,stdout=slave,stderr=slave,timeout=12)
+        frame=b''
+        while select.select([master],[],[],0)[0]:
+            frame+=os.read(master,65536)
+        assert result.returncode!=0 and b'Expected runtime action' in frame, frame
+        assert b'STARTING' in frame and b'FAILED' in frame and b'RUNNING' not in frame, frame
+        assert b'PRIVATE' not in frame and os.listdir(root)==['miniperf.yaml']
+    finally:
+        os.close(master)
+        os.close(slave)
+`,process.execPath,resolve('dist/cli.js')],{timeout:15000});
+});

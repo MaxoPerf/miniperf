@@ -40,7 +40,7 @@ test('every user replays the selected rows from a transported snapshot and obser
 test('budget follows selected records and lock pins bytes without copying row values',async t=>{
   const {file,csv,save}=await setup(t);
   for(const [bounds,count] of [[{},4],[{from:3},2],[{to:0},0],[{to:1},1],[{from:7},0],[{from:0,to:10},4]]){
-    await save(bounds,[{ai:'Check order',mode:'runtime'}]);
+    await save(bounds,[{ai:{instruction:'Check order',action:'assert'},mode:'runtime'}]);
     const plan=sdk.planJourney(file,{explain:true});
     assert.equal(plan[0].runtimeAI.initialDecisions,count*2);
     assert.doesNotMatch(JSON.stringify(plan),/Oslo/);

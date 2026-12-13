@@ -243,3 +243,12 @@ test('explicit indicator waits bind the condition and timeout, with no automatic
   const provider=async()=>[{wait:{css:'#processing',condition:'notpresent',timeout:'900s'}}];
   await assert.rejects(compileSteps([{ai:'Wait until processing finishes'}],{...options,provider}),/invalid or unsafe/);
 });
+
+test('low-level compiler rejects a missing runtime action before scheduling inference',async t=>{
+  const {options,lock}=setup(t);
+  let calls=0;
+  await assert.rejects(compileSteps([{ai:'Choose a product'},{ai:{mode:'runtime',instruction:'Check it'}}],
+    {...options,provider:async()=>{calls++;return [{click:{css:'#book'}}];}}),/runtime action/);
+  assert.equal(calls,0);
+  assert.equal(existsSync(lock),false);
+});

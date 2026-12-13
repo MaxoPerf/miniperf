@@ -14,7 +14,7 @@ test('SDK and CLI explain compile decisions without echoing instructions',async 
   await writeFile(file,stringify({scenarios:{cart:{steps:[
     {ai:'Click #private'},
     {ai:'Choose order'},
-    {ai:{instruction:'Check order',mode:'runtime'}}
+    {ai:{instruction:'Check order',mode:'runtime',action:'assert'}}
   ]}}}));
   const events=[];
   await compileJourney(file,{signal:new AbortController().signal,onProgress:event=>events.push(event),

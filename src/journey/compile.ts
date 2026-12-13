@@ -1,7 +1,7 @@
 import {actions,lockedActions,entry,hashes,lockSchema,scheduled} from './artifacts.js';
 import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
-import {actionSequence,compiledTwin,maxCompiledActions} from './twin.js';
+import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -472,7 +472,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(stopped&&target?.child!==undefined)throw Error(where+': compiled action is inactive in runtime mode');
         const {compiled:_,...runtime}=ai;
         const active={...step,ai:{...runtime,mode}};
-        options.onRuntimeStep?.(active,pathId,String(ai.action));
+        const action=runtimeAction(ai,where);
+        options.onRuntimeStep?.(active,pathId,action);
         let announced=false;
         jobs.set(pathId,async execute=>{
           if(!announced){progress('runtime');announced=true;}

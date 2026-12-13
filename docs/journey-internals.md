@@ -53,6 +53,8 @@ A frozen compile prevents new compilation work. Runtime AI, HTTP calls, browser 
 
 ## Scheduling and state
 
+The engine signals `onExecutionStart` once after the run setup hook and release window checks, before creating scenario workers. The terminal uses this signal to enable controls even if the first request is still in flight. A future release time or ramp can delay traffic.
+
 [The pacer](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/pacing.ts) controls admission per scenario. Two browsers with concurrency three create six virtual users. Each has a separate cookie map, variable scope, optional tool registry and lazily opened browser. Iterations for a user run sequentially. The same browser can retain session state between iterations.
 
 [Variables](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/variables.ts) resolve against the active scope. Use explicit shared operations for coordination within a process. Do not rely on an in-memory queue or barrier to synchronize separate machines. [HTTP execution](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/http.ts) and [browser execution](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/browser.ts) have separate session state. [Cookie transfer](journeys.md#carry-a-login-between-api-and-browser-steps) is opt-in.
@@ -70,6 +72,8 @@ When an iteration fails, that user's loop exits. The engine waits for the other 
 [Hook dispatch](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/hooks.ts) wraps run, user, iteration, transaction, step, request, tool, decision and browser phases. Project after-hooks run during cleanup. Scenario after-hooks also run on failure. Local step and transaction after-hooks run on success. Use teardown for unconditional cleanup. Keep it idempotent and avoid depending on a live browser after cancellation. A cleanup error can accompany the original failure.
 
 ## Results and exchanges
+
+The resolver validates the runtime action after applying mode overrides and flow arguments. This happens while reading the project, before any scenario can ask a compiler for actions. The low-level compiler repeats the check for callers that supply steps directly. Each runtime `type` step needs a string input. Variables can still resolve at execution. The worker checks the same rules when unpacking older archives, before it requests provider work. The original source stays unchanged on failure.
 
 During compilation the engine associates each retained runtime step object with its expanded source path. The stable step ID uses the SHA-256 digest of the JSON array `["miniperf-runtime-v1", scenario, path, mode]` prefixed with `mp-`. Here mode is the runtime action such as `read` or `assert`. A prompt edit can retain the same ID. Always bind decisions to the reviewed revision and the individual invocation too. The ID carries no permission to launch or evaluate a step. See [runtime receipts](journeys.md#match-runtime-decisions-to-yaml).
 
