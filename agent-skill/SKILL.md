@@ -34,6 +34,11 @@ For [Locust master mode](../docs/executors.md#coordinate-locust-workers), confir
 and the total user target `ceil(concurrency / workers)` before starting. Operators start the workers.
 Inspect request totals after shutdown and report missing timing distributions as unavailable.
 
+For [local and remote pytest](../docs/executors.md#run-pytest-with-multiple-workers), use
+`additionalArgs` for quoted `-k` and `-m` selectors. Check for pytest-xdist before parallel runs.
+Fixed counts use the controller CPU ceiling. Automatic selection runs on the execution host.
+Treat overlapping case peaks as one shared concurrency reading.
+
 ## Inspect and repair YAML
 
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's

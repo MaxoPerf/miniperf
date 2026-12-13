@@ -30,7 +30,9 @@ const settings:Rule={keys:['default-executor','artifacts-dir','check-interval','
 const cacheKeys=['cache-dir','downloads-disabled'];
 const cachedTool:Rule={keys:cacheKeys};
 const pythonLoad:Rule={keys:[...cacheKeys,'python-path','auto-install']};
+const bridge:Rule={keys:['bridge-url','bridge-token','remote-os']};
 const modules:Rule={fields:{
+  'remote-pytest':bridge,'remote-selenium':bridge,'remote-jmeter':bridge,'remote-playwright':bridge,'remote-junit':bridge,
   k6:{keys:[...cacheKeys,'disable-native-api']},
   jmeter:{keys:[...cacheKeys,'java-path','protocol-handlers']},
   locust:pythonLoad,molotov:pythonLoad,

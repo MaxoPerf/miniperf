@@ -103,6 +103,7 @@ jobs:
           npm install --prefix "$GITHUB_WORKSPACE/.native-js" --no-save --ignore-scripts --no-audit --no-fund '@playwright/test@1.50.1' 'mocha@11.1.0' 'newman@6.2.1'
           "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright" install --with-deps chromium
           mkdir -p "$HOME/.nuget/packages"
+          printf 'MINIPERF_REAL_BRIDGE_PYTHON=%s\n' "$(command -v python)" >> "$GITHUB_ENV"
           printf 'MINIPERF_TEST_PYTEST=%s\n' "$(command -v pytest)" >> "$GITHUB_ENV"
           printf 'MINIPERF_TEST_ROBOT=%s\n' "$(command -v robot)" >> "$GITHUB_ENV"
           printf 'MINIPERF_TEST_DOTNET=%s\n' "$(command -v dotnet)" >> "$GITHUB_ENV"

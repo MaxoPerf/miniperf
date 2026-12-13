@@ -1,3 +1,4 @@
+import {pytestArgs} from './functional/pytest-options.js';
 import { appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -53,19 +54,15 @@ function executor(
         files.push(...value);
       }
       if (id === 'remote-junit') files.push(scenario['console-jar'] as string);
-      let selection = '';
-      if (scenario['additional-args'] !== undefined) {
-        const value = scenario['additional-args'];
-        const match = typeof value === 'string' && /^(-[km])\s+(?:"([^"\\]+)"|'([^'\\]+)'|([^\s'"\\]+))$/.exec(value);
-        if (!match) throw new Error('Remote pytest supports one -k keyword or -m marker expression');
-        selection = ' ' + match[1] + ' ' + quote(match[2] ?? match[3] ?? match[4]);
-      }
+      const selection = id === 'remote-pytest'
+        ? pytestArgs(config.concurrency,scenario['additional-args']).map(arg=>' '+quote(arg)).join('')
+        : '';
       for (const file of files)
         if (!relativeResource(file)) throw new Error('Remote resources must be relative paths inside the project');
       if (new Set(files).size !== files.length || files.some((file) => reserved.has(file.split('/')[0])))
         throw new Error('Duplicate or reserved remote resource path');
       for (const key of ['concurrency', 'iterations', 'ramp-up', 'hold-for', 'throughput', 'steps', 'distributed'])
-        if (config[key] !== undefined && !(id === 'remote-playwright' && ['concurrency', 'iterations'].includes(key)))
+        if (config[key] !== undefined && !(id === 'remote-pytest' && key==='concurrency') && !(id === 'remote-playwright' && ['concurrency', 'iterations'].includes(key)))
           throw new Error(`${id} does not yet support execution ${key}`);
       for (const key of ['cmdline', 'properties', 'gui', 'system-properties'])
         if (settings[key] !== undefined) throw new Error(`${id} does not yet support ${key}`);

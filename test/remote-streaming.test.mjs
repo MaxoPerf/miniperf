@@ -11,7 +11,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { uploadResources } from '../dist/executors/remote/resources.js';
-import { FileCursor } from '../dist/executors/remote/bridge.js';
+import { Bridge, FileCursor } from '../dist/executors/remote/bridge.js';
 import { CaseJournal, playwrightReporter } from '../dist/executors/remote/cases.js';
 import { ResultWatermarks, resultPartition } from '../dist/result-watermarks.js';
 import { resultSources } from '../dist/session.js';
@@ -21,7 +21,7 @@ const python = process.env.MINIPERF_REAL_BRIDGE_PYTHON;
 const playwright = process.env.MINIPERF_TEST_PLAYWRIGHT;
 const jmeter = process.env.MINIPERF_JMETER_PATH;
 
-async function fixture(t) {
+async function fixture(t, xdist = false) {
   const root = await mkdtemp(join(tmpdir(), 'bridge-range-')),
     worker = join(root, 'worker'),
     project = join(root, 'project'),
@@ -37,6 +37,7 @@ async function fixture(t) {
     ...process.env,
     PATH: bin + ':' + process.env.PATH,
     PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1',
+    ...(xdist && { PYTEST_PLUGINS:'xdist.plugin', PYTEST_XDIST_AUTO_NUM_WORKERS:'2' }),
     MINIPERF_TEST_RELEASE: marker,
     MINIPERF_TEST_ENTERED: entered,
     npm_config_offline: 'true',
@@ -155,7 +156,7 @@ async function fixture(t) {
         settings: { 'artifacts-dir': out, 'bridge-url': 'http://127.0.0.1:' + bridge.address().port },
         execution: [{ executor: id, scenario: 'suite', files, ...load }],
         scenarios: { suite: scenario },
-        modules: { [id]: { 'bridge-token': token } },
+        modules: { [id]: xdist ? {bridgeToken:token,remoteOs:'linux'} : { 'bridge-token': token } },
         reporting: [{ module: 'passfail', criteria }],
       }),
     );
@@ -575,4 +576,80 @@ test('conflicting or incomplete native case journals fail without duplicating th
   await partial.append(bytes.subarray(0, bytes.length - 1), ctx);
   await assert.rejects(partial.finish(Buffer.from(xml), ctx), /Incomplete/);
   assert.equal(events.filter((e) => e.kind === 'observation').length, 1);
+});
+
+for(const concurrency of [2,'auto'])test('remote pytest xdist reconciles selected cases once with '+concurrency,
+  {skip:!python,timeout:35000},async t=>{
+    const f=await fixture(t,true);
+    await mkdir(join(f.project,'suite'));
+    for(const name of ['cart','orders'])await writeFile(join(f.project,'suite','test_'+name+'.py'),`import os
+from pathlib import Path
+def test_selected_${name}():
+    import time
+    marker=Path(os.environ["MINIPERF_TEST_ENTERED"])
+    with marker.open("a") as out:
+        out.write(os.environ["PYTEST_XDIST_WORKER"]+"\\n")
+    for _ in range(500):
+        if len(marker.read_text().splitlines())==2: break
+        time.sleep(0.01)
+    else: raise AssertionError("workers did not overlap")
+    time.sleep(0.15)
+def test_filtered_out():
+    raise AssertionError("selection ignored")
+`);
+    const {result}=await f.start('remote-pytest',{script:'suite',additionalArgs:'-k "selected and not filtered"'},[],[],{concurrency});
+    const {code,log}=await result;
+    assert.equal(code,0,log);
+    assert.deepEqual((await readFile(f.entered,'utf8')).trim().split('\n').sort(),['gw0','gw1']);
+    const rows=(await f.rows()).filter(r=>r.sample_kind==='transaction'&&r.outcome==='all'&&r.label!=='COMBINED');
+    assert.equal(rows.reduce((n,r)=>n+r.count,0),2);
+    assert.ok(rows.every(r=>r.label.includes('selected')));
+    assert.deepEqual(rows.map(r=>r.concurrency),[2,2]);
+    assert.ok(f.retried(),'must retry the interrupted range');
+  });
+
+test('bridge byte cursor resumes after empty ranges and transient errors and cancels backoff',async t=>{
+  const data=Buffer.from('é✓end'),seen=[],received=[];
+  const server=createServer((req,res)=>{
+    const query=new URL(req.url,'http://localhost').searchParams;
+    seen.push([Number(query.get('offset')),Number(query.get('limit'))]);
+    if(seen.length===3 || seen.length>5){res.writeHead(503).end();return;}
+    const chunk=seen.length===1?data.subarray(0,3):seen.length===4?data.subarray(3):Buffer.alloc(0);
+    res.end(JSON.stringify({chunk:chunk.toString('base64')}));
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const bridge=new Bridge('http://127.0.0.1:'+server.address().port),cursor=new FileCursor();
+  const poll=signal=>cursor.poll(bridge,'report',signal,async chunk=>{received.push(chunk);});
+  assert.equal(await poll(t.signal),true);
+  assert.equal(cursor.offset,3);
+  assert.equal(await poll(t.signal),true);
+  assert.deepEqual(Buffer.concat(received),data);
+  assert.deepEqual(seen, [0,3,3,3,data.length].map(n=>[n,1048576]));
+  const controller=new AbortController();
+  const request=once(server,'request');
+  const pending=poll(controller.signal);
+  await request;
+  controller.abort();
+  await assert.rejects(pending,{name:'AbortError'});
+  assert.equal(cursor.offset,data.length);
+});
+
+test('remote pytest case metrics default zero to one and never double-count final XML',async()=>{
+  const xml='<testsuite timestamp="2025-01-01T00:00:00Z"><testcase name="first" time="1"/></testsuite>';
+  for(const [input,expected] of [[0,1],[4,4],[undefined,undefined]]){
+    const events=[];
+    const ctx={emit:async e=>events.push(e)};
+    const journal=new CaseJournal('junit-xml',{scenarioId:'suite',executor:'remote-pytest'});
+    await journal.append(Buffer.from(JSON.stringify(input===undefined?xml:{xml,concurrency:input})+'\n'),ctx);
+    await journal.finish(Buffer.from(xml),ctx);
+    const samples=events.filter(e=>e.kind==='observation');
+    assert.equal(samples.length,1);
+    assert.equal(samples[0].concurrency,expected);
+    if(expected)assert.ok(samples[0].partitionId);
+  }
+  for(const concurrency of [-1,1.5,'4']){
+    const journal=new CaseJournal('junit-xml',{scenarioId:'suite',executor:'remote-pytest'});
+    await assert.rejects(journal.append(Buffer.from(JSON.stringify({xml,concurrency})+'\n'),{}),/case metrics/);
+  }
 });

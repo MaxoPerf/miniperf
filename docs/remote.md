@@ -1,11 +1,11 @@
 # Remote bridge executors
 
-Select a Linux worker with `modules.<executor>.bridge-url`, an execution’s `bridge-url`, global `settings.bridge-url`, or `BRIDGE_URL`, in that order. A module’s optional `bridge-token` supplies its bearer token. The bridge must use HTTPS outside loopback and provide `/info`, `/command`, `/upload` and offset-based `/file` reads. Its advertised OS and root directory must identify a Linux worker. An explicit `modules.<executor>.remote-os` or `REMOTE_OS` must select Linux.
+Select a Linux worker with `modules.<executor>.bridgeUrl`, an execution’s `bridgeUrl`, global `settings.bridgeUrl`, or `BRIDGE_URL`, in that order. A module’s optional `bridgeToken` supplies its bearer token. The bridge must use HTTPS outside loopback and provide `/info`, `/command`, `/upload` and offset-based `/file` reads. Its advertised OS and root directory must identify a Linux worker. An explicit `modules.<executor>.remoteOs` or `REMOTE_OS` must select Linux.
 
 | Executor | Native inputs on the worker | Result delivery |
 | --- | --- | --- |
 | `remote-jmeter` | Prepared JMX with JMeter installed | Reads flushed JTL bytes as the test runs. Complete CSV rows or XML samples enter the replay reader immediately. |
-| `remote-pytest` | Native Python file or test directory, Python and pytest | Publishes completed native JUnit cases during execution and reconciles the final XML. `scenario.additional-args` can select one pytest `-k` keyword expression or `-m` marker expression. |
+| `remote-pytest` | Native Python file or test directory, Python and pytest | Publishes completed native JUnit cases during execution and reconciles the final XML. Use `scenario.additionalArgs` with `-k`, `-m` or both. |
 | `remote-selenium` | Native Selenium file or directory with explicit `scenario.runner: pytest`, plus pytest, browser and driver | Uses the same completed-case stream as remote pytest. The upstream remote Apiritif and delegate modes remain outside this implementation. |
 | `remote-playwright` | Native test file or project directory, Node and installed Playwright | Publishes completed cases and user steps from the worker’s test reporter. Projects with retries use final JSON so superseded attempts stay out of the totals. A project directory runs with its own Playwright configuration. A single test file also discovers adjacent `playwright.config.ts` or `.js`. |
 | `remote-junit` | Compiled test JAR or class directory, a relative `scenario.console-jar` and Java | Consumes the Jupiter XML once its native suite closes. The console writes this report at suite completion, so individual unfinished-suite cases do not appear live. |
@@ -13,16 +13,21 @@ Select a Linux worker with `modules.<executor>.bridge-url`, an execution’s `br
 ```yaml
 execution:
   - executor: remote-pytest
+    concurrency: 2
     scenario: checkout
     files:
       - shared-fixtures
 scenarios:
   checkout:
     script: tests
-    additional-args: '-k "checkout and small"'
+    additionalArgs: '-k "checkout and small"'
 settings:
-  bridge-url: http://127.0.0.1:8000
+  bridgeUrl: http://127.0.0.1:8000
 ```
+
+Install pytest-xdist on the Linux worker for parallel runs. [Worker counts and selectors](executors.md#run-pytest-with-multiple-workers) follow the same rules as local pytest. Fixed counts use the controller’s CPU ceiling. With `concurrency: auto`, xdist chooses on the remote host. The remote plugin tracks the peak number of tests in progress for each case from setup through teardown. Two overlapping tests can each report two, even though together they used just two workers. Older XML-only journals leave concurrency unavailable.
+
+The module settings also accept `bridge-url`, `bridge-token` and `remote-os`. Keep tokens out of checked-in files. Use one spelling per setting in each mapping.
 
 The runner uploads the named script under its basename in a unique worker directory. Execution `files` and `scenario.files` accept project-relative files or directories and retain their relative paths. Directory inputs include their contents. Symlinks, special files, escapes and collisions with runner outputs fail preparation. The limits are 16 MiB per file, 64 MiB total, 4,096 entries and 32 directory levels.
 
