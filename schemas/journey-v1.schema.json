@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.11.0",
+  "$id": "urn:miniperf:journey-project:1.12.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -3472,6 +3472,12 @@
               },
               "ai": {
                 "type": "boolean"
+              },
+              "resource": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "description": "Fixed MCP text resource URI. The method takes no arguments."
               }
             },
             "additionalProperties": false

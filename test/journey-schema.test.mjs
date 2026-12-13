@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { catalog, validate, inferVersion } from '../dist/schemas/index.js';
 
 const id = 'journey-project';
-const errors = (value) => validate(id, '1.11.0', value);
+const errors = (value) => validate(id, '1.12.0', value);
 test('editor and CLI expose the registered schema offline and all standalone project examples conform', async () => {
   const schema = catalog.find((e) => e.id === id)?.schema;
   assert.ok(schema);
@@ -33,7 +33,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
       [],
       name + ': ' + errors(project).slice(0, 4).join(', '),
     );
-    assert.equal(inferVersion(id, project), name==='runtime-lookup.yaml'?'1.11.0':['forest.yaml','checkout.yaml','debug-ai.yaml'].includes(name)?'1.10.0':name==='retry.yaml'?'1.9.0':name==='guidance.yaml'?'1.8.0':name==='reviewed-form.yaml'?'1.5.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['debug.yaml','twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0',name);
+    assert.equal(inferVersion(id, project), name==='resource.yaml'?'1.12.0':name==='runtime-lookup.yaml'?'1.11.0':['forest.yaml','checkout.yaml','debug-ai.yaml'].includes(name)?'1.10.0':name==='retry.yaml'?'1.9.0':name==='guidance.yaml'?'1.8.0':name==='reviewed-form.yaml'?'1.5.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['debug.yaml','twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0',name);
   }
   assert.ok(count >= 20);
 });
@@ -385,4 +385,21 @@ test('required lookup objects need the new reader, including nested steps',()=>{
   assert.ok(validate(id,'1.10.0',project).length);
   entry.extra=true;
   assert.ok(errors(project).length);
+});
+
+test('resource declarations require the new reader and preserve existing method constraints',async()=>{
+  const {checkCompatibility}=await import('../dist/schemas/index.js');
+  const input=parse(await readFile('examples/journey/resource.yaml','utf8'));
+  assert.ok(validate(id,'1.11.0',input).length);
+  assert.equal(inferVersion(id,input),'1.12.0');
+  const version=v=>structuredClone(catalog.find(e=>e.id===id&&e.version===v).schema);
+  const old=version('1.11.0'),next=version('1.12.0');
+  const check=()=>checkCompatibility(old,next,'1.11.0','1.12.0','Allow fixed resources');
+  assert.deepEqual(check(),[]);
+  const method=next.$defs.tool.properties.functions.additionalProperties;
+  method.required=['resource'];
+  assert.ok(check().some(message=>message.includes('newly required')));
+  delete method.required;
+  method.properties.ai.type='string';
+  assert.ok(check().some(message=>message.includes('type changed')));
 });

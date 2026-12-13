@@ -82,6 +82,8 @@ With the checkout as your workspace, ask your agent to list the tool grants for 
 {"name":"project_tools","arguments":{"path":"examples/journey/inventory.yaml"}}
 ```
 
+A method marked `resource: true` reads a fixed MCP text resource and takes no arguments. The offline catalog omits its URI and content. See [the resource example](journeys.md#read-an-mcp-resource).
+
 Expect `connected: false`. Inside `tools[0].methods` look for this declaration.
 
 ```json

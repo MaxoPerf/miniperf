@@ -130,3 +130,19 @@ test('live compilation requires explicit trust and runs a scheduled tool once on
   await compileJourney(file, { ...settings, live: true, trustTools: true });
   assert.equal(await readFile(log, 'utf8'), 'book\n');
 });
+
+test('a pinned stdio resource can be read directly and scheduled with no arguments',async t=>{
+  const {file,settings,lock}=await fixture(t);
+  const example=await readFile('examples/journey/resource.yaml','utf8');
+  await writeFile(file,example);
+  await writeFile(join(file,'..','warehouse.mjs'),await readFile('examples/journey/warehouse.mjs'));
+  await compileJourney(file,settings);
+  const content=await readFile(lock,'utf8');
+  assert.doesNotMatch(content,/warehouse:\/\/books|Reserve only books/);
+  const report=await runJourney(file,{...settings,frozen:true,trustTools:true});
+  assert.equal(report.completed,1);
+  await writeFile(file,example.replace('books/policy','books/other'));
+  await assert.rejects(runJourney(file,{...settings,frozen:true,trustTools:true}),/stale|changed|different|lock/i);
+  await writeFile(file,example.replace('Call inventory.policy','Call inventory.policy with {"uri":"other"}'));
+  await assert.rejects(compileJourney(file,settings),/declared scalar/);
+});

@@ -86,10 +86,10 @@ Inputs · `path*`, `content*`
 
 ### `project_tools`
 
-List declared tool signatures, source types and AI eligibility offline. Does not connect, execute or grant permission.
+List declared tool signatures, fixed MCP resource aliases, source types and AI eligibility offline. Does not connect, execute or grant permission.
 
 Inputs · `path*`
-<!-- contract 623201977681da2951fa894549422acd411ab60345a05d40bf544582cf7b09de -->
+<!-- contract efd5d5d73052d2bc7533a67e142301ed3aaa03fb35d7788842c112aa042811ad -->
 
 ### `project_validate`
 

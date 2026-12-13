@@ -133,6 +133,11 @@ export const toolSchema = z
           parameters: z.array(z.string()).optional(),
           description: z.string().optional(),
           ai: z.boolean().optional(),
+          resource: z.string().min(1).max(2048).refine(value=>{
+            if(/[\s{}?#\\]/.test(value)||!URL.canParse(value))return false;
+            const uri=new URL(value);
+            return !uri.username&&!uri.password&&!uri.search&&!uri.hash;
+          }).optional(),
         }),
       )
       .optional(),
@@ -140,6 +145,7 @@ export const toolSchema = z
   .refine(
     (t) =>
       [t.module, t.package, t.mcp, t.command, t.python, t.http].filter(Boolean).length === 1 &&
+      Object.values(t.functions??{}).every(f=>!f.resource||(!!t.mcp&&!f.parameters?.length)) &&
       (!t.headers || !!t.http) &&
       (!t.args || !!t.command) &&
       (!t.interpreter || !!t.python) &&

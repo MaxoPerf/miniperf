@@ -84,6 +84,14 @@ test('MCP stdio server calls return structured values and error results fail the
 
 test('MCP streamable HTTP sends configured auth and structured arguments',async t=>{
   const server=new McpServer({name:'http',version:'1'});
+  let reads=0;
+  server.registerResource('stock','stock://books/current',{},async uri=>{
+    reads++;
+    return {contents:[{uri:uri.href,text:'3 books'}]};
+  });
+  server.registerResource('wrong','stock://books/wrong',{},async()=>({
+    contents:[{uri:'stock://books/other',text:'wrong data'}]
+  }));
   server.registerTool('echo',{inputSchema:{word:z.string()}},({word})=>({content:[{type:'text',text:word}]}));
   const transport=new StreamableHTTPServerTransport({sessionIdGenerator:()=>crypto.randomUUID()});
   await server.connect(transport);
@@ -95,12 +103,21 @@ test('MCP streamable HTTP sends configured auth and structured arguments',async 
   });
   listener.listen(0,'127.0.0.1');
   await once(listener,'listening');
-  const registry=createTools({tools:{remote:{mcp:'api',functions:{echo:{ai:true}}}},mcp:{servers:{api:{
+  const registry=createTools({tools:{remote:{mcp:'api',functions:{echo:{ai:true},reference:{resource:'stock://books/current',ai:true},
+    wrong:{resource:'stock://books/wrong'}}}},mcp:{servers:{api:{
     url:'http://127.0.0.1:'+listener.address().port+'/mcp',headers:{Authorization:'Bearer fixture'}
   }}}},process.cwd(),new AbortController().signal);
   t.after(async()=>{ await registry.close(); await server.close(); listener.close(); listener.closeAllConnections() });
   assert.equal(await registry.call('remote.echo',{word:'abc'},{}),'abc');
-  const access=registry.aiAccess(['remote.echo'],{});
+  const access=registry.aiAccess(['remote.echo','remote.reference'],{});
+  await assert.rejects(access.call('remote.reference',{uri:'stock://books/other'}));
+  assert.equal(reads,0);
+  assert.equal(await registry.call('remote.reference',{},{}),'3 books');
+  assert.equal(await access.call('remote.reference',{}),'3 books');
+  assert.equal(await access.call('remote.reference',{}),'3 books');
+  assert.equal(reads,2);
+  await assert.rejects(registry.call('remote.wrong',{},{}),/MCP tool/);
+  assert.throws(()=>registry.aiAccess(['remote.wrong'],{}),/denied/);
   assert.equal(await access.call('remote.echo',{word:'ready'}),'ready');
   await assert.rejects(access.call('remote.echo',{word:'Bearer fixture'}),/AI/);
   await registry.close();
@@ -193,10 +210,13 @@ test('tool catalog lists approved signatures offline and contacts only a trusted
       writeFileSync('called','yes');return {content:[]};
     });
     server.registerTool('hidden',{},()=>({content:[]}));
+    server.registerResource('reference','stock://books/never-print-this',{},async uri=>{
+      writeFileSync('called','yes');return {contents:[{uri:uri.href,text:'3 books'}]};
+    });
     await server.connect(new StdioServerTransport());
   `);
-  const config={tools:{stock:{mcp:'local',functions:{quantity:{ai:true},missing:{}}},custom:'./never-print-this.mjs'},
-    mcp:{servers:{local:{command:process.execPath,args:['server.mjs'],env:{PRIVATE:'never-print-this'}}}},
+  const config={tools:{stock:{mcp:'local',functions:{quantity:{ai:true},missing:{},reference:{resource:'stock://books/never-print-this',ai:true}}},custom:'./never-print-this.mjs'},
+    mcp:{servers:{local:{'expected-version':'1.2.3',command:process.execPath,args:['server.mjs'],env:{PRIVATE:'never-print-this'}}}},
     scenarios:{demo:{steps:[{call:'stock.quantity'}]}}};
   await writeFile(join(root,'miniperf.yaml'),JSON.stringify(config));
   const result=await cli();
@@ -211,6 +231,9 @@ test('tool catalog lists approved signatures offline and contacts only a trusted
   const {server}=JSON.parse(mismatch.stdout);
   assert.equal(server.version,'1.2.3');
   assert.deepEqual(server.missing,['stock.missing']);
+  assert.deepEqual(server.resources,['stock.reference']);
+  assert.deepEqual(JSON.parse(result.stdout).tools[1].methods.find(m=>m.name==='stock.reference'),
+    {name:'stock.reference',parameters:[],resource:true,ai:true});
   assert.deepEqual(server.methods.map(m=>[m.name,m.allowed,m.ai]),[['stock.hidden',false,false],['stock.quantity',true,true]]);
   assert.deepEqual(server.methods[1].inputs,[{name:'sku',type:'string',required:true}]);
   delete config.tools.stock.functions.missing;
@@ -272,4 +295,27 @@ test('tool catalog follows authenticated HTTP pages once and tears down on repea
       await server.close();
     }
   }
+});
+
+test('resource declarations require a fixed URI, no parameters and an MCP transport',async()=>{
+  const {toolSchema}=await import('../dist/journey/tools.js');
+  const spec={resource:'rules://shop/reference'};
+  const valid=(item,source={mcp:'local'})=>toolSchema.safeParse({...source,functions:{lookup:item}}).success;
+  assert.equal(valid(spec),true);
+  assert.equal(valid(spec,{module:'rules.mjs'}),false);
+  assert.equal(valid({...spec,parameters:['uri']}),false);
+  for(const resource of ['relative','https://user:pass@shop.io/path','stock://a/${id}','stock://a/b?key=x','stock://a/b#item'])
+    assert.equal(valid({resource}),false);
+});
+
+test('SDK inspects resource aliases without opening the configured MCP server',async()=>{
+  const {inspectJourneyTools}=await import('@maxoperf/miniperf');
+  const input={scenarios:{demo:{steps:[{call:'shop.rules'}]}},tools:{shop:{mcp:'reference',
+    functions:{rules:{resource:'shop://private/guide',ai:true}}}},mcp:{servers:{reference:{
+      command:'never-run-this-command','expected-version':'1.2.0'}}}};
+  const result=inspectJourneyTools(JSON.stringify(input));
+  assert.equal(result.connected,false);
+  assert.equal(result.tools[0].expectedVersion,'1.2.0');
+  assert.deepEqual(result.tools[0].methods,[{name:'shop.rules',parameters:[],resource:true,ai:true}]);
+  assert.doesNotMatch(JSON.stringify(result),/private|guide|never-run/);
 });

@@ -334,7 +334,8 @@ test('project_tools exposes offline signatures without importing code or forward
   const {client,dir}=await setup(t);
   const input={version:1,tools:{
     shop:{module:'private.mjs',functions:{buy:{parameters:['sku'],description:'do-not-show',ai:true}}},
-    stock:{mcp:'local'}
+    stock:{mcp:'local'},
+    warehouse:{mcp:'local',functions:{guide:{resource:'stock://do-not-show/guide'}}}
   },mcp:{servers:{local:{command:'do-not-show',env:{PRIVATE:'do-not-show'}}}},
     scenarios:{demo:{steps:[{call:'shop.buy',with:{sku:'do-not-show'}}]}}};
   await writeFile(join(dir,'private.mjs'),"import fs from 'node:fs';fs.writeFileSync('called','x');");
@@ -348,6 +349,7 @@ test('project_tools exposes offline signatures without importing code or forward
   assert.deepEqual(inventory.tools[0].methods,[{name:'shop.buy',parameters:['sku'],ai:true}]);
   assert.equal(inventory.tools[1].source,'mcp-stdio');
   assert.equal(inventory.tools[1].dynamic,true);
+  assert.deepEqual(inventory.tools[2].methods,[{name:'warehouse.guide',parameters:[],resource:true,ai:false}]);
   await assert.rejects(readFile(join(dir,'called')),{code:'ENOENT'});
   assert.equal((await call('escape/secret.yml')).isError,true);
   input.tools.shop.module=42;

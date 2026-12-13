@@ -11,4 +11,7 @@ warehouse.registerTool(
     return { structuredContent: { quantity }, content: [{ type: 'text', text: String(quantity) }] };
   },
 );
+warehouse.registerResource('stock-policy', 'warehouse://books/policy', {}, async uri => ({
+  contents: [{uri: uri.href, mimeType: 'text/plain', text: 'Reserve only books in stock.'}],
+}));
 await warehouse.connect(new StdioServerTransport());

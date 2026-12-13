@@ -73,7 +73,8 @@ function parse(text: string) {
         const methods = Object.entries(tool.functions ?? {})
           .map(([name, spec]) => ({
             name: id(namespace + '.' + id(name)),
-            parameters: spec.parameters?.map(id) ?? null,
+            parameters: spec.resource ? [] : spec.parameters?.map(id) ?? null,
+            ...(spec.resource ? {resource:true} : {}),
             ai: spec.ai === true,
           }))
           .sort((a, b) => compare(a.name, b.name));
@@ -117,18 +118,26 @@ async function discover(text: string, root: string, namespace: string) {
   const alias = (project.tools as Record<string, { mcp: string }>)[namespace].mcp;
   const controller = new AbortController();
   const cancel = () => controller.abort();
-  const registry = createTools(project, root, controller.signal);
+  // The offline view parsed expected-version already. Pass only the normalized
+  // selected server to discovery so the handshake checks the same declaration.
+  const servers=(project.mcp as {servers:Record<string,unknown>}).servers;
+  const selected=normalizeServerKeys(servers[alias]);
+  const registry = createTools({mcp:{servers:{[alias]:selected}}}, root, controller.signal);
   process.on('SIGINT', cancel);
   process.on('SIGTERM', cancel);
   try {
-    const remote = await registry.discover(alias, Math.min(target.timeoutMs, 30000));
+    const declared=(project.tools as Record<string,{functions?:Record<string,{resource?:string}>}>)[namespace].functions;
+    const resources=new Map<string,string>();
+    for(const [key,spec] of Object.entries(declared??{}))
+      if(spec.resource)resources.set(namespace+'.'+key,spec.resource);
+    const remote = await registry.discover(alias, Math.min(target.timeoutMs, 30000), resources);
     const seen = new Set<string>();
     const methods = remote.methods
       .map((tool) => {
         const name = check(id(namespace + '.' + id(tool.name)));
         if (seen.has(name)) throw invalid();
         seen.add(name);
-        const declaration = target.methods.find((m) => m.name === name);
+        const declaration = target.methods.find((m) => m.name === name && !m.resource);
         const schema = tool.inputSchema;
         const inputs = Object.entries(schema.properties ?? {})
           .map(([key, value]) => {
@@ -155,7 +164,7 @@ async function discover(text: string, root: string, namespace: string) {
         };
       })
       .sort((a, b) => compare(a.name, b.name));
-    const missing = target.methods.map((m) => m.name).filter((name) => !seen.has(name));
+    const missing = target.methods.filter(m=>m.resource?!remote.resources.includes(m.name):!seen.has(m.name)).map(m=>m.name);
     const version =
       remote.version && /^\d+(?:\.\d+){0,3}$/.test(remote.version) && remote.version.length <= 40
         ? check(remote.version)
@@ -163,7 +172,7 @@ async function discover(text: string, root: string, namespace: string) {
     return bounded({
       connected: true as const,
       tools: [target],
-      server: { version, methods, missing },
+      server: { version, methods, missing, ...(resources.size?{resources:remote.resources}:{}) },
     });
   } finally {
     try {
@@ -220,7 +229,7 @@ export async function toolCommand(args: string[]) {
             '(' +
             (m.parameters?.join(', ') ?? '…') +
             ')' +
-            (m.ai ? ' · AI eligible' : ''),
+            (m.resource ? ' · MCP resource' : '') + (m.ai ? ' · AI eligible' : ''),
         );
     }
     if (server) {
@@ -234,6 +243,7 @@ export async function toolCommand(args: string[]) {
             ')' +
             (m.allowed ? '' : ' · blocked'),
         );
+      for (const name of server.resources??[]) console.log('  Resource ' + name);
       for (const name of server.missing) console.log('  Missing ' + name);
     }
   }

@@ -157,6 +157,11 @@ const { $schema: browserDraft, ...browserOptions } =
   z.toJSONSchema(optionsSchema);
 const { $schema: serverDraft, ...server } = z.toJSONSchema(serverSchema);
 const { $schema: toolDraft, ...tool } = z.toJSONSchema(toolSchema);
+// Freeze earlier readers before adding the resource binding.
+type ToolDefinition={properties:{functions:{additionalProperties:{properties:Record<string,Shape>}}}};
+const methodFields=(tool as unknown as ToolDefinition).properties.functions.additionalProperties.properties;
+const resourceField=methodFields.resource;
+delete methodFields.resource;
 const execution = object(
   {
     scenario: string,
@@ -380,7 +385,19 @@ function runtimeLookupSchema(){
   };
   return schema;
 }
+function resourceSchema(){
+  const schema=runtimeLookupSchema();
+  schema.$id='urn:miniperf:journey-project:1.12.0';
+  const fields=(schema.$defs as {tool:ToolDefinition}).tool.properties.functions.additionalProperties.properties;
+  fields.resource={...resourceField,description:'Fixed MCP text resource URI. The method takes no arguments.'};
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.12.0' as const,
+    changes:'Bind a named method to a fixed MCP text resource.',
+    schema:resourceSchema(),
+  },
   {
     kind:'project', version:'1.11.0' as const,
     changes:'Fetch required tool results before runtime AI decisions.',

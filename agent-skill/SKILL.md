@@ -243,6 +243,8 @@ Preview `miniperf ai probe --provider local --endpoint URL --model MODEL --check
 For required visual evidence use runtime `tools: [{call: inventory.lookup, with: {sku: book}}]` (journey 1.11.0). String grants are optional. Review trust and data sharing first. A model verdict cannot replace a deterministic assertion.
 Results can reach the model. Check side effects before retrying.
 
+A `project_tools` method flagged `resource: true` reads a fixed MCP text resource. Supply no arguments. Confirm the user wants its contents shared before granting AI access.
+
 ## Debug a disposable local fixture
 
 Use an owned origin such as `http://127.0.0.1:8080` with an explicit workspace.

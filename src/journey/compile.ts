@@ -169,7 +169,7 @@ function scheduledCall(instruction:string, grants:unknown, definitions:unknown, 
     if(source!==undefined)parse(source,{maxAliasCount:0,uniqueKeys:true});
     if(!isMap(args)||Object.keys(args).some(key=>Object.hasOwn(Object.prototype,key)))throw Error();
     aiJson(args,new Set(),8192);
-    const params=grant.parameters;
+    const params=grant.resource?[]:grant.parameters;
     if(params&&(params.length!==Object.keys(args).length||new Set(params).size!==params.length||
       params.some(key=>!Object.hasOwn(args,key))))throw Error();
     return [scheduled.parse({call:name,with:args})] as const;

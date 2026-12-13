@@ -109,7 +109,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     return reply.action==='accept'&&reply.content?.confirm===true;
   },extra.signal,only,element)));
   server.registerTool('project_tools',{
-    description:'List declared tool signatures, source types and AI eligibility offline. Does not connect, execute or grant permission.',
+    description:'List declared tool signatures, fixed MCP resource aliases, source types and AI eligibility offline. Does not connect, execute or grant permission.',
     inputSchema:{path:z.string().min(1)}
   },async ({path})=>wrap(()=>service.projectTools(path)));
   server.registerTool('flow_resolve',{

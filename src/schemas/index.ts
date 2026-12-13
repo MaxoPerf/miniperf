@@ -347,8 +347,11 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'pin'|'inputs'|'synthetic'|'file'|'retry'|'lookups'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
+  if(field==='resource')return record(project)&&record(project.tools)&&Object.values(project.tools).some(
+    tool=>record(tool)&&record(tool.functions)&&Object.values(tool.functions).some(
+      spec=>record(spec)&&Object.hasOwn(spec,'resource')));
   const files=(scope:unknown)=>field==='file'&&record(scope)&&Array.isArray(scope.directives)&&scope.directives.some(record);
   if(files(project)||(record(project)&&files(project.workspace)))return true;
   const aiMode = (scope: unknown) => record(scope) && record(scope.ai) ? scope.ai.mode : undefined;
@@ -411,6 +414,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'resource'))return '1.12.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'lookups'))return '1.11.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'implicitAssert'))return '1.10.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'retry'))return '1.9.0';
@@ -487,6 +491,11 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
         if (key === 'default') { errors.push(`${path} default changed`); breaking = true; }
         else metadata = true;
       } else if (key === 'items' && a[key] && b[key] && typeof a[key] === 'object' && typeof b[key] === 'object') walk(a[key] as Schema, b[key] as Schema, `${path}/*`);
+      // A closed method declaration can gain optional fields. Recurse so changes
+      // to existing parameter types, required keys or constraints still fail.
+      else if(key==='additionalProperties'&&source?.id==='journey-project'&&path==='$/$defs/tool/functions'&&
+        (a[key] as Schema)?.additionalProperties===false&&(b[key] as Schema)?.additionalProperties===false)
+        walk(a[key] as Schema,b[key] as Schema,path+'/*');
       // Runtime already rejects generated action lists. Only the exact
       // transition from a required action to an assertion default is additive.
       else if (key === 'then' && source?.id === 'journey-project' && path === '$/$defs/ai' &&

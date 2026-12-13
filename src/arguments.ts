@@ -38,7 +38,7 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf project schema [project|lock|bundle]  Print offline JSON Schema
   miniperf project import-ai                Convert indented instructions to a new journey
   miniperf project import-mcp               Review and import selected workspace methods
-  miniperf project tools                    Inspect declared tools and AI permissions
+  miniperf project tools                    Inspect tools, MCP resources and AI permissions
   miniperf project pin-flows                Review or pin scenario dependencies
   miniperf project freeze [project.yaml]     Preview or save a frozen copy of reviewed AI actions
   miniperf project pack|inspect|diff|unpack  Review and exchange projects offline

@@ -670,6 +670,47 @@ miniperf compile inventory.yaml
 miniperf run inventory.yaml --trust-tools --frozen --json
 ```
 
+## Read an MCP resource
+
+Use a resource when a server already publishes reference text, such as a warehouse policy. Give the URI a local name under a declared MCP namespace. This needs journey schema 1.12.0 or later.
+
+```yaml
+tools:
+  inventory:
+    mcp: warehouse
+    functions:
+      policy:
+        resource: warehouse://books/policy
+        ai: true
+```
+
+Read the [complete example](../examples/journey/resource.yaml) and [server](../examples/journey/warehouse.mjs). From a built checkout, run these commands.
+
+```sh
+cd examples/journey
+miniperf project tools resource.yaml
+miniperf project tools resource.yaml --connect inventory --trust-tools --json
+miniperf compile resource.yaml
+miniperf run resource.yaml --frozen --trust-tools
+```
+
+For an offline SDK review, pass the project YAML text to `inspectJourneyTools`. It returns the same catalog as `miniperf project tools --json` and the local agent's `project_tools`.
+
+```js
+import { readFile } from 'node:fs/promises'
+import { inspectJourneyTools } from '@maxoperf/miniperf'
+
+const yaml = await readFile('resource.yaml', 'utf8')
+const { tools } = inspectJourneyTools(yaml)
+console.log(tools.flatMap(tool => tool.methods.filter(method => method.resource)))
+```
+
+Connected inspection checks whether the server lists the declared URI. Look for `inventory.policy` under `server.resources`. Discovery reads no content. The example uses a direct `call`, then schedules a second read with `Call inventory.policy`. Both reads happen during execution. Frozen replay pins the declaration and reads the current text each time.
+
+For a visual check, add `tools: [{call: inventory.policy}]` to the runtime step. A string grant lets a compiler or evaluator decide whether to read it. Both AI paths require `ai: true`, explicit step access and tool trust. Review the content before sharing it with a provider. Leave AI disabled for direct reads of private data.
+
+Resource methods take no arguments. Use a fixed URI without credentials, interpolation, query or fragment. MiniPerf asks the configured MCP server to read it over stdio or Streamable HTTP. It accepts a single matching text item up to 64 KiB. AI results also pass the smaller 16 KiB JSON and sensitive data checks. Binary files, templates and multiple items are unsupported. A tool with the same name cannot substitute for a resource.
+
 ## Check an MCP server version
 
 The inventory project expects the stdio server to report `1.0.0`. Use the same optional field for a remote server.

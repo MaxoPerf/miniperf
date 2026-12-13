@@ -259,3 +259,26 @@ test('CLI supplies required MCP evidence to a visual provider without exposing a
   assert.equal(data.tools,undefined);
   assert.doesNotMatch(stdout+stderr,/quantity/);
 });
+
+test('the compiler and visual evaluator share a pinned MCP resource declaration',native,async t=>{
+  const {root,save,file,options,lock}=await fixture(t);
+  const {tools,mcp}=parse(await readFile('examples/journey/resource.yaml','utf8'));
+  await writeFile(join(root,'warehouse.mjs'),await readFile('examples/journey/warehouse.mjs'));
+  await save([
+    {ai:{action:'assert',instruction:'Verify the next button according to policy',tools:['inventory.policy']}},
+    {ai:{instruction:'Verify policy',mode:'runtime',tools:[{call:'inventory.policy'}]}}
+  ],{tools,mcp});
+  const seen=[];
+  const compileProvider={async compile(_,access){
+    seen.push(await access.call('inventory.policy',{}));
+    return [{assertText:{css:'button',expected:'Continue'}}];
+  }};
+  const runtimeProvider={async decide(_,e,_signal,access){
+    assert.equal(access,undefined);
+    seen.push(e.lookups[0].result);
+    return verdict(e);
+  }};
+  await compileJourney(file,{...options,allowGenerated:true,compileProvider,runtimeProvider});
+  assert.deepEqual(seen,Array(2).fill('Reserve only books in stock.'));
+  assert.doesNotMatch(await readFile(lock,'utf8'),/Reserve only books|warehouse:\/\/books/);
+});

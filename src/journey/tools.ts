@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import {isAbsolute, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {types} from 'node:util';
-import {ListToolsResultSchema,type Tool as McpTool} from '@modelcontextprotocol/sdk/types.js';
+import {ListResourcesResultSchema,ListToolsResultSchema,type Tool as McpTool} from '@modelcontextprotocol/sdk/types.js';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -88,14 +88,15 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
 
   // Only for explicitly requested discovery. Do not cache or compile a server's
   // output schemas while inspecting its advertised capabilities.
-  async function discover(alias:string,timeout:number) {
+  async function discover(alias:string,timeout:number,resources:ReadonlyMap<string,string>=new Map()) {
     const signal=AbortSignal.any([active,AbortSignal.timeout(timeout)]);
     try {
       const client=await interruptible(signal,()=>connect(alias,timeout));
       const methods:McpTool[]=[];
       const seen=new Set<string>();
       let cursor:string|undefined;
-      do {
+      const capabilities=client.getServerCapabilities();
+      if(capabilities?.tools) do {
         signal.throwIfAborted();
         const page=await client.request({method:'tools/list',params:cursor===undefined?{}:{cursor}},
           ListToolsResultSchema,{signal,timeout});
@@ -107,7 +108,25 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
           seen.add(cursor);
         }
       } while(cursor!==undefined);
-      return {version:client.getServerVersion()?.version,methods};
+      // Match reviewed URIs locally. Never expose a peer's raw resource inventory.
+      const advertised=new Set<string>();
+      seen.clear();
+      let count=0;
+      if(resources.size&&capabilities?.resources) do {
+        signal.throwIfAborted();
+        const page=await client.request({method:'resources/list',params:cursor===undefined?{}:{cursor}},
+          ListResourcesResultSchema,{signal,timeout});
+        count+=page.resources.length;
+        if(count>512)throw Error();
+        for(const entry of page.resources)advertised.add(entry.uri);
+        cursor=page.nextCursor;
+        if(cursor!==undefined){
+          if(seen.has(cursor)||seen.size>=15)throw Error();
+          seen.add(cursor);
+        }
+      } while(cursor!==undefined);
+      return {version:client.getServerVersion()?.version,methods,
+        resources:[...resources].filter(([,uri])=>advertised.has(uri)).map(([name])=>name).sort()};
     } catch(error) {
       if(error instanceof VersionMismatch)throw error;
       throw Error('MCP discovery failed. Check connectivity, server limits and credentials.');
@@ -116,14 +135,25 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
 
   async function invoke(namespace:string,method:string,tool:Tool,args:Fields,ctx:Fields,aborted:AbortSignal,ai:boolean) {
     const name=namespace+'.'+method;
-    const selection=own(tool.functions,method) as {parameters?:string[]}|undefined;
+    const selection=own(tool.functions,method) as {parameters?:string[];resource?:string}|undefined;
     if(tool.functions && !selection) throw Error('Undeclared tool '+name);
     if(tool.python) return callExternal({python:tool.python,interpreter:tool.interpreter},workspace,name,method,args,aborted);
     if(tool.command) return callExternal({command:tool.command,args:tool.args},workspace,name,method,args,aborted);
     if(tool.http) return callExternal({http:tool.http,headers:tool.headers},workspace,name,method,args,aborted);
     if(tool.mcp) {
       try {
+        if(selection?.resource&&Reflect.ownKeys(args).length)throw Error();
         const client=await connect(tool.mcp,tool.timeoutMs??60000);
+        aborted.throwIfAborted();
+        if(selection?.resource){
+          const uri=selection.resource;
+          const {contents}=await client.readResource({uri},{signal:aborted,timeout:tool.timeoutMs});
+          aborted.throwIfAborted();
+          const item=contents[0];
+          if(contents.length!==1||item.uri!==uri||'blob' in item||typeof item.text!=='string'||
+             Buffer.byteLength(item.text)>65536)throw Error();
+          return item.text;
+        }
         aborted.throwIfAborted();
         const result=await client.callTool({name:method,arguments:args},undefined,{signal:aborted,timeout:tool.timeoutMs});
         if(result.isError) throw Error();
