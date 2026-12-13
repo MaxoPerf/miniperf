@@ -10,6 +10,8 @@ Read [Choose between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md) befo
 
 ## YAML keys
 
+Use the installed `miniperf` command in CLI examples. Show `npm install -g miniperf` for installation and `npx miniperf` for one-off use. Until the first public release, lead with the tested tarball install. Keep standalone Node scripts and library imports distinct from CLI commands. See [release checks](CONTRIBUTING.md#release-the-cli).
+
 For every new or changed MiniPerf-owned YAML key, accept `camelCase` and `kebab-case` equally, including nested options. Preserve existing spellings and use `camelCase` in examples. Reject duplicate spellings of one option in the same mapping, even with equal values. Preserve literal user data and third-party keys. Follow the [YAML compatibility checks](CONTRIBUTING.md#accept-both-yaml-key-styles) for real parser tests, schemas, editors, clients and documentation.
 
 ## Decide where a change belongs

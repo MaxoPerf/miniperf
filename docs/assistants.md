@@ -2,6 +2,8 @@
 
 [Choose between MiniPerf and the MaxoPerf CLI](cli-boundaries.md)
 
+These examples assume an installed `miniperf` command. Once the CLI release is available on npm, install it with `npm install -g miniperf`. For a one-off check, use `npx miniperf --help`.
+
 The local assistant can inspect a workspace configuration, preview a proposed YAML change, and summarize an existing KPI LDJSON artifact. The built-in inspection tools operate on local files. Validation uses the shared YAML compiler and linter. A project may use nested `included-configs` entries for regular files inside the workspace. The compiler searches the workspace root first and then the primary file’s directory, including for nested references. Configuration paths through symlinks, paths leaving the workspace, home-directory shortcuts and URLs are refused. Inspection reads up to 128 included files, with a 1 MiB per-file limit and 8 MiB total. It reads configuration and builds the plan without launching executors or making HTTP requests.
 
 ## Save a reviewed compilation
@@ -33,7 +35,7 @@ For a first check, start in the package root and ask the agent to validate `exam
 
 ## Connect a client
 
-External clients can launch the stdio server with this configuration (replace the workspace with an absolute path):
+Make sure the MCP host can find the installed `miniperf` command on its `PATH`. Use an absolute workspace path in the client configuration.
 
 ```json
 {
@@ -46,17 +48,17 @@ External clients can launch the stdio server with this configuration (replace th
 }
 ```
 
-Codex CLI reads MCP servers from its TOML configuration. In `~/.codex/config.toml`, set the executable and workspace to absolute paths accessible to Codex.
+Codex CLI reads MCP servers from its TOML configuration. In `~/.codex/config.toml`, use the same command and workspace as in the JSON example.
 
 ```toml
 [mcp_servers.miniperf]
-command = "/absolute/path/to/miniperf"
+command = "miniperf"
 args = ["mcp", "--workspace", "/absolute/path/to/project"]
 ```
 
 With Codex CLI 0.174.0, the app server listed the built-in tools, read `miniperf://capabilities` and called `project_validate` on a local YAML file over stdio. The capabilities resource reports whether writes are enabled.
 
-Claude Code 2.1.345 accepts the JSON configuration above through `--mcp-config`. Set `command` to the absolute path of the installed MiniPerf executable. With a local Messages-compatible model endpoint configured, this invocation preapproves the two saved-run read tools and disables built-in shell and file tools.
+Claude Code 2.1.345 accepts the JSON configuration above through `--mcp-config`. If the client does not inherit your shell’s `PATH`, set `command` to the absolute path of the installed MiniPerf executable. With a local Messages-compatible model endpoint configured, this invocation preapproves the two saved-run read tools and disables built-in shell and file tools.
 
 ```sh
 claude --bare -p --no-session-persistence --model "$LOCAL_MODEL" \

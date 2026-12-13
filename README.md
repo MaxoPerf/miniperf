@@ -16,14 +16,27 @@ miniperf runs performance and functional tests from YAML on your machine. Use th
 
 [Use the MiniPerf agent skill](agent-skill/SKILL.md) · [Discover local MCP tools](agent-skill/references/tools.md) · [Contribute to MiniPerf](https://github.com/MaxoPerf/miniperf/blob/main/CONTRIBUTING.md)
 
-## Run from source
+## Install the MiniPerf CLI
 
-Use Node.js 22.12 or later and npm.
+Use Node.js 22.12 or later and npm. After the first public npm release, install once and use `miniperf` in any project.
+
+```sh
+npm install -g miniperf
+miniperf --version
+miniperf --help
+```
+
+For one-off use after release, run `npx miniperf --help`. All examples below use the installed command.
+
+### Install from this checkout before the first release
+
+From the repository root, build and install this revision. The tarball includes the matching SDK.
 
 ```sh
 npm ci
-npm run build
-node dist/cli.js --help
+npm run pack:cli
+npm install -g ./release/miniperf-0.1.0.tgz
+miniperf --version
 ```
 
 ### Replay a recorded run offline
@@ -31,12 +44,12 @@ node dist/cli.js --help
 The bundled checkout example contains 20 real JMeter samples from a loopback service. Every response was HTTP 200. The last response said `pending`, so its content assertion failed after 186 ms. From the repository root, replay the file into a fresh output directory and inspect the same run twice.
 
 ```sh
-node dist/cli.js -n -o settings.artifacts-dir=./checkout-results examples/checkout/run.yml
-node dist/cli.js inspect ./checkout-results --plain --filter=passed
-node dist/cli.js inspect ./checkout-results --plain --filter=failed_assertion
+miniperf -n -o settings.artifacts-dir=./checkout-results examples/checkout/run.yml
+miniperf inspect ./checkout-results --plain --filter=passed
+miniperf inspect ./checkout-results --plain --filter=failed_assertion
 ```
 
-The first command returns exit code 3 because the YAML requires zero failures. The two inspections show 19 passed transactions with p95 of 44 ms and one failed assertion with p95 of 186 ms. Open `node dist/cli.js inspect ./checkout-results` in a terminal to compare the same populations interactively. [Source JTL](examples/checkout/checkout.jtl) · [Failure criterion](examples/checkout/run.yml)
+The first command returns exit code 3 because the YAML requires zero failures. The two inspections show 19 passed transactions with p95 of 44 ms and one failed assertion with p95 of 186 ms. Open `miniperf inspect ./checkout-results` in a terminal to compare the same populations interactively. [Source JTL](examples/checkout/checkout.jtl) · [Failure criterion](examples/checkout/run.yml)
 
 ### Run a live HTTP test
 
@@ -60,8 +73,8 @@ reporting:
 ```
 
 ```sh
-node dist/cli.js -lint example.yml
-node dist/cli.js example.yml
+miniperf -lint example.yml
+miniperf example.yml
 ```
 
 On an interactive terminal, press `f` to change the displayed outcome population and `e` to inspect available failure evidence. In CI, a triggered failure criterion returns exit code 3. See the [result format and worked example](docs/results.md).

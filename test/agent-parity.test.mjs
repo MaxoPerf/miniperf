@@ -269,3 +269,20 @@ test('every registered workload option normalizes both spellings and rejects col
   visit(workloadGrammar(),[],value=>value);
   assert.ok(checked>100);
 });
+
+test('CLI examples use the installed command and CI qualifies the public package',async()=>{
+  for(const path of ['README.md','CONTRIBUTING.md','agent-skill/SKILL.md','docs/journeys.md','docs/assistants.md','docs/distribution.md']){
+    assert.doesNotMatch(await read(path),/\bnode\s+["']?[^\s]*dist\/cli\.js\b|\bnpx\s+-g\b/,path);
+  }
+  for(const path of ['README.md','docs/journeys.md']){
+    const guide=await read(path);
+    assert.match(guide,/npm install -g miniperf/);
+    assert.match(guide,/npx miniperf /);
+    assert.match(guide,/^miniperf /m);
+  }
+  for(const path of ['test.yml','publish-cli.yml']){
+    const workflow=parse(await read('.github/workflows/'+path));
+    const steps=Object.values(workflow.jobs).flatMap(job=>job.steps.map(step=>step.run));
+    assert.ok(steps.includes('node scripts/ci/qualify-npm.mjs'),path);
+  }
+});

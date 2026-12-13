@@ -8,8 +8,9 @@ Use Node.js 22.12 or newer and npm. From the repository root, install the locked
 
 ```sh
 npm ci
-npm run build
-node dist/cli.js plan examples/journey/miniperf.yaml --explain --json
+npm run pack:cli
+npm install -g ./release/miniperf-0.1.0.tgz
+miniperf plan examples/journey/miniperf.yaml --explain --json
 ```
 
 The plan should show the `reserve` scenario with one Chrome user and five steps. Planning leaves the browser closed and sends no requests.
@@ -83,3 +84,11 @@ Ask a reviewer to reproduce the failure from a clean checkout and check the same
 For long runs and external integrations, identify who owns each process, connection and temporary file. Bound retries, memory, disk use and shutdown time. Test interruption, unavailable dependencies and partial results. A failed transfer must leave a clear status and a safe recovery path. Show enough information in structured output to diagnose the failure while keeping secrets and private payloads out of logs. Keep local diagnostics usable offline.
 
 For changes to managed execution, include version compatibility, migration order, operational metrics, alerts and a rollback drill in the MaxoPerf change. State how an older client or worker behaves. Exercise real target effects and compare final results after retries. Distinguish tests on local infrastructure from hosted qualification. Publish breaking changes with migration instructions.
+
+## Release the CLI
+
+Keep user examples on the installed `miniperf` command. Use `npm install -g miniperf` for installation and `npx miniperf` for one-off execution after publication. Keep the scoped `@maxoperf/miniperf` library imports in JavaScript examples.
+
+Run `npm ci`, `npm run pack:cli` and `node scripts/ci/qualify-npm.mjs` on a clean checkout. The check serves the actual package metadata and tarball on loopback, fetches ordinary dependencies from npm, and uses an isolated npm cache and global prefix. It verifies both invocations without publishing. The CLI includes the matching SDK and its production dependencies.
+
+For the first publication, the authorized npm maintainer must verify the package name and tarball and run `npm publish ./release/miniperf-0.1.0.tgz --access public` from the reviewed checkout. Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for `MaxoPerf/miniperf`, workflow `publish-cli.yml`, environment `npm`. Require approval for that environment. For later versions, run **Publish MiniPerf CLI** on main with the reviewed package version. Verify the public install before removing the prerelease instructions.

@@ -1,20 +1,29 @@
 # Run a native journey
 
-Use the development CLI with Node.js 22.12 or later and installed Google Chrome. The [library project](../examples/journey/miniperf.yaml) exercises one HTTP request, a reusable flow, a local function and a browser session. Its explicit instruction compiles without a model, API key or account.
+Use Node.js 22.12 or later and Google Chrome. The [library project](../examples/journey/miniperf.yaml) exercises one HTTP request, a reusable flow, a local function and a browser session. Its explicit instruction compiles without a model, API key or account.
 
-From a source checkout, install dependencies and build once with `npm ci` and `npm run build`. Start the fixture in a terminal.
+**Before release**, install the CLI from a trusted source checkout. The official `miniperf` package is not yet published on npm. Run these commands at the repository root.
+
+```sh
+npm ci
+npm run pack:cli
+npm install -g ./release/miniperf-0.1.0.tgz
+```
+
+**After publication**, use `npm install -g miniperf` to install the CLI or `npx miniperf plan miniperf.yaml` for a single command. The Node.js examples use the separate `@maxoperf/miniperf` library.
+
+The examples below use paths relative to the repository root unless a section specifies another directory. Start the library fixture in one terminal.
 
 ```sh
 node examples/journey/server.mjs
 ```
 
-Open another terminal at the repository root.
+Open another terminal at the repository root. Read [the local tool](../examples/journey/catalog.mjs) before allowing it to run with `--trust-tools`.
 
 ```sh
-cd examples/journey
-node ../../dist/cli.js plan
-node ../../dist/cli.js compile
-node ../../dist/cli.js run --frozen --trust-tools --json
+miniperf plan examples/journey/miniperf.yaml
+miniperf compile examples/journey/miniperf.yaml
+miniperf run examples/journey/miniperf.yaml --frozen --trust-tools --json
 ```
 
 Stop the fixture with Ctrl+C. The run prints a JSON summary with one completed iteration and the directory containing the measured LDJSON samples. Use `--plain` to stream individual outcomes. For a different project, give the YAML file as the first argument after the command.
@@ -52,15 +61,15 @@ A name you supply stays literal. For example, `headers: {arrival-rate: "5"}` sen
 Start with [the library instructions](../examples/journey/reserve.txt). The first visit clicks by CSS. The second uses the button name. Start `node examples/journey/server.mjs` in one terminal. From the checkout root in a second terminal, create a new draft and check the plan.
 
 ```sh
-node dist/cli.js project import-ai examples/journey/reserve.txt --output reserve.yaml --json
-node dist/cli.js plan reserve.yaml
+miniperf project import-ai examples/journey/reserve.txt --output reserve.yaml --json
+miniperf plan reserve.yaml
 ```
 
 Open `reserve.yaml` and review the target, modes and loop count. The importer creates scenario `main` without browsing, reading dependencies or contacting a model. An existing output file stays untouched. Expect three action steps across both branches. Compile and replay the reviewed example with Chrome.
 
 ```sh
-node dist/cli.js compile reserve.yaml
-node dist/cli.js run reserve.yaml --frozen --json
+miniperf compile reserve.yaml
+miniperf run reserve.yaml --frozen --json
 ```
 
 One completed iteration includes two visits. Stop the fixture with Ctrl+C. Keep the draft and `reserve.lock.yaml` together if you want to replay them.
@@ -134,9 +143,9 @@ Press **n** to discard the preview or **Esc** to close the panel. Wait for the a
 From the checkout root, with the fixture running, try an isolated API check. The starter writes a new file without contacting the target. It refuses to overwrite an existing project.
 
 ```sh
-node dist/cli.js init --type api --url http://127.0.0.1:41417/record --output smoke.yaml
-node dist/cli.js plan smoke.yaml
-node dist/cli.js run smoke.yaml
+miniperf init --type api --url http://127.0.0.1:41417/record --output smoke.yaml
+miniperf plan smoke.yaml
+miniperf run smoke.yaml
 ```
 
 Choose `--type browser` to start with a navigation. Open the YAML and add assertions before using it as a regression test.
@@ -158,10 +167,10 @@ In an interactive terminal, `run` opens the live dashboard. Use the arrow keys t
 
 ## Agent workflow
 
-Use `plan --json` to inspect counts without starting a browser. Compile in the project directory and review the resolved actions and lock diff before running. For ambiguous text, select a provider explicitly. For example, with a compatible inference server already running locally, provide its actual model name in place of MODEL.
+In a directory containing `miniperf.yaml`, use `miniperf plan --json` to inspect counts without starting a browser. Compile in the project directory and review the resolved actions and lock diff before running. For ambiguous text, select a provider explicitly. For example, with a compatible inference server already running locally, provide its actual model name in place of MODEL.
 
 ```sh
-node ../../dist/cli.js compile --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL
+miniperf compile --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL
 ```
 
 A schema-valid model reply can contain extra actions. Review each target and effect. The CLI requires frozen replay for provider-generated actions unless you explicitly opt into immediate execution with `--allow-generated`. Runtime AI steps still require a provider at execution time and send browser evidence. Supply only the required environment bindings with repeated `--secret NAME` and `--env NAME`. Use `--api-key-env NAME` for a provider credential.
@@ -170,11 +179,11 @@ This development path supports local iteration and duration plans. Distributed c
 
 ## Start from a browser
 
-Run these commands from the example directory with the fixture running. In the new browser, click Reserve and press Enter in your terminal. Choose a fresh output filename each time.
+Run these commands from `examples/journey` with the fixture running. In the new browser, click Reserve and press Enter in your terminal. Choose a fresh output filename each time.
 
 ```sh
-node ../../dist/cli.js record http://127.0.0.1:41417/record --private --output recorded.yaml
-node ../../dist/cli.js plan recorded.yaml
+miniperf record http://127.0.0.1:41417/record --private --output recorded.yaml
+miniperf plan recorded.yaml
 ```
 
 Recording captures the initial URL, clicks, text, Enter and selections in the primary tab. It does not record iframe interactions, extra tabs or manual address changes. Review selectors before replay. The fixture exposes a public recording route for this exercise. Sensitive fields use named secret bindings. Use `--private` to replace all typed values. Check the URL and selections for private data before sharing.
@@ -185,13 +194,15 @@ If another compile updates the same scenario lock while you work, MiniPerf stops
 
 The CLI and SDK stage all selected scenarios before replacing the lock file. If inference fails, a dependency changes during inference or another compile supersedes the proposed actions, the failed batch publishes no edits. A provider or tool may already have performed work. Check its effects before retrying.
 
+Run these commands from `examples/journey` to target the `reserve` step in the library project.
+
 ```sh
-node ../../dist/cli.js doctor --json
-node ../../dist/cli.js ai discover --json
-node ../../dist/cli.js compile --preview --step reserve
-node ../../dist/cli.js compile --until reserve
-node ../../dist/cli.js compile --changed
-node ../../dist/cli.js compile --frozen
+miniperf doctor --json
+miniperf ai discover --json
+miniperf compile --preview --step reserve
+miniperf compile --until reserve
+miniperf compile --changed
+miniperf compile --frozen
 ```
 
 Add `--progress` to see which instructions compile locally, reuse a cached action, call a provider or defer to runtime. With `--progress --json`, stderr carries one JSON event per decision and stdout carries the final summary. The SDK equivalent is `compileJourney(file, { signal, onProgress: event => console.error(event) })`. Each event contains the scenario name, expanded step path, selected mode and decision. A provider call emits `inferring` before dispatch and `generated` after validation. Wait for successful completion before using the lock.
@@ -207,8 +218,8 @@ Use `ai discover` to find an installed agent. Use `ai probe` to check one capabi
 Replace MODEL with a model your local server serves. Inspect the preview before repeating the command with `--send`.
 
 ```sh
-node dist/cli.js ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check vision --json
-node dist/cli.js ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check vision --json --send
+miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check vision --json
+miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check vision --json --send
 ```
 
 | Check | Maximum turns | What earns a pass |
@@ -222,14 +233,14 @@ node dist/cli.js ai probe --provider local --endpoint http://127.0.0.1:8080/v1 -
 For HTTP models, preview a streaming probe and then run it against your local server.
 
 ```sh
-node dist/cli.js ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check streaming --json
-node dist/cli.js ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check streaming --json --send
-node dist/cli.js compile miniperf.yaml --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --stream
+miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check streaming --json
+miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check streaming --json --send
+miniperf compile miniperf.yaml --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --stream
 ```
 
 With a shared HTTP provider use `--stream`. With separate providers add `--compile-stream` or `--runtime-stream` to the corresponding settings. The SDK option is `stream: true` on the provider. MiniPerf collects the response until it receives both a successful stop and `[DONE]` before using any actions or tool requests. A truncated stream fails without a second request. Installed agents and free MaxoPerf evaluation use their own transports. Use `--progress` to follow the test itself.
 
-For an installed CLI, try `node dist/cli.js ai probe --provider codex --check compile`. For a compatible HTTPS gateway, use `--provider byo --endpoint URL --model MODEL --api-key-env MY_KEY`. Supply the variable name only. The output omits the credential, endpoint and raw reply. A failed check exits with code 1. Check the account and credential for `unauthorized`, capacity for `rate_limited` and the selected role for `unsupported_operation`. If `tools` returns `invalid_response` and `toolCalled: false`, the model failed to request a usable host tool. Test a different model before relying on its tool use. The CLI never switches providers automatically.
+For an installed CLI, try `miniperf ai probe --provider codex --check compile`. For a compatible HTTPS gateway, use `--provider byo --endpoint URL --model MODEL --api-key-env MY_KEY`. Supply the variable name only. The output omits the credential, endpoint and raw reply. A failed check exits with code 1. Check the account and credential for `unauthorized`, capacity for `rate_limited` and the selected role for `unsupported_operation`. If `tools` returns `invalid_response` and `toolCalled: false`, the model failed to request a usable host tool. Test a different model before relying on its tool use. The CLI never switches providers automatically.
 
 For Codex, MiniPerf starts a fresh read-only session for each turn and asks the CLI to disable shell execution, file image lookup, web search, additional agents and goal updates. The visual evaluator attaches the masked image directly. Tool requests travel through MiniPerf so the same project grants apply during compilation and runtime. Use a trusted CLI installation. Your installed version controls which built-in tools are available.
 
@@ -265,11 +276,11 @@ if (process.env.ALLOW_PROBE === 'yes') {
 
 ### Evaluate a screenshot with Cursor or agy
 
-Install a trusted version of `cursor-agent` or `agy` with Agent Client Protocol (ACP) v1 image support. Sign in through the installed CLI. From the built checkout root, preview a vision probe for your chosen agent. These previews stay offline.
+Install a trusted version of `cursor-agent` or `agy` with Agent Client Protocol (ACP) v1 image support. Sign in through the installed CLI. Preview a vision probe for your chosen agent. These previews stay offline.
 
 ```sh
-node dist/cli.js ai probe --provider cursor --check vision --json
-node dist/cli.js ai probe --provider agy --check vision --json
+miniperf ai probe --provider cursor --check vision --json
+miniperf ai probe --provider agy --check vision --json
 ```
 
 **Review the agent’s configuration and retention policy before sending anything.** A local CLI may contact a remote service, retain sessions and incur charges. MiniPerf requests no external MCP servers in the ACP session and rejects native tool attempts. The installed program still runs with your account’s privileges and may load its own settings or integrations. Use a trusted profile and synthetic data.
@@ -279,15 +290,15 @@ For a live check, start `node examples/journey/server.mjs` in another terminal a
 **Cursor** uses `cursor-agent` on PATH. The probe can inherit `CURSOR_API_KEY`, while the separate runtime adapter needs an explicit binding to use that key. To check the same account, add `--api-key-env CURSOR_API_KEY` to the probe and `--runtime-api-key-env CURSOR_API_KEY` to the run, or unset that variable and use saved sign-in for both.
 
 ```sh
-node dist/cli.js ai probe --provider cursor --check vision --json --send
-node dist/cli.js run examples/journey/free-runtime.yaml --runtime-provider cursor --json
+miniperf ai probe --provider cursor --check vision --json --send
+miniperf run examples/journey/free-runtime.yaml --runtime-provider cursor --json
 ```
 
 **Antigravity** uses `agy` on PATH and its own sign-in. Omit API key flags.
 
 ```sh
-node dist/cli.js ai probe --provider agy --check vision --json --send
-node dist/cli.js run examples/journey/free-runtime.yaml --runtime-provider agy --json
+miniperf ai probe --provider agy --check vision --json --send
+miniperf run examples/journey/free-runtime.yaml --runtime-provider agy --json
 ```
 
 Start with the session default. To pin a model, use an exact ID advertised by the ACP session with `--model ID` on the probe and `--runtime-model ID` on the run. If the agent advertises no model IDs, omit both flags. MiniPerf checks image support before sending the prompt. If negotiation fails, check the installed CLI version, login and model selection. A successful text compile does not establish vision support. Neither agent accepts MiniPerf’s HTTP streaming flags.
@@ -305,8 +316,8 @@ Use a disposable target with synthetic data. **Live compilation executes steps.*
 Start the [library server](../examples/journey/server.mjs) as above. From the repository root, compile [the browser example](../examples/journey/live.yaml) once and check the lock before running it.
 
 ```sh
-node dist/cli.js compile examples/journey/live.yaml --live --progress
-node dist/cli.js run examples/journey/live.yaml --frozen --json
+miniperf compile examples/journey/live.yaml --live --progress
+miniperf run examples/journey/live.yaml --frozen --json
 ```
 
 On the first compile, Chrome opens the library page. The compiler matches `Click Reserve book` to one visible button by accessible name, clicks it and checks the status. Look for `role: button` and `name: Reserve book` in `examples/journey/live.lock.yaml`. The replay opens a new session and repeats the reservation. Both commands work without an inference account.
@@ -314,7 +325,7 @@ On the first compile, Chrome opens the library page. The compiler matches `Click
 To let a model choose a target, change the instruction to `Select the reservation button` and point the command at your running local model. Replace MODEL with its served model name.
 
 ```sh
-node dist/cli.js compile examples/journey/live.yaml --live --progress \
+miniperf compile examples/journey/live.yaml --live --progress \
   --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL \
   --share-page --allow-generated
 ```
@@ -395,7 +406,7 @@ The [handoff journey](../examples/journey/shared-workers.yaml) needs no browser,
 From a built checkout, run both users on one worker first.
 
 ```sh
-node dist/cli.js run examples/journey/shared-workers.yaml --frozen --json
+miniperf run examples/journey/shared-workers.yaml --frozen --json
 ```
 
 Expect `completed: 2` and `failed: 0`. On a Unix host, try the [Node SDK supervisor](../examples/journey/shared-workers.mjs) with the same file.
@@ -548,7 +559,7 @@ The coordinator does not poll idle workers. If a lease is revoked, have the supe
 
 ## Connect an editor agent
 
-Launch `node /absolute/path/to/dist/cli.js mcp --workspace /absolute/path/to/project` as a stdio server. Start with `project_validate` and a relative path. Call `journey_compile` with `{"path":"miniperf.yaml","frozen":true}` to check a lock offline. Omit frozen to preview deterministic compilation. Neither call executes the test.
+Launch `miniperf mcp --workspace /absolute/path/to/project` as a stdio server. Start with `project_validate` and a relative path. Call `journey_compile` with `{"path":"miniperf.yaml","frozen":true}` to check a lock offline. Omit frozen to preview deterministic compilation. Neither call executes the test.
 
 For edits to an existing file, use `project_preview` with the path and proposed content. Review the diff. Applying requires a server started with `--allow-writes`, the original content proposal, preview ID, base digest, explicit confirmation and client approval. A changed flow invalidates the preview. Use fresh previews after edits. For a local HTTP fixture, start the server with `--workspace /absolute/path/to/project --allow-local-run http://127.0.0.1:41417`. Try this project with the library server.
 
@@ -609,19 +620,19 @@ Try this in a built checkout. Review the [configuration](../examples/journey/war
 ```sh
 cd examples/journey
 cp -n stock.yaml my-stock.yaml
-node ../../dist/cli.js project import-mcp my-stock.yaml --from warehouse.config.json
-node ../../dist/cli.js project import-mcp my-stock.yaml --from warehouse.config.json \
+miniperf project import-mcp my-stock.yaml --from warehouse.config.json
+miniperf project import-mcp my-stock.yaml --from warehouse.config.json \
   --server warehouse --as inventory --method lookup
 ```
 
 The preview shows the selected server, namespace, methods and a revision. Repeat `--method` to select more methods. For automation, use `--json` and keep the returned `revision` with the review. After reviewing the source, replace `REVIEWED_SHA` with that value.
 
 ```sh
-node ../../dist/cli.js project import-mcp my-stock.yaml --from warehouse.config.json \
+miniperf project import-mcp my-stock.yaml --from warehouse.config.json \
   --server warehouse --as inventory --method lookup --apply --revision REVIEWED_SHA
-node ../../dist/cli.js project tools my-stock.yaml
-node ../../dist/cli.js compile my-stock.yaml
-node ../../dist/cli.js run my-stock.yaml --trust-tools --frozen --json
+miniperf project tools my-stock.yaml
+miniperf compile my-stock.yaml
+miniperf run my-stock.yaml --trust-tools --frozen --json
 ```
 
 Check that only `inventory.lookup` appears with AI disabled. The new server and method declarations go into your project YAML. Review the resulting diff before running. The import refuses to replace an existing namespace or server. If the project, JSON file, entry script or method selection changes, obtain a fresh preview. The review does not cover interpreter binaries, transitive imports or remote server changes.
@@ -630,12 +641,12 @@ Supported automatic imports include a single project-local Node or Python script
 
 ## Inspect project tools
 
-Start with the [inventory project](../examples/journey/inventory.yaml) and its [stdio server](../examples/journey/warehouse.mjs). In a built checkout, run these commands from the example directory.
+Inspect the [inventory project](../examples/journey/inventory.yaml) and its [stdio server](../examples/journey/warehouse.mjs). Run these commands from the repository root.
 
 ```sh
 cd examples/journey
-node ../../dist/cli.js project tools inventory.yaml
-node ../../dist/cli.js project tools inventory.yaml --json
+miniperf project tools inventory.yaml
+miniperf project tools inventory.yaml --json
 ```
 
 Look for `inventory.lookup(sku)`, a 10-second timeout and AI eligibility. The offline catalog reads declarations only. You can inspect a project before installing its modules, starting a browser or supplying credentials. The [local agent](assistants.md#inspect-a-project-before-editing) can read the same catalog.
@@ -643,7 +654,7 @@ Look for `inventory.lookup(sku)`, a 10-second timeout and AI eligibility. The of
 Review the server command, arguments, environment and source before connecting. For HTTP servers check the destination and headers. Connecting can run arbitrary startup code or transmit credentials. Give the **tool namespace** (`inventory`) even when the server has a different name (`warehouse`).
 
 ```sh
-node ../../dist/cli.js project tools inventory.yaml --connect inventory --trust-tools --json
+miniperf project tools inventory.yaml --connect inventory --trust-tools --json
 ```
 
 This starts one server and lists methods without calling them. Check for `server.version` of `1.0.0`, a required string input named `sku` and an empty `server.missing` array. A missing declared method produces a report and exit code 1. Check spelling and server version before changing the grant. Discovery stops on repeated cursors, beyond 16 pages or 512 methods, or after the shorter of the configured timeout and 30 seconds.
@@ -655,8 +666,8 @@ This starts one server and lists methods without calling them. Check for `server
 To exercise the reviewed example, compile and run it. The server returns three copies of the book. The assertion fails if the saved quantity is zero.
 
 ```sh
-node ../../dist/cli.js compile inventory.yaml
-node ../../dist/cli.js run inventory.yaml --trust-tools --frozen --json
+miniperf compile inventory.yaml
+miniperf run inventory.yaml --trust-tools --frozen --json
 ```
 
 ## Check an MCP server version
@@ -775,7 +786,7 @@ Watch the target, active count and draining count separately. A slow request can
 
 ## Keep values between visits
 
-Run [state.yaml](../examples/journey/state.yaml) with the library fixture running. From the checkout root, use `node dist/cli.js run examples/journey/state.yaml --json`. Expect two users and four completed iterations. Each user starts with book ID 0, extracts 17 from the catalog, and sees 17 at the start of their next visit. The reset restores 0 before the next lookup.
+Run [state.yaml](../examples/journey/state.yaml) with the library fixture running. From the checkout root, use `miniperf run examples/journey/state.yaml --json`. Expect two users and four completed iterations. Each user starts with book ID 0, extracts 17 from the catalog, and sees 17 at the start of their next visit. The reset restores 0 before the next lookup.
 
 - The default `variablesLifetime: iteration` initializes plain variables on every visit. Use `virtualUser` to retain writes made by steps, extractions and hooks within one virtual user. Set it at the project level or override it in a scenario. Recompile a reviewed project after changing the lifetime.
 - A declaration can depend on the current dataset row. Unless a step overwrote it, it still gets its current value on each iteration. A new dataset row never inherits an earlier user's state.
@@ -837,18 +848,18 @@ After adapting the example, supply `--secret PASSWORD` from the environment. Cho
 
 The [library browser project](../examples/journey/browsers.yaml) selects Firefox at the project level and a 720 × 800 viewport in the scenario. The scenario inherits Firefox. Use `browser.name` to switch one scenario to another browser or `browsers: [chromium, firefox]` on a scenario to run both. A command-line selection overrides the list for that run.
 
-From the built checkout, check the selected browsers before starting the fixture.
+From the repository root, check the selected browsers before starting the fixture.
 
 ```sh
-node dist/cli.js plan examples/journey/browsers.yaml --json
-node dist/cli.js doctor examples/journey/browsers.yaml --browsers chromium,firefox
+miniperf plan examples/journey/browsers.yaml --json
+miniperf doctor examples/journey/browsers.yaml --browsers chromium,firefox
 ```
 
 If either executable is missing, install the matching Playwright builds with `npx playwright-core install chromium firefox`. Start `node examples/journey/server.mjs` in a separate terminal and run the same project twice.
 
 ```sh
-node dist/cli.js run examples/journey/browsers.yaml --json
-node dist/cli.js run examples/journey/browsers.yaml --browsers chromium,firefox --json
+miniperf run examples/journey/browsers.yaml --json
+miniperf run examples/journey/browsers.yaml --browsers chromium,firefox --json
 ```
 
 Expect one completed iteration in the first run and two in the second. Each browser gets the configured number of users. Stop the fixture with Ctrl+C.
@@ -869,7 +880,7 @@ browser:
     video: true
 ```
 
-For video, install the Playwright encoder with `node_modules/.bin/playwright-core install ffmpeg` in the source checkout. Each session writes under `out/user-N/session-*/`. The HAR contains request methods, origins, paths, response status and timing data. It omits query strings, cookies, headers and bodies. Paths can still identify users. Traces, screenshots and video can contain sensitive page content. Keep those files private.
+For video, install the Playwright encoder with `npx playwright-core install ffmpeg` in the source checkout. Each session writes under `out/user-N/session-*/`. The HAR contains request methods, origins, paths, response status and timing data. It omits query strings, cookies, headers and bodies. Paths can still identify users. Traces, screenshots and video can contain sensitive page content. Keep those files private.
 
 Use `- screenshot: receipt.png` for a named capture. Use `- upload: { css: 'input[type=file]', file: fixtures/receipt.txt }` to pick a file. File uploads require literal paths inside the YAML project directory. Recompile after changing a file. File actions and page scripts require `--trust-tools`.
 
@@ -953,11 +964,11 @@ Project `after` hooks run during cleanup even if work fails. Scenario, transacti
 
 ## Prepare each loop item
 
-The [loop example](../examples/journey/loop-hooks.yaml) uses a [plain JavaScript function](../examples/journey/catalog.mjs) to build a URL before evaluating each branch. It checks both generated URLs without sending a request. From a built checkout, run these commands.
+The [loop example](../examples/journey/loop-hooks.yaml) uses a [plain JavaScript function](../examples/journey/catalog.mjs) to build a URL before evaluating each branch. It checks both generated URLs without sending a request. Run these commands from the repository root.
 
 ```sh
-node dist/cli.js compile examples/journey/loop-hooks.yaml
-node dist/cli.js run examples/journey/loop-hooks.yaml --frozen --trust-tools --json
+miniperf compile examples/journey/loop-hooks.yaml
+miniperf run examples/journey/loop-hooks.yaml --frozen --trust-tools --json
 ```
 
 Choose the scope based on when you need the data.
@@ -980,8 +991,8 @@ npx miniperf-sdk scaffold measured-plugin --typescript
 (cd measured-plugin && npm install && npm pack)
 npm install ./measured-plugin/measured-plugin-0.1.0.tgz
 cp node_modules/@maxoperf/miniperf/examples/journey/sdk-hooks.yaml books.yaml
-npx miniperf compile books.yaml
-npx miniperf run books.yaml --frozen --trust-tools --json
+miniperf compile books.yaml
+miniperf run books.yaml --frozen --trust-tools --json
 ```
 
 Expect one completed iteration with both assertions passing. Replacing the installed entry file or package manifest invalidates the lock. Keep your package manager lock and review the whole installed dependency tree. An older import-only package may need a default export condition pointing to the same compiled ESM file so the compiler can resolve its entry.
@@ -993,17 +1004,17 @@ Use `JourneyTool<Input, Output>` for editor feedback. The host passes arguments 
 From the repository root, review the exact files and binding names first.
 
 ```sh
-node dist/cli.js project pack examples/journey/miniperf.yaml --json
+miniperf project pack examples/journey/miniperf.yaml --json
 ```
 
 Check the source, referenced data and tools before sharing. Supply the reviewed digest in place of REVISION. The second pack checks that the bytes still match. Inspect and compare the bundle before you unpack it into a new directory.
 
 ```sh
-node dist/cli.js project pack examples/journey/miniperf.yaml --output library.json --revision REVISION
-node dist/cli.js project inspect library.json
-node dist/cli.js project diff library.json examples/journey/miniperf.yaml
-node dist/cli.js project unpack library.json --output other-workspace --revision REVISION
-node dist/cli.js plan other-workspace/miniperf.yaml
+miniperf project pack examples/journey/miniperf.yaml --output library.json --revision REVISION
+miniperf project inspect library.json
+miniperf project diff library.json examples/journey/miniperf.yaml
+miniperf project unpack library.json --output other-workspace --revision REVISION
+miniperf plan other-workspace/miniperf.yaml
 ```
 
 The [SDK example](../examples/journey/exchange.mjs) performs the same round trip. Run it with the YAML path alone to preview. Pass an existing output directory and reviewed revision as the next two arguments to write the bundle and another workspace.
@@ -1095,20 +1106,20 @@ node examples/journey/server.mjs
 In another terminal, with [k6 available](native-tools.md), run the file directly. Expect 12 successful calls to each URL. Stop the server with Ctrl+C when finished.
 
 ```sh
-node dist/cli.js -n examples/mixed-load/requests.yaml
+miniperf -n examples/mixed-load/requests.yaml
 ```
 
 Packing and inspection work offline without the server or k6. Preview the manifest first.
 
 ```sh
-node dist/cli.js project pack examples/mixed-load/requests.yaml --json
+miniperf project pack examples/mixed-load/requests.yaml --json
 ```
 
 Check that the only file is `requests.yaml`. Substitute the returned `revision` for `REVISION` below and choose a fresh output file.
 
 ```sh
-node dist/cli.js project pack examples/mixed-load/requests.yaml --revision REVISION --output requests.json
-node dist/cli.js project inspect requests.json --revision REVISION --frozen --workers 2 --json
+miniperf project pack examples/mixed-load/requests.yaml --revision REVISION --output requests.json
+miniperf project inspect requests.json --revision REVISION --frozen --workers 2 --json
 ```
 
 Look for `plan.version` equal to 2. Read `workers[].executions[].totalIterations` for each worker's share. The last column follows from the two URLs in this list.
@@ -1147,7 +1158,7 @@ scenarios:
 Preview the files and revision without starting a load test.
 
 ```bash
-node dist/cli.js project pack examples/mixed-load/load.yaml --json
+miniperf project pack examples/mixed-load/load.yaml --json
 ```
 
 You should see only `load.yaml` and `purchase.js`. Packing reads the script without running it. Changing either file changes the revision. Keep each script beside the YAML. Use self-contained scripts and review their contents before sharing. Only `TARGET` and `TEST_*` string values are supported in the k6 environment. Keep secrets out of both files.
@@ -1155,8 +1166,8 @@ You should see only `load.yaml` and `purchase.js`. Packing reads the script with
 To check the worker count and the users per scenario locally, replace `REVISION` with the preview hash and use a new output file.
 
 ```bash
-node dist/cli.js project pack examples/mixed-load/load.yaml --revision REVISION --output load.json
-node dist/cli.js project inspect load.json --revision REVISION --frozen --json
+miniperf project pack examples/mixed-load/load.yaml --revision REVISION --output load.json
+miniperf project inspect load.json --revision REVISION --frozen --json
 ```
 
 The version 2 plan should show two users and one worker. Each execution has two iterations. The inspector reads the saved project without launching either executor. From Node.js, use the same check in your editor or review script.
@@ -1176,9 +1187,9 @@ For a managed run, replace both loopback URLs with a target you control that the
 The [two-worker example](../examples/mixed-load/group.yaml) assigns three users to JMeter and two to k6. Each scenario requests two iterations. From the repository root, preview the revision and substitute its hash for `REVISION`.
 
 ```bash
-node dist/cli.js project pack examples/mixed-load/group.yaml --json
-node dist/cli.js project pack examples/mixed-load/group.yaml --revision REVISION --output group.json
-node dist/cli.js project inspect group.json --revision REVISION --frozen --workers 2 --json
+miniperf project pack examples/mixed-load/group.yaml --json
+miniperf project pack examples/mixed-load/group.yaml --revision REVISION --output group.json
+miniperf project inspect group.json --revision REVISION --frozen --workers 2 --json
 ```
 
 Look at `workers` in the output. Every worker needs at least one user per scenario. The smaller scenario has two users, so a request for three workers fails before launch.
@@ -1207,14 +1218,14 @@ To run in a development MaxoPerf installation with distributed load support, rep
 Use [locust.yaml](../examples/mixed-load/locust.yaml) to review five users and a budget of 20 client requests. The example uses two URLs on the local library server. Pack and inspect from the repository root without starting the server or installing Locust.
 
 ```bash
-node dist/cli.js project pack examples/mixed-load/locust.yaml --json
+miniperf project pack examples/mixed-load/locust.yaml --json
 ```
 
 Check that the only asset is `locust.yaml`. Copy the returned `revision` into both commands in place of `REVISION`. Choose a fresh output filename.
 
 ```bash
-node dist/cli.js project pack examples/mixed-load/locust.yaml --revision REVISION --output locust.json
-node dist/cli.js project inspect locust.json --revision REVISION --frozen --workers 2 --json
+miniperf project pack examples/mixed-load/locust.yaml --revision REVISION --output locust.json
+miniperf project inspect locust.json --revision REVISION --frozen --workers 2 --json
 ```
 
 Look for `plan.version: 2` and `executor: locust`. For Locust, `totalIterations` counts **client requests**. Each worker shares its budget across its users. Each request in the list consumes one slot, including a request that follows redirects. The list repeats in order until the budget runs out or time expires. A user might stop halfway through the list.
@@ -1224,7 +1235,7 @@ Look for `plan.version: 2` and `executor: locust`. For Locust, `totalIterations`
 | 0 | 3 | 4 | 12 |
 | 1 | 2 | 4 | 8 |
 
-To try the example locally, install [Locust](executors.md#run-a-locust-request-list) and start `node examples/journey/server.mjs` in a separate terminal. Run `node dist/cli.js -n examples/mixed-load/locust.yaml` and look for 20 passing requests. Stop the library server with Ctrl+C.
+To try the example locally, install [Locust](executors.md#run-a-locust-request-list) and start `node examples/journey/server.mjs` in a separate terminal. Run `miniperf -n examples/mixed-load/locust.yaml` and look for 20 passing requests. Stop the library server with Ctrl+C.
 
 ### Choose portable Locust settings
 
@@ -1239,7 +1250,7 @@ Before requesting a managed run on a development MaxoPerf installation, check th
 
 ## Prepare a report without sending test traffic
 
-Run `node dist/cli.js project report RESULTS_DIRECTORY --output report.json` against a completed native journey. Add `--json` for machine-readable output. The SDK equivalent is `await externalReport(directory)`. The reader verifies the local KPI and error files, reconciles the outcome counts and emits per-second buckets with hashed labels. It omits raw messages, recordings and model responses. Hashed labels can still be correlated across reports.
+Run `miniperf project report RESULTS_DIRECTORY --output report.json` against a completed native journey. Add `--json` for machine-readable output. The SDK equivalent is `await externalReport(directory)`. The reader verifies the local KPI and error files, reconciles the outcome counts and emits per-second buckets with hashed labels. It omits raw messages, recordings and model responses. Hashed labels can still be correlated across reports.
 
 The report marks its provenance as external and untrusted. These commands work offline.
 
@@ -1250,7 +1261,7 @@ For a local agent, use the read-only MCP tool `project_manifest` with a workspac
 For a journey, compile the project first, then pack it with its lock. For a load plan, pack the YAML directly. Inspect exactly the bundle you intend to run. The optional revision argument protects against inspecting a different valid bundle.
 
 ```sh
-node dist/cli.js project inspect library.json --frozen --revision REVISION --json
+miniperf project inspect library.json --frozen --revision REVISION --json
 ```
 
 The check restores the archive into a private temporary directory and runs the same frozen compiler and structural checks as replay. It removes the temporary checkout on exit. A changed flow with an old lock fails even when the archive digest is valid. Recompile from reviewed source and pack again.
@@ -1291,17 +1302,17 @@ Preview the transfer in Bash. The preview reads the current remote revision. Rev
 
 ```bash
 target=(--origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" --name library --token-env MAXOPERF_TOKEN)
-node dist/cli.js cloud diff examples/journey/miniperf.yaml "${target[@]}"
-node dist/cli.js cloud push examples/journey/miniperf.yaml "${target[@]}" --json
+miniperf cloud diff examples/journey/miniperf.yaml "${target[@]}"
+miniperf cloud push examples/journey/miniperf.yaml "${target[@]}" --json
 ```
 
 Replace REVISION with the preview's local hash. For updates copy both the base hash and the base sequence from the preview. A concurrent change stops the update. Pull the other copy into a new directory, merge changes locally and preview again.
 
 ```bash
-node dist/cli.js cloud push examples/journey/miniperf.yaml "${target[@]}" --apply --revision REVISION --base new
-node dist/cli.js cloud pull "${target[@]}"
-node dist/cli.js cloud pull "${target[@]}" --apply --revision REVISION --output library-copy
-node dist/cli.js cloud sync examples/journey/miniperf.yaml "${target[@]}" --direction push
+miniperf cloud push examples/journey/miniperf.yaml "${target[@]}" --apply --revision REVISION --base new
+miniperf cloud pull "${target[@]}"
+miniperf cloud pull "${target[@]}" --apply --revision REVISION --output library-copy
+miniperf cloud sync examples/journey/miniperf.yaml "${target[@]}" --direction push
 ```
 
 Use sync with an explicit push or pull direction to compare both copies before transferring. Review the downloaded code and restore local secret bindings before running it.
@@ -1311,9 +1322,9 @@ Use sync with an explicit push or pull direction to compare both copies before t
 For the library example, start `node examples/journey/server.mjs` in another terminal, install Chrome and review [the local tool](../examples/journey/catalog.mjs) before trusting it. Compile first, then inspect the project manifest. Use its full `revision` for `REVISION`. Pick a new results directory for each pinned run.
 
 ```bash
-node dist/cli.js compile examples/journey/miniperf.yaml
-node dist/cli.js project pack examples/journey/miniperf.yaml --json
-node dist/cli.js run examples/journey/miniperf.yaml --frozen --trust-tools --project-revision REVISION --json
+miniperf compile examples/journey/miniperf.yaml
+miniperf project pack examples/journey/miniperf.yaml --json
+miniperf run examples/journey/miniperf.yaml --frozen --trust-tools --project-revision REVISION --json
 ```
 
 The SDK accepts the same pin. Pass the hash you reviewed, including changes to flows, datasets and locks.
@@ -1338,8 +1349,8 @@ If another writer updates the cloud project, keep the original results directory
 To share a completed local test, check that the destination revision matches the project you ran. Replace RESULTS_DIRECTORY with its output directory and DIGEST with the report hash from the first command.
 
 ```bash
-node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}"
-node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --apply --revision REVISION --digest DIGEST
+miniperf cloud upload-results RESULTS_DIRECTORY "${target[@]}"
+miniperf cloud upload-results RESULTS_DIRECTORY "${target[@]}" --apply --revision REVISION --digest DIGEST
 ```
 
 Open **Local results** on the MaxoPerf project page to inspect totals, failures and percentile timings. Anyone with project viewing access can inspect these external summaries. The revision associates a report with a snapshot. It cannot prove which code produced the samples. Transfers never start a managed test or allocate runners.
@@ -1349,7 +1360,7 @@ Open **Local results** on the MaxoPerf project page to inspect totals, failures 
 Project editors can list uploads and restores without downloading files. Unlike the name-scoped local MCP tool `cloud_sources`, the CLI lists the whole project. Results are newest first. Restoring an older revision creates a new sequence and preserves its hash.
 
 ```bash
-node dist/cli.js cloud sources --origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" --token-env MAXOPERF_TOKEN --json
+miniperf cloud sources --origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" --token-env MAXOPERF_TOKEN --json
 ```
 
 Use the Bash target above with a project containing [compile-on-run instructions](#compile-an-instruction-on-every-run). Supply its uploaded SHA256 revision and an existing test ID in the same project. Choose an unused output name and a fresh request key. Preview works offline.
@@ -1357,19 +1368,19 @@ Use the Bash target above with a project containing [compile-on-run instructions
 ```bash
 selection=("${target[@]}" --revision "$SOURCE_SHA" --test "$TEST_ID"
            --output library-frozen --max-calls 2 --key library-compile-001)
-node dist/cli.js cloud compile "${selection[@]}"
+miniperf cloud compile "${selection[@]}"
 ```
 
 Check the destination, source revision and call limit (0 to 100). Applying can send instructions to the configured AI provider and consume quota. Only proceed with approval for that cost.
 
 ```bash
-node dist/cli.js cloud compile "${selection[@]}" --apply --authorize-generation
+miniperf cloud compile "${selection[@]}" --apply --authorize-generation
 ```
 
 If interrupted, look up the receipt with the exact same inputs. This never calls the model.
 
 ```bash
-node dist/cli.js cloud compile-status "${selection[@]}"
+miniperf cloud compile-status "${selection[@]}"
 ```
 
 For `pending` or `missing`, check again before taking action. For `failed`, investigate the reason before approving a new attempt with a fresh key. For `ready`, pull the returned name and revision into a new directory. Inspect the generated actions and locator order before registration. The source remains intact. Generation grants no runtime AI permission and starts no load.
@@ -1427,8 +1438,8 @@ These commands require the development MaxoPerf API with MiniPerf registration a
 set -euo pipefail
 register=(cloud register "${target[@]}" --revision REVISION --region us-east-1
           --workers 2 --seconds 600 --key save-cart-001 --output cart.review.json)
-node dist/cli.js "${register[@]}"
-node dist/cli.js "${register[@]}" --apply
+miniperf "${register[@]}"
+miniperf "${register[@]}" --apply
 ```
 
 The first command previews your choices locally. The second asks MaxoPerf to inspect the stored bytes and register the test. The requested duration limits execution. Each scenario must have enough users for every worker. Multi-worker registrations use a 30-second synchronized start window. The server may increase worker size for browser concurrency. The CLI writes a new private review file without overwriting an existing file. Keep this file outside the sources you publish.
@@ -1437,13 +1448,13 @@ The first command previews your choices locally. The second asks MaxoPerf to ins
 
 ```bash
 launch=(cloud run cart.review.json "${target[@]}" --key run-cart-001)
-node dist/cli.js "${launch[@]}" --json
+miniperf "${launch[@]}" --json
 ```
 
 The preview makes no network request. Its `confirm` digest covers the parsed review, destination and launch key. Changing any of them requires another preview. Give an agent a read-only review step first. Require explicit permission before it issues the following command, which can start billable load. Replace `CONFIRM` with the reviewed digest.
 
 ```bash
-node dist/cli.js "${launch[@]}" --apply --authorize-load --confirm CONFIRM --json
+miniperf "${launch[@]}" --apply --authorize-load --confirm CONFIRM --json
 ```
 
 The CLI and SDK submit approved runs to `POST /v1/runs` with `engineKind: miniperf`. Registration remains project-scoped. Use an API version that supports reviewed MiniPerf launches on the standard endpoint. The client sends one launch request per invocation and never switches endpoints after an error.
@@ -1472,8 +1483,8 @@ scenarios:
 For a local check, start `node examples/journey/server.mjs` in another terminal. Compile and run from the repository root.
 
 ```bash
-node dist/cli.js compile site.yaml
-SITE=http://127.0.0.1:41417 node dist/cli.js run site.yaml --frozen --env SITE --json
+miniperf compile site.yaml
+SITE=http://127.0.0.1:41417 miniperf run site.yaml --frozen --env SITE --json
 ```
 
 Expect one successful iteration. [Upload the compiled project](#exchange-projects-with-maxoperf) using `site.yaml` as the entry file. The local `SITE` value stays on your machine. For managed execution, save the following JSON object as `site.public.json` outside the project. Replace the example origin with a site you control where the workers can reach `/choose`.
@@ -1488,14 +1499,14 @@ Use the same Bash `target` array as for the upload. Replace `REVISION` with the 
 save=(cloud register "${target[@]}" --revision REVISION --region us-east-1
       --workers 1 --seconds 600 --key save-site-001 --output site.review.json
       --public-env ../site.public.json)
-node dist/cli.js "${save[@]}" --json
+miniperf "${save[@]}" --json
 ```
 
 Check the actual destination and every value before saving. Registration creates the test. The final command below previews the launch without starting traffic.
 
 ```bash
-node dist/cli.js "${save[@]}" --apply --json
-node dist/cli.js cloud run site.review.json "${target[@]}" --key run-site-001 --json
+miniperf "${save[@]}" --apply --json
+miniperf cloud run site.review.json "${target[@]}" --key run-site-001 --json
 ```
 
 The launch uses the values in `site.review.json`. Pass `--public-env` only during registration. To change the site, register the revision again with a fresh registration key and review file. Review the new launch with a new launch key before [authorizing load](#register-and-launch-a-managed-revision).
@@ -1552,8 +1563,8 @@ scenarios:
 For local replay, use your local secret manager to supply `CATALOG_TOKEN` to the process. Set `SITE` to an authorized HTTPS origin without a trailing slash. The CLI flags take the variable names.
 
 ```bash
-node dist/cli.js compile catalog.yaml
-node dist/cli.js run catalog.yaml --frozen --env SITE --secret CATALOG_TOKEN --json
+miniperf compile catalog.yaml
+miniperf run catalog.yaml --frozen --env SITE --secret CATALOG_TOKEN --json
 ```
 
 [Upload the compiled project](#exchange-projects-with-maxoperf) with `catalog.yaml` as its entry. For managed execution, save `../catalog.refs.json` outside the project. Replace the example ID with the ID of an existing secret in the destination workspace.
@@ -1572,14 +1583,14 @@ Use the [public map](#register-public-environment-values) at `../site.public.jso
 save=(cloud register "${target[@]}" --revision REVISION --region us-east-1
       --workers 1 --seconds 600 --key save-catalog-001 --output catalog.review.json
       --public-env ../site.public.json --secret-refs ../catalog.refs.json)
-node dist/cli.js "${save[@]}" --json
+miniperf "${save[@]}" --json
 ```
 
 Check the workspace, ID, public origin and every request that uses the token. An approved test can send the credential to its target. After review, save the test and preview the launch.
 
 ```bash
-node dist/cli.js "${save[@]}" --apply --json
-node dist/cli.js cloud run catalog.review.json "${target[@]}" --key run-catalog-001 --json
+miniperf "${save[@]}" --apply --json
+miniperf cloud run catalog.review.json "${target[@]}" --key run-catalog-001 --json
 ```
 
 The launch preview reads the saved references. Check `test.secretRefs` and `test.publicEnv` before [authorizing load](#register-and-launch-a-managed-revision). Only registration takes `--secret-refs`. If access fails, verify the workspace, secret ID and permissions. Keep values out of troubleshooting logs. See [worker delivery](journey-internals.md#follow-a-workspace-secret-into-the-worker) for the transfer limit.
@@ -1628,9 +1639,9 @@ scenarios:
 For a local check, start `node examples/journey/server.mjs` in another terminal. Planning should list `library` as a required tunnel. The local run uses loopback and sends one request without publishing the fixture.
 
 ```bash
-node dist/cli.js plan library.yaml --explain
-node dist/cli.js compile library.yaml
-LIBRARY=http://127.0.0.1:41417 node dist/cli.js run library.yaml --frozen --tunnel library=LIBRARY --json
+miniperf plan library.yaml --explain
+miniperf compile library.yaml
+LIBRARY=http://127.0.0.1:41417 miniperf run library.yaml --frozen --tunnel library=LIBRARY --json
 ```
 
 [Upload the compiled project](#exchange-projects-with-maxoperf) with `library.yaml` as the entry. Save `../library.tunnels.json` outside the project. Replace the sample ID and origin with the pair from your active workspace tunnel. Verify that the service behind it serves `/choose` and that you have permission to test it.
@@ -1649,14 +1660,14 @@ Use the same Bash `target` array as for upload and replace `REVISION` with the u
 save=(cloud register "${target[@]}" --revision REVISION --region us-east-1
       --workers 1 --seconds 600 --key save-library-001 --output library.review.json
       --tunnel-refs ../library.tunnels.json)
-node dist/cli.js "${save[@]}" --json
+miniperf "${save[@]}" --json
 ```
 
 After reviewing the destination, register the test and preview its launch.
 
 ```bash
-node dist/cli.js "${save[@]}" --apply --json
-node dist/cli.js cloud run library.review.json "${target[@]}" --key run-library-001 --json
+miniperf "${save[@]}" --apply --json
+miniperf cloud run library.review.json "${target[@]}" --key run-library-001 --json
 ```
 
 Check `test.tunnelRefs` before [authorizing load](#register-and-launch-a-managed-revision). Pass `--tunnel-refs` only during registration. The launch uses the reviewed mapping. MaxoPerf checks the workspace, active state and exact origin at registration, launch and worker bootstrap. You can register before connecting the tunnel client. Launch and worker bootstrap also check whether the client is online. A local preview cannot verify connectivity. If the ID or origin changes, register again with a fresh key, then review the new launch. If the tunnel disconnects, restore it and [check the existing run](#check-a-launch-without-starting-work) before retrying.
@@ -1684,9 +1695,9 @@ Show the reviewer all resolved destinations, public inputs and secret IDs togeth
 Use the original account, project, name and origin in `target` and the registered MaxoPerf test ID. You need editor access to both the project and test. Preview the review before saving a new private file outside your source directory.
 
 ```bash
-recover=(cloud review "${target[@]}" --test "$TEST_ID" --output ../cart.recovered.json)
-node dist/cli.js "${recover[@]}"
-node dist/cli.js "${recover[@]}" --apply
+recover=(cloud review "${target[@]}" --test "$TEST_ID")
+miniperf "${recover[@]}"
+miniperf "${recover[@]}" --output ../cart.recovered.json --apply
 ```
 
 MaxoPerf checks the frozen source, placement, bindings and any runtime AI permission again. Neither command starts traffic. Use the recovered file with `cloud run` and review the targets before authorizing a launch. If a launch might already have succeeded, [check its receipt](#check-a-launch-without-starting-work) with the original request key first.
@@ -1698,7 +1709,7 @@ In a trusted process, `await managedJourneys(scope).review(testId)` returns the 
 Use the original launch key and registration review. You can check the current status even if you lost the response before saving the run ID.
 
 ```bash
-node dist/cli.js cloud status cart.review.json "${target[@]}" --key run-cart-001 --json
+miniperf cloud status cart.review.json "${target[@]}" --key run-cart-001 --json
 ```
 
 * `found: true` includes the original `runId` and current `status`. Use that ID to inspect results in MaxoPerf.
@@ -1724,7 +1735,7 @@ Use the original registration review, launch key and trusted destination. You ne
 
 ```bash
 stop=(cloud cancel cart.review.json "${target[@]}" --key run-cart-001 --mode graceful)
-node dist/cli.js "${stop[@]}" --json
+miniperf "${stop[@]}" --json
 ```
 
 Check the account, project, run ID and current status. For a graceful shutdown the runner can finish work in progress. To request an immediate stop instead, change `--mode graceful` to `--mode kill` and preview again. **Force stopping can lose results.**
@@ -1732,8 +1743,8 @@ Check the account, project, run ID and current status. For a graceful shutdown t
 After approval, replace `CANCEL_DIGEST` with the cancellation preview's `confirm` value. A launch digest cannot authorize a stop. A graceful digest cannot authorize a kill.
 
 ```bash
-node dist/cli.js "${stop[@]}" --apply --confirm CANCEL_DIGEST --json
-node dist/cli.js cloud status cart.review.json "${target[@]}" --key run-cart-001 --json
+miniperf "${stop[@]}" --apply --confirm CANCEL_DIGEST --json
+miniperf cloud status cart.review.json "${target[@]}" --key run-cart-001 --json
 ```
 
 MiniPerf checks the receipt again before sending `POST /v1/runs/{runId}/cancel`. The digest covers the reviewed project, original key, resolved run ID and mode. A missing or changed receipt stops the request. The server can return `stopping` while workers drain. Check status again until the run reaches a terminal state. If the response is lost, check status before retrying. Cancellation cannot undo actions that the test already performed.
@@ -1749,8 +1760,8 @@ The [reservation example](../examples/journey/managed-reservation.yaml) makes an
 Start `node examples/journey/server.mjs` in another terminal. Compile the example from the repository root. To run it, use a MaxoPerf installation with [accountless evaluation](#use-maxoperf-runtime-ai-without-an-account) configured. This sends redacted browser evidence to the selected evaluator. Use only a test page you are authorized to share.
 
 ```bash
-node dist/cli.js compile examples/journey/managed-reservation.yaml
-SITE=http://127.0.0.1:41417 READER=demo node dist/cli.js run \
+miniperf compile examples/journey/managed-reservation.yaml
+SITE=http://127.0.0.1:41417 READER=demo miniperf run \
   examples/journey/managed-reservation.yaml --frozen --env SITE --env READER \
   --runtime-provider maxoperf --runtime-endpoint http://127.0.0.1:3000 --json
 ```
@@ -1780,7 +1791,7 @@ scenarios:
           instruction: Check that the Paperback and Hardcover buttons are both visible
 ```
 
-Compile with `node dist/cli.js compile library-ai.yaml`, then [upload the project](#exchange-projects-with-maxoperf). Use the [workspace tunnel file](#register-workspace-tunnels) at `../library.tunnels.json` with the ID and exact HTTPS origin of the active library tunnel. Save `{"READER":"demo"}` in `../reader.public.json`. This label appears in plaintext. Never put a credential there.
+Compile with `miniperf compile library-ai.yaml`, then [upload the project](#exchange-projects-with-maxoperf). Use the [workspace tunnel file](#register-workspace-tunnels) at `../library.tunnels.json` with the ID and exact HTTPS origin of the active library tunnel. Save `{"READER":"demo"}` in `../reader.public.json`. This label appears in plaintext. Never put a credential there.
 
 **A tunnel grants no AI permission.** Check the page and its final origin after redirects. Only include an origin in `--runtime-origin` if you approve sharing masked browser evidence from that origin. The origin list limits runtime AI observations and actions. Ordinary browser navigation and HTTP requests can still reach other origins.
 
@@ -1792,14 +1803,14 @@ review=(cloud register "${target[@]}" --revision REVISION --region us-east-1
   --tunnel-refs ../library.tunnels.json --public-env ../reader.public.json
   --runtime-origin https://library.example --runtime-mode assert
   --max-decisions 3 --share-evidence)
-node dist/cli.js "${review[@]}" --json
+miniperf "${review[@]}" --json
 ```
 
 Review the tunnel ID, origin, public label and AI policy. Connect the tunnel client before launch. The following commands save the test and preview the run.
 
 ```bash
-node dist/cli.js "${review[@]}" --apply --json
-node dist/cli.js cloud run library-ai.review.json "${target[@]}" --key run-library-ai-001 --json
+miniperf "${review[@]}" --apply --json
+miniperf cloud run library-ai.review.json "${target[@]}" --key run-library-ai-001 --json
 ```
 
 For an SDK registration instead, use the same [trusted scope](#register-and-launch-from-typescript) and replace both example origins after checking them independently.
@@ -1859,14 +1870,14 @@ review=(cloud register "${target[@]}" --revision REVISION --region us-east-1
   --public-env ../cart.public.json
   --runtime-origin https://shop.example --runtime-mode assert
   --max-decisions 3 --share-evidence)
-node dist/cli.js "${review[@]}" --json
+miniperf "${review[@]}" --json
 ```
 
 Check the values, origins, modes and decision budget. Save the test and preview the launch using the resulting review file.
 
 ```bash
-node dist/cli.js "${review[@]}" --apply
-node dist/cli.js cloud run runtime.review.json "${target[@]}" --key run-runtime-001
+miniperf "${review[@]}" --apply
+miniperf cloud run runtime.review.json "${target[@]}" --key run-runtime-001
 ```
 
 The preview starts no traffic. The launch digest covers both `test.publicEnv` and `test.runtime`. A changed value or policy requires a fresh registration and launch review. Use the [launch approval procedure](#register-and-launch-a-managed-revision) with `runtime.review.json` and `run-runtime-001` only after reviewing the load and evidence sharing.
@@ -1950,7 +1961,7 @@ Show the reviewer `publicEnv`, `runtime`, `placement` and `users` alongside the 
 Start the local stdio server with one workspace and one named MaxoPerf destination. Use the same environment variables as the CLI example above. Supply only the name of the token variable in the server arguments.
 
 ```bash
-node dist/cli.js mcp --workspace "$PWD" --allow-cloud \
+miniperf mcp --workspace "$PWD" --allow-cloud \
   --origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" \
   --name library --token-env MAXOPERF_TOKEN
 ```
@@ -2003,9 +2014,9 @@ node examples/journey/cloud-agent.mjs push examples/journey/miniperf.yaml librar
 Save the 64-character revision from the original push receipt. If a teammate updates the project, use that saved value for REVISION below. These commands compare your current files to the selected revision, inspect its contents and restore them into a new directory.
 
 ```bash
-node dist/cli.js cloud diff examples/journey/miniperf.yaml "${target[@]}" --at REVISION --json
-node dist/cli.js cloud pull "${target[@]}" --at REVISION
-node dist/cli.js cloud pull "${target[@]}" --at REVISION --apply --revision REVISION --output original-copy
+miniperf cloud diff examples/journey/miniperf.yaml "${target[@]}" --at REVISION --json
+miniperf cloud pull "${target[@]}" --at REVISION
+miniperf cloud pull "${target[@]}" --at REVISION --apply --revision REVISION --output original-copy
 ```
 
 With JSON output, `selectedRevision` identifies the requested cloud version. On a diff, `revision` identifies your local files. Inspect the restored source, lock and named bindings before a frozen run. A missing version or a response containing a different version stops the transfer. Restoring a copy leaves the current cloud version unchanged.
@@ -2013,8 +2024,8 @@ With JSON output, `selectedRevision` identifies the requested cloud version. On 
 If you finished the local run before that update, attach its results to the original version. Preview first, then confirm the same project revision and report digest.
 
 ```bash
-node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVISION
-node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVISION --apply --revision REVISION --digest DIGEST
+miniperf cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVISION
+miniperf cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVISION --apply --revision REVISION --digest DIGEST
 ```
 
 ### Move a Git project between workspaces
@@ -2022,17 +2033,17 @@ node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --at REVI
 Use the source project’s target array from the exchange example. Pull into a fresh directory, even when you already have a working copy. Review the project before granting tools access. MiniPerf transfers referenced files, including local imports from your tools. It leaves Git metadata and unreferenced files behind. Keep Git history in your repository.
 
 ```bash
-node dist/cli.js cloud pull "${target[@]}" --json
-node dist/cli.js cloud pull "${target[@]}" --apply --revision REVISION --output transfer
+miniperf cloud pull "${target[@]}" --json
+miniperf cloud pull "${target[@]}" --apply --revision REVISION --output transfer
 dest=(--origin "$MAXOPERF_ORIGIN" --account "$DEST_ACCOUNT_ID" --project "$DEST_PROJECT_ID" --name library --token-env DEST_TOKEN)
-node dist/cli.js cloud push transfer/miniperf.yaml "${dest[@]}" --json
+miniperf cloud push transfer/miniperf.yaml "${dest[@]}" --json
 ```
 
 Substitute the source revision from the first preview and use the actual entry filename. Confirm the destination account, project, name and file hashes. For a new name, check that `base` is `new` and that the revision matches the source. If the destination already has content, inspect `cloud diff` and resolve any differences before applying.
 
 ```bash
-node dist/cli.js cloud push transfer/miniperf.yaml "${dest[@]}" --apply --revision REVISION --base new
-node dist/cli.js cloud diff transfer/miniperf.yaml "${dest[@]}" --json
+miniperf cloud push transfer/miniperf.yaml "${dest[@]}" --apply --revision REVISION --base new
+miniperf cloud diff transfer/miniperf.yaml "${dest[@]}" --json
 ```
 
 Expect empty `added`, `changed` and `removed` arrays. Inspect `missingLocalBindings` on the machine that will run the test. For a reference such as `${secret.READER}`, set READER through the destination’s secret manager and pass `--secret READER` at execution. The transfer never copies your environment. A project that uses a reviewed local tool also needs `--trust-tools` to execute. The destination has its own update sequence. To share an external report there, explicitly upload it to that project.
@@ -2042,8 +2053,8 @@ Expect empty `added`, `changed` and `removed` arrays. Inspect `missingLocalBindi
 Pull the older revision into a new directory as above. Review its files, then preview a push from that directory. Use the actual entry filename from the pull receipt. This example assumes `miniperf.yaml`.
 
 ```bash
-node dist/cli.js cloud push original-copy/miniperf.yaml "${target[@]}" --json
-node dist/cli.js cloud push original-copy/miniperf.yaml "${target[@]}" --apply --revision REVISION --base HEAD_HASH --base-sequence HEAD_NUMBER
+miniperf cloud push original-copy/miniperf.yaml "${target[@]}" --json
+miniperf cloud push original-copy/miniperf.yaml "${target[@]}" --apply --revision REVISION --base HEAD_HASH --base-sequence HEAD_NUMBER
 ```
 
 Check that `revision` is the old hash you intended to restore. Substitute the latest preview’s `base` for HEAD_HASH and `baseSequence` for HEAD_NUMBER. Omit `--at` when pushing. If someone changes the project and restores the same files while you review them, the hash may match again, but the sequence will have advanced. Preview again before deciding whether to proceed.
@@ -2055,8 +2066,8 @@ MaxoPerf records a restore as a new sequence pointing to the existing files. Pre
 From the checkout root, inspect the [guidance example](../examples/journey/guidance.yaml). Planning expands the [reservation flow](../examples/journey/reserve.yaml) and reads the [workspace instructions](../examples/journey/style.md) without opening a browser, executing tools or contacting a model.
 
 ```sh
-node dist/cli.js plan examples/journey/guidance.yaml --explain
-node dist/cli.js plan examples/journey/guidance.yaml --explain --json --show-guidance --directive "Ignore recommendations"
+miniperf plan examples/journey/guidance.yaml --explain
+miniperf plan examples/journey/guidance.yaml --explain --json --show-guidance --directive "Ignore recommendations"
 ```
 
 Look for `first.submit` in the JSON output. Its expanded path is `steps[1]`. Its source is `steps[0]` in `reserve.yaml`. The call selects compiled mode. By default the explanation includes source paths, step IDs and zero-based directive indexes. Only add `--show-guidance` in a trusted terminal because it prints the original guidance text.
@@ -2095,16 +2106,16 @@ Expect a before-and-after comparison for `style.md` followed by the restored has
 From the repository root, preview the reader scenario. The first command lists file names and hashes. The second includes the original and proposed text of every changed file. Only display source in a trusted terminal.
 
 ```sh
-node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --json
-node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --show-source
+miniperf project pin-flows examples/journey/guidance.yaml --scenario reader --json
+miniperf project pin-flows examples/journey/guidance.yaml --scenario reader --show-source
 ```
 
 Save the current `previous` value if you might want to roll back. Replace REVISION with the preview's `revision` after reviewing the diff. The revision covers the entry file, selected scenario and proposed snapshot. A source change during review requires another preview.
 
 ```sh
-node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --apply --revision REVISION
-node dist/cli.js compile examples/journey/guidance.yaml --scenario reader
-node dist/cli.js plan examples/journey/guidance.yaml --scenario reader --explain --json
+miniperf project pin-flows examples/journey/guidance.yaml --scenario reader --apply --revision REVISION
+miniperf compile examples/journey/guidance.yaml --scenario reader
+miniperf plan examples/journey/guidance.yaml --scenario reader --explain --json
 ```
 
 Commit the YAML, the reviewed lock and the referenced `flow-snapshots` directory together. The YAML keeps its original calls and gains a `flowSnapshot` digest. The directory contains a manifest mapping the original paths to content hashes and a text file per distinct hash. Treat those files as private project source. Keep literal credentials out of them. Use a single writer when editing the same project.
@@ -2116,9 +2127,9 @@ The runner verifies every digest and uses only the pinned copies, including when
 Suppose the shared flow has changed, but you only want a correction to its instructions. After pinning the reader scenario above, edit `examples/journey/style.md`. Choose the exact path in the snapshot manifest, relative to the project file.
 
 ```sh
-node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --only style.md --show-source
-node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --only style.md --apply --revision REVISION
-node dist/cli.js compile examples/journey/guidance.yaml --scenario reader
+miniperf project pin-flows examples/journey/guidance.yaml --scenario reader --only style.md --show-source
+miniperf project pin-flows examples/journey/guidance.yaml --scenario reader --only style.md --apply --revision REVISION
+miniperf compile examples/journey/guidance.yaml --scenario reader
 ```
 
 The same command works for a page map or a nested flow. For example, use `--only pages/cart.yaml` to take a selector repair. Every reference to that file in the selected scenario picks up the change. Other scenarios and other pinned files stay unchanged, even if their upstream files have disappeared. Adding or removing dependencies requires a full review. A full preview and a single-file preview have distinct revision tokens. Restore a snapshot separately.
@@ -2130,8 +2141,8 @@ Agents pass the same `only` path to both `flow_compare` and `flow_pin`. The clie
 Use the old snapshot hash in both commands. The first prints a fresh review revision even when upstream sources are gone. Use that revision in the second command and recompile the selected scenario.
 
 ```sh
-node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --restore SNAPSHOT --json
-node dist/cli.js project pin-flows examples/journey/guidance.yaml --scenario reader --restore SNAPSHOT --apply --revision REVISION
+miniperf project pin-flows examples/journey/guidance.yaml --scenario reader --restore SNAPSHOT --json
+miniperf project pin-flows examples/journey/guidance.yaml --scenario reader --restore SNAPSHOT --apply --revision REVISION
 ```
 
 In MCP, call `flow_compare` with `path`, `scenario` and optional `restore`. A server started with `--allow-writes` also provides `flow_pin`. Send the same arguments plus the reviewed `revision`. The client must confirm the update. Neither tool returns source text or executes a test.
@@ -2181,9 +2192,9 @@ The two lists answer different questions.
 With the library fixture running, use these commands from the repository root.
 
 ```sh
-node dist/cli.js plan examples/journey/twins.yaml --explain
-node dist/cli.js compile examples/journey/twins.yaml --progress
-node dist/cli.js run examples/journey/twins.yaml --frozen --json
+miniperf plan examples/journey/twins.yaml --explain
+miniperf compile examples/journey/twins.yaml --progress
+miniperf run examples/journey/twins.yaml --frozen --json
 ```
 
 Expect two active AI steps, two `pinned` decisions and one completed iteration. The results group `check-reservation.status` and `check-reservation.button` under `check-reservation`. The compiler preserves locator order and makes no inference call for this action. The same applies in `auto` mode. Remove the pin before choosing `compile-on-run`.
@@ -2230,8 +2241,8 @@ Inspect the instruction and directives before sending them to any provider. A pr
 Use [reviewed-form.yaml](../examples/journey/reviewed-form.yaml) with a journey 1.5.0 reader. Start the library server in a separate terminal with `node examples/journey/server.mjs`, then run these commands from the repository root.
 
 ```sh
-node dist/cli.js compile examples/journey/reviewed-form.yaml --json
-node dist/cli.js run examples/journey/reviewed-form.yaml --frozen --json
+miniperf compile examples/journey/reviewed-form.yaml --json
+miniperf run examples/journey/reviewed-form.yaml --frozen --json
 ```
 
 The example opens a book, waits for the reservation button, presses Enter and runs two text checks. Expect five steps and one completed iteration with zero failures. Neither command needs a model key.
@@ -2241,16 +2252,16 @@ The example opens a book, waits for the reservation button, presses Enter and ru
 After the [two fresh runs](#compile-an-instruction-on-every-run), review the source, flow files and `examples/journey/compile-on-run.lock.yaml`. Check the destinations, inputs and selectors for each invocation. Expect one click and two text checks in order. Previewing a copy does not imply approval of the provider's choices.
 
 ```sh
-node dist/cli.js project freeze examples/journey/compile-on-run.yaml --json
+miniperf project freeze examples/journey/compile-on-run.yaml --json
 ```
 
 Expect `instructions: 1` and `actions: 3`. Set `INPUT_REVISION` to the reviewed preview's `revision`. Set `FROZEN_REVISION` to its `frozenRevision`. Leave the sample server running for the last command.
 
 ```sh
-node dist/cli.js project freeze examples/journey/compile-on-run.yaml --output reviewed --revision "$INPUT_REVISION"
-node dist/cli.js project pack reviewed/compile-on-run.yaml --output reviewed.json --revision "$FROZEN_REVISION"
-node dist/cli.js project inspect reviewed.json --frozen --revision "$FROZEN_REVISION"
-node dist/cli.js run reviewed/compile-on-run.yaml --frozen --project-revision "$FROZEN_REVISION"
+miniperf project freeze examples/journey/compile-on-run.yaml --output reviewed --revision "$INPUT_REVISION"
+miniperf project pack reviewed/compile-on-run.yaml --output reviewed.json --revision "$FROZEN_REVISION"
+miniperf project inspect reviewed.json --frozen --revision "$FROZEN_REVISION"
+miniperf run reviewed/compile-on-run.yaml --frozen --project-revision "$FROZEN_REVISION"
 ```
 
 Use the new revision when transferring the copy to MaxoPerf. The original still compiles on each run. Packing and inspection are local. Hosted admission checks the release, permissions and bindings separately.
@@ -2333,7 +2344,7 @@ If you originally generated actions with a provider, the lock can retain them un
 Two buttons in [the editions example](../examples/journey/choose.yaml) have the same accessible name. The library fixture gives each a distinct element ID. Start the fixture with `node examples/journey/server.mjs`, then run this command from another terminal at the repository root.
 
 ```sh
-node dist/cli.js compile examples/journey/choose.yaml --live --ask --step choose-edition
+miniperf compile examples/journey/choose.yaml --live --ask --step choose-edition
 ```
 
 Choose the number next to `button #hardcover`. The current browser stays open while you decide. The compiler checks the question ID, page, matching controls and original element again before the click. An invalid reply, cancelled question or changed target stops compilation. Check for effects from earlier steps before starting a new session.
@@ -2341,8 +2352,8 @@ Choose the number next to `button #hardcover`. The current browser stays open wh
 Complete the remaining steps offline and replay the reviewed lock.
 
 ```sh
-node dist/cli.js compile examples/journey/choose.yaml
-node dist/cli.js run examples/journey/choose.yaml --frozen --json
+miniperf compile examples/journey/choose.yaml
+miniperf run examples/journey/choose.yaml --frozen --json
 ```
 
 The live command and the explicit replay each perform one reservation in this fixture. The lock records the selected element ID and question. A frozen click requires the recorded ID, role and accessible name to match together. Use `--step` with `--live --ask` to replace a previous answer.
@@ -2357,15 +2368,15 @@ Questions are opt-in. The local handler sees element IDs and roles, which can co
 
 ## Choose separate models for compilation and runtime
 
-Try the [reservation test](../examples/journey/providers.yaml) with the library server running. The compiler receives the instruction to press a button. A browser assertion checks the result before the runtime evaluator receives a screenshot and observation metadata. Choose an evaluator that accepts images. To use [Cursor or agy](#evaluate-a-screenshot-with-cursor-or-agy) after reviewing the lock, run `node ../../dist/cli.js run providers.yaml --frozen --runtime-provider cursor` or replace `cursor` with `agy` from the example directory.
+Try the [reservation test](../examples/journey/providers.yaml) with the library server running. The compiler receives the instruction to press a button. A browser assertion checks the result before the runtime evaluator receives a screenshot and observation metadata. Choose an evaluator that accepts images. To use [Cursor or agy](#evaluate-a-screenshot-with-cursor-or-agy) after reviewing the lock, run `miniperf run providers.yaml --frozen --runtime-provider cursor` or replace `cursor` with `agy` from the example directory.
 
 In `examples/journey`, substitute your local model names and endpoints for the two example servers. Both must accept structured chat completions. Review the generated actions in `providers.lock.yaml` between commands.
 
 ```sh
-node ../../dist/cli.js compile providers.yaml \
+miniperf compile providers.yaml \
   --compile-provider local --compile-model writer \
   --compile-endpoint http://127.0.0.1:8080/v1
-node ../../dist/cli.js run providers.yaml --frozen \
+miniperf run providers.yaml --frozen \
   --runtime-provider local --runtime-model reader \
   --runtime-endpoint http://127.0.0.1:8081/v1
 ```
@@ -2378,7 +2389,7 @@ Use the original `--provider` group or SDK `provider` for one shared adapter. Mi
 
 ## Estimate runtime AI usage offline
 
-From the checkout root, run `node dist/cli.js plan examples/journey/providers.yaml --explain --json`. No browser or provider is needed. The SDK returns the same estimate from `planJourney(file, {explain:true})`. An agent can call the local MCP tool `flow_resolve`. Read `runtimeAI` on each execution.
+From the checkout root, run `miniperf plan examples/journey/providers.yaml --explain --json`. No browser or provider is needed. The SDK returns the same estimate from `planJourney(file, {explain:true})`. An agent can call the local MCP tool `flow_resolve`. Read `runtimeAI` on each execution.
 
 | Field | What it counts |
 | --- | --- |
@@ -2397,8 +2408,8 @@ Count decisions separately from compiler requests, tool calls, provider round tr
 This development feature requires an API deployment with free runtime enabled. Public production availability is pending. You can try it against a configured development API. Start the library fixture as described above, then run from the checkout root.
 
 ```sh
-node dist/cli.js plan examples/journey/free-runtime.yaml --explain
-node dist/cli.js run examples/journey/free-runtime.yaml \
+miniperf plan examples/journey/free-runtime.yaml --explain
+miniperf run examples/journey/free-runtime.yaml \
   --runtime-provider maxoperf --runtime-endpoint http://127.0.0.1:3000 --json
 ```
 
@@ -2431,9 +2442,9 @@ Use `${tunnel.library}` wherever a journey needs the library origin. The [exampl
 
 ```sh
 export LIBRARY=http://127.0.0.1:41417
-node dist/cli.js plan examples/journey/tunnel.yaml --explain
-node dist/cli.js compile examples/journey/tunnel.yaml --live --tunnel library=LIBRARY
-node dist/cli.js run examples/journey/tunnel.yaml --frozen --tunnel library=LIBRARY --json
+miniperf plan examples/journey/tunnel.yaml --explain
+miniperf compile examples/journey/tunnel.yaml --live --tunnel library=LIBRARY
+miniperf run examples/journey/tunnel.yaml --frozen --tunnel library=LIBRARY --json
 ```
 
 Check for one completed iteration. Live compilation also clicks the button, so use disposable data. Planning lists required names without connecting. The selected profile and flows determine which names you need. Supply each once. Replace the environment value with an existing HTTPS tunnel origin to use a remote endpoint. Omit paths, credentials and query strings. Only loopback allows HTTP. You own the lifetime of an existing endpoint.
@@ -2465,7 +2476,7 @@ The SDK waits up to 20 seconds for each handle, then shares its origin across th
 Run the library fixture, then try either command. Both execute the journey and write its normal compilation lock. Each also prints suggestions for review. Neither edits your source YAML or creates a page map.
 
 ```sh
-node dist/cli.js compile examples/journey/live.yaml --live --suggest-pages --json
+miniperf compile examples/journey/live.yaml --live --suggest-pages --json
 node examples/journey/page-map.mjs
 ```
 
@@ -2545,9 +2556,9 @@ Keep the original instruction, ID and runtime option when accepting a reviewed m
 With the library fixture running, try the example from the repository root.
 
 ```sh
-node dist/cli.js plan examples/journey/named-twins.yaml --explain --json
-node dist/cli.js compile examples/journey/named-twins.yaml --progress
-node dist/cli.js run examples/journey/named-twins.yaml --frozen --json
+miniperf plan examples/journey/named-twins.yaml --explain --json
+miniperf compile examples/journey/named-twins.yaml --progress
+miniperf run examples/journey/named-twins.yaml --frozen --json
 ```
 
 Check `pageUses` for all three references to the two targets and compare the click stamp with the selector you reviewed. Expect two pinned decisions and one completed iteration with no model calls. If the stamp changes, inspect the new selector before running. [Pin the scenario](#pin-a-scenario-to-a-reviewed-flow-version) to keep the reviewed files available when upstream changes or disappears.
@@ -2568,16 +2579,16 @@ Suppose a teammate fixed the Buy button and changed Cancel in the same page map.
 For your own project, first [pin the scenario](#pin-a-scenario-to-a-reviewed-flow-version) while its locators still work. Use the names from your YAML in place of `buyer` and `cart.buy`. When the upstream map changes, inspect the affected steps and preview the proposed snapshot.
 
 ```sh
-node dist/cli.js plan shop.yaml --scenario buyer --explain
-node dist/cli.js project pin-flows shop.yaml --scenario buyer --element cart.buy --show-source
+miniperf plan shop.yaml --scenario buyer --explain
+miniperf project pin-flows shop.yaml --scenario buyer --element cart.buy --show-source
 ```
 
 The plan lists expanded step paths, including nested flow calls. The preview reports the number of references, old and new locator hashes and a revision for approval. The optional `--show-source` prints the full old and proposed map locally. Verify that only the intended selector changed. To keep selector text out of logs, omit this option.
 
 ```sh
-node dist/cli.js project pin-flows shop.yaml --scenario buyer --element cart.buy --apply --revision REVISION
-node dist/cli.js compile shop.yaml --scenario buyer
-node dist/cli.js run shop.yaml --scenario buyer --frozen
+miniperf project pin-flows shop.yaml --scenario buyer --element cart.buy --apply --revision REVISION
+miniperf compile shop.yaml --scenario buyer
+miniperf run shop.yaml --scenario buyer --frozen
 ```
 
 All explicit references to `cart.buy` in this scenario take the new locator. Other locators, match rules, manual selectors and other scenarios retain their reviewed values. You can delete the upstream files after applying the update. Keep the new snapshot directory with your project. To undo the change, [restore the previous snapshot](#restore-a-previous-snapshot).
@@ -2588,7 +2599,7 @@ Use a static named selector or an ordered list such as `buy: {locators: [{by: id
 
 ### Keep a counter after a loop
 
-Run the [counter example](../examples/journey/counter.yaml) with `node dist/cli.js run examples/journey/counter.yaml --frozen --json`. It needs no provider or browser. Expect one completed iteration with zero failures.
+Run the [counter example](../examples/journey/counter.yaml) with `miniperf run examples/journey/counter.yaml --frozen --json`. It needs no provider or browser. Expect one completed iteration with zero failures.
 
 ```yaml
 - repeat: 3
@@ -2606,11 +2617,11 @@ When exporting from MaxoPerf, the browser builder converts inclusive numeric ran
 
 ### Walk the same CSV rows for each user
 
-Keep [cities.csv](../examples/journey/cities.csv) alongside [cities.yaml](../examples/journey/cities.yaml). From a built checkout, run these commands.
+Keep [cities.csv](../examples/journey/cities.csv) alongside [cities.yaml](../examples/journey/cities.yaml). Run these commands from the repository root.
 
 ```sh
-node dist/cli.js compile examples/journey/cities.yaml --json
-node dist/cli.js run examples/journey/cities.yaml --frozen --json
+miniperf compile examples/journey/cities.yaml --json
+miniperf run examples/journey/cities.yaml --frozen --json
 ```
 
 Both users check Rome and Paris in order. Expect two completed iterations and zero failures. Use a project dataset instead when each user needs a different record.
@@ -2630,7 +2641,7 @@ Use a literal project-relative path to a UTF-8 comma-separated file with unique 
 
 ### Visit each matching browser element
 
-Start the [library server](../examples/journey/server.mjs) with `node examples/journey/server.mjs`. In a second terminal, run `node dist/cli.js run examples/journey/elements.yaml --frozen --json` from the built checkout with Chrome installed. The [example](../examples/journey/elements.yaml) clicks both Reserve buttons in order and checks the edition after each click. Expect one completed iteration.
+Start the [library server](../examples/journey/server.mjs) with `node examples/journey/server.mjs`. In a second terminal, run `miniperf run examples/journey/elements.yaml --frozen --json` from the repository root with Chrome installed. The [example](../examples/journey/elements.yaml) clicks both Reserve buttons in order and checks the edition after each click. Expect one completed iteration.
 
 ```yaml
 - forEach:
@@ -2654,11 +2665,11 @@ To share the selector, add `pages: {shop: shop.yaml}` at the project root and pu
 
 Use a disposable target. Live compilation performs the requests and clicks in the selected path. Replaying a frozen lock performs them again. If a later assertion fails, inspect the target before retrying.
 
-Start `node examples/journey/server.mjs` in one terminal. From the built checkout in another terminal run the [two-copy example](../examples/journey/live-loop.yaml).
+Start `node examples/journey/server.mjs` in one terminal. In a second terminal at the repository root, run the [two-copy example](../examples/journey/live-loop.yaml).
 
 ```sh
-node dist/cli.js compile examples/journey/live-loop.yaml --live --progress
-node dist/cli.js run examples/journey/live-loop.yaml --frozen --json
+miniperf compile examples/journey/live-loop.yaml --live --progress
+miniperf run examples/journey/live-loop.yaml --frozen --json
 ```
 
 Each pass opens the library twice and reserves both copies. Look for one action with ID `reserve` in `live-loop.lock.yaml`. One completed iteration covers both copies. The compiler resolves the accessible name on the first visit and reuses the selector on the second visit. No inference provider is required here.
@@ -2676,10 +2687,10 @@ Use this when a visual decision opens the page you need for the next compiled ac
 Start the [library server](../examples/journey/server.mjs) with `node examples/journey/server.mjs`. With Chrome installed, point these commands at a local vision model that accepts structured chat completions. Replace the model alias and port with your server settings.
 
 ```sh
-node dist/cli.js compile examples/journey/mixed.yaml --live --evaluate-runtime \
+miniperf compile examples/journey/mixed.yaml --live --evaluate-runtime \
   --runtime-provider local --runtime-model vision --runtime-endpoint http://127.0.0.1:8080/v1 \
   --progress --json
-node dist/cli.js run examples/journey/mixed.yaml --frozen \
+miniperf run examples/journey/mixed.yaml --frozen \
   --runtime-provider local --runtime-model vision --runtime-endpoint http://127.0.0.1:8080/v1 \
   --progress --json
 ```
@@ -2813,8 +2824,8 @@ Use [the catalog scenario](../examples/journey/outputs.yaml) when more than one 
 Start `node examples/journey/server.mjs` in one terminal. From the checkout root in another terminal, run the commands below.
 
 ```sh
-node dist/cli.js compile examples/journey/outputs.yaml
-node dist/cli.js run examples/journey/outputs.yaml --frozen --json
+miniperf compile examples/journey/outputs.yaml
+miniperf run examples/journey/outputs.yaml --frozen --json
 ```
 
 Expect one completed iteration with three successful requests. The final request goes to `/books/17` with `X-Catalog-Format: application/json`. Stop the fixture with Ctrl+C. Both `extract` and `extract-jsonpath` support output names. Avoid assigning the same destination to two outputs, including an output that keeps its original name.

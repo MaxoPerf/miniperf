@@ -143,8 +143,8 @@ before running any workload. Never enable downloads to bypass a failed check.
 
 ## Coordinate local users
 
-Keep shared state on one worker by default. From a built checkout, try
-`node dist/cli.js run examples/journey/shared-workers.yaml --frozen --json`.
+Keep shared state on one worker by default. From the project root, try
+`miniperf run examples/journey/shared-workers.yaml --frozen --json`.
 Expect two completed iterations and zero failures. For two local partitions on Unix,
 review and run `node examples/journey/shared-workers.mjs` with permission. Expect
 `completedByWorker` to be `[1,1]`. This SDK supervisor starts no cloud workers.

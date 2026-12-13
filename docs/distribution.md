@@ -28,7 +28,7 @@ Bundle creation and installation support Linux and macOS on x64 and arm64, plus 
 
 ## Prewarm and verify k6
 
-Before creating the bundle, save this as `prewarm.yaml` on the connected machine. Run `node dist/cli.js -install-tools prewarm.yaml` from the built checkout. The command checks only k6 and exits before sending workload requests.
+Before creating the bundle, save this as `prewarm.yaml` on the connected machine. From the built checkout, run `miniperf -install-tools prewarm.yaml` with the same CLI version you plan to bundle. The command checks only k6 and exits before sending workload requests.
 
 ```yaml
 modules:
@@ -40,7 +40,7 @@ modules:
 
 Look for `k6: 0.54.0 (managed)`. An executable from `PATH` or `MINIPERF_K6_PATH` takes precedence and does not populate this cache. Use a clean build environment for this example. Pass `--tool-cache "$PWD/native-cache"` to the bundle creation command. Transfer the bundle and trusted checksum, then follow the installation steps above.
 
-On the destination, save the following as `offline.yaml` next to the restored `native-cache` directory. From that directory's parent run `node node_modules/@maxoperf/miniperf/dist/cli.js -install-tools offline.yaml`. Check for the same managed version. Keep the k6 settings in the workload YAML.
+On the destination, save the following as `offline.yaml` next to the restored `native-cache` directory. In the project where the bundle was installed, put its local executables first on `PATH` so the check uses the restored CLI. In a POSIX shell, run `export PATH="$PWD/node_modules/.bin:$PATH"`, then `miniperf -install-tools offline.yaml`. Check for the same managed version. Keep the k6 settings in the workload YAML.
 
 ```yaml
 modules:
@@ -82,7 +82,7 @@ Create `local.json` in the npm project, replacing the executable path with the v
 }
 ```
 
-Run `./node_modules/.bin/miniperf -n local.json`. This sends a request only to the loopback target and writes local run artifacts. If using a copied managed cache instead of an installed executable, replace `path` with `cache-dir` pointing to the restored cache. Keep `downloads-disabled` enabled for offline runs.
+Run `miniperf -n local.json` in the same shell. This sends a request only to the loopback target and writes local run artifacts. If using a copied managed cache instead of an installed executable, replace `path` with `cache-dir` pointing to the restored cache. Keep `downloads-disabled` enabled for offline runs.
 
 ## Upgrade and uninstall
 
