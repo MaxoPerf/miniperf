@@ -3,7 +3,7 @@ steps:
   - request:
       url: ${config.origin}/api/books
       status: 200
-      extract-jsonpath:
+      extractJsonpath:
         id: $.books[0].id
       extract:
         format: {header: Content-Type}

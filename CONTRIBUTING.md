@@ -37,6 +37,20 @@ For example, a new header option needs a target that records inherited and overr
 
 For every change, including docs, examples and tests, copy the [feature parity table](.github/pull_request_template.md) into the PR description. Use `changed`, `verified unchanged` or `out of scope` and give specific evidence or a reason in the final column. Mark missing checks `unverified` while drafting. The PR check flags incomplete rows when the change is ready for review. Reviewers verify the evidence itself, including whether each exception is justified.
 
+## Accept both YAML key styles
+
+Every new or changed MiniPerf-owned YAML option, including nested fields and step names, must accept `camelCase` and `kebab-case` with identical defaults, validation and behavior. Keep every previously accepted spelling. Use `camelCase` for generated examples and documentation, and show alternate spellings when teaching compatibility.
+
+For example, `rampUp` and `ramp-up` select the same option. Reject duplicates in the same mapping, including repeated identical keys and mixed spellings with equal values. Name the conflicting keys and location in the diagnostic. Separate mappings can choose different spellings.
+
+Resolve aliases only at known MiniPerf fields. Preserve literal user data and third-party keys, including scenario and variable names, headers, request bodies and tool arguments. A blanket recursive key conversion can change the test itself.
+
+Include the following evidence in the YAML row of the PR.
+
+1. Parse two real YAML fixtures through the production loader. Change only the key spelling. Compare the resulting plan and observable behavior, and verify equivalent errors for invalid values. A test of a helper or a schema snapshot alone is insufficient.
+2. Exercise duplicate keys in both orders, missing and unknown options, an older valid file and a payload that must stay literal. Check that rejected input has no side effects.
+3. Keep the schema, editor completion, generated types, affected clients and documentation in sync. Validate both fixtures and the conflict case through the relevant interfaces, including managed readers. Follow the [verification steps](#verify-the-change) below.
+
 ## Preserve compatibility and trust
 
 - Preserve existing YAML, lockfiles, CLI flags, exit codes, SDK and plugin contracts, MCP messages and saved results. Prefer additive changes. For an incompatible change, document version negotiation, migration and the behavior of older clients and workers. Test both directions.

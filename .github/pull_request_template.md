@@ -6,9 +6,12 @@
 
 <!-- Use the same fixture across interfaces. Mark each row changed, verified unchanged, out of scope or unverified. Cite tests or sanitized observations. For any exception, explain the constraint, evidence, user-visible behavior and remaining work with an owner. -->
 
+<!-- For MiniPerf YAML keys, cite real parsing tests for equivalent plans, behavior and errors in camelCase and kebab-case. Reject duplicates in the same mapping even with equal values. Verify existing spellings, literal user data and third-party keys survive. Include schema, editor, client and documentation checks. Use camelCase in examples. -->
+
 | Interface | Status | Success and failure evidence or exception |
 | --- | --- | --- |
 | Shared engine and YAML | | |
+| MiniPerf YAML keys (camelCase and kebab-case) | | |
 | Schemas, fixtures and generated types | | |
 | CLI, JSON and exit codes | | |
 | TUI and plain output | | |

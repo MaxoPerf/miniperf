@@ -1,13 +1,17 @@
 import { isAlias, type Document, isMap, isScalar, isSeq, type LineCounter } from 'yaml';
 import { browserActions, controlActions } from './declarations.js';
+import { aliasFor } from './yaml-keys.js';
 
 const actionKeys = new Set<string>([
-  ...controlActions,
-  ...browserActions,
+  ...[...controlActions, ...browserActions].flatMap(key => [key, aliasFor(key)]),
   'action',
 ]);
 const loopBodies = new Set(['steps', 'do']);
 const browser = new Set<string>(browserActions);
+
+export function isLoopStep(step: { has(key: string): boolean }) {
+  return step.has('repeat') || step.has('for-each') || step.has(aliasFor('for-each'));
+}
 
 export function editableAction(step: unknown) {
   if (isScalar(step))
@@ -109,10 +113,11 @@ export function checkSourceActions(
       const step = resolve(item);
       if (!isMap(step)) continue;
       check(step, actionKeys);
-      if (step.has('repeat') || step.has('for-each')) check(step, loopBodies);
+      const loop = isLoopStep(step);
+      if (loop) check(step, loopBodies);
       if (step.has('if'))
         pending.push(step.get('then', true), step.get('else', true));
-      if (step.has('transaction') || step.has('repeat') || step.has('for-each'))
+      if (step.has('transaction') || loop)
         pending.push(step.get('steps', true), step.get('do', true));
     }
   }

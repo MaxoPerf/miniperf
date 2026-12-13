@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.2.0",
+  "$id": "urn:miniperf:journey-project:1.3.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -35,6 +35,13 @@
       "additionalProperties": false
     },
     "variablesLifetime": {
+      "type": "string",
+      "enum": [
+        "iteration",
+        "virtualUser"
+      ]
+    },
+    "variables-lifetime": {
       "type": "string",
       "enum": [
         "iteration",
@@ -199,7 +206,31 @@
             }
           ]
         },
+        "rampUp": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            }
+          ]
+        },
         "hold-for": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            }
+          ]
+        },
+        "holdFor": {
           "anyOf": [
             {
               "type": "string",
@@ -227,7 +258,17 @@
           "type": "number",
           "exclusiveMinimum": 0
         },
+        "arrival-rate": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "initialConcurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Starting users per browser for timed journeys. Must not exceed concurrency."
+        },
+        "initial-concurrency": {
           "type": "integer",
           "minimum": 1,
           "maximum": 10000,
@@ -240,10 +281,59 @@
       "additionalProperties": false,
       "not": {
         "required": [
-          "duration",
-          "hold-for"
+          "duration"
+        ],
+        "allOf": [
+          {
+            "anyOf": [
+              {
+                "required": [
+                  "hold-for"
+                ]
+              },
+              {
+                "required": [
+                  "holdFor"
+                ]
+              }
+            ]
+          }
         ]
-      }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "ramp-up",
+              "rampUp"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "hold-for",
+              "holdFor"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "arrivalRate",
+              "arrival-rate"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "initialConcurrency",
+              "initial-concurrency"
+            ]
+          }
+        }
+      ]
     },
     "scenario": {
       "type": "object",
@@ -285,6 +375,13 @@
             "virtualUser"
           ]
         },
+        "variables-lifetime": {
+          "type": "string",
+          "enum": [
+            "iteration",
+            "virtualUser"
+          ]
+        },
         "variables": {
           "type": "object"
         },
@@ -298,6 +395,10 @@
           "$ref": "#/$defs/steps"
         },
         "flowSnapshot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "flow-snapshot": {
           "type": "string",
           "minLength": 1
         },
@@ -332,7 +433,25 @@
       "required": [
         "steps"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "variablesLifetime",
+              "variables-lifetime"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "flowSnapshot",
+              "flow-snapshot"
+            ]
+          }
+        }
+      ]
     },
     "browser": {
       "anyOf": [
@@ -362,6 +481,10 @@
               "type": "boolean"
             },
             "executablePath": {
+              "type": "string",
+              "minLength": 1
+            },
+            "executable-path": {
               "type": "string",
               "minLength": 1
             },
@@ -458,7 +581,15 @@
               "type": "string",
               "format": "uri"
             },
+            "base-url": {
+              "type": "string",
+              "format": "uri"
+            },
             "wsEndpoint": {
+              "type": "string",
+              "format": "uri"
+            },
+            "ws-endpoint": {
               "type": "string",
               "format": "uri"
             },
@@ -490,7 +621,33 @@
               ]
             }
           },
-          "additionalProperties": false
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "executablePath",
+                  "executable-path"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "baseURL",
+                  "base-url"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "wsEndpoint",
+                  "ws-endpoint"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -590,6 +747,7 @@
               ]
             },
             "for-each": {},
+            "forEach": {},
             "as": {
               "type": "string",
               "minLength": 1
@@ -607,6 +765,13 @@
             },
             "assert": {},
             "resetVariables": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "reset-variables": {
               "type": "array",
               "items": {
                 "type": "string",
@@ -635,8 +800,21 @@
                 },
                 "extract-jsonpath": {
                   "type": "object"
+                },
+                "extractJsonpath": {
+                  "type": "object"
                 }
-              }
+              },
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "extract-jsonpath",
+                      "extractJsonpath"
+                    ]
+                  }
+                }
+              ]
             },
             "ai": {
               "anyOf": [
@@ -658,49 +836,83 @@
             "barrier": {},
             "go": {},
             "openWindow": {},
+            "open-window": {},
             "switchWindow": {},
+            "switch-window": {},
             "closeWindow": {},
+            "close-window": {},
             "resizeWindow": {},
+            "resize-window": {},
             "maximizeWindow": {},
+            "maximize-window": {},
             "switchFrame": {},
+            "switch-frame": {},
             "click": {},
             "doubleClick": {},
+            "double-click": {},
             "contextClick": {},
+            "context-click": {},
             "mouseDown": {},
+            "mouse-down": {},
             "mouseUp": {},
+            "mouse-up": {},
             "mouseOver": {},
+            "mouse-over": {},
             "mouseOut": {},
+            "mouse-out": {},
             "submit": {},
             "type": {},
             "typeSecret": {},
+            "type-secret": {},
             "keys": {},
             "press": {},
             "select": {},
             "editContent": {},
+            "edit-content": {},
             "drag": {},
             "wait": {},
             "waitFor": {},
+            "wait-for": {},
             "pauseFor": {},
+            "pause-for": {},
             "assertText": {},
+            "assert-text": {},
             "assertValue": {},
+            "assert-value": {},
             "assertTitle": {},
+            "assert-title": {},
             "assertPageContains": {},
+            "assert-page-contains": {},
             "assertEval": {},
+            "assert-eval": {},
             "read": {},
             "storeText": {},
+            "store-text": {},
             "storeValue": {},
+            "store-value": {},
             "storeCookie": {},
+            "store-cookie": {},
             "setCookie": {},
+            "set-cookie": {},
             "storeAttribute": {},
+            "store-attribute": {},
             "storeUrl": {},
+            "store-url": {},
             "storeStorage": {},
+            "store-storage": {},
             "storeTitle": {},
+            "store-title": {},
             "storeString": {},
+            "store-string": {},
             "storeEval": {},
+            "store-eval": {},
             "clearCookies": {},
+            "clear-cookies": {},
             "screenshot": {},
             "scriptEval": {},
+            "script-eval": {},
             "echoString": {},
+            "echo-string": {},
             "upload": {},
             "check": {},
             "uncheck": {},
@@ -787,8 +999,22 @@
               ]
             },
             {
-              "required": [
-                "for-each"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "for-each"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "forEach"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
@@ -817,8 +1043,22 @@
               ]
             },
             {
-              "required": [
-                "resetVariables"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "resetVariables"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "reset-variables"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
@@ -862,33 +1102,117 @@
               ]
             },
             {
-              "required": [
-                "openWindow"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "openWindow"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "open-window"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "switchWindow"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "switchWindow"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "switch-window"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "closeWindow"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "closeWindow"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "close-window"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "resizeWindow"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "resizeWindow"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "resize-window"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "maximizeWindow"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "maximizeWindow"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "maximize-window"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "switchFrame"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "switchFrame"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "switch-frame"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
@@ -897,33 +1221,117 @@
               ]
             },
             {
-              "required": [
-                "doubleClick"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "doubleClick"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "double-click"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "contextClick"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "contextClick"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "context-click"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "mouseDown"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "mouseDown"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "mouse-down"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "mouseUp"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "mouseUp"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "mouse-up"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "mouseOver"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "mouseOver"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "mouse-over"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "mouseOut"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "mouseOut"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "mouse-out"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
@@ -937,8 +1345,22 @@
               ]
             },
             {
-              "required": [
-                "typeSecret"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "typeSecret"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "type-secret"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
@@ -957,8 +1379,22 @@
               ]
             },
             {
-              "required": [
-                "editContent"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "editContent"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "edit-content"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
@@ -972,38 +1408,136 @@
               ]
             },
             {
-              "required": [
-                "waitFor"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "waitFor"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "wait-for"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "pauseFor"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "pauseFor"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "pause-for"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "assertText"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "assertText"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "assert-text"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "assertValue"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "assertValue"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "assert-value"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "assertTitle"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "assertTitle"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "assert-title"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "assertPageContains"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "assertPageContains"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "assert-page-contains"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "assertEval"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "assertEval"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "assert-eval"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
@@ -1012,58 +1546,212 @@
               ]
             },
             {
-              "required": [
-                "storeText"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "storeText"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "store-text"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "storeValue"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "storeValue"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "store-value"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "storeCookie"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "storeCookie"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "store-cookie"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "setCookie"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "setCookie"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "set-cookie"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "storeAttribute"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "storeAttribute"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "store-attribute"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "storeUrl"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "storeUrl"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "store-url"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "storeStorage"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "storeStorage"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "store-storage"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "storeTitle"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "storeTitle"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "store-title"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "storeString"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "storeString"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "store-string"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "storeEval"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "storeEval"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "store-eval"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "clearCookies"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "clearCookies"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "clear-cookies"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
@@ -1072,13 +1760,41 @@
               ]
             },
             {
-              "required": [
-                "scriptEval"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "scriptEval"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "script-eval"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
-              "required": [
-                "echoString"
+              "required": [],
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "echoString"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "echo-string"
+                      ]
+                    }
+                  ]
+                }
               ]
             },
             {
@@ -1161,8 +1877,22 @@
                     ]
                   },
                   {
-                    "required": [
-                      "for-each"
+                    "required": [],
+                    "allOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "for-each"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "forEach"
+                            ]
+                          }
+                        ]
+                      }
                     ]
                   }
                 ]
@@ -1192,6 +1922,294 @@
                     "$ref": "#/$defs/localHooks"
                   }
                 }
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "for-each",
+                  "forEach"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "resetVariables",
+                  "reset-variables"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "openWindow",
+                  "open-window"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "switchWindow",
+                  "switch-window"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "closeWindow",
+                  "close-window"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "resizeWindow",
+                  "resize-window"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "maximizeWindow",
+                  "maximize-window"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "switchFrame",
+                  "switch-frame"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "doubleClick",
+                  "double-click"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "contextClick",
+                  "context-click"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "mouseDown",
+                  "mouse-down"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "mouseUp",
+                  "mouse-up"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "mouseOver",
+                  "mouse-over"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "mouseOut",
+                  "mouse-out"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "typeSecret",
+                  "type-secret"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "editContent",
+                  "edit-content"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "waitFor",
+                  "wait-for"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "pauseFor",
+                  "pause-for"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "assertText",
+                  "assert-text"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "assertValue",
+                  "assert-value"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "assertTitle",
+                  "assert-title"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "assertPageContains",
+                  "assert-page-contains"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "assertEval",
+                  "assert-eval"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "storeText",
+                  "store-text"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "storeValue",
+                  "store-value"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "storeCookie",
+                  "store-cookie"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "setCookie",
+                  "set-cookie"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "storeAttribute",
+                  "store-attribute"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "storeUrl",
+                  "store-url"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "storeStorage",
+                  "store-storage"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "storeTitle",
+                  "store-title"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "storeString",
+                  "store-string"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "storeEval",
+                  "store-eval"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "clearCookies",
+                  "clear-cookies"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "scriptEval",
+                  "script-eval"
+                ]
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "echoString",
+                  "echo-string"
+                ]
               }
             }
           ]
@@ -1295,7 +2313,29 @@
                       }
                     ]
                   },
+                  "store-text": {
+                    "anyOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    ]
+                  },
                   "storeValue": {
+                    "anyOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    ]
+                  },
+                  "store-value": {
                     "anyOf": [
                       {
                         "type": "object"
@@ -1309,13 +2349,25 @@
                   "assertText": {
                     "type": "object"
                   },
+                  "assert-text": {
+                    "type": "object"
+                  },
                   "assertValue": {
+                    "type": "object"
+                  },
+                  "assert-value": {
                     "type": "object"
                   },
                   "assertTitle": {
                     "type": "object"
                   },
+                  "assert-title": {
+                    "type": "object"
+                  },
                   "assertPageContains": {
+                    "type": "object"
+                  },
+                  "assert-page-contains": {
                     "type": "object"
                   }
                 },
@@ -1333,34 +2385,168 @@
                     ]
                   },
                   {
-                    "required": [
-                      "storeText"
+                    "required": [],
+                    "allOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "storeText"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "store-text"
+                            ]
+                          }
+                        ]
+                      }
                     ]
                   },
                   {
-                    "required": [
-                      "storeValue"
+                    "required": [],
+                    "allOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "storeValue"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "store-value"
+                            ]
+                          }
+                        ]
+                      }
                     ]
                   },
                   {
-                    "required": [
-                      "assertText"
+                    "required": [],
+                    "allOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "assertText"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "assert-text"
+                            ]
+                          }
+                        ]
+                      }
                     ]
                   },
                   {
-                    "required": [
-                      "assertValue"
+                    "required": [],
+                    "allOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "assertValue"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "assert-value"
+                            ]
+                          }
+                        ]
+                      }
                     ]
                   },
                   {
-                    "required": [
-                      "assertTitle"
+                    "required": [],
+                    "allOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "assertTitle"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "assert-title"
+                            ]
+                          }
+                        ]
+                      }
                     ]
                   },
                   {
-                    "required": [
-                      "assertPageContains"
+                    "required": [],
+                    "allOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "assertPageContains"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "assert-page-contains"
+                            ]
+                          }
+                        ]
+                      }
                     ]
+                  }
+                ],
+                "allOf": [
+                  {
+                    "not": {
+                      "required": [
+                        "storeText",
+                        "store-text"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "storeValue",
+                        "store-value"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "assertText",
+                        "assert-text"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "assertValue",
+                        "assert-value"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "assertTitle",
+                        "assert-title"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "assertPageContains",
+                        "assert-page-contains"
+                      ]
+                    }
                   }
                 ]
               },
@@ -1392,6 +2578,11 @@
               "maxLength": 40,
               "pattern": "^\\d+(?:\\.\\d+){0,3}$"
             },
+            "expected-version": {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+            },
             "command": {
               "type": "string",
               "minLength": 1
@@ -1415,12 +2606,27 @@
           "required": [
             "command"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "expectedVersion",
+                  "expected-version"
+                ]
+              }
+            }
+          ]
         },
         {
           "type": "object",
           "properties": {
             "expectedVersion": {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+            },
+            "expected-version": {
               "type": "string",
               "maxLength": 40,
               "pattern": "^\\d+(?:\\.\\d+){0,3}$"
@@ -1442,7 +2648,17 @@
           "required": [
             "url"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "expectedVersion",
+                  "expected-version"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -1512,6 +2728,11 @@
           "type": "string"
         },
         "timeoutMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 2147483647
+        },
+        "timeout-ms": {
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 2147483647
@@ -1590,6 +2811,16 @@
             "mcp"
           ]
         }
+      ],
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "timeoutMs",
+              "timeout-ms"
+            ]
+          }
+        }
       ]
     },
     "hook": {
@@ -1623,7 +2854,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-run": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterRun": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-run": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1635,7 +2878,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-user": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterUser": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-user": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1647,7 +2902,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-iteration": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterIteration": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-iteration": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1659,7 +2926,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-transaction": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterTransaction": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-transaction": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1671,7 +2950,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-loop": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterLoop": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-loop": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1683,7 +2974,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-loop-item": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterLoopItem": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-loop-item": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1695,7 +2998,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-branch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterBranch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-branch": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1707,7 +3022,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-step": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterStep": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-step": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1719,7 +3046,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-request": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterRequest": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-request": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1731,7 +3070,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-tool": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterTool": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-tool": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1743,7 +3094,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-decision": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterDecision": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-decision": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1755,7 +3118,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-browser": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterBrowser": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-browser": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1767,7 +3142,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "on-failure": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "onCancel": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "on-cancel": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1781,7 +3168,217 @@
         }
       },
       "required": [],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "beforeRun",
+              "before-run"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterRun",
+              "after-run"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeUser",
+              "before-user"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterUser",
+              "after-user"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeIteration",
+              "before-iteration"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterIteration",
+              "after-iteration"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeTransaction",
+              "before-transaction"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterTransaction",
+              "after-transaction"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeLoop",
+              "before-loop"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterLoop",
+              "after-loop"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeLoopItem",
+              "before-loop-item"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterLoopItem",
+              "after-loop-item"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeBranch",
+              "before-branch"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterBranch",
+              "after-branch"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeStep",
+              "before-step"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterStep",
+              "after-step"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeRequest",
+              "before-request"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterRequest",
+              "after-request"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeTool",
+              "before-tool"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterTool",
+              "after-tool"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeDecision",
+              "before-decision"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterDecision",
+              "after-decision"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeBrowser",
+              "before-browser"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterBrowser",
+              "after-browser"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "onFailure",
+              "on-failure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "onCancel",
+              "on-cancel"
+            ]
+          }
+        }
+      ]
     },
     "localHooks": {
       "type": "object",
@@ -1804,7 +3401,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "on-failure": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "onCancel": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "on-cancel": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1818,7 +3427,25 @@
         }
       },
       "required": [],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "onFailure",
+              "on-failure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "onCancel",
+              "on-cancel"
+            ]
+          }
+        }
+      ]
     },
     "loopHooks": {
       "type": "object",
@@ -1841,7 +3468,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "on-failure": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "onCancel": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "on-cancel": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1859,7 +3498,19 @@
             "$ref": "#/$defs/hook"
           }
         },
+        "before-each": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
         "afterEach": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hook"
+          }
+        },
+        "after-each": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/hook"
@@ -1867,7 +3518,51 @@
         }
       },
       "required": [],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "onFailure",
+              "on-failure"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "onCancel",
+              "on-cancel"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "beforeEach",
+              "before-each"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "afterEach",
+              "after-each"
+            ]
+          }
+        }
+      ]
     }
-  }
+  },
+  "allOf": [
+    {
+      "not": {
+        "required": [
+          "variablesLifetime",
+          "variables-lifetime"
+        ]
+      }
+    }
+  ]
 }

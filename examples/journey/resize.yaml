@@ -5,7 +5,7 @@ execution:
   - scenario: catalog
     concurrency: 4
     initialConcurrency: 2
-    hold-for: 1m
+    holdFor: 1m
     arrivalRate: 8
 scenarios:
   catalog:

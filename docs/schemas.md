@@ -70,6 +70,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.0.0 | miniperf-sdk | `sha256:33cd1397c7f6ae53a862fabd4b9190adb894dcb32dc6bbf11f054445bae1e605` | Initial reviewed inference request. SDK version 1.0 uses a combined 64 KiB UTF-8 prompt and context budget. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.3.0 | miniperf | `sha256:9c34f949812d26826fb56412efb090fe46a86e8362e28ae792e6d5647587f9b7` | Accept camelCase and kebab-case for native YAML keys. Use each option once per mapping. |
 | journey-project | 1.2.0 | miniperf | `sha256:b93227d20494ee6e3ff789615756d47d89f1b13adaa5927775b1f0fb480e874e` | Allow timed journeys to start below their reserved concurrency and resize live. |
 | journey-project | 1.1.0 | miniperf | `sha256:8ee436a9d5192f2f1e5e9b99dcebefd18ba14de7ac3caaf78f4b30c89197cb80` | Allow ordered compiled actions with optional child IDs and repeated assertions. |
 | journey-project | 1.0.0 | miniperf | `sha256:3a52462c17ab9dfe7e8747ed632f189c0f169873f0b0f12ca8c116daf3e5a288` | Initial offline structural completion and validation for native journey YAML. |

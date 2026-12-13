@@ -8,6 +8,10 @@ Update guides, internal design notes, examples and tests in the same change. Run
 
 Read [Choose between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md) before changing commands, cloud exchange, SDKs, MCP tools, schemas or execution behavior.
 
+## YAML keys
+
+For every new or changed MiniPerf-owned YAML key, accept `camelCase` and `kebab-case` equally, including nested options. Preserve existing spellings and use `camelCase` in examples. Reject duplicate spellings of one option in the same mapping, even with equal values. Preserve literal user data and third-party keys. Follow the [YAML compatibility checks](CONTRIBUTING.md#accept-both-yaml-key-styles) for real parser tests, schemas, editors, clients and documentation.
+
 ## Decide where a change belongs
 
 - MiniPerf is the test engine with a cloud extension. Keep executable plans, AI compilation and evaluation, browser and API steps, hooks, load generation and result interpretation here. Use the same implementation for the CLI, SDK, TUI, local MCP and managed workers. Preserve local execution without a MaxoPerf account.

@@ -3,7 +3,7 @@ scenarios:
   editions:
     steps:
       - go: http://127.0.0.1:41417/choose
-      - for-each:
+      - forEach:
           elements:
             - {role: button, name: Reserve}
             - {by: css, value: 'button'}

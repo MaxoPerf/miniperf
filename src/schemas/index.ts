@@ -1,3 +1,4 @@
+import {withYamlAliases} from './yaml-aliases.js';
 import {journeyContracts} from './journey.js';
 import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
 import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
@@ -332,6 +333,7 @@ export function inferVersion(id: string, value: unknown): Version {
   if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
+    if(id==='journey-project'&&!validate(id,'1.3.0',value).length)return '1.3.0';
   }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
@@ -368,6 +370,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
+    if(id==='journey-project'&&!validate(id,'1.3.0',value).length)return '1.3.0';
   }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
@@ -385,6 +388,16 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
   if (!old || !next) return ['Versions must be semver'];
   let additive = false, metadata = false, breaking = false;
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  // Compare the canonical grammar when the entire new schema is exactly its
+  // mechanically generated spelling expansion. A changed constraint, missing
+  // property or different guard must still go through the ordinary diff.
+  if (after.$id === 'urn:miniperf:journey-project:1.3.0' && before.$id !== after.$id) {
+    const base = entryFor('journey-project', '1.2.0').schema;
+    if (same(after, withYamlAliases({...base,$id:after.$id}))) {
+      after = base;
+      additive = true;
+    }
+  }
   const walk = (a: Schema, b: Schema, path: string) => {
     // A union retaining the entire former shape accepts every old document.
     if(Object.keys(b).every(k=>k==='anyOf'||k==='description')&&Array.isArray(b.anyOf)&&b.anyOf.some(x=>same(x,a))){

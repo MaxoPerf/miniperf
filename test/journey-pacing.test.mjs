@@ -126,7 +126,7 @@ execution:
   - scenario: shop
     concurrency: 2
     iterations: 2
-    ramp-up: 10ms
+    rampUp: 10ms
     arrivalRate: 50
 scenarios:
   shop:
@@ -163,4 +163,13 @@ test('a late partition skips missed rate slots instead of catching up',async()=>
   assert.ok(performance.now()-now>=449);
   assert.equal(await admit(0,2),true);
   assert.ok(performance.now()-now>=1449);
+});
+
+test('native camelCase timing keys preserve the existing schedule and reject duplicate aliases',()=>{
+  const current={rampUp:'2s',holdFor:'10s',arrivalRate:5};
+  assert.deepEqual(parsePacing(current),parsePacing({'ramp-up':'2s','hold-for':'10s',arrivalRate:5}));
+  assert.equal(parsePacing(current).durationMs,12000);
+  assert.throws(()=>parsePacing({...current,'ramp-up':'2s'}),/rampUp.*ramp-up/);
+  assert.throws(()=>parsePacing({...current,'hold-for':'1m'}),/holdFor.*hold-for/);
+  assert.throws(()=>parsePacing({...current,duration:'10s'}),/duration.*holdFor/);
 });

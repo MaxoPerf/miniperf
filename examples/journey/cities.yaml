@@ -5,7 +5,7 @@ execution:
 scenarios:
   tour:
     steps:
-      - for-each: {file: cities.csv, from: 2, to: 3}
+      - forEach: {file: cities.csv, from: 2, to: 3}
         as: city
         steps:
           - if: 'loop.first'

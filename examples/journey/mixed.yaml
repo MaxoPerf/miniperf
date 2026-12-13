@@ -5,7 +5,7 @@ browser:
 scenarios:
   reserve:
     steps:
-      - for-each: [covers, covers-reversed]
+      - forEach: [covers, covers-reversed]
         as: layout
         steps:
           - go: http://127.0.0.1:41417/${layout}

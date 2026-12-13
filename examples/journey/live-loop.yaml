@@ -2,7 +2,7 @@ version: 1
 scenarios:
   reserve:
     steps:
-      - for-each: [first, second]
+      - forEach: [first, second]
         as: copy
         steps:
           - go: http://127.0.0.1:41417/record

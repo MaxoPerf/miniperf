@@ -1,4 +1,4 @@
-import {editableAction} from './source-actions.js';
+import {editableAction,isLoopStep} from './source-actions.js';
 import {CST, visit as walk, isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, type Scalar} from 'yaml';
 
 type Path = (string|number)[];
@@ -51,7 +51,7 @@ function sourceIndex(text:string,file:string) {
       if(!isMap(step)) continue;
       const childKeys=step.has('if') ? (step.has('else') ? ['then','else'] : ['then'])
         : step.has('transaction') ? ['steps']
-        : step.has('repeat')||step.has('for-each') ? [step.has('do')?'do':'steps'] : [];
+        : isLoopStep(step) ? [step.has('do')?'do':'steps'] : [];
       for(const key of childKeys) visit(step.get(key,true),[...stepPath,key],scenario,start,readOnly);
     }
   }

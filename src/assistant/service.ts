@@ -1,3 +1,4 @@
+import {YamlKeyConflict} from '../journey/yaml-keys.js';
 import {ActionConflict} from '../journey/source-actions.js';
 import {compilationInputs,dependencyHashes} from '../journey/dependencies.js';
 import {parseDocument} from 'yaml';
@@ -131,7 +132,7 @@ export class AssistantService {
       const baseDigest = digest(JSON.stringify([file.path, digest(file.text), digest(proposed), [...inputs]]));
       return {baseDigest, validation:{valid:true, diagnostics:[], plan:redact(plan)}};
     } catch (error) {
-      if (error instanceof ActionConflict) {
+      if (error instanceof ActionConflict || error instanceof YamlKeyConflict) {
         return {validation:{valid:false, diagnostics:[error.diagnostic]}};
       }
       const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined;

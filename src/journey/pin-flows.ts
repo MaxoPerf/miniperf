@@ -5,17 +5,18 @@ import {basename,dirname,resolve} from 'node:path';
 import {lstatSync,realpathSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {isMap,isScalar,parseDocument} from 'yaml';
 import {parseProject} from './project.js';
+import {aliasFor,normalizeFlowKeys} from './yaml-keys.js';
 import {describePins,hashBytes,readSnapshot,saveSnapshot,type Pins} from './flow-storage.js';
 import {readBundleFile} from './bundle.js';
 
-function replacePin(text:string,scenario:string,snapshot:string){
+function replacePin(text:string,scenario:string,pinKey:string,snapshot:string){
   const doc=parseDocument(text,{prettyErrors:false});
   const node=doc.getIn(['scenarios',scenario],true);
   for(const entry of [doc.contents,doc.get('scenarios',true),node]){
     if(!isMap(entry)||entry.anchor||entry.tag) throw Error('Flow pins require an editable scenario mapping');
   }
   if(!isMap(node)||!node.range) throw Error('Missing scenario');
-  const current=node.get('flowSnapshot',true);
+  const current=node.get(pinKey,true);
   const value=JSON.stringify(snapshot);
   let result:string;
   if(current!==undefined){
@@ -28,10 +29,10 @@ function replacePin(text:string,scenario:string,snapshot:string){
     const indent=text.slice(text.lastIndexOf('\n',offset-1)+1,offset);
     if(!node.flow&&!/^ *$/.test(indent)) throw Error('Unsupported scenario indentation');
     const separator=node.flow?', ':(text.includes('\r\n')?'\r\n':'\n')+indent;
-    result=text.slice(0,offset)+'flowSnapshot: '+value+separator+text.slice(offset);
+    result=text.slice(0,offset)+pinKey+': '+value+separator+text.slice(offset);
   }
   const expected=doc.toJS({maxAliasCount:50});
-  expected.scenarios[scenario].flowSnapshot=snapshot;
+  expected.scenarios[scenario][pinKey]=snapshot;
   const check=parseDocument(result,{prettyErrors:false});
   if(check.errors.length||check.warnings.length||!isDeepStrictEqual(check.toJS({maxAliasCount:50}),expected))
     throw Error('Unsafe flow snapshot edit');
@@ -46,14 +47,16 @@ function repairElement(before:string,upstream:string,key:string){
     if(doc.errors.length||doc.warnings.length||!isMap(doc.get('elements',true))||
       !isMap(doc.getIn(['elements',key],true)))throw Error('Missing or invalid page element');
     const value=doc.toJS({maxAliasCount:0});
-    const selector=value.elements[key];
+    // Validate the grammar spelling, then copy the authored locator verbatim.
+    const normalized=normalizeFlowKeys(value) as typeof value;
+    const selector=normalized.elements[key];
     const fields=Object.keys(selector);
     const allowed=['css','xpath','label','placeholder','testId','id','name','linktext','text'];
     if(fields.length===1&&fields[0]==='locators'){
       const list=locators.safeParse(selector.locators);
       if(!list.success||list.data.some(({value})=>!value.trim()||value.includes('${')))
         throw Error('Expected static fallback selectors');
-      return {doc,value,selector};
+      return {doc,value,selector:value.elements[key]};
     }
     const valid=Object.hasOwn(selector,'role')?
       fields.every(k=>['role','name','elementId'].includes(k))&&
@@ -61,7 +64,7 @@ function repairElement(before:string,upstream:string,key:string){
       fields.length===1&&allowed.includes(fields[0]);
     if(!valid||!Object.values(selector).every(v=>typeof v==='string'&&v.trim()&&!v.includes('${')))
       throw Error('Expected a static page selector without action options');
-    return {doc,value,selector};
+    return {doc,value,selector:value.elements[key]};
   };
   const old=read(before),next=read(upstream);
   if(isDeepStrictEqual(old.selector,next.selector))return before;
@@ -81,7 +84,11 @@ function prepare(input:string,scenario:string,restore?:string,only?:string,eleme
   const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
   const doc=parseDocument(text,{prettyErrors:false});
   if(doc.errors.length||doc.warnings.length) throw Error('Invalid project YAML');
-  const previous=doc.getIn(['scenarios',scenario,'flowSnapshot']);
+  const alternate=aliasFor('flowSnapshot');
+  const pinKey=doc.hasIn(['scenarios',scenario,alternate])?alternate:'flowSnapshot';
+  if(pinKey===alternate&&doc.hasIn(['scenarios',scenario,'flowSnapshot']))
+    throw Error('Choose either flowSnapshot or '+alternate+', not both');
+  const previous=doc.getIn(['scenarios',scenario,pinKey]);
   const before:Pins=previous===undefined?Object.create(null):readSnapshot(root,previous).pins;
   let pins:Pins;
   let elementReview:{element:string;uses:number;previousStamp:string;stamp:string}|undefined;
@@ -124,7 +131,7 @@ function prepare(input:string,scenario:string,restore?:string,only?:string,eleme
   }
   if(!Object.keys(pins).length) throw Error('The selected scenario has no flow, instruction or page map dependencies');
   const {snapshot,files}=describePins(pins);
-  const updated=previous===snapshot?text:replacePin(text,scenario,snapshot);
+  const updated=previous===snapshot?text:replacePin(text,scenario,pinKey,snapshot);
   if(restore!==undefined) parseProject(updated,file,scenario);
   const revision=hashBytes(JSON.stringify([basename(file),hashBytes(bytes),scenario,snapshot,restore??null,...(only===undefined?[]:[only]),...(element===undefined?[]:[{element}])]));
   const summary={scenario,...elementReview,...(only===undefined?{}:{only}),previous:typeof previous==='string'?previous:null,snapshot,revision,files,

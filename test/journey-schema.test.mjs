@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { catalog, validate, inferVersion } from '../dist/schemas/index.js';
 
 const id = 'journey-project';
-const errors = (value) => validate(id, '1.2.0', value);
+const errors = (value) => validate(id, '1.3.0', value);
 test('editor and CLI expose the registered schema offline and all standalone project examples conform', async () => {
   const schema = catalog.find((e) => e.id === id)?.schema;
   assert.ok(schema);
@@ -33,7 +33,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
       [],
       name + ': ' + errors(project).slice(0, 4).join(', '),
     );
-    assert.equal(inferVersion(id, project), name==='resize.yaml'?'1.2.0':['twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0');
+    assert.equal(inferVersion(id, project), ['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0');
   }
   assert.ok(count >= 20);
 });
@@ -159,4 +159,25 @@ test('ordered pins use the additive project schema while single mappings keep th
   assert.deepEqual(errors(project([item,item])),[]);
   for(const list of [[],[{}],[{...item,click:{css:'button'}}],[{call:'tool.x'}],Array(41).fill(item)])
     assert.ok(errors(project(list)).length);
+});
+
+test('editor and runtime accept either spelling and reject both together', async()=>{
+  const {parseProject}=await import('../dist/journey/project.js');
+  const input={version:1,execution:[{scenario:'demo',concurrency:4,'initial-concurrency':2,'arrival-rate':2,rampUp:'1s',holdFor:'2s'}],
+    scenarios:{demo:{'variables-lifetime':'virtualUser',steps:[{forEach:['x'],do:[{'assert-text':{css:'p',expected:'x'}}]}]}}};
+  assert.deepEqual(errors(input),[]);
+  assert.equal(inferVersion(id,input),'1.3.0');
+  assert.equal(parseProject(JSON.stringify(input),'example.yaml').plans[0].pacing.durationMs,3000);
+  for (const [where,key,value] of [
+    [input.execution[0],'initialConcurrency',2],[input.execution[0],'arrivalRate',2],
+    [input.execution[0],'hold-for','2s'],[input.execution[0],'ramp-up','1s'],
+    [input.scenarios.demo,'variablesLifetime','iteration'],
+    [input.scenarios.demo.steps[0],'for-each',[]],
+    [input.scenarios.demo.steps[0].do[0],'assertText',{}],
+  ]){
+    where[key]=value;
+    assert.ok(errors(input).length,key);
+    assert.throws(()=>parseProject(JSON.stringify(input),'example.yaml'),/Choose either|conflicts/);
+    delete where[key];
+  }
 });

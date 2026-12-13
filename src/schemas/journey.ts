@@ -1,3 +1,4 @@
+import {withYamlAliases} from './yaml-aliases.js';
 import {maxCompiledActions} from '../journey/twin.js';
 import { archiveSchema, lockSchema, originalLockSchema } from '../journey/artifacts.js';
 import { z } from 'zod';
@@ -260,17 +261,23 @@ const orderedProject={...journeySchema,$id:'urn:miniperf:journey-project:1.1.0',
           description:'Run each action in order. Within one action, locators are ordered alternatives for one element.'}
       }}}
     };
-export const journeyContracts = [
-  {
-    kind:'project', version:'1.2.0' as const,
-    changes:'Allow timed journeys to start below their reserved concurrency and resize live.',
-    schema:{...orderedProject,$id:'urn:miniperf:journey-project:1.2.0',
+const resizableProject = {...orderedProject,$id:'urn:miniperf:journey-project:1.2.0',
       $defs:{...orderedProject.$defs,execution:{
         ...orderedProject.$defs.execution,
         properties:{...execution.properties,initialConcurrency:{...integer,maximum:10000,
           description:'Starting users per browser for timed journeys. Must not exceed concurrency.'}},
       }}
-    }
+    };
+export const journeyContracts = [
+  {
+    kind:'project', version:'1.3.0' as const,
+    changes:'Accept camelCase and kebab-case for native YAML keys. Use each option once per mapping.',
+    schema:withYamlAliases({...resizableProject,$id:'urn:miniperf:journey-project:1.3.0'}),
+  },
+  {
+    kind:'project', version:'1.2.0' as const,
+    changes:'Allow timed journeys to start below their reserved concurrency and resize live.',
+    schema:resizableProject
   },
   {
     kind:'project', version:'1.1.0' as const,

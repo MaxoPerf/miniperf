@@ -1,23 +1,25 @@
+import {normalizeTiming} from './timing-keys.js';
 import {setImmediate as yieldTurn, setTimeout as sleep} from 'node:timers/promises';
 import type {NativeControlRegistration} from '@maxoperf/miniperf-sdk';
 import {durationMs as milliseconds} from '../plan.js';
 
-export function parsePacing(row: Record<string,unknown>) {
+export function parsePacing(input: Record<string,unknown>) {
+  const row=normalizeTiming(input);
   function time(key:string) {
     const value=row[key];
     if(value===undefined) return 0;
     let ms:number;
     try { ms=milliseconds(value); }
     catch { throw Error('Invalid duration for '+key); }
-    if(value==='' || !Number.isFinite(ms) || ms>Number.MAX_SAFE_INTEGER || (ms===0 && key!=='ramp-up'))
+    if(value==='' || !Number.isFinite(ms) || ms>Number.MAX_SAFE_INTEGER || (ms===0 && key!=='rampUp'))
       throw Error('Invalid duration for '+key);
     return ms;
   }
-  if(row.duration!==undefined && row['hold-for']!==undefined)
-    throw Error('Choose duration (total) or hold-for (after ramp-up)');
-  const rampMs=time('ramp-up');
+  if(row.duration!==undefined && row.holdFor!==undefined)
+    throw Error('Choose duration (total) or holdFor (after ramp-up)');
+  const rampMs=time('rampUp');
   const durationMs=row.duration!==undefined ? time('duration')
-    : row['hold-for']!==undefined ? rampMs+time('hold-for') : null;
+    : row.holdFor!==undefined ? rampMs+time('holdFor') : null;
   if(durationMs!==null && (durationMs<rampMs || durationMs>Number.MAX_SAFE_INTEGER))
     throw Error('Invalid total duration for ramp-up');
 

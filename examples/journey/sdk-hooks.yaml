@@ -6,7 +6,7 @@ tools:
 scenarios:
   stock:
     steps:
-      - for-each: [17, 23]
+      - forEach: [17, 23]
         as: book
         hooks:
           beforeEach:

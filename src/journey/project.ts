@@ -1,3 +1,5 @@
+import {normalizeProjectKeys} from './yaml-keys.js';
+import {timingKeys} from './timing-keys.js';
 import {checkSourceActions} from './source-actions.js';
 import {isObject} from '../plan.js';
 import {BrowserSelectionError,isBrowserStep,validateBrowser} from './browser.js';
@@ -59,7 +61,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const dependencies=new Map<string,string>();
   const issue=doc.errors[0]??doc.warnings[0];
   if(issue){const {line,col}=lines.linePos(issue.pos[0]);throw Error(file+':'+line+':'+col+' '+issue.code);}
-  const project=fields(doc.toJS({maxAliasCount:50}),'project');
+  const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
   only(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages'],'project');
   if (project.version!==undefined && project.version!==1) throw Error('Unsupported journey version');
   const root=dirname(file);
@@ -76,7 +78,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const execution=project.execution??Object.keys(scenarios).map(scenario=>({scenario}));
   for(const entry of list(execution,'execution')) {
     const row=fields(entry,'execution entry');
-    only(row,['scenario','concurrency','initialConcurrency','iterations','ramp-up','hold-for','duration','arrivalRate','executor','driver'],'execution');
+    only(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver'],'execution');
     const name=row.scenario;
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw Error('Unknown or empty scenario');
     if(selected!==undefined && selected!==name) continue;

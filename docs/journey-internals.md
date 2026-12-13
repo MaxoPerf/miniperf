@@ -203,7 +203,7 @@ For a ramp, arrival rate or duration, supply the **same release timestamp** to e
 execution:
   - scenario: shop
     concurrency: 4
-    ramp-up: 2s
+    rampUp: 2s
     arrivalRate: 2
     duration: 10s
 ```
@@ -453,3 +453,17 @@ node --test test/journey-streaming.test.mjs test/journey-shared-state.test.mjs
 ```
 
 With `stream: true`, the HTTP adapter assembles one UTF-8 response from server-sent events under the original deadline and a 128 KiB response limit. Only a single choice ending in `stop` followed by `[DONE]` can produce a decision. A partial response that looks like a tool request has no effect. Structured responses still go through schema validation. The adapter sends one request per turn and never silently switches to buffered inference.
+
+## YAML key compatibility
+
+`src/journey/yaml-keys.ts` resolves keys by their position in the native grammar.
+The parser reads source locations from the original document. Execution timing
+uses `src/journey/timing-keys.ts`. Shared flow and page bytes stay intact for
+hashing. Source edits address the literal key. Project schema 1.3.0 adds both
+spellings to the editor while keeping earlier validators available. The YAML
+file still declares `version: 1`. Rebuild a lock when changing the source.
+
+For a new key add a pair of fixtures with equivalent plans, a duplicate spelling
+failure and a literal payload containing both names. Check the CLI and local MCP
+from the same workspace. Use an alias-aware runner and inspector together
+before uploading a project that uses the new spellings.

@@ -28,6 +28,11 @@ paths. Include `schemaVersion: "1.0.0"` for run, debug and cloud calls.
 
 ## Inspect and repair YAML
 
+Prefer camelCase in new native journey YAML. Accept kebab-case too. Keep the author's
+spelling in edits and use exact source paths. Reject both spellings in one mapping,
+even with equal values. Never rename user data, headers, tool arguments, enum
+values or third-party configuration. Repeat actions as separate list entries.
+
 1. Call `project_validate` with `{"path":"miniperf.yaml"}`. Resolve diagnostics before
    execution. Use `flow_resolve` for expanded steps, modes and guidance sources,
    `project_tools` for offline signatures and `project_manifest` for revision and binding counts.
@@ -84,7 +89,7 @@ Review every target and action in the start form.
   separate debug session. Never send journey actor IDs to the k6 tools.
 
 - **Resize a timed journey** — Set `initialConcurrency` and reserve a larger
-  `concurrency` per browser. Use `duration` or `hold-for` without `iterations`.
+  `concurrency` per browser. Use `duration` or `holdFor` without `iterations`.
   Check both values in the `project_validate` result. In an interactive run
   press `c`, enter the total across browsers, press Enter and confirm with `y`.
   With the SDK, read the current registry revision and send `concurrency` in

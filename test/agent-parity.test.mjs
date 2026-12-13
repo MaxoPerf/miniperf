@@ -73,19 +73,90 @@ test('contributor entry points route feature work to the same parity rules',asyn
   }
 });
 
+test('YAML compatibility guidance reaches contributors, agents and reviewers',async()=>{
+  for(const file of ['AGENTS.md','CONTRIBUTING.md','.cursor/rules/feature-parity.mdc','.github/pull_request_template.md']){
+    const source=await read(file);
+    for(const term of ['camelCase','kebab-case','duplicate','same mapping','literal','third-party','schema','editor','client','documentation'])
+      assert.ok(source.includes(term),file+' must explain '+term);
+  }
+});
+
 test('review requires per-interface evidence and flags unverified, omitted or duplicated rows',async()=>{
   const {incomplete}=await import('../scripts/ci/check-feature-evidence.mjs');
   const template=await read('.github/pull_request_template.md');
   const labels=incomplete(template,'');
+  const yamlRow='MiniPerf YAML keys (camelCase and kebab-case)';
+  assert.ok(labels.includes(yamlRow));
   assert.ok(labels.includes('Local MCP and assistant'));
   assert.ok(labels.includes('Regression and integration tests'));
   assert.deepEqual(incomplete(template,template),labels);
   const completed=labels.map(label=>'| '+label+' | verified unchanged | fixture passed and invalid input refused |');
   const body=completed.join('\n');
   assert.deepEqual(incomplete(template,body),[]);
+  assert.deepEqual(incomplete(template,completed.filter(row=>!row.includes(yamlRow)).join('\n')),[yamlRow]);
   for(const example of [body.replace('verified unchanged','unverified'),
     body.replace('fixture passed and invalid input refused','<!-- placeholder -->'),
     completed.slice(1).join('\n'),body+'\n'+completed[0]]){
     assert.deepEqual(incomplete(template,example),[labels[0]]);
   }
+});
+
+test('the MCP client plans both native YAML styles and rejects conflicting keys',async t=>{
+  const workspace=await mkdtemp(join(tmpdir(),'mini-spelling-'));
+  t.after(()=>rm(workspace,{recursive:true,force:true}));
+  const source=await read('examples/journey/resize.yaml');
+  const alternate=source.replace('initialConcurrency:', 'initial-concurrency:').replace('holdFor:', 'hold-for:').replace('arrivalRate:', 'arrival-rate:');
+  await inspectServer(workspace,[],async client=>{
+    async function validate(text){
+      await writeFile(join(workspace,'case.yaml'),text);
+      return client.callTool({name:'project_validate',arguments:{path:'case.yaml'}});
+    }
+    const plan=async text=>{
+      const response=await validate(text);
+      const result=JSON.parse(response.content[0].text);
+      assert.equal(result.valid,true);
+      return result.plan.scenarios;
+    };
+    assert.deepEqual(await plan(alternate),await plan(source));
+    const conflict=await validate(source.replace('holdFor:', 'hold-for: 1m\n    holdFor:'));
+    assert.match(JSON.stringify(conflict.content),/holdFor.*hold-for/);
+    const nested=await validate(source.replace('url: http', 'cookieTransfer: private-marker\n          cookie-transfer: private-marker\n          url: http'));
+    assert.match(JSON.stringify(nested.content),/cookieTransfer.*cookie-transfer/);
+    assert.doesNotMatch(JSON.stringify(nested.content),/private-marker/);
+  });
+});
+
+test('each declared multiword journey key has both spellings in the editor and an explicit runtime mapping',async()=>{
+  const {aliasFor,normalizeProjectKeys}=await import('../dist/journey/yaml-keys.js');
+  const {normalizeTiming}=await import('../dist/journey/timing-keys.js');
+  const schema=JSON.parse(await read('schemas/journey-v1.schema.json'));
+  let count=0;
+  function walk(node,wrap,refs=new Set()){
+    if(!node||typeof node!=='object')return;
+    if(node.$ref){
+      if(refs.has(node.$ref))return;
+      walk(schema.$defs[node.$ref.split('/').at(-1)],wrap,new Set([...refs,node.$ref]));
+    }
+    for(const key of ['anyOf','oneOf','allOf'])for(const option of node[key]??[])walk(option,wrap,refs);
+    for(const key of ['if','then','else'])walk(node[key],wrap,refs);
+    walk(node.items,value=>wrap([value]),refs);
+    walk(node.additionalProperties,value=>wrap({sample:value}),refs);
+    for(const [name,child] of Object.entries(node.properties??{})){
+      const alias=aliasFor(name);
+      if(name!==alias){
+        count++;
+        assert.deepEqual(node.properties[alias],child,name);
+        const normalize=input=>{
+          const project=normalizeProjectKeys(wrap(input));
+          if(project.execution)project.execution=project.execution.map(normalizeTiming);
+          return project;
+        };
+        assert.deepEqual(normalize({[name]:1}),normalize({[alias]:1}),name);
+        assert.throws(()=>normalize({[name]:1,[alias]:1}),/not both/,name);
+      }
+      walk(child,value=>wrap({[name]:value}),refs);
+    }
+  }
+  walk(schema,value=>value);
+  assert.ok(count>100);
 });

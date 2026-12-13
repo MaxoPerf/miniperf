@@ -1,3 +1,4 @@
+import {normalizeServerKeys,normalizeToolKeys} from './yaml-keys.js';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -47,9 +48,9 @@ function parse(text: string) {
       .map((namespace) => {
         if (id(namespace).includes('.')) throw invalid();
         const config = definitions[namespace];
-        const tool = toolSchema.parse(typeof config === 'string' ? { module: config } : config);
+        const tool = toolSchema.parse(typeof config === 'string' ? { module: config } : normalizeToolKeys(config));
         const server = tool.mcp
-          ? serverSchema.parse(Object.hasOwn(servers, tool.mcp) ? servers[tool.mcp] : undefined)
+          ? serverSchema.parse(Object.hasOwn(servers, tool.mcp) ? normalizeServerKeys(servers[tool.mcp]) : undefined)
           : undefined;
         collectCredentials(
           secrets,

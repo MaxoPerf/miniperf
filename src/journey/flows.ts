@@ -1,3 +1,4 @@
+import {normalizeFlowKeys,YamlKeyConflict} from './yaml-keys.js';
 import {ActionConflict,checkSourceActions} from './source-actions.js';
 import {compiledTwin,twinTarget} from './twin.js';
 import { createHash } from 'node:crypto';
@@ -231,7 +232,7 @@ function dependencyReader(root:string,options:FlowOptions){
     const issue=doc.errors[0]??doc.warnings[0];
     if(issue){const {line,col}=lines.linePos(issue.pos[0]);throw Error(key+':'+line+':'+col+' Invalid YAML in '+key+' ('+issue.code+')');}
     if(kind==='flow')checkSourceActions(doc,key,lines);
-    const data:unknown = doc.toJS({maxAliasCount:0});
+    const data:unknown = normalizeFlowKeys(doc.toJS({maxAliasCount:0}));
     if (!record(data)) throw Error(`Expected mapping in ${key}`);
     documents.set(cacheKey,data);
     return data;
@@ -441,7 +442,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         }
         result.push(step);
       } catch(error) {
-        if(error instanceof ActionConflict) throw error;
+        if(error instanceof ActionConflict || error instanceof YamlKeyConflict) throw error;
         throw Error(`${file?file+':':''}${path}: ${(error as Error).message}`);
       }
     }

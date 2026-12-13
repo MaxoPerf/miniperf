@@ -19,6 +19,34 @@ node ../../dist/cli.js run --frozen --trust-tools --json
 
 Stop the fixture with Ctrl+C. The run prints a JSON summary with one completed iteration and the directory containing the measured LDJSON samples. Use `--plain` to stream individual outcomes. For a different project, give the YAML file as the first argument after the command.
 
+## Choose a YAML key spelling
+
+Native MiniPerf journeys accept camelCase and kebab-case for multiword directives. Use camelCase in new projects. Keep the existing spelling when editing a file. These two examples describe the same schedule and checks.
+
+```yaml
+execution:
+  - {scenario: catalog, rampUp: 2s, holdFor: 10s, arrivalRate: 5}
+scenarios:
+  catalog:
+    steps:
+      - go: https://example.org
+      - assertText: {locators: [{by: id, value: title}, {by: css, value: h1}], expected: Example Domain}
+```
+
+```yaml
+execution:
+  - {scenario: catalog, ramp-up: 2s, hold-for: 10s, arrival-rate: 5}
+scenarios:
+  catalog:
+    steps:
+      - go: https://example.org
+      - assert-text: {locators: [{by: id, value: title}, {by: css, value: h1}], expected: Example Domain}
+```
+
+You can mix styles across different settings. Writing both `holdFor` and `hold-for` on the same execution is an error, even with identical values. To repeat an action, add another list item. The same rule applies in shared flows, compiled steps, hook names, browser options like `baseURL` / `base-url` and tool settings like `timeoutMs` / `timeout-ms`.
+
+A name you supply stays literal. For example, `headers: {arrival-rate: "5"}` sends the original header name. Scenario names, variables, JSON bodies, MCP arguments and enum values keep their spelling. Use exact source keys in edit paths. After changing a file, recompile before frozen replay. Third-party configuration and legacy executor files follow their own grammars.
+
 ## Import indented AI instructions
 
 Start with [the library instructions](../examples/journey/reserve.txt). The first visit clicks by CSS. The second uses the button name. Start `node examples/journey/server.mjs` in one terminal. From the checkout root in a second terminal, create a new draft and check the plan.
@@ -327,7 +355,7 @@ tools:
 scenarios:
   totals:
     steps:
-      - for-each: [1, 2]
+      - forEach: [1, 2]
         as: units
         steps:
           - call: price.total
@@ -548,14 +576,25 @@ Choose `--provider` and add `--trust-tools` during compilation and runtime only 
 execution:
   - scenario: catalog
     concurrency: 4
-    ramp-up: 2s
-    hold-for: 10s
+    rampUp: 2s
+    holdFor: 10s
     arrivalRate: 5
 scenarios:
   catalog:
     steps:
       - request: {url: http://127.0.0.1:41417/record, status: 200}
 ```
+
+Use camelCase for new native journeys. MiniPerf accepts both spellings in the execution block. Pick one spelling per option, even when the values agree.
+
+| Preferred | Also accepted | Meaning |
+| --- | --- | --- |
+| `rampUp` | `ramp-up` | Time to bring users online |
+| `holdFor` | `hold-for` | Time after the ramp |
+| `arrivalRate` | `arrival-rate` | Iteration starts per second |
+| `initialConcurrency` | `initial-concurrency` | Starting users per browser |
+
+Keep existing Taurus executor files in their original syntax. Renaming a key changes the source hash, so recompile before frozen replay.
 
 The scheduler staggers users over two seconds and admits new iterations for a total of twelve seconds. Use `duration` for a total that includes ramp-up. An explicit `iterations` caps each user's work even if time remains. The rate limits iteration starts across all users and browsers in this execution within one process. Slow iterations can lower throughput. The deadline lets work already in progress finish. For multiple managed workers, [set one release time](journey-internals.md#time-a-distributed-run) so the partitions share the rate, ramp and deadline.
 
@@ -570,7 +609,7 @@ miniperf run examples/journey/resize.yaml
 
 The example starts two users, reserves four and shares eight iteration starts per second across the execution. To change it while running, press **c**, type **4**, press **Enter** and confirm with **y**. Try **1**, **0** and then **2**. Zero drains the current sessions. You can grow again before the original deadline. **s** permanently closes admissions after confirmation.
 
-Set `initialConcurrency` between one and `concurrency` on an execution with `duration` or `hold-for`. Omit `iterations`. Both counts apply per browser, so two starting users and four reserved users on each of two browsers start four sessions with room for eight. The control panel takes the total across browsers on the selected runner. Without `initialConcurrency`, the full configured concurrency starts as before and the journey offers pause, resume and stop.
+Set `initialConcurrency` between one and `concurrency` on an execution with `duration` or `holdFor`. Omit `iterations`. Both counts apply per browser, so two starting users and four reserved users on each of two browsers start four sessions with room for eight. The control panel takes the total across browsers on the selected runner. Without `initialConcurrency`, the full configured concurrency starts as before and the journey offers pause, resume and stop.
 
 Watch the target, active count and draining count separately. A slow request can stay active after the command times out. Refresh the observations before adjusting again. Surviving users retain their cookies, browser context, per-user variables and data. A replacement starts with a new user ID and a fresh session. The [SDK control guide](journey-internals.md#resize-a-journey-from-the-sdk) covers receipts and worker limits.
 
@@ -2091,7 +2130,7 @@ node dist/cli.js run examples/journey/cities.yaml --frozen --json
 Both users check Rome and Paris in order. Expect two completed iterations and zero failures. Use a project dataset instead when each user needs a different record.
 
 ```yaml
-- for-each: {file: cities.csv, from: 2, to: 3}
+- forEach: {file: cities.csv, from: 2, to: 3}
   as: city
   steps:
     - assert: '${city.name} !== "Oslo"'
@@ -2108,7 +2147,7 @@ Use a literal project-relative path to a UTF-8 comma-separated file with unique 
 Start the [library server](../examples/journey/server.mjs) with `node examples/journey/server.mjs`. In a second terminal, run `node dist/cli.js run examples/journey/elements.yaml --frozen --json` from the built checkout with Chrome installed. The [example](../examples/journey/elements.yaml) clicks both Reserve buttons in order and checks the edition after each click. Expect one completed iteration.
 
 ```yaml
-- for-each:
+- forEach:
     elements: [{role: button, name: Reserve}, {css: button}]
   as: edition
   steps:
