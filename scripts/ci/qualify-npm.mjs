@@ -7,6 +7,7 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
+import {verifyRuntimeParity} from './runtime-parity.mjs';
 
 const {version}=JSON.parse(readFileSync('package.json'));
 const scoped=process.argv.includes('--scoped');
@@ -47,6 +48,13 @@ try{
   assert.match(await run('npx',name,'plan',example,'--json'),/reserve/);
   const prefix=join(cwd,'prefix');
   await run('npm','install','-g','--prefix',prefix,name);
+  if(scoped){
+    const worker=join(cwd,'worker');
+    // Build offline from npm ci's cache, outside the consumer registry and cache.
+    await promisify(execFile)(process.execPath,['scripts/locked-runtime.mjs',worker],{timeout:120000});
+    const parity=verifyRuntimeParity(join(prefix,'lib/node_modules',name),join(worker,'node_modules',name));
+    console.log(JSON.stringify({integrity,firstPartySha256:parity}));
+  }
   env.PATH=join(prefix,'bin')+':'+env.PATH;
   assert.equal(await run('miniperf','--version'),'miniperf '+version);
   assert.match(await run('miniperf','plan',example,'--json'),/reserve/);

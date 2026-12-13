@@ -99,6 +99,8 @@ node scripts/ci/qualify-npm.mjs --scoped
 
 The check uses an isolated npm cache and global prefix. It verifies the executable, library, schemas, extension scaffolding and native HTTP execution against loopback.
 
+The scoped check also builds the offline worker installation from the checkout lock. It compares all first-party files in the installed CLI and SDK, including schemas, native helpers and runtime manifest fields. It accounts for the bundled SDK location and packaging metadata. Record the archive integrity and both content hashes printed by the check. Third-party dependencies and image identities need separate verification against the managed lock and image receipts.
+
 For [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), configure GitHub Actions for `MaxoPerf/miniperf` with workflow filename `cli-publish.yml`. Leave the environment field empty. Grant stage-only access. The workflow must exist on the default branch. Dispatch **Stage MiniPerf for npm approval** on main with the reviewed package version. The job that builds and tests the archive has no publishing token. The staging job verifies the archive checksum and uses GitHub OIDC.
 
 Open **Staged Packages** on npmjs.com, check the package, version and checksum against the reviewed artifact, then approve with 2FA. Verify the public release from an empty directory.
