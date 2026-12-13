@@ -360,7 +360,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
         const delegatedTestng = adapter === functionalExecutors.selenium && execution.settings.runner === 'testng';
         const adapterConfig = {...fileInputs(execution.settings), scenario:nativeScenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog} : {}),
-          ...(adapter === loadExecutors.jmeter ? {functionalMode} : {}),
+          ...(adapter === loadExecutors.jmeter || adapter === replayExecutors['external-results-loader'] ? {functionalMode} : {}),
           ...(adapter===replayExecutors['external-results-loader'] && plan.provisioning==='local' ? {
             jtlLabelFilter:orderedJtlLabels(config),
           } : {}),

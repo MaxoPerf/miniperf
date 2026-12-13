@@ -51,7 +51,7 @@ function headers(input: Record<string, unknown> | undefined): Record<string,stri
   }
   return out;
 }
-function side(input: EvidenceSide): BodySide {
+export function boundedEvidenceSide(input: EvidenceSide): BodySide {
   const data = input.body == null ? null : Buffer.from(input.body);
   const length = input.original_bytes ?? data?.length ?? 0;
   if (!Number.isSafeInteger(length) || length < (data?.length ?? 0) || (data === null && length !== 0)) throw new Error('Invalid original evidence body length');
@@ -120,7 +120,7 @@ export function createEvidenceStore(options: EvidenceStoreOptions) {
       const sample: Snapshot = { schema_version:1, scenario_id:input.scenario_id, scenario_ref:redact(input.scenario_ref), executor:redact(input.executor), label_id:input.label_id, sample_label:input.sample_label === null ? null : redact(input.sample_label), timestamp:input.timestamp, duration_ms:input.duration_ms, response_code:redact(input.response_code), response_message:input.response_message === null ? null : limit(redact(input.response_message), MESSAGE_CAP), error_key:limit(redact(input.error_key), MESSAGE_CAP), capture_source:redact(input.capture_source),
         ...(input.sample_kind !== undefined && {sample_kind:input.sample_kind}),
         ...(input.step_label !== undefined && {step_label:input.step_label}),
-        request:{...side(input.request),method:redact(input.request.method),url:input.request.url === null ? null : limit(redact(input.request.url), URL_CAP)}, response:{...side(input.response),status:input.response.status} };
+        request:{...boundedEvidenceSide(input.request),method:redact(input.request.method),url:input.request.url === null ? null : limit(redact(input.request.url), URL_CAP)}, response:{...boundedEvidenceSide(input.response),status:input.response.status} };
       validateItem({...sample,role:'first',role_index:0});
       const key = JSON.stringify([options.runnerId,input.scenario_id,input.label_id,input.error_key,sample.sample_kind ?? 'transaction',sample.step_label ?? '']);
       const existing = slots.get(key);

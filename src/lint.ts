@@ -50,6 +50,8 @@ export function lintConfig(config: unknown): LintResult {
     }
     if (edits <= 3) report('Warning', 'possible-typo', [...path, key], `unfamiliar name ${quote(key)}. Did you mean ${quote(best)}?`);
   };
+  const replayNames=new Set<string>();
+  const otherNames=new Set<string>();
   const checkScenario = (path: LintPath, scenario: Mapping) => {
     if (!('script' in scenario) && !('requests' in scenario)) report('Error', 'no-script-or-requests', path, "scenario doesn't define neither 'script' nor 'requests'");
     else if ('script' in scenario && 'requests' in scenario) report('Warning', 'script-and-requests', path, "scenario defines both 'script' and 'requests'");
@@ -77,13 +79,20 @@ export function lintConfig(config: unknown): LintResult {
       if ((!('executor' in value) || value.executor === 'jmeter') && nonempty(scenario) && mapping(resolved)) {
         for (const key of Object.keys(resolved)) if (!scenarioFields.includes(key)) typo(scenarioPath, key, scenarioFields);
       }
-      if ('scenario' in value) {
+      // A file-backed replay can use a named scenario solely for its identity.
+      // Keep script validation when another executor also uses that scenario.
+      const replay=value.executor==='external-results-loader' && mapping(resolved) &&
+        [value,resolved].some(item=>['data-file','data-file-pattern'].some(key=>
+          typeof item[key]==='string' && item[key].trim()));
+      if(typeof scenario==='string')(replay?replayNames:otherNames).add(scenario);
+      if ('scenario' in value && !replay) {
         if (mapping(scenario)) checkScenario(['execution', i, 'scenario'], scenario);
         else if (typeof scenario === 'string' && !nonempty(resolved)) report('Error', 'undefined-scenario', ['execution', i, 'scenario'], `scenario ${quote(scenario)} is used but isn't defined`);
       }
     });
   }
   if (mapping(root.scenarios)) for (const name of Object.keys(root.scenarios).sort()) {
+    if(replayNames.has(name) && !otherNames.has(name))continue;
     const scenario = root.scenarios[name];
     if (mapping(scenario)) checkScenario(['scenarios', name], scenario);
     else report('Error', 'scenario-non-dict', ['scenarios', name], 'scenario is not a dict');

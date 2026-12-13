@@ -48,3 +48,12 @@ test('named scenario typo diagnostics repeat for each relevant execution', () =>
   const config = {execution: [{scenario: 'main'}, {scenario: 'main'}, {executor: 'other', scenario: 'main'}], scenarios: {main: {requests: [], timeuot: 1}}};
   assert.deepEqual(ids(lintConfig(config)), [['possible-typo', ['scenarios', 'main', 'timeuot']], ['possible-typo', ['scenarios', 'main', 'timeuot']]]);
 });
+
+test('file-backed replay can name an empty scenario without hiding other errors',()=>{
+  const replay={executor:'external-results-loader',scenario:'x','data-file':'in.ldjson'};
+  const scenarios={x:{}};
+  assert.deepEqual(ids(lintConfig({execution:[replay],scenarios})),[]);
+  assert.deepEqual(ids(lintConfig({execution:[replay],scenarios:{}})),[['undefined-scenario',['execution',0,'scenario']]]);
+  assert.deepEqual(ids(lintConfig({execution:[replay,{executor:'pytest',scenario:'x'}],scenarios})),
+    [['undefined-scenario',['execution',1,'scenario']],['no-script-or-requests',['scenarios','x']]]);
+});

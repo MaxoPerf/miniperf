@@ -235,6 +235,8 @@ artifacts before considering a rerun.
 
 ## Explain results and consult an assistant
 
+For saved test-case LDJSON, use `external-results-loader` with `dataFormat: functional-ldjson`. Set `settings.captureErrorBodies: false` for private input. Choose `functional-consolidator` to report nested transactions and skips, or `consolidator` for top-level load counts. Check the JUnit output for failures even if the import completed. The import needs no browser or target access.
+
 Keep the exact step label from the run when filtering results. Generated labels
 such as `Step 2.then.1` and `Step 2.else.1` distinguish branches. Repetitions
 of the same action share a label. Prefer stable step IDs across source edits.

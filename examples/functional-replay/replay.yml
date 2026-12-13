@@ -1,0 +1,14 @@
+settings:
+  aggregator: functional-consolidator
+  artifactsDir: replay-output
+  captureErrorBodies: false
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+    dataFile: cases.ldjson
+    dataFormat: functional-ldjson
+scenarios:
+  checkout: {}
+reporting:
+  - module: junit-xml
+    filename: checkout.xml

@@ -49,6 +49,24 @@ The reader chooses the lexically last path. Zero-pad sequence numbers so `run-10
 
 In tail mode `waitForFile` bounds the wait for the first observation. After reading samples, `resultsTimeout` ends the replay when the reader stops making progress. Without tail mode, a missing input fails the snapshot immediately.
 
+## Replay functional LDJSON
+
+Use the [checkout replay example](../examples/functional-replay/replay.yml) with its [saved cases](../examples/functional-replay/cases.ldjson). From the repository root, run the following after building MiniPerf.
+
+```sh
+cd examples/functional-replay
+miniperf -n replay.yml
+```
+
+Open `checkout.xml`. You should see four cases, including a skipped case, a failed assertion and a broken test. The original workload stays offline. A successful import can contain failed tests. Check the report before treating the test as successful.
+
+Select `dataFormat: functional-ldjson` on an `external-results-loader` execution or its scenario. The spelling `data-format` also works. Each UTF-8 line holds a case with `test_suite`, `test_case`, `status`, epoch `start_time` and `duration` in seconds. These names belong to the input report. Keep them exactly as recorded. Omit `errorsFile` since each case carries its own error.
+
+- With `settings.aggregator: functional-consolidator`, the reader keeps skipped cases and millisecond start times. When descendants have a final path component of type `transaction`, the deepest transactions in each branch replace their enclosing case. Repeated names keep their order. The example reports `confirm` in place of `checkout`.
+- Run `miniperf -n -o settings.aggregator=consolidator replay.yml` to see the same input as load metrics. This overwrites the example's JUnit file. You get three top-level samples. Skipped rows count toward reader progress only. The reader groups concurrency by `workerID`, truncates start times to whole seconds and removes generated prefixes such as `test_01_`. Codes 200, 400 and 500 represent passed, failed and broken tests respectively. They describe test outcomes and do not establish an HTTP response.
+
+The example disables body capture. If you enable it, a functional reporter receives paths under `event.extras` for nonempty `requestBody`, `responseBody` and `requestCookiesRaw` fields. The reader masks recognized secrets, replaces cookie text with `[REDACTED]` and saves each field to a separate private `.bin` file. Bodies retain up to 65,536 bytes. Replay stops after 1,500 files or 64 MiB per reader. Keep the original file private. It can contain raw credentials.
+
 ## Mixed native and replayed samples
 
 A reporter counts each live sample and each independent retained population once. Influx points identify a transaction by label and second, so matching observations from different executors share one weighted point. An independent retained `COMBINED`-only partition contributes its own interval.
