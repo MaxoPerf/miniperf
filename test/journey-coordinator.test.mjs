@@ -6,10 +6,10 @@ import {startJourneyCoordinator} from '@maxoperf/miniperf';
 import {connectShared} from '../dist/journey/coordinator.js';
 
 const unix={timeout:10000,skip:process.platform==='win32'};
-async function fixture(t){
+async function fixture(t,authorize){
   const directory=await mkdtemp(resolve('.hub-'));
   const runId='same-run-id',runnerIds=['west','east'];
-  const hub=await startJourneyCoordinator({directory,runId,runnerIds});
+  const hub=await startJourneyCoordinator({directory,runId,runnerIds,authorize});
   t.after(async()=>{
     await hub.close();
     await rm(directory,{force:true,recursive:true});
@@ -71,4 +71,20 @@ test('identical run names do not share data across coordinators and burst reads 
   assert.equal((await b.apply(snapshot)).count,3);
   assert.equal(reads[0].count,undefined);
   await Promise.all([a,b,c,d].map(peer=>peer.finish()));
+});
+
+test('a stalled policy that ignores cancellation cannot hold a roster open',unix,async t=>{
+  let pending;
+  const {worker}=await fixture(t,({runnerId},signal)=>{
+    if(runnerId==='east')return true;
+    pending=signal;
+    return new Promise(()=>{});
+  });
+  await Promise.all([0,1].map(i=>assert.rejects(worker(i),/coordinator/)));
+  assert.equal(pending.aborted,true);
+});
+
+test('authorization requires a literal true',unix,async t=>{
+  const {worker}=await fixture(t,async()=>({allowed:true}));
+  await Promise.all([0,1].map(i=>assert.rejects(worker(i),/coordinator/)));
 });

@@ -412,7 +412,7 @@ The supervisor checks the single-worker result, then starts two concurrent SDK a
 
 To adapt the supervisor, keep these constraints in mind.
 
-- Create a private directory with a short path. Call `startJourneyCoordinator` once with a run ID, the ordered list of unique runner IDs and that directory. Use a fresh output directory per worker.
+- Create a private directory with a short path. Call `startJourneyCoordinator` once with a run ID, the ordered list of unique runner IDs and that directory. Use a fresh output directory per worker. For revocable leases, [recheck worker access](#recheck-worker-access-during-a-run).
 - Start every partition concurrently with the same frozen project, scenario manifest and identical initial `variables.shared` values. Use JSON values only. Keep project tools, MCP servers and hooks out of coordinated runs.
 - Assign worker `i` the runner ID at index `i`, `partition: {index: i, count: runnerIds.length}` and `shared: {path: hub.path, token: hub.tokens[i]}`. Give each worker only its own single-use token. Keep tokens out of YAML, logs and archives.
 - Bound the run with an abort signal and call `await hub.close()` in `finally`. If a connection drops during a queue read or increment, the operation may already have taken effect. Check the results before starting a fresh run with a new coordinator. Never replay an uncertain operation.
@@ -435,14 +435,14 @@ In this example, `workerCerts` holds the public client certificates in runner or
 import {createHash, X509Certificate} from 'node:crypto';
 import {startJourneyTlsCoordinator} from '@maxoperf/miniperf';
 
-export async function supervise({runId, cert, key, ca, workerCerts, launch}) {
+export async function supervise({runId, cert, key, ca, workerCerts, launch, authorize}) {
   const runnerIds = ['worker-0', 'worker-1'];
   const host = '10.0.0.1';
   const clientSha256 = workerCerts.map(pem =>
     createHash('sha256').update(new X509Certificate(pem).raw).digest('hex')
   );
   const hub = await startJourneyTlsCoordinator({
-    runId, runnerIds, host, port: 0, cert, key, ca, clientSha256,
+    runId, runnerIds, host, port: 0, cert, key, ca, clientSha256, authorize,
   });
   try {
     const results = await Promise.allSettled(runnerIds.map(async (runnerId, index) =>
@@ -461,7 +461,7 @@ export async function supervise({runId, cert, key, ca, workerCerts, launch}) {
 }
 ```
 
-Supply your own `launch` function. Use a private, authenticated channel to deliver each assignment only to its intended worker. Have the function wait for that worker's final result with a bounded timeout. Returning at dispatch would close the coordinator too soon. Keep the token out of command arguments, output, YAML and project archives.
+Supply your own `launch` function and optionally [recheck worker access](#recheck-worker-access-during-a-run) with `authorize`. Use a private, authenticated channel to deliver each assignment only to its intended worker. Have the function wait for that worker's final result with a bounded timeout. Returning at dispatch would close the coordinator too soon. Keep the token out of command arguments, output, YAML and project archives.
 
 ### Connect each worker
 
@@ -513,6 +513,34 @@ await launchPartition({
 ```
 
 Derive `identity` from the trusted roster. For example, the first worker has `{runId: 'demo', runnerId: 'worker-0', partition: {index: 0, count: 2}}`. Keep descriptor 3 reserved for secret bindings. Do not mix descriptor 4 with a coordinator file, socket path or token in the environment. The supervisor checks the child's identity before sending the grant over authenticated TLS. Use an abort signal tied to cancellation and lease expiry. Losing a worker breaks pending waits across the group. Discard the run after an uncertain operation.
+
+## Recheck worker access during a run
+
+Both [Unix](#share-a-queue-across-two-local-workers) and [mutual TLS](#share-state-across-hosts-with-mutual-tls) supervisors can pass an optional async `authorize` function to the SDK coordinator. Use it when a worker's lease can expire while the test runs. Token and certificate checks still apply. The supervisor supplies the policy. This option grants no MaxoPerf fleet admission.
+
+For example, provide a trusted `checkLease` function that checks the current lease against the run, worker, partition index and count, and approved journey digest. Forward the abort signal to the lookup. The journey digest identifies the coordinated execution and is distinct from the TLS certificate fingerprint.
+
+```js
+import {startJourneyCoordinator} from '@maxoperf/miniperf';
+
+export function startWithLeases({runId, runnerIds, directory, checkLease}) {
+  const authorize = async ({runId, runnerId, partition, digest, phase}, signal) => {
+    const allowed = await checkLease({runId, runnerId, partition, digest, phase}, signal);
+    return allowed === true;
+  };
+  return startJourneyCoordinator({runId, runnerIds, directory, authorize});
+}
+```
+
+Pass the same callback as `authorize` in the options to `startJourneyTlsCoordinator` for remote workers. Only a literal `true` within three seconds permits the operation. A thrown error, timeout or any other return value denies access and disconnects the whole group. Keep the lookup fast and safe to repeat.
+
+| Phase | When the coordinator checks access |
+| --- | --- |
+| `join` | Once the whole roster has connected, check every worker before releasing the group. |
+| `dispatch` | Before each shared operation, including a snapshot read and the final `done` message. |
+| `reply` | After an asynchronous operation completes, before delivering its result or error. A worker can lose access while waiting at a barrier or for a queue item. |
+
+The coordinator does not poll idle workers. If a lease is revoked, have the supervisor call `await hub.close()` immediately to disconnect the group, including idle workers and blocked readers. A denied reply cannot undo an increment or dequeue that already happened. Reconcile the outcome before starting a new run.
 
 ## Connect an editor agent
 

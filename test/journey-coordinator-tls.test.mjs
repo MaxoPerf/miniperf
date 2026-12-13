@@ -44,11 +44,11 @@ async function certificates(signal,westIssuer){
   }finally{await rm(root,{recursive:true,force:true});}
 }
 
-async function fixture(t,westIssuer){
+async function fixture(t,westIssuer,authorize){
   const {ca,otherCa,server,clients}=await certificates(t.signal,westIssuer);
   const clientSha256=clients.map(client=>fingerprint(client.cert));
   assert.notEqual(clientSha256[0],clientSha256[1]);
-  const hub=await startJourneyTlsCoordinator({runId,runnerIds,host,port:0,...server,ca,clientSha256});
+  const hub=await startJourneyTlsCoordinator({runId,runnerIds,host,port:0,...server,ca,clientSha256,authorize});
   t.after(()=>hub.close());
   const worker=(index,patch={},signal=t.signal)=>connectShared({
     tls:{host,port:hub.port,serverName,ca,...clients[index],...patch},token:hub.tokens[index],
@@ -288,4 +288,101 @@ test('the SDK launcher example completes both frozen partitions with private des
     const rows=(await readFile(join(root,id,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
     assert.ok(rows.some(row=>row.sample_kind==='transaction'&&row.label==='handoff'&&row.outcome==='passed'&&row.count===1));
   }
+});
+
+const denied={message:'Shared coordinator unavailable or assignment rejected'};
+
+test('denied or throwing join authorization fails before roster admission',linux,async t=>{
+  for(const throws of [false,true]){
+    const calls=[];
+    const {worker}=await fixture(t,undefined,async (request,signal)=>{
+      calls.push({request,active:signal instanceof AbortSignal&&!signal.aborted});
+      if(request.runnerId==='east')return true;
+      if(throws)throw Error('private authorization details');
+      return false;
+    });
+    const limit=AbortSignal.timeout(5000);
+    const signal=AbortSignal.any([limit,t.signal]);
+    await Promise.all([assert.rejects(worker(0,{},signal),denied),assert.rejects(worker(1,{},signal),denied)]);
+    assert.equal(limit.aborted,false);
+    assert.deepEqual(calls.sort((a,b)=>a.request.partition.index-b.request.partition.index),
+      runnerIds.map((runnerId,index)=>({active:true,request:{
+        runId,runnerId,partition:{index,count:2},digest:'a'.repeat(64),phase:'join',
+      }})));
+  }
+});
+
+test('denied dispatch prevents a snapshot from reaching the worker',linux,async t=>{
+  const phases=[];
+  const {worker}=await fixture(t,undefined,async ({runnerId,phase})=>{
+    if(runnerId==='west')phases.push(phase);
+    return phase!=='dispatch';
+  });
+  const [west,east]=await Promise.all([worker(0),worker(1)]);
+  await Promise.all([
+    once(east.signal,'abort',{signal:t.signal}),
+    assert.rejects(west.apply({action:'snapshot'}),denied),
+  ]);
+  assert.deepEqual(phases,['join','dispatch']);
+});
+
+test('revocation while a worker waits suppresses its result and cancels both sessions',linux,async t=>{
+  let revoked=false;
+  const rejected=[];
+  const {worker}=await fixture(t,undefined,async request=>{
+    if(!revoked||request.runnerId!=='west')return true;
+    rejected.push(request);
+    return false;
+  });
+  const [west,east]=await Promise.all([worker(0),worker(1)]);
+  const waiting=assert.rejects(west.apply({action:'pop',name:'orders',timeoutMs:10000}),denied);
+  // A later response on this stream proves the pop is already in flight.
+  assert.deepEqual(await west.apply({action:'snapshot'}),{tickets:40});
+  const stopped=Promise.all([west,east].map(peer=>once(peer.signal,'abort',{signal:t.signal})));
+  revoked=true;
+  // The writer's acknowledgment can race the group shutdown.
+  const sent=east.apply({action:'push',name:'orders',value:'private-order-details'})
+    .catch(error=>assert.equal(error.message,denied.message));
+  await Promise.all([waiting,stopped,sent]);
+  assert.deepEqual(rejected,[{
+    runId,runnerId:'west',partition:{index:0,count:2},digest:'a'.repeat(64),phase:'reply',
+  }]);
+  await assert.rejects(worker(0),denied);
+});
+
+test('async dispatch preserves coalesced frame order and lets a later push satisfy a wait',linux,async t=>{
+  const {connect}=await import('node:tls');
+  const {createInterface}=await import('node:readline');
+  let dispatches=0;
+  const {hub,ca,clients,worker}=await fixture(t,undefined,async ({phase})=>{
+    if(phase==='dispatch'&&++dispatches===1)await new Promise(setImmediate);
+    return true;
+  });
+  const socket=connect({host,port:hub.port,servername:serverName,ca,...clients[0],signal:t.signal});
+  t.after(()=>socket.destroy());
+  await once(socket,'secureConnect');
+  const lines=createInterface({input:socket})[Symbol.asyncIterator]();
+  const encode=frame=>JSON.stringify(frame)+'\n';
+  socket.write(encode({id:0,runId,runnerId:'west',index:0,count:2,
+    token:hub.tokens[0],digest:'a'.repeat(64),initial:{tickets:40}}));
+  const [east,hello]=await Promise.all([worker(1),lines.next()]);
+  assert.deepEqual(JSON.parse(hello.value),{id:0,result:null});
+  const operations=[
+    {action:'increment',name:'tickets',by:1},
+    {action:'increment',name:'tickets',by:2},
+    {action:'snapshot'},
+    {action:'pop',name:'orders',timeoutMs:5000},
+    {action:'push',name:'orders',value:{id:43}},
+  ];
+  socket.write(operations.map((operation,i)=>encode({id:i+1,operation})).join(''));
+  const replies=[];
+  while(replies.length<operations.length)replies.push(JSON.parse((await lines.next()).value));
+  assert.equal(dispatches,operations.length);
+  assert.deepEqual(replies.sort((a,b)=>a.id-b.id),[
+    {id:1,result:41},{id:2,result:43},{id:3,result:{tickets:43}},
+    {id:4,result:{id:43}},{id:5,result:null},
+  ]);
+  socket.write(encode({id:6,done:true}));
+  assert.deepEqual(JSON.parse((await lines.next()).value),{id:6,result:null});
+  await east.finish();
 });

@@ -99,6 +99,20 @@ if a worker cannot join. Never bypass verification or replay uncertain effects.
 Wait for workers before closing the hub and remove credential files after exit.
 This SDK path grants no fleet admission or extra managed worker capacity.
 
+## Recheck coordinator access
+
+Both `startJourneyCoordinator` and `startJourneyTlsCoordinator` accept an optional
+async `authorize({runId, runnerId, partition, digest, phase}, signal)` callback.
+Check the current lease against that worker and journey digest. Forward the signal.
+Only `true` within three seconds allows access. Errors, timeouts and other values
+disconnect the group. Check every member at `join` when the roster is complete, each operation
+at `dispatch` including snapshots and `done`, and asynchronous results at `reply`
+before delivery, even after a wait. Never reuse a previous approval.
+
+For immediate revocation, call `await hub.close()` even when workers are idle.
+There is no idle polling. A denied reply may follow a completed mutation.
+Reconcile before retrying. This policy does not enable managed fleet coordination.
+
 ## Compile and replay a journey
 
 ```sh

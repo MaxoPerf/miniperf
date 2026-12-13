@@ -38,11 +38,11 @@ function send(socket:Socket,frame:Frame){
   socket.write(line);
 }
 
-function receive(socket:Socket,accept:(frame:Frame)=>void){
+function receive(socket:Socket,accept:(frame:Frame)=>void|Promise<void>){
   let pending='';
   socket.on('error',()=>socket.destroy());
   socket.setEncoding('utf8');
-  socket.on('data',(chunk:string)=>{
+  socket.on('data',async(chunk:string)=>{
     try{
       pending+=chunk;
       for(let end;(end=pending.indexOf('\n'))!==-1;){
@@ -51,7 +51,14 @@ function receive(socket:Socket,accept:(frame:Frame)=>void){
         pending=pending.slice(end+1);
         const frame:unknown=JSON.parse(line);
         if(!object(frame))throw failure();
-        accept(frame);
+        // Preserve wire order during async admission, without building an
+        // unbounded promise queue or blocking dispatch behind a waiting pop.
+        const check=accept(frame);
+        if(check){
+          socket.pause();
+          await check;
+          if(!socket.destroyed)socket.resume();
+        }
         if(socket.destroyed)return;
       }
       if(Buffer.byteLength(pending)>=maxBytes)throw failure();
@@ -59,10 +66,15 @@ function receive(socket:Socket,accept:(frame:Frame)=>void){
   });
 }
 
-type Roster={runId:string;runnerIds:readonly string[]};
-function sharedRun({runId,runnerIds:ids}:Roster){
+type Phase='join'|'dispatch'|'reply';
+type Roster={
+  runId:string;
+  runnerIds:readonly string[];
+  authorize?:(worker:Identity&{digest:string;phase:Phase},signal:AbortSignal)=>boolean|Promise<boolean>;
+};
+function sharedRun({runId,runnerIds:ids,authorize}:Roster){
   const runnerIds=[...ids];
-  if(runnerIds.length<2||runnerIds.length>10000||
+  if((authorize!==undefined&&typeof authorize!=='function')||runnerIds.length<2||runnerIds.length>10000||
     new Set(runnerIds).size!==runnerIds.length||
     [runId,...runnerIds].some(id=>typeof id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(id)))
     throw Error('Expected a unique worker roster for shared state');
@@ -81,9 +93,29 @@ function sharedRun({runId,runnerIds:ids}:Roster){
     workers.clear();
     state=undefined;
   }
+  async function check(index:number,digest:string,phase:Phase){
+    stop.signal.throwIfAborted();
+    const deadline=new AbortController();
+    const timer=setTimeout(()=>deadline.abort(),3000);
+    const signal=AbortSignal.any([stop.signal,deadline.signal]);
+    const worker={runId,runnerId:runnerIds[index],partition:{index,count:runnerIds.length},digest,phase};
+    let cancel:ReturnType<typeof addAbortListener>|undefined;
+    try{
+      const allowed=await new Promise<boolean>((resolve,reject)=>{
+        cancel=addAbortListener(signal,()=>reject(failure()));
+        Promise.resolve(authorize!(worker,signal)).then(resolve,reject);
+      });
+      if(allowed!==true||signal.aborted)throw failure();
+    }catch{abort();throw failure();}
+    finally{
+      clearTimeout(timer);
+      cancel?.[Symbol.dispose]();
+    }
+  }
   function accept(socket:Socket,certIndex?:number){
     if(stop.signal.aborted||sockets.size>=runnerIds.length+16){socket.destroy();return;}
     sockets.add(socket);
+    let slot=-1,digest='';
     let joined=false,finished=false,last=0,inflight=0,seen=-1;
     const timer=setTimeout(()=>socket.destroy(),30000);
     timers.set(socket,timer);
@@ -105,20 +137,32 @@ function sharedRun({runId,runnerIds:ids}:Roster){
         if(revision!==undefined&&revision!==key)throw failure();
         revision=key;
         state??=new SharedOperations(initial);
+        slot=index;
+        digest=frame.digest;
         workers.set(index,socket);
         if(workers.size===runnerIds.length){
-          ready=true;
-          for(const peer of workers.values()){
-            clearTimeout(timers.get(peer));
-            send(peer,{id:0,result:null});
-          }
+          const release=()=>{
+            if(stop.signal.aborted)throw failure();
+            ready=true;
+            for(const peer of workers.values()){
+              clearTimeout(timers.get(peer));
+              send(peer,{id:0,result:null});
+            }
+          };
+          if(authorize)return Promise.all(runnerIds.map((_,i)=>check(i,digest,'join'))).then(release);
+          release();
         }
         return;
       }
       if(!ready||finished||!state||frame.id!==++last||inflight>=10000)throw failure();
       const id=last;
+      if(frame.done===true&&inflight)throw failure();
+      if(authorize)return check(slot,digest,'dispatch').then(()=>dispatch(frame,id));
+      dispatch(frame,id);
+    });
+    function dispatch(frame:Frame,id:number){
+      if(!state||socket.destroyed||stop.signal.aborted)throw failure();
       if(frame.done===true){
-        if(inflight)throw failure();
         send(socket,{id,result:null});
         finished=true;
         socket.end();
@@ -133,11 +177,15 @@ function sharedRun({runId,runnerIds:ids}:Roster){
         return;
       }
       inflight++;
+      function reply(response:Frame){
+        if(authorize)return check(slot,digest,'reply').then(()=>send(socket,response));
+        send(socket,response);
+      }
       state.apply(frame.operation,stop.signal).then(
-        result=>send(socket,{id,result}),
-        ()=>send(socket,{id,error:true}),
+        result=>reply({id,result}),
+        ()=>reply({id,error:true}),
       ).catch(()=>socket.destroy()).finally(()=>inflight--);
-    });
+    }
   }
   return {tokens:[...tokens],accept,abort};
 }
