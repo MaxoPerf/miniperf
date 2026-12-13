@@ -358,7 +358,7 @@ The same runtime evaluator checks screenshots, node identity and actionability i
 
 ## Check a local run against a reviewed project
 
-With `projectRevision`, [runJourney](../src/journey/api.ts) compares the portable manifest before planning and after preparation. A matching local frozen run creates a fresh results directory and writes `project.revision` before execution. [Report import](../src/journey/local-report.ts) reads the optional pin with the same file identity and change checks as the metrics. CLI and MCP compare it to the selected snapshot before uploading. The server still receives the original external report format. Older results and runs without a pin need manual revision checks. A local file cannot prove execution or protect against deliberate editing.
+With `projectRevision`, [`runJourney`](journeys.md#pin-a-local-run-to-a-project-revision) compares the portable manifest before planning and after preparation. A matching local frozen run creates a fresh results directory and writes `project.revision` before execution. The `externalReport` reader reads the optional pin with the same file identity and change checks as the metrics. CLI and MCP compare it to the selected snapshot before uploading. The server still receives the original external report format. Older results and runs without a pin need manual revision checks. A local file cannot prove execution or protect against deliberate editing.
 
 ## Follow a cloud transfer through MCP
 

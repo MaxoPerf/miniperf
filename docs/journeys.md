@@ -1794,7 +1794,7 @@ Each origin must include the scheme and optional port. Omit paths, wildcards and
 
 - `--runtime-mode assert` permits assertions and reading. Add `--runtime-mode act` to allow clicks and typing.
 - Use a duration of at most 86,398 seconds. The 1–30 decision cap covers all workers, users and iterations together. For two workers, set the cart execution to `concurrency: 2` and supply `--workers 2` when registering. Each execution must have at least as many users as workers. The CLI requests synchronized start and the service issues a separate broker credential to each worker. Budget at least one decision per runtime step per worker and allow for all iterations. A wait or scroll can require another decision. Budget exhaustion can stop an evaluation before the journey finishes.
-- To change the approved scope, register again with a fresh key. A test editor can revoke it with `PUT /v1/tests/{testId}/runtime-ai-authorization` and the JSON body `{"policyVersion":1,"modes":[],"origins":[]}`. Revocation prevents new decisions. It cannot undo completed actions.
+- To change the approved scope, register again with a fresh key. A test editor can revoke it with `maxoperf revoke-miniperf-runtime test TEST_ID --yes --json` or `DELETE /v1/tests/{testId}/runtime-ai-authorization`. Verify that GET returns `authorization: null`. The deprecated PUT leaves existing grants unchanged. Revocation prevents new decisions. It cannot undo completed actions.
 
 ### Register and launch from TypeScript
 
