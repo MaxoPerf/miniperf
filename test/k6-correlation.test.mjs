@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {once} from 'node:events';
@@ -13,7 +14,7 @@ import {compileNativeApi} from '../dist/journey/api-native-export.js';
 
 const k6=process.env.MINIPERF_NATIVE_K6_BINARY??process.env.MINIPERF_K6_PATH;
 const native={timeout:30000,skip:!k6&&'Requires native k6'};
-const source=(base,users,iterations)=>`version: 1
+const source=(base,users,iterations,path='$.catalog.id')=>`version: 1
 execution:
   - {executor: http, scenario: books, concurrency: ${users}, iterations: ${iterations}}
 scenarios:
@@ -23,7 +24,7 @@ scenarios:
         request:
           url: ${base}/issue
           status: 200
-          extract: {item: '$.catalog.id', edition: '$.Edition'}
+          extract: {item: '${path}', edition: '$.Edition'}
       - id: consume
         request:
           url: ${base}/consume?format=json
@@ -41,7 +42,7 @@ test('k6 correlation exports a stable native module only when needed',()=>{
   assert.deepEqual(Object.keys(plain.files),['main.js']);
 });
 
-async function run(t,issue,{users=1,iterations=1,disconnect=false,flags=[],live=false}={}){
+async function run(t,issue,{users=1,iterations=1,disconnect=false,flags=[],live=false,path}={}){
   const cwd=await mkdtemp(join(tmpdir(),'k6-correlation-'));
   t.after(()=>rm(cwd,{recursive:true,force:true}));
   let issued=0;
@@ -59,7 +60,7 @@ async function run(t,issue,{users=1,iterations=1,disconnect=false,flags=[],live=
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>{server.closeAllConnections();server.close();});
-  const yaml=source('http://127.0.0.1:'+server.address().port,users,iterations);
+  const yaml=source('http://127.0.0.1:'+server.address().port,users,iterations,path);
   // A disconnect on an idle reused socket can cause the HTTP stack to retry a GET.
   // Exercise an operation which must never be resubmitted.
   const input=disconnect?yaml.replace('query:','method: POST\n          query:'):yaml;
@@ -130,5 +131,39 @@ test('correlation failures prevent dependent requests and their live assertions'
   const result=await run(t,id=>body(id===2?null:rotating(id)),{iterations:3,live:true});
   assert.equal(result.code,99,result.stderr);
   assert.deepEqual(result.uses.map(use=>use.cookie),['ticket=1','ticket=3']);
+  assert.deepEqual(result.decisions,Array(2).fill({status:200,body:'received'}));
+});
+
+test('k6 correlation distinguishes object keys from numeric JSON array indices',()=>{
+  const module=k6CorrelationPlugin().replace(/^import .*;$/gm,'').replace('export function','function');
+  const create=runInNewContext(module+'\ncreateCorrelation',{
+    exec:{test:{options:{}}},check:()=>false,fail:()=>{throw Error('Rejected');},
+  });
+  const extract=(data,path)=>create().extract({
+    url:'http://127.0.0.1/orders',body:JSON.stringify(data),
+  },{item:path});
+  const orders=[{id:'one'},{id:'two'}];
+  extract({orders},['orders',1,'id']);
+  extract([[{id:'ok'}]],[0,0,'id']);
+  extract({'0':'ok'},['0']);
+  for(const key of ['0','length',true,null,-1,0.5,2,65536]) {
+    assert.throws(()=>extract({orders},['orders',key,'id']), /Rejected/);
+  }
+  assert.throws(()=>extract({'0':'ok'},[0]), /Rejected/);
+  const nested=n=>Array.from({length:n}).reduce(value=>[value],'ok');
+  extract(nested(16),Array(16).fill(0));
+  assert.throws(()=>extract(nested(17),Array(17).fill(0)),/Rejected/);
+});
+
+test('native k6 uses the first order ID and skips invalid array lookups before live checks',native,async t=>{
+  const docs=[[{id:rotating(1)},{id:'other'}],[],{'0':{id:'wrong type'}},[null],[{id:3}],[{id:rotating(6)}]];
+  const result=await run(t,id=>JSON.stringify({orders:docs[id-1],Edition:'new'}),{
+    path:'$.orders[0].id',iterations:docs.length,live:true,
+  });
+  assert.equal(result.code,99,result.stderr);
+  assert.equal(result.issued,docs.length);
+  assert.equal(result.failed.length,4);
+  assert.deepEqual(result.uses.map(({path,cookie})=>[new URL(path,'http://127.0.0.1').searchParams.get('bookId'),cookie]),
+    [[rotating(1),'ticket=1'],[rotating(6),'ticket=6']]);
   assert.deepEqual(result.decisions,Array(2).fill({status:200,body:'received'}));
 });

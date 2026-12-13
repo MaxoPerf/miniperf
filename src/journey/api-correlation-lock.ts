@@ -1,7 +1,7 @@
 import { isDeepStrictEqual, types } from 'node:util';
 import { isScalar, parseDocument, visit } from 'yaml';
 import { discoverApiCorrelation } from './api-correlation.js';
-import { apiCorrelationVariable, apiNativePlan, type ApiNativePlan } from './api-native-plan.js';
+import { apiCorrelationPath, apiCorrelationVariable, apiNativePlan, type ApiNativePlan } from './api-native-plan.js';
 
 function approvalIds(ids: string[], limit: number) {
   const selected = new Set<string>();
@@ -79,10 +79,12 @@ export function approveApiCorrelation(
     if (Object.keys(query).some((key) => key.toLowerCase() === match.parameter.toLowerCase()))
       throw Error('Conflicting API correlations. Select one source per query parameter.');
     const extract = (from.step.extract ??= {});
-    let variable = Object.keys(extract).find((name) => '$.' + extract[name].join('.') === match.path);
+    const parts = apiCorrelationPath(match.path);
+    if (!parts) throw Error('Invalid correlation path');
+    let variable = Object.keys(extract).find((name) => isDeepStrictEqual(extract[name], parts));
     if (!variable) {
-      const parts = match.path.slice(2).split('.');
-      variable = variableName(parts, used);
+      const fields = parts.filter((part): part is string => typeof part === 'string');
+      variable = variableName(fields.length ? fields : [match.parameter], used);
       used.add(variable);
       extract[variable] = parts;
       append(from.index, 'extract', variable, match.path);

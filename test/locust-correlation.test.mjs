@@ -17,7 +17,7 @@ const native={skip:!binary && 'Requires native Locust',timeout:45000};
 function plan(base,users,iterations){
   return {scenario:'checkout',users,iterations,steps:[
     {id:'create',url:base+'/create',method:'POST',status:200,assertions:[],
-      extract:{order:['result','id'],book:['result','book']}},
+      extract:{order:['orders',0,'id'],book:['result','book']}},
     {id:'read',url:base+'/read?fixed=true',method:'GET',status:200,assertions:[],
       query:{orderId:'order',title:'book'}},
   ]};
@@ -50,7 +50,7 @@ async function run(t,users,iterations,handler) {
     execution:[{scenario:'checkout',executor:'http',concurrency:users,iterations}],
     scenarios:{checkout:{steps:[
       {id:'create',request:{method:'POST',url:base+'/create',status:200,
-        extract:{order:'$.result.id',book:'$.result.book'}}},
+        extract:{order:'$.orders[0].id',book:'$.result.book'}}},
       {id:'read',request:{url:base+'/read?fixed=true',status:200,
         query:{orderId:'${order}',title:'${book}'}}},
     ]}},
@@ -74,7 +74,7 @@ test('one lookup per rotated order ID stays scoped to its Locust user and iterat
       const book='A&B = '+cookie;
       expected.push([cookie,id,book]);
       res.writeHead(200,{'Set-Cookie':cookie,'Content-Type':'application/json'});
-      return res.end(JSON.stringify({result:{id,book}}));
+      return res.end(JSON.stringify({orders:[{id},{id:'wrong'}],result:{book}}));
     }
     const {pathname,searchParams}=new URL(req.url,'http://127.0.0.1');
     actual.push([req.headers.cookie,searchParams.get('orderId'),searchParams.get('title'),
@@ -91,11 +91,12 @@ test('invalid extraction fails its source without sending stale or partial value
   const valid='sensitive-value'+'é'.repeat(2040)+'a';
   assert.equal(Buffer.byteLength(valid),4096);
   const bodies=[
-    ...[valid,null,1,'',valid+'b',[],{},undefined].map(id=>JSON.stringify({result:{id,book:'ok'}})),
-    JSON.stringify({result:{id:'sensitive-value'}}),
-    '{"result":{"id":"a","id":"b","book":"ok"}}',
+    ...[valid,null,1,'',valid+'b',[],{},undefined].map(id=>JSON.stringify({orders:[{id}],result:{book:'ok'}})),
+    ...[[],{'0':{id:'wrong'}},[null,{id:'wrong'}]].map(orders=>JSON.stringify({orders,result:{book:'ok'}})),
+    JSON.stringify({orders:[{id:'sensitive-value'}]}),
+    '{"orders":[{"id":"a","id":"b"}],"result":{"book":"ok"}}',
     '{"result":',
-    JSON.stringify({result:{id:'sensitive-value',book:'ok'},padding:'z'.repeat(32768)}),
+    JSON.stringify({orders:[{id:'sensitive-value'}],result:{book:'ok'},padding:'z'.repeat(32768)}),
     Buffer.from([255,254,123,125]),
   ];
   let count=0;

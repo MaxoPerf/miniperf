@@ -256,3 +256,26 @@ test('unrelated scalar YAML aliases survive approval', () => {
   assert.match(lock.yaml, /concurrency: \*n/);
   assert.equal(apiNativePlan(lock.yaml).users, 2);
 });
+
+test('indexed approval preserves numeric path segments and reuses an existing exact rule',()=>{
+  for(const [path,parts,make] of [
+    ['$.orders[0].id',['orders',0,'id'],id=>({orders:[{id}]})],
+    ['$[1][0].sku',[1,0,'sku'],id=>[[],[{sku:id}]]],
+    ['$[0]',[0],id=>[id]],
+  ]){
+    const visits=recordings();
+    for(const visit of visits)visit[0].body=JSON.stringify(make(JSON.parse(visit[0].body).order.id));
+    for(const authored of [false,true]){
+      const project=authored?source.replace('method: POST',`method: POST\n          extract: {chosen: '${path}'}`):source;
+      const {digest,candidates}=discoverApiCorrelation(project,visits);
+      assert.equal(candidates.length,1);
+      assert.equal(candidates[0].path,path);
+      const lock=approveApiCorrelation(project,visits,digest,[candidates[0].id]);
+      const [producer,consumer]=apiNativePlan(lock.yaml).steps;
+      assert.deepEqual(Object.values(producer.extract),[parts]);
+      if(authored)assert.equal(consumer.query.orderId,'chosen');
+      assert.deepEqual(producer.extract[consumer.query.orderId],parts);
+      assert.doesNotMatch(JSON.stringify(lock),/r-111|r-222/);
+    }
+  }
+});

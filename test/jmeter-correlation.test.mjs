@@ -15,10 +15,10 @@ import { compileNativeApi } from '../dist/journey/api-native-export.js';
 function plan(base) {
   return JSON.stringify({
     version: 1,
-    execution: [{ executor: 'http', scenario: 'Stock', concurrency: 2, iterations: 6 }],
+    execution: [{ executor: 'http', scenario: 'Stock', concurrency: 2, iterations: 8 }],
     scenarios: { Stock: { steps: [
       { id: 'getItem', request: {
-        url: base + '/new', status: 200, extract: { item: '$.order.id', pair: '$.pair' },
+        url: base + '/new', status: 200, extract: { item: '$.orders[0].id', pair: '$.pair' },
       } },
       { id: 'check', request: {
         url: base + '/check?tag=a%2Fb&type=a%20b', status: 200, query: { target: '${item}', other: '${pair}' },
@@ -39,7 +39,13 @@ test('JMeter emits correlation only for plans that need it and rejects unsafe di
   const { files } = compileNativeApi(plan(url), 'jmeter');
   assert.equal(files['correlation.groovy'], jmeterCorrelationPlugin());
   assert.deepEqual(Object.keys(files).sort(), ['correlation.groovy', 'main.jmx']);
-  const producer = { ...step, extract: { item: ['order', 'id'] } };
+  assert.ok(files['main.jmx'].includes('[&quot;orders&quot;,0,&quot;id&quot;]'));
+  const producer = { ...step, extract: { item: ['orders', 0, 'id'] } };
+  const last = emit([{ ...step, extract: { item: [65535, 'id'] } }]);
+  assert.ok(last['main.jmx'].includes('[65535,&quot;id&quot;]'));
+  for (const index of [-1, 0.1, 65536, 4294967296, '0', false, null, NaN, Infinity])
+    assert.throws(() => emit([{ ...step, extract: { item: ['orders', index, 'id'] } }]), /extraction/);
+  assert.throws(() => emit([{ ...step, extract: { item: Array(17).fill(0) } }]), /extraction/);
   const expr = '${__P(injected,1)}';
   for (const extract of [{ [expr]: ['id'] }, { item: [expr] }, { item: [] }, { item: ['password'] }])
     assert.throws(() => emit([{ ...step, extract }]));
@@ -59,15 +65,22 @@ test('native JMeter rotates encoded per-user values and skips dependents on inva
     '{}', '123', '""', 'null', JSON.stringify('é'.repeat(2049)), '"\\ud800"',
     '"valid","id":"duplicate"', '"private-marker"' + ' '.repeat(32768),
   ];
+  const wrongContainers = [
+    '{"0":{"id":"private-marker"}}', '[]', '[null,{"id":"private-marker"}]', '[["private-marker"]]',
+  ];
   let count = 0;
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.url === '/new') {
       const pair = 'pair-' + ++count;
-      if (count > 4) return res.end('{"pair":"' + pair + '","order":{"id":' + invalid[count - 5] + '}}');
+      if (count > 4) {
+        const index = count - 5;
+        const orders = index < invalid.length ? '[{"id":' + invalid[index] + '}]' : wrongContainers[index - invalid.length];
+        return res.end('{"pair":"' + pair + '","orders":' + orders + '}');
+      }
       const id = 'private-marker ' + count + '+#%&?=/🦉${__P(injected,1)}';
       issued.push([id, pair]);
-      return res.end(JSON.stringify({ pair, order: { id } }));
+      return res.end(JSON.stringify({ pair, orders: [{ id }, { id: 'wrong-item' }] }));
     }
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/check') {
@@ -100,8 +113,8 @@ test('native JMeter rotates encoded per-user values and skips dependents on inva
       return 0;
     },
   });
-  assert.equal(count, 12);
-  assert.deepEqual(counts, { requests: 20, failed: 8 });
+  assert.equal(count, 16);
+  assert.deepEqual(counts, { requests: 24, failed: 12 });
   assert.deepEqual(checked.sort(), issued.map(([id, pair]) =>
     [['tag', 'a/b'], ['type', 'a b'], ['target', id], ['other', pair]]).sort());
   assert.deepEqual(submitted.sort(), issued.map(([, pair]) =>

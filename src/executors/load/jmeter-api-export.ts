@@ -1,4 +1,4 @@
-import { apiCorrelationKey, apiCorrelationVariable, type apiNativePlan } from '../../journey/api-native-plan.js';
+import { apiCorrelationKey, apiCorrelationSegment, apiCorrelationVariable, type apiNativePlan } from '../../journey/api-native-plan.js';
 import { validateNativePayload } from '../../journey/api-native-payload.js';
 import { bool, element, prop } from './jmeter-elements.js';
 import { jmeterCorrelationPlugin } from './jmeter-correlation-plugin.js';
@@ -115,7 +115,7 @@ function sampler(step: Plan['steps'][number], origins: Map<string, string>) {
     if (!entries.length) throw Error('Empty JMeter extraction');
     for (const [name, keys] of entries) {
       if (!apiCorrelationVariable(name) || origins.has(name) || !Array.isArray(keys) ||
-          keys.length < 1 || keys.length > 16 || Array.from(keys).some(key => typeof key !== 'string' || !apiCorrelationKey(key)))
+          keys.length < 1 || keys.length > 16 || !Array.from(keys).every(apiCorrelationSegment))
         throw Error('Invalid JMeter extraction');
       origins.set(name, target.origin);
     }

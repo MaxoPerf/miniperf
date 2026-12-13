@@ -87,8 +87,16 @@ function leaves(body:string,privateValues:Set<string>):Values {
         privateValues.add(item);
         privateValues.add(item.replace(/^(?:bearer|basic)\s+/i,''));
       }else if(path && path.length<=128 && publicText(item))found.set(path,item);
+    }else if(hidden && typeof item==='number'){
+      // Numeric credentials may also be echoed in a public key or query.
+      privateValues.add(String(item));
     }else if(Array.isArray(item)){
-      for(const child of item)scan(child,'',hidden,depth+1);
+      // Preserve exact positions across visits. Hidden ancestors stay hidden,
+      // but still scan their contents to suppress echoes in other fields.
+      for(const [index,child] of item.entries()){
+        check(index<=65535,'API correlation array index exceeds inspection limits');
+        scan(child,path ? path+'['+index+']' : '',hidden,depth+1);
+      }
     }else if(item && typeof item==='object'){
       for(const [name,value] of Object.entries(item)){
         const safe=apiCorrelationKey(name) && publicText(name);

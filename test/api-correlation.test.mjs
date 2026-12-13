@@ -36,7 +36,7 @@ test('discovery binds source and all ordered observations without disclosing any
 test('only earlier same-origin matches that rotate and agree in every recording qualify',()=>{
   const wrong=recording('one',{book:{id:'two'}});
   for(const rows of [[recordings[0],recordings[0]],[...recordings,wrong],[...recordings,recording('three',{})],
-    [...recordings,recording('three',undefined,'other')],['a','b'].map(x=>recording(x,{book:[{id:x}]}))]){
+    [...recordings,recording('three',undefined,'other')],[recording('a',{book:[{id:'a'}]}),recording('b',{book:[null,{id:'b'}]})]]){
     assert.deepEqual(discoverApiCorrelation(yaml,rows).candidates,[]);
   }
   const other={...add,request:{...add.request,url:'https://other.test/cart?quantity=2'}};
@@ -126,4 +126,58 @@ test('reject credential fragments hidden in public metadata or echoed as part of
     assert.ok(!JSON.stringify(result).includes(sensitive));
     assert.deepEqual(result.candidates,[]);
   }
+});
+
+test('indexed candidates follow the same array positions across visits, including root arrays',()=>{
+  const values=['rotating-one','rotating-two'];
+  for(const [path,body] of [
+    ['$.orders[0].id',v=>({orders:[{id:v}]})],
+    ['$[1][0].sku',v=>[false,[{sku:v}]]],
+    ['$[10]',v=>[...Array(10).fill(null),v]],
+    ['$.matrix[0].items[1]',v=>({matrix:[{items:[null,v]}]})],
+    ['$'+'[0]'.repeat(16),v=>Array.from({length:16}).reduce(value=>[value],v)],
+  ]){
+    const visits=values.map(v=>recording(v,body(v)));
+    const result=discoverApiCorrelation(yaml,visits);
+    assert.deepEqual(result.candidates.map(c=>[c.producer,c.path,c.consumer,c.parameter,c.ambiguous]),
+      [['read',path,'add','item',false]]);
+    assert.doesNotMatch(JSON.stringify(result),/rotating-/);
+    assert.deepEqual(discoverApiCorrelation(yaml,visits),result);
+  }
+  for(const visits of [
+    [recording('one',['one']),recording('two',[])],
+    [recording('one',['one']),recording('two',{'0':'two'})],
+    [recording('one',['one']),recording('two',['two']),recording('three',['wrong'])],
+    [recording('1',[1]),recording('2',[2])],
+  ])assert.deepEqual(discoverApiCorrelation(yaml,visits).candidates,[]);
+});
+
+test('indexed matches remain distinct, ordered and ambiguous across repeated values',()=>{
+  const visits=['red','blue'].map(v=>recording(v,{id:v,items:[v,v,{sku:v}]}));
+  const {candidates}=discoverApiCorrelation(yaml,visits);
+  assert.deepEqual(candidates.map(c=>c.path),['$.id','$.items[0]','$.items[1]','$.items[2].sku']);
+  assert.ok(candidates.every(c=>c.ambiguous));
+  assert.equal(new Set(candidates.map(c=>c.id)).size,4);
+  const fanout=['a','b'].map(v=>recording(v,Array(129).fill(v)));
+  assert.throws(()=>discoverApiCorrelation(yaml,fanout),/Too many API correlation candidates/);
+});
+
+test('array traversal never revives hidden paths or discloses private echoes through metadata',()=>{
+  const secret='privateIdentity987';
+  for(const body of [
+    v=>({password:[{id:v}]}),
+    v=>({items:[{authorization:['Bearer '+v]},[v]]}),
+    v=>[{password:secret},{['sku_'+secret]:v}],
+    v=>[{['items[0]']:[v]}],
+    v=>[{constructor:[{id:v}]}],
+    v=>({apiKey:[[v]],items:[v]}),
+    v=>[{password:[123456]},{id_123456:v}],
+  ]){
+    const result=discoverApiCorrelation(yaml,['one','two'].map(v=>recording(v,body(v))));
+    assert.deepEqual(result.candidates,[]);
+    assert.doesNotMatch(JSON.stringify(result),/privateIdentity987|id_123456/);
+  }
+  const project=plan([{...read,request:{...read.request,headers:{'X-Suite':secret}}},add]);
+  const echoes=['one','two'].map(v=>recording(v,[[{[secret]:v}]]));
+  assert.deepEqual(discoverApiCorrelation(project,echoes).candidates,[]);
 });

@@ -7,7 +7,7 @@ import {promisify} from 'node:util';
 import {mkdtemp,readFile,rm,writeFile,symlink,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {stringify} from 'yaml';
+import {parse,stringify} from 'yaml';
 import {createHash} from 'node:crypto';
 
 test('review model proposals once and replay fresh values without inference', {timeout:150000},async t=>{
@@ -163,4 +163,79 @@ test('a FIFO cannot block API input when no writer is connected',{skip:process.p
   const script="import {readApiFile} from './dist/journey/api-correlation-cli.js';"+
     "import assert from 'node:assert/strict';await assert.rejects(readApiFile(process.argv[1],1024));";
   await promisify(execFile)(process.execPath,['--input-type=module','-e',script,fifo],{timeout:5000,killSignal:'SIGKILL'});
+});
+
+test('indexed order correlation survives model review and explicit approval without disclosing captures',async t=>{
+  const cwd=await mkdtemp(join(tmpdir(),'indexed-correlation-'));
+  t.after(()=>rm(cwd,{recursive:true,force:true}));
+  const base='https://orders.example.test';
+  const yaml=stringify({version:1,execution:[{executor:'http',scenario:'shop'}],
+    scenarios:{shop:{steps:['orders','lookup'].map(id=>({id,request:{url:base+'/'+id,status:200}}))}}});
+  const recordings=index=>['capturedAlpha','capturedBeta'].map(id=>{
+    const orders=[{id:'unusedValue'},{id:'unusedValue'}];
+    orders[index]={id};
+    return [
+      {id:'orders',url:base+'/orders',status:200,body:JSON.stringify({orders})},
+      {id:'lookup',url:base+'/lookup?ref='+id,status:200,body:'{}'}
+    ];
+  });
+  const visits=join(cwd,'visits.json');
+  await writeFile(join(cwd,'api.yaml'),yaml);
+  const prompts=[];
+  const server=createServer(async(req,res)=>{
+    let raw='';
+    for await(const part of req)raw+=part;
+    prompts.push(raw);
+    const {candidates}=JSON.parse(JSON.parse(raw).messages[1].content);
+    const content=JSON.stringify({ids:candidates.map(c=>c.id)});
+    res.end(JSON.stringify({choices:[{message:{content},finish_reason:'stop'}]}));
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const captured=/capturedAlpha|capturedBeta|unusedValue/;
+  const cli=async (action,...args)=>{
+    const {stdout,stderr}=await promisify(execFile)(process.execPath,[
+      resolve('dist/cli.js'),action,'api.yaml','--correlate','visits.json',...args,'--json'
+    ],{cwd,timeout:15000});
+    assert.doesNotMatch(stdout+stderr,captured);
+    return JSON.parse(stdout);
+  };
+  // A match at different indexes is not a stable selector.
+  await writeFile(visits,JSON.stringify([recordings(0)[0],recordings(1)[1]]));
+  assert.deepEqual((await cli('plan')).candidates,[]);
+  await writeFile(visits,JSON.stringify(recordings(0)));
+  const rules=await cli('plan');
+  const report=await cli('plan','--output','review.json','--compile-provider','local',
+    '--compile-model','fixture','--compile-endpoint','http://127.0.0.1:'+server.address().port+'/v1');
+  assert.equal(report.candidates.length,1);
+  const [candidate]=report.candidates;
+  assert.equal(candidate.path,'$.orders[0].id');
+  assert.deepEqual(report.recommended,[candidate.id]);
+  assert.deepEqual(rules.candidates,report.candidates);
+  assert.deepEqual(rules.recommended,[candidate.id]);
+  assert.equal(prompts.length,1);
+  assert.doesNotMatch(prompts[0],captured);
+  assert.doesNotMatch(prompts[0],/orders\.example\.test/);
+  assert.deepEqual(JSON.parse(JSON.parse(prompts[0]).messages[1].content).candidates,report.candidates);
+  assert.deepEqual(JSON.parse(await readFile(join(cwd,'review.json'),'utf8')),report);
+
+  const approve=()=>cli('compile','--approve-correlation','review.json','--accept-correlation','1','--output','approved');
+  await writeFile(visits,JSON.stringify(recordings(1)));
+  await assert.rejects(approve(),error=>{
+    assert.doesNotMatch(error.stdout+error.stderr,captured);
+    return /changed correlation review/.test(error.message);
+  });
+  await assert.rejects(stat(join(cwd,'approved')),{code:'ENOENT'});
+  await writeFile(visits,JSON.stringify(recordings(0)));
+  const manifest=await approve();
+  assert.deepEqual(manifest.ids,[candidate.id]);
+  assert.equal(manifest.digest,report.digest);
+  assert.deepEqual(JSON.parse(await readFile(join(cwd,'approved/correlation.lock.json'),'utf8')),manifest);
+  const locked=await readFile(join(cwd,'approved/api.yaml'),'utf8');
+  assert.doesNotMatch(locked,captured);
+  const [source,target]=parse(locked).scenarios.shop.steps;
+  const [name]=Object.keys(source.request.extract);
+  assert.deepEqual(source.request.extract,{[name]:'$.orders[0].id'});
+  assert.deepEqual(target.request.query,{ref:'${'+name+'}'});
+  assert.equal(prompts.length,1);
 });

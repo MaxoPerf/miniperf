@@ -179,7 +179,7 @@ test('reject unsafe names, invalid selectors, ambiguous input and reserved journ
   for(const name of ['run','data','iteration','step','shared','loop','env','config','user','tunnel','scenario','flow']){
     assert.throws(()=>apiNativePlan(project([correlated({extract:{[name]:'$.id'}})])),/extract/);
   }
-  for(const selector of [null,2,{header:'Location'},{jsonpath:'$.id'},'$','id','$.','$.a..b','$.id[0]','$.0','$.a.*',"$['id']",'${id}']){
+  for(const selector of [null,2,{header:'Location'},{jsonpath:'$.id'},'$','id','$.','$.a..b','$.id[00]','$.id[65536]','$.a[-1]','$.a[*]','$.a[1.2]','$.[0]','$[0]x','$[0].token','$[0].constructor','$'+'[1]'.repeat(17),'$.0','$.a.*',"$['id']",'${id}']){
     assert.throws(()=>apiNativePlan(project([correlated({extract:{order:selector}})])),/extract/);
   }
   for(const names of ["order: '$.a', order: '$.b'","true: '$.a', 'true': '$.b'"]){
@@ -204,4 +204,9 @@ test('correlation respects canonical default ports and rejects ambiguous origins
   assert.equal(apiNativePlan(produce(name,path)).steps[0].extract[name].length,16);
   assert.throws(()=>apiNativePlan(produce(name+'b',path)),/extract/);
   assert.throws(()=>apiNativePlan(produce(name,path+'.b')),/extract/);
+});
+
+test('native extract preserves the distinction between array positions and object fields',()=>{
+  const yaml=project([correlated({extract:{item:'$.orders[0].id',sku:'$[1][65535].sku',first:'$[0]'}})]);
+  assert.deepEqual(apiNativePlan(yaml).steps[0].extract,{item:['orders',0,'id'],sku:[1,65535,'sku'],first:[0]});
 });

@@ -12,15 +12,15 @@ const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
 // Consume one complete selector at a time. Never skip malformed segments or
 // treat dots and brackets inside a quoted field as another traversal.
-function pathFields(expr:string):string[] | undefined {
+function pathFields(expr:string):(string|number)[] | undefined {
   if (!expr.startsWith('$')) return;
   const segment=/\.([\w-]+)|\[(\d+)\]|\['((?:[^'\\\p{Cc}]|\\['\\])*)'\]|\["((?:[^"\\\p{Cc}]|\\["\\])*)"\]/uy;
-  const keys:string[]=[];
+  const keys:(string|number)[]=[];
   segment.lastIndex=1;
   while (segment.lastIndex<expr.length) {
     const match=segment.exec(expr);
     if (!match) return;
-    keys.push(match[1] ?? match[2] ?? (match[3] ?? match[4]!).replace(/\\(.)/g,'$1'));
+    keys.push(match[2]!==undefined ? Number(match[2]) : match[1] ?? (match[3] ?? match[4]!).replace(/\\(.)/g,'$1'));
   }
   return keys;
 }
@@ -176,6 +176,7 @@ function inspect(spec:Spec, status:number, headers:Headers, body:string) {
     }
     let item:unknown = parsed;
     for (const field of pathFields(expr)!) {
+      if (typeof field === 'number' && !Array.isArray(item)) return undefined;
       if (item === null || typeof item !== 'object' || !Object.hasOwn(item,field)) return undefined;
       item = (item as Record<string,unknown>)[field];
     }

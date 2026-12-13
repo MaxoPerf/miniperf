@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdir, mkdtemp, readdir, writeFile, readFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -567,4 +569,38 @@ steps:
   await writeFile(dependency,flow);
   assert.equal((await preview({executor:'k6',path:'private-suite/missing.yaml'})).isError,true);
   assert.equal((await preview({correlate:'private-suite/missing.json'})).isError,true);
+});
+
+test('indexed correlation metadata from stdio can be approved by CLI without exposing recorded orders',async t=>{
+  const {client,dir}=await setup(t);
+  const path='orders.yaml',correlate='visits.json';
+  await writeFile(join(dir,path),`version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - {id: list, request: {url: 'https://orders.test/list', status: 200}}
+      - {id: lookup, request: {url: 'https://orders.test/lookup', status: 200}}
+`);
+  const visits=['recordedFirst','recordedSecond'].map(id=>[
+    {id:'list',url:'https://orders.test/list',status:200,body:JSON.stringify({orders:[{id},{id:'ignoredValue'}]})},
+    {id:'lookup',url:'https://orders.test/lookup?ref='+id,status:200,body:'{}'}
+  ]);
+  await writeFile(join(dir,correlate),JSON.stringify(visits));
+  const result=await client.callTool({name:'journey_compile',arguments:{path,correlate}});
+  const captures=/recordedFirst|recordedSecond|ignoredValue/;
+  assert.doesNotMatch(JSON.stringify(result),captures);
+  assert.doesNotMatch(JSON.stringify(result),/orders\.test|miniperf-mcp-/);
+  const {digest,candidates}=body(result);
+  assert.equal(candidates.length,1);
+  const [{id}]=candidates;
+  assert.deepEqual(candidates,[{id,producer:'list',path:'$.orders[0].id',consumer:'lookup',parameter:'ref',ambiguous:false}]);
+  const {stdout,stderr}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',path,
+    '--correlate',correlate,'--approve-correlation',digest,'--accept-correlation',id,'--output','approved','--json'],
+    {cwd:dir,timeout:15000});
+  assert.doesNotMatch(stdout+stderr,captures);
+  assert.deepEqual(JSON.parse(stdout).ids,[id]);
+  const approved=await readFile(join(dir,'approved/api.yaml'),'utf8');
+  assert.doesNotMatch(approved,captures);
+  assert.ok(approved.includes('$.orders[0].id'));
 });

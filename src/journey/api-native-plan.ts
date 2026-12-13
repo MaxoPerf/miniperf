@@ -22,7 +22,7 @@ export interface ApiNativePlan {
     status:number;
     headers?:Record<string,string>;
     body?:string;
-    extract?:Record<string,string[]>;
+    extract?:Record<string,(string|number)[]>;
     query?:Record<string,string>;
     assertions:Array<{id:string;instruction:string}>;
   }>;
@@ -33,6 +33,28 @@ const privateName=/password|passwd|passcode|secret|token|authorization|cookie|cr
 export function apiCorrelationKey(value:string):boolean {
   return typeof value==='string'&&/^[A-Za-z_]\w{0,63}$/.test(value)&&!Object.hasOwn(Object.prototype,value)&&
     value!=='prototype'&&value!=='toJSON'&&!privateName.test(value);
+}
+
+export function apiCorrelationSegment(value:unknown):value is string|number {
+  return typeof value==='string'?apiCorrelationKey(value):
+    typeof value==='number'&&Number.isInteger(value)&&value>=0&&value<=65535;
+}
+
+// Numeric segments always select an array. Accept only canonical spellings so
+// the approved path, candidate identity and every engine see the same rule.
+export function apiCorrelationPath(value:unknown) {
+  if(typeof value!=='string'||value[0]!=='$'||value.length<2)return;
+  const segment=/\.([A-Za-z_]\w{0,63})|\[(0|[1-9]\d{0,4})\]/y;
+  const parts:(string|number)[]=[];
+  segment.lastIndex=1;
+  while(segment.lastIndex<value.length){
+    const match=segment.exec(value);
+    if(!match||parts.length===16)return;
+    const key=match[1]??Number(match[2]);
+    if(!apiCorrelationSegment(key))return;
+    parts.push(key);
+  }
+  return parts;
 }
 
 export function apiCorrelationVariable(value:string):boolean {
@@ -86,9 +108,9 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
     result.extract=Object.fromEntries(entries(spec.extract,where+'.extract').map(([name,value])=>{
       if(!apiCorrelationVariable(name))throw Error(where+'.extract requires public, non-reserved variable names');
       if(origins.has(name))throw Error(where+'.extract has a duplicate variable definition');
-      const path=typeof value==='string'&&value.startsWith('$.')?value.slice(2).split('.'):[];
-      if(!path.length||path.length>16||!path.every(apiCorrelationKey))
-        throw Error(where+'.extract requires a JSON path with 1–16 public identifier keys, e.g. $.order.id');
+      const path=apiCorrelationPath(value);
+      if(!path)
+        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id');
       origins.set(name,target.origin);
       return [name,path];
     }));

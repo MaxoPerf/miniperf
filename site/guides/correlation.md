@@ -139,14 +139,71 @@ miniperf run reviewed/api.yaml --executor k6 --allow-generated
 
 Expect 12 measured requests, zero failures and zero runtime decisions. The CLI generates a clean project for this run. To inspect the standalone script and helper, use `miniperf compile reviewed/api.yaml --executor k6 --output scripts`. Replace `k6` with `jmeter`, `locust` or `gatling` after [setting up the engine](#native-api). Stop the store with Ctrl+C.
 
+## Correlate a string inside a JSON array
+
+Native API exports can reuse a response string in a later same-origin query. Use an explicit rule when the response shape is known. Save this as `orders.yaml` and check it offline with `miniperf plan orders.yaml --executor k6`.
+
+```yaml
+version: 1
+execution:
+  - {executor: http, scenario: shop}
+scenarios:
+  shop:
+    steps:
+      - id: reserve
+        request:
+          method: POST
+          url: http://127.0.0.1:8787/reserve
+          status: 201
+          extract: {order: '$.orders[0].id'}  # First order in this response
+      - id: lookup
+        request:
+          url: http://127.0.0.1:8787/lookup
+          query: {ref: '${order}'}           # Send the current ID as ref
+          status: 200
+```
+
+Start at `$` and use 1–16 segments. Each public identifier or array index counts once. Indexes are zero-based integers from 0 to 65535 without leading zeros. For a root array, `$[1][0].sku` selects the second group, then its first item, then the string field `sku`. Use fixed positions only when the service guarantees ordering. An absent index or a non-string value fails extraction.
+
+For automatic discovery, copy `orders.yaml` to `unbound.yaml` and remove the `extract` and `query` lines. Explicit bindings take precedence. Record 2–16 complete visits to the same endpoints. Save a JSON array of visits in `visits.json`. Each visit is an ordered array of objects with `id`, full `url`, numeric `status` and response `body` as a string. Keep these files private.
+
+To try this with the store above, use a fresh directory and copy `store.mjs` and `record.mjs` into it. In `store.mjs`, change `JSON.stringify({reservation: {id}})` to `JSON.stringify({orders: [{id}]})`. Replace the two calls to `observe` in `record.mjs` with these lines.
+
+```js
+const {orders} = await observe('reserve', '/reserve', 'POST');
+await observe('lookup', '/lookup?ref=' + encodeURIComponent(orders[0].id), 'GET');
+```
+
+Start the modified store with `node store.mjs`. In another terminal, run `node record.mjs` to capture two real visits. Keep the store running for replay. The following review works offline.
+
+Discovery considers public paths up to 128 characters and nonempty string values up to 1,024 characters. The string at the same path must match the later query value on every visit and change across visits. Check the producer, index, consumer and parameter before approving. If several paths match, compare another visit where their values differ.
+
+```sh
+miniperf plan unbound.yaml --correlate visits.json --output order-review.json
+# Only if choice 1 maps reserve → $.orders[0].id → lookup → ref
+miniperf compile unbound.yaml --correlate visits.json --approve-correlation order-review.json \
+  --accept-correlation 1 --output order-review
+cat order-review/api.yaml
+miniperf plan order-review/api.yaml --executor k6
+```
+
+The approved YAML reads a fresh ID on each iteration. Keep the generated `correlation.lock.json` with that file. Repeat discovery and approval if the inputs change.
+
+Compare the handwritten and generated rules against the modified store. The variable names may differ, but both must use the first order’s ID. Stop the store with Ctrl+C afterward.
+
+```sh
+miniperf run orders.yaml --executor k6 --allow-generated
+miniperf run order-review/api.yaml --executor k6 --allow-generated
+```
+
 ## Automate a reviewed selection
 
 Use `--json` on the plan command to emit a machine-readable review. Automation can pass the returned `digest` directly to `--approve-correlation` and the selected candidate's full `id` to `--accept-correlation`. Numeric choices require a saved JSON review. Both forms resolve the same mappings. The native helpers are available independently in the [public plugin collection](https://github.com/MaxoPerf/load-testing-plugins/tree/81cc313348c5858104ce87bd9b57f52e7b1a8ce4).
 
 ## Diagnose a missing or incorrect mapping
 
-- **No candidates** — compare two to sixteen visits in the same order. Check that the identifier changes, the producer comes first, and both requests have the same origin. Use string leaves in JSON objects with plain identifier keys. Numeric IDs, arrays, headers and body substitutions fall outside this native rule.
-- **Failed extraction** — check response status, JSON shape and encoding. Use a nonempty string up to 4,096 UTF-8 bytes from an object no larger than 32 KiB. A failed extraction must stop dependent requests for that iteration.
+- **No candidates** — compare two to sixteen visits in the same order. Check that the identifier changes, the producer comes first, and both requests have the same origin. Use string values at a stable path through object keys and array indexes. Numeric IDs, headers and body substitutions fall outside this native rule.
+- **Failed extraction** — check response status, JSON shape and encoding. Use a nonempty string up to 4,096 UTF-8 bytes from a JSON response no larger than 32 KiB. A failed extraction must stop dependent requests for that iteration.
 - **Too many candidates** — narrow discovery to a smaller scenario. The comparison accepts up to 256 requests per visit, 2 MiB of combined URLs and bodies and 128 candidates.
 - **Sensitive data** — keep credentials and personal information out of query strings. The target, proxies or third-party logs may save the full URL. Protect the original recordings separately.
 

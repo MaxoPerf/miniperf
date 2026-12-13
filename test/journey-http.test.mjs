@@ -182,3 +182,11 @@ test('catalog example runs quoted selectors through the CLI and reuses the resul
   await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run','catalog.yaml','--output','results','--json'],{cwd,timeout:20000});
   assert.deepEqual(calls,['/api/catalog','/books/17']);
 });
+
+test('an array selector cannot accidentally bind an object field named zero',async t=>{
+  const url=await fixture(t,(_,res)=>res.end('{"orders":{"0":{"id":"wrong"}}}'));
+  const {extracted}=await request({url,extract:{
+    value:{jsonpath:'$.orders[0].id',default:'missing'},literal:'$.orders["0"].id',
+  }},context());
+  assert.deepEqual(extracted,{value:'missing',literal:'wrong'});
+});

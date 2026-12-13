@@ -97,6 +97,11 @@ test('portable k6 executes only on request, supports uneven shards and fails clo
     if (req.url === '/issue') {
       if (mode === 'redirect') return res.writeHead(302, { Location: '/never' }).end();
       const id = 'a&b=?+ 🦉 ' + seen.length;
+      if (mode === 'indexed') {
+        pending.add(id);
+        return res.writeHead(201).end(JSON.stringify({ orders: [{ id }, { id: 'wrong index' }] }));
+      }
+      if (mode === 'indexed-object') return res.writeHead(201).end(JSON.stringify({ orders: { 0: { id } } }));
       if (mode === 'ok') pending.add(id);
       return res.writeHead(201).end(JSON.stringify({ order: { id: mode === 'ok' ? id : null } }));
     }
@@ -130,10 +135,11 @@ test('portable k6 executes only on request, supports uneven shards and fails clo
       assert.equal(rows.filter(row => row.label === 'issue').length, expected);
       if (code === 99) {
         assert.equal(rows.length, expected);
+        const badExtraction = mode === 'invalid' || mode === 'indexed-object';
         for (const row of rows) {
-          assert.equal(row.outcome, mode === 'invalid' ? 'failed_assertion' : 'failed_error_code');
-          assert.equal(row.responseCode, mode === 'invalid' ? '201' : '302');
-          if (mode === 'invalid') assert.match(row.error.message, /extraction/i);
+          assert.equal(row.outcome, badExtraction ? 'failed_assertion' : 'failed_error_code');
+          assert.equal(row.responseCode, badExtraction ? '201' : '302');
+          if (badExtraction) assert.match(row.error.message, /extraction/i);
         }
       } else assert.ok(rows.every(row => row.outcome === 'passed'));
     }
@@ -163,6 +169,20 @@ test('portable k6 executes only on request, supports uneven shards and fails clo
     await worker(1, 99);
     assert.deepEqual(seen, [['POST', '/issue'], ['POST', '/issue']]);
   }
+
+  const indexed = compilePortableK6(source.replace('$.order.id', "'$.orders[0].id'"));
+  await writeFile(join(cwd, 'main.js'), indexed.files['main.js']);
+  seen.length = 0;
+  mode = 'indexed';
+  await worker(1, 0);
+  assert.deepEqual(seen.map(([method]) => method), ['POST', 'GET', 'POST', 'GET']);
+  assert.equal(pending.size, 0);
+
+  // JavaScript permits object[0], but an indexed JSON path requires an array.
+  seen.length = 0;
+  mode = 'indexed-object';
+  await worker(1, 99);
+  assert.deepEqual(seen, [['POST', '/issue'], ['POST', '/issue']]);
 
   // The plain path omits the plugin and checks status without reading a body.
   const plain = compilePortableK6(source.split('          extract:')[0]);

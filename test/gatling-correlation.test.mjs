@@ -239,13 +239,16 @@ test('native API export isolates rotating values, encodes query data and skips c
       users.set(user,turn);
       res.setHeader('set-cookie','worker='+user+'; Path=/');
       const id='rotated-private-'+user+'-'+turn+' +/%2F?&extra=x#🦉';
-      if(turn===6)return res.end('{"order":{"id":"duplicate","id":"second"}}');
-      if(turn===7)return res.end('{"order":{"id":"extra"}} []');
-      if(turn===8)return res.end('{"order":{"id":"large"}}'.padEnd(32769,' '));
-      if(turn===9)return res.end(Buffer.concat([Buffer.from('{"order":{"id":"'),Buffer.from([255]),Buffer.from('"}}')]));
-      const value=turn===10?user.padEnd(4096,'x'):[id,undefined,123,'','é'.repeat(2049)][turn-1];
-      if(turn===1||turn===10)expected.push([user,value]);
-      return res.end(JSON.stringify({order:{id:value}}).padEnd(turn===10?32768:0,' '));
+      if(turn===6)return res.end('{"orders":[{"id":"duplicate","id":"second"}]}');
+      if(turn===7)return res.end('{"orders":[{"id":"extra"}]} []');
+      if(turn===8)return res.end('{"orders":[{"id":"large"}]}'.padEnd(32769,' '));
+      if(turn===9)return res.end(Buffer.concat([Buffer.from('{"orders":[{"id":"'),Buffer.from([255]),Buffer.from('"}]}')]));
+      if(turn===10)return res.end('{"orders":[]}');
+      if(turn===11)return res.end('{"orders":{"0":{"id":"not-an-array"}}}');
+      if(turn===12)return res.end('{"orders":[["not-an-object"]]}');
+      const value=turn===13?user.padEnd(4096,'x'):[id,undefined,123,'','é'.repeat(2049)][turn-1];
+      if(turn===1||turn===13)expected.push([user,value]);
+      return res.end(JSON.stringify({orders:[{id:value},{id:"wrong-index"}]}).padEnd(turn===13?32768:0,' '));
     }
     received.push([user,url.pathname,[...url.searchParams]]);
     res.end('{"ok":true}');
@@ -256,9 +259,9 @@ test('native API export isolates rotating values, encodes query data and skips c
   const base='http://127.0.0.1:'+server.address().port;
   const scenario='Orders';
   const yaml=stringify({
-    version:1,execution:[{executor:'http',scenario,concurrency:2,iterations:10}],
+    version:1,execution:[{executor:'http',scenario,concurrency:2,iterations:13}],
     scenarios:{Orders:{steps:[
-      {id:'issue',request:{url:base+'/issue',status:200,extract:{ticket:'$.order.id'}}},
+      {id:'issue',request:{url:base+'/issue',status:200,extract:{ticket:'$.orders[0].id'}}},
       {id:'check',request:{url:base+'/check?fixed=1',status:200,query:{orderId:'${ticket}'}}},
       {id:'review',mode:'runtime',ai:'Was the order accepted?'},
     ]}},
@@ -280,10 +283,10 @@ test('native API export isolates rotating values, encodes query data and skips c
     outputs.push(out.stdout+out.stderr);
     return out.code;
   }});
-  assert.deepEqual(observed,{requests:24,failed:16});
-  assert.deepEqual([...users.values()],[10,10]);
+  assert.deepEqual(observed,{requests:30,failed:22});
+  assert.deepEqual([...users.values()],[13,13]);
   assert.deepEqual(received.sort(),expected.map(([user,id])=>[user,'/check',[['fixed','1'],['orderId',id]]]).sort());
-  assert.deepEqual(receipts.map(r=>[r.vu,r.iteration]).sort(),[[1,0],[1,9],[2,0],[2,9]]);
+  assert.deepEqual(receipts.map(r=>[r.vu,r.iteration]).sort(),[[1,0],[1,12],[2,0],[2,12]]);
   const [results]=await readdir(join(cwd,'results'));
   const log=await readFile(join(cwd,'results',results,'simulation.log'));
   assert.ok(!log.includes('rotated-private-'));

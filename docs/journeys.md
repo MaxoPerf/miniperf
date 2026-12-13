@@ -1247,6 +1247,47 @@ node shelf.mjs
 
 Edit `stock.yaml` and run `node shelf.mjs` again. The questions stay unchanged. Frozen expansion rejects missing pins and mismatched digests. Protect `snapshot.json` as source code. It contains the file contents, and anyone who can edit it can replace both the content and its digest.
 
+## Correlate a string inside a JSON array
+
+Native API exports can reuse a response string in a later same-origin query. Use an explicit rule when the response shape is known. Save this as `orders.yaml` and check it offline with `miniperf plan orders.yaml --executor k6`.
+
+```yaml
+version: 1
+execution:
+  - {executor: http, scenario: shop}
+scenarios:
+  shop:
+    steps:
+      - id: reserve
+        request:
+          method: POST
+          url: http://127.0.0.1:8787/reserve
+          status: 201
+          extract: {order: '$.orders[0].id'}  # First order in this response
+      - id: lookup
+        request:
+          url: http://127.0.0.1:8787/lookup
+          query: {ref: '${order}'}           # Send the current ID as ref
+          status: 200
+```
+
+Start at `$` and use 1–16 segments. Each public identifier or array index counts once. Indexes are zero-based integers from 0 to 65535 without leading zeros. For a root array, `$[1][0].sku` selects the second group, then its first item, then the string field `sku`. Use fixed positions only when the service guarantees ordering. An absent index or a non-string value fails extraction.
+
+For automatic discovery, copy `orders.yaml` to `unbound.yaml` and remove the `extract` and `query` lines. Explicit bindings take precedence. Record 2–16 complete visits to the same endpoints. Save a JSON array of visits in `visits.json`. Each visit is an ordered array of objects with `id`, full `url`, numeric `status` and response `body` as a string. Keep these files private.
+
+Discovery considers public paths up to 128 characters and nonempty string values up to 1,024 characters. The string at the same path must match the later query value on every visit and change across visits. Check the producer, index, consumer and parameter before approving. If several paths match, compare another visit where their values differ.
+
+```sh
+miniperf plan unbound.yaml --correlate visits.json --output order-review.json
+# Only if choice 1 maps reserve → $.orders[0].id → lookup → ref
+miniperf compile unbound.yaml --correlate visits.json --approve-correlation order-review.json \
+  --accept-correlation 1 --output order-review
+cat order-review/api.yaml
+miniperf plan order-review/api.yaml --executor k6
+```
+
+The approved YAML reads a fresh ID on each iteration. Keep the generated `correlation.lock.json` with that file. Repeat discovery and approval if the inputs change.
+
 ## Retry a busy HTTP endpoint
 
 Use [retry.yaml](../examples/journey/retry.yaml) with the [local library server](../examples/journey/server.mjs). Start the server with `node examples/journey/server.mjs`, then run `miniperf run examples/journey/retry.yaml --output retry-results --json`. A healthy server returns 200 immediately. To test recovery, use a fixture that returns 503 once and then 200.

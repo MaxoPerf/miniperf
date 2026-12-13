@@ -15,7 +15,7 @@ import {decision} from './runtime.js';
 import {aiJson} from './ai-json.js';
 import {publicText as publicCorrelationText,type ApiCorrelationCandidate} from './api-correlation.js';
 import {apiIntentRequest} from './api-intent.js';
-import {apiCorrelationKey} from './api-native-plan.js';
+import {apiCorrelationKey,apiCorrelationPath} from './api-native-plan.js';
 import type {ApiRuntimeEvidence} from './api-runtime.js';
 import {actions} from './compile.js';
 import {stopChild} from '../stop-child.js';
@@ -172,8 +172,7 @@ const correlationCandidate=z.strictObject({
   id:z.string().regex(/^c-[0-9a-f]{64}$/),
   producer:stepId,consumer:stepId,ambiguous:z.boolean(),
   path:z.string().max(128).refine(path=>{
-    const keys=path.startsWith('$.')?path.slice(2).split('.'):[];
-    return keys.length>0&&keys.length<=16&&keys.every(publicField);
+    return apiCorrelationPath(path)?.every(key=>typeof key==='number'||publicCorrelationText(key))??false;
   }),
   parameter:z.string().refine(publicField),
 });
