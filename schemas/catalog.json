@@ -4518,6 +4518,334 @@
     "changes": "Initial version of the opt-in local operator tool output."
   },
   {
+    "id": "mcp-cloud-compile-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        },
+        "output": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "maxCalls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,128}$"
+        },
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "apply": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "revision",
+        "testId",
+        "output",
+        "maxCalls",
+        "key",
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-compile-input:1.0.0"
+    },
+    "digest": "sha256:6a457c27fb12fbc7d7c87223b052a8d2be79c802389602a0ae09dc1335543836",
+    "changes": "Initial version of the opt-in cloud transfer tool input."
+  },
+  {
+    "id": "mcp-cloud-compile-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        },
+        "destination": {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "type": "string"
+            },
+            "account": {
+              "type": "string"
+            },
+            "project": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "origin",
+            "account",
+            "project",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "sourceRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        },
+        "output": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "maxCalls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "compile_failed",
+            "compile_timeout"
+          ]
+        },
+        "apply": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "preview",
+            "pending",
+            "ready",
+            "failed"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "startsTest",
+        "destination",
+        "sourceRevision",
+        "testId",
+        "output",
+        "maxCalls",
+        "apply",
+        "state"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-compile-output:1.0.0"
+    },
+    "digest": "sha256:6f63f26f8066c5e74c0f9158d2c6add52e5e571c467a1f76824b4470dc37e531",
+    "changes": "Initial version of the opt-in cloud transfer tool output."
+  },
+  {
+    "id": "mcp-cloud-compile-status-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        },
+        "output": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "maxCalls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,128}$"
+        },
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        }
+      },
+      "required": [
+        "revision",
+        "testId",
+        "output",
+        "maxCalls",
+        "key",
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-compile-status-input:1.0.0"
+    },
+    "digest": "sha256:67d1ce7f5654709ea87b7b01c13811e37b1c7204c80a4f59f64b9ef873f82415",
+    "changes": "Initial version of the opt-in cloud transfer tool input."
+  },
+  {
+    "id": "mcp-cloud-compile-status-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        },
+        "destination": {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "type": "string"
+            },
+            "account": {
+              "type": "string"
+            },
+            "project": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "origin",
+            "account",
+            "project",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "sourceRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "testId": {
+          "type": "string",
+          "pattern": "^tst-[a-f0-9]{10}$"
+        },
+        "output": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "maxCalls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "compile_failed",
+            "compile_timeout"
+          ]
+        },
+        "apply": {
+          "type": "boolean",
+          "const": false
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "missing",
+            "pending",
+            "ready",
+            "failed"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "startsTest",
+        "destination",
+        "sourceRevision",
+        "testId",
+        "output",
+        "maxCalls",
+        "apply",
+        "state"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-compile-status-output:1.0.0"
+    },
+    "digest": "sha256:4e1469c2b59d01a110c5c29b1a4ac951b06765833fa4d99899998cda73d6032d",
+    "changes": "Initial version of the opt-in cloud transfer tool output."
+  },
+  {
     "id": "mcp-cloud-cancel-input",
     "version": "1.0.0",
     "owner": "miniperf",

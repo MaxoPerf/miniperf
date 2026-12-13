@@ -259,7 +259,7 @@ async function agent(t,setup,settings={}){
     assert.deepEqual(result.structuredContent,value);
     const {validate}=await import('../dist/schemas/index.js');
     assert.equal(value.schemaVersion,args.schemaVersion??'1.0.0');
-    assert.deepEqual(validate('mcp-'+name.replace('_','-')+'-output',value.schemaVersion,value),[]);
+    assert.deepEqual(validate('mcp-'+name.replaceAll('_','-')+'-output',value.schemaVersion,value),[]);
     assert.equal(value.startsTest,false);
     return value;
   };
@@ -276,10 +276,103 @@ test('MCP cloud access requires a startup destination and independent write perm
   const names=async client=>(await client.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('cloud_'));
   assert.deepEqual(await names((await agent(t,setup,{cloud:false})).client),[]);
   const {client,preview,call}=await agent(t,setup,{write:false});
-  assert.deepEqual(await names(client),['cloud_preview','cloud_status']);
+  assert.deepEqual(await names(client),['cloud_preview','cloud_status','cloud_compile_status']);
   assert.equal((await preview()).previewId,undefined);
   await call('cloud_preview',{action:'push',path:'miniperf.yaml',origin:'http://elsewhere.test'},true);
   assert.deepEqual(setup.state.calls.map(c=>c.method),['GET']);
+});
+
+test('MCP cloud compilation previews offline and requires exact human approval for each generation',async t=>{
+  const setup=await fixture(t);
+  const {state,origin}=setup;
+  const selection={testId:'tst-0123456789',revision:'a'.repeat(64),output:'new-copy',maxCalls:7,key:'review-0001'};
+  const {key,...body}=selection;
+  const ready={state:'ready',name:selection.output,revision:'b'.repeat(64)};
+  let approve=false;
+  const {call,prompts}=await agent(t,setup,{approve:()=>approve});
+  const apply={...selection,apply:true};
+  const preview=await call('cloud_compile',selection);
+  assert.equal(preview.state,'preview');
+  assert.equal(preview.apply,false);
+  assert.equal(preview.sourceRevision,selection.revision);
+  assert.equal(preview.destination.name,'e2e');
+  for(const extra of [{maxCalls:-1},{maxCalls:101},{maxCalls:1.5},{output:'e2e'},{origin},{authorizeGeneration:true},{confirm:true}]){
+    await call('cloud_compile',{...apply,...extra},true);
+  }
+  assert.equal(prompts.length,0);
+  await call('cloud_compile',apply,true);
+  assert.equal(prompts.length,1);
+  for(const item of [origin,'account-1','proj-1','e2e',selection.testId,selection.revision,selection.output,'7 metered'])
+    assert.ok(prompts[0].includes(item),item);
+  assert.doesNotMatch(prompts[0],/only-authenticated|not-for-the-cloud/);
+  assert.equal(state.calls.length,0);
+  approve=true;
+  state.override=(req,res,send)=>send(200,ready);
+  const result=await call('cloud_compile',apply);
+  assert.equal(prompts.length,2);
+  assert.equal(result.state,'ready');
+  assert.equal(result.revision,ready.revision);
+  assert.equal(result.name,selection.output);
+  assert.equal(result.apply,true);
+  assert.ok(!JSON.stringify(result).includes(key));
+  assert.equal(state.calls.length,1);
+  const request=state.calls[0];
+  assert.equal(request.method,'POST');
+  assert.equal(request.path,'/v1/projects/proj-1/miniperf/compilations');
+  assert.equal(request.headers['idempotency-key'],key);
+  assert.equal(request.headers.authorization,'Bearer '+token);
+  assert.equal(request.headers['x-account-id'],'account-1');
+  assert.deepEqual(request.body,{...body,name:'e2e',authorizeGeneration:true});
+  state.override=(req,res,send)=>send(502,{detail:'private-response'});
+  await call('cloud_compile',apply,true);
+  assert.equal(prompts.length,3);
+  assert.equal(state.calls.length,2);
+});
+
+test('MCP cloud compilation cancellation invalidates late approval without a generation request',async t=>{
+  const setup=await fixture(t);
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  const {client,call,prompts}=await agent(t,setup,{approve:async()=>{started.resolve();return await release.promise;}});
+  const selection={testId:'tst-0123456789',revision:'a'.repeat(64),output:'new-copy',maxCalls:4,key:'review-0003'};
+  const controller=new AbortController();
+  const pending=client.callTool({name:'cloud_compile',arguments:{schemaVersion:'1.0.0',...selection,apply:true}},
+    undefined,{signal:controller.signal});
+  try {
+    await Promise.race([started.promise,pending.then(()=>assert.fail('expected a confirmation prompt'))]);
+    await call('cloud_compile',{...selection,apply:true},true);
+    controller.abort();
+    await assert.rejects(pending);
+  } finally {release.resolve(true);}
+  assert.equal((await call('cloud_compile',selection)).state,'preview');
+  assert.equal(prompts.length,1);
+  assert.equal(setup.state.calls.length,0);
+});
+
+test('MCP cloud compilation status needs no write permission and cannot authorize generation',async t=>{
+  const setup=await fixture(t);
+  const {state}=setup;
+  const {call,prompts}=await agent(t,setup,{write:false});
+  const selection={testId:'tst-0123456789',revision:'a'.repeat(64),output:'new-copy',maxCalls:0,key:'review-0002'};
+  const {key,...body}=selection;
+  for(const extra of [{apply:true},{authorizeGeneration:true},{key:''}]){
+    await call('cloud_compile_status',{...selection,...extra},true);
+  }
+  assert.equal(state.calls.length,0);
+  for(const receipt of [{state:'missing'},{state:'pending'},{state:'failed',reason:'compile_timeout'},
+    {state:'failed',reason:'compile_failed'},{state:'ready',name:selection.output,revision:'b'.repeat(64)}]){
+    state.override=(req,res,send)=>send(200,receipt);
+    const result=await call('cloud_compile_status',selection);
+    for(const [field,value] of Object.entries(receipt))assert.equal(result[field],value);
+    assert.ok(!JSON.stringify(result).includes(key));
+  }
+  assert.equal(prompts.length,0);
+  assert.equal(state.calls.length,5);
+  for(const request of state.calls){
+    assert.equal(request.method,'POST');
+    assert.equal(request.path,'/v1/projects/proj-1/miniperf/compilation-receipts');
+    assert.equal(request.headers['idempotency-key'],key);
+    assert.deepEqual(request.body,{...body,name:'e2e'});
+  }
 });
 
 test('MCP transfers immutable bundles and external summaries without revealing source or rerunning a test',async t=>{

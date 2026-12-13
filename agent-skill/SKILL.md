@@ -321,6 +321,14 @@ with the reviewed hash from `project_manifest`. Keep the whole results directory
 If the remote project changes, preview `upload-results` with `at` set to the original
 revision. Never remove the pin to bypass a mismatch. Results remain external.
 
+Use `cloud_compile` with `--allow-cloud --allow-writes` to preview generation
+for an uploaded source revision. Supply `revision`, `testId`, a new `output` name,
+`maxCalls` and a fresh `key`. Show the destination and call limit to the user.
+Setting `apply` to true requires human approval to send instructions to the provider
+and potentially spend quota. After interruption use `cloud_compile_status` with
+`--allow-cloud` and the same selection and key. Never retry automatically.
+Pull and inspect the ready copy before registering it. Generation never starts load.
+
 For an authorized CLI launch, register the uploaded revision with `miniperf cloud register`.
 Preview `miniperf cloud run` with its review file, destination and fresh request key.
 Only after explicit approval of billable load repeat with `--apply --authorize-load --confirm DIGEST`.

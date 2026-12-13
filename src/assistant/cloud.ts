@@ -109,6 +109,20 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
       throw new ReviewError('Receipt lookup failed. Check the original review, key and access. No launch was requested.');
     }
   }));
+  server.registerTool('cloud_compile_status',{
+    description:'Look up a managed compilation with the original source revision, test ID, output name, metered call limit and request key. Never generates, retries or starts a test.',
+    annotations:{readOnlyHint:true},
+    inputSchema:cloudSchemas.cloud_compile_status.input,outputSchema:cloudSchemas.cloud_compile_status.output
+  },async ({schemaVersion,...selection},extra)=>exclusive(async()=>{
+    const signal=AbortSignal.any([session.signal,extra.signal]);
+    try {
+      const {cloudCompile}=await import('../journey/cloud-compile.js');
+      const {key,...receipt}=await cloudCompile(scope,selection,'status',signal);
+      return receipt;
+    } catch {
+      throw new ReviewError('Compilation lookup failed. Check the original selection, key and access. No generation was requested.');
+    }
+  }));
   if(allowCancel)server.registerTool('cloud_cancel',{
     description:'Ask for human approval to cancel a managed run. Use the original review JSON and launch key. Kill may lose in-flight results.',
     annotations:{destructiveHint:true,readOnlyHint:false},
@@ -140,6 +154,40 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
     }
   }));
   if(!writes)return;
+  server.registerTool('cloud_compile',{
+    description:'Preview managed AI generation offline. With apply true, request human approval for metered generation into a separate cloud snapshot. No test starts. Use cloud_compile_status with the same inputs and key after interruption.',
+    annotations:{readOnlyHint:false,destructiveHint:true},
+    inputSchema:cloudSchemas.cloud_compile.input,outputSchema:cloudSchemas.cloud_compile.output
+  },async ({schemaVersion,apply,...selection},extra)=>exclusive(async()=>{
+    const signal=AbortSignal.any([session.signal,extra.signal,AbortSignal.timeout(300000)]);
+    let submitted=false;
+    try {
+      const {cloudCompile}=await import('../journey/cloud-compile.js');
+      const {key,...plan}=await cloudCompile(scope,selection,'preview',signal);
+      signal.throwIfAborted();
+      if(!apply)return plan;
+      const reply=await server.server.elicitInput({mode:'form',
+        message:[
+          'Authorize managed AI generation and save the compiled project? No test will run.',
+          destination.origin+' · '+destination.account+' / '+destination.project,
+          'Input '+destination.name+' · revision '+plan.sourceRevision,
+          'Test '+plan.testId+' · output '+plan.output,
+          'Up to '+plan.maxCalls+' metered AI calls. Compilation instructions may be sent to the provider.'
+        ].join('\n'),
+        requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Authorize this generation'}},required:['confirm']}
+      },{signal});
+      if(reply.action!=='accept'||reply.content?.confirm!==true)throw new ReviewError('Generation declined.');
+      signal.throwIfAborted();
+      submitted=true;
+      const {key:requestKey,...receipt}=await cloudCompile(scope,selection,'apply',signal);
+      return receipt;
+    } catch(error) {
+      if(error instanceof ReviewError)throw error;
+      throw new ReviewError(submitted?
+        'Generation unconfirmed. Check cloud_compile_status with the same selection and key. Do not retry generation.':
+        'Generation not requested. Check the selection, destination and client approval support.');
+    }
+  }));
   server.registerTool('cloud_apply',{
     description:'Request client approval for the latest cloud_preview. One use within five minutes. Never starts a test.',
     inputSchema:cloudSchemas.cloud_apply.input,outputSchema:cloudSchemas.cloud_apply.output

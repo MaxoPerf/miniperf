@@ -1344,6 +1344,30 @@ node dist/cli.js cloud upload-results RESULTS_DIRECTORY "${target[@]}" --apply -
 
 Open **Local results** on the MaxoPerf project page to inspect totals, failures and percentile timings. Anyone with project viewing access can inspect these external summaries. The revision associates a report with a snapshot. It cannot prove which code produced the samples. Transfers never start a managed test or allocate runners.
 
+### Compile an uploaded source into a separate copy
+
+Use the Bash target above with a project containing [compile-on-run instructions](#compile-an-instruction-on-every-run). Supply its uploaded SHA256 revision and an existing test ID in the same project. Choose an unused output name and a fresh request key. Preview works offline.
+
+```bash
+selection=("${target[@]}" --revision "$SOURCE_SHA" --test "$TEST_ID"
+           --output library-frozen --max-calls 2 --key library-compile-001)
+node dist/cli.js cloud compile "${selection[@]}"
+```
+
+Check the destination, source revision and call limit (0 to 100). Applying can send instructions to the configured AI provider and consume quota. Only proceed with approval for that cost.
+
+```bash
+node dist/cli.js cloud compile "${selection[@]}" --apply --authorize-generation
+```
+
+If interrupted, look up the receipt with the exact same inputs. This never calls the model.
+
+```bash
+node dist/cli.js cloud compile-status "${selection[@]}"
+```
+
+For `pending` or `missing`, check again before taking action. For `failed`, investigate the reason before approving a new attempt with a fresh key. For `ready`, pull the returned name and revision into a new directory. Inspect the generated actions and locator order before registration. The source remains intact. Generation grants no runtime AI permission and starts no load.
+
 ### Register and launch a managed revision
 
 These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools. For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.

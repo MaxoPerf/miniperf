@@ -9,6 +9,11 @@ miniperf cloud diff [project.yaml] [--at REVISION]
 miniperf cloud sync [project.yaml] [--direction push|pull] [same options as push or pull]
 miniperf cloud upload-results RESULTS_DIRECTORY [--at REVISION] [--apply --revision PROJECT_SHA256 --digest REPORT_SHA256]
 
+miniperf cloud compile --revision SHA256 --test ID --output NEW_NAME --max-calls N --key REQUEST_ID [--apply --authorize-generation]
+miniperf cloud compile-status --revision SHA256 --test ID --output NEW_NAME --max-calls N --key ORIGINAL_REQUEST_ID
+  Preview offline. Applying can send instructions to AI and saves a separate project without starting a test.
+  Use 0 to 100 compiler calls. Check an uncertain result with compile-status and the same inputs.
+
 miniperf cloud register --revision SHA256 --region REGION --workers N --seconds N --key REQUEST_ID --output REVIEW.json [--apply]
   [--public-env FILE]  JSON map of nonsecret values, visible in plaintext in the cloud and review
   [--secret-refs FILE]  JSON map of names to MaxoPerf secret IDs only, unavailable with runtime AI
@@ -33,6 +38,7 @@ function parse(args:string[]) {
   try {
     const parsed=parseArgs({args,tokens:true,allowPositionals:true,options:{
       'public-env':str,'secret-refs':str,'tunnel-refs':str,'runtime-origin':{...str,multiple:true},'runtime-mode':{...str,multiple:true},'max-decisions':str,'share-evidence':flag,
+      test:str,'max-calls':str,'authorize-generation':flag,
       mode:str,workers:str,seconds:str,key:str,region:str,confirm:str,'authorize-load':flag,
       at:str,origin:str,account:str,project:str,name:str,'token-env':str,revision:str,digest:str,
       base:str,'base-sequence':str,direction:str,output:{...str,short:'o'},apply:flag,json:flag,help:{...flag,short:'h'}
@@ -49,8 +55,9 @@ const envelope=z.object({revision:sha,digest:sha.optional(),sequence:z.int().pos
 class CloudError extends Error {}
 
 export type CloudScope=Required<Pick<Options,'origin'|'account'|'project'|'name'|'token-env'>>;
-export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSignal) {
-  if(v.at!==undefined&&!sha.safeParse(v.at).success) throw Error('Invalid selected revision.');
+type Submission='tests'|'runs'|'receipts'|'compilations'|'compilation-receipts';
+
+export function cloudDestination(v:Partial<CloudScope>) {
   const {account,project,name,origin}=v;
   const id=/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$/;
   if(!account||!project||!name||!id.test(account)||!id.test(project)||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(name))
@@ -61,20 +68,29 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
       (url.protocol!=='https:'&&!loopback))
     throw Error('Provide --origin as an HTTPS origin or a loopback HTTP origin without credentials or paths.');
   const variable=v['token-env'];
-  const token=variable&&/^[a-zA-Z_]\w*$/.test(variable)?process.env[variable]:undefined;
+  if(!variable||!/^[a-zA-Z_]\w*$/.test(variable)) throw Error('Supply --token-env with a valid environment variable name.');
+  return {origin:url.origin,account,project,name};
+}
+
+export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSignal) {
+  if(v.at!==undefined&&!sha.safeParse(v.at).success) throw Error('Invalid selected revision.');
+  const destination=cloudDestination(v);
+  const {origin,project,name}=destination;
+  const token=process.env[v['token-env']!];
   if(!token||!/^[\x21-\x7e]+$/.test(token)) throw Error('Set the bearer token in the environment variable named by --token-env.');
-  const destination={origin:url.origin,account,project,name};
-  const endpoint=url.origin+'/v1/projects/'+project+'/miniperf/'+name;
-  async function request(body?:unknown,report=false,post?:{action:'tests'|'runs'|'receipts';key:string}|{action:'cancel';runId:string}) {
+  const endpoint=origin+'/v1/projects/'+project+'/miniperf/'+name;
+  async function request(body?:unknown,report=false,post?:{action:Submission;key:string}|{action:'cancel';runId:string}) {
     const write=body!==undefined;
     const max=write?65536:24*1024*1024;
+    const compilation=post?.action==='compilations'||post?.action==='compilation-receipts';
+    const timeout=compilation?175000:post?90000:30000;
     try {
       const target=post?.action==='cancel'?destination.origin+'/v1/runs/'+post.runId+'/cancel':
         post?.action==='runs'?destination.origin+'/v1/runs':
         post?destination.origin+'/v1/projects/'+project+'/miniperf/'+post.action:
         endpoint+(report?'/reports':!write&&v.at?'?revision='+v.at:'');
       const response=await fetch(target,{
-        method:post?'POST':write?'PUT':'GET',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(post?90000:30000),...(signal?[signal]:[])]),
+        method:post?'POST':write?'PUT':'GET',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(timeout),...(signal?[signal]:[])]),
         headers:{Authorization:'Bearer '+token,'X-Account-Id':destination.account,Accept:'application/json',
           ...(post&&'key' in post?{'Idempotency-Key':post.key}:{}),
           ...(write?{'Content-Type':'application/json'}:{})},
@@ -84,6 +100,8 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
         await response.body?.cancel();
         if(post?.action==='cancel')throw new CloudError('Cancellation returned HTTP '+response.status+'. Check cloud status before retrying.');
         if(!write&&response.status===404) return null;
+        if(compilation&&response.status===409)throw new CloudError('Compilation conflict. Check the original key, source revision and output name with cloud compile-status.');
+        if(compilation&&response.status>=500)throw Error();
         if(post?.action==='receipts'&&response.status===409)throw new CloudError('Receipt conflict. Use the original launch key and unchanged review.');
         if(post?.action==='runs'&&response.status>=500)throw new CloudError('Launch unconfirmed (HTTP '+response.status+'). Check cloud status with the same review and key before retrying.');
         if(post&&response.status===409) throw new CloudError('Launch or registration conflict. Check the original request key and review the selected revision.');
@@ -105,6 +123,7 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
       }
       const result:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
       if(!result || typeof result!=='object') throw Error();
+      if(compilation&&response.status!==200)throw Error();
       if(post?.action==='cancel'&&response.status!==202)throw Error();
       if(post?.action==='receipts'){
         if(response.status!==200)throw Error();
@@ -119,6 +138,7 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
     } catch (error) {
       // Neither transport nor parser diagnostics may include remote bodies or credentials.
       if(error instanceof CloudError) throw error;
+      if(compilation) throw new CloudError('Compilation unconfirmed. Check cloud compile-status with the same destination, inputs and key before retrying.');
       if(post?.action==='cancel')throw new CloudError('Cancellation unconfirmed. Check cloud status before retrying.');
       if(post?.action==='runs')throw new CloudError('Launch unconfirmed. Check cloud status with the same review and key before retrying.');
       if(post?.action==='receipts')throw new CloudError('Receipt lookup failed. Check the destination and retry cloud status with the same review and key.');
@@ -154,7 +174,7 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
   function upload(report:Awaited<ReturnType<typeof externalReport>>,revision:string) {
     return write({revision,payload:report},revision,report.contentSha256,true);
   }
-  const submit=(action:'tests'|'runs'|'receipts',key:string,body:unknown)=>request(body,false,{action,key});
+  const submit=(action:Submission,key:string,body:unknown)=>request(body,false,{action,key});
   const cancelRun=(runId:string,mode:'graceful'|'kill')=>{
     if(!/^run-[a-f0-9]{10}$/.test(runId))throw Error('Invalid run ID.');
     return request({mode},false,{action:'cancel',runId});
@@ -185,6 +205,21 @@ export function manifest(bundle:Bundle) {
 export async function cloudCommand(args:string[]):Promise<number> {
   const {positionals:[action,path,...extra],values:v}=parse(args);
   if(!action||v.help){console.log(help);return 0;}
+  const generation=['test','max-calls','authorize-generation'];
+  if(action==='compile'||action==='compile-status'){
+    const allowed=['origin','account','project','name','token-env','revision','test','output','max-calls','key','json',
+      ...(action==='compile'?['apply','authorize-generation']:[])];
+    if(path!==undefined||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);
+    if(Boolean(v.apply)!==Boolean(v['authorize-generation']))throw Error('To approve compilation, supply --apply --authorize-generation together.');
+    const {origin,account,project,name,'token-env':variable,revision,test,output,key,'max-calls':calls}=v;
+    if(!origin||!account||!project||!name||!variable||!revision||!test||!output||!key||!calls||!/^\d+$/.test(calls))throw Error(help);
+    const {cloudCompile,showCompilation}=await import('./cloud-compile.js');
+    const result=await cloudCompile({origin,account,project,name,'token-env':variable},
+      {revision,testId:test,output,maxCalls:Number(calls),key},
+      action==='compile-status'?'status':v.apply?'apply':'preview');
+    return showCompilation(action,result,!!v.json);
+  }
+  if(Object.keys(v).some(k=>generation.includes(k)))throw Error(help);
   const runtime=['runtime-origin','runtime-mode','max-decisions','share-evidence'];
   const managed=[...runtime,'public-env','secret-refs','tunnel-refs','mode','workers','seconds','region','key','confirm','authorize-load'];
   if(action==='register'||action==='run'||action==='cancel'||action==='status'){

@@ -32,7 +32,28 @@ const statusVersion=z.union([version.schemaVersion,z.literal('1.1.0')]);
 export const captureStatus=z.enum(['enabled','disabled','image_unavailable','unknown']);
 
 const cancelMode=z.enum(['graceful','kill']);
+export const cloudCompileSelection=z.strictObject({
+  revision:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
+  output:z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/),
+  maxCalls:z.int().min(0).max(100),key:legacyCloudStatus.input.shape.key
+});
+const compileInput=cloudCompileSelection.extend(version);
+const compileResult={
+  ...version,startsTest:z.literal(false),destination:result.destination,sourceRevision:hash,
+  testId:cloudCompileSelection.shape.testId,output:cloudCompileSelection.shape.output,
+  maxCalls:cloudCompileSelection.shape.maxCalls,name:cloudCompileSelection.shape.output.optional(),
+  revision:hash.optional(),reason:z.enum(['compile_failed','compile_timeout']).optional()
+};
+
 export const cloudSchemas={
+  cloud_compile:{
+    input:compileInput.extend({apply:z.boolean().optional()}),
+    output:z.strictObject({...compileResult,apply:z.boolean(),state:z.enum(['preview','pending','ready','failed'])})
+  },
+  cloud_compile_status:{
+    input:compileInput,
+    output:z.strictObject({...compileResult,apply:z.literal(false),state:z.enum(['missing','pending','ready','failed'])})
+  },
   cloud_cancel:{
     input:z.strictObject({...version,path:selection.path,key:z.string().regex(/^[A-Za-z0-9_-]{8,128}$/),mode:cancelMode}),
     output:z.strictObject({...version,startsTest:z.literal(false),runId:z.string().regex(/^run-[a-f0-9]{10}$/),

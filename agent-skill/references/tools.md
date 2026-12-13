@@ -252,6 +252,13 @@ Inputs · `schemaVersion*`, `path*`
 
 ## --allow-cloud
 
+### `cloud_compile_status`
+
+Look up a managed compilation with the original source revision, test ID, output name, metered call limit and request key. Never generates, retries or starts a test.
+
+Inputs · `revision*`, `testId*`, `output*`, `maxCalls*`, `key*`, `schemaVersion*`
+<!-- contract ff988b64d42ce8956aee0a2a40fbcff96d84a511412c4e6cbfd07ea1d77c31ee -->
+
 ### `cloud_preview`
 
 Compare with the configured project without writing. Use push or diff with a workspace YAML file, pull with a new root directory name, or upload-results with a results directory. Optional at selects a prior revision except on push. Preview replaces any previous approval.
@@ -274,6 +281,13 @@ Request client approval for the latest cloud_preview. One use within five minute
 
 Inputs · `schemaVersion*`, `previewId*`
 <!-- contract 693f9fe5f9eda223030a31d0fb0767b28330d478a979c92dfbc20d44fabe5b61 -->
+
+### `cloud_compile`
+
+Preview managed AI generation offline. With apply true, request human approval for metered generation into a separate cloud snapshot. No test starts. Use cloud_compile_status with the same inputs and key after interruption.
+
+Inputs · `revision*`, `testId*`, `output*`, `maxCalls*`, `key*`, `schemaVersion*`, `apply`
+<!-- contract 3be1fe2c4f9ced88adcfc17b6575d2dea18d245ff7b2e047ac343d3d8b643c3a -->
 
 ## --allow-cloud --allow-cloud-cancel
 
