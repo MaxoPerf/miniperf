@@ -3,9 +3,10 @@ import {runProviderLifecycle, type Participant} from './provider-lifecycle.js';
 import {jtlDelivery,type JtlEvent} from './executors/jtl-label-order.js';
 import {consolidatedLabels,orderedJtlLabels,rampDuration} from './consolidator-filter.js';
 import {nativeModulePrefix} from './display-names.js';
-import {workloadReporter} from './workload-keys.js';
+import {merge} from './config.js';
+import {workloadReporter,workloadService} from './workload-keys.js';
 import {consolidatorPercentiles} from './consolidator-percentiles.js';
-import {builtinClasses} from './builtin-modules.js';
+import {builtinClasses,singleInstanceModules} from './builtin-modules.js';
 import { usesDotnetLoad } from './executors/functional/dotnet-load.js';
 import { callExtensionWorker } from './extension-worker.js';
 import type { TerminalPanel } from './terminal/index.js';
@@ -39,7 +40,7 @@ import { runSchedule, type ScheduleEntry } from './scheduler.js';
 
 const resolvedPlans = new WeakSet<RunPlan>();
 /** Resolve configured class aliases before every plan consumer. Safe to call again with the same plan. */
-export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>):RunPlan {
+export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>,warning?:(message:string)=>void):RunPlan {
   if(resolvedPlans.has(plan)) return plan;
   const modules=mapping(config.modules,'modules');
   const resolveId=(id:string):string=>{
@@ -57,11 +58,34 @@ export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>):R
     return {...item,module:resolveId(source),__sourceModule:source};
   };
   const shouldRun=(item:RunPlan['services'][number])=>item['run-at']==null || item['run-at']===sourceProvisioning;
-  const configuredReporting=plan.reporting.map(resolveModule).map(workloadReporter);
+  // Keep the first position and merge by authored alias before filtering by
+  // provisioning. Distinct aliases can target the same implementation.
+  const instances=(role:'services'|'reporting')=>{
+    const single=new Map<string,RunPlan['services'][number]>();
+    const result:RunPlan['services']=[];
+    const normalize=role==='services'?workloadService:workloadReporter;
+    for(const entry of plan[role]){
+      const item=normalize(resolveModule(entry));
+      if(singleInstanceModules[role].has(item.module)){
+        const alias=String(item.__sourceModule);
+        const first=single.get(alias);
+        if(first){
+          merge(first,item);
+          warning?.(`Merged repeated ${item.module} declarations for one configured alias in ${role}`);
+          continue;
+        }
+        const copy=structuredClone(item);
+        single.set(alias,copy);
+        result.push(copy);
+      }else result.push(item);
+    }
+    return result;
+  };
+  const configuredReporting=instances('reporting');
   const reporting=configuredReporting.filter(shouldRun);
   const consoleExcluded=configuredReporting.some(item=>item.module==='console') && !reporting.some(item=>item.module==='console');
   const result:RunPlan={...plan, provisioning:resolveId(sourceProvisioning),
-    services:plan.services.map(resolveModule).filter(shouldRun), reporting,
+    services:instances('services').filter(shouldRun), reporting,
     ...(consoleExcluded && {consoleReporterExcluded:true}),
     executions:plan.executions.map(item=>({...item,executor:resolveId(typeof item.settings.executor==='string'?item.settings.executor:item.executor)}))};
   Object.defineProperty(result,'__sourceProvisioning',{value:sourceProvisioning,enumerable:true});
@@ -133,7 +157,7 @@ export function runSession(plan: RunPlan, config: Record<string, unknown>, optio
 
 async function executeSession(plan: RunPlan, config: Record<string, unknown>, options: SessionOptions) {
   if(await cloudPreflight(config,false,text=>(options.warning ?? options.log)?.(text),options.signal)) return {samples:0,plugins:[],monitoring:[]};
-  plan=resolveBuiltinPlan(plan,config);
+  plan=resolveBuiltinPlan(plan,config,options.warning);
   if (options.controls && (!options.runId || !options.sessionId || !options.runnerId)) throw new Error('Controls require runId, sessionId and runnerId');
   const settings = mapping(config.settings, 'settings');
   const names = settings.plugins ?? [];

@@ -140,12 +140,12 @@ test(
     try {
       await writeFile(
         join(dir, 'test_display.py'),
-        "import os, subprocess\ndef test_display():\n    assert os.environ.get('DISPLAY')\n    subprocess.run(['/usr/bin/xdpyinfo','-display',os.environ['DISPLAY']],check=True,stdout=subprocess.DEVNULL)\n",
+        "import os, subprocess\ndef test_display():\n    assert os.environ.get('DISPLAY')\n    assert '800x600 pixels' in subprocess.check_output(['/usr/bin/xdpyinfo','-display',os.environ['DISPLAY']], text=True)\n",
       );
       const config = {
         execution: [{ executor: 'pytest', scenario: 'display' }],
         scenarios: { display: { script: 'test_display.py' } },
-        services: [{ module: 'virtual-display' }],
+        services: [{ module: 'virtual-display', width: 800 }, { module: 'virtual-display', height: 600 }],
         modules: {
           'virtual-display': { path: '/usr/bin/Xvfb' },
           pytest: { command: process.env.MINIPERF_TEST_PYTEST },

@@ -1,4 +1,4 @@
-import {builtinClasses} from './builtin-modules.js';
+import {builtinClasses,singleInstanceModules} from './builtin-modules.js';
 import {aliasFor, YamlKeyConflict} from './yaml-spelling.js';
 
 type Row = Record<string,unknown>;
@@ -38,9 +38,14 @@ const pythonLoad:Rule={keys:[...cacheKeys,'python-path','auto-install']};
 const bridge:Rule={keys:['bridge-url','bridge-token','remote-os']};
 const providerReport:Rule={keys:['send-data','session-id','test-id','upload-artifacts','public-report','master-id','calibration-id','calibration-step-id']};
 const recorder={keys:['simple-output','smart-output']};
-const recorderService:Rule={keys:[...recorder.keys,'run-at']};
-const service:Rule={byModule:{proxy2jmx:recorderService}};
-const reporter:Rule={byModule:{blazemeter:providerReport,'influxdb-reporter':{keys:['send-data']}}};
+function placed(names:string[],specific:Record<string,Rule>):Rule {
+  return {byModule:Object.fromEntries(names.map(name=>
+    [name,{keys:['run-at',...(specific[name]?.keys??[])]}]))};
+}
+const service=placed([...singleInstanceModules.services,'unpacker','pip-install','android-emulator',
+  'appium','screenshoter','capturehar','shellexec','passfail'],{proxy2jmx:recorder});
+const reporter=placed([...singleInstanceModules.reporting,'passfail','final-stats','final_stats',
+  'junit-xml','maxoperf_aggregate_ldjson'],{blazemeter:providerReport,'influxdb-reporter':{keys:['send-data']}});
 function moduleOptions(rule:Rule,input:unknown){
   const module=(input as Row | undefined)?.module;
   return rule.byModule && typeof module==='string' && Object.hasOwn(rule.byModule,module)
@@ -122,7 +127,10 @@ function normalize(input:unknown,rule?:Rule,depth=0):unknown {
 /** Internal snapshot for exhaustive spelling checks. */
 export function workloadGrammar():Rule {return structuredClone(root);}
 // Aliases can be declared in a separate config file. Only resolve their
-// reporter options once the merged module class is known.
+// service and reporter options once the merged module class is known.
+export function workloadService<T extends {module:string}>(input:T):T {
+  return normalize(input,service) as T;
+}
 export function workloadReporter<T extends {module:string}>(input:T):T {
   return normalize(input,reporter) as T;
 }

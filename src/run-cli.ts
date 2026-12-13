@@ -89,7 +89,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
         if(statSync(candidate,{throwIfNoEntry:false})?.isFile()) return candidate;
       }
     };
-    let plan = resolveBuiltinPlan(compilePlan(config,findScript),config);
+    let plan = resolveBuiltinPlan(compilePlan(config,findScript),config,line=>artifacts!.write('warning',line));
     artifacts.capture('effective',config);
     if (process.env.MAXOPERF_SCENARIO_MANIFEST) plan = await bindScenarioManifest(plan, process.env.MAXOPERF_SCENARIO_MANIFEST);
     const runId = ipcOptions?.runId ?? process.env.MAXOPERF_RUN_ID ?? randomUUID();

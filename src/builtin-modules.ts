@@ -62,3 +62,9 @@ export const defaultJmeterProperties: Record<string,string> = {
   'jmeterengine.force.system.exit':'true',
   'summariser.name':'',
 };
+
+// These built-ins use one lifecycle instance per configured alias and role.
+export const singleInstanceModules = {
+  services: new Set(['install-checker','virtual-display','jmx-rampup','monitoring','proxy2jmx']),
+  reporting: new Set(['console','influxdb-reporter','blazemeter']),
+};

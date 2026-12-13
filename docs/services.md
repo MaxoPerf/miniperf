@@ -18,19 +18,34 @@ modules:
     timeout: 30s
 ```
 
+## Combine repeated declarations
+
+MiniPerf starts one instance per configured alias for the services `install-checker`, `monitoring`, `virtual-display`, `jmx-rampup` and `proxy2jmx`, and the reporters `console`, `influxdb-reporter` and `blazemeter`. This also applies when several configuration files add entries to the same list.
+
+```yaml
+services:
+  - module: virtual-display
+    width: 800
+  - module: virtual-display
+    height: 600
+    runAt: local
+```
+
+This starts a single 800 × 600 display on local runs. MiniPerf keeps the first position, merges nested mappings, appends lists and uses the last scalar value, including the provisioning choice. It checks placement after merging. Two different aliases for the same reporter remain independent. Other declarations, such as two shell services, keep their individual lifecycle calls.
+
 ## Provisioning scope and final statistics
 
-Set `run-at` on a service or reporter entry to select the provisioning name written in the project. This includes custom names mapped to a built-in provisioning class. The runner checks the scope before starting shell commands, applying pass/fail criteria, or writing reports. An explicitly scoped console reporter also controls whether this run opens the terminal display.
+Set `runAt` or `run-at` on a built-in service or reporter entry to select the provisioning name written in the project. This includes custom names mapped to a built-in provisioning class. The runner checks the scope before starting shell commands, applying pass/fail criteria, or writing reports. An explicitly scoped console reporter also controls whether this run opens the terminal display.
 
 ```yaml
 provisioning: local
 services:
   - module: shellexec
-    run-at: local
+    runAt: local
     prepare: echo preparing
 reporting:
   - module: final-stats
-    run-at: local
+    runAt: local
     summary-labels: true
     failed-labels: true
     test-duration: true
@@ -91,7 +106,7 @@ List `android-emulator` in `services` and supply the name of an installed AVD.
 ```yaml
 services:
   - module: android-emulator
-    run-at: local
+    runAt: local
 modules:
   android-emulator:
     path: /opt/android-sdk/emulator/emulator

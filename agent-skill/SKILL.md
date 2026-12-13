@@ -70,6 +70,8 @@ error responses. Use a positive `http-code` check for an expected 404.
 
 Check the effective mode of each AI step. A `compile-on-run` instruction resolves afresh before each run. Inspect prompts and directives before sharing them with a provider. Preserve one instruction even when it generates several actions. Never infer approval for new actions from an earlier lock. For frozen execution, pin the reviewed list in compiled mode and recompile.
 
+When combining workload files, MiniPerf merges repeated instances of `install-checker`, `monitoring`, `virtual-display`, `jmx-rampup`, `proxy2jmx`, `console`, `influxdb-reporter` and `blazemeter` by configured alias before applying `runAt`. Keep separate aliases and ordinary shell steps distinct.
+
 Preserve `transaction` and its ordered `do` list when editing load projects. Generated k6 and Locust run the leaves, while JMeter retains transaction controllers. Count Locust iterations as request slots. For portable test plans, check every nested request against the configured origin before packing.
 
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's

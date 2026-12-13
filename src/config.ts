@@ -48,7 +48,7 @@ const safeKey = (key: string) => {
   if (!key || ['__proto__', 'prototype', 'constructor'].includes(key)) throw new Error(`Invalid configuration key: ${key}`);
 };
 
-function merge(target: Mapping, source: Mapping): void {
+export function merge(target: Mapping, source: Mapping): void {
   for (const [raw, value] of Object.entries(source)) {
     const modifier = ['^', '~', '$'].includes(raw[0] ?? '') ? raw[0] : '';
     const key = modifier ? raw.slice(1) : raw;

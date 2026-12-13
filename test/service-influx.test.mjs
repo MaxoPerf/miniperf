@@ -111,6 +111,11 @@ test('documented YAML runs via the CLI and a rejected ping prevents startup',asy
   await writeFile(join(dir,'run.yaml'),config);
   await run();
   assert.match(f.calls[1].body,/transaction=pay,status=all,application=shop count=1,avg=0\.1,pct50\.0=0\.1,pct99\.9=0\.1 1700000000/);
+  // Two enabled declarations must produce just one ping and one write.
+  await writeFile(join(dir,'run.yaml'),config+'\n  - module: influxdb-reporter\n    runAt: local\n    application: merged\n');
+  await run();
+  assert.deepEqual(f.calls.map(c=>c.method),['GET','POST','GET','POST']);
+  assert.match(f.calls[3].body,/transaction=pay,status=all,application=merged count=1/);
   const startup='\nservices:\n  - module: shellexec\n    startup: echo started > ran.txt\n';
   f.fail();
   await writeFile(join(dir,'run.yaml'),config+startup);
@@ -123,5 +128,5 @@ test('documented YAML runs via the CLI and a rejected ping prevents startup',asy
     .replace('  influxdb-reporter:', '  metrics:\n    class: bzt.modules.influxdb_reporter.InfluxdbStatusReporter');
   await writeFile(join(dir,'run.yaml'),alias);
   await run();
-  assert.deepEqual(f.calls.map(c=>c.method),['GET','POST','GET']);
+  assert.deepEqual(f.calls.map(c=>c.method),['GET','POST','GET','POST','GET']);
 });

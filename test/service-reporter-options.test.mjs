@@ -36,9 +36,9 @@ test('run-at selects shell, JUnit and pass/fail using the configured provisionin
   const provider='workstation';
   const {root}=await project(t,{provisioning:provider,modules:{[provider]:{class:'bzt.modules.provisioning.Local'}},
     services:[{module:'shellexec','run-at':provider,prepare:'echo selected > selected.txt'},
-              {module:'shellexec','run-at':'local',prepare:'echo wrong > wrong.txt'}],
+              {module:'shellexec',runAt:'local',prepare:'echo wrong > wrong.txt'}],
     reporting:[{module:'junit-xml','run-at':provider,filename:'selected.xml'},
-               {module:'junit-xml','run-at':'local',filename:'wrong.xml'},
+               {module:'junit-xml',runAt:'local',filename:'wrong.xml'},
                {module:'passfail','run-at':'local',criteria:['fail>0']}],
   });
   assert.equal((await readFile(join(root,'selected.txt'),'utf8')).trim(),'selected');
