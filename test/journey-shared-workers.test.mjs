@@ -123,6 +123,7 @@ test('shared plans keep a single-worker fleet ceiling without a managed coordina
   assert.equal(JSON.parse(json.stdout).scenarios[0].coordination,plan.coordination);
   assert.equal(plan.users,2);
   assert.equal(plan.maxWorkers,1);
+  assert.equal(plan.coordinatedMaxWorkers,2);
 });
 
 test('inspection distinguishes shared state from literal payload keys and one-user limits',async t=>{
@@ -147,7 +148,24 @@ test('inspection distinguishes shared state from literal payload keys and one-us
     const {plan}=await inspectFrozenJourneyBundle(output,revision);
     assert.equal(plan.coordination,expected,name);
     assert.equal(plan.maxWorkers,expected?1:users,name);
+    assert.equal(plan.coordinatedMaxWorkers,expected?users:undefined,name);
     assert.doesNotMatch(JSON.stringify({scenario,plan}),/private-/);
+  }
+});
+
+test('coordinated capacity follows the smallest execution and includes browser partitions',async t=>{
+  const {inspectFrozenPlan}=await import('../dist/journey/api.js');
+  const root=await mkdtemp(resolve('.shared-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const file=join(root,'shop.yaml');
+  for(const users of [1,3,7]){
+    await writeFile(file,stringify({variables:{shared:{seed:0}},execution:[
+      {scenario:'first',concurrency:2,iterations:1},
+      {scenario:'second',concurrency:users,iterations:1}],
+      scenarios:{first:{browsers:['chrome','firefox'],steps:[{assert:true}]},second:{steps:[{assert:true}]}}}));
+    const plan=await inspectFrozenPlan(file,t.signal);
+    assert.equal(plan.maxWorkers,1);
+    assert.equal(plan.coordinatedMaxWorkers,users>1?Math.min(4,users):undefined);
   }
 });
 

@@ -120,9 +120,14 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
     tunnels:tunnelNames(bundle,plan)
   }));
   const requirement=coordination(project,sharedSteps.size>0);
-  const singleWorker=Boolean(project.hooks||project.tools||project.mcp||requirement.coordination);
+  const localOnly=Boolean(project.hooks||project.tools||project.mcp);
+  const ceiling=executions.reduce((limit,e)=>Math.min(limit,e.users),10000);
+  // Keep the independent limit for older callers. Only a certified shared
+  // supervisor may use the additional capacity, never an unbound partition.
+  const coordinated=requirement.coordination&&!localOnly&&ceiling>1&&!executions.some(e=>e.runtime);
   return {version:1 as const,...requirement,executions,users:total,permissions,decisionBudget:sharedBudget(estimates),
-    maxWorkers:singleWorker?1:executions.reduce((limit,e)=>Math.min(limit,e.users),10000)};
+    maxWorkers:localOnly||requirement.coordination?1:ceiling,
+    ...(coordinated?{coordinatedMaxWorkers:ceiling}:{})};
 }
 
 export async function compileJourney(path:string,options:CompileSettings) {

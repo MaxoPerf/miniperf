@@ -193,7 +193,7 @@ Use one frozen project revision, one manifest and one run ID across the entire g
 
 The first worker runs users 1 and 3. The second runs user 2. Expect six completed iterations in total. User numbering continues across browser slots and executions. Dataset rows are divided by the same zero-based remainder. With per-iteration allocation, size each slice for its own busiest worker. Supply each index exactly once. A duplicate index repeats load and missing indices leave gaps. An unpartitioned worker runs the entire project.
 
-Every execution must have at least as many user slots (concurrency times browsers) as workers. Browser overrides, shared actions and variables, run hooks and tool declarations require a single worker. Partitioned runtime AI requires a managed broker and a shared release timestamp.
+Every execution must have at least as many user slots (concurrency times browsers) as workers. Browser overrides, run hooks and tool declarations require a single worker. Shared actions and shared variables require one worker or an explicit coordinator. The [inspected limits](journeys.md#check-a-packed-run-before-allocating-workers) distinguish these cases. Partitioned runtime AI requires a managed broker and a shared release timestamp.
 
 ### Time a distributed run
 

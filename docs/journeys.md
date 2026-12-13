@@ -1188,11 +1188,21 @@ node dist/cli.js project inspect library.json --frozen --revision REVISION --jso
 
 The check restores the archive into a private temporary directory and runs the same frozen compiler and structural checks as replay. It removes the temporary checkout on exit. A changed flow with an old lock fails even when the archive digest is valid. Recompile from reviewed source and pack again.
 
-Check `plan.coordination` before choosing a worker count. A frozen archive with `"coordination": "shared-v1"` needs one copy of the shared state for the whole run. Use one managed worker. This can still run many users. The [handoff example](../examples/journey/shared-workers.yaml) runs two users on one worker. A worker limit of one by itself can also mean the scenario has only one user.
+Check `plan.coordination` before choosing a worker count. A frozen archive with `"coordination": "shared-v1"` needs one copy of the shared state for the whole run. Use one worker unless the frozen plan and your managed release both support a coordinated group. A single worker can still run many users. The [handoff example](../examples/journey/shared-workers.yaml) runs two users on one worker. A worker limit of one by itself can also mean the scenario has only one user.
 
 Before packing, run `miniperf plan examples/journey/shared-workers.yaml --json` or call `project_validate` in the local MCP. Check each scenario for `coordination`. The indicator covers declared shared variables and shared actions, including actions inside branches and loops. It never includes queue names or shared values. A request body containing a key named `push` remains ordinary request data.
 
-Read `plan.executions` in order. A concurrency of three on two browsers contributes six users. `plan.users` totals the matrix across executions. `plan.maxWorkers` limits partitioning. Capacity still needs separate approval. For cloud execution, a project with shared actions, shared variables, hooks or project tools needs a single worker. Neither the [local](#share-a-queue-across-two-local-workers) nor [cross-host](#share-state-across-hosts-with-mutual-tls) SDK supervisor changes this limit. Inspect the browser flag even when an execution is labeled HTTP. A cookie transfer can require a browser.
+Read `plan.executions` in order. A concurrency of three on two browsers contributes six users. `plan.users` totals the matrix across executions. `plan.maxWorkers` limits partitioning. Capacity still needs separate approval. Projects with hooks or project tools need a single worker. The [local](#share-a-queue-across-two-local-workers) and [cross-host](#share-state-across-hosts-with-mutual-tls) SDK supervisors can coordinate a shared project independently of MaxoPerf. Inspect the browser flag even when an execution is labeled HTTP. A cookie transfer can require a browser.
+
+For shared state, `maxWorkers` stays at one for independent execution. A second field, `coordinatedMaxWorkers`, gives the ceiling with a coordinator. For example, the handoff project reports the following limits.
+
+```json
+{ "coordination": "shared-v1", "maxWorkers": 1, "coordinatedMaxWorkers": 2 }
+```
+
+The ceiling is the smallest user count across all executions, capped at 10,000. MiniPerf omits the second field when fewer than two users can participate in each execution, or when runtime AI, project hooks, tools or MCP servers prevent this kind of placement. If the field is missing, use `maxWorkers`. These limits come from inspection. Leave them out of your YAML.
+
+MaxoPerf also checks the synchronized start, installed coordinator and certified runner release. An uncertified deployment still requires one worker. If a group request fails, inspect the release and placement before changing the requested count.
 
 ```js
 import {inspectFrozenJourneyBundle} from '@maxoperf/miniperf';
