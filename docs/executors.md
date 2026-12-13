@@ -362,7 +362,7 @@ When `skip-on-failure: true` stops a journey, each remaining transaction sends a
 
 ### Selenium test data publication
 
-Generated Selenium journeys can publish and un-publish test data at the HTTP(S) endpoint in `settings.master_publish_url`. Use the structured action with a literal helper call.
+Generated Selenium journeys can publish and un-publish test data at the HTTP(S) endpoint in `settings.masterPublishUrl`. The spellings `master-publish-url` and `master_publish_url` also work. Use the structured action with a literal helper call.
 
 ```yaml
 actions:

@@ -1,47 +1,74 @@
 import {aliasFor, YamlKeyConflict} from './yaml-spelling.js';
 
 type Row = Record<string,unknown>;
-function mapping(value:unknown):value is Row {
-  return !!value && typeof value==='object' && !Array.isArray(value);
+type Rule = {
+  keys?:string[];
+  fields?:Record<string,Rule>;
+  values?:Rule;
+  items?:Rule;
+};
+
+// Only descend through MiniPerf grammar positions. Scenario names, headers,
+// request payloads, environment variables and plugin options are literal.
+const replay=['data-file','data-file-pattern','data-format','errors-file','phantom-full-log'];
+const scenario:Rule={keys:[
+  ...replay,'default-address','follow-redirects','retrieve-resources','think-time','data-sources',
+  'report-granularity','report-exclude-prefix','additional-args','additional-classpath','console-jar',
+  'force-parent-sample','generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime',
+  'retrieve-resources-regex','rte-config','rte-protocol','rte-server','skip-on-failure','store-cache',
+]};
+const control:Rule={keys:['max-vus','plugins-dir']};
+const execution:Rule={
+  keys:['hold-for','ramp-up','start-at','scenario-id','scenario-ref','load-source','live-control','cohort-control',
+    ...replay,'results-timeout','wait-for-file','bridge-url','fail-on-error','rc-file','testng-xml'],
+  fields:{'live-control':control,'cohort-control':control,scenario},
+};
+const settings:Rule={keys:['default-executor','artifacts-dir','check-interval','captureErrorBodies',
+  'ramp-up-exclude','sample-listeners','bridge-url']};
+const root:Rule={
+  keys:['cli-aliases','included-configs','locations-weighted','install-id'],
+  fields:{settings,cli:{fields:{linter:{keys:['ignored-warnings','lint-and-exit']}}},execution:{...execution,items:execution},scenarios:{values:scenario}},
+};
+
+function field(rule:Rule,name:string) {
+  const modifier = /^[~^$]/.test(name) ? name[0] : '';
+  const key=name.slice(modifier.length);
+  const canonical=rule===settings && (key==='masterPublishUrl' || key==='master-publish-url')
+    ? 'master_publish_url' : rule.keys?.find(candidate=>aliasFor(candidate)===key) ?? key;
+  const next=rule.fields && Object.hasOwn(rule.fields,canonical) ? rule.fields[canonical] : rule.values;
+  return {name:modifier+canonical,next};
 }
 
-// The load adapters use the original hyphenated field names internally. Only
-// convert options that belong to the workload wrapper. Never walk arbitrary
-// nested maps such as request payloads, headers, variables or plugin options.
-function normalize(row:Row, keys:string[]):Row {
-  const copy={...row};
-  for (const key of keys) {
-    const alternate=aliasFor(key);
-    if (!Object.hasOwn(row,alternate)) continue;
-    if (Object.hasOwn(row,key)) throw new YamlKeyConflict(key,alternate);
-    copy[key]=row[alternate];
-    delete copy[alternate];
+function normalize(input:unknown,rule?:Rule):unknown {
+  if (!rule || !input || typeof input!=='object') return input;
+  if (Array.isArray(input)) return rule.items ? input.map(item=>normalize(item,rule.items)) : input;
+  const names=new Map<string,string>();
+  return Object.fromEntries(Object.entries(input).map(([key,value])=>{
+    const {name,next}=field(rule,key);
+    if (name!==key && Object.hasOwn(input,name)) throw new YamlKeyConflict(name,key);
+    const previous=names.get(name);
+    if (previous!==undefined) throw new YamlKeyConflict(previous,key);
+    names.set(name,key);
+    return [name,normalize(value,next)];
+  }));
+}
+
+export function workloadExecution(input:unknown):unknown {return normalize(input,execution);}
+export function workloadKeys(input:Row):Row {return normalize(input,root) as Row;}
+
+// Resolve dotted overrides before mutating the merged document, including a
+// complete mapping supplied as the value. A later override replaces the same
+// option even when it uses a different spelling from the file.
+export function workloadOverride(path:string[]) {
+  let rule:Rule|undefined=root;
+  for (let i=0;rule && i<path.length;i++) {
+    if (/^-?\d+$/.test(path[i]) && rule.items) {
+      rule=rule.items;
+    } else {
+      const match=field(rule,path[i]);
+      path[i]=match.name;
+      rule=match.next;
+    }
   }
-  return copy;
-}
-
-function scenario(input:unknown) {
-  if (!mapping(input)) return input;
-  return normalize(input,['default-address','follow-redirects','retrieve-resources','think-time','data-sources','report-granularity','report-exclude-prefix']);
-}
-
-export function workloadExecution(input:unknown):unknown {
-  if (!mapping(input)) return input;
-  const row=normalize(input,['hold-for','ramp-up','start-at','scenario-id','scenario-ref','load-source','live-control','cohort-control']);
-  for (const key of ['live-control','cohort-control']) {
-    const control=row[key];
-    if (mapping(control)) row[key]=normalize(control,['max-vus','plugins-dir']);
-  }
-  if (mapping(row.scenario)) row.scenario=scenario(row.scenario);
-  return row;
-}
-
-export function workloadKeys(input:Row):Row {
-  const row=normalize(input,['cli-aliases','included-configs','locations-weighted','install-id']);
-  if (mapping(row.settings)) row.settings=normalize(row.settings,['default-executor','artifacts-dir','check-interval']);
-  if (row.execution!==undefined)
-    row.execution=Array.isArray(row.execution) ? row.execution.map(workloadExecution) : workloadExecution(row.execution);
-  if (mapping(row.scenarios))
-    row.scenarios=Object.fromEntries(Object.entries(row.scenarios).map(([name,value])=>[name,scenario(value)]));
-  return row;
+  return (value:unknown)=>normalize(value,rule);
 }

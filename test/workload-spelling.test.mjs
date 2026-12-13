@@ -54,3 +54,39 @@ test('includes and named overrides use native spelling without changing user nam
   assert.equal(result.config.settings['default-executor'],'jmeter');
   assert.deepEqual(result.config['included-configs'],['settings.yaml']);
 });
+
+test('capture opt-out survives files, overrides, and aliases without rewriting user data',async()=>{
+  const literal={captureErrorBodies:true,'capture-error-bodies':false};
+  const source={settings:{'capture-error-bodies':false,env:literal},execution:[{holdFor:'2s'}]};
+  const run=(overrides=[])=>compileConfig(['case.yaml'],{overrides,readSource:async()=>({path:'case.yaml',content:JSON.stringify(source)})});
+  assert.deepEqual((await run()).config.settings,{captureErrorBodies:false,env:literal});
+  const result=await run(['settings.captureErrorBodies=true','settings.capture-error-bodies=false',
+    'execution.0.holdFor=5s','settings.env.capture-error-bodies=true']);
+  assert.deepEqual(result.config.settings,{captureErrorBodies:false,env:{...literal,'capture-error-bodies':true}});
+  assert.deepEqual(result.config.execution,[{'hold-for':'5s'}]);
+  assert.deepEqual((await run(['settings={capture-error-bodies: false}'])).config.settings,{captureErrorBodies:false});
+  assert.deepEqual((await run(['settings.^capture-error-bodies='])).config.settings,{env:literal});
+  for(const settings of [literal,{'capture-error-bodies':false,captureErrorBodies:false}]){
+    await assert.rejects(config({settings}),/captureErrorBodies.*capture-error-bodies/);
+    await assert.rejects(run(['settings='+JSON.stringify(settings)]),/captureErrorBodies.*capture-error-bodies/);
+  }
+});
+
+test('replay, bridge and scenario aliases resolve at their actual grammar positions',async()=>{
+  const yaml={settings:{rampUpExclude:true,sampleListeners:[],bridgeUrl:'bridge',masterPublishUrl:'publisher'},
+    cli:{linter:{ignoredWarnings:[],lintAndExit:true}},
+    execution:[{dataFile:'old',resultsTimeout:'1s',waitForFile:'5s',scenario:{errorsFile:'errors'}}],
+    scenarios:{bridgeUrl:{dataFilePattern:'*.csv',additionalArgs:['arg']}}};
+  const source=async()=>({path:'test.yaml',content:JSON.stringify(yaml)});
+  const {config:result}=await compileConfig(['test.yaml'],{readSource:source,overrides:['execution.0.dataFile=new']});
+  assert.deepEqual(result.settings,{'ramp-up-exclude':true,'sample-listeners':[],'bridge-url':'bridge',master_publish_url:'publisher'});
+  assert.deepEqual(result.cli.linter,{'ignored-warnings':[],'lint-and-exit':true});
+  assert.deepEqual(result.execution,[{'data-file':'new','results-timeout':'1s','wait-for-file':'5s',scenario:{'errors-file':'errors'}}]);
+  assert.deepEqual(result.scenarios,{bridgeUrl:{'data-file-pattern':'*.csv','additional-args':['arg']}});
+  for(const name of ['master_publish_url','masterPublishUrl','master-publish-url']){
+    assert.deepEqual((await config({settings:{[name]:'publisher'}})).config.settings,{master_publish_url:'publisher'});
+    for(const other of ['master_publish_url','masterPublishUrl','master-publish-url']){
+      if(other!==name) await assert.rejects(config({settings:{[name]:'a',[other]:'b'}}),/not both/);
+    }
+  }
+});

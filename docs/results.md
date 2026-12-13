@@ -72,7 +72,23 @@ Selecting **Passed** in the terminal gives 19 transactions and p99 of 10 ms. The
 
 ## Failure evidence
 
-Supported local adapters capture and redact failed HTTP exchanges by default. To turn this off, set `settings.captureErrorBodies: false` as a YAML boolean, or pass `-o settings.captureErrorBodies=false`. The managed supervisor resolves the rendered capture flag before launching the runner. Retained exchanges appear in a saved inspection only when you request `--show-evidence`.
+Supported local adapters capture and redact failed HTTP exchanges by default. To turn this off, set `settings.captureErrorBodies: false` as a YAML boolean, or pass `-o settings.captureErrorBodies=false`. The alternate spelling `settings.capture-error-bodies` also works in YAML and dotted overrides. Use each option once per mapping. A CLI override replaces the file setting even if the spelling differs.
+
+```yaml
+settings:
+  captureErrorBodies: false
+```
+
+To disable capture for one local run and check a new result directory, use the following commands with a generated k6 request list.
+
+```sh
+miniperf -o settings.capture-error-bodies=false -o settings.artifactsDir=results-private load.yaml
+miniperf inspect results-private --filter=failed_error_code --show-evidence
+```
+
+Expect `evidence_retained: false` and an empty evidence array. Counts and failure criteria still include failed requests. The flag controls MiniPerf’s exchange snapshots. Native logs and source files can still contain sensitive data. Use a fresh directory for each run. Omit `--show-evidence` to keep retained exchanges out of inspection output.
+
+On a managed load worker the assignment determines capture. Check the MaxoPerf test setting and the assigned image’s capture capability before expecting bodies.
 
 The error stream groups failures by second and identity and records how many samples they represent. The separate evidence snapshot can contain the status, headers and bounded body text of a representative exchange. An error count of 100 does not imply 100 retained bodies. A missing body can mean the format never recorded it, capture was disabled, or the payload was unsuitable for text display. Use the error counts for rates and use the captured exchange to investigate a particular failure.
 
