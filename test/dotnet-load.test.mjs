@@ -77,6 +77,9 @@ public class Fixture {
   const rampMs=[...second][0]-[...first][0];
   assert.ok(rampMs>=900,'admissions must observe the whole-second native ramp');
   receipts[0].admissionSpacingMs=rampMs;
+  const single=await run('single',framework==='nunit'?{}:{iterations:1});
+  assert.deepEqual(single.counts,{passed:1,failed:1,skipped:1});
+  assert.equal(hits.length,1);
   const duration=await run('duration',{'hold-for':'1.9s'});
   assert.ok(duration.counts.passed>=1);assert.equal(duration.counts.failed,duration.counts.passed);
   assert.equal(duration.counts.skipped,duration.counts.passed);
@@ -102,4 +105,26 @@ test('native acknowledgement channel ignores test output and rejects duplicate c
   assert.deepEqual(sent.map(row=>row.Iteration),[1,2]);
   assert.throws(()=>scheduler.verify(),/Unexpected .NET suite acknowledgement/);
   process.emit('close');
+});
+
+test('single assembly selection preserves VSTest and requires matching framework metadata',async t=>{
+  const {standaloneAssembly}=await import('../dist/executors/functional/dotnet-load.js');
+  const dir=await mkdtemp(join(tmpdir(),'dotnet-selection-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const dll=join(dir,'Suite.dll'), deps=join(dir,'Suite.deps.json');
+  const choose=()=>standaloneAssembly('nunit',dll);
+  assert.equal(await choose(),false);
+  for (const invalid of ['{','null','{}','{"libraries":[]}']) {
+    await writeFile(deps,invalid);
+    await assert.rejects(choose(),/Invalid .NET dependency manifest/);
+  }
+  const manifest=(...packages)=>writeFile(deps,JSON.stringify({libraries:Object.fromEntries(packages.map(name=>[name,{}]))}));
+  await manifest('NUnit/4.1.0');
+  assert.equal(await choose(),true);
+  assert.equal(await standaloneAssembly('xunit',dll),false);
+  assert.equal(await standaloneAssembly('nunit',join(dir,'Suite.csproj')),false);
+  for(const adapter of ['Microsoft.NET.Test.Sdk/17.12.0','Microsoft.TestPlatform.TestHost/17.12.0','NUnit3TestAdapter/4.5.0','xunit.runner.visualstudio/3.0.2']){
+    await manifest('NUnit/4.1.0',adapter);
+    assert.equal(await choose(),false,adapter);
+  }
 });

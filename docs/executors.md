@@ -30,7 +30,7 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `pytest` | Python test file with pass, assertion failure, skip and setup failure | JUnit XML describes each case. Missing duration remains unavailable. |
 | `junit`, `testng` | JVM test classes | Native XML reports. The reader distinguishes recognizable assertion evidence from generic runtime errors. |
 | `mocha` | Node test suite, including a delayed final report | Mocha JSON records the native verdict and case duration. A runtime exception can remain unclassified. |
-| `nunit`, `xunit` | .NET project or compiled test assembly | TRX results preserve case identity, verdict and recorded duration. |
+| `nunit`, `xunit` | .NET project or compiled test assembly | VSTest writes TRX. [Standalone and scheduled assemblies](dotnet-load.md) emit native case records. |
 | `robot` | Robot suite with variables, tags and repeated iterations | Native output XML supplies case verdicts and nested keyword timings. The transaction view counts cases. Select the step tier to inspect executed keywords. |
 | `newman` | [Postman collection with variables](#run-a-postman-collection) | Newman JSON records HTTP response time and status separately from script assertions. |
 | `wdio` | WebdriverIO and ChromeDriver | The configured JUnit reporter supplies native case durations and verdicts. In Mocha suites, matching case observations identify Node and WebdriverIO matcher assertions. Untyped failures retain their native duration with an unknown failure subtype. |

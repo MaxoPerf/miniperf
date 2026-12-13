@@ -16,6 +16,32 @@ export function usesDotnetLoad(executor:string, load:Settings) {
     ['iterations','concurrency'].some(key=>load[key]!==undefined && load[key]!==1) ||
     ['ramp-up','hold-for'].some(key=>load[key]!==undefined && load[key]!==0));
 }
+
+/** Select before launch. Retrying an empty TRX run could repeat test side effects. */
+export async function standaloneAssembly(executor:string, script:string):Promise<boolean> {
+  if ((executor!=='nunit' && executor!=='xunit') || !/\.dll$/i.test(script)) return false;
+  const manifest=script.slice(0,-4)+'.deps.json';
+  let text:string;
+  try {
+    const info=await stat(manifest);
+    if (!info.isFile()) throw new Error('Expected a .NET dependency manifest file: '+manifest);
+    if (info.size>16*1024*1024) throw new Error('.NET dependency manifest exceeds 16 MiB');
+    text=await readFile(manifest,'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code==='ENOENT') return false;
+    throw error;
+  }
+  let metadata;
+  try { metadata=JSON.parse(text.replace(/^\uFEFF/,'')); }
+  catch { throw new Error('Invalid .NET dependency manifest: '+manifest); }
+  if (!metadata?.libraries || typeof metadata.libraries!=='object' || Array.isArray(metadata.libraries)) {
+    throw new Error('Invalid .NET dependency manifest: '+manifest);
+  }
+  const packages=Object.keys(metadata.libraries).map(id=>id.split('/')[0].toLowerCase());
+  const adapters=['microsoft.net.test.sdk','microsoft.testplatform.testhost','nunit3testadapter','xunit.runner.visualstudio'];
+  return packages.includes(executor) && !packages.some(id=>adapters.includes(id));
+}
+
 function natural(value:unknown, key:string) {
   const count=typeof value==='string' && /^\d+$/.test(value) ? Number(value) : value;
   if (typeof count!=='number' || !Number.isSafeInteger(count) || count<0 || count>2147483647) throw new Error(`Invalid .NET ${key}`);

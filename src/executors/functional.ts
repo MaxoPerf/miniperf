@@ -9,7 +9,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, resolve } from 'node:path';
 import { newmanExchange, newmanReporter, prepareNewmanReporter } from './functional/newman-evidence.js';
-import { prepareDotnetLoad, usesDotnetLoad } from './functional/dotnet-load.js';
+import { prepareDotnetLoad, standaloneAssembly, usesDotnetLoad } from './functional/dotnet-load.js';
 import {prepareTestng} from './functional/testng-source.js';
 import { prepareRobotIterations, robotLoad } from './functional/robot-iterations.js';
 import { readNewmanCase, readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
@@ -122,7 +122,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         if (wrappedTestng) testng = await prepareTestng(dir,script,cwd,command,settings,execution.scenario,load,context.signal);
         if (executor === 'apiritif' && execution.captureErrorBodies === true && !apiritifCapture)
           await context.emit({kind:'diagnostic',timestamp:Date.now(),executor,scenarioId,message:'Apiritif transport evidence requires a POSIX worker pipe'});
-        if (scheduledDotnet) {
+        if (scheduledDotnet || (settings.testFilter === undefined && await standaloneAssembly(executor,script))) {
           if (settings.testFilter !== undefined) throw new Error('testFilter requires the single-run .NET test adapter');
           dotnet=await prepareDotnetLoad(dir,script,command,load,{scenarioId,scenarioRef:execution.scenarioName,executor},context.signal,execution.artifactsDir);
         }

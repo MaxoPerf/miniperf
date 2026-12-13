@@ -22,7 +22,25 @@ The saved `case-events.ndjson` records each native terminal verdict, worker admi
 
 A completed scheduled assembly with failed assertions exits 0 unless a configured criterion fails. A failed criterion exits 3. An empty, interrupted or failed native host cannot claim successful completion. A stop request closes worker admission, allows an active iteration up to three seconds to finish, and preserves completed callbacks.
 
-Single-run projects, assemblies and `testFilter` use the existing VSTest/TRX path. Scheduled runs accept compiled assemblies. Build a single target framework first. The qualified fixtures use .NET 8 on Linux with NUnit 4 and xUnit v2. HTTP capture is unavailable for these case callbacks.
+## Run a standalone assembly once
+
+Keep the generated `CheckoutTests.deps.json` beside `CheckoutTests.dll`. For one invocation omit the schedule or set `iterations: 1`. MiniPerf reads the manifest before starting a test. When it lists the selected NUnit or xUnit package without a test SDK, test host or adapter, MiniPerf runs the assembly once through the native host. Check `case-events.ndjson` in the executor artifact directory. Set a failure criterion if failed assertions should fail CI.
+
+```yaml
+execution:
+  - executor: xunit
+    scenario: checkout
+scenarios:
+  checkout:
+    script: build/CheckoutTests.dll
+reporting:
+  - module: passfail
+    criteria: [fail>0]
+```
+
+Single-run projects, filtered runs with `testFilter`, assemblies with VSTest dependencies and assemblies without a matching manifest use VSTest and TRX. A malformed manifest fails before execution. MiniPerf never retries a missing TRX report with another host. Check that you copied the manifest from the same build and that the selected executor matches the assembly.
+
+Scheduled runs accept compiled assemblies. Build a single target framework first. The qualified fixtures use .NET 8 on Linux with NUnit 4 and xUnit v2. HTTP capture is unavailable for these case callbacks.
 
 ## Live assembly controls
 

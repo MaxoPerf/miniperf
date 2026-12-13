@@ -181,6 +181,11 @@ Review every target and action in the start form.
   `journey_ai_debug_control` with the same snapshot tool. Review the endpoint and
   use public fixture data. Masked screenshots can still disclose visible content.
 
+For a standalone NUnit or xUnit DLL, keep its matching `.deps.json` beside it.
+Use one invocation and inspect `case-events.ndjson`. A missing TRX file on the
+VSTest path does not prove that no tests ran. Check the dependencies and
+artifacts before considering a rerun.
+
 ## Explain results and consult an assistant
 
 Keep the exact step label from the run when filtering results. Generated labels
