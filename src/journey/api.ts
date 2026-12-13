@@ -8,7 +8,9 @@ import {bindAssignment,bindManifest,type Assignment} from './managed.js';
 import {liveDriver} from './live-compile.js';
 import {createTools} from './tools.js';
 import {compilationInputs,coordinationDigest} from './dependencies.js';
-import {resolve} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {previewJourneyBundle} from './exchange.js';
 import {beginCompilation,compileSteps,lockPath,type CompileOptions} from './compile.js';
 import {estimateRuntime,sharedBudget} from './decision-budget.js';
 import {tunnelNames} from './tunnels.js';
@@ -157,7 +159,13 @@ export async function compileJourney(path:string,options:CompileSettings) {
   return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated,...(suggestions?{suggestions}:{})};
 }
 
-export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'> & {freeRuntime?:FreeRuntimeOptions;runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment}) {
+export async function runJourney(path:string,options:Settings & Omit<Runtime,'provider'|'tunnel'> & {projectRevision?:string;freeRuntime?:FreeRuntimeOptions;runtimeProvider?:Runtime['provider'];allowGenerated?:boolean;assignment?:Assignment}) {
+  const revision=options.projectRevision;
+  if(revision!==undefined){
+    if(!options.frozen||options.assignment)throw Error('Project revision requires a local frozen run');
+    if(typeof revision!=='string'||!/^[a-f0-9]{64}$/.test(revision)||previewJourneyBundle(path).revision!==revision)
+      throw Error('Project revision mismatch. Review the current project before running.');
+  }
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   if(options.assignment?.partition!==undefined&&(!options.frozen||options.browsers!==undefined))
@@ -202,6 +210,17 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     throw Error(review+'Run with --frozen after review, or explicitly opt into --allow-generated.');
   }
   const datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition);
+  if(revision!==undefined){
+    if(previewJourneyBundle(path).revision!==revision)throw Error('Project revision changed during preparation');
+    const directory=resolve(options.directory);
+    await mkdir(dirname(directory),{recursive:true});
+    try {await mkdir(directory,{mode:0o700});}
+    catch(error){
+      if((error as NodeJS.ErrnoException).code==='EEXIST')throw Error('Use a new results directory for a revision-pinned run');
+      throw error;
+    }
+    await writeFile(join(directory,'project.revision'),revision,{flag:'wx',mode:0o600});
+  }
   return withTunnels(bundle,tunnels,signal,options.profile,async(tunnel,signal)=>{
     const session=options.freeRuntime?await admitFreeRuntime(bundle,options.freeRuntime,signal):undefined;
     try {

@@ -1017,3 +1017,46 @@ test('managed tunnels bind exact aliases, IDs and HTTPS origins through launch a
     assert.deepEqual(fields.publicEnv,publicEnv);
   }
 });
+
+test('frozen run pins the full project for CLI and agent uploads after a workspace edit',async t=>{
+  const setup=await fixture(t);
+  const {root,cli,state,push}=setup;
+  const file=join(root,'miniperf.yaml');
+  const source='version: 1\nscenarios:\n  cart:\n    steps:\n      - use: ./shop.yaml\n';
+  await writeFile(file,source);
+  await writeFile(join(root,'shop.yaml'),"steps:\n  - assert: '1 == 1'\n");
+  await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile','miniperf.yaml'],{cwd:root,timeout:15000});
+  const revision=await push();
+  const previous=structuredClone(state.source);
+  const {runJourney}=await import('../dist/index.js');
+  const sdk={signal:AbortSignal.timeout(15000),directory:join(root,'sdk'),projectRevision:revision,frozen:true};
+  assert.equal((await runJourney(file,sdk)).completed,1);
+  assert.equal(await readFile(join(root,'sdk','project.revision'),'utf8'),revision);
+  const run=(...options)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run','miniperf.yaml',
+    '--project-revision',revision,'--output','results','--json',...options],{cwd:root,timeout:15000});
+  await assert.rejects(run(),/frozen/i);
+  await writeFile(join(root,'shop.yaml'),"steps:\n  - assert: '1 == 2'\n");
+  await assert.rejects(run('--frozen'),/revision mismatch/i);
+  await assert.rejects(stat(join(root,'results')),{code:'ENOENT'});
+  await writeFile(join(root,'shop.yaml'),"steps:\n  - assert: '1 == 1'\n");
+  assert.equal(JSON.parse((await run('--frozen')).stdout).completed,1);
+  await assert.rejects(run('--frozen'),/new results directory/i);
+  const {digest}=await cli('upload-results','results');
+  const {call,preview,apply}=await agent(t,setup);
+  const pending=await preview('upload-results','results');
+  await writeFile(file,source+'# workspace edit\n');
+  const next=await cli('push');
+  await cli('push','--apply','--revision',next.revision,'--base',revision,'--base-sequence','1');
+  await assert.rejects(cli('upload-results','results'),/--at /);
+  await assert.rejects(cli('upload-results','results','--apply','--revision',next.revision,'--digest',digest),/--at /);
+  await apply(pending,true);
+  await call('cloud_preview',{action:'upload-results',path:'results'},true);
+  assert.equal(state.reports.size,0);
+  state.override=(req,res,send)=>req.method==='GET'&&req.url===route+'?revision='+revision?
+    send(200,previous):send(409,{});
+  const historic=await preview('upload-results','results',{at:revision});
+  assert.equal(historic.revision,revision);
+  assert.equal(historic.digest,digest);
+  await writeFile(join(root,'results','project.revision'),'invalid');
+  await assert.rejects(cli('upload-results','results'),/invalid project revision/i);
+});

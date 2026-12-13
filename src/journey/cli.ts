@@ -36,6 +36,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --profile NAME        Select configuration profile
   --worker-partition I/N  Managed frozen run with zero-based worker I of N
   --frozen              Require reviewed AI actions without recompiling
+  --project-revision SHA256  Check a local frozen project and pin its results for upload
   --provider NAME       Use the same provider for both phases
   --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
   --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
@@ -70,7 +71,7 @@ export async function journeyCommand(command:string,args:string[]) {
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
     explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
-    'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
+    'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
@@ -98,6 +99,7 @@ export async function journeyCommand(command:string,args:string[]) {
     if(!assignment||!match) throw Error('Expected managed worker partition INDEX/COUNT');
     assignment.partition={index:Number(match[1]),count:Number(match[2])};
   }
+  if(v['project-revision']!==undefined&&command!=='run')throw Error('Use --project-revision with run --frozen');
   if(v.expose&&assignmentFromEnv())throw Error('Managed assignments cannot expose local ports');
   if(v.live&&(v.preview||v.frozen))throw Error('Live compilation cannot use preview or frozen mode');
   if((v.tunnel||v.expose)&&command!=='run'&&!v.live)throw Error('Use tunnel bindings with run or compile --live');
@@ -206,7 +208,7 @@ export async function journeyCommand(command:string,args:string[]) {
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
         terminal?.refresh();
-        const report=await runJourney(file,{...settings,assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
+        const report=await runJourney(file,{...settings,projectRevision:v['project-revision'],assignment,controls,drainSignal:drain?.signal,directory,profile:v.profile,allowGenerated:v['allow-generated'],
           onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
             receipt.path+' · user '+receipt.userId+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
           sample:v.json?undefined:s=>{

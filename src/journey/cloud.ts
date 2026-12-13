@@ -1,7 +1,7 @@
 import {parseArgs} from 'node:util';
 import {z} from 'zod';
 import {checked,journeyBundle,restoreJourney} from './exchange.js';
-import {externalReport} from './local-report.js';
+import {type externalReport,localReportSource} from './local-report.js';
 
 const help=`miniperf cloud push [project.yaml] [--apply --revision SHA256 --base new|PREVIOUS_SHA256 [--base-sequence N]]
 miniperf cloud pull [--at REVISION] [--apply --revision SHA256 --output NEW_DIRECTORY]
@@ -216,11 +216,14 @@ export async function cloudCommand(args:string[]):Promise<number> {
     throw Error('Use --base-sequence with the positive sequence from the push preview for an existing project.');
   const cloud=cloudTarget(v);
   const local=direction==='push'||direction==='diff'||action==='sync'?journeyBundle(path??'miniperf.yaml'):null;
-  const report=direction==='upload-results'?await externalReport(path):null;
+  const source=direction==='upload-results'?await localReportSource(path):null;
+  const report=source?.report;
   const remote=await cloud.read();
   const base=remote?.summary.revision??'new';
   const revision=(direction==='pull'||report?remote:local)?.summary.revision;
   if(!revision) throw Error('Cloud project not found. Check the destination or push a project first.');
+  if(source?.revision&&source.revision!==revision)
+    throw Error('Results belong to a different project revision. Review with --at '+source.revision+' or push that project first.');
   if(v.revision!==undefined&&revision!==v.revision) throw Error('Project revision changed. Preview again before applying.');
   const summary={action,direction,...(direction==='push'?{baseSequence:remote?.sequence}:{}),destination:cloud.destination,base,revision,...(v.at?{selectedRevision:v.at}:{}),apply:v.apply??false,startsTest:false};
   function show(detail:ReturnType<typeof manifest> & ReturnType<typeof changes> & {

@@ -24,8 +24,9 @@ async function evidence(root:string) {
   check(await realpath(root)===root,'symlink in results path');
   const before=await lstat(root,{bigint:true});
   check(before.isDirectory(),'expected a results directory');
-  let entries=0;
+  let entries=0,hasRevision=false;
   for await(const entry of await opendir(root)) {
+    if(entry.name==='project.revision')hasRevision=true;
     check(++entries<=4096,'too many directory entries');
     check(!entry.isSymbolicLink(),'symlink in results directory');
     check(!entry.name.endsWith('.ldjson') || [kpis,errors].includes(entry.name) ||
@@ -53,10 +54,12 @@ async function evidence(root:string) {
     } finally {await handle.close();}
   }
   const metrics=await read(kpis),failures=await read(errors);
+  const revision=hasRevision?(await read('project.revision')).toString('utf8'):undefined;
+  check(revision===undefined||/^[0-9a-f]{64}$/.test(revision),'invalid project revision');
   for(const [file,snapshot] of snapshots) unchanged(snapshot,await lstat(file,{bigint:true}));
   unchanged(before,await lstat(root,{bigint:true}));
   check(await realpath(root)===root,'results path changed');
-  return {metrics,failures};
+  return {metrics,failures,revision};
 }
 
 const count=z.int().positive().max(100000); // LdjsonWriter's maximum buffered samples per bucket.
@@ -270,9 +273,15 @@ function compare(a:string,b:string) {return a<b?-1:a>b?1:0;}
 
 /** Content identity covers the portable, redacted projection only. It never authenticates the run. */
 export async function externalReport(directory:string) {
+  return (await localReportSource(directory)).report;
+}
+
+// The optional local pin prevents accidental reassignment. It is never authentication evidence.
+export async function localReportSource(directory:string) {
   try {
     check(directory.trim(),'expected a results directory');
-    return build(await evidence(resolve(directory)));
+    const source=await evidence(resolve(directory));
+    return {report:build(source),revision:source.revision};
   } catch(error) {
     if(error instanceof InvalidReport) throw error;
     // Filesystem, parser and schema errors may include source paths or arbitrary private text.

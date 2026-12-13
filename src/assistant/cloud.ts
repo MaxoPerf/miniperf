@@ -4,7 +4,7 @@ import type {z} from 'zod';
 import {cloudSchemas} from '../schemas/mcp-cloud.js';
 import {changes,cloudTarget,manifest,type CloudScope} from '../journey/cloud.js';
 import {journeyBundle,restoreJourney} from '../journey/exchange.js';
-import {externalReport} from '../journey/local-report.js';
+import {localReportSource} from '../journey/local-report.js';
 import type {AssistantService} from './service.js';
 
 const schemaVersion='1.0.0' as const;
@@ -29,7 +29,8 @@ async function prepare(service:AssistantService,scope:CloudScope,input:Request,s
   if(!remote&&(action==='pull'||action==='upload-results'))throw new ReviewError('Project revision not found.');
   const file=await service.transferPath(path,action);
   if(action==='upload-results'){
-    const report=await externalReport(file);
+    const {report,revision}=await localReportSource(file);
+    if(revision&&revision!==base)throw new ReviewError('Results belong to another project revision. Preview upload-results with at set to '+revision+'.');
     return {
       summary:{...target,revision:base,digest:report.contentSha256,transactions:report.transaction.count,
         steps:report.step.count,requests:report.request.count,provenance:'external',trusted:false},

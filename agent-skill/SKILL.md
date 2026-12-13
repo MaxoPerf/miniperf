@@ -310,6 +310,11 @@ or upload results. Inspect files and bindings before transfer. For a transfer,
 `cloud_apply` needs `--allow-writes`, the latest single-use preview ID within five
 minutes and human approval. Neither tool starts a managed test.
 
+For results intended for upload, run `miniperf run PROJECT --frozen --project-revision REVISION`
+with the reviewed hash from `project_manifest`. Keep the whole results directory.
+If the remote project changes, preview `upload-results` with `at` set to the original
+revision. Never remove the pin to bypass a mismatch. Results remain external.
+
 For an authorized CLI launch, register the uploaded revision with `miniperf cloud register`.
 Preview `miniperf cloud run` with its review file, destination and fresh request key.
 Only after explicit approval of billable load repeat with `--apply --authorize-load --confirm DIGEST`.

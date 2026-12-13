@@ -356,6 +356,10 @@ The live driver checks the evaluator’s declared vision capability and tool tru
 
 The same runtime evaluator checks screenshots, node identity and actionability in both passes. Playwright masks form controls and marked private content during capture. MiniPerf fills those rectangles and one extra CSS pixel on each side with opaque black in the PNG before inference and comparison. This covers the fringe Chrome can paint around a character or control. A change to a visible pixel outside the padded masks still invalidates an action. Inspect the rest of the page before sharing it with a provider. The masks cannot identify every sensitive value on a page. During live compilation it also checks the YAML revision around inference and before a mutation. A changed source produces `RUNTIME_AI_SOURCE_CHANGED`. Each live compile has its own budget. A free session opens on the first runtime visit, admits only runtime instructions and closes on success or error. See the [mixed example](../examples/journey/mixed.yaml).
 
+## Check a local run against a reviewed project
+
+With `projectRevision`, [runJourney](../src/journey/api.ts) compares the portable manifest before planning and after preparation. A matching local frozen run creates a fresh results directory and writes `project.revision` before execution. [Report import](../src/journey/local-report.ts) reads the optional pin with the same file identity and change checks as the metrics. CLI and MCP compare it to the selected snapshot before uploading. The server still receives the original external report format. Older results and runs without a pin need manual revision checks. A local file cannot prove execution or protect against deliberate editing.
+
 ## Follow a cloud transfer through MCP
 
 The stdio host fixes the origin, account, project, name and token variable at startup. The CLI and agent use the same cloud transport, bundle validation, restoration and report aggregator. The transport rejects redirects. The destination appears in the preview and confirmation. Tool inputs cannot change it.

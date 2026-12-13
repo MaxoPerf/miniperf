@@ -1306,6 +1306,35 @@ node dist/cli.js cloud sync examples/journey/miniperf.yaml "${target[@]}" --dire
 
 Use sync with an explicit push or pull direction to compare both copies before transferring. Review the downloaded code and restore local secret bindings before running it.
 
+### Pin a local run to a project revision
+
+For the library example, start `node examples/journey/server.mjs` in another terminal, install Chrome and review [the local tool](../examples/journey/catalog.mjs) before trusting it. Compile first, then inspect the project manifest. Use its full `revision` for `REVISION`. Pick a new results directory for each pinned run.
+
+```bash
+node dist/cli.js compile examples/journey/miniperf.yaml
+node dist/cli.js project pack examples/journey/miniperf.yaml --json
+node dist/cli.js run examples/journey/miniperf.yaml --frozen --trust-tools --project-revision REVISION --json
+```
+
+The SDK accepts the same pin. Pass the hash you reviewed, including changes to flows, datasets and locks.
+
+```js
+import { runJourney } from '@maxoperf/miniperf';
+
+const report = await runJourney('examples/journey/miniperf.yaml', {
+  frozen: true,
+  projectRevision: 'REVISION',
+  trustTools: true,
+  directory: 'library-results',
+  signal: AbortSignal.timeout(60000)
+});
+console.log(report.directory);
+```
+
+If another writer updates the cloud project, keep the original results directory intact. Add `--at REVISION` to both upload commands below to select the original snapshot. For MCP, set `at` on `cloud_preview`. A mismatched revision stops the transfer. The local `project.revision` file contains only the source hash. It cannot certify the run or its environment.
+
+### Upload local results
+
 To share a completed local test, check that the destination revision matches the project you ran. Replace RESULTS_DIRECTORY with its output directory and DIGEST with the report hash from the first command.
 
 ```bash
