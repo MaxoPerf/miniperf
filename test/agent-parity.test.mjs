@@ -149,19 +149,22 @@ test('MCP validates dataset capacity without returning names or row contents',as
   });
 });
 
-test('each declared multiword journey key has both spellings in the editor and an explicit runtime mapping',async()=>{
-  const {aliasFor,normalizeProjectKeys}=await import('../dist/journey/yaml-keys.js');
-  const {normalizeTiming}=await import('../dist/journey/timing-keys.js');
-  const schema=JSON.parse(await read('schemas/journey-v1.schema.json'));
+// Walk both grammars through the same nested structures so new workload
+// options inside alternatives and lists get the same coverage as journeys.
+function checkYamlKeys(schema,aliasFor,runtime){
   let count=0;
   function walk(node,wrap,refs=new Set()){
     if(!node||typeof node!=='object')return;
     if(node.$ref){
       if(refs.has(node.$ref))return;
-      walk(schema.$defs[node.$ref.split('/').at(-1)],wrap,new Set([...refs,node.$ref]));
+      assert.ok(node.$ref.startsWith('#/'),node.$ref);
+      const target=node.$ref.slice(2).split('/').reduce((value,part)=>value[part.replaceAll('~1','/').replaceAll('~0','~')],schema);
+      assert.ok(target,node.$ref);
+      walk(target,wrap,new Set([...refs,node.$ref]));
     }
     for(const key of ['anyOf','oneOf','allOf'])for(const option of node[key]??[])walk(option,wrap,refs);
     for(const key of ['if','then','else'])walk(node[key],wrap,refs);
+    for(const child of Object.values(node.patternProperties??{}))walk(child,value=>wrap({sample:value}),refs);
     walk(node.items,value=>wrap([value]),refs);
     walk(node.additionalProperties,value=>wrap({sample:value}),refs);
     for(const [name,child] of Object.entries(node.properties??{})){
@@ -169,18 +172,28 @@ test('each declared multiword journey key has both spellings in the editor and a
       if(name!==alias){
         count++;
         assert.deepEqual(node.properties[alias],child,name);
-        const normalize=input=>{
-          const project=normalizeProjectKeys(wrap(input));
-          if(project.execution)project.execution=project.execution.map(normalizeTiming);
-          return project;
-        };
+        const normalize=input=>runtime(wrap(input));
         assert.deepEqual(normalize({[name]:1}),normalize({[alias]:1}),name);
-        assert.throws(()=>normalize({[name]:1,[alias]:1}),/not both/,name);
+        for(const second of [1,2])
+          assert.throws(()=>normalize({[name]:1,[alias]:second}),/not both/,name);
       }
       walk(child,value=>wrap({[name]:value}),refs);
     }
   }
   walk(schema,value=>value);
+  return count;
+}
+
+test('each declared multiword journey key has both spellings in the editor and an explicit runtime mapping',async()=>{
+  const {aliasFor,normalizeProjectKeys}=await import('../dist/journey/yaml-keys.js');
+  const {normalizeTiming}=await import('../dist/journey/timing-keys.js');
+  const schema=JSON.parse(await read('schemas/journey-v1.schema.json'));
+  const normalize=input=>{
+    const project=normalizeProjectKeys(input);
+    if(project.execution)project.execution=project.execution.map(normalizeTiming);
+    return project;
+  };
+  const count=checkYamlKeys(schema,aliasFor,normalize);
   assert.ok(count>100);
 });
 
@@ -192,17 +205,16 @@ test('declared workload control keys have equivalent spellings and reject duplic
   assert.ok(controls.length>=4);
   for(const id of new Set(controls.map(item=>item.id))){
     const latest=controls.filter(row=>row.id===id).sort((a,b)=>b.version.localeCompare(a.version,'en',{numeric:true}))[0];
-    function check(shape,wrap){
-      for(const [key,child] of Object.entries(shape.properties??{})){
-        const alias=aliasFor(key);
-        if(alias!==key){
-          assert.deepEqual(shape.properties[alias],child,id+' '+key);
-          assert.deepEqual(workloadExecution(wrap({[key]:1})),workloadExecution(wrap({[alias]:1})),id+' '+key);
-          assert.throws(()=>workloadExecution(wrap({[key]:1,[alias]:1})),/not both/);
-        }
-        check(child,value=>wrap({[key]:value}));
-      }
-    }
-    check(latest.schema,value=>value);
+    assert.ok(checkYamlKeys(latest.schema,aliasFor,workloadExecution)>0,id);
   }
+});
+
+test('a future nested option cannot pass parity with only one spelling or no runtime support',async()=>{
+  const {aliasFor}=await import('../dist/yaml-spelling.js');
+  const properties={retryDelay:{type:'number'}};
+  const schema={anyOf:[{items:{$ref:'#/$defs/step'}}],$defs:{step:{properties}}};
+  assert.throws(()=>checkYamlKeys(schema,aliasFor,value=>value),/retryDelay/);
+  properties['retry-delay']=properties.retryDelay;
+  assert.throws(()=>checkYamlKeys(schema,aliasFor,value=>value),/retryDelay/);
+  assert.throws(()=>checkYamlKeys(schema,aliasFor,()=>({})),/Missing expected exception/);
 });
