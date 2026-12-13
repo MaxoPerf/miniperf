@@ -13,7 +13,10 @@ type Rule = {
 // Only descend through MiniPerf grammar positions. Scenario names, headers,
 // request payloads, environment variables and plugin options are literal.
 const replay=['data-file','data-file-pattern','data-format','errors-file','phantom-full-log'];
-const scenario:Rule={fields:{'data-sources':{items:{keys:['variable-names','random-order']}}},keys:[
+const transaction:Rule={keys:['force-parent-sample','include-timers']};
+const controller:Rule={...transaction};
+const requestList:Rule={items:controller};
+const scenario:Rule={fields:{requests:requestList,'data-sources':{items:{keys:['variable-names','random-order']}}},keys:[
   ...replay,'default-address','follow-redirects','retrieve-resources','think-time','data-sources',
   'report-granularity','report-exclude-prefix','additional-args','additional-classpath','console-jar',
   'force-parent-sample','generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime',
@@ -91,13 +94,18 @@ function field(rule:Rule,name:string) {
   const key=name.slice(modifier.length);
   const canonical=rule===settings && (key==='masterPublishUrl' || key==='master-publish-url')
     ? 'master_publish_url' : rule.keys?.find(candidate=>aliasFor(candidate)===key) ?? key;
-  const next=rule.fields && Object.hasOwn(rule.fields,canonical) ? rule.fields[canonical] : rule.values;
+  // Only controller do lists recurse. Keep the public grammar snapshot acyclic.
+  const next=rule===controller && key==='do' ? requestList : rule.fields && Object.hasOwn(rule.fields,canonical) ? rule.fields[canonical] : rule.values;
   return {name:modifier+canonical,next};
 }
 
-function normalize(input:unknown,rule?:Rule):unknown {
+function normalize(input:unknown,rule?:Rule,depth=0):unknown {
   if (!rule || !input || typeof input!=='object') return input;
-  if (Array.isArray(input)) return rule.items ? input.map(item=>normalize(item,rule.items)) : input;
+  if(rule===controller){
+    if(!Object.hasOwn(input,'transaction'))return input;
+    if(++depth>=64)throw Error('Recursive or deeply nested transaction');
+  }
+  if (Array.isArray(input)) return rule.items ? input.map(item=>normalize(item,rule.items,depth)) : input;
   const options=moduleOptions(rule,input);
   if(options)return normalize(input,options);
   const names=new Map<string,string>();
@@ -107,7 +115,7 @@ function normalize(input:unknown,rule?:Rule):unknown {
     const previous=names.get(name);
     if (previous!==undefined) throw new YamlKeyConflict(previous,key);
     names.set(name,key);
-    return [name,normalize(value,next)];
+    return [name,normalize(value,next,depth)];
   }));
 }
 
@@ -118,6 +126,9 @@ export function workloadGrammar():Rule {return structuredClone(root);}
 export function workloadReporter<T extends {module:string}>(input:T):T {
   return normalize(input,reporter) as T;
 }
+// Transaction options are scoped to controller mappings. Request bodies
+// and arbitrary nested payloads may use the same keys as literal data.
+export function workloadTransaction(input:Row):Row {return normalize(input,transaction) as Row;}
 export function workloadExecution(input:unknown):unknown {return normalize(input,execution);}
 export function workloadKeys(input:Row,previous?:Row):Row {return normalize(input,grammar(input,previous)) as Row;}
 
@@ -126,12 +137,13 @@ export function workloadKeys(input:Row,previous?:Row):Row {return normalize(inpu
 // option even when it uses a different spelling from the file.
 export function workloadOverride(path:string[],config:Row) {
   let rule:Rule|undefined=grammar(config);
+  let current:unknown=config;
   for (let i=0;rule && i<path.length;i++) {
     if (/^-?\d+$/.test(path[i]) && rule.items) {
       rule=rule.items;
       // Only a known built-in owns these fields. A whole replacement item
       // chooses its own grammar from the incoming module declaration.
-      const items=config[path[0]];
+      const items=current;
       if(rule.byModule && i+1<path.length && Array.isArray(items))
         rule=moduleOptions(rule,items[Number(path[i])])??rule;
     } else {
@@ -139,6 +151,8 @@ export function workloadOverride(path:string[],config:Row) {
       path[i]=match.name;
       rule=match.next;
     }
+    current=current && typeof current==='object' ? (current as Row)[path[i]] : undefined;
+    if(rule===controller && i+1<path.length && (!current || typeof current!=='object' || !Object.hasOwn(current,'transaction')))rule=undefined;
   }
   return (value:unknown)=>normalize(value,rule);
 }

@@ -361,7 +361,12 @@ class NativeLoad implements LifecycleInstance {
     } else {
       const searchPaths = this.config.fileSearchPaths ?? [];
       if (!Array.isArray(searchPaths) || searchPaths.some(dir => typeof dir !== 'string')) throw new Error('Invalid JMeter file search paths');
-      let samplers = await prepareJmeterRequestTree(urlProfile?.scenario ?? scenario,mapping(this.config.scenarioCatalog,'scenarios'),{
+      // The local copy may have distributed properties stripped. Preserve
+      // its catalog identity for include cycles independently of scenario-ref.
+      const rootScenario=urlProfile?.scenario ?? scenario;
+      const catalog={...mapping(this.config.scenarioCatalog,'scenarios')};
+      for(const name of Object.keys(catalog))if(catalog[name]===this.config.scenario)catalog[name]=rootScenario;
+      let samplers = await prepareJmeterRequestTree(rootScenario,catalog,{
         mqttMinimumChecks:this.mqttChecks,
         projectDir:typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), fileSearchPaths:searchPaths,
         artifactsDir:this.dir, protocolArtifactsDir:root, protocolHandlers, signal:this.owner.signal, functionalMode:this.config.functionalMode === true,

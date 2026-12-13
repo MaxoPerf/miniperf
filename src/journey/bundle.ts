@@ -1,3 +1,4 @@
+import {requestLeaves} from '../executors/load/transaction-requests.js';
 import {workloadKeys} from '../workload-keys.js';
 import {parse as parseYaml} from 'yaml';
 import {createHash} from 'node:crypto';
@@ -173,9 +174,9 @@ export function loadProject(source:Buffer,entry:string){
         strings(scenario.headers);
         literalHeaders(scenario.headers,engine);
       }
-      for(const value of scenario.requests){
+      for(const value of requestLeaves(scenario.requests,engine,true)){
         const request=typeof value==='string'?{url:value}:value;
-        if(!record(request)||typeof request.url!=='string')invalid();
+        if(!record(request)||typeof request.url!=='string')return invalid();
         for(const [key,value] of Object.entries(request)){
           if(key==='headers')strings(value);
           else if(!['url','label','method','body'].includes(key)||typeof value!=='string')invalid();

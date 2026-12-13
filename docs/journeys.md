@@ -1003,6 +1003,34 @@ scenarios:
 
 For portable generated k6, use a URL string for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials, substitutions and execution `env`. To pack an authored k6 script instead, keep `script` in the scenario and omit `loadSource` from its execution.
 
+### Group requests in portable load tests
+
+In [the grouped example](../examples/mixed-load/grouped-requests.yaml), each iteration of the generated k6 test opens the catalog and fetches one book. You can group related actions and nest groups without changing request order.
+
+```yaml
+requests:
+  - transaction: Browse
+    do:
+      - url: /api/books
+        label: List books
+      - transaction: Read
+        do:
+          - url: /books/17
+            label: Book details
+            headers:
+              x-reader: detail
+```
+
+The archive preserves the YAML tree. Each worker checks every destination and header in that tree. Use literal, nonblank group names and nonempty `do` lists. The portable limit is 63 levels of grouping.
+
+| Engine | Execution with three users and four iterations |
+| --- | --- |
+| k6 with `loadSource: yaml` | 12 passes through the list, 24 requests. Only requests produce timings. |
+| Locust | 12 requests in total. Groups consume no extra request slots. |
+| JMeter | 12 passes through the list, 24 requests. Each named group becomes a transaction controller. |
+
+For JMeter, set `includeTimers: true` to include timers in controller duration or `forceParentSample: true` to report a parent sample. The alternate spellings are `include-timers` and `force-parent-sample`. Omit these flags for k6 and Locust. When switching to JMeter or Locust, remove `loadSource`.
+
 ### Share an origin across requests
 
 In portable generated JMeter, k6 and Locust scenarios, set `defaultAddress` beside `requests` to choose one origin. The example resolves `/api/books` to `http://127.0.0.1:41417/api/books`. Changing the origin moves both requests together. Existing lists of absolute HTTP or HTTPS URLs work without `defaultAddress`.
@@ -1166,7 +1194,7 @@ To try the example locally, install [Locust](executors.md#run-a-locust-request-l
 - Set `executor: locust`, a unique scenario name, and positive integer `concurrency` and `iterations` on each execution. A load plan accepts up to 100 executions and 10,000 users in total. Every worker needs at least one user per scenario.
 - Give the scenario a nonempty `requests` list. Use an absolute HTTP or HTTPS URL or a [path under `defaultAddress`](#share-an-origin-across-requests) for a GET, or a mapping with `url` and optional `method`, `label`, `body`, and `headers`. Omit credentials and fragments from URLs. Choose GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS.
 - Use nonblank labels, text bodies, and string header values. Keep header names unique regardless of case. Avoid leading whitespace and line breaks in values. Leave credentials, cookies, environment settings, and variable substitutions out of the project.
-- Keep Python scripts, assertions, transactions, and custom timing in a [local Locust configuration](executors.md#run-a-locust-request-list). Portable Locust accepts only generated request lists. Add JMeter and k6 as separate executions in the same load plan.
+- Keep Python scripts, assertions and custom timing in a [local Locust configuration](executors.md#run-a-locust-request-list). Portable Locust accepts only generated request lists. Add JMeter and k6 as separate executions in the same load plan.
 
 The default Locust deadline is ten seconds. Local runs stop at the first limit. A managed run that ends below its request budget fails even if Locust exits successfully. Reduce the budget if the target needs more time.
 

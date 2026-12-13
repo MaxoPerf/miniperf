@@ -66,6 +66,8 @@ error responses. Use a positive `http-code` check for an expected 404.
 
 ## Inspect and repair YAML
 
+Preserve `transaction` and its ordered `do` list when editing load projects. Generated k6 and Locust run the leaves, while JMeter retains transaction controllers. Count Locust iterations as request slots. For portable test plans, check every nested request against the configured origin before packing.
+
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's
 spelling in edits and use exact source paths. Reject both spellings in one mapping,
 even with equal values. Never rename user data, headers, tool arguments, enum

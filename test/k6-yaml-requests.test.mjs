@@ -13,7 +13,7 @@ const exec = promisify(execFile);
 const cli = resolve('dist/cli.js');
 const payload = '{"sku":"blue","quantity":2}';
 
-async function fixture(t) {
+async function fixture(t,grouped=false) {
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-k6-requests-'));
   t.after(() => rm(dir, {recursive:true, force:true}));
   const env = {...process.env,HOME:dir};
@@ -37,6 +37,10 @@ async function fixture(t) {
       {label:'Order', url:'/order', method:'POST', headers:{'x-scope':'order'}, body:payload},
     ],
   };
+  if(grouped){
+    const [first,second]=checkout.requests;
+    checkout.requests=[{transaction:'Shop',do:[first,{transaction:'Cart',do:[second]}]}];
+  }
   async function run(name, load, settings={}) {
     const out = join(dir, name);
     const scenario={...checkout};
@@ -60,12 +64,13 @@ async function fixture(t) {
 for (const [name, load, total] of [
   ['camelCase YAML', {loadSource:'yaml', concurrency:3}, 6],
   ['explicit YAML', {'load-source':'yaml', concurrency:3}, 6],
+  ['nested transactions', {loadSource:'yaml', concurrency:2}, 4],
   ['implicit global', {concurrency:2}, 2],
 ]) {
   test('generated k6 requests honor the '+name+' iteration budget and header scope', {
     skip:!process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to real k6', timeout:30000,
   }, async t => {
-    const {received,run} = await fixture(t);
+    const {received,run} = await fixture(t,name==='nested transactions');
     const out = await run('results', load, {path:process.env.MINIPERF_K6_PATH});
     assert.equal(received.length, total*2);
     const rows = (await readFile(join(out,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(JSON.parse);

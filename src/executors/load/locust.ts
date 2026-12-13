@@ -1,3 +1,4 @@
+import {requestLeaves} from './transaction-requests.js';
 import {readFile,stat} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {durationMs,isObject,mapping} from '../../plan.js';
@@ -40,21 +41,6 @@ function address(value:unknown){
   return value;
 }
 
-// The flat Locust generator treats transactions as request groups. It
-// never emits a second timing for the surrounding transaction.
-function* flatten(items:unknown[],parents=new Set<object>()):Generator<unknown> {
-  if(parents.has(items)||parents.size>=64)throw Error('Recursive or deeply nested Locust transaction');
-  parents.add(items);
-  for(const item of items){
-    if(isObject(item)&&Object.hasOwn(item,'transaction')){
-      only(item,['transaction','do'],'transaction');
-      if(typeof item.transaction!=='string'||!item.transaction||!Array.isArray(item.do)||!item.do.length)
-        throw Error('Locust transactions require a name and a nonempty do list');
-      yield* flatten(item.do,parents);
-    }else yield item;
-  }
-  parents.delete(items);
-}
 
 export async function locustPlan(config:Fields,scenario:Fields,project:string){
   const count=(input:unknown,name:string)=>{
@@ -92,7 +78,7 @@ export async function locustPlan(config:Fields,scenario:Fields,project:string){
   const defaults=headers(scenario.headers);
   if(!flag(scenario.keepalive,true,'keepalive'))defaults.connection='close';
   const requests=[];
-  for(const value of flatten(scenario.requests)){
+  for(const value of requestLeaves(scenario.requests,'Locust')){
     const req=typeof value==='string'?{url:value}:mapping(value,'Locust request');
     only(req,['url','label','method','headers','body','body-file','timeout','think-time','assert','follow-redirects'],'request');
     const url=req.url;

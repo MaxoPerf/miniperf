@@ -1,3 +1,4 @@
+import {workloadTransaction} from '../workload-keys.js';
 import {jmeterProtocolHandlers} from '../builtin-modules.js';
 import { markupExtractors } from './load/jmeter-markup.js';
 import { mqttSampler, type MqttCheckResults } from './load/jmeter-mqtt.js';
@@ -206,10 +207,11 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
     return list.map((item, index) => {
       const request: Obj = typeof item === 'string' ? {url:item} : mapping(item,`${name}[${index}]`);
       if ('transaction' in request) {
-        only(request,['transaction','do','include-timers','force-parent-sample'],'transaction');
-        const properties = bool('TransactionController.parent',flag(request['force-parent-sample'],parentSamples,'force-parent-sample'))
-          + bool('TransactionController.includeTimers',flag(request['include-timers'],false,'include-timers'));
-        return element('TransactionController','TransactionControllerGui',text(request.transaction,'transaction'),properties,compile(request.do,'transaction.do'));
+        const group=workloadTransaction(request);
+        only(group,['transaction','do','include-timers','force-parent-sample'],'transaction');
+        const properties = bool('TransactionController.parent',flag(group['force-parent-sample'],parentSamples,'force-parent-sample'))
+          + bool('TransactionController.includeTimers',flag(group['include-timers'],false,'include-timers'));
+        return element('TransactionController','TransactionControllerGui',text(group.transaction,'transaction'),properties,compile(group.do,'transaction.do'));
       }
       if ('if' in request) {
         only(request,['if','then','else'],'if');

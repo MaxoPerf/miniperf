@@ -243,7 +243,7 @@ test('every registered workload option normalizes both spellings and rejects col
     for(const [key,child] of Object.entries(rule.fields??{}))
       visit(child,[...path,key],value=>wrap({[key]:value}));
     if(rule.values) visit(rule.values,[...path,'myScenario'],value=>wrap({myScenario:value}));
-    if(rule.items) visit(rule.items,[...path,'0'],value=>wrap([value]));
+    if(rule.items) visit(rule.items,[...path,'0'],value=>wrap([path.at(-1)==='requests'?{transaction:'Shop',...value}:value]));
     for(const [module,options] of Object.entries(rule.byModule??{}))
       visit(options,path,value=>wrap({module,...value}));
   }

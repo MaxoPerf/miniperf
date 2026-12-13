@@ -202,3 +202,63 @@ test('portable default-address cannot be attached to a native k6 script',async t
   await writeFile(file,stringify(config));
   assert.throws(()=>previewJourneyBundle(file));
 });
+
+for(const executor of ['k6','locust','jmeter']){
+  test(executor+' preserves transaction trees and checks every nested leaf before packaging',async t=>{
+    const {file,archive}=await workspace(t);
+    const config=project(executor);
+    const scenario=config.scenarios.catalog;
+    scenario.defaultAddress='https://shop.invalid';
+    scenario.requests=[{transaction:'Shop',do:['/one',{transaction:'Buy',do:[{url:'/two',headers:{'X-Shop':'detail'}}]}]}];
+    const source=stringify(config);
+    await writeFile(file,source);
+    const review=previewJourneyBundle(file);
+    await packJourney(file,archive,review.revision);
+    const {plan}=await inspectFrozenJourneyBundle(archive,review.revision);
+    assert.equal(plan.executions[0].iterations,4);
+    assert.equal(Buffer.from(JSON.parse(await readFile(archive,'utf8')).files['shop.yaml'],'base64').toString(),source);
+    for(const bad of [{url:'https://other.invalid/two'},{url:'/two',headers:{'X-Invalid':'\nbad'}},
+      {transaction:'',do:['/two']},{transaction:'Empty',do:[]},{transaction:'Extra',do:['/two'],url:'/bypass'},
+      {transaction:'${dynamic}',do:['/two']}]){
+      scenario.requests[0].do[1].do=[bad];
+      await writeFile(file,stringify(config));
+      assert.throws(()=>previewJourneyBundle(file),Error,JSON.stringify(bad));
+    }
+  });
+}
+
+test('one group around /one and /two stays hierarchical only in the JMeter plan',async()=>{
+  const {parseRequests}=await import('../dist/executors/load/http-requests.js');
+  const {locustPlan}=await import('../dist/executors/load/locust.js');
+  const {jmeterRequestTree}=await import('../dist/executors/jmeter-dsl.js');
+  const scenario={'default-address':'https://shop.invalid',requests:[{transaction:'Shop',do:['/one','/two']}]};
+  const source=structuredClone(scenario);
+  assert.deepEqual(parseRequests(scenario).map(r=>r.label),['/one','/two']);
+  const locust=await locustPlan({iterations:2},scenario,'.');
+  assert.deepEqual(locust.requests.map(r=>r.args.name??r.args.url),['/one','/two']);
+  const tree=jmeterRequestTree(scenario);
+  assert.deepEqual([...tree.matchAll(/<(TransactionController|HTTPSamplerProxy) [^>]*testname="([^"]+)"/g)].map(m=>m.slice(1)),
+    [['TransactionController','Shop'],['HTTPSamplerProxy','/one'],['HTTPSamplerProxy','/two']]);
+  assert.equal((tree.match(/<TransactionController /g)??[]).length,1);
+  assert.deepEqual(scenario,source);
+});
+
+test('portable groups bound depth and keep controller settings specific to JMeter',async t=>{
+  const {file}=await workspace(t);
+  const config=project('jmeter');
+  const scenario=config.scenarios.catalog;
+  const group={transaction:'Buy',do:[url],includeTimers:true,forceParentSample:true};
+  const pack=async()=>{await writeFile(file,JSON.stringify(config));return previewJourneyBundle(file);};
+  scenario.requests=[group];
+  await pack();
+  group['include-timers']=true;
+  await assert.rejects(pack(),/not both/);
+  delete group['include-timers'];
+  config.execution[0].executor='locust';
+  await assert.rejects(pack(),/Unsupported Locust transaction/);
+  scenario.requests=[url];
+  for(let i=0;i<63;i++)scenario.requests=[{transaction:'Group',do:scenario.requests}];
+  await pack();
+  scenario.requests=[{transaction:'Too deep',do:scenario.requests}];
+  await assert.rejects(pack(),/deeply nested/);
+});

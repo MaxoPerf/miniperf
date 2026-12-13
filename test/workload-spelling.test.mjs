@@ -162,3 +162,13 @@ test('every executor with independent case scheduling accepts either isolation k
     await assert.rejects(config({modules:{[name]:{caseIsolation:true,'case-isolation':true}}}),/not both/);
   }
 });
+
+test('nested transaction override changes one controller without recasing user payloads',async()=>{
+  const body={includeTimers:1,'include-timers':2,transaction:'literal'};
+  const source={scenarios:{shop:{requests:[{transaction:'Shop',do:[{transaction:'Buy',includeTimers:false,
+    forceParentSample:false,do:[{url:'/order',body}]}]}]}}};
+  const {config}=await compileConfig(['run.yml'],{readSource:async()=>({path:'run.yml',content:JSON.stringify(source)}),
+    overrides:['scenarios.shop.requests.0.do.0.includeTimers=true','scenarios.shop.requests.0.do.0.force-parent-sample=true']});
+  assert.deepEqual(config.scenarios.shop.requests[0].do[0],{transaction:'Buy','include-timers':true,
+    'force-parent-sample':true,do:[{url:'/order',body}]});
+});

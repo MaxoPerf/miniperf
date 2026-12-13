@@ -1,3 +1,4 @@
+import {requestLeaves} from './transaction-requests.js';
 import { mapping } from '../../plan.js';
 type Obj = Record<string, unknown>;
 export interface HttpRequest { url:string; method:string; body?:string; headers:Record<string,string>; label:string }
@@ -15,7 +16,7 @@ export function parseRequests(scenario: Obj): HttpRequest[] {
   const unsupportedScenario = Object.keys(scenario).filter(k => !['requests', 'default-address', 'headers'].includes(k));
   if (unsupportedScenario.length) throw new Error(`Unsupported generated scenario fields: ${unsupportedScenario.join(', ')}`);
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
-  return scenario.requests.map(parseHttpRequest(scenario));
+  return Array.from(requestLeaves(scenario.requests,'k6'),parseHttpRequest(scenario));
 }
 
 export function parseHttpRequest(scenario: Obj): (item: unknown, index: number) => HttpRequest {

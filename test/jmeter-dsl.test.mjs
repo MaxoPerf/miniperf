@@ -145,3 +145,14 @@ test('HTTP session managers honor explicit flags only at the thread group bounda
   assert.throws(()=>jmeterRequestTree({requests:[{'include-scenario':'child'}]},
     {child:{requests,'store-cookie':true}}),/Unsupported generated scenario/);
 });
+
+test('transaction flags accept either spelling and preserve nested controllers',()=>{
+  const tree=flags=>jmeterRequestTree({requests:[{transaction:'Shop',do:[{transaction:'Buy',do:['https://shop.invalid/one','https://shop.invalid/two'],...flags}]}]});
+  const xml=tree({includeTimers:true,forceParentSample:true});
+  assert.equal(xml,tree({'include-timers':true,'force-parent-sample':true}));
+  assert.match(xml,/testname="Shop".*testname="Buy".*TransactionController.parent">true.*TransactionController.includeTimers">true/s);
+  for(const key of ['includeTimers','forceParentSample']){
+    const alt=key==='includeTimers'?'include-timers':'force-parent-sample';
+    for(const flags of [{[key]:true,[alt]:true},{[alt]:true,[key]:true}])assert.throws(()=>tree(flags),/not both/);
+  }
+});
