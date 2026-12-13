@@ -16,17 +16,17 @@ Inputs · `path*`, `bundle*`, `scenario`
 
 ### `evidence_detail`
 
-Read selected failed-exchange metadata; body snippets require explicit session access.
+Use the scenario index returned by evidence_list and repeat its filters. Body snippets require explicit session access.
 
-Inputs · `path*`, `scenarioId*`, `index*`, `includeBody`
-<!-- contract 51c728600762355cacae626a16de3f74141f478d8e64edc8ea712f04a5bf4df7 -->
+Inputs · `path*`, `scenarioId*`, `sampleKind`, `stepLabel`, `index*`, `includeBody`
+<!-- contract 98f0cba4c729b0b7a7e0be331b2e9775ceb87999bb9fe5256e01bd265abef40c -->
 
 ### `evidence_list`
 
-List selected failed-exchange metadata, without raw bodies.
+List failed-exchange metadata without bodies. Omit both filters for all samples. With sampleKind, stepLabel selects an exact step and defaults to the root.
 
-Inputs · `path*`, `scenarioId*`
-<!-- contract 08d2c8455c3dc99b64a8b401c5f9b54a8255a7610965d41970f212feee487cee -->
+Inputs · `path*`, `scenarioId*`, `sampleKind`, `stepLabel`
+<!-- contract 1fd1764401bd7bfb185ec78c30f9312cd24f70763e69e89e7d85cf5b8bef5424 -->
 
 ### `flow_compare`
 

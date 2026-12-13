@@ -150,3 +150,10 @@ test('browser matrix inherits names and rejects duplicate channels and incompati
   assert.throws(()=>matrix({cdp:'http://127.0.0.1:1'},{browsers:['chrome','firefox']}),/CDP/);
   assert.throws(()=>matrix({wsEndpoint:'https://example.invalid'},{}),/WebSocket/);
 });
+
+test('a short debug action timeout does not prevent Chrome starting', native, async t => {
+  const session = await launchBrowser('chrome', {executablePath, timeout:'50ms'},
+    new AbortController().signal, undefined, async () => {});
+  t.after(() => session.close());
+  await assert.rejects(session.page.locator('#missing').waitFor(), /Timeout 50ms exceeded/);
+});

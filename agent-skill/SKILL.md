@@ -96,7 +96,11 @@ Review every target and action in the start form.
 
 Use `results_explain` on KPI LDJSON. State the scenario, sample kind, outcome, count
 and p95 in milliseconds. Preserve unavailable values as unknown. Use `evidence_list`
-and `evidence_detail` on evidence JSON by scenario and selected index. Request
+and `evidence_detail` on a saved evidence JSON file. Omit both filters to list all
+samples in the scenario. For a request inside a step, supply `sampleKind: request`
+and its exact `stepLabel`. A kind alone selects the root. Repeat the same filters
+and use the returned `index`, which can differ from the filtered list position.
+Use a finished snapshot and relist if the file changes. Request
 `includeBody: true` only with explicit permission and `--allow-evidence-details`.
 Redacted snippets can still contain private data. Use `results_export_preview` on
 the results directory to check an external summary before sharing.

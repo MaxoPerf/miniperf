@@ -133,8 +133,18 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     return service.apply(path,content,baseDigest,previewId,true);
   }));
   server.registerTool('results_explain',{description:'Compute a bounded filtered summary from local sample observations.',inputSchema:{path:z.string().min(1),filter:filter.optional()}},async ({path,filter})=>wrap(()=>service.results(path,filter)));
-  server.registerTool('evidence_list',{description:'List selected failed-exchange metadata, without raw bodies.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1)}},async ({path,scenarioId})=>wrap(()=>service.evidence(path,scenarioId)));
-  server.registerTool('evidence_detail',{description:'Read selected failed-exchange metadata; body snippets require explicit session access.',inputSchema:{path:z.string().min(1),scenarioId:z.string().min(1),index:z.number().int().nonnegative(),includeBody:z.boolean().optional()}},async ({path,scenarioId,index,includeBody})=>wrap(()=>service.evidence(path,scenarioId,index,includeBody)));
+  const evidenceSelection = {
+    path:z.string().min(1), scenarioId:z.string().min(1),
+    sampleKind:filter.shape.sampleKind, stepLabel:filter.shape.stepLabel
+  };
+  server.registerTool('evidence_list',{
+    description:'List failed-exchange metadata without bodies. Omit both filters for all samples. With sampleKind, stepLabel selects an exact step and defaults to the root.',
+    inputSchema:evidenceSelection
+  },async ({path,scenarioId,...scope})=>wrap(()=>service.evidence(path,scenarioId,undefined,false,scope)));
+  server.registerTool('evidence_detail',{
+    description:'Use the scenario index returned by evidence_list and repeat its filters. Body snippets require explicit session access.',
+    inputSchema:{...evidenceSelection,index:z.number().int().nonnegative(),includeBody:z.boolean().optional()}
+  },async ({path,scenarioId,index,includeBody,...scope})=>wrap(()=>service.evidence(path,scenarioId,index,includeBody,scope)));
   // Read only the installed bundle. Never resolve guidance from the user's workspace.
   for (const [name, path] of [['skill', 'SKILL.md'], ['tools', 'references/tools.md']] as const) {
     const file = new URL('../agent-skill/' + path, import.meta.url);

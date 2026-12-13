@@ -163,6 +163,24 @@ A separate runtime action gate is available for future adapters. It requires an 
 
 The native-model integration test starts a loopback `llama-server` with greedy decoding and a fixed seed. Set `MINIPERF_LLAMA_SERVER` and `MINIPERF_LLAMA_MODEL`, build, then run `node --test test/assistant-local-model.test.mjs`. With llama.cpp b13146 and SmolLM2-135M-Instruct Q4_K_M, the CLI produced a three-iteration JSON edit, validated and explicitly applied it, distinguished assertion failures from error-code failures in two KPI fixtures, and reported the computed p95 of 80 ms. The model file SHA-256 was `2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d`. These checks cover one constrained edit and two seeded populations. [Model revision](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/09816acd5d99df7be770d85ea30822623dab342c).
 
+## Inspect one failed request
+
+Use a completed run and a saved evidence JSON file under the MCP workspace. If both checkout steps received a 503 from the same endpoint, select the step that failed. For example, send these arguments to `evidence_list`, substituting your file, scenario ID and exact step label.
+
+```json
+{"path":"results/miniperf-scoped-error-bodies.v1.checkout.json","scenarioId":"checkout","sampleKind":"request","stepLabel":"Pay"}
+```
+
+Check the returned `sampleKind`, `stepLabel`, status and request and response availability. The list returns metadata for up to 100 matches and a total. Use each item's `index` within the scenario, even when it differs from its position in the filtered list. If the returned index is 2, call `evidence_detail` with these arguments.
+
+```json
+{"path":"results/miniperf-scoped-error-bodies.v1.checkout.json","scenarioId":"checkout","sampleKind":"request","stepLabel":"Pay","index":2}
+```
+
+An index belonging to another step fails. If the file changed, list it again. A step label requires a kind. A kind alone selects samples without a containing step. Omit both filters to see all kinds for this scenario. Historical samples without a kind appear as root transactions.
+
+Body text stays hidden unless the operator started the server with `--allow-evidence-details` and approved a request with `includeBody` set to true. Treat even a redacted snippet as private. See [saved results](results.md) for the corresponding CLI workflow.
+
 ## Operate a local k6 fixture
 
 On Linux or macOS, add `"--allow-local-run", "http://127.0.0.1:8080"` to the stdio server arguments to enable five operator tools for that origin. Supply the port of a fixture you own. Install k6 locally and set the server’s `MINIPERF_K6_PATH` to its absolute executable path if it is outside the trusted search path. Existing read-only clients can continue using their current configuration.
@@ -210,6 +228,8 @@ The script drives the installed client through its app-server protocol. It decli
 The tool sequence and approval decisions are scripted. This verifies the actual client transport and a constrained local inference. It does not measure autonomous tool selection or production authorization. To check a separately installed package, pass `--cli /absolute/path/to/dist/cli.js`.
 
 ## Step through a mixed journey
+
+The local debugger allows 15 seconds for Chrome startup and five seconds for each browser action. A session expires after two minutes.
 
 Start a fixture from the package root with `node examples/journey/debug-fixture.mjs`. Install Google Chrome and launch a fresh stdio server from your MCP client. Set the workspace to the absolute path of the directory containing the [fixture server](../examples/journey/debug-fixture.mjs).
 

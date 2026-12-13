@@ -324,25 +324,45 @@ export class AssistantService {
     } finally { await unlink(temp).catch(() => {}); }
     return {applied:true,digest:digest(content)};
   }
-  async evidence(path:string, scenarioId:string, index?:number, includeBody = false) {
+  async evidence(path:string, scenarioId:string, index?:number, includeBody = false,
+    scope:Pick<ResultFilter,'sampleKind'|'stepLabel'> = {}) {
+    if (scope.stepLabel !== undefined && !scope.sampleKind) throw new Error('stepLabel requires sampleKind');
     const file = await this.read(path);
     const data:unknown = JSON.parse(file.text);
     if (!Array.isArray(data) || data.length > 5000) throw new Error('Invalid evidence file');
     const entries = data as ErrorBodyItem[];
     for (const item of entries) if (validate('error-body-item', inferVersion('error-body-item',item),item).length) throw new Error('Invalid evidence item');
     const selected = entries.filter(item=>item.scenario_id===scenarioId);
-    const metadata = (item:ErrorBodyItem) => ({scenarioId:item.scenario_id,labelId:item.label_id,label:redact(item.sample_label),role:item.role,roleIndex:item.role_index,timestamp:item.timestamp,durationMs:item.duration_ms,responseCode:item.response_code,matchStrength:'recorded_exchange',request:{availability:bodyAvailability(item.request),truncated:item.request.body_truncated,bytes:item.request.body_bytes},response:{availability:bodyAvailability(item.response),truncated:item.response.body_truncated,bytes:item.response.body_bytes}});
-    if (index === undefined) return {items:selected.slice(0,100).map(metadata),total:selected.length};
-    if (!Number.isSafeInteger(index) || index < 0 || index >= selected.length) throw new Error('Evidence row not found');
-    const item = selected[index]!;
-    if (!includeBody) return {item:metadata(item)};
+    const matches = (item:ErrorBodyItem) => scope.sampleKind === undefined ||
+      ((item.sample_kind ?? 'transaction') === scope.sampleKind && (item.step_label ?? '') === (scope.stepLabel ?? ''));
+    const metadata = (item:ErrorBodyItem, index:number) => ({
+      index, scenarioId:item.scenario_id, labelId:item.label_id, label:redact(item.sample_label),
+      sampleKind:item.sample_kind ?? 'transaction', stepLabel:redact(item.step_label ?? ''),
+      role:item.role, roleIndex:item.role_index, timestamp:item.timestamp, durationMs:item.duration_ms,
+      responseCode:item.response_code, matchStrength:'recorded_exchange',
+      request:{availability:bodyAvailability(item.request),truncated:item.request.body_truncated,bytes:item.request.body_bytes},
+      response:{availability:bodyAvailability(item.response),truncated:item.response.body_truncated,bytes:item.response.body_bytes}
+    });
+    if (index === undefined) {
+      // Keep scenario-relative indexes stable when a narrower filter hides earlier rows.
+      const items = [];
+      let total = 0;
+      for (const [i,item] of selected.entries()) {
+        if (!matches(item)) continue;
+        if (++total <= 100) items.push(metadata(item,i));
+      }
+      return {items,total};
+    }
+    const item = selected[index];
+    if (!Number.isSafeInteger(index) || !item || !matches(item)) throw new Error('Evidence row not found');
+    if (!includeBody) return {item:metadata(item,index)};
     if (!this.allowEvidenceDetails) throw new Error('Body detail access is not enabled for this session');
     const snippet = (side:ErrorBodyItem['request'] | ErrorBodyItem['response']) => {
       if (side.body_encoding !== 'utf-8' || side.body_text === null) return {snippet:null, snippetTruncated:false};
       const safe = redactProviderText(side.body_text);
       return {snippet:safe.slice(0,2048),snippetTruncated:safe.length > 2048 || side.body_truncated};
     };
-    const meta = metadata(item);
+    const meta = metadata(item,index);
     return {item:{...meta,request:{...meta.request,...snippet(item.request)},response:{...meta.response,...snippet(item.response)}}};
   }
   async results(path:string, filter:ResultFilter = {}, includeProviderSummary = false) {

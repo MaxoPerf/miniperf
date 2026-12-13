@@ -14,8 +14,8 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const cli=resolve('dist/cli.js'), schemaVersion='1.0.0';
 const posixGroup=process.platform==='linux'||process.platform==='darwin';
-async function until(get,test) {
-  const end=Date.now()+15000;
+async function until(get,test,timeout=15000) {
+  const end=Date.now()+timeout;
   while(Date.now()<end){const value=await get();if(test(value))return value;await delay(60);}
   throw Error('Timed out waiting for observed state');
 }
@@ -253,7 +253,7 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
   const command=(command,{sessionId,revision}=current)=>({command,sessionId,revision});
   const send=async name=>current=await ok(control,command(name));
   const wait=async state=>{
-    current=await until(()=>ok(status,{sessionId:current.sessionId}),s=>[state,'failed','cancelled','passed'].includes(s.state));
+    current=await until(()=>ok(status,{sessionId:current.sessionId}),s=>[state,'failed','cancelled','passed'].includes(s.state),25000);
     assert.equal(current.state,state,JSON.stringify(current));
     assert.doesNotMatch(JSON.stringify(current),/private-name/);
   };
@@ -440,7 +440,7 @@ test('scripted browser navigation timeout releases an unfinished asset fetch and
     '--debug-asset','/slow.js','--debug-asset','/next.js']);
   const {sessionId,revision}=await peer.ok('journey_debug_start',{path:'slow.yaml'});
   await peer.ok('journey_debug_control',{sessionId,revision,command:'resume'});
-  await until(()=>peer.ok('journey_debug_status',{sessionId}),s=>s.state==='failed');
+  await until(()=>peer.ok('journey_debug_status',{sessionId}),s=>s.state==='failed',25000);
   for(let i=0;i<20&&!disconnected;i++)await delay(50);
   assert.equal(disconnected,true);
   assert.deepEqual(seen,['/slow.js']);

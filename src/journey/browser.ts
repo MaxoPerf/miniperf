@@ -277,7 +277,9 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       config.wsEndpoint ? await engine.connect(config.wsEndpoint,{timeout}) :
         // The CLI owns cancellation and must finish publishing recordings and results before exit.
         await engine.launch({channel,executablePath:config.executablePath,headless:config.headless ?? true,
-          handleSIGINT:false,handleSIGTERM:false,timeout});
+          // A cold debug process can take longer than a single fixture operation.
+          // Keep the action timeout below on the context and all network reads.
+          handleSIGINT:false,handleSIGTERM:false,timeout:fixture ? Math.max(15000,timeout) : timeout});
   } catch {
     if(dir) await discardRecording(dir);
     signal.throwIfAborted();

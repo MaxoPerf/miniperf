@@ -78,6 +78,26 @@ test('reads explicitly selected failed-exchange metadata without exposing raw bo
   const result = await client.callTool({name:'evidence_list',arguments:{path:'evidence.json',scenarioId:'s'}});
   const value = body(result); assert.equal(value.items.length,1);
   assert.doesNotMatch(JSON.stringify(value),/private raw body|Authorization|secret/);
+  const scoped={path:'evidence.json',scenarioId:'s',sampleKind:'request',stepLabel:'Pay'};
+  await writeFile(join(dir,'evidence.json'),JSON.stringify([
+    item,{...item,sample_kind:'request',step_label:'View'},{...item,sample_kind:'request',step_label:'Pay'},
+    {...item,sample_kind:'request',step_label:'Bearer secret'}
+  ]));
+  const call=(name,args)=>client.callTool({name,arguments:args});
+  const list=body(await call('evidence_list',scoped));
+  assert.equal(list.total,1);
+  assert.equal(list.items[0].index,2);
+  assert.equal(list.items[0].stepLabel,'Pay');
+  const detail=body(await call('evidence_detail',{...scoped,index:2}));
+  assert.deepEqual(detail.item,list.items[0]);
+  assert.equal((await call('evidence_detail',{...scoped,index:1})).isError,true);
+  assert.equal((await call('evidence_list',{...scoped,sampleKind:undefined})).isError,true);
+  const all=body(await call('evidence_list',{path:scoped.path,scenarioId:'s'}));
+  assert.equal(all.total,4);
+  assert.equal(all.items[0].sampleKind,'transaction');
+  assert.equal(all.items[0].stepLabel,'');
+  assert.doesNotMatch(JSON.stringify(all),/private raw body|Authorization|secret/);
+
 });
 
 test('approved edit applies once and unsafe includes never execute', async t => {
