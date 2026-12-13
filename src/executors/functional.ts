@@ -5,7 +5,7 @@ import { newmanOptions } from './functional/newman-options.js';
 import { wdioConfig, type WdioAttempts } from './functional/wdio.js';
 import {seleniumFeederRun, seleniumMissingSourceScript, type FeederRow} from './functional/selenium-feeders.js';
 import {fileURLToPath} from 'node:url';
-import { recordingEnvironment } from '../services/proxy-recorder.js';
+import { recordingEnvironment, seleniumEnvironment } from '../services/proxy-recorder.js';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -217,7 +217,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         const args = testng ? testng.args : dotnet ? dotnet.args : python ? [...pytestOptions, pytestCase?.selector ?? script, ...(apiritifCapture ? ['-p',apiritifPlugin] : []), ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter', 'json,' + metricsReporter + ',' + isolationReporter] : [script,...playwright!.args,'--reporter', 'json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json'), ...newmanArgs];
         const base = python || robot ? await pythonChildEnvironment(command,cwd,process.env,context.signal) : process.env;
         context.signal.throwIfAborted();
-        const childEnv = recordingEnvironment(context,base);
+        const childEnv = generated && executor==='selenium'
+          ? seleniumEnvironment(context,base) : recordingEnvironment(context,base);
         const nativeEnv = executor==='nunit' || executor==='xunit' ? dotnetEnvironment(childEnv) : childEnv;
         const invocation = functionalCommand(executor, command, args);
         child = spawn(invocation.file, invocation.args, { cwd, env: { ...nativeEnv, ...(playwright && {MINIPERF_PLAYWRIGHT_STEPS:playwright.explicit?'1':'0'}), ...publishEnvironment, ...robotIterations?.env, ...(apiritifCapture && {PYTHONPATH:[dir,nativeEnv.PYTHONPATH].filter(Boolean).join(delimiter)}), ...(executor === 'newman' && {NODE_PATH:[dir,nativeEnv.NODE_PATH].filter(Boolean).join(delimiter)}), ...(pytestCase && pytestSelectionEnv(dir,executor as PytestFramework,pytestCase.id,nativeEnv)), ...(executor === 'playwright' && playwrightMetricsEnv(nativeEnv.NODE_OPTIONS)), ...(selectedCase && {MINIPERF_PLAYWRIGHT_CASE_ID:selectedCase.id, MINIPERF_PLAYWRIGHT_DISCOVERY:''}), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: apiritifCapture ? ['ignore','pipe','pipe','pipe'] : [dotnet ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
@@ -394,8 +395,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             } finally { clearTimeout(timeout); }
           }
           try { await robotIterations?.requestStop(); } catch (error) { stopError = error; }
-          if (robotIterations && process.platform === 'win32') {
-            // robot.exe can own both the selected interpreter and its suite driver.
+          if ((robotIterations || (generated && executor === 'selenium')) && process.platform === 'win32') {
+            // Windows console launchers can own both the interpreter and its driver.
             // Terminate the tree before the launcher exits and loses that relationship.
             const pid = child.pid;
             await new Promise<void>((resolveStop, rejectStop) => {

@@ -20,6 +20,26 @@ export function recordingEnvironment(context: LifecycleContext, base: NodeJS.Pro
   return env;
 }
 
+/** Keep Python-to-driver commands and Selenium Manager off the recording relay. */
+export function seleniumEnvironment(context: LifecycleContext, base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const address = (context as LifecycleContext & {[recordingProxy]?: string})[recordingProxy];
+  const env = {...base};
+  for (const key of Object.keys(env)) {
+    if (key.toUpperCase()==='MINIPERF_SELENIUM_RECORDER') delete env[key];
+  }
+  if (address) {
+    env.MINIPERF_SELENIUM_RECORDER=address;
+    const exclusions = new Set(['localhost','127.0.0.1','::1']);
+    for (const key of Object.keys(env)) {
+      if (key.toUpperCase()!=='NO_PROXY') continue;
+      for (const host of env[key]?.split(',') ?? []) if (host.trim()) exclusions.add(host.trim());
+      delete env[key];
+    }
+    env.no_proxy=env.NO_PROXY=[...exclusions].join(',');
+  }
+  return env;
+}
+
 type Dict = Record<string, unknown>;
 const isObject = (value:unknown):value is Dict => !!value && typeof value === 'object' && !Array.isArray(value);
 const leases = new Set<string>();
@@ -98,7 +118,7 @@ export function createProxyRecorder(spec:Dict, options:ShellOptions & {toolSetti
   const token=settings.token ?? provider.token;
   if (typeof token!=='string' || !token.trim()) throw new Error('Configure an API token in the proxy2jmx or blazemeter module');
   if (options.provisioning && options.provisioning!=='local') throw new Error('Recorder requires local provisioning');
-  if (process.platform!=='linux') throw new Error('Recorder workload proxy integration requires Linux');
+  if (!['linux','win32'].includes(process.platform)) throw new Error('Recorder workload proxy integration requires Linux or Windows');
   const scope=options.recorder;
   if (!scope) throw new Error('Recorder requires a run-owned workload scope');
   if (scope.unsupported?.length) throw new Error(`Recorder workload environment unavailable for ${scope.unsupported.join(', ')}`);

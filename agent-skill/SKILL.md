@@ -17,6 +17,11 @@ For 3.9.5 set `modules.gatling.version` to `"3.9.5"`, `path` to that distributio
 `javaHome` to the JDK. Select `scenario.simulation` when multiple classes qualify.
 A class linkage failure can mean incompatible bytecode. Never retry a load test automatically.
 
+For `proxy2jmx`, use a dedicated recorder account. Preparation clears the previous recording.
+Generated Selenium journeys configure Chrome directly. Check that the selected ChromeDriver
+matches Chrome and that both downloaded plans contain the intended sampler. Scripts that
+launch their own browsers must consume the proxy environment themselves.
+
 For a BlazeMeter workload with a copied test URL, use `modules.cloud.test` and
 `prepareOnly: true` first. Confirm the account, workspace, project and test IDs.
 Page tabs and filters carry no scope. Never retry a rejected link as a test name.

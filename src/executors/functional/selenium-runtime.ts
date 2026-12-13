@@ -1,3 +1,4 @@
+import {seleniumJob} from './selenium-job.js';
 import {publisherBridge} from './selenium-publisher-bridge.js';
 // Fixed Selenium operations. All scenario strings enter this module as JSON data.
 const seleniumRuntime = String.raw`
@@ -392,6 +393,7 @@ from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 ${seleniumRuntime}
 ${publisherBridge}
+${seleniumJob}
 CONFIG = json.loads(${payload})
 
 def test_browser():
@@ -399,6 +401,11 @@ def test_browser():
     publisher = TestDataBridge(config['publisherCommand'], os.environ.pop('MINIPERF_SELENIUM_PUBLISH_ENDPOINT', ''), config.get('feederIteration')) if config.get('publisherCommand') else None
     host_assert = importlib.import_module(config['hostModule']).create_assert_only_host() if config['hostModule'] else None
     options = webdriver.ChromeOptions()
+    proxy = os.environ.pop('MINIPERF_SELENIUM_RECORDER', None)
+    if proxy:
+        if os.name == 'nt':
+            own_browser_tree()
+        options.add_argument('--proxy-server=' + proxy)
     if config['chromeBinary']:
         options.binary_location = config['chromeBinary']
     if config['headless']:

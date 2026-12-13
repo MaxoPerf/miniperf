@@ -22,11 +22,12 @@ async function listen(t,handler) {
 async function fixture(t, options={}) {
   const dir=await mkdtemp(join(tmpdir(),'miniperf-recorder-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const artifacts=join(dir,'artifacts'); await mkdir(artifacts);
-  const targetRequests=[], recorded=[], calls=[];
+  const targetRequests=[], recorded=[], calls=[], driverRequests=[];
   let active=options.existing==='active', acquired=Boolean(options.existing);
-  const target=await listen(t,(req,res)=>{targetRequests.push(req.url);res.end('owned target');});
+  const target=await listen(t,(req,res)=>{targetRequests.push(req.url);if(options.browser)res.setHeader('content-type','text/html');res.end(options.browser ? '<title>Recorded</title>' : 'owned target');});
   const proxy=await listen(t,(req,res)=>{
-    if (!active || req.url!==target+'/record-me') {res.writeHead(403);res.end();return;}
+    if (req.url.includes('/session') || req.url.endsWith('/status')) driverRequests.push(req.url);
+    if (!active || req.url!==(options.browser?'http://browser.invalid':target)+'/record-me') {res.writeHead(403);res.end();return;}
     recorded.push(req.url);
     const outgoing=get(target+'/record-me',upstream=>{res.writeHead(upstream.statusCode);upstream.pipe(res);});
     outgoing.on('error',()=>{res.writeHead(502);res.end();});
@@ -61,7 +62,7 @@ async function fixture(t, options={}) {
     }
     res.writeHead(404);res.end();
   });
-  return {dir,artifacts,target,proxy,peer,targetRequests,recorded,calls,active:()=>active};
+  return {dir,artifacts,target,proxy,peer,targetRequests,recorded,calls,driverRequests,active:()=>active};
 }
 const step=(r)=>r.method+' '+r.path;
 async function launch(t, f, mode, onRequest) {
@@ -183,4 +184,49 @@ test('conflicting recorder options fail before the CLI contacts the recorder',na
   assert.deepEqual(f.calls,[]);
   assert.deepEqual(f.targetRequests,[]);
   assert.deepEqual(await readdir(f.artifacts),[]);
+});
+
+const {MINIPERF_TEST_SELENIUM_PYTEST:selenium,MINIPERF_TEST_CHROME:chrome,MINIPERF_TEST_CHROMEDRIVER:driver}=process.env;
+test('generated Selenium sends Chrome through the recorder without proxying driver commands',{
+  skip:!selenium||!chrome||!driver,timeout:60000
+},async t=>{
+  const f=await fixture(t,{browser:true});
+  const file=join(f.dir,'browser.yml');
+  await writeFile(file,stringify({
+    services:[{module:'proxy2jmx'}],settings:{artifactsDir:f.artifacts},
+    modules:{proxy2jmx:{token:'fixture-key',address:f.peer},
+      selenium:{command:selenium,chromeBinary:chrome,driverPath:driver,headless:true,noSandbox:process.platform==='linux'}},
+    execution:[{executor:'selenium',scenario:'shopping',iterations:1}],
+    scenarios:{shopping:{browser:'Chrome',requests:[{label:'shop',url:'http://browser.invalid/record-me',actions:['assertTitle(Recorded)']}]}}
+  }));
+  const child=spawn(process.execPath,[bin,'-n',file],{cwd:f.dir,env:{...process.env,HOME:f.dir,
+    HTTP_PROXY:'',http_proxy:'',HTTPS_PROXY:'',https_proxy:'',NO_PROXY:'',no_proxy:'',ALL_PROXY:'',all_proxy:'',PYTEST_DISABLE_PLUGIN_AUTOLOAD:'1'}});
+  const closed=once(child,'close');let output='';
+  child.stdout.on('data',v=>output+=v);child.stderr.on('data',v=>output+=v);
+  t.after(async()=>{if(child.exitCode===null && child.signalCode===null){child.kill();await closed;}});
+  const [code]=await closed;
+  assert.equal(code,0,output);
+  assert.deepEqual(f.driverRequests,[]);
+  assert.deepEqual(f.recorded,['http://browser.invalid/record-me']);
+  assert.deepEqual(f.targetRequests,['/record-me']);
+  assert.equal(f.active(),false);
+  for(const kind of ['simple','smart']){
+    const plan=await readFile(join(f.artifacts,'generated_shopping.'+kind+'.jmx'),'utf8');
+    assert.match(plan,/>browser.invalid</);
+    assert.doesNotMatch(plan,/fixture-key|\/session/);
+  }
+});
+
+test('Selenium keeps user proxy exclusions and ignores inherited recording addresses',async()=>{
+  const {recordingProxy,seleniumEnvironment}=await import('../dist/services/proxy-recorder.js');
+  const base={No_Proxy:'private.example',no_proxy:'internal',HTTP_PROXY:'http://corporate.invalid',
+    MiniPerf_Selenium_Recorder:'http://untrusted.invalid',MINIPERF_SELENIUM_RECORDER:'http://stale.invalid'};
+  const direct=seleniumEnvironment({},base);
+  assert.deepEqual(direct,{No_Proxy:'private.example',no_proxy:'internal',HTTP_PROXY:base.HTTP_PROXY});
+  const env=seleniumEnvironment({[recordingProxy]:'http://127.0.0.1:8123'},base);
+  assert.equal(env.MINIPERF_SELENIUM_RECORDER,'http://127.0.0.1:8123');
+  assert.equal(env.HTTP_PROXY,base.HTTP_PROXY);
+  assert.equal(env.NO_PROXY,'localhost,127.0.0.1,::1,private.example,internal');
+  assert.equal(env.no_proxy,env.NO_PROXY);
+  assert.equal(base.no_proxy,'internal');
 });

@@ -34,3 +34,7 @@ python_bin=./functional-venv/bin/python
 if [[ -f ./functional-venv/Scripts/python.exe ]]; then python_bin=./functional-venv/Scripts/python.exe; fi
 "$python_bin" -m pip --disable-pip-version-check install 'pytest==8.3.4' 'pytest-xdist==3.6.1' 'execnet==2.1.1' 'robotframework==7.2.2'
 node "$root/scripts/ci/desktop-functional.mjs" "$python_bin"
+if [[ "$1" == win32 ]]; then
+  "$python_bin" -m pip --disable-pip-version-check install 'selenium==4.37.0'
+  node "$root/scripts/ci/windows-recorder.mjs" "$python_bin"
+fi
