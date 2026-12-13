@@ -1,3 +1,4 @@
+import {createNativeImport,nativeReportFormats} from './import-snapshot.js';
 import {functionalReplay} from './functional/replay.js';
 import {JtlLabelOrder,jtlDelivery,omittedReplayConnect} from './jtl-label-order.js';
 import {JtlConsolidation,jtlReportSecond} from './jtl-consolidation.js';
@@ -359,6 +360,9 @@ export const replayExecutors: Record<string,LifecycleModule> = {
     const mainFile=settings['data-file']??scenario['data-file'];if(typeof errorFile==='string' && typeof mainFile==='string' && resolve(String(settings.projectDir??process.cwd()),errorFile)===resolve(String(settings.projectDir??process.cwd()),mainFile))throw new Error('errors-file must differ from data-file');
     const scope={scenarioId:String(settings.scenarioId),scenarioRef:typeof settings.scenarioName==='string' ? settings.scenarioName : undefined,executor:'external-results-loader'};
     if ((settings['data-format'] ?? scenario['data-format']) === 'phantom-phout') return createPhantomReplay(settings,scenario,scope);
+    const format=settings['data-format']??scenario['data-format'];
+    const native=nativeReportFormats.find(name=>name===format);
+    if(native)return createNativeImport(native,settings,scenario);
     const paired=new PairedJmeterEvidence();
     const record=(source:'main'|'side'):ExchangeConsumer=>async(ctx,sample,data)=>{
       const other=source==='main' ? side : reader;

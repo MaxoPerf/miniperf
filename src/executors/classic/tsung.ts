@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import type {LifecycleContext,LifecycleInstance,LifecycleModule} from '@maxoperf/miniperf-sdk';
+import {tsungProtocolRecords} from '../import-tsung.js';
 import {durationMs,mapping} from '../../plan.js';
 type Obj=Record<string,unknown>;
 const xml=(value:string)=>value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
@@ -43,9 +44,14 @@ class Tsung implements LifecycleInstance {
     if(!this.done)return false;if(this.failure)throw new Error(`Failed to start tsung: ${this.failure.message}`);
     if(!this.drained){this.drained=true;const root=join(this.dir,'logs');const dirs=(await readdir(root,{withFileTypes:true})).filter(x=>x.isDirectory()).map(x=>x.name);if(dirs.length!==1){if(this.code===0)throw new Error(`Expected one tsung log directory, found ${dirs.length}`);}else{
       const parent=join(root,dirs[0]), files=(await readdir(parent)).filter(x=>x.endsWith('.dump'));let count=0;
-      for(const name of files){const path=join(parent,name);if((await stat(path)).size>64*1024*1024)throw new Error('tsung protocol dump exceeds 64 MiB limit');const text=await readFile(path,'utf8');if(text&&!text.endsWith('\n'))throw new Error('Incomplete tsung protocol record');
-        for(const line of text.split('\n')){if(!line||line.startsWith('#'))continue;const fields=line.split(';');if(fields.length!==13)throw new Error('Invalid tsung protocol record');const timestamp=Math.floor(Number(fields[0])*1000),elapsed=Number(fields[8]),status=Number(fields[6]),bytes=Number(fields[7]);if(!Number.isFinite(timestamp)||!Number.isFinite(elapsed)||elapsed<0||!Number.isFinite(bytes)||!Number.isInteger(status)||status<100||status>599)throw new Error('Invalid tsung protocol values');const failure=status>=400;const unclassified=Boolean(fields[10]||fields[11]);const base={timestamp,timestampMs:timestamp,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'tsung',label:fields[4]+fields[5],sampleKind:'request',elapsedMs:elapsed,bytes,evidenceAvailability:'unavailable'};
-          await context.emit(unclassified?{...base,kind:'replay-unclassified',failureObserved:true,outcomeAvailability:'unavailable'}:{...base,kind:'observation',outcome:failure?'failed_error_code':'passed',...(failure?{error:{code:String(status),message:`HTTP ${status}`}}:{})});count++;
+      const scenarioRef=typeof this.config.scenarioName==='string'?this.config.scenarioName:undefined;
+      for(const name of files){
+        const path=join(parent,name);
+        if((await stat(path)).size>64*1024*1024)throw new Error('tsung protocol dump exceeds 64 MiB limit');
+        for(const sample of tsungProtocolRecords(await readFile(path),this.config.scenarioId as string,scenarioRef)){
+          context.signal.throwIfAborted();
+          await context.emit(sample);
+          count++;
         }
       }if(!count&&this.code===0)throw new Error('tsung completed without protocol records');
     }}

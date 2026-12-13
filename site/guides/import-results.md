@@ -4,7 +4,7 @@ Use `miniperf inspect DIR` to read a saved MiniPerf run with its original verdic
 
 ## Prepare two JMeter files
 
-Use Node.js 22.12 or later and npm. Install MiniPerf once, then work in a new directory. The examples use a POSIX shell and MiniPerf 0.1.1. After installation everything below runs offline.
+Use Node.js 22.12 or later and npm. Install MiniPerf once, then work in a new directory. The recorded JMeter example uses a POSIX shell and MiniPerf 0.1.1. After installation everything below runs offline.
 
 ```bash
 npm install -g @maxoperf/miniperf
@@ -133,21 +133,60 @@ Detection uses file contents. Omit `dataFormat` for detected inputs. The explici
 | JMeter XML JTL | Detected | XML test results, including saved assertions. Use `errorsFile` for a separate JMeter error listener file. Captured HTTP details depend on the listener settings. |
 | k6 JSON points | Detected or `k6-json` | One native `Metric` or `Point` object per line. HTTP duration points provide transaction timings, labels and available status and verdict tags. |
 | k6 CSV | Detected | Native header beginning with `metric_name` and Unix-second timestamps. Counts come from `http_reqs`. Durations must match the second and tags. |
-| Gatling text log | Detected | A versioned `RUN` record and tab-separated, ungrouped `REQUEST` records. Binary simulation logs require a different reader. |
+| Gatling text log | Detected | A versioned `RUN` record and tab-separated, ungrouped `REQUEST` records. For binary logs use `gatling-binary` below. |
 | ApacheBench timing TSV | Detected | The native `-g` header and timing rows. Per-request outcomes are unavailable. |
 | MiniPerf aggregate LDJSON | Detected | Saved KPI and error records. Preserve the matching `miniperf-untimed.ldjson` beside the KPI file if it contains untimed markers. |
 | Functional case LDJSON | `functional-ldjson` required | Each case includes `test_suite`, `test_case`, `status`, `start_time` (epoch seconds) and `duration` (seconds). Choose `settings.aggregator: functional-consolidator` to retain skipped cases. |
 | Phantom phout | `phantom-phout` required | Completed 12-column tab-separated snapshot only, up to 100,000 samples and 16 MiB. Use `phantomFullLog` for matching HTTP evidence. |
 
-A live executor can support inputs that the external loader cannot read directly. For example, a k6 summary export, JUnit XML report, Locust statistics CSV or Playwright report cannot replace these source files. If MiniPerf ran the test, look for its saved KPI and error streams.
+## Import a finished native report
+
+For each format below, set `dataFormat` explicitly and point `dataFile` at **one complete local file up to 16 MiB**. The loader accepts up to 100,000 events per file. One test case can produce several events. Omit `tail`, globs, `dataFilePattern` and sidecars such as `errorsFile` or `phantomFullLog`. Wait for the writer to finish before importing. The report supplies measurements. Your MiniPerf criteria determine the new verdict.
+
+| Required `dataFormat` | File to use | What to check |
+| --- | --- | --- |
+| `gatling-binary` | Gatling 3.13 binary `simulation.log` | Request labels, groups and durations. A failed request does not identify the failure category. |
+| `vegeta-json` | One result per line from `vegeta encode -to=json` | Request latency is in nanoseconds. A summary or raw binary attack file lacks the required JSON records. |
+| `grinder-log` | One worker’s CSV `-data.log` | Keep the `Test`, `Start time (ms since Epoch)`, `Test time` and `Errors` columns. Transactions use the test number as their label. |
+| `tsung-log` | Tsung HTTP protocol `.dump` | Use newline-terminated records with 13 semicolon-separated fields. The interval statistics in `tsung.log` lack individual requests. |
+| `locust-requests` | MiniPerf’s local Locust listener file `samples.jsonl` | Each request counts once. Exchange records add no samples. Locust statistics CSV and worker summaries lack request timings. |
+| `trx` | .NET TRX XML | Use flat `UnitTestResult` entries under `TestRun/Results` with `testName`, `outcome` and `startTime`. |
+| `playwright-json` | Playwright Test JSON reporter output | The reader uses the last result of each test, including its `startTime` and status. It does not open trace attachments. |
+| `junit-xml` | JUnit XML rooted at `testsuite` or `testsuites` | Supply `timestamp` on each named `testcase` or its enclosing suite. Case `time` is in seconds. |
+
+TRX, Playwright and JUnit require ISO 8601 timestamps with a time zone, such as `2025-01-03T03:04:05Z`. Skipped cases do not count as transactions.
+
+For a one-request example, create a local Locust listener record in the lab directory.
+
+```bash
+cat > samples.jsonl <<'DATA'
+{"kind":"request","label":"Checkout","timestampMs":1710000000000,"elapsedMs":40,"outcome":"passed","code":"200","message":"","status":200}
+DATA
+```
+
+Save this as `locust.yaml` beside the file.
+
+```yaml
+execution:
+  - executor: external-results-loader
+    dataFile: samples.jsonl
+    dataFormat: locust-requests  # k6 also writes a file named samples.jsonl.
+```
+
+```bash
+miniperf -n -q -o settings.artifactsDir=locust-results locust.yaml &&
+miniperf inspect locust-results --tier=request --plain
+```
+
+Expect one request, zero failures and p95 of 40 ms. If you have only summary statistics, look for the original MiniPerf KPI and error streams instead.
 
 ## Troubleshoot an import
 
 | Symptom | Check |
 | --- | --- |
 | Several runs appear in one directory | Use a fresh `artifactsDir` for every import. Use `inspect` on a directory and `dataFile` on an individual file. |
-| A wildcard finds the wrong report | Use `dataFilePattern` instead of `dataFile`. It selects the lexically last match. Zero-pad sequence numbers and exclude sidecars from the pattern. Use separate executions for independent sources. |
-| A growing file times out | Put `tail: true`, `waitForFile: 30s` and `resultsTimeout: 5s` on the execution. The first timeout bounds the wait for samples. The second ends the run after inactivity. An execution-level file or pattern overrides the scenario selection. Increase it for long pauses between writes. Phantom requires a finished snapshot. |
+| A wildcard finds the wrong JTL | Use `dataFilePattern` instead of `dataFile`. It selects the lexically last match. Zero-pad sequence numbers and exclude sidecars from the pattern. Use separate executions for independent sources. |
+| A growing JTL times out | Put `tail: true`, `waitForFile: 30s` and `resultsTimeout: 5s` on the execution. The first timeout bounds the wait for samples. The second ends the run after inactivity. An execution-level file or pattern overrides the scenario selection. Increase it for long pauses between writes. Phantom requires a finished snapshot. |
 | An import fails on the last record | Check for a truncated write. A complete final k6 object can omit the newline. A partial object fails the import even when earlier samples were valid. |
 | Exit 0 but the expected measurements are missing | Verify a positive count on the intended tier. Inspect saved MiniPerf streams with `--tier=request` or `--tier=step` when appropriate. A criterion with unavailable data cannot trigger. |
 | A failure has no response body | Check whether the producer saved the exchange and whether capture was enabled. Review sensitive content before using `--show-evidence` or sharing the original file. |

@@ -6,6 +6,7 @@ import {join,resolve} from 'node:path';
 import type {LifecycleContext,LifecycleInstance,LifecycleModule} from '@maxoperf/miniperf-sdk';
 import {durationMs,mapping} from '../../plan.js';
 import {emitFailedExchange} from '../load/failed-exchange.js';
+import {vegetaRows,vegetaObservation} from '../import-vegeta.js';
 import {vegetaCaptureBytes,vegetaExchange} from './vegeta-evidence.js';
 import {VegetaCohort} from './vegeta-cohort.js';
 import {validateCohortControlConfig} from '../../schemas/control-config.js';
@@ -129,10 +130,10 @@ class Vegeta implements LifecycleInstance {
       this.drained=true;
       try {
         if(size) {
-          let raw:string;
+          let raw:Buffer;
           try {
             ({stdout:raw}=await encode(this.binary,['encode','-to=json',gob],{
-              cwd:this.dir,signal:context.signal,killSignal:'SIGKILL',maxBuffer:limit,encoding:'utf8',
+              cwd:this.dir,signal:context.signal,killSignal:'SIGKILL',maxBuffer:limit,encoding:'buffer',
             }));
           } catch(error) {
             context.signal.throwIfAborted();
@@ -141,10 +142,7 @@ class Vegeta implements LifecycleInstance {
             throw new Error('vegeta could not decode native results');
           }
           let count=0;
-          for(const line of raw.split('\n')) {
-            if(!line.trim())continue;
-            let row:Obj;
-            try {row=mapping(JSON.parse(line),'result');} catch {throw new Error('Invalid vegeta result');}
+          for(const row of vegetaRows(raw)) {
             await this.emitRow(context,row);
             count++;
           }
@@ -156,20 +154,15 @@ class Vegeta implements LifecycleInstance {
     return true;
   }
   private async emitRow(context:LifecycleContext,row:Obj) {
-    const timestamp=typeof row.timestamp==='string'?Date.parse(row.timestamp):NaN;
-    const latency=typeof row.latency==='number'?row.latency/1e6:NaN;
-    const status=row.code;
-    if(!Number.isFinite(timestamp)||!Number.isFinite(latency)||latency<0||typeof status!=='number'||!Number.isInteger(status)
-      || (status!==0 && (status<100 || status>999)) || typeof row.url!=='string'||typeof row.error!=='string')throw new Error('Invalid vegeta result fields');
-    const failed=status<200 || status>=400 || Boolean(row.error);
-    const scope={scenarioId:String(this.config.scenarioId),...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'vegeta'};
-    const label=this.labels.get(row.url)??row.url;
-    const message=status?`HTTP ${status}`:'Network failure';
-    const exchange=failed && this.config.captureErrorBodies===true ? vegetaExchange(row,{timestamp,duration:latency,label,status,message}) : null;
-    await context.emit({kind:'observation',timestamp,timestampMs:timestamp,...scope,label,sampleKind:'request',outcome:failed?'failed_error_code':'passed',
-      elapsedMs:latency,evidenceAvailability:exchange?'available':'unavailable',...(status>0&&{responseCode:String(status)}),
-      ...(failed&&{error:{code:String(status),message}})});
-    if(exchange)await emitFailedExchange(context,scope,exchange);
+    const scenarioRef=typeof this.config.scenarioName==='string'?this.config.scenarioName:undefined;
+    const sample=vegetaObservation(row,String(this.config.scenarioId),scenarioRef,this.labels);
+    const exchange=sample.error && this.config.captureErrorBodies===true ? vegetaExchange(row,{
+      timestamp:sample.timestamp,duration:sample.elapsedMs,label:sample.label,
+      status:Number(sample.error.code),message:sample.error.message,
+    }) : null;
+    if(exchange)sample.evidenceAvailability='available';
+    await context.emit(sample);
+    if(exchange)await emitFailedExchange(context,{scenarioId:sample.scenarioId,scenarioRef,executor:'vegeta'},exchange);
   }
   async postProcess(context:LifecycleContext){
     try {if(this.done&&!this.drained&&!context.signal.aborted)await this.check(context);}

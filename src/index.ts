@@ -56,3 +56,4 @@ export {k6CorrelationPlugin} from './executors/load/k6-correlation-plugin.js';
 export {jmeterCorrelationPlugin} from './executors/load/jmeter-correlation-plugin.js';
 export {locustCorrelationPlugin} from './executors/load/locust-correlation-plugin.js';
 export {gatlingCorrelationPlugin} from './executors/load/gatling-correlation-plugin.js';
+export {nativeReportFormats,readNativeReport,type NativeReportFormat} from './executors/import-snapshot.js';

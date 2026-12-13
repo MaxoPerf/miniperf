@@ -4,6 +4,7 @@ import {mkdir,mkdtemp,readFile,readdir,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve,delimiter} from 'node:path';
 import type {LifecycleContext,LifecycleInstance,LifecycleModule} from '@maxoperf/miniperf-sdk';
+import {grinderSamples} from '../import-grinder.js';
 import {mapping} from '../../plan.js';
 type Obj=Record<string,unknown>;
 const pos=(value:unknown,fallback:number,name:string)=>{const n=value??fallback;if(typeof n!=='number'||!Number.isSafeInteger(n)||n<1||n>1000000)throw new Error(`${name} must be a positive integer`);return n;};
@@ -22,15 +23,30 @@ class Grinder implements LifecycleInstance {
     const root=resolve(typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir());await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'grinder-'));
     if(/[\r\n]/.test(this.dir))throw new Error('Invalid grinder artifact path');this.properties=join(this.dir,'grinder.properties');const prop=(s:string)=>s.replace(/\\/g,'\\\\').replace(/([:=])/g,'\\$1');
     await writeFile(this.properties,`grinder.script=${prop(script)}\ngrinder.useConsole=false\ngrinder.processes=${pos(this.config.processes,1,'processes')}\ngrinder.threads=${pos(this.config.concurrency,1,'concurrency')}\ngrinder.runs=${pos(this.config.iterations,1,'iterations')}\ngrinder.logDirectory=${prop(this.dir)}\n`,{mode:0o600});
-    if(this.config.captureErrorBodies===true)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'grinder',message:'Grinder data logs do not contain failed-exchange bodies or HTTP status'});
+    if(this.config.captureErrorBodies===true)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'grinder',message:'Grinder data logs do not contain failed-exchange bodies'});
   }
   async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.java,['-cp',join(this.home,'lib','*'),'net.grinder.Grinder',this.properties],{cwd:this.project,env:{...process.env,PATH:[dirname(this.java),process.env.PATH??''].join(delimiter)},stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}finally{closeSync(out);closeSync(err);}}
   async check(context:LifecycleContext){
     if(!this.done)return false;if(this.failure)throw new Error(`Failed to start grinder: ${this.failure.message}`);
     if(!this.drained){this.drained=true;const files=(await readdir(this.dir)).filter(n=>n.endsWith('-data.log'));let count=0;
-      for(const name of files){const names=new Map<number,string>();const workerLog=join(this.dir,name.slice(0,-'-data.log'.length)+'.log');try{if((await stat(workerLog)).size>64*1024*1024)throw new Error('grinder worker log exceeds 64 MiB limit');const log=await readFile(workerLog,'utf8');for(const line of log.split('\n')){const match=/^\s*Test\s+(\d+)\s+.*?"([^"]+)"\s*$/.exec(line);if(match)names.set(Number(match[1]),match[2]);}}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}const path=join(this.dir,name);if((await stat(path)).size>64*1024*1024)throw new Error('grinder data exceeds 64 MiB limit');const text=await readFile(path,'utf8');if(text&&!text.endsWith('\n'))throw new Error('Incomplete grinder data row');const lines=text.split('\n').filter(Boolean);const header=(lines.shift()??'').split(',').map(s=>s.trim());const required=['Test','Start time (ms since Epoch)','Test time','Errors'];if(required.some(k=>!header.includes(k)))throw new Error('Invalid grinder data header');
-        for(const line of lines){const fields=line.split(',').map(s=>s.trim());if(fields.length!==header.length)throw new Error('Invalid grinder data row');const row=Object.fromEntries(header.map((k,i)=>[k,fields[i]]));const timestamp=Number(row['Start time (ms since Epoch)']),elapsed=Number(row['Test time']),errors=Number(row.Errors),number=Number(row.Test);if(!Number.isSafeInteger(timestamp)||timestamp<0||!Number.isFinite(elapsed)||elapsed<0||!Number.isSafeInteger(errors)||errors<0||!Number.isSafeInteger(number)||number<0)throw new Error('Invalid grinder data values');const base={timestamp,timestampMs:timestamp,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'grinder',label:names.get(number)??`Test ${number}`,labelAvailability:names.has(number)?'available':'unavailable',sampleKind:'transaction',elapsedMs:elapsed,evidenceAvailability:'unavailable'};
-          await context.emit(errors?{...base,kind:'replay-unclassified',failureObserved:true,outcomeAvailability:'unavailable'}:{...base,kind:'observation',outcome:'passed'});count++;
+      for(const name of files){
+        const names=new Map<number,string>();
+        const workerLog=join(this.dir,name.slice(0,-'-data.log'.length)+'.log');
+        try{
+          if((await stat(workerLog)).size>64*1024*1024)throw new Error('grinder worker log exceeds 64 MiB limit');
+          const log=await readFile(workerLog,'utf8');
+          for(const line of log.split('\n')){
+            const match=/^\s*Test\s+(\d+)\s+.*?"([^"]+)"\s*$/.exec(line);
+            if(match)names.set(Number(match[1]),match[2]);
+          }
+        }catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
+        const path=join(this.dir,name);
+        if((await stat(path)).size>64*1024*1024)throw new Error('grinder data exceeds 64 MiB limit');
+        const ref=typeof this.config.scenarioName==='string'?this.config.scenarioName:undefined;
+        for(const sample of grinderSamples(await readFile(path),this.config.scenarioId as string,ref,names)){
+          context.signal.throwIfAborted();
+          await context.emit(sample);
+          count++;
         }
       }if(!count&&this.code===0)throw new Error('grinder completed without instrumented test data; worker may have failed');
     }
