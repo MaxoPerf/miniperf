@@ -287,15 +287,21 @@ export const catalog = freeze(entries);
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 ajv.addFormat('uuid', (value:string)=>z.uuid().safeParse(value).success);
 ajv.addFormat('uri', (value: string) => URL.canParse(value));
-const validators = new Map(catalog.map(entry => [`${entry.id}@${entry.version}`, ajv.compile(entry.schema)]));
+// Commands that only inspect metadata or talk to the hosted API need no
+// journey validators. Cache by immutable catalog entry, including its version.
+const validators = new Map<(typeof catalog)[number], ReturnType<Ajv2020['compile']>>();
 function entryFor(id: string, version: string) {
   const entry = catalog.find(entry => entry.id === id && entry.version === version);
   if (!entry) throw new Error(`Unknown schema ${id}@${version}`);
   return entry;
 }
 export function validate(id: string, version: string, value: unknown): string[] {
-  entryFor(id, version);
-  const validator = validators.get(`${id}@${version}`)!;
+  const entry = entryFor(id, version);
+  let validator = validators.get(entry);
+  if (!validator) {
+    validator = ajv.compile(entry.schema);
+    validators.set(entry, validator);
+  }
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
   if (id === 'inference-request') return inferenceRequestErrors(value as InferenceRequest);
   if (id === 'inference-event') return inferenceEventErrors(value as InferenceEvent);

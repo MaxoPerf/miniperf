@@ -2,6 +2,12 @@
 
 This guide follows the development version of miniperf from a YAML document to a local result. Start with the [library walkthrough](journeys.md) if you want to run the example first. Source links point to the compiler snapshot described here. The packaged JavaScript is under `dist/journey`. When working from an installed package, use the public exports from `@maxoperf/miniperf`.
 
+## When validators load
+
+The CLI, SDK and local MCP server read the same schema catalog. Reading catalog metadata leaves the JSON Schema validators uncompiled. The first validation creates a validator for that schema version. Later checks in the same process reuse it. Each document still gets a fresh validation result. Live control and cohort control also compile their configuration validators on first use.
+
+When changing a schema, run `npm run build` and `npm run check:schemas`. The latter compiles every registered version and checks the historical examples. A successful CLI startup alone cannot detect an invalid schema in a different command.
+
 ## Trace one step from YAML to a measurement
 
 ```text

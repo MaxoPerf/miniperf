@@ -19,9 +19,10 @@ export const controlSchemas = [
       iterations:false,'ramp-up':false,throughput:false,processes:false,'cohort-control':false},required:[...base.required,'hold-for','live-control']}},
 ] as const;
 const ajv = new Ajv2020({strict:false,allErrors:true});
-const validators = controlSchemas.map(entry => ajv.compile(entry.schema));
+const validators: ReturnType<Ajv2020['compile']>[] = [];
 function shape(index:number, input:unknown):string[] {
- const validator=validators[index];return validator(input) ? [] : (validator.errors ?? []).map(error=>`${error.instancePath || '/'} ${error.message}`);
+ const validator=validators[index] ??= ajv.compile(controlSchemas[index].schema);
+ return validator(input) ? [] : (validator.errors ?? []).map(error=>`${error.instancePath || '/'} ${error.message}`);
 }
 function record(value:unknown):Obj {return value && typeof value === 'object' && !Array.isArray(value) ? value as Obj : {};}
 /** Validate pure configuration semantics; runtime verifies plugins and control registry separately. */

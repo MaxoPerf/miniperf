@@ -25,6 +25,8 @@ for (const entry of current) {
   const key = `${entry.id}@${entry.version}`;
   if (identities.has(key)) fail(`duplicate schema ${key}`);
   identities.add(key);
+  // CLI startup is lazy. Exercise every compiler here, even without fixtures.
+  validate(entry.id, entry.version, null);
   if (!/^\d+\.\d+\.\d+$/.test(entry.version) || !entry.owner || !entry.changes || !entry.producers?.length || !entry.consumers?.length) fail(`incomplete catalog ${key}`);
   if (entry.digest !== hash(JSON.stringify(entry.schema))) fail(`digest mismatch ${key}`);
 }
