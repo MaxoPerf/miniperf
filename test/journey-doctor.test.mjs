@@ -153,3 +153,17 @@ test('doctor reports implicit browser dependencies and runtime decisions in do b
     if(step.repeat) assert.match(result.stdout,/--provider NAME/);
   }
 });
+
+test('doctor checks total fixed iteration demand before workers start',async t=>{
+  const {put,run}=await fixture(t);
+  const project={execution:[{scenario:'shop',concurrency:3,iterations:2}],
+    scenarios:{shop:{steps:[{request:{url:'https://example.test'}}]}},
+    datasets:{orders:{rows:Array.from({length:5},(_,id)=>({id})),allocation:'unique-per-iteration'}}};
+  await put('shop.yaml',project);
+  const short=await run('doctor','shop.yaml','--json');
+  assert.equal(short.code,1);
+  assert.match(short.stdout,/6 rows, found 5/);
+  project.datasets.orders.rows.push({id:5});
+  await put('shop.yaml',project);
+  assert.equal((await run('doctor','shop.yaml','--json')).code,0);
+});

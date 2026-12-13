@@ -52,6 +52,12 @@ CLI inspection equivalents include `miniperf project schema`, `miniperf project 
 `miniperf project pin-flows miniperf.yaml --scenario NAME` and
 `miniperf project activate known-good.json miniperf.yaml --json`.
 
+For fixed journeys, count dataset demand across executions and browser choices.
+Use one row per user by default or one per visit for `unique-per-iteration`.
+Run `doctor` before launch. A short dataset needs more rows or a smaller plan.
+Only enable `exhaustion: reuse` when sharing records is intentional. Timed runs
+draw from worker-local stripes and may exhaust a stripe during execution.
+
 ## Compile and replay a journey
 
 ```sh

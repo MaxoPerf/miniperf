@@ -7,7 +7,7 @@ import {pathExecutable} from '../native-tools.js';
 import {BrowserSelectionError} from './browser.js';
 import {browserConfiguration, requiresBrowser, fields, readProject} from './project.js';
 import {createProvider} from './provider.js';
-import {createVariables} from './variables.js';
+import {createVariables,DatasetExhausted,prepareDatasets} from './variables.js';
 
 const agents = [
   ['codex','codex'], ['claude','claude'],
@@ -129,10 +129,17 @@ export async function doctorCommand(args:string[]):Promise<number> {
       if (!Object.hasOwn(inputs[kind as 'secret'|'env'],key)) check(kind,'error','Set '+key+' and pass --'+kind+' '+key+'.');
     }
     try {
-      const variables=createVariables(project,root,{profile:v.profile,run:{id:'doctor'},secrets:inputs.secret,env:inputs.env});
-      for (const plan of plans) variables.user(1,plan.scenario)(1);
+      const variables=createVariables(project,root,{datasets:prepareDatasets(project,root,plans),profile:v.profile,run:{id:'doctor'},secrets:inputs.secret,env:inputs.env});
+      let firstUser=1;
+      for (const plan of plans) {
+        variables.user(firstUser,plan.scenario,plan)(1);
+        firstUser+=plan.concurrency*plan.browsers.length;
+      }
       check('variables','ok','Profile, dataset and initial variable checks passed.');
-    } catch {check('variables','error','Check --profile, bindings, dataset paths and variable definitions.');}
+    } catch(error) {
+      check('variables','error',error instanceof DatasetExhausted?error.diagnostic.message:
+        'Check --profile, bindings, dataset paths and variable definitions.');
+    }
     for (const plan of plans) {
       const needs=requirements(plan.steps);
       needsVisual ||= needs.runtime;

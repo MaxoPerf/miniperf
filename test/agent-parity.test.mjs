@@ -126,6 +126,25 @@ test('the MCP client plans both native YAML styles and rejects conflicting keys'
   });
 });
 
+test('MCP validates dataset capacity without returning names or row contents',async t=>{
+  const workspace=await mkdtemp(join(tmpdir(),'mini-dataset-'));
+  t.after(()=>rm(workspace,{recursive:true,force:true}));
+  const source=await read('examples/journey/datasets.yaml');
+  await inspectServer(workspace,[],async client=>{
+    const validate=async text=>{
+      await writeFile(join(workspace,'case.yaml'),text);
+      const response=await client.callTool({name:'project_validate',arguments:{path:'case.yaml'}});
+      return JSON.parse(response.content[0].text);
+    };
+    assert.equal((await validate(source)).valid,true);
+    const short=await validate(source.replace('concurrency: 3','concurrency: 4').replaceAll('readers','privateAccounts'));
+    assert.equal(short.valid,false);
+    assert.equal(short.diagnostics[0].code,'dataset_exhausted');
+    assert.match(short.diagnostics[0].message,/4 rows.*3/);
+    assert.doesNotMatch(JSON.stringify(short),/privateAccounts|Ada|Sam|Lee/);
+  });
+});
+
 test('each declared multiword journey key has both spellings in the editor and an explicit runtime mapping',async()=>{
   const {aliasFor,normalizeProjectKeys}=await import('../dist/journey/yaml-keys.js');
   const {normalizeTiming}=await import('../dist/journey/timing-keys.js');

@@ -112,3 +112,17 @@ test('Chrome live compile and frozen replay share a named tunnel and release sep
   assert.equal(two.closed,1);
   assert.equal(traffic.filter(([,url])=>url==='/page').length,2);
 });
+
+test('fixed dataset shortages fail during planning and before any tunnel opens',async t=>{
+  const {file,traffic,options,put,cli}=await setup(t);
+  await put({execution:[{scenario:'shop',concurrency:2}],
+    datasets:{readers:{rows:[{name:'Ada'}]}},
+    scenarios:{shop:{steps:[{request:{url:'${tunnel.shop}/item'}}]}}});
+  const short=/Dataset exhausted: readers needs 2 rows, found 1/;
+  assert.throws(()=>planJourney(file),short);
+  await assert.rejects(cli('plan'),short);
+  let opens=0;
+  await assert.rejects(runJourney(file,{...options,tunnels:{shop(){opens++;throw Error('Unexpected tunnel');}}}),short);
+  assert.equal(opens,0);
+  assert.deepEqual(traffic,[]);
+});

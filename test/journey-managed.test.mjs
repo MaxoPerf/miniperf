@@ -92,6 +92,38 @@ test('two managed workers stripe global IDs and unique rows over odd plans witho
   assert.deepEqual(traffic.sort(),Array.from({length:6},(_,i)=>Array(2).fill('/run-1/'+(i+1)+'/acct'+(i+1))).flat());
 });
 
+test('fixed iterations use the same CSV and generated rows locally and across uneven workers',async t=>{
+  const {root,project,file,traffic,options,cli}=await fixture(t);
+  Object.assign(project.execution[0],{concurrency:3,iterations:2});
+  Object.assign(project.execution[1],{concurrency:2,iterations:3});
+  await writeFile(join(root,'orders.csv'),'order\n'+Array.from({length:12},(_,i)=>'order'+(i+1)).join('\n'));
+  project.datasets={
+    accounts:{generate:{id:'${row.id}'}},
+    orders:{file:'orders.csv',allocation:'unique-per-iteration'},
+    serial:{generate:{id:'${row.id}'},allocation:'unique-per-iteration'},
+  };
+  project.scenarios.shop.steps[0].request.url+='/${user.id}/${iteration.id}/${data.accounts.id}/${data.orders.order}/${data.serial.id}';
+  await writeFile(file,stringify(project));
+  await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',file],{cwd:root});
+  const expected=[];
+  for(const [offset,size,rounds,start] of [[0,3,2,0],[3,2,3,6]]){
+    for(let i=0;i<rounds;i++)for(let j=1;j<=size;j++){
+      const id=offset+j,row=start+i*size+j;
+      expected.push([id,i+1,id,'order'+row,row].join('/'));
+    }
+  }
+  const observed=()=>traffic.splice(0).map(path=>path.split('/').slice(2).join('/')).sort();
+  const settled=await Promise.allSettled([
+    cli({},'--frozen','--worker-partition','0/2'),
+    runJourney(file,{...options,directory:join(root,'second'),frozen:true,
+      assignment:{...options.assignment,runnerId:'worker-2',partition:{index:1,count:2}}})
+  ]);
+  for(const result of settled)if(result.status==='rejected')throw result.reason;
+  assert.deepEqual(observed(),expected.sort());
+  await runJourney(file,{directory:join(root,'local'),frozen:true,signal:options.signal});
+  assert.deepEqual(observed(),expected);
+});
+
 test('reject invalid or unsafe partitions before dispatching any user',async t=>{
   const {cli,traffic,project,file}=await fixture(t);
   const split=(value='0/2',...flags)=>cli({},'--frozen','--worker-partition',value,...flags);
@@ -225,4 +257,55 @@ test('invalid or mismatched managed trace metadata stops before traffic and stay
     });
   }
   assert.deepEqual(traffic,[]);
+});
+
+test('fixed plans reject short datasets before dispatch and permit explicit reuse',async t=>{
+  const {project,file,traffic,options}=await fixture(t);
+  const {inspectFrozenPlan}=await import('../dist/journey/api.js');
+  project.execution[0].iterations=2;
+  project.datasets={orders:{rows:[{id:1},{id:2}],allocation:'unique-per-iteration'}};
+  project.scenarios.shop.steps[0].request.url+='/${user.id}/${iteration.id}/${data.orders.id}';
+  await writeFile(file,stringify(project));
+  const short=/Dataset exhausted: orders needs 3 rows, found 2/;
+  await assert.rejects(inspectFrozenPlan(file,options.signal),short);
+  await assert.rejects(runJourney(file,options),short);
+  assert.deepEqual(traffic,[]);
+  project.datasets.orders.exhaustion='reuse';
+  await writeFile(file,stringify(project));
+  await inspectFrozenPlan(file,options.signal);
+  await runJourney(file,options);
+  assert.deepEqual(traffic.sort(),['/run-1/1/1/1','/run-1/1/2/2','/run-1/2/1/1']);
+});
+
+test('the published dataset example keeps each reader and assigns six distinct tickets',async t=>{
+  const {root,options}=await fixture(t);
+  const hits=[];
+  const target=createServer((req,res)=>{
+    hits.push([req.headers['x-reader'],req.headers['x-ticket']].join('/'));
+    res.end('ok');
+  });
+  await new Promise(done=>target.listen(0,'127.0.0.1',done));
+  t.after(()=>target.close());
+  const file=join(root,'datasets.yaml');
+  const example=await readFile('examples/journey/datasets.yaml','utf8');
+  await writeFile(file,example.replace('41417',String(target.address().port)));
+  await runJourney(file,{directory:options.directory,signal:options.signal});
+  assert.deepEqual(hits.sort(),['Ada/visit-1','Ada/visit-4','Lee/visit-3','Lee/visit-6','Sam/visit-2','Sam/visit-5']);
+});
+
+test('fixed plans reserve one dataset row per browser slot and iteration',async t=>{
+  const {project,file,traffic,options}=await fixture(t);
+  project.execution=[{scenario:'shop',iterations:2,concurrency:2}];
+  project.scenarios.shop.browsers=['chromium','firefox'];
+  project.scenarios.shop.steps[0].request.url+='/${user.id}/${iteration.id}/${data.visits.id}';
+  project.datasets={visits:{allocation:'unique-per-iteration',rows:Array.from({length:7},(_,i)=>({id:i+1}))}};
+  await writeFile(file,stringify(project));
+  const local={directory:options.directory,signal:options.signal};
+  await assert.rejects(runJourney(file,local),/needs 8 rows, found 7/);
+  assert.deepEqual(traffic,[]);
+  project.datasets.visits.rows.push({id:8});
+  await writeFile(file,stringify(project));
+  await runJourney(file,local);
+  assert.deepEqual(traffic.map(path=>path.split('/').slice(2).join('/')).sort(),
+    ['1/1/1','1/2/5','2/1/2','2/2/6','3/1/3','3/2/7','4/1/4','4/2/8']);
 });

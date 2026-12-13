@@ -1,3 +1,4 @@
+import type {Journey} from './project.js';
 import {addAbortListener} from 'node:events';
 import {readFileSync, realpathSync, statSync} from 'node:fs';
 import {isAbsolute, relative, resolve, sep} from 'node:path';
@@ -232,6 +233,7 @@ export class SharedState {
 }
 
 export interface VariableOptions {
+  datasets?:ReturnType<typeof prepareDatasets>;
   profile?: string;
   env?: Record<string, string | undefined>;
   secrets?: Record<string, string>;
@@ -261,6 +263,16 @@ export function parseDatasetCsv(text:string):Scope[]{
   });
 }
 
+export class DatasetExhausted extends Error {
+  readonly diagnostic;
+  constructor(name:string,required:number,available:number){
+    const detail='needs '+required+' rows, found '+available;
+    super('Dataset exhausted: '+name+' '+detail);
+    // Dataset names and record contents belong to the workspace.
+    this.diagnostic={code:'dataset_exhausted',message:'A dataset '+detail+'.'};
+  }
+}
+
 function dataset(name:string, raw:unknown, root:string, partition:Required<VariableOptions>['partition']) {
   checkKey(name);
   const spec = mapping(raw,'Dataset '+name);
@@ -272,16 +284,27 @@ function dataset(name:string, raw:unknown, root:string, partition:Required<Varia
       Object.keys(spec).some(k=>!['rows','file','generate','allocation','exhaustion'].includes(k)))
     throw new Error('Invalid dataset declaration: '+name);
   const generated=spec.generate===undefined ? undefined : mapping(spec.generate,'Dataset generator');
-  const rows=spec.file===undefined ? spec.rows : rowsFromFile(root,spec.file);
-  if (!generated && !Array.isArray(rows)) throw new Error('Expected dataset rows: '+name);
-  const partitionRows = Array.isArray(rows) ? rows.filter((_,i)=>i%partition.count===partition.index) : [];
+  const rows=generated ? [] : spec.file===undefined ? spec.rows : rowsFromFile(root,spec.file);
+  if (!Array.isArray(rows)) throw new Error('Expected dataset rows: '+name);
   let cursor=0;
-  return {name,allocation, next() {
-    const index=cursor++;
-    if (generated) return interpolate(generated,{row:{id:index*partition.count+partition.index+1}});
-    if (!partitionRows.length || (index>=partitionRows.length && exhaustion!=='reuse'))
+  return {name,allocation, requireRows(count:number){
+    const required=exhaustion==='reuse'?1:count;
+    if (!generated && rows.length<required)
+      throw new DatasetExhausted(name,required,rows.length);
+  }, next(plannedIndex?:number) {
+    // Timed sessions consume a worker-local stripe. Fixed plans can address
+    // the original rows directly, even when workers have unequal demand.
+    const fixed=plannedIndex!==undefined;
+    const start=fixed?0:partition.index;
+    const stride=fixed?1:partition.count;
+    const index=plannedIndex??cursor++;
+    const row=start+index*stride;
+    if (!Number.isSafeInteger(row+1)||row<0) throw new Error('Invalid dataset index: '+name);
+    if (generated) return interpolate(generated,{row:{id:row+1}});
+    const available=Math.ceil((rows.length-start)/stride);
+    if (available<=0 || (index>=available && exhaustion!=='reuse'))
       throw new Error('Dataset exhausted: '+name);
-    return structuredClone(mapping(partitionRows[index%partitionRows.length],'Dataset row'));
+    return structuredClone(mapping(rows[start+(index%available)*stride],'Dataset row'));
   }};
 }
 
@@ -328,11 +351,30 @@ export function profileValues(project:Scope,profile?:string){
   return {raw,sources};
 }
 
+export function prepareDatasets(project:Scope,root:string,plans:Journey[],partition={index:0,count:1}){
+  const datasets=Object.entries(mapping(project.datasets,'datasets')).map(([name,spec])=>dataset(name,spec,root,partition));
+  // Each fixed execution reserves a contiguous block in document order.
+  // Partitioning changes who runs a slot, never which record it consumes.
+  const blocks=new Map<Journey,{start:number;firstUser:number;width:number}>();
+  if(datasets.length&&plans.length&&plans.every(plan=>plan.pacing.durationMs===null)){
+    let start=0,firstUser=1;
+    for(const plan of plans){
+      const width=plan.concurrency*plan.browsers.length;
+      blocks.set(plan,{start,firstUser,width});
+      start+=width*plan.pacing.iterations!;
+      if(!Number.isSafeInteger(start))throw Error('Dataset plan exceeds the safe row count');
+      firstUser+=width;
+    }
+    for(const d of datasets)d.requireRows(d.allocation==='unique-per-iteration'?start:firstUser-1);
+  }
+  return {datasets,blocks};
+}
+
 export function createVariables(project:Scope,root:string,options:VariableOptions={}) {
   const partition=options.partition??{index:0,count:1};
   if (!Number.isSafeInteger(partition.index) || !Number.isSafeInteger(partition.count) ||
       partition.index<0 || partition.index>=partition.count) throw new Error('Invalid dataset partition');
-  const datasets=Object.entries(mapping(project.datasets,'datasets')).map(([name,spec])=>dataset(name,spec,root,partition));
+  const {datasets,blocks}=options.datasets??prepareDatasets(project,root,[],partition);
   const {raw,sources}=profileValues(project,options.profile);
   const base={
     tunnel:Object.freeze({...options.tunnel}),
@@ -351,7 +393,8 @@ export function createVariables(project:Scope,root:string,options:VariableOption
   return {
     config,sources,shared,
     redact(text:string) {return secrets.reduce((s,key)=>s.replaceAll(key,'[REDACTED]'),text);},
-    user(id:number,scenario:Scope={}) {
+    user(id:number,scenario:Scope={},plan?:Journey) {
+      const block=plan&&blocks.get(plan);
       if (!Number.isSafeInteger(id) || id<1) throw new Error('Expected positive user ID');
       const data:Scope={};
       const user:Scope={id};
@@ -366,8 +409,12 @@ export function createVariables(project:Scope,root:string,options:VariableOption
       const persist=(scenario.variablesLifetime??project.variablesLifetime)==='virtualUser';
       let prior:Scope|undefined;
       return (iteration:number):Scope=>{
+        const plannedRow=block?block.start+(iteration-1)*block.width+(id-block.firstUser):undefined;
         if (!Number.isSafeInteger(iteration) || iteration<1) throw new Error('Expected positive iteration ID');
-        for (const d of datasets) if (!started || d.allocation==='unique-per-iteration') data[d.name]=d.next();
+        for (const d of datasets) {
+          if (d.allocation==='unique-per-iteration') data[d.name]=d.next(plannedRow);
+          else if (!started) data[d.name]=d.next(plannedRow===undefined?undefined:id-1);
+        }
         const result:Scope={...common,user,data:{...data},iteration:{id:iteration},scenario:{},flow:{},step:{}};
         const initialize=declare(result,defaults,result);
         if (!started) {

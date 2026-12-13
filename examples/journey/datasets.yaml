@@ -1,0 +1,23 @@
+version: 1
+config:
+  origin: http://127.0.0.1:41417
+datasets:
+  readers:
+    rows: [{name: Ada}, {name: Sam}, {name: Lee}]
+  visits:
+    allocation: unique-per-iteration
+    generate:
+      ticket: "visit-${row.id}"
+execution:
+  - scenario: catalog
+    concurrency: 3
+    iterations: 2
+scenarios:
+  catalog:
+    steps:
+      - request:
+          url: ${config.origin}/api/books
+          headers:
+            X-Reader: ${data.readers.name}
+            X-Ticket: ${data.visits.ticket}
+          status: 200

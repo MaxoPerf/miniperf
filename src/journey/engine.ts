@@ -16,7 +16,7 @@ import type {SampleObservation} from '../results.js';
 import {condition} from './conditions.js';
 import {isObject} from '../plan.js';
 import {browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
-import {assign,createVariables,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
+import {assign,createVariables,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
 import {createTools} from './tools.js';
 import {checkedRequest} from './http.js';
 import {launchBrowser,isBrowserStep} from './browser.js';
@@ -163,7 +163,8 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
   return {predicates,sharedSteps,total,permissions:[...permissions].sort(),browserUsers};
 }
 
-export async function executeProject({project,plans,root}:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>) {
+export async function executeProject({project,plans,root}:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>,
+  datasets=prepareDatasets(project,root,plans,assignment?.partition)) {
   const {signal,provider}=options;
   const managedSecrets=assignment&&Object.keys(options.secrets??{}).length>0;
   const trace=assignment?.trace?traceSession(assignment.trace):undefined;
@@ -171,7 +172,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
   const run={id:assignment?.runId??options.controls?.runId??randomUUID()};
   const partition=assignment?.partition??{index:0,count:1};
-  const vars=createVariables(project,root,{partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
+  const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const {predicates,sharedSteps,total}=checkProject({project,plans},{
     trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',workers:partition.count
   });
@@ -182,7 +183,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   let failed=0,completed=0;
   async function user(plan:Journey,id:number,browserName:string,pacer:ReturnType<typeof createPacer>,index:number,retire?:AbortSignal,started?:()=>void) {
     const {name,scenario}=plan;
-    const iteration=vars.user(id,scenario);
+    const iteration=vars.user(id,scenario,plan);
     const cookies=new Map<string,string>();
     let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
     const tools=options.trustTools?createTools(project,root,signal):undefined;

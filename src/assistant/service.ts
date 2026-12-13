@@ -1,3 +1,4 @@
+import {DatasetExhausted,prepareDatasets} from '../journey/variables.js';
 import {YamlKeyConflict} from '../journey/yaml-keys.js';
 import {ActionConflict} from '../journey/source-actions.js';
 import {compilationInputs,dependencyHashes} from '../journey/dependencies.js';
@@ -111,6 +112,7 @@ export class AssistantService {
         if(isObject(entries)&&Object.values(entries).some(s=>isObject(s)&&Object.hasOwn(s,'steps'))){
           const bundle=parseProject(proposed,file.path);
           const baseDigest=digest(JSON.stringify([file.path,digest(file.text),digest(proposed),bundle.plans.map(plan=>dependencyHashes(bundle,plan))]));
+          prepareDatasets(bundle.project,bundle.root,bundle.plans);
           return {baseDigest,validation:{valid:true,diagnostics:[],plan:redact({format:'journey',scenarios:summarizeProject(bundle)})}};
         }
       }
@@ -132,7 +134,7 @@ export class AssistantService {
       const baseDigest = digest(JSON.stringify([file.path, digest(file.text), digest(proposed), [...inputs]]));
       return {baseDigest, validation:{valid:true, diagnostics:[], plan:redact(plan)}};
     } catch (error) {
-      if (error instanceof ActionConflict || error instanceof YamlKeyConflict) {
+      if (error instanceof ActionConflict || error instanceof YamlKeyConflict || error instanceof DatasetExhausted) {
         return {validation:{valid:false, diagnostics:[error.diagnostic]}};
       }
       const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined;
@@ -236,6 +238,7 @@ export class AssistantService {
     const file=await this.read(path,true);
     try {
       const bundle=parseProject(file.text,file.path,scenario);
+      prepareDatasets(bundle.project,bundle.root,bundle.plans);
       const result={scenarios:redact(explainProject(bundle))};
       if(Buffer.byteLength(JSON.stringify(result))<=MAX_BYTES) return result;
     } catch {throw Error('Cannot resolve this journey. Check the project and its dependencies locally.');}
@@ -245,6 +248,7 @@ export class AssistantService {
     const file=await this.read(path,true);
     try {
       const bundle=parseProject(file.text,file.path,scenario);
+      prepareDatasets(bundle.project,bundle.root,bundle.plans);
       for(const plan of bundle.plans) {
         plan.steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,file:file.path,scenario:plan.name,...compilationInputs(bundle,plan),frozen,preview:true,signal:new AbortController().signal});
       }

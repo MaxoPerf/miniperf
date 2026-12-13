@@ -1,3 +1,4 @@
+import {prepareDatasets} from './variables.js';
 import {runtimeInstruction,runtimeNode} from './runtime-step.js';
 import type {LiveReceipt} from './runtime-step.js';
 import type {PageSuggestion} from './page-suggestions.js';
@@ -27,6 +28,7 @@ export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<t
 export function planJourney(path:string,options:PlanOptions={}) {
   if(options.showGuidance&&!options.explain) throw Error('Use --explain with --show-guidance');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
+  prepareDatasets(bundle.project,bundle.root,bundle.plans);
   return options.explain?explainProject(bundle,options.showGuidance,options.profile):summarizeProject(bundle);
 }
 
@@ -81,6 +83,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
   await prepare(bundle,{signal,frozen:true});
   // Record the permissions an actual run would need. No providers or tools are created.
   const {total,sharedSteps,permissions,browserUsers}=checkProject(bundle,{workers:1,trustTools:true,evaluator:true});
+  prepareDatasets(project,bundle.root,plans);
   // The broker receives reviewed instructions only. Type values and read
   // destinations are resolved by the worker from the same frozen revision.
   if(brokerNodes) for(const plan of plans) for(const [step,{stepId:id,mode}] of plan.runtimeNodes??[]){
@@ -171,10 +174,11 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(generated.length&&!frozen&&!options.allowGenerated) {
     throw Error('Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
   }
+  const datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition);
   return withTunnels(bundle,tunnels,signal,options.profile,async(tunnel,signal)=>{
     const session=options.freeRuntime?await admitFreeRuntime(bundle,options.freeRuntime,signal):undefined;
     try {
-      return await executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator},assignment);
+      return await executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator},assignment,datasets);
     } finally {
       if(session) await session.close().catch(()=>process.emitWarning('Free runtime session closure was not confirmed. It will expire automatically.'));
     }
