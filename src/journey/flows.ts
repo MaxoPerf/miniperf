@@ -11,7 +11,7 @@ type Fields = Record<string, unknown>;
 export interface FlowPin { sha256: string; content: string }
 type Scope='workspace'|'project'|'scenario'|'flow'|'call'|'step'|'ai'|'temporary';
 type Guidance={scope:Scope;text:string;file?:string;index:number};
-type Mode={mode:string;modeSource:Scope|'default'};
+type Mode={mode:string;modeSource:Scope|'default'|'lock'};
 export type Resolution={compiled?:'active'|'inactive';path:string;source:FlowSource;id?:string;guidance:Guidance[]}&Mode;
 export type Directive=string|{file:string};
 type Layer={instructions?:string[];directives?:Directive[];mode?:string};

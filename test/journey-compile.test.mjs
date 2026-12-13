@@ -263,3 +263,21 @@ test('runtime defaults to assert without inferring permission from imperative te
   assert.deepEqual(steps.map(s=>s.ai.action),nodes);
   assert.deepEqual(source,before);
 });
+
+test('auto lets a compiler defer only an isolated visual assertion and preserves it on frozen replay',async t=>{
+  const {options,lock}=setup(t);
+  const instruction='Verify the photo shows a person facing a mountain lake.';
+  const source=[{ai:instruction}];
+  const generated=[{runtime:'assert'}];
+  const nodes=[];
+  const settings={...options,provider:async()=>generated,onRuntimeStep:(_,path,kind)=>nodes.push([path,kind])};
+  const expected=[{ai:{instruction,mode:'runtime',action:'assert'}}];
+  assert.deepEqual(await compileSteps(source,settings),expected);
+  assert.deepEqual(parse(readFileSync(lock,'utf8')).scenarios.cart.steps[0].actions,generated);
+  assert.deepEqual(await compileSteps(source,{...settings,frozen:true,provider:undefined}),expected);
+  assert.deepEqual(nodes,[['steps[0]','assert'],['steps[0]','assert']]);
+  for(const ai of [{mode:'compiled'},{mode:'compile-on-run'},{action:'act'},{input:'x'},{tools:['inventory']}])
+    await assert.rejects(compileSteps([{ai:{instruction,...ai}}],settings));
+  for(const output of [[{runtime:'act'}],[{runtime:'assert',instruction:'other'}],[...generated,{click:{css:'button'}}]])
+    await assert.rejects(compileSteps([{ai:instruction+' Again'}],{...settings,provider:async()=>output}));
+});

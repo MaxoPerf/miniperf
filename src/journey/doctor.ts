@@ -6,6 +6,7 @@ import {parseArgs} from 'node:util';
 import {pathExecutable} from '../native-tools.js';
 import {BrowserSelectionError} from './browser.js';
 import {browserConfiguration, requiresBrowser, fields, readProject} from './project.js';
+import {explainDeferred} from './compile.js';
 import {createProvider} from './provider.js';
 import {createVariables,DatasetExhausted,prepareDatasets} from './variables.js';
 
@@ -120,7 +121,9 @@ export async function doctorCommand(args:string[]):Promise<number> {
   if (positionals.length>1) check('project','error','Specify a single YAML project.');
   else if (!positionals.length && !existsSync(file)) check('project','warning','Pass a project path or create miniperf.yaml for project checks.');
   else try {
-    const {project,root,plans}=readProject(file,v.scenario,v.browsers?.split(','));
+    const bundle=readProject(file,v.scenario,v.browsers?.split(','));
+    explainDeferred(bundle);
+    const {project,root,plans}=bundle;
     if (plans.some(p=>!p.steps.length)) throw Error('Empty scenario');
     check('project','ok',plans.length+' execution plan(s) parsed.');
     const {scenarios,profiles,...base}=project;

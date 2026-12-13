@@ -437,7 +437,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if(id==='journey-project'&&hasJourneyFeature(value))return '1.5.0';
   if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
-    if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
+    if(!validate(id,'1.2.0',value).length)return '1.2.0';
     if(id==='journey-project'&&!validate(id,'1.3.0',value).length)return '1.3.0';
     if(id==='journey-project'&&!validate(id,'1.4.0',value).length)return '1.4.0';
     if(id==='journey-project'&&!validate(id,'1.5.0',value).length)return '1.5.0';

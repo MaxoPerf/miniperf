@@ -24,6 +24,10 @@ test('forest lab sends the visible cover to the evaluator and keeps the compiled
     const {messages,model}=JSON.parse(body);
     phases.push(model);
     let response={steps:[{click:{css:'#reserve'}}]};
+    if(model==='writer'&&messages[1].content.includes('forest cover')){
+      assert.match(messages[0].content,/runtime.*assert/);
+      response={steps:[{runtime:'assert'}]};
+    }
     if(model==='reader'){
       const [text,image]=messages[1].content;
       const {evidence}=JSON.parse(text.text);
@@ -49,9 +53,13 @@ test('forest lab sends the visible cover to the evaluator and keeps the compiled
   const reader=['--trust-tools','--runtime-provider','local','--runtime-model','reader','--runtime-endpoint',base+'/v1'];
   await cli('run','forest.yaml',...reader);
   await cli('compile','forest-agent.yaml','--compile-provider','local','--compile-model','writer','--compile-endpoint',base+'/v1');
+  const plan=JSON.parse((await cli('plan','forest-agent.yaml','--explain')).stdout).scenarios[0];
+  assert.equal(plan.resolution.at(-1).modeSource,'lock');
+  assert.equal(plan.runtimeAI.perIteration,1);
+  await assert.rejects(cli('run','forest-agent.yaml','--frozen','--trust-tools'),/runtime-provider/);
   const replay=()=>cli('run','forest-agent.yaml','--frozen',...reader);
   assert.equal(JSON.parse((await replay()).stdout).failed,0);
   cover=false;
   await assert.rejects(replay(),e=>e.code===1&&e.stderr.includes("RUNTIME_AI_ASSERTION_FALSE"));
-  assert.deepEqual(phases,['reader','writer','reader','reader']);
+  assert.deepEqual(phases,['reader','writer','writer','reader','reader']);
 });

@@ -1,5 +1,5 @@
 import {actionSequence} from './twin.js';
-import {generatedTextCheck} from './artifacts.js';
+import {generatedTextCheck,visualAssertion,deferredAssertion} from './artifacts.js';
 import type {LiveEvidence} from './live-compile.js';
 import {isDeepStrictEqual} from 'node:util';
 import {acpVision} from './acp-vision.js';
@@ -145,7 +145,7 @@ type ReplyShape={key:'target'|'steps';schema:z.ZodType};
 async function chat(url:URL, options:JourneyProviderOptions, signal:AbortSignal, prompt:string, data:string, image?:string, tools:string[]=[],shape?:ReplyShape) {
   const content = image ? [{type:'text',text:data},{type:'image_url',image_url:{url:'data:image/png;base64,'+image}}] : data;
   const structured=options.provider==='local'||(!tools.length&&options.provider!=='byo');
-  const answer=shape?.schema??(image?z.strictObject({decision}):z.strictObject({steps:z.array(actions.element).max(40)}));
+  const answer=shape?.schema??(image?z.strictObject({decision}):z.strictObject({steps:z.array(z.union([...actions.element.options,visualAssertion])).max(40)}));
   // Local decoders can enforce a choice between one host request and a final answer.
   // The host still validates every name, argument and result before dispatch.
   const schema=structured&&tools.length?z.union([answer,z.strictObject({
@@ -363,9 +363,13 @@ export function createProvider(options:JourneyProviderOptions) {
         if(!kinds.length)throw invalid();
         schema=z.strictObject({steps:z.array(z.union(kinds)).length(expected.length)});
       }
-      const prompt=access?.names.length?compiler:'Return JSON only: '+compiler;
+      const visual=!expected&&!access?.names.length;
+      const prompt=(access?.names.length?compiler:'Return JSON only: '+compiler)+(visual?
+        '\nIf the instruction requires looking at an image or judging visible pixels at run time, return only {"steps":[{"runtime":"assert"}]}. Never substitute a selector or text check for that judgment.':'');
       const output=await infer(prompt,JSON.stringify({instruction}),undefined,undefined,access,schema?{key:'steps',schema}:undefined);
-      const steps=actions.safeParse(Array.isArray(output)?output:output?.steps);
+      const result=Array.isArray(output)?output:output?.steps;
+      if(visual&&deferredAssertion.safeParse(result).success)return [{runtime:'assert'}];
+      const steps=actions.safeParse(result);
       if(!steps.success) throw invalid();
       return checked(steps.data);
     },

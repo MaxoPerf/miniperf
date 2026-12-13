@@ -1,5 +1,7 @@
+import {compilationInputs} from './dependencies.js';
+import type {Project} from './project.js';
 import {runtimeTools} from './runtime-tools.js';
-import {actions,lockedActions,entry,hashes,lockSchema,scheduled} from './artifacts.js';
+import {actions,deferredAssertion,lockedActions,entry,hashes,lockSchema,scheduled} from './artifacts.js';
 import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
@@ -352,6 +354,38 @@ function dependencyDrift(before:Record<string,string>, after:Record<string,strin
     .map(([kind,paths])=>kind+' '+paths.sort().join(', ')).join('; ');
 }
 
+function sourceBase(name:string,mode:string|undefined,dependencies:unknown,hashes:Record<string,string>){
+  return hash([compiler,name,mode??'auto',dependencies,...(Object.keys(hashes).length?[hashes]:[])]);
+}
+
+// Only annotate the disposable plan used by explain/doctor. Execution independently
+// verifies each entry against its source prefix and validates the provider output.
+export function explainDeferred(bundle:Project){
+  const lock=readLock(lockPath(bundle.file));
+  for(const plan of bundle.plans){
+    const previous=lock.scenarios[plan.name];
+    const ids=new Set(previous?.steps.filter(s=>'runtime' in s.actions[0]).map(s=>s.id));
+    if(!ids.size||lock.compiler!==compiler)continue;
+    const {dependencies,dependencyHashes}=compilationInputs(bundle,plan);
+    if(previous.sourceHash!==hash([sourceBase(plan.name,undefined,dependencies,dependencyHashes),plan.steps]))continue;
+    const paths=new Map(plan.resolution.map(item=>[item.path,item]));
+    function visit(steps:unknown[],parent:string){
+      steps.forEach((step,i)=>{
+        if(!isMap(step))return;
+        const path=parent+'['+i+']';
+        const item=paths.get(path);
+        if(item?.mode==='auto'&&ids.has(item.id??path)){
+          item.mode='runtime';
+          item.modeSource='lock';
+          step.ai={...(typeof step.ai==='string'?{instruction:step.ai}:step.ai as object),mode:'runtime',action:'assert'};
+        }
+        for(const key of branches(step))visit(step[key] as unknown[],path+'.'+key);
+      });
+    }
+    visit(plan.steps,'steps');
+  }
+}
+
 /** Compile before resolving any user, dataset or secret values. */
 export async function compileSteps(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>): Promise<unknown[]> {
   return resolveCompilation(steps,options,batch);
@@ -389,7 +423,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     if (drift) throw Error(name+': frozen compilation lock '+(previous?'dependency drift':'missing')+' ('+drift+'). Recompile the project first.');
   }
   // Keep the original fingerprint for existing projects with no pinned dependencies.
-  const base = hash([compiler,name,options.mode ?? 'auto',options.dependencies,...(pinned?[dependencyHashes]:[])]);
+  const base = sourceBase(name,options.mode,options.dependencies,dependencyHashes);
   const sourceHash = hash([base,steps]);
   const stale = (where:string) => Error(where+': frozen compilation lock is stale or missing. Recompile the project first.');
   if (frozen && previous && previous.sourceHash !== sourceHash) throw stale(name);
@@ -521,6 +555,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         prefix=hash([prefix,resolvedEntry.outputHash]);
         return true;
       });
+      const validateResult=(output:unknown)=>{
+        if(mode==='auto'&&!options.live&&!native&&step.save===undefined&&
+           Object.keys(ai).every(k=>['instruction','mode','directives','instructions'].includes(k))){
+          const deferred=deferredAssertion.safeParse(output);
+          if(deferred.success)return deferred.data;
+        }
+        return validate(output,instruction,where,form);
+      };
       const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached?.sourceHash === inputHash;
       const prepare=async(execute:boolean)=>{
         let compiled:Entry;
@@ -529,7 +571,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           if(scheduledActions){
             if(cached.provider!=='native'||!isDeepStrictEqual(cached.actions,scheduledActions))
               throw Error(where+': modified scheduled tool call');
-          }else validate(cached.actions,instruction,where,form);
+          }else validateResult(cached.actions);
           if (cached.provider==='native' && !isDeepStrictEqual(cached.actions,native)) {
             throw Error(where+': modified native compilation lock');
           }
@@ -589,7 +631,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             provenance = options.providerId ?? 'provider';
             if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
           }
-          const resolved = scheduledActions?lockedActions.parse(scheduledActions):validate(output,instruction,where,form);
+          const resolved = scheduledActions?lockedActions.parse(scheduledActions):validateResult(output);
           checkIntent(resolved);
           // Only an explicit sequence can authorize additional checks on this observation.
           if(shared&&(!('click' in resolved[0])||(!sequence&&resolved.length!==1)||
@@ -608,6 +650,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             throw Error(where+': modified live compilation lock');
         }
         if(generated) options.onProviderActions?.(id,compiled.provider);
+        if('runtime' in compiled.actions[0]){
+          const active={...step,ai:{...ai,mode:'runtime',action:'assert'}};
+          options.onRuntimeStep?.(active,pathId,'assert');
+          progress('runtime');
+          activeSteps.push(active);
+          pins?.set(step,[{runtime:'assert'}]);
+          resolvedEntry=compiled;
+          return;
+        }
         const reviewed=pins?[] as Record<string,unknown>[]:undefined;
         for (const [i,action] of compiled.actions.entries()) {
           const identity=compiled.actions.length>1?{id:id+'.'+(i+1)}:metadata;

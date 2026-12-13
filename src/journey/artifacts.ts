@@ -45,7 +45,11 @@ export const scheduled = z.strictObject({
     z.union([z.string().max(8192), z.number(), z.boolean(), z.null()]),
   ),
 });
-export const lockedActions = z.union([actions, z.tuple([scheduled])]);
+// A deferred decision carries no model-authored instruction, tool grant or browser mutation.
+export const visualAssertion = z.strictObject({runtime:z.literal('assert')});
+export const deferredAssertion = z.tuple([visualAssertion]);
+const priorActions = z.union([actions, z.tuple([scheduled])]);
+export const lockedActions = z.union([...priorActions.options, deferredAssertion]);
 export const entry = z.strictObject({
   id: text,
   sourceHash: text,
@@ -68,6 +72,13 @@ export const lockSchema = z.strictObject({
   version: z.literal(1),
   compiler: text,
   scenarios: z.record(z.string(), scenario),
+});
+const previousEntry = entry.extend({actions:priorActions});
+export const locatorLockSchema = lockSchema.extend({
+  scenarios:z.record(z.string(),scenario.extend({
+    steps:z.array(previousEntry),
+    inactive:z.array(previousEntry).optional(),
+  })),
 });
 // Keep the published 1.0.0 reader available for schema negotiation.
 const originalEntry = entry.extend({

@@ -50,7 +50,7 @@ miniperf run examples/journey/forest.yaml --runtime-provider codex --json
 miniperf compile examples/journey/forest-agent.yaml --compile-provider codex
 ```
 
-Inspect `examples/journey/forest-agent.lock.yaml`. Check the generated action and the target before replay. Confirm that the action selects the Reserve book button. If the lock already matches, the compiler can reuse it without a model call.
+Inspect `examples/journey/forest-agent.lock.yaml`. Check the generated action and the target before replay. Confirm that the action selects the Reserve book button and the cover check contains `runtime: assert`. Run `miniperf plan examples/journey/forest-agent.yaml --explain` and look for `runtime (lock)`. If your agent chose a text check, use explicit runtime mode like the standalone forest example and recompile. If the lock already matches, the compiler can reuse it without a model call.
 
 ## 4. Replay with a visual evaluator
 

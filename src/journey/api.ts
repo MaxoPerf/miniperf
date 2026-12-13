@@ -13,7 +13,7 @@ import {compilationInputs,coordinationDigest} from './dependencies.js';
 import {dirname,join,resolve} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {previewJourneyBundle} from './exchange.js';
-import {beginCompilation,compileSteps,lockPath,type CompileOptions} from './compile.js';
+import {beginCompilation,compileSteps,lockPath,explainDeferred,type CompileOptions} from './compile.js';
 import {estimateRuntime,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin} from './tunnels.js';
 import {checkProject,executeProject} from './engine.js';
@@ -33,6 +33,7 @@ export function planJourney(path:string,options:PlanOptions={}) {
   if(options.showGuidance&&!options.explain) throw Error('Use --explain with --show-guidance');
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   prepareDatasets(bundle.project,bundle.root,bundle.plans);
+  if(options.explain)explainDeferred(bundle);
   return options.explain?explainProject(bundle,options.showGuidance,options.profile):summarizeProject(bundle);
 }
 
@@ -101,8 +102,8 @@ export type BrokerNode={id:string;mode:string;instruction:string;refs:string[];i
 export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNodes?:BrokerNode[]){
   const bundle=readProject(file);
   const {plans,project}=bundle;
-  const estimates=plans.map(estimateRuntime);
   await prepare(bundle,{signal,frozen:true});
+  const estimates=plans.map(estimateRuntime);
   // Record the permissions an actual run would need. No providers or tools are created.
   const review=resourceReview();
   const {total,sharedSteps,permissions,browserUsers}=checkProject(bundle,{
@@ -128,7 +129,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
     name:plan.name,executor:plan.executor,browsers:plan.browsers,concurrency:plan.concurrency,
     users:plan.concurrency*plan.browsers.length,...plan.pacing,
     browser:browserUsers.has(plan)||permissions.includes('tools')||permissions.includes('hooks'),
-    runtime:plan.resolution.some(step=>step.mode==='runtime'),decisions:estimates[index],
+    runtime:!!plan.runtimeNodes?.size,decisions:estimates[index],
     ...(plan.runtimeNodes?.size?{runtimeSteps:[...plan.runtimeNodes.values()]}:{}),
     tunnels:tunnelNames(bundle,plan)
   }));
@@ -203,16 +204,21 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // A managed secret must only enter deterministic replay. In particular,
   // debug callbacks receive the entire scope and live AI can observe the page.
   const runtime=bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'));
-  if(assignment?.shared&&overrides)throw Error('Shared coordinator requires isolated frozen replay');
-  if(assignment&&!grant&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
-    throw Error('Managed secrets require isolated frozen replay without AI providers, tools, debug or project overrides');
-  if(grant&&(localOverrides||assignment.broker||runtime||Object.keys(options.secrets??{}).length||
-    !isDeepStrictEqual(grant.origins,tunnels)||sourceRevision!==grant.revision))
-    throw Error('Incompatible managed MCP resource grant');
-  if(assignment&&tunnels&&!grant&&(overrides||(runtime&&!assignment.broker)))
-    throw Error('Managed tunnel origins require isolated frozen replay and a managed broker for runtime AI');
-  if(assignment?.broker&&(overrides||(assignment.partition&&assignment.releasedAtUnixMs===undefined)))
-    throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
+  function checkRuntimeAccess(runtime:boolean){
+    if(runtime&&assignment?.partition&&(!assignment.broker||assignment.releasedAtUnixMs===undefined))
+      throw Error('Partitioned runtime AI requires a managed broker and shared release time');
+    if(assignment?.shared&&overrides)throw Error('Shared coordinator requires isolated frozen replay');
+    if(assignment&&!grant&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
+      throw Error('Managed secrets require isolated frozen replay without AI providers, tools, debug or project overrides');
+    if(grant&&(localOverrides||assignment.broker||runtime||Object.keys(options.secrets??{}).length||
+      !isDeepStrictEqual(grant.origins,tunnels)||sourceRevision!==grant.revision))
+      throw Error('Incompatible managed MCP resource grant');
+    if(assignment&&tunnels&&!grant&&(overrides||(runtime&&!assignment.broker)))
+      throw Error('Managed tunnel origins require isolated frozen replay and a managed broker for runtime AI');
+    if(assignment?.broker&&(overrides||(assignment.partition&&assignment.releasedAtUnixMs===undefined)))
+      throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
+  }
+  checkRuntimeAccess(runtime);
   // Generated steps replace AI grants. A frozen local replay may no longer
   // need the compiler's server. Managed assignments always validate up front.
   const sourceTools=assignment?new Set<string>():new Set(bundle.plans.flatMap(plan=>[...toolTunnelNames(bundle.project,plan)]));
@@ -225,16 +231,23 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   }
   const evaluator=runtimeProvider??provider;
   if(runtimeProvider&&typeof runtimeProvider.decide!=='function') throw Error('Evaluator must implement decide');
-  if(runtime){
+  function checkEvaluator(){
     if(!assignment?.broker&&!options.freeRuntime&&typeof evaluator?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
     if(evaluator?.supportsVision===false) throw Error('Runtime AI requires a visual provider');
   }
+  if(runtime)checkEvaluator();
   const generated=await prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
   if(generated.length&&!frozen&&!options.allowGenerated) {
     const review='Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. ';
     if(requiresFreshCompilation(bundle))
       throw Error(review+'Each compile-on-run instruction resolves again on the next run. Use miniperf project freeze after reviewing the lock or explicitly allow fresh actions with --allow-generated.');
     throw Error(review+'Run with --frozen after review, or explicitly opt into --allow-generated.');
+  }
+  // The compiler can defer an auto assertion. Recheck the resolved permissions
+  // before creating any browser, tunnel or evaluator session.
+  if(bundle.plans.some(plan=>plan.runtimeNodes?.size)){
+    checkRuntimeAccess(true);
+    checkEvaluator();
   }
   const datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition);
   if(revision!==undefined){

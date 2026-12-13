@@ -1,6 +1,6 @@
 import {withYamlAliases} from './yaml-aliases.js';
 import {fallbackPress,fallbackWait,generatedKinds,locators,maxCompiledActions} from '../journey/twin.js';
-import { archiveSchema, lockSchema, originalLockSchema } from '../journey/artifacts.js';
+import { archiveSchema, lockSchema, locatorLockSchema, originalLockSchema } from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
@@ -497,9 +497,18 @@ export const journeyContracts = [
       'Initial offline structural completion and validation for native journey YAML.',
   },
   {
-    kind:'lock',version:'1.1.0' as const,
+    kind:'lock',version:'1.2.0' as const,
     schema:{
       ...z.toJSONSchema(lockSchema,{reused:'ref'}),
+      $id:'urn:miniperf:journey-lock:1.2.0',
+      title:'MiniPerf compilation lock',
+    },
+    changes:'Allow a compiler to defer one visual assertion to a runtime evaluator.',
+  },
+  {
+    kind:'lock',version:'1.1.0' as const,
+    schema:{
+      ...z.toJSONSchema(locatorLockSchema,{reused:'ref'}),
       $id:'urn:miniperf:journey-lock:1.1.0',
       title:'MiniPerf compilation lock',
     },

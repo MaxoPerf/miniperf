@@ -2435,7 +2435,17 @@ miniperf compile examples/journey/checkout.yaml --compile-provider codex
 miniperf run examples/journey/checkout.yaml --frozen --runtime-provider codex --json
 ```
 
-The Lab sets `mode: runtime` only for the photo. The other steps inherit their mode, which defaults to `auto`. When the Lab shows `compiled`, MiniPerf can replay that list directly in `auto` mode. You can omit `action` for these steps. At runtime, omitting it means `assert`. Specify `action: act` for a live click, `action: type` with `input` for typing, or `action: read` to extract a value.
+Write the photo check as one line.
+
+```yaml
+- ai: Verify the photo shows a person facing a mountain lake.
+```
+
+With the default `auto` mode, the compile provider can decide that this needs a fresh look at the pixels. The Lab’s Compiled tab shows the result as `mode: runtime`. Review the generated lock for `runtime: assert` and check `miniperf plan examples/journey/checkout.yaml --explain` for `runtime (lock)`. Use a lock 1.2.0 reader. If the compiler chose a text check instead, set `mode: runtime` explicitly to require visual evaluation and recompile.
+
+Each replay sends fresh evidence to your selected vision provider. Review the page and provider before running. The compiler can defer only a read-only assertion during offline compilation. Live compilation, tool use, typing and other runtime operations require explicit configuration.
+
+When the Lab shows `compiled`, MiniPerf can replay that list directly in `auto` mode. You can omit `action` for these steps. At runtime, omitting it means `assert`. Specify `action: act` for a live click, `action: type` with `input` for typing, or `action: read` to extract a value.
 
 The recorded checkout expands into 21 ordered actions. Fresh compilation can differ. Check the subtotal, all eight field bindings and the single order submission. The photo assertion still calls your visual provider on every run. If confirmation fails after submission, check the order before retrying.
 

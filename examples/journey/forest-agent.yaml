@@ -9,8 +9,4 @@ scenarios:
       - assertText:
           locators: [{by: id, value: status}, {by: css, value: output}]
           expected: Reserved
-      - id: cover
-        ai:
-          mode: runtime
-          action: assert
-          instruction: Ensure page shows a picture of a book with a forest cover
+      - ai: Ensure page shows a picture of a book with a forest cover

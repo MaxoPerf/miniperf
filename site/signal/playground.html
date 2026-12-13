@@ -98,6 +98,10 @@ h3{margin:6px 0 13px;font:normal clamp(25px,3.1vw,36px)/1.05 Georgia,serif;lette
 .checkout #description{margin-top:0;min-height:96px}
 .checkout .editbar{padding-left:14px}
 .checkout #description strong{color:var(--acid)}
+.checkout #code[data-view=yaml]{padding-bottom:7em}
+#tour{float:right;min-height:32px;margin:-6px 0 0 8px;gap:6px;color:var(--quiet);font:12px var(--mono)}
+#tour:hover{color:var(--acid)}
+#tour .ico{width:14px;height:14px}
 .checkout .state{min-width:0;width:8em;text-align:right}
 .checkout .step{flex-direction:column;justify-content:center;position:relative;gap:6px;min-height:50px;font-size:12px}
 .checkout .steps{flex:1;display:grid;grid-template-columns:repeat(8,1fr);gap:0}
@@ -146,7 +150,7 @@ h3{margin:6px 0 13px;font:normal clamp(25px,3.1vw,36px)/1.05 Georgia,serif;lette
 <div class="editor">
 <div class="editbar row between"><div class="tabs" role="group" aria-label="Example view"><button data-view="yaml" aria-pressed="true">Intent</button><button data-view="compiled" aria-pressed="false">Compiled</button><button data-view="replay" aria-pressed="false">Run locally</button></div><button class="copy" id="copy" title="Copy current example" aria-label="Copy current example"><svg class="ico" aria-hidden="true"><use href="#duplicate"/></svg><span role="status">Copy</span></button></div>
 <pre id="code" tabindex="0" aria-label="Example source"></pre>
-<div id="description"><strong></strong><p></p></div>
+<div id="description"><button class="row" id="tour" hidden><svg class="ico" aria-hidden="true"><use href="#pause"/></svg><span></span></button><strong></strong><p></p></div>
 </div>
 <div class="preview"><div class="intent"><div class="label"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3Q10 12 2 12Q10 12 10 21Q10 12 18 12Q10 12 10 3ZM19 2V8M16 5H22"/></svg><span></span></div><h2></h2></div><div class="browser">
 <div id="shop">
@@ -266,7 +270,36 @@ steps:['3 users','Send 6 GETs','Check 200'],lines:[4,10,12],initial:4,link:'exam
 };
 let mode='checkout',view='yaml',active=-1,timer,running=false,copyTimer;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let tourTimer,tourIndex=0,paused=reduced.matches;
+const tour=$('#tour');
+function syncTour(){
+ clearInterval(tourTimer);
+ const lines=samples.checkout.intents;
+ tour.hidden=mode!=='checkout'||view!=='yaml'||!samples.checkout.scenes;
+ if(tour.hidden)return;
+ tour.querySelector('use').setAttribute('href',paused?'#go':'#pause');
+ tour.querySelector('span').textContent=paused?'Play':'Pause';
+ tour.setAttribute('aria-label',(paused?'Play':'Pause')+' AI instruction highlights');
+ if(paused||document.hidden)return;
+ tourTimer=setInterval(()=>{
+  tourIndex=(tourIndex+1)%lines.length;
+  const code=$('#code');
+  code.querySelector('.hot')?.classList.remove('hot');
+  code.children[lines[tourIndex]-1].classList.add('hot');
+  centerLine(true);
+ },2800);
+}
+tour.onclick=()=>{paused=!paused;syncTour()};
+document.addEventListener('visibilitychange',syncTour);
+reduced.addEventListener('change',()=>{paused=reduced.matches;syncTour()});
+for(const event of ['pointerdown','wheel','keydown']){
+ $('#code').addEventListener(event,()=>{
+  if(!tour.hidden&&!paused){paused=true;syncTour()}
+ },{passive:true});
+}
 function renderCode(){
+ tourIndex=0;
+ syncTour();
  const sample=samples[mode],src=sample[view];
  const hot=view==='compiled'?(sample.scenes[active]?.line??sample.expansion):view==='yaml'?(sample.lines?.[active]||sample.initial):0;
  const code=$('#code'), scroll=code.scrollTop, follow=code.dataset.view===view&&active>=0;
@@ -304,14 +337,15 @@ async function loadCheckout(){
   const result=await fetch('../assets/checkout.json',{signal:AbortSignal.timeout(12000)});
   if(!result.ok)throw Error();
   const data=await result.json(), raw=data.source.split('\n'), plan=data.compiled.split('\n');
-  const initial=raw.findIndex(line=>line.includes('Perform checkout'))+1;
+  const intents=raw.flatMap((line,i)=>/^\s*(?:- ai:|instruction:)\s+\S/.test(line)?[i+1]:[]);
+  const initial=intents[0];
   const checkoutLine=plan.findIndex(line=>line.includes('Perform checkout'));
   const expansion=checkoutLine<0?0:plan.findIndex((line,i)=>i>checkoutLine&&line.trim()==='compiled:')+1;
   if(!initial||!expansion||typeof data.commands!=='string'||!data.commands.trim()||
      !Array.isArray(data.scenes)||data.scenes.length!==sample.steps.length||
      data.scenes.some((scene,index)=>!Number.isInteger(scene.line)||!plan[scene.line-1]?.trim()||
        !/^\.\.\/assets\/shop\/[a-z0-9_-]+\.jpg$/i.test(scene.image)||!scene.title||!scene.detail||scene.ai!==(index===2)))throw Error();
-  Object.assign(sample,{yaml:data.source,compiled:data.compiled,replay:data.commands,initial,expansion,scenes:data.scenes});
+  Object.assign(sample,{yaml:data.source,compiled:data.compiled,replay:data.commands,intents,initial,expansion,scenes:data.scenes});
  }catch{
   sample.scenes=null;
  }finally{
@@ -356,7 +390,7 @@ function paintCheckout(){
   el.firstChild.textContent=passed?'✓':i+1;
  });
  $('.label span').textContent=scene?.ai?'Runtime AI  ·  Before cart':active>=0?scene.title:sample.label;
- $('#description strong').textContent=!ready?'Checkout recording':commands?'Run against MaxoMart':active>=0?scene.title:compiled?'21 deterministic actions':'One checkout instruction';
+ $('#description strong').textContent=!ready?'Checkout recording':commands?'Run against MaxoMart':active>=0?scene.title:compiled?'21 deterministic actions':'Four AI instructions';
  $('#description p').textContent=!ready?(loading?'Loading the MaxoMart example…':'The example could not load. Retry or select another test.'):
   commands?'Download the project for the store guide and preview CLI instructions. Review the generated values before submitting one demo order.':
   active>=0?scene.detail:compiled?'Add to cart → verify $73.42 → fill shipping and payment → review → place order → verify confirmation.':

@@ -4,7 +4,9 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parse} from 'yaml';
-import {compileJourney} from '@maxoperf/miniperf';
+import {compileJourney,planJourney,previewJourneyFreeze} from '@maxoperf/miniperf';
+import {inspectFrozenPlan} from '../dist/journey/api.js';
+import {inferVersion,validate} from '../dist/schemas/index.js';
 
 test('recorded checkout expands one intent into the reviewed lock without contacting the store',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'checkout-'));
@@ -18,13 +20,15 @@ test('recorded checkout expands one intent into the reviewed lock without contac
   await writeFile(join(dir,'maxomart.md'),await readFile(new URL('../examples/journey/maxomart.md',import.meta.url)));
   const intent=parse(lab.source).scenarios.guest.steps;
   assert.ok(intent.filter(step=>step.ai).length>intent.length/2);
-  assert.doesNotMatch(lab.source,/instructions:|formInputs|form-inputs|Demo Reader|DEMO-4242|#checkout-/);
+  assert.doesNotMatch(lab.source,/\bid:|instructions:|formInputs|form-inputs|Demo Reader|DEMO-4242|#checkout-/);
   assert.equal(intent[4].ai.data,'synthetic');
   await writeFile(expanded,lab.compiled);
   const steps=parse(lab.compiled).scenarios.guest.steps;
   assert.deepEqual(parse(lab.compiled).scenarios.guest.directives,[{file:'maxomart.md'}]);
+  assert.equal(typeof intent[3].ai,'string');
+  assert.doesNotMatch(lab.source,/mode:|action:/);
   for (const project of [intent,steps]) {
-    assert.deepEqual(project.filter(s=>s.ai).map(s=>s.ai.mode),[undefined,undefined,'runtime',undefined]);
+    assert.deepEqual(project.filter(s=>s.ai).map(s=>s.ai.mode),[undefined,undefined,project===steps?'runtime':undefined,undefined]);
     for (const step of project) assert.equal(step.ai?.action,undefined);
   }
   assert.equal(steps[4].ai.instruction,'Perform checkout');
@@ -35,15 +39,30 @@ test('recorded checkout expands one intent into the reviewed lock without contac
     assert.match(prompt,/MaxoMart guest store/);
     if(prompt.endsWith('Open Eco Handbook'))return steps[1].ai.compiled;
     if(prompt.endsWith('for the photo'))return steps[2].ai.compiled;
+    if(prompt.endsWith(intent[3].ai))return [{runtime:'assert'}];
     assert.match(prompt,/Guest only\nVerify \$73.42\nPerform checkout/);
     assert.doesNotMatch(prompt,/Demo Reader|DEMO-4242|123 Test Street/);
     return actions;
   }}});
-  assert.deepEqual(result.generated,['guest.book','guest.product','guest.checkout']);
+  assert.deepEqual(result.generated,['guest.steps[1]','guest.steps[2]','guest.steps[3]','guest.steps[4]']);
   assert.deepEqual(parse(await readFile(join(dir,'checkout.lock.yaml'),'utf8')),parse(await asset('checkout.lock.yaml')));
+  const lock=parse(await asset('checkout.lock.yaml'));
+  assert.equal(inferVersion('journey-lock',lock),'1.2.0');
+  assert.deepEqual(validate('journey-lock','1.2.0',lock),[]);
+  assert.ok(validate('journey-lock','1.1.0',lock).length);
+  assert.deepEqual(lock.scenarios.guest.steps[2].actions,[{runtime:'assert'}]);
+  assert.equal(planJourney(source,{explain:true})[0].resolution[2].modeSource,'lock');
+  assert.ok((await previewJourneyFreeze(source)).frozenRevision);
   for(const file of [source,expanded]){
     await compileJourney(file,{signal:t.signal});
     assert.equal((await compileJourney(file,{signal:t.signal,frozen:true})).steps,27);
+    const nodes=[];
+    const inspection=await inspectFrozenPlan(file,t.signal,nodes);
+    assert.equal(inspection.executions[0].runtime,true);
+    assert.equal(inspection.executions[0].decisions.perIteration,1);
+    assert.equal(nodes.length,1);
+    assert.equal(nodes[0].mode,'assert');
+    assert.ok(nodes[0].instruction.endsWith(intent[3].ai));
   }
   assert.equal(lab.scenes.length,8);
   const highlights=['category=Books','product-card-eco-handbook','mode: runtime','cart-subtotal',

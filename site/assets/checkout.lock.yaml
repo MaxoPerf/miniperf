@@ -2,19 +2,19 @@ version: 1
 compiler: 1.0.0
 scenarios:
   guest:
-    sourceHash: sha256:086323ab1c9a107726dfd3dda1678065cfb86b4857261bb38930c67ecff75508
+    sourceHash: sha256:efdb781e621a03a940aea0cffbcf39926845df80bd34035e7c1121b8152881e7
     steps:
-      - id: book
-        sourceHash: sha256:7fd27ab6a2e988756efcfa6b3c990f0da0035f45a5bcf1c32cf1ded5756757e6
-        provider: codex
+      - id: steps[1]
+        sourceHash: sha256:9ee0fc07ced62f176a5ed0250d4f290a1fea79400ecd7bd771156f6eabdb2cf8
         outputHash: sha256:5878bf5b6556e86c3353f496bb6fb93db000a197ce9f5c241e2c3715fdc79800
+        provider: codex
         actions:
           - click:
               css: '[data-testid="product-card-eco-handbook"] a:not([aria-hidden])'
-      - id: product
-        sourceHash: sha256:5da60d9282af4a165074e0995d5806a4218e161a9c41c13c996ac3e2e90b6b76
-        provider: codex
+      - id: steps[2]
+        sourceHash: sha256:655494adc48c35fb234d1b5c6e894500f01c93ecad111c77b8520bed9208727a
         outputHash: sha256:33944366afcceef954b89d19e2fb260ca01c232426133cc93262662538f05072
+        provider: codex
         actions:
           - assertText:
               css: h1
@@ -23,8 +23,14 @@ scenarios:
               css: img[alt="Eco Handbook"]
               condition: visible
               timeout: 15s
-      - id: checkout
-        sourceHash: sha256:09d3cbc629109f8e37cfcf0e40cf0f50c7e48309f7786f2f7c72756c4d6e6e42
+      - id: steps[3]
+        sourceHash: sha256:1dc53bae648ec7b1d91fd098306ef2d8399da6dcde60de894c76b6c19e0d27cc
+        provider: codex
+        outputHash: sha256:1237dadac84ba3e1c198f76646409124383a957c7786ac93822276ccfe24814a
+        actions:
+          - runtime: assert
+      - id: steps[4]
+        sourceHash: sha256:d80d434b0fcc5d408223bf2332e983f8f1934a83c99ad235480b8e8bf77e990a
         provider: codex
         outputHash: sha256:41903c5909ee3bab9625dfdb39dde3be5a3e705dfba3c07fcf3979890e6a0840
         actions:

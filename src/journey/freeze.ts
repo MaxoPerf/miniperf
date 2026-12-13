@@ -32,6 +32,10 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
       if(!compiled)continue;
       delete ai.formInputs;
       delete ai.data;
+      if(compiled.length===1&&'runtime' in compiled[0]){
+        row.ai={...ai,mode:'runtime',action:'assert'};
+        continue;
+      }
       if(compiled.length===1&&'call' in compiled[0]){
         // Keep the exact grant and rebuild the native lock. A plain call
         // would lose the scheduled argument check during frozen replay.

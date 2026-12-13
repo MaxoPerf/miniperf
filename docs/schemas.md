@@ -103,6 +103,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | journey-project | 1.2.0 | miniperf | `sha256:b93227d20494ee6e3ff789615756d47d89f1b13adaa5927775b1f0fb480e874e` | Allow timed journeys to start below their reserved concurrency and resize live. |
 | journey-project | 1.1.0 | miniperf | `sha256:8ee436a9d5192f2f1e5e9b99dcebefd18ba14de7ac3caaf78f4b30c89197cb80` | Allow ordered compiled actions with optional child IDs and repeated assertions. |
 | journey-project | 1.0.0 | miniperf | `sha256:3a52462c17ab9dfe7e8747ed632f189c0f169873f0b0f12ca8c116daf3e5a288` | Initial offline structural completion and validation for native journey YAML. |
+| journey-lock | 1.2.0 | miniperf | `sha256:e4e21f307d3dbd04008bc1250ce17ccff18c75d9b25e6e8bf2be5fe421a1c0bf` | Allow a compiler to defer one visual assertion to a runtime evaluator. |
 | journey-lock | 1.1.0 | miniperf | `sha256:5012024b6ac00cbeec3f87a0578cca2b9fff2ef33d323848a6e36ba3bd61c5b3` | Allow ordered locator alternatives on generated clicks, typing and text assertions. |
 | journey-lock | 1.0.0 | miniperf | `sha256:68bd54e986e3efd2d4aa7f35a01eeac7e0ba12db839df4f482f55168f0f3eb5d` | Compiled actions, source and output hashes, dependency pins, inactive actions and live selections. |
 | journey-bundle | 1.0.0 | miniperf | `sha256:d8d253f7707a4e191c0d737b3e1193be52f051a764faddccd2d182bd4000e8f2` | Portable project files, binding names, entry and reviewed revision. |

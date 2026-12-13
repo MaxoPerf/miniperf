@@ -6,16 +6,10 @@ scenarios:
     directives: [{file: maxomart.md}]
     steps:
       - go: https://demo.maxoperf.com/catalog?category=Books
-      - id: book
-        ai: Open Eco Handbook
-      - id: product
-        ai: Check the title and wait up to 15s for the photo
-      - id: photo
-        ai:
-          mode: runtime
-          instruction: Verify the photo shows a person facing a mountain lake.
-      - id: checkout
-        ai:
+      - ai: Open Eco Handbook
+      - ai: Check the title and wait up to 15s for the photo
+      - ai: Verify the photo shows a person facing a mountain lake.
+      - ai:
           instruction: Perform checkout
           data: synthetic
           directives: [Guest only, Verify $73.42]
