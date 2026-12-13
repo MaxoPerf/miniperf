@@ -186,10 +186,10 @@ test('native run uses a live TTY only interactively and restores the terminal', 
   const {stdout}=await run('');
   assert.ok(stdout.includes('\x1b[?1049h'));
   assert.match(stdout,/inventory/);
-  assert.doesNotMatch(stdout,/c controls/);
+  assert.match(stdout,/c controls/);
   assert.match(stdout,/completed/i);
   assert.ok(stdout.includes('\x1b[?1049l'));
-  assert.doesNotMatch((await run('--plain')).stdout,/\x1b/);
+  assert.doesNotMatch((await run('--plain')).stdout,/\x1b|c controls/);
   assert.equal(JSON.parse((await run('--json')).stdout).completed,1);
 });
 

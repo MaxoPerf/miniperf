@@ -6,6 +6,7 @@ import {decisionsPerRun} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
 import {uploadFiles,localFile} from './dependencies.js';
+import {journeyPool} from './pool.js';
 import {createPacer} from './pacing.js';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
@@ -171,7 +172,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   const run={id:assignment?.runId??options.controls?.runId??randomUUID()};
   const partition=assignment?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
-  const {predicates,sharedSteps}=checkProject({project,plans},{
+  const {predicates,sharedSteps,total}=checkProject({project,plans},{
     trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',workers:partition.count
   });
   await mkdir(options.directory,{recursive:true});
@@ -179,7 +180,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     runnerId:assignment?.runnerId,kpiFormat:assignment?'managed-v1':'saved'});
   const receipts:string[]=[];
   let failed=0,completed=0;
-  async function user(plan:Journey,id:number,browserName:string,pacer:ReturnType<typeof createPacer>,index:number) {
+  async function user(plan:Journey,id:number,browserName:string,pacer:ReturnType<typeof createPacer>,index:number,retire?:AbortSignal,started?:()=>void) {
     const {name,scenario}=plan;
     const iteration=vars.user(id,scenario);
     const cookies=new Map<string,string>();
@@ -327,13 +328,15 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
       }
     }
     try {
-      if(!await pacer.admit(index,1)) return;
+      if(!await pacer.admit(index,1,retire)) return;
       scope=iteration(1);
       await hooks.phase('User',async()=>{
+        // A reserved slot is active only once its data and setup hooks succeeded.
+        started?.();
         for(let i=1;;i++) {
           signal.throwIfAborted();
           if(i>1){
-            if(!await pacer.admit(index,i)) break;
+            if(!await pacer.admit(index,i,retire)) break;
             iterationNumber=i;
             scope=iteration(i);
           }
@@ -353,6 +356,8 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     } finally {await Promise.all([browser?.close(),tools?.close()]);}
   }
   let id=0,localUsers=0;
+  // Replacement sessions must never reuse another row or partition's user ID.
+  let nextUser=total+(partition.index-total%partition.count+partition.count)%partition.count+1;
   const runTools=options.trustTools&&project.hooks?createTools(project,root,signal):undefined;
   const state={run,tunnel:options.tunnel??{},config:vars.config,shared:vars.shared.values,env:options.env??{},secret:options.secrets??{}};
   const hooks=lifecycle(project,root,signal,runTools,()=>state,()=>({run}));
@@ -369,16 +374,32 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
         const slots=Math.ceil((size-first)/partition.count);
         const offset=id;
         id+=size;
-        localUsers+=slots;
+
         const pacer=createPacer(plan.pacing,slots,signal,options.drainSignal,
           start===undefined?undefined:{start,first,stride:partition.count,total:size});
         // Execution rows can repeat the same scenario. Keep local actor keys unique
         // and filesystem-safe while preserving the name used by saved samples.
         const actorId='journey-'+(plan.scenarioId??'local-'+(planIndex+1));
+        const initial=plan.pacing.initialConcurrency;
+        const pool=initial===undefined?undefined:journeyPool(pacer,
+          Array.from({length:slots},(_,i)=>i).sort((a,b)=>
+            (first+a*partition.count)%plan.concurrency-(first+b*partition.count)%plan.concurrency),
+          Array.from({length:slots},(_,i)=>first+i*partition.count).filter(slot=>slot%plan.concurrency<initial).length,
+          (index,original,retire,started)=>{
+            const slot=first+index*partition.count;
+            const userId=original?offset+slot+1:nextUser;
+            if(!original)nextUser+=partition.count;
+            return user(plan,userId,plan.browsers[Math.floor(slot/plan.concurrency)]!,pacer,index,retire,()=>{
+              localUsers++;
+              started();
+            });
+          });
         options.controls?.registerNative(actorId,{
           runnerId:assignment?.runnerId??'local',scenarioId:plan.scenarioId??plan.name
-        },pacer.control);
+        },pool?.control??pacer.control);
         try {
+          if(pool)return await pool.run();
+          localUsers+=slots;
           const users=Array.from({length:slots},(_,index)=>{
             const slot=first+index*partition.count;
             return user(plan,offset+slot+1,plan.browsers[Math.floor(slot/plan.concurrency)]!,pacer,index);

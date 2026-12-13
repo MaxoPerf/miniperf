@@ -34,7 +34,7 @@ Press `a` to select **All runners** in the chosen runner’s scenario, run and s
 
 In an SDK host, call `exactRunnerTarget(total, count, index)` from `@maxoperf/miniperf` with a zero-based index in the same actor order. The existing `runnerTarget` helper still returns a uniform rounded-up share for hosts that depend on that policy. Only the receipts and observations establish what actually ran.
 
-For [native journeys](journeys.md#pause-one-scenario-locally), use the advertised pause, resume and stop keys. These affect next-iteration admission. The terminal only offers a numeric target when the selected workload supports resizing.
+For [native journeys](journeys.md#pause-one-scenario-locally), use the advertised pause, resume and stop keys. These affect next-iteration admission. For a [resizable timed journey](journeys.md#resize-a-timed-journey), enter a total from zero to the displayed maximum. Refresh the active and draining counts after a timeout.
 
 Confirmation refreshes the selected targets before issuing commands. Duplicate runner identities, incompatible concurrency units or directions, an unavailable observation, or a changed membership, registration, capacity or revision require a new review. The receipt list shows each runner’s status, observed state and reason when available. A missing or mismatched reply is shown as an unknown outcome. Review current state before issuing another command.
 

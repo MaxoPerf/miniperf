@@ -27,7 +27,11 @@ export function parsePacing(row: Record<string,unknown>) {
   if(arrivalRate!==undefined && (typeof arrivalRate!=='number' || !Number.isFinite(arrivalRate) ||
     arrivalRate<=0 || !Number.isFinite(1000/arrivalRate)))
     throw Error('arrivalRate must be a positive number of iterations per second');
-  return {rampMs,durationMs,arrivalRate:arrivalRate??null,iterations:iterations??(durationMs===null?1:null)};
+  const initial=row.initialConcurrency;
+  if(initial!==undefined&&(!Number.isSafeInteger(initial)||typeof initial!=='number'||initial<1||
+    typeof row.concurrency!=='number'||initial>row.concurrency||durationMs===null||iterations!==undefined))
+    throw Error('initialConcurrency requires a timed journey, no iterations and 1 to concurrency initial users');
+  return {...(initial===undefined?{}:{initialConcurrency:initial}),rampMs,durationMs,arrivalRate:arrivalRate??null,iterations:iterations??(durationMs===null?1:null)};
 }
 
 /** One pacer per plan. Only admission waits are timed, so a deadline never interrupts a step. */
@@ -87,14 +91,23 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
   let next=start+(group?.first??0)*interval;
   let queue=Promise.resolve();
 
-  async function waitUntil(at:number) {
+  // Retirement wakes a paused or queued admission without releasing any siblings.
+  function interruptible<T>(work:Promise<T>,wait:AbortSignal){
+    return new Promise<T>((resolve,reject)=>{
+      const cancel=()=>reject(wait.reason);
+      wait.addEventListener('abort',cancel,{once:true});
+      work.then(resolve,reject).finally(()=>wait.removeEventListener('abort',cancel));
+      if(wait.aborted)cancel();
+    });
+  }
+  async function waitUntil(at:number,signal:AbortSignal) {
     // Recheck the monotonic clock after early wake-ups. Node wraps delays above 2^31-1.
     for(let left=at-performance.now();left>0;left=at-performance.now())
       await sleep(Math.min(2147483647,Math.ceil(left)),undefined,{signal});
     signal.throwIfAborted();
   }
 
-  async function takeSlot() {
+  async function takeSlot(signal:AbortSignal) {
     signal.throwIfAborted();
     if(performance.now()>=deadline) return false;
     for(;;){
@@ -102,10 +115,10 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
       // timer jitter at the boundary without replaying a backlog of missed slots.
       const late=performance.now()-next-Math.min(100,interval/4);
       if(group&&late>0)next+=Math.ceil(late/period)*period;
-      await waitUntil(Math.min(next,deadline));
+      await waitUntil(Math.min(next,deadline),signal);
       signal.throwIfAborted();
       if(!gate)break;
-      while(gate)await gate;
+      while(gate)await (settings.initialConcurrency===undefined?gate:interruptible(gate,signal));
       signal.throwIfAborted();
       if(!group||performance.now()>=deadline)break;
     }
@@ -117,9 +130,20 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     return true;
   }
 
-  async function admit(userIndex:number,iteration:number):Promise<boolean> {
+  const sessionSignals=new WeakMap<AbortSignal,AbortSignal>();
+  function sessionSignal(retire?:AbortSignal){
+    if(!retire)return signal;
+    let combined=sessionSignals.get(retire);
+    if(!combined){
+      combined=AbortSignal.any([signal,retire]);
+      sessionSignals.set(retire,combined);
+    }
+    return combined;
+  }
+  async function admit(userIndex:number,iteration:number,retire?:AbortSignal):Promise<boolean> {
+    const signal=sessionSignal(retire);
     parent.throwIfAborted();
-    if(stopped.aborted) return false;
+    if(stopped.aborted||retire?.aborted) return false;
     if(!Number.isSafeInteger(userIndex) || userIndex<0 || userIndex>=users) throw Error('Invalid user index');
     if(!Number.isSafeInteger(iteration) || iteration<1) throw Error('Invalid iteration');
     if(settings.iterations!==null && iteration>settings.iterations) return false;
@@ -129,27 +153,27 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     try {
       if(iteration===1 && (group||settings.rampMs)){
         const globalIndex=(group?.first??0)+userIndex*stride;
-        await waitUntil(start+settings.rampMs*globalIndex/(group?.total??users));
+        await waitUntil(start+settings.rampMs*globalIndex/(group?.total??users),signal);
       }
       // A journey of synchronous steps must still let timers and cancellation run.
       if(iteration%256===0) await yieldTurn(undefined,{signal});
       signal.throwIfAborted();
       if(performance.now()>=deadline) return false;
       if(!interval){
-        while(gate) await gate;
+        while(gate)await (settings.initialConcurrency===undefined?gate:interruptible(gate,signal));
         signal.throwIfAborted();
         if(performance.now()>=deadline) return false;
         admitted++;
         return true;
       }
       // Queue only eligible users and only on demand. No producer runs ahead of slow workers.
-      const admission=queue.then(takeSlot);
+      const admission=queue.then(()=>takeSlot(signal));
       queue=admission.then(()=>{},()=>{});
-      return await admission;
+      return await (retire?interruptible(admission,signal):admission);
     } catch(error) {
-      if(stopped.aborted&&!parent.aborted) return false;
+      if((stopped.aborted||retire?.aborted)&&!parent.aborted) return false;
       throw error;
     } finally {pending.delete(userIndex);}
   }
-  return {admit,control,dispose:release};
+  return {admit,control,snapshot,signal,deadline,dispose:release};
 }

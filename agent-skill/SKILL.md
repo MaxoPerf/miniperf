@@ -83,6 +83,14 @@ Review every target and action in the start form.
   receipt and keep credentials private. The MCP browser debugger controls a
   separate debug session. Never send journey actor IDs to the k6 tools.
 
+- **Resize a timed journey** — Set `initialConcurrency` and reserve a larger
+  `concurrency` per browser. Use `duration` or `hold-for` without `iterations`.
+  Check both values in the `project_validate` result. In an interactive run
+  press `c`, enter the total across browsers, press Enter and confirm with `y`.
+  With the SDK, read the current registry revision and send `concurrency` in
+  `virtual-users`. Zero drains sessions. Check active and draining observations
+  before reporting success. MCP validation alone starts no traffic.
+
 - **Terminal fleet control** — Check each planned share before confirming.
   The terminal splits an odd target exactly. A zero share drains that runner.
   Compare receipts and observed workers with the plan before reporting success.

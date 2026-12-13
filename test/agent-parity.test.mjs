@@ -52,6 +52,10 @@ test('default MCP serves trusted installed guidance and validates the documented
     const validate=path=>client.callTool({name:'project_validate',arguments:{path}});
     const example=await validate('examples/journey/miniperf.yaml');
     assert.equal(JSON.parse(example.content[0].text).valid,true,example.content[0].text);
+    const resized=JSON.parse((await validate('examples/journey/resize.yaml')).content[0].text);
+    assert.equal(resized.valid,true);
+    assert.equal(resized.plan.scenarios[0].initialConcurrency,2);
+    assert.equal(resized.plan.scenarios[0].concurrency,4);
     assert.equal((await validate('missing-example.yaml')).isError,true);
   });
 });

@@ -76,7 +76,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const execution=project.execution??Object.keys(scenarios).map(scenario=>({scenario}));
   for(const entry of list(execution,'execution')) {
     const row=fields(entry,'execution entry');
-    only(row,['scenario','concurrency','iterations','ramp-up','hold-for','duration','arrivalRate','executor','driver'],'execution');
+    only(row,['scenario','concurrency','initialConcurrency','iterations','ramp-up','hold-for','duration','arrivalRate','executor','driver'],'execution');
     const name=row.scenario;
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw Error('Unknown or empty scenario');
     if(selected!==undefined && selected!==name) continue;

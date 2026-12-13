@@ -27,6 +27,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --suggest-pages       Preview local page maps with --live --json
   --share-page          Send accessible button and link names to the compile provider
   --progress            Stream compilation decisions or runtime receipts on stderr
+  Live users            Set initialConcurrency and a timed duration, then enter a target under c
   Interactive run       c controls · t next target · p pause · r resume · s stop · y confirm
   --scenario NAME       Select one scenario
   --browsers LIST       Comma-separated browser matrix
@@ -124,6 +125,7 @@ export async function journeyCommand(command:string,args:string[]) {
     else for(const s of summary) {
       const quantity=(n:number|null,noun:string)=>(n??'unknown')+' '+noun+(n===1?'':'s');
       console.log(s.name+' · '+quantity(s.steps,'step')+' · '+quantity(s.concurrency,'user')+' per browser'+
+      (s.initialConcurrency===undefined?'':' · starting '+s.initialConcurrency+' per browser')+
       (s.iterations===null?'':' × '+quantity(s.iterations,'iteration'))+
       (s.rampMs?' · ramp '+s.rampMs+' ms':'')+
       (s.durationMs?' · duration '+s.durationMs+' ms':'')+

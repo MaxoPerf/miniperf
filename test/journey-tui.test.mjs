@@ -2,11 +2,11 @@ import test from 'node:test';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
 
-test('local journey TUI pauses admission, resumes and drains a held request',
+for(const mode of ['pause','resize'])test('local journey TUI drains held requests after '+mode,
   {skip:process.platform==='win32',timeout:30000},()=>{
     execFileSync('python3',['-c',String.raw`
 import os, pty, fcntl, termios, struct, select, subprocess, sys, time, json, tempfile
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from threading import Event, Thread
 
 held = [Event(), Event()]
@@ -24,10 +24,11 @@ class Target(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-with tempfile.TemporaryDirectory() as root, HTTPServer(('127.0.0.1',0),Target) as server:
+with tempfile.TemporaryDirectory() as root, ThreadingHTTPServer(('127.0.0.1',0),Target) as server:
     Thread(target=server.serve_forever,daemon=True).start()
     with open(os.path.join(root,'demo.yaml'),'w') as f:
-        json.dump({'execution':[{'scenario':'checkout','iterations':5}],
+        load={'concurrency':2,'initialConcurrency':1,'duration':'20s'} if sys.argv[3]=='resize' else {'iterations':5}
+        json.dump({'execution':[{'scenario':'checkout',**load}],
                    'scenarios':{'checkout':{'steps':[{'request':{'url':f'http://127.0.0.1:{server.server_port}/held'}}]}}},f)
     master,slave=pty.openpty()
     fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',24,120,0,0))
@@ -43,17 +44,24 @@ with tempfile.TemporaryDirectory() as root, HTTPServer(('127.0.0.1',0),Target) a
                 data+=os.read(master,65536)
     try:
         assert held[0].wait(6)
-        key(b'c',b'paused false')
-        key(b'p',b'Confirm pause')
-        key(b'y',b'1 of 1 applied')
-        release[0].set()
-        assert not held[1].wait(.3)
-        key(b'r',b'Confirm resume')
-        key(b'y',b'1 of 1 applied')
+        if sys.argv[3]=='resize':
+            key(b'c',b'max 2')
+            key(b'2',b'Requested concurrency: 2')
+            key(bytes([13]),b'Confirm this change')
+            key(b'y',b'1 of 1 applied')
+        else:
+            key(b'c',b'paused false')
+            key(b'p',b'Confirm pause')
+            key(b'y',b'1 of 1 applied')
+            release[0].set()
+            assert not held[1].wait(.3)
+            key(b'r',b'Confirm resume')
+            key(b'y',b'1 of 1 applied')
         assert held[1].wait(4)
         key(b's',b'Confirm stop')
         key(b'y',b'1 of 1 applied')
         assert p.poll() is None
+        release[0].set()
         release[1].set()
         assert p.wait(4)==0
         assert hits==['/held','/held']
@@ -65,5 +73,5 @@ with tempfile.TemporaryDirectory() as root, HTTPServer(('127.0.0.1',0),Target) a
             p.wait()
         os.close(master)
         server.shutdown()
-`,process.execPath,resolve('dist/cli.js')],{timeout:27000});
+`,process.execPath,resolve('dist/cli.js'),mode],{timeout:27000});
   });

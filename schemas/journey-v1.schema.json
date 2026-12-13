@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.1.0",
+  "$id": "urn:miniperf:journey-project:1.2.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -226,6 +226,12 @@
         "arrivalRate": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "initialConcurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Starting users per browser for timed journeys. Must not exceed concurrency."
         }
       },
       "required": [

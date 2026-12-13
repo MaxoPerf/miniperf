@@ -215,6 +215,34 @@ To reproduce the scheduling checks run `node --test test/journey-managed.test.mj
 
 The run ID supplies `${run.id}`. The writer emits managed v1 KPIs and errors with the assigned scenario identity. The supervisor owns authentication, run and worker attribution on the transport, and delivery. A local manifest grants no cloud permissions. To inspect an assertion failure, keep both LDJSON files even when the CLI exits unsuccessfully.
 
+### Resize a journey from the SDK
+
+The project 1.2.0 schema adds `initialConcurrency` to file version 1. The planner checks that it fits the reserved capacity and that a duration bounds the session. Use a matching CLI and SDK. Older engines reject the new field. See [the executable example](../examples/journey/resize.yaml).
+
+Use the [registry setup below](#pause-resume-and-drain). After discovering the execution row, pass its actor ID and the desired total to this function.
+
+```js
+async function resize(controls, actorId, target) {
+  await controls.refreshRevisions()
+  await controls.refreshSnapshots()
+  const row = controls.targets().find(t => t.actorId === actorId)
+  if (!row?.capabilities.some(c => c.kind === 'concurrency') ||
+      row.revision === undefined || row.observationError) throw Error('Cannot resize')
+  return controls.command(actorId, {
+    kind: 'concurrency', target, unit: 'virtual-users', deadlineMs: 3000,
+    runId: row.runId, sessionId: row.sessionId, correlationId: crypto.randomUUID(),
+    previousRevision: row.revision, revision: row.revision + 1,
+    selector: { runnerId: row.runnerId, scenarioId: row.scenarioId }
+  })
+}
+```
+
+Each worker owns a fixed subset of the globally numbered user slots. The scheduler fills browser slots in rounds. A worker can start with zero sessions and still own reserved capacity. Check the observed `vus-max` on that worker. The shared ramp, arrival budget and run deadline continue through changes. Resume before requesting an increase while paused.
+
+A shrink closes only the retiring users' next admissions. It waits for their iteration hooks, browsers and tools to finish. A timed-out acknowledgement leaves the requested target in place. Poll `refreshSnapshots()` and compare `active`, `target` and `draining`. An applied resize means the requested number entered their sessions and retirements finished. Check the result stream for completed work. The final user count on a resizable row includes all started sessions, including replacements.
+
+MaxoPerf must admit the full reserved capacity. The native worker registry supports partitioned targets. The hosted control panel needs its own release qualification before exposing resizing.
+
 ### Pause, resume and drain
 
 To stop an entire managed CLI run gracefully, send its process one SIGINT. This closes admission across all scenarios, including users waiting for a ramp slot, arrival interval or resume. An admitted iteration can still send requests, run its remaining steps and finish cleanup. Wait for process exit before collecting the final samples. A successful drained run reports `"drained":true` in JSON. The completed count includes only finished iterations. A step failure still fails the run.
@@ -272,7 +300,7 @@ async function stopRow(actorId) {
 await run
 ```
 
-See [the SDK and socket tests](../test/journey-control.test.mjs) for two execution rows sharing one name, duplicate commands and stale revisions.
+See [the SDK and socket tests](https://github.com/MaxoPerf/miniperf/blob/79b46ec95091cfe75df75142fbcfe648dba1ba1a/test/journey-control.test.mjs) for two execution rows sharing one name, duplicate commands and stale revisions.
 
 On a managed CLI run, supply `MINIPERF_CONTROL_SOCKET` and `MINIPERF_CONTROL_TOKEN` through the worker launcher. Use an absolute, unused socket path inside a private directory owned by the worker and a fresh random token of at least 16 bytes. Keep the token out of YAML and logs. The CLI removes the control token from its environment before creating providers. Treat any extension running in the worker as trusted code.
 
@@ -297,7 +325,7 @@ Check the receipt status and observed state. For an ambiguous response, retry th
 - `resume` releases admission under the original pacing limits.
 - `stop` closes admission for this scenario and drains active iterations. A stopped scenario cannot resume. Other scenarios continue.
 
-The `admitted` counter counts iterations that started. Use result files to check completed work. Native journeys currently expose these three controls. Query capabilities before displaying controls for other workloads.
+The `admitted` counter counts iterations that started. Use result files to check completed work. Timed journeys with `initialConcurrency` additionally expose [concurrency](#resize-a-journey-from-the-sdk). Query capabilities before displaying controls for other workloads.
 
 ## Qualify a local vision model
 

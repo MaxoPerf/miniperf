@@ -559,6 +559,21 @@ scenarios:
 
 The scheduler staggers users over two seconds and admits new iterations for a total of twelve seconds. Use `duration` for a total that includes ramp-up. An explicit `iterations` caps each user's work even if time remains. The rate limits iteration starts across all users and browsers in this execution within one process. Slow iterations can lower throughput. The deadline lets work already in progress finish. For multiple managed workers, [set one release time](journey-internals.md#time-a-distributed-run) so the partitions share the rate, ramp and deadline.
 
+### Resize a timed journey
+
+Start the [library server](../examples/journey/server.mjs), then open the [resize example](../examples/journey/resize.yaml) in a second terminal.
+
+```sh
+miniperf plan examples/journey/resize.yaml --explain
+miniperf run examples/journey/resize.yaml
+```
+
+The example starts two users, reserves four and shares eight iteration starts per second across the execution. To change it while running, press **c**, type **4**, press **Enter** and confirm with **y**. Try **1**, **0** and then **2**. Zero drains the current sessions. You can grow again before the original deadline. **s** permanently closes admissions after confirmation.
+
+Set `initialConcurrency` between one and `concurrency` on an execution with `duration` or `hold-for`. Omit `iterations`. Both counts apply per browser, so two starting users and four reserved users on each of two browsers start four sessions with room for eight. The control panel takes the total across browsers on the selected runner. Without `initialConcurrency`, the full configured concurrency starts as before and the journey offers pause, resume and stop.
+
+Watch the target, active count and draining count separately. A slow request can stay active after the command times out. Refresh the observations before adjusting again. Surviving users retain their cookies, browser context, per-user variables and data. A replacement starts with a new user ID and a fresh session. The [SDK control guide](journey-internals.md#resize-a-journey-from-the-sdk) covers receipts and worker limits.
+
 ## Keep values between visits
 
 Run [state.yaml](../examples/journey/state.yaml) with the library fixture running. From the checkout root, use `node dist/cli.js run examples/journey/state.yaml --json`. Expect two users and four completed iterations. Each user starts with book ID 0, extracts 17 from the catalog, and sees 17 at the start of their next visit. The reset restores 0 before the next lookup.

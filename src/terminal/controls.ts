@@ -108,7 +108,10 @@ export class ConcurrencySheet {
     } else if (target) {
       lines.push(`Target: ${target.actorId} · runner ${target.runnerId} · scenario ${target.scenarioId}`,
         `Revision: ${target.revision ?? 'unavailable'} · observed: ${target.observationError ?? this.describe(target.observed)}`);
-      if(capability(target))lines.push(`Requested concurrency: ${this.draft || '(enter a number)'}${capability(target)?.direction ? ' · increase only' : ''}`);
+      if(capability(target)){
+        const max=observation(target)['vus-max'];
+        lines.push(`Requested concurrency: ${this.draft || '(enter a number)'}${typeof max==='number'?' · max '+max:''}${capability(target)?.direction ? ' · increase only' : ''}`);
+      }
     } else lines.push(this.targets().length ? 'Selected runner is no longer active. Use t to choose another runner.' : 'No active control targets.');
     if(available.length)lines.push(available.map(([key,kind])=>key+' '+kind).join(' · '));
     if (this.preview && !this.preview.action && this.fleet) {

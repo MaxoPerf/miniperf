@@ -1,0 +1,14 @@
+version: 1
+headers:
+  X-Reader: "reader-${user.id}"
+execution:
+  - scenario: catalog
+    concurrency: 4
+    initialConcurrency: 2
+    hold-for: 1m
+    arrivalRate: 8
+scenarios:
+  catalog:
+    steps:
+      - request:
+          url: http://127.0.0.1:41417/api/books

@@ -254,16 +254,28 @@ const compiledItem={
     ['click','storeText','storeValue'].includes(key)?{anyOf:[mapping,string]}:mapping]))}),
   ...one(compiledKeys),
 };
-export const journeyContracts = [
-  {
-    kind:'project', version:'1.1.0' as const,
-    changes:'Allow ordered compiled actions with optional child IDs and repeated assertions.',
-    schema:{...journeySchema,$id:'urn:miniperf:journey-project:1.1.0',
+const orderedProject={...journeySchema,$id:'urn:miniperf:journey-project:1.1.0',
       $defs:{...journeySchema.$defs,ai:{...ai,properties:{...ai.properties,
         compiled:{anyOf:[mapping,{...list(compiledItem),minItems:1,maxItems:maxCompiledActions}],
           description:'Run each action in order. Within one action, locators are ordered alternatives for one element.'}
       }}}
+    };
+export const journeyContracts = [
+  {
+    kind:'project', version:'1.2.0' as const,
+    changes:'Allow timed journeys to start below their reserved concurrency and resize live.',
+    schema:{...orderedProject,$id:'urn:miniperf:journey-project:1.2.0',
+      $defs:{...orderedProject.$defs,execution:{
+        ...orderedProject.$defs.execution,
+        properties:{...execution.properties,initialConcurrency:{...integer,maximum:10000,
+          description:'Starting users per browser for timed journeys. Must not exceed concurrency.'}},
+      }}
     }
+  },
+  {
+    kind:'project', version:'1.1.0' as const,
+    changes:'Allow ordered compiled actions with optional child IDs and repeated assertions.',
+    schema:orderedProject
   },
   {
     kind: 'project',
