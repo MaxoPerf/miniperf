@@ -116,7 +116,9 @@ test('Signal loops through complete compiled actions and yields to manual replay
   for(const action of [...expected,expected[0]]){
     const block=parse(await highlighted());
     assert.deepEqual(Array.isArray(block)?block[0]:block,action);
-    await page.clock.fastForward(1900);
+    await page.clock.fastForward(3000);
+    assert.deepEqual(parse(await highlighted()),block);
+    await page.clock.fastForward(800);
   }
   await tour.click();
   const stopped=await highlighted();

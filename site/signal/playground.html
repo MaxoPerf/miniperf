@@ -298,7 +298,7 @@ function syncTour(){
  tourTimer=setInterval(()=>{
   tourIndex=(tourIndex+1)%steps.length;
   showTourStep(true);
- },view==='compiled'?1900:2800);
+ },view==='compiled'?3800:2800);
 }
 tour.onclick=()=>{paused=!paused;syncTour()};
 document.addEventListener('visibilitychange',syncTour);
