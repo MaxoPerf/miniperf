@@ -594,7 +594,7 @@ Use camelCase for new native journeys. MiniPerf accepts both spellings in the ex
 | `arrivalRate` | `arrival-rate` | Iteration starts per second |
 | `initialConcurrency` | `initial-concurrency` | Starting users per browser |
 
-Keep existing Taurus executor files in their original syntax. Renaming a key changes the source hash, so recompile before frozen replay.
+Keep third-party executor files in their original syntax. For generated load tests, see the [workload controls](live-control.md). Renaming a key changes the source hash, so recompile before frozen replay.
 
 The scheduler staggers users over two seconds and admits new iterations for a total of twelve seconds. Use `duration` for a total that includes ramp-up. An explicit `iterations` caps each user's work even if time remains. The rate limits iteration starts across all users and browsers in this execution within one process. Slow iterations can lower throughput. The deadline lets work already in progress finish. For multiple managed workers, [set one release time](journey-internals.md#time-a-distributed-run) so the partitions share the rate, ramp and deadline.
 
