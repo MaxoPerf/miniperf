@@ -19,6 +19,7 @@ test('live JTL metrics preserve zero, omitted fields and opaque sampler codes', 
   assert.throws(()=>jmeterObservationMetrics({Connect:'broken'}),/Invalid JMeter Connect/);
   const [sample]=new JmeterXmlReader().write('<testResults><sample t="0" ts="1" lb="mqtt" s="false" rc="MQTT-OK" by="0" ng="3" na="7" lt="0"/></testResults>',true);
   assert.deepEqual(jmeterObservationMetrics(sample.metrics,sample.code,'worker'),{bytes:0,latencyMs:0,concurrency:7,partitionId:'worker',responseCode:'MQTT-OK'});
+  assert.equal(sample.groupThreads,'3');
   assert.equal(jmeterFailedExchange(sample),undefined);
 });
 

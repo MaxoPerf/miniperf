@@ -26,6 +26,10 @@ paths. Include `schemaVersion: "1.0.0"` for run, debug and cloud calls.
   explain what remains possible. Never bypass it through a shell or another client.
   If input changes or approval expires, preview again.
 
+For distributed JMeter, check the authorized registry list, TLS and target load before launch.
+Each server runs the entire plan. Verify per-worker traffic and stop on connection failure.
+See [distributed execution](../docs/executors.md#run-a-plan-on-jmeter-servers).
+
 ## Inspect and repair YAML
 
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's

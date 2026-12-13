@@ -23,7 +23,7 @@ export function jmeterObservationMetrics(values: JtlMetricValues, code: string |
 export interface JmeterSample {
   metrics: JtlMetricValues;
   timestampMs:number; elapsedMs:number; label:string; success:boolean; code:string; message?:string; dataType?:string;
-  httpSample:boolean; groupThreads?:string; threadName?:string; assertion?:string; replayFailure?:string; method?:string; url?:string; requestHeaders?:string; responseHeaders?:string;
+  httpSample:boolean; hostname?:string; groupThreads?:string; threadName?:string; assertion?:string; replayFailure?:string; method?:string; url?:string; requestHeaders?:string; responseHeaders?:string;
   requestBody?:string; responseBody?:string;
 }
 type Entry = { attrs:Record<string,string>; fields:Record<string,string>; depth:number; assertion?:string; replayFailure?:string };
@@ -82,7 +82,7 @@ export class JmeterXmlReader {
         const a=sample.attrs, f=sample.fields, timestampMs=Number(a.ts), elapsedMs=Number(a.t);
         if (!a.ts?.trim() || !a.t?.trim() || !Number.isFinite(timestampMs) || timestampMs<0 ||
             !Number.isFinite(elapsedMs) || elapsedMs<0 || !['true','false'].includes(a.s)) throw new Error('Invalid JMeter XML timing or outcome');
-        this.output.push({timestampMs,elapsedMs,metrics:{bytes:a.by,Latency:a.lt,Connect:a.ct,allThreads:a.na},httpSample:this.path.at(-1)==='httpSample',groupThreads:a.gt,threadName:a.tn,label:a.lb ?? '',success:a.s==='true',code:a.rc ?? '',message:a.rm,dataType:a.dt,
+        this.output.push({timestampMs,elapsedMs,metrics:{bytes:a.by,Latency:a.lt,Connect:a.ct,allThreads:a.na},httpSample:this.path.at(-1)==='httpSample',hostname:a.hn,groupThreads:a.ng ?? a.gt,threadName:a.tn,label:a.lb ?? '',success:a.s==='true',code:a.rc ?? '',message:a.rm,dataType:a.dt,
           assertion:sample.assertion,replayFailure:sample.replayFailure,method:f.method,url:f['java.net.URL'],requestHeaders:f.requestHeader,responseHeaders:f.responseHeader,
           requestBody:f.queryString,responseBody:f.responseData});
         this.sample=undefined;

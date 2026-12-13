@@ -302,6 +302,37 @@ A nonempty scenario tag on a completed request establishes at least one active V
 
 For CSV replay, retain the native header and the default Unix-second timestamp format. Each `http_reqs` point counts once. Duration values in milliseconds can contribute only to requests with the same timestamp and full set of tags. Missing or conflicting timings stay unavailable. The readers buffer recent seconds for correlation. Live criteria can use the request floor when a periodic observation has yet to arrive. Batch byte metrics do not identify individual HTTP requests.
 
+## Run a plan on JMeter servers
+
+Use `distributed` with an existing group of JMeter servers. Each server runs the whole plan. With two servers, one thread and one iteration, the target should receive two requests.
+
+```yaml
+modules:
+  jmeter:
+    properties:
+      plan.id: default
+execution:
+  - executor: jmeter
+    scenario: orders
+    distributed: [east.example:1099, west.example:1099]
+    concurrency: 1
+    iterations: 1
+scenarios:
+  orders:
+    properties:
+      plan.id: checkout
+    requests:
+      - url: https://shop.example/orders
+        headers:
+          X-Plan: '${__P(plan.id,missing)}'
+```
+
+Replace the example hosts and target with authorized endpoints. Use a DNS name or IPv4 address with an optional registry port (default 1099). Configure RMI connectivity, callback addresses and TLS trust on the controller and each server. Install matching JMeter versions, plugins and data files on every server. MiniPerf can also send an existing plan using `script: orders.jmx` in place of `requests`.
+
+Scenario properties override module properties. Both servers receive `checkout` in this example. Use strings or booleans and keep credentials out of these files and artifacts. Configure RMI settings separately in JMeter. An unavailable registry fails startup. Omit `distributed` to run locally.
+
+MiniPerf reads concurrency by host and thread group. Enabling `settings.captureErrorBodies` collects XML and transfers response data to the controller, which increases network usage. Local live control, feedback pacing and the local JMX ramp controller require local execution. This option connects directly to JMeter servers. For managed placement, use MaxoPerf.
+
 ## MQTT with JMeter
 
 A generated JMeter scenario can select `protocol: mqtt`. Its first MQTT sampler downloads the checksum-pinned XMeter 2.0.2 plugin into the normal tool cache during plan preparation. A prewarmed cache also works with `modules.jmeter.downloads-disabled: true`. An authored JMX can select the same plugin with `modules.jmeter.plugins: [mqtt-xmeter=2.0.2]`.
