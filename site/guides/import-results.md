@@ -2,6 +2,8 @@
 
 Use `miniperf inspect DIR` to read a saved MiniPerf run with its original verdict. Use `external-results-loader` to import measurements from a file, evaluate new criteria and save a separate report. The loader reads local files. It does not launch JMeter or k6, contact the original application or need a MaxoPerf account.
 
+Run `miniperf inspect --formats --plain` to list the installed readers. For scripts, use `miniperf inspect --formats --json`. The `detected` list names formats MiniPerf can recognize from content. The `explicit` list needs a `dataFormat` key. The SDK exposes `replayFormats()` and the local MCP resource `miniperf://capabilities` exposes the same lists under `replayFormats`.
+
 ## Prepare two JMeter files
 
 Use Node.js 22.12 or later and npm. Install MiniPerf once, then work in a new directory. The recorded JMeter example uses a POSIX shell and MiniPerf 0.1.1. After installation everything below runs offline.
@@ -153,6 +155,15 @@ For each format below, set `dataFormat` explicitly and point `dataFile` at **one
 | `trx` | .NET TRX XML | Use flat `UnitTestResult` entries under `TestRun/Results` with `testName`, `outcome` and `startTime`. |
 | `playwright-json` | Playwright Test JSON reporter output | The reader uses the last result of each test, including its `startTime` and status. It does not open trace attachments. |
 | `junit-xml` | JUnit XML rooted at `testsuite` or `testsuites` | Supply `timestamp` on each named `testcase` or its enclosing suite. Case `time` is in seconds. |
+| `apiritif-ldjson` | Generated Apiritif `iterations.ldjson` | Uses the recorded case start and duration. For a scripted JUnit report use `junit-xml`. |
+| `dotnet-ndjson` | MiniPerf .NET `case-events.ndjson` | The file omits framework identity. Preserve the completion sidecar separately. |
+| `mocha-json` | Mocha JSON reporter | Suite start anchors all cases. Per-test start times are unavailable. |
+| `mocha-isolated-json` | MiniPerf isolated Mocha case | Reads one case with its own start time. |
+| `molotov-json` | MiniPerf Molotov hook `samples.jsonl` | Keeps transactions and requests. Unlinked mixed tiers cannot be uploaded as a linked journey. |
+| `newman-json` | Newman JSON reporter | Uses run start unless a matching MiniPerf receipt supplies a request timestamp. |
+| `robot-xml` | Robot Framework `output.xml` | Set `TZ` to the source time zone for unzoned dates. Ambiguous local times need explicit offsets. |
+| `selenium-ldjson` | Saved MiniPerf Selenium `transactions.ldjson` | Keep a copy before temporary runner files are cleaned up. A partial final line fails validation. |
+| `siege-csv` | Siege verbose CSV captured in UTC | Timestamps have second precision. The CSV omits the time zone and worker concurrency. |
 
 TRX, Playwright and JUnit require ISO 8601 timestamps with a time zone, such as `2025-01-03T03:04:05Z`. Skipped cases do not count as transactions.
 
@@ -179,6 +190,32 @@ miniperf inspect locust-results --tier=request --plain
 ```
 
 Expect one request, zero failures and p95 of 40 ms. If you have only summary statistics, look for the original MiniPerf KPI and error streams instead.
+
+## Share results with MaxoPerf
+
+Create a local report from the completed JMeter import above. The original exit code stays in the source directory. The report includes per-second counts and timing histograms with hashed labels. It omits raw messages and bodies. Identical label hashes can still be matched across reports.
+
+```bash
+miniperf project report failed --output checkout-report.json --json
+```
+
+Open the file and check the totals. A replay report carries `schemaVersion: 2`, `executor: external-results-loader`, `provenance: external` and `trusted: false`. Request-only sources stay request-only. Missing outcomes, inconsistent counts or unmeasured timings can prevent export. Use `miniperf inspect` to investigate those files.
+
+For a matching project already in MaxoPerf, set the API origin, account, project ID, source name and token in your environment. Use Bash for the array below. First inspect the destination and the report digest.
+
+```bash
+target=(--origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID"
+        --name "$SOURCE_NAME" --token-env MAXOPERF_TOKEN)
+miniperf cloud upload-results failed "${target[@]}"
+```
+
+Check the project revision against the actual source of the measurements. Set `REVISION` and `DIGEST` to the reviewed SHA-256 values before applying.
+
+```bash
+miniperf cloud upload-results failed "${target[@]}" --apply --revision "$REVISION" --digest "$DIGEST"
+```
+
+Open **Local results** on the project. Repeating the same upload returns the saved report. Uploading evidence starts no load generators.
 
 ## Troubleshoot an import
 

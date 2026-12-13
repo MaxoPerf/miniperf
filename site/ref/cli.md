@@ -12,7 +12,8 @@ Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf
 | Run a workload | Supply one or more files, a URL, a script or saved results |
 | Review dependencies or export a project | `project` |
 | Work with MaxoPerf | `cloud` |
-| Read results | `inspect` |
+| Read results | `inspect DIR` |
+| List result readers | `inspect --formats --plain` for a terminal or `inspect --formats --json` for scripts |
 | Integrate agents | `assistant`, `assistant hosted`, `mcp` |
 | Extend MiniPerf | `sdk scaffold`, `sdk check`, `tool` |
 

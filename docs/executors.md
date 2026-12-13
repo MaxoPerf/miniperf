@@ -58,7 +58,7 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `newman` | [Postman collection with variables](#run-a-postman-collection) | Newman JSON records HTTP response time and status separately from script assertions. |
 | `wdio` | WebdriverIO and ChromeDriver | The configured JUnit reporter supplies native case durations and verdicts. In Mocha suites, matching case observations identify Node and WebdriverIO matcher assertions. Untyped failures retain their native duration with an unknown failure subtype. |
 | `external` | An explicit executable with an argument list | The runner preserves native process exit and output. A process that emits no measured test results produces an empty KPI stream. |
-| `external-results-loader` | Reprocess retained test results | Reads native k6 JSON points, k6 CSV with Unix-second timestamps, supported JTL CSV/XML, Gatling text logs, ApacheBench TSV and aggregate LDJSON. Only the observations present in the input can be recovered. |
+| `external-results-loader` | Reprocess retained test results | Reads native k6 JSON points, k6 CSV with Unix-second timestamps, supported JTL CSV/XML, Gatling text logs, ApacheBench TSV and aggregate LDJSON. For other formats, [choose a snapshot reader](#replay-a-completed-native-report). Only the observations present in the input can be recovered. |
 
 For JVM tests, set `modules.junit.consoleJar`, `modules.testng.testngClasspath` and `modules.testng.testClass` as needed. The same options accept `console-jar`, `testng-classpath` and `test-class`. Class names and paths stay literal.
 
@@ -428,6 +428,69 @@ The reader accepts both `dataFormat` and `data-format`. Each `http_req_duration`
 The JSON and CSV readers exclude MiniPerf runtime bridge calls carrying both `name=__miniperf_runtime` and `miniperf_internal=runtime`. When k6 supplies an actual URL it must also identify a loopback host. k6 may replace the URL with the custom name. Avoid using both reserved tags together on your own requests.
 
 For a growing file, set `tail: true` and allow enough `resultsTimeout` for the longest pause between writes. Replay buffers a split line and accepts a complete final object without a newline. A corrupt final object fails the import. Keep records below the 8 MiB input buffer limit. The correlation window holds up to 200,000 duration points or 64 MiB of request records. A summary export, a JSON array or a stream without HTTP duration points cannot supply this report.
+
+## Replay a completed native report
+
+Use `external-results-loader` to evaluate saved measurements offline. It runs no native tool and sends no requests to the original target. The new verdict reflects your MiniPerf criteria. The original process exit code cannot be inferred from the samples.
+
+For a local example, save this single Locust listener record as `samples.jsonl` in an empty directory.
+
+```json
+{"kind":"request","label":"Checkout","timestampMs":1710000000000,"elapsedMs":40,"outcome":"passed","code":"200","message":"","status":200}
+```
+
+Save `replay.yaml` beside it.
+
+```yaml
+execution:
+  - executor: external-results-loader
+    dataFile: samples.jsonl  # One finished file relative to the project directory
+    dataFormat: locust-requests  # The filename alone cannot identify the reader
+```
+
+```bash
+miniperf -n -o settings.artifactsDir=replayed replay.yaml &&
+miniperf inspect replayed --tier=request --plain &&
+miniperf project report replayed --output report.json
+```
+
+Expect one passed request taking 40 ms and zero transactions. Check the count on the tier shown below. Exit 0 alone cannot confirm that a criterion had measurements to evaluate.
+
+| Explicit `dataFormat` | Completed input | `inspect` tier |
+| --- | --- | --- |
+| `gatling-binary` | Gatling 3.13 binary `simulation.log` with request records. Failures lack a reliable category. | `request` |
+| `grinder-log` | One worker’s CSV `-data.log` with `Test`, `Start time (ms since Epoch)`, `Test time` and `Errors`. Labels use the test number. | `transaction` |
+| `locust-requests` | MiniPerf’s local Locust listener `samples.jsonl`. Exchange records add no samples. Worker summaries lack individual timings. | `request` |
+| `tsung-log` | HTTP protocol `.dump` with 13 semicolon-separated fields per newline-terminated record. Interval statistics in `tsung.log` lack these records. | `request` |
+| `vegeta-json` | One result per line from `vegeta encode -to=json`. MiniPerf converts latency from nanoseconds to milliseconds. | `request` |
+| `junit-xml` | JUnit XML with `timestamp` on each case or its enclosing suite. Case `time` is in seconds. | `transaction` |
+| `playwright-json` | Playwright Test JSON reporter output. Only the last result of each test supplies `startTime`, status and any recorded steps. | `transaction`, also `step` when present |
+| `trx` | .NET TRX XML with flat `UnitTestResult` entries under `TestRun/Results`, including `testName`, `outcome` and `startTime`. | `transaction` |
+| `apiritif-ldjson` | Generated Apiritif `iterations.ldjson` | `transaction` |
+| `dotnet-ndjson` | NUnit or xUnit `case-events.ndjson`. The file omits framework identity. | `transaction` |
+| `mocha-json` | Mocha JSON reporter using the suite start clock | `transaction` |
+| `mocha-isolated-json` | One isolated Mocha case with its own clock | `transaction` |
+| `molotov-json` | Molotov hook output with separate request and transaction records | `transaction`, `request` |
+| `newman-json` | Newman JSON reporter with run start or a matching request receipt | `transaction` |
+| `robot-xml` | Robot Framework XML. Set `TZ` to the source zone for local times. | `transaction`, `step` |
+| `selenium-ldjson` | Captured MiniPerf Selenium `transactions.ldjson` | `transaction` |
+| `siege-csv` | Siege verbose CSV captured in UTC | `transaction` |
+
+Discover installed formats using `miniperf inspect --formats --json`, the SDK function `replayFormats()` or the `replayFormats` field of `miniperf://capabilities`. Use `--plain` for terminal output. Choose `dataFormat` from the exact list for your installed version. An explicit format must match the input.
+
+JUnit, Playwright and TRX require ISO 8601 timestamps with a time zone. Skipped cases contribute no transaction. A case, its transaction and each step count separately toward the file limit.
+
+### How snapshot replay works
+
+For these snapshot readers, specify `dataFormat` and one nonempty regular `dataFile` up to 16 MiB. Wait for the writer to finish. Omit `tail: true`, `dataFilePattern`, `errorsFile` and `phantomFullLog`. The loader checks for truncation and changes during the read, closes the file and validates the entire snapshot before emitting anything. The import fails if the final record is malformed or the snapshot yields fewer than 1 or more than 100,000 events.
+
+Replay uses the same bytes even if the file is replaced. Each check emits at most 256 events under `external-results-loader` with the configured scenario identity. Pause and resume preserve the position. Pacing delays each event and cancellation can interrupt the wait. Shutdown releases the iterator.
+
+### Review before sharing
+
+The readers redact recognized sensitive patterns, but labels, URL paths, failure text and stack traces can still reveal private data. Review the source and local artifacts before sharing. Replay cannot recover HTTP evidence from these snapshots. It ignores Locust exchange bodies and Vegeta headers and bodies, and never opens Playwright attachment paths.
+
+The final command writes a local [external report](journeys.md#prepare-a-report-without-sending-test-traffic) without uploading it. The SDK equivalent is `await externalReport(directory)`. Imported reports carry `schemaVersion: 2`, `executor: external-results-loader`, `provenance: external` and `trusted: false`. Per-second buckets preserve the measured tiers. Label hashes remain linkable across reports even though raw messages and bodies are omitted. Missing timings, unclassified failures or inconsistent totals can block export. Use `miniperf inspect` on the saved directory to investigate.
 
 ## Run a plan on JMeter servers
 

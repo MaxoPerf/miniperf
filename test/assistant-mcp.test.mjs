@@ -447,6 +447,10 @@ test('native HTTP export through stdio exposes counts and filenames without disc
   }
   for(const args of [{scenario:'books'},{frozen:true},{path:'../api.yaml'}])
     assert.equal((await preview('k6',args)).isError,true);
+  assert.equal((await preview('k6',{portable:true})).isError,true);
+  await writeFile(join(dir,path),yaml.split('      - id: available')[0]);
+  assert.deepEqual(body(await preview('k6',{portable:true})).files,['load.yaml','main.js']);
+  assert.equal((await preview('jmeter',{portable:true})).isError,true);
   await writeFile(join(dir,path),yaml.replace('status: 200','privateInput: 200'));
   const failed=await preview('jmeter');
   assert.equal(failed.isError,true);
@@ -455,6 +459,9 @@ test('native HTTP export through stdio exposes counts and filenames without disc
 
 test('agent compares local correlation metadata without exposing recordings or following links',async t=>{
   const {client,dir}=await setup(t);
+  const {replayFormats}=await import('@maxoperf/miniperf');
+  const caps=JSON.parse((await client.readResource({uri:'miniperf://capabilities'})).contents[0].text);
+  assert.deepEqual(caps.replayFormats,replayFormats());
   const path='lookup.yaml',correlate='visits.json';
   await writeFile(join(dir,path),`version: 1
 execution: [{executor: http, scenario: books}]
@@ -476,4 +483,6 @@ scenarios:
   assert.doesNotMatch(JSON.stringify(report),/books\.test|captureOne|captureTwo/);
   for(const extra of [{executor:'k6'},{correlate:'escape/secret.yml'},{frozen:true}])
     assert.equal((await call(extra)).isError,true);
+  await writeFile(join(dir,correlate),JSON.stringify(visits).replace('"id":"first"','"id":"wrong","id":"first"'));
+  assert.equal((await call({})).isError,true);
 });

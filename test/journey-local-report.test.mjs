@@ -1,3 +1,6 @@
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm,rename,symlink,truncate,link} from 'node:fs/promises';
@@ -52,6 +55,8 @@ test('local runner report counts each population once and omits labels, headers 
   await writeFile(join(directory,'run.ai.ldjson'),'private-model-response');
   await writeFile(join(directory,'screenshot.png'),'private-image');
   const report=await externalReport(directory);
+  assert.equal(report.schemaVersion,1);
+  assert.ok(!('executor' in report));
   assert.equal(report.provenance,'external');
   assert.equal(report.trusted,false);
   const {contentSha256,...body}=report;
@@ -136,4 +141,148 @@ test('saved writer preserves HDR bins, mixed outcomes and a literal COMBINED pop
   assert.equal(report.step.p95Ms,null);
   assert.equal(report.request.p99Ms,null);
   assert.doesNotMatch(JSON.stringify(report),/private-failure|STEP_FAILED/);
+});
+
+test('recorded checkout JTL projects its HTTP 200 assertion failure exactly once as untrusted v2',async t=>{
+  const root=await mkdtemp(join(process.cwd(),'.local-report-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const directory=join(root,'results');
+  const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+  const project=fileURLToPath(new URL('../examples/checkout/run.yml',import.meta.url));
+  const exec=promisify(execFile);
+  await assert.rejects(exec(process.execPath,[cli,'-n','-o','settings.artifacts-dir='+directory,project],{cwd:root}),
+    error=>error.code===3&&/Failed: fail>0/.test(error.stdout+error.stderr));
+  const report=await externalReport(directory);
+  assert.equal(report.schemaVersion,2);
+  assert.equal(report.provenance,'external');
+  assert.equal(report.executor,'external-results-loader');
+  assert.equal(report.trusted,false);
+  assert.deepEqual(report.transaction,{count:20,passed:19,failedAssertion:1,failedErrorCode:0,
+    rtHist:{10:6,11:9,12:2,13:1,44:1,186:1},p95Ms:44,p99Ms:186});
+  assert.equal(report.step.count,0);
+  assert.equal(report.request.count,0);
+  assert.deepEqual(report.buckets.map(b=>[b.timestamp,b.outcome,b.count,b.sumRtMs]),[
+    [1796960462,'passed',15,198],[1796960463,'failed_assertion',1,186],[1796960463,'passed',4,42],
+  ]);
+  assert.doesNotMatch(JSON.stringify(report),/checkout|ready|responseMessage|responseCode/i);
+  assert.equal(report.contentSha256,'942aaf3c40d64ebdf06ee20c294b5873c51f7cc1ab8f8d820708542c6dae94a9');
+  const {stdout}=await exec(process.execPath,[cli,'project','report',directory,'--json'],{cwd:root});
+  assert.deepEqual(JSON.parse(stdout),report);
+  const kpi=join(directory,'maxoperf-kpis.ldjson');
+  const errors=join(directory,'maxoperf-errors.ldjson');
+  const rows=(await readFile(kpi,'utf8')).trimEnd().split('\n').map(JSON.parse);
+  const original=await readFile(errors,'utf8');
+  await writeFile(kpi,lines(rows.reverse()));
+  assert.deepEqual(await externalReport(directory),report);
+  for(const text of ['',original.replace('external-results-loader','journey'),original.replace('"200"','"404"')]){
+    await writeFile(errors,text);
+    await assert.rejects(externalReport(directory));
+  }
+  await writeFile(errors,original);
+  for(const change of [{executor:'journey'},{scenario_ref:'elsewhere'},{runner_id:'fake'},{outcome:'unclassified'}]){
+    await writeFile(kpi,lines([{...rows[0],...change},...rows.slice(1)]));
+    await assert.rejects(externalReport(directory));
+  }
+});
+
+async function saved(t,samples,executor='external-results-loader'){
+  const directory=await mkdtemp(join(process.cwd(),'.local-report-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const writer=await LdjsonWriter.create({directory,flushIntervalMs:0});
+  try {
+    for(const sample of samples)await writer.add({scenarioId:'cart',scenarioRef:'cart',executor,
+      sampleKind:'request',label:'private-route',timestampMs:1000,elapsedMs:10,outcome:'passed',...sample});
+  } finally {await writer.finalize();}
+  const kpi=join(directory,'maxoperf-kpis.ldjson');
+  const rows=(await readFile(kpi,'utf8')).trimEnd().split('\n').map(JSON.parse);
+  return {directory,kpi,rows};
+}
+
+test('standalone requests retain fractional totals and rounded histogram bins without synthetic parents',async t=>{
+  const root=await mkdtemp(join(process.cwd(),'.local-report-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const directory=join(root,'results');
+  const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+  const input={kind:'request',label:'private-route',timestampMs:1000,users:1,size:9,status:200,code:'200',message:'',outcome:'passed'};
+  await writeFile(join(root,'samples.jsonl'),lines([
+    ...[0.25,2.5,3.5].map(elapsedMs=>({...input,elapsedMs})),
+    {...input,elapsedMs:4.125,outcome:'failed_error_code',status:503,code:'503',message:'private-failure'},
+  ]));
+  await writeFile(join(root,'run.yml'),`execution:
+  - executor: external-results-loader
+    scenario: cart
+    data-format: locust-requests
+    data-file: samples.jsonl
+scenarios:
+  cart: {}
+`);
+  await promisify(execFile)(process.execPath,[cli,'-n','-o','settings.artifacts-dir='+directory,'run.yml'],{cwd:root});
+  const kpi=join(directory,'maxoperf-kpis.ldjson');
+  const rows=(await readFile(kpi,'utf8')).trimEnd().split('\n').map(JSON.parse);
+  const report=await externalReport(directory);
+  assert.equal(report.schemaVersion,2);
+  assert.equal(report.contentSha256,'23a2ff34bc124f2b3725e45f081aa23de22db062ff6bd60a480eaeff69b80fa5');
+  assert.equal(report.transaction.count,0);
+  assert.equal(report.step.count,0);
+  assert.deepEqual(report.request,{count:4,passed:3,failedAssertion:0,failedErrorCode:1,
+    rtHist:{0:1,2:1,4:2},p95Ms:4,p99Ms:4});
+  assert.deepEqual(report.buckets.map(b=>[b.kind,b.sumRtMs]),[['request',4.125],['request',6.25]]);
+  assert.doesNotMatch(JSON.stringify(report),/private/);
+  for(const change of [{sum_rt_ms:0},{sumsq_rt_ms:0},{min_rt_ms:2},{max_rt_ms:3},{rt_hist:{0:4}}]){
+    await writeFile(kpi,lines([{...rows[0],...change},...rows.slice(1)]));
+    await assert.rejects(externalReport(directory));
+  }
+  const orphan=await saved(t,[{}],'journey');
+  await assert.rejects(externalReport(orphan.directory));
+});
+
+test('native loader metric aliases, partition readings and rollups must agree before projection',async t=>{
+  const metrics={bytes:142,latencyMs:4,connectMs:2,concurrency:1,partitionId:'private-id',scenarioRef:'private-ref'};
+  const {directory,kpi,rows}=await saved(t,[{...metrics,sampleKind:'transaction'}]);
+  const report=await externalReport(directory);
+  assert.equal(report.transaction.count,1);
+  assert.doesNotMatch(JSON.stringify(report),/private|concurrency|bytes|Latency|Connect/);
+  for(const change of [{bytes:143},{avg_lt:0.002},{Connect:3},{grpThreads:2},{concurrency_partitions:[]},
+    {concurrency_partitions:[{...rows[0].concurrency_partitions[0],timestamp_ms:3000}]},
+    {concurrency_partitions:[{...rows[0].concurrency_partitions[0],extra:true}]}]){
+    await writeFile(kpi,lines([{...rows[0],...change},...rows.slice(1)]));
+    await assert.rejects(externalReport(directory));
+  }
+  const journey=await saved(t,[{sampleKind:'transaction',bytes:142}],'journey');
+  await assert.rejects(externalReport(journey.directory));
+});
+
+test('request-only exception does not allow orphan steps or incomplete mixed populations',async t=>{
+  const parent={sampleKind:'transaction'},step={sampleKind:'step',stepLabel:'action'},request={stepLabel:'action'};
+  const complete=await saved(t,[parent,step,request]);
+  const report=await externalReport(complete.directory);
+  assert.deepEqual(report.buckets.map(b=>b.kind),['request','step','transaction']);
+  for(const samples of [[step],[step,request],[parent,request],[parent,step,request,request],[parent,step,{stepLabel:'other'}]]){
+    const {directory}=await saved(t,samples);
+    await assert.rejects(externalReport(directory));
+  }
+});
+
+test('an absent HTTP status is distinct from a missing response-code proof or an unknown outcome',async t=>{
+  const {directory}=await saved(t,[{elapsedMs:0.125,outcome:'failed_error_code',error:{code:'',message:'private-failure'}}]);
+  const report=await externalReport(directory);
+  assert.equal(report.request.failedErrorCode,1);
+  assert.equal(report.buckets[0].sumRtMs,0.125);
+  assert.doesNotMatch(JSON.stringify(report),/private/);
+  const unknown=await saved(t,[{outcome:'unclassified',failureObserved:true}]);
+  await assert.rejects(externalReport(unknown.directory));
+  const untimed=await saved(t,[{elapsedMs:null}]);
+  await assert.rejects(externalReport(untimed.directory));
+});
+
+test('request histograms cannot shift p95 outside the observed moments or exceed a tie boundary',async t=>{
+  const samples=[...Array(17).fill(0),10,20,100].map(elapsedMs=>({elapsedMs}));
+  const {directory,kpi,rows}=await saved(t,samples);
+  assert.equal((await externalReport(directory)).request.p95Ms,20);
+  await writeFile(kpi,lines(rows.map(row=>({...row,rt_hist:{0:17,11:1,19:1,100:1}}))));
+  await assert.rejects(externalReport(directory),/timing/);
+  const tie=await saved(t,[{elapsedMs:10.5},{elapsedMs:10.5}]);
+  await externalReport(tie.directory);
+  await writeFile(tie.kpi,lines(tie.rows.map(row=>({...row,sum_rt_ms:row.sum_rt_ms+1e-10}))));
+  await assert.rejects(externalReport(tie.directory),/timing/);
 });

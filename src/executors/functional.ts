@@ -17,6 +17,7 @@ import { prepareRobotIterations, robotLoad } from './functional/robot-iterations
 import { readNewmanCase, readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
 import { preparePytestSelection, pytestSelectionEnv, selectionPluginArgs, type PytestCase, type PytestFramework } from './functional/pytest-discovery.js';
 import { caseFilePattern, isolationReporter, type PlaywrightCase } from './functional/playwright-discovery.js';
+import { readMochaCases } from './import-mocha.js';
 import { selectedMochaArgs, selectedMochaResult, type MochaCase } from './functional/mocha-discovery.js';
 import { metricsReporter, playwrightMetricsEnv } from './functional/playwright-metrics.js';
 import { apiritifPlugin, collectApiritifCapture, prepareApiritifCapture } from './functional/apiritif-evidence.js';
@@ -309,10 +310,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
                 cases.push(sample);
                 completedMochaFailure = sample.status === 'failed';
               } else if (executor === 'mocha') {
-                const key = (v: any) => `${v.file ?? ''}::${v.fullTitle}`;
-                const failed = new Set((report.failures ?? []).map(key));
-                const skipped = new Set((report.pending ?? []).map(key));
-                for (const item of report.tests ?? []) cases.push({ label: item.fullTitle, status: failed.has(key(item)) ? 'failed' : skipped.has(key(item)) ? 'skipped' : 'passed', timestampMs: Date.parse(report.stats?.start) || Date.now(), elapsedMs: item.duration ?? null, ...(failed.has(key(item)) ? {failureKind: item.err?.name === 'AssertionError' || item.err?.code === 'ERR_ASSERTION' ? 'assertion' as const : 'unknown' as const} : {}), message: item.err?.message, stacktrace:item.err?.stack });
+                for (const sample of readMochaCases(report)) cases.push(sample);
               } else {
                 for (const item of report.run?.executions ?? []) {
                   const sample = readNewmanCase(item,report.run?.timings?.started ?? Date.now());

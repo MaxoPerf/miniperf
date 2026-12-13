@@ -5,6 +5,7 @@ import {join,resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {z} from 'zod';
 import {transactionHistogramBin,transactionHistogramMedian} from '../hdr.js';
+import {gaugeReadings,mergeGauges,readGauges} from '../kpi-gauges.js';
 import {combineResponseCodes,validateResponseCodes} from '../kpi-response-codes.js';
 
 const kpis='maxoperf-kpis.ldjson',errors='maxoperf-errors.ldjson';
@@ -63,17 +64,27 @@ async function evidence(root:string) {
 }
 
 const count=z.int().positive().max(100000); // LdjsonWriter's maximum buffered samples per bucket.
-const duration=z.int().nonnegative().max(2147483647);
+const duration=z.number().nonnegative().max(2147483647);
 const text=z.string().min(1).max(4096);
 const kind=z.enum(['transaction','step','request']);
 const shared={
-  schema_version:z.literal(1),executor:z.literal('journey'),timestamp:z.int().nonnegative().max(8640000000000),
+  schema_version:z.literal(1),executor:z.enum(['journey','external-results-loader']),timestamp:z.int().nonnegative().max(8640000000000),
   scenario_id:text,scenario_ref:text,label:text,
 };
 const number=z.number().nonnegative();
+const replayFields={
+  bytes:z.int().nonnegative().optional(),avg_lt:number.optional(),Latency:number.optional(),
+  avg_ct:number.optional(),Connect:number.optional(),concurrency:z.int().nonnegative().optional(),
+  allThreads:z.int().nonnegative().optional(),grpThreads:z.int().nonnegative().optional(),
+  concurrency_partitions:z.array(z.strictObject({
+    partition_id:text,runner_id:text.optional(),timestamp_ms:z.int().nonnegative(),
+    sequence:z.int().nonnegative(),value:z.int().nonnegative(),
+  })).optional(),
+};
 const metrics={
+  ...replayFields,
   ...shared,source_kind:z.literal('kpi'),sample_kind:kind,step_label:z.string().max(4096),
-  count,elapsed:number,sum_rt_ms:z.int().nonnegative(),sumsq_rt_ms:number,min_rt_ms:duration,max_rt_ms:duration,
+  count,elapsed:number,sum_rt_ms:number.max(Number.MAX_SAFE_INTEGER),sumsq_rt_ms:number,min_rt_ms:duration,max_rt_ms:duration,
   rt_hist:z.record(z.string().regex(/^(0|[1-9]\d{0,9})$/),count),
   response_code_counts:z.record(z.string().regex(/^\d{3}$/),count).optional()
 };
@@ -85,7 +96,7 @@ const kpi=z.discriminatedUnion('outcome',[
 const failure=z.strictObject({
   ...shared,source_kind:z.literal('error'),aggregation:z.literal('1s'),sample_kind:kind.optional(),
   step_label:z.string().max(4096).optional(),errorType:z.enum(['assertion','error']),
-  responseCode:text,responseMessage:z.string().max(8192),sample_count:count,success:z.literal(false),
+  responseCode:z.string().max(4096),responseMessage:z.string().max(8192),sample_count:count,success:z.literal(false),
   throughput:count,fail:count,elapsed:z.literal(0),avg_rt:z.literal(0)
 });
 type Row=z.infer<typeof kpi>;
@@ -117,11 +128,33 @@ function same(a:number,b:number) {
   return Math.abs(a-b)<=1e-10*Math.max(1,a,b);
 }
 
+function nativeMetrics(row:Row) {
+  check((row.avg_lt===undefined?row.Latency===undefined:row.Latency===row.avg_lt*1000)&&
+    (row.avg_ct===undefined?row.Connect===undefined:row.Connect===row.avg_ct*1000),
+    'inconsistent native timing units');
+  check(row.concurrency===row.allThreads && row.concurrency===row.grpThreads &&
+    (row.concurrency===undefined)===(row.concurrency_partitions===undefined),'inconsistent concurrency');
+  return {...readGauges(row),count:row.count};
+}
+
+// The saved writer rounds non-transaction histogram bins to nearest, ties
+// to even, while keeping the original fractional moments and extrema.
+function requestBin(ms:number) {
+  const lower=Math.floor(ms);
+  return ms-lower===0.5?lower+lower%2:Math.round(ms);
+}
+
 function validate(row:Row) {
   const transaction=row.sample_kind==='transaction';
-  check(row.scenario_id===row.scenario_ref && (!transaction || row.step_label===''),'inconsistent dimensions');
+  const request=row.executor==='external-results-loader'&&row.sample_kind==='request';
+  if(row.executor==='journey'){
+    check(row.scenario_id===row.scenario_ref && !Object.keys(replayFields).some(key=>Object.hasOwn(row,key)),
+      'inconsistent journey dimensions');
+  }else nativeMetrics(row);
+  check(!transaction || row.step_label==='','inconsistent dimensions');
+  if(!request)check([row.min_rt_ms,row.max_rt_ms,row.sum_rt_ms].every(Number.isSafeInteger),'expected integer timings');
   validateResponseCodes(row);
-  let weight=0,lo=0,hi=0,squares=0,variance=0;
+  let weight=0,lo=0,hi=0,squares=0,variance=0,minSquares=0,maxSquares=0;
   const mean=row.sum_rt_ms/row.count;
   const bins=Object.entries(row.rt_hist);
   for(const [key,n] of bins) {
@@ -129,19 +162,68 @@ function validate(row:Row) {
     check(ms<=2147483647 && (!transaction || transactionHistogramBin(ms)===ms),'invalid timing bin');
     const width=transaction&&ms>=2048?2**(Math.floor(Math.log2(ms))-10):1;
     weight+=n;
-    lo+=(ms-width+1)*n;
-    hi+=ms*n;
+    const lower=request?Math.max(row.min_rt_ms,ms-0.5):ms-width+1;
+    const upper=request?Math.min(row.max_rt_ms,ms+0.5):ms;
+    lo+=lower*n;
+    hi+=upper*n;
+    minSquares+=lower**2*n;
+    maxSquares+=upper**2*n;
     squares+=ms*ms*n;
     variance+=((transaction?transactionHistogramMedian(ms):ms)-mean)**2*n;
   }
-  check(weight===row.count && lo<=row.sum_rt_ms && row.sum_rt_ms<=hi &&
-    same(row.elapsed,mean) && same(row.sumsq_rt_ms,squares),'inconsistent timing histogram');
+  check(weight===row.count && same(row.elapsed,mean),'inconsistent timing histogram');
+  if(request){
+    // Both extrema must be observed. Reserve one observation at each end
+    // before bounding the remaining moments; never synthesize raw samples.
+    const {min_rt_ms:min,max_rt_ms:max,sum_rt_ms:sum,sumsq_rt_ms:observed}=row;
+    const remaining=weight-2;
+    check(min<=max && (weight!==1 || min===max && min===sum && same(observed,min**2)),
+      'inconsistent request extrema');
+    if(remaining>=0){
+      const rest=sum-min-max;
+      const minimum=min**2+max**2+(remaining?rest**2/remaining:0);
+      const maximum=(min+max)*sum-weight*min*max;
+      check((rest>=remaining*min||same(sum,min+max+remaining*min))&&
+        (rest<=remaining*max||same(sum,min+max+remaining*max))&&
+        (observed>=minimum||same(observed,minimum))&&(observed<=maximum||same(observed,maximum)),
+        'inconsistent request timing moments');
+    }
+    check((observed>=minSquares||same(observed,minSquares))&&(observed<=maxSquares||same(observed,maxSquares)),
+      'inconsistent request timing histogram');
+    // For a fixed total, the largest sum of squares fills the highest
+    // bins first. Disjoint ordered intervals make this linear in bin count.
+    // The global min/max checks alone cannot detect shifts in interior bins.
+    let budget=sum-lo,cap=minSquares;
+    for(let i=bins.length-1;i>=0&&budget>0;i--){
+      const [key,n]=bins[i];
+      const lower=Math.max(min,Number(key)-0.5),upper=Math.min(max,Number(key)+0.5);
+      const width=upper-lower;
+      if(width<=0)continue;
+      const used=Math.min(budget,n*width);
+      const full=Math.floor(used/width);
+      const part=used-full*width;
+      cap+=full*width*(upper+lower)+part*(2*lower+part);
+      budget-=used;
+    }
+    check(observed<=cap||same(observed,cap),'inconsistent request timing moments');
+    // Half-millisecond bin boundaries have exact binary representations.
+    // A tolerance at an endpoint could admit an impossible wire report.
+    let floor=0,ceiling=0;
+    for(const [key,n] of bins){
+      floor+=Math.max(0,Number(key)-0.5)*n;
+      ceiling+=(Number(key)+0.5)*n;
+    }
+    check(sum>=floor&&sum<=ceiling,'inconsistent request timing bounds');
+    squares=observed;
+  }else check(same(row.sumsq_rt_ms,squares),'inconsistent timing histogram');
+  check((lo<=row.sum_rt_ms||request&&same(lo,row.sum_rt_ms)) &&
+    (row.sum_rt_ms<=hi||request&&same(hi,row.sum_rt_ms)),'inconsistent timing histogram');
   const first=Number(bins[0][0]),last=Number(bins.at(-1)![0]);
   // The writer uses a zero minimum for transactions entirely inside (1s, 2s].
   const zero=transaction && first>1000 && last<=2000;
-  const bin=transaction?transactionHistogramBin:(ms:number)=>ms;
+  const bin=transaction?transactionHistogramBin:request?requestBin:(ms:number)=>ms;
   check((zero?row.min_rt_ms===0:bin(row.min_rt_ms)===first) && bin(row.max_rt_ms)===last &&
-    row.min_rt_ms<=mean && mean<=row.max_rt_ms,'inconsistent timing extrema');
+    (row.min_rt_ms<=mean||request&&same(row.min_rt_ms,mean)) && (mean<=row.max_rt_ms||request&&same(row.max_rt_ms,mean)),'inconsistent timing extrema');
   if(row.outcome==='all') {
     const stdev=transaction?Math.sqrt(variance/weight):Math.sqrt(Math.max(0,squares/weight-mean**2));
     check(row.throughput===weight && row.succ+row.fail===weight && same(row.avg_rt,mean/1000) &&
@@ -161,7 +243,24 @@ function reconcile(whole:Row,parts:Row[]) {
     sum+=row.sum_rt_ms;
     add(hist,row.rt_hist);
   }
-  check(whole.count===total && whole.sum_rt_ms===sum && isDeepStrictEqual(whole.rt_hist,hist) &&
+  const request=whole.executor==='external-results-loader'&&whole.sample_kind==='request';
+  if(request)check(same(whole.sumsq_rt_ms,parts.reduce((s,p)=>s+p.sumsq_rt_ms,0))&&
+      whole.min_rt_ms===Math.min(...parts.map(p=>p.min_rt_ms))&&whole.max_rt_ms===Math.max(...parts.map(p=>p.max_rt_ms)),
+    'inconsistent request timing rollup');
+  if(whole.executor==='external-results-loader'){
+    for(const field of ['avg_lt','avg_ct','bytes'] as const){
+      const metric=whole[field];
+      const available=parts.every(p=>p[field]!==undefined);
+      check(available===(metric!==undefined),'inconsistent native metric coverage');
+      if(metric===undefined)continue;
+      const expected=parts.reduce((s,p)=>s+p[field]!*(field==='bytes'?1:p.count),0);
+      check(field==='bytes'?metric===expected:same(metric*total,expected),'inconsistent native metric rollup');
+    }
+    const gauges=mergeGauges(parts.map(nativeMetrics));
+    check(isDeepStrictEqual(gauges[gaugeReadings],mergeGauges([nativeMetrics(whole)])[gaugeReadings]),
+      'inconsistent concurrency rollup');
+  }
+  check(whole.count===total && (request?same(whole.sum_rt_ms,sum):whole.sum_rt_ms===sum) && isDeepStrictEqual(whole.rt_hist,hist) &&
     isDeepStrictEqual(whole.response_code_counts??null,combineResponseCodes(parts.map(r=>r.response_code_counts))),
     'inconsistent outcome or COMBINED rollup');
 }
@@ -194,9 +293,15 @@ function build({metrics,failures}:{metrics:Buffer;failures:Buffer}) {
   const missingErrors=new Map<string,{count:number;codes?:Record<string,number>}>();
   const key=(r:Row|z.infer<typeof failure>,outcome?:string,label:string|null=r.label)=>
     JSON.stringify([r.timestamp,r.scenario_id,r.sample_kind??'transaction',r.step_label??'',label,outcome]);
+  const scenarios=new Map<string,string>();
+  let executor:Row['executor']|undefined;
   let bins=0;
   for(const row of rows(metrics,kpi,budget)) {
     check((bins+=Object.keys(row.rt_hist).length)<=100000,'too many histogram bins');
+    executor??=row.executor;
+    check(executor===row.executor,'mixed executors');
+    check(!scenarios.has(row.scenario_id)||scenarios.get(row.scenario_id)===row.scenario_ref,'inconsistent scenario reference');
+    scenarios.set(row.scenario_id,row.scenario_ref);
     validate(row);
     const id=key(row);
     const group=populations.get(id)??new Map<string,Row>();
@@ -218,7 +323,8 @@ function build({metrics,failures}:{metrics:Buffer;failures:Buffer}) {
   }
   const seen=new Set<string>();
   for(const row of rows(failures,failure,budget)) {
-    check(row.scenario_id===row.scenario_ref && (row.sample_kind===undefined)===(row.step_label===undefined) &&
+    check(row.executor===executor && (row.executor!=='journey'||row.responseCode.length>0) &&
+      scenarios.get(row.scenario_id)===row.scenario_ref && (row.sample_kind===undefined)===(row.step_label===undefined) &&
       row.sample_kind!=='transaction' && row.sample_count===row.fail && row.fail===row.throughput,'inconsistent error evidence');
     const id=key(row,row.errorType==='assertion'?'failed_assertion':'failed_error_code');
     const identity=JSON.stringify([id,row.responseCode,row.responseMessage]);
@@ -245,8 +351,9 @@ function build({metrics,failures}:{metrics:Buffer;failures:Buffer}) {
     for(const row of named.length?named:[combined]) if(row.outcome!=='all') selected.push(row);
   }
   const tier=(kind:Row['sample_kind'])=>summarize(selected.filter(r=>r.sample_kind===kind));
-  const transaction=tier('transaction');
-  check(transaction.count,'no transactions');
+  const transaction=tier('transaction'),step=tier('step'),request=tier('request');
+  const standalone=executor==='external-results-loader'&&!transaction.count&&!step.count&&request.count>0;
+  check(transaction.count||standalone,'no transactions or standalone requests');
   const buckets=selected.map(r=>({
     timestamp:r.timestamp,kind:r.sample_kind,scenario:hash(r.scenario_id),transaction:hash([r.scenario_id,r.label]),
     ...(r.sample_kind!=='transaction'&&{step:hash([r.scenario_id,r.label,r.step_label])}),
@@ -254,20 +361,27 @@ function build({metrics,failures}:{metrics:Buffer;failures:Buffer}) {
   })).sort((a,b)=>a.timestamp-b.timestamp || compare(a.kind,b.kind) || compare(a.transaction,b.transaction) ||
     compare(a.step??'',b.step??'') || compare(a.outcome,b.outcome));
   // A step can finish in a different second than its parent. Match across the entire run.
-  const transactions=new Set(buckets.filter(b=>b.kind==='transaction').map(b=>b.transaction));
-  const balance=new Map<string,number>();
-  for(const bucket of buckets) {
-    check(transactions.has(bucket.transaction),'step without transaction');
-    if(bucket.step) balance.set(bucket.step,(balance.get(bucket.step)??0)+
-      (bucket.kind==='step'?bucket.count:-bucket.count));
+  if(!standalone){
+    const transactions=new Set(buckets.filter(b=>b.kind==='transaction').map(b=>b.transaction));
+    const balance=new Map<string,number>();
+    for(const bucket of buckets) {
+      check(transactions.has(bucket.transaction),'step without transaction');
+      if(bucket.step) balance.set(bucket.step,(balance.get(bucket.step)??0)+
+        (bucket.kind==='step'?bucket.count:-bucket.count));
+    }
+    for(const n of balance.values()) check(n>=0,'request without a matching step');
   }
-  for(const n of balance.values()) check(n>=0,'request without a matching step');
-  const report={schemaVersion:1 as const,provenance:'external' as const,trusted:false as const,
-    transaction,step:tier('step'),request:tier('request'),buckets};
+  const source=executor==='external-results-loader'
+    ?{schemaVersion:2,provenance:'external',trusted:false,executor} as const
+    :{schemaVersion:1,provenance:'external',trusted:false} as const;
+  const report={...source,transaction,step,request,buckets};
   const portable={...report,contentSha256:hash(report)};
   check(Buffer.byteLength(JSON.stringify(portable))<=8*1024*1024,'portable report exceeds 8 MiB');
   return portable;
 }
+
+export type ExternalReport=ReturnType<typeof build>;
+export type ExternalLoaderReport=Extract<ExternalReport,{schemaVersion:2}>;
 
 function compare(a:string,b:string) {return a<b?-1:a>b?1:0;}
 

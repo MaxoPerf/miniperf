@@ -174,6 +174,21 @@ export async function loadInspection(directory:string):Promise<{aggregate:Result
   return {aggregate,evidence,evidenceRetained:evidenceFiles.length>0,runVerdict};
 }
 export async function runInspect(args:string[]):Promise<number> {
+  if(args[0]&&longOption(args[0])==='--formats'){
+    const options=args.slice(1).map(longOption);
+    if(options.length>1||options.some(arg=>!['--plain','--json'].includes(arg)))
+      throw Error('Usage: miniperf inspect --formats [--plain|--json]');
+    const {replayFormats}=await import('./executors/import-snapshot.js');
+    const formats=replayFormats();
+    const plain=options[0]==='--plain'||(!options.length&&process.stdout.isTTY);
+    console.log(plain?[
+      'external-results-loader · dataFormat',
+      'Detected automatically: '+formats.detected.join(', '),
+      'Specify explicitly: '+formats.explicit.join(', '),
+      'Completed files only (16 MiB, 100000 events): '+formats.snapshots.formats.join(', '),
+    ].join('\n'):JSON.stringify(formats));
+    return 0;
+  }
   const path=args[0];if(!path||path.startsWith('-'))throw new Error('Usage: miniperf inspect <artifact-dir> [--plain] [--tier=transaction|step|request] [--exclude-failed-transactions] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]');
   let filter:TerminalFilter='all',showEvidence=false,seenFilter=false,plain=false;
   let explicitTier: SampleKind | undefined;

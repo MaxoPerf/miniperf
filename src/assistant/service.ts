@@ -245,14 +245,15 @@ export class AssistantService {
     } catch {throw Error('Cannot resolve this journey. Check the project and its dependencies locally.');}
     throw Error('Resolution exceeds the response limit. Select one scenario or inspect locally.');
   }
-  async previewCompilation(path:string,frozen:boolean,scenario?:string,executor?:string,correlate?:string) {
+  async previewCompilation(path:string,frozen:boolean,scenario?:string,executor?:string,correlate?:string,portable=false) {
+    if(portable&&executor!=='k6')throw Error('Use portable with executor k6.');
     const file=await this.read(path,true);
     if(correlate!==undefined){
       if(frozen||scenario!==undefined||executor!==undefined)throw Error('Use correlate alone with a native HTTP project.');
       const recordings=await this.read(correlate,true);
-      const {discoverApiCorrelation}=await import('../journey/api-correlation.js');
+      const {discoverApiCorrelation,parseCorrelationJson}=await import('../journey/api-correlation.js');
       try{
-        const result=discoverApiCorrelation(file.text,JSON.parse(recordings.text));
+        const result=discoverApiCorrelation(file.text,parseCorrelationJson(recordings.text));
         return {preview:true,...result};
       }catch{throw Error('Cannot compare recordings. Check file types, request order, origins and statuses.');}
     }
@@ -260,7 +261,7 @@ export class AssistantService {
       if(frozen||scenario!==undefined)throw Error('Native API export requires a single scenario without lock selection.');
       const {compileNativeApi}=await import('../journey/api-native-export.js');
       try{
-        const {summary}=compileNativeApi(file.text,executor);
+        const {summary}=portable?(await import('../journey/api-portable-k6.js')).compilePortableK6(file.text):compileNativeApi(file.text,executor);
         const {users,iterations,requests,runtimeCalls,files}=summary;
         return {preview:true,executor,users,iterations,requests,runtimeCalls,files};
       }catch{throw Error('Cannot export HTTP plan. Check literal request URLs, explicit status codes and runtime assertions locally.');}

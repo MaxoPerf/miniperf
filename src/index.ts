@@ -19,7 +19,7 @@ export {toolCatalog as inspectJourneyTools} from './journey/tool-catalog.js';
 export {createProvider as createJourneyProvider,type JourneyProviderOptions} from './journey/provider.js';
 export {editJourney,inspectJourney} from './journey/edits.js';
 export {previewLoadWorkers,previewJourneyBundle,packJourney,inspectJourneyBundle,inspectFrozenJourneyBundle,diffJourneyBundle,unpackJourney} from './journey/exchange.js';
-export {externalReport} from './journey/local-report.js';
+export {externalReport,type ExternalReport,type ExternalLoaderReport} from './journey/local-report.js';
 
 export type {CompileProgress} from './journey/compile.js';
 export {previewPageElement,pinPageElement,previewFlowSnapshot,compareFlowSources,pinJourneyFlows} from './journey/pin-flows.js';
@@ -56,4 +56,6 @@ export {k6CorrelationPlugin} from './executors/load/k6-correlation-plugin.js';
 export {jmeterCorrelationPlugin} from './executors/load/jmeter-correlation-plugin.js';
 export {locustCorrelationPlugin} from './executors/load/locust-correlation-plugin.js';
 export {gatlingCorrelationPlugin} from './executors/load/gatling-correlation-plugin.js';
-export {nativeReportFormats,readNativeReport,type NativeReportFormat} from './executors/import-snapshot.js';
+export {nativeReportFormats,replayFormats,readNativeReport,type NativeReportFormat} from './executors/import-snapshot.js';
+export {compilePortableK6} from './journey/api-portable-k6.js';
+export {materializeApiIntent} from './journey/api-intent.js';

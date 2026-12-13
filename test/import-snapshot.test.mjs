@@ -72,3 +72,20 @@ test('documented Locust import works with both key styles and retains request ti
     assert.match(stdout,/exit 0/);
   }
 });
+
+test('CLI and SDK agree on replay formats and reject unknown or mismatched format choices',async t=>{
+  const {create,file,ctx,events}=await fixture(t);
+  const {replayFormats}=await import('@maxoperf/miniperf');
+  const formats=replayFormats();
+  const run=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'inspect',...args],{timeout:15000});
+  for(const flag of ['--formats','-formats'])
+    assert.deepEqual(JSON.parse((await run(flag,'-json')).stdout),formats);
+  assert.match((await run('--formats','--plain')).stdout,/locust-requests/);
+  assert.throws(()=>create({'data-format':'constructor'}),/formats/);
+  await writeFile(file,'timeStamp,elapsed,label,responseCode,success\n1710000000000,40,Checkout,200,true\n');
+  await assert.rejects(create({'data-format':'k6-csv'}).check(ctx),/does not match/);
+  assert.equal(events.length,0);
+  const reader=create({'data-format':'jmeter-csv'});
+  while(!await reader.check(ctx)){}
+  assert.equal(events.length,1);
+});

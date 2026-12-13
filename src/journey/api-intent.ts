@@ -1,0 +1,129 @@
+import { addAbortListener } from 'node:events';
+import { isDeepStrictEqual } from 'node:util';
+import { isMap, isScalar, isSeq, parseDocument, visit, type YAMLMap } from 'yaml';
+import { redactEvidenceText } from '../evidence.js';
+import { aiJson } from './ai-json.js';
+import { apiNativePlan } from './api-native-plan.js';
+import { startURL } from './starter.js';
+
+type Request = { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; url: string; status: number; followRedirects: false };
+type Provider = {
+  compile(instruction: string, access?: undefined, page?: undefined, sequence?: readonly string[]): Promise<unknown[]>;
+};
+
+// Only the author can choose a destination, operation or acceptance criterion.
+export function apiIntentRequest(instruction: string): Request {
+  const match =
+    typeof instruction === 'string' &&
+    instruction.length <= 2000 &&
+    /^(GET|POST|PUT|DELETE) +(https?:\/\/[^\s?#\\]+) +(?:and +expect|expecting) +(?:status +)?([1-5]\d\d)\.?$/i.exec(
+      instruction.trim(),
+    );
+  if (!match) throw Error('Use an explicit request such as GET https://example.org/items and expect 200');
+  const [, method, url, status] = match;
+  try {
+    const target = new URL(startURL(url));
+    const authority = url.split('/', 3)[2].toLowerCase();
+    const port = target.protocol === 'http:' ? '80' : '443';
+    const decoded = decodeURIComponent(url);
+    if (
+      (authority !== target.host && authority !== target.hostname + ':' + port) ||
+      /[\x00-\x1f\x7f-\x9f\\]|\$\{|\/\.{1,2}(?:\/|$)/.test(decoded) ||
+      redactEvidenceText(decoded) !== decoded
+    )
+      throw Error();
+    aiJson([instruction, decoded], new Set(), 32768);
+  } catch {
+    throw Error('Use a literal public HTTP(S) URL without credentials, variables, query or fragment');
+  }
+  return { method: method.toUpperCase() as Request['method'], url, status: Number(status), followRedirects: false };
+}
+
+// Keep comments on the original action and instruction when replacing them.
+function rename(map: YAMLMap, from: string, to: string) {
+  const pair = map.items.find((item) => isScalar(item.key) && item.key.value === from);
+  if (!pair || !isScalar(pair.key) || pair.key.anchor) throw Error('Use literal request intent keys');
+  pair.key.value = to;
+}
+
+export async function materializeApiIntent(yaml: string, provider: Provider, signal?: AbortSignal, options?: {portable?: boolean}): Promise<string> {
+  signal?.throwIfAborted();
+  const doc = parseDocument(yaml, { prettyErrors: false });
+  if (doc.errors.length || doc.warnings.length) throw Error('Invalid API intent YAML');
+  visit(doc, {
+    Pair(_, pair) {
+      if (!isScalar(pair.key) || typeof pair.key.value !== 'string')
+        throw Error('API plan requires string mapping keys');
+    },
+  });
+  const scenarios = doc.get('scenarios', true);
+  const scenario = isMap(scenarios) && scenarios.items.length === 1 && scenarios.items[0].value;
+  const steps = isMap(scenario) && scenario.get('steps', true);
+  if (!isSeq(steps)) throw Error('Define one API scenario with a steps list');
+  const intents: { index: number; instruction: string; request: Request }[] = [];
+  for (const [index, step] of steps.items.entries()) {
+    if (!isMap(step)) continue;
+    const ai = step.get('ai', true);
+    if (!isMap(ai) || ai.get('action') !== 'request') continue;
+    if (
+      step.has('request') ||
+      step.anchor ||
+      ai.anchor ||
+      ai.items.some(({ key }) => !isScalar(key) || !['action', 'instruction', 'mode'].includes(String(key.value))) ||
+      [step, ai].some((node) => node.has('mode') && node.get('mode') !== 'compile')
+    )
+      throw Error('steps[' + index + ']: use action: request, a literal instruction and optional mode: compile');
+    const instruction = ai.get('instruction');
+    if (typeof instruction !== 'string') throw Error('Expected a literal API request instruction');
+    const request = apiIntentRequest(instruction);
+    intents.push({ index, instruction, request });
+    visit(ai, (_, node) => {
+      if (isScalar(node) && node.anchor) throw Error('Expand anchored values in request intents before compilation');
+    });
+    step.delete('mode');
+    ai.delete('mode');
+    rename(step, 'ai', 'request');
+    rename(ai, 'action', 'method');
+    rename(ai, 'instruction', 'url');
+    for (const [key, value] of Object.entries(request)) ai.set(key, value);
+  }
+  if (!intents.length)
+    throw Error('No action: request intents to compile. Omit --compile-provider for deterministic requests.');
+  // Validate all sibling requests, correlations and runtime checks before
+  // sending even the first approved instruction to the provider.
+  const plan = apiNativePlan(JSON.stringify(doc.toJS({ maxAliasCount: 50 })));
+  const output = doc.toString({ lineWidth: 0 });
+  if (!isDeepStrictEqual(apiNativePlan(output), plan)) throw Error('API intent changed during compilation');
+  if (options?.portable) {
+    const {compilePortableK6} = await import('./api-portable-k6.js');
+    compilePortableK6(output);
+  }
+  for (const { index, instruction, request } of intents) {
+    signal?.throwIfAborted();
+    let reply: unknown;
+    let subscription: ReturnType<typeof addAbortListener> | undefined;
+    try {
+      const cancelled = new Promise<never>((_, reject) => {
+        if (signal) subscription = addAbortListener(signal, () => reject(signal.reason));
+      });
+      reply = await Promise.race([provider.compile(instruction, undefined, undefined, ['request']), cancelled]);
+    } catch {
+      signal?.throwIfAborted();
+      throw Error('steps[' + index + ']: request compilation failed. Check the compile provider and its response.');
+    } finally {
+      subscription?.[Symbol.dispose]();
+    }
+    signal?.throwIfAborted();
+    try {
+      // Canonicalize without running getters, proxies or serialization hooks.
+      if (!isDeepStrictEqual(JSON.parse(aiJson(reply, new Set(), 32768)), [{ request }])) throw Error();
+    } catch {
+      throw Error(
+        'steps[' +
+          index +
+          ']: provider must return exactly the requested method, URL, status and followRedirects: false',
+      );
+    }
+  }
+  return output;
+}

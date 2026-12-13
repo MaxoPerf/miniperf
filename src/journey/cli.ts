@@ -20,6 +20,7 @@ import {createProvider} from './provider.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
   --executor NAME       Plan, compile or run native API tests for k6, jmeter, locust or gatling
+  --portable            Export a self-contained k6 script and load.yaml for managed execution
   --correlate FILE      Compare API recordings with plan or compile reviewed correlations
   --approve-correlation REVIEW  Use a saved review.json or input digest
   --accept-correlation ID  Choose a review number or candidate ID (repeatable)
@@ -84,7 +85,7 @@ export async function journeyCommand(command:string,args:string[]) {
   const publicEnv=takePublicEnv();
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
-    correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'runtime-budget':str,executor:str,explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
+    correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'runtime-budget':str,executor:str,portable:flag,explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
     'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
@@ -136,6 +137,10 @@ export async function journeyCommand(command:string,args:string[]) {
         approval:plan?undefined:{digest:digest!,ids:ids!,output:v.output!}});
     }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
   }
+  if(v.executor!==undefined&&!['k6','jmeter','locust','gatling'].includes(v.executor))
+    throw Error('Choose --executor k6, jmeter, locust or gatling');
+  if(v.portable&&(v.executor!=='k6'||!['plan','compile'].includes(command)))
+    throw Error('Use --portable with plan or compile --executor k6');
   if(v['runtime-budget']!==undefined&&(command!=='run'||v.executor===undefined))
     throw Error('Use --runtime-budget with run --executor');
   if(v.executor!==undefined&&command==='run'){
@@ -171,10 +176,35 @@ export async function journeyCommand(command:string,args:string[]) {
   }
   if(v.executor!==undefined){
     if(!['plan','compile'].includes(command)||assignmentFromEnv()||
-       Object.keys(v).some(k=>!['executor','json',...(command==='compile'?['output']:[])].includes(k)))
+       Object.keys(v).some(k=>!['executor','json','portable',...(command==='compile'?['output','compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-stream']:[])].includes(k)))
       throw Error('Use --executor with local plan or compile, optional --json and compile --output DIR');
     if(command==='compile'&&!v.output?.trim())throw Error('Use --output DIR for a new native project directory');
-    const {summary,files}=compileNativeApi(await readApiFile(file,16*1024*1024),v.executor);
+    if(v.output){
+      const {lstat}=await import('node:fs/promises');
+      const existing=await lstat(v.output).catch(error=>{if(error.code!=='ENOENT')throw error;});
+      if(existing)throw Error('Use --output with a new directory');
+    }
+    const config=role('compile-');
+    let yaml=await readApiFile(file,16*1024*1024);
+    if(config){
+      const controller=new AbortController();
+      const stop=()=>controller.abort();
+      process.on('SIGINT',stop);
+      process.on('SIGTERM',stop);
+      try{
+        const {signal}=controller;
+        const apiKey=config.key?bindings([config.key])[config.key]:undefined;
+        if(config.key&&!apiKey)throw Error('Empty provider key binding');
+        const {materializeApiIntent}=await import('./api-intent.js');
+        yaml=await materializeApiIntent(yaml,createProvider({...config,apiKey,signal,inheritAgentKey:false}),signal,{portable:v.portable});
+        signal.throwIfAborted();
+      }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
+    }
+    const {summary,files}=v.portable?(await import('./api-portable-k6.js')).compilePortableK6(yaml):compileNativeApi(yaml,v.executor);
+    if(config){
+      Object.assign(files,{'reviewed.yaml':yaml});
+      summary.files.push('reviewed.yaml');
+    }
     if(v.output){
       const directory=resolve(v.output);
       mkdirSync(directory,{mode:0o700});

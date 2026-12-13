@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { parseStrictJson } from '../../journey/strict-json.js';
 import type { FunctionalCase } from './readers.js';
 
 interface Callback {
@@ -41,4 +43,32 @@ export function dotnetCase(receipt: Receipt, executor: string) {
     ...(callback.message && {message:callback.message}),
     ...(callback.stacktrace && {stacktrace:callback.stacktrace}),
   };
+}
+
+// case-events.ndjson contains the normalized output of dotnetCase, not the
+// host's transient callbacks. Early hosts wrote explicit nulls and did not
+// yet record worker admission or iteration.
+const time = z.int().nonnegative().max(253402300799999); // DateTimeOffset.MaxValue in epoch milliseconds.
+const savedCase = z.strictObject({
+  workerId: z.string().regex(/^worker_[1-9]\d{0,9}$/).refine(id=>Number(id.slice(7))<=2147483647),
+  workerAdmittedAtMs: time.optional(),
+  iteration: z.int().positive().max(2147483647).optional(),
+  timestampMs: time,
+  startTimeMs: time.nullable(),
+  label: z.string().min(1).max(8192),
+  elapsedMs: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+  status: z.enum(['passed','failed','skipped','unknown']),
+  failureKind: z.enum(['assertion','unknown']).nullish(),
+  message: z.string().max(65536).nullish(),
+  stacktrace: z.string().max(65536).nullish(),
+});
+
+export function readDotnetCase(line:string) {
+  const row=savedCase.parse(parseStrictJson(line));
+  if ((row.iteration!==undefined && row.workerAdmittedAtMs===undefined) ||
+    (row.workerAdmittedAtMs!==undefined && row.workerAdmittedAtMs>row.timestampMs) ||
+    (row.startTimeMs!==null && row.startTimeMs>row.timestampMs) ||
+    (row.status!=='failed' && row.failureKind!=null))
+    throw Error('Invalid .NET case');
+  return row;
 }

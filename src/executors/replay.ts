@@ -1,4 +1,4 @@
-import {createNativeImport,nativeReportFormats} from './import-snapshot.js';
+import {createNativeImport,detectedReaders,nativeReportFormats} from './import-snapshot.js';
 import {functionalReplay} from './functional/replay.js';
 import {JtlLabelOrder,jtlDelivery,omittedReplayConnect} from './jtl-label-order.js';
 import {JtlConsolidation,jtlReportSecond} from './jtl-consolidation.js';
@@ -64,6 +64,11 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
   // same source share it; independently registered files and named engines do not.
   const selectedFormat=config['data-format']??scenario['data-format'];
   const functional=selectedFormat==='functional-ldjson';
+  if(selectedFormat!==undefined&&!functional&&
+     (typeof selectedFormat!=='string'||!Object.hasOwn(detectedReaders,selectedFormat)))
+    throw Error('Unsupported data-format. See miniperf inspect --formats for supported names.');
+  const expected=typeof selectedFormat==='string'&&!functional
+    ? detectedReaders[selectedFormat as keyof typeof detectedReaders]:undefined;
   const explicitK6=selectedFormat==='k6-json';
   const k6Format=()=>format==='k6-json' || format==='k6-csv';
   if(functional && (config['errors-file']??scenario['errors-file'])!==undefined)
@@ -99,7 +104,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       return row.type==='Point' && row.metric==='http_req_duration';
     } catch {return false;}
   }
-  const identify=(first:string):Format=> {
+  const detect=(first:string):Format=> {
     if(explicitK6)return 'k6-json';
     const trimmed=first.trimStart();
     if(trimmed.startsWith('<?xml')||trimmed.startsWith('<testResults'))return 'xml';
@@ -110,6 +115,11 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
     if(/timestamp/i.test(first)&&/elapsed/i.test(first))return 'csv';
     if(/^\d+\.\d{3}\t/.test(first))throw new Error('Phantom phout replay requires explicit data-format: phantom-phout');
     throw new Error('Unsupported replay format');
+  };
+  const identify=(first:string):Format=>{
+    const actual=detect(first);
+    if(expected&&expected!==actual)throw Error('Replay input does not match data-format '+selectedFormat);
+    return actual;
   };
   const event=(timestamp:number,label:string,elapsed:number|null,outcome:string,extra:Obj={}):ReplayEvent=>({kind:outcome==='unknown'?'replay-unclassified':'observation', timestamp, timestampMs:timestamp,scenarioId, ...(scenarioRef?{scenarioRef}:{}),executor:'external-results-loader',label,sampleKind:'transaction',...(outcome==='unknown'?{outcomeAvailability:'unavailable'}:{outcome}),elapsedMs:elapsed,evidenceAvailability:'unavailable',...extra});
   async function send(ctx:LifecycleContext,e:ReplayEvent,threadName?:string){ if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');
@@ -389,7 +399,7 @@ export const replayExecutors: Record<string,LifecycleModule> = {
       ? {queue:new JtlLabelOrder(),includes:settings.jtlLabelFilter as (label:string)=>boolean,tail:settings.tail===true,release:releaseBatch} : undefined;
     const track=(ordered || settings.tail===true) && !errorFile ? ()=>timing??=new JtlConsolidation(mapping(settings.consolidationSettings,'consolidation settings')) : undefined;
     const reader=createReplayReader(settings,true,record('main'),errorFile ? assertions('main') : undefined,track,ordered);
-    const side=typeof errorFile==='string'?createReplayReader({...settings,'data-file':errorFile,'data-file-pattern':undefined,'errors-file':undefined,scenario:{}},false,record('side'),assertions('side')):undefined;
+    const side=typeof errorFile==='string'?createReplayReader({...settings,'data-format':undefined,'data-file':errorFile,'data-file-pattern':undefined,'errors-file':undefined,scenario:{}},false,record('side'),assertions('side')):undefined;
     const groups=new Map<string,Record<string,unknown>>();let groupBytes=0;
     const tail=settings.tail===true, timeout=durationMs(settings['results-timeout']??'1s'), start=Date.now(), wait=durationMs(settings['wait-for-file']??'1s');let finished=false;
     const sideContext=(ctx:LifecycleContext):LifecycleContext=>({...ctx,async emit(event){

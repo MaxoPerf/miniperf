@@ -158,3 +158,45 @@ Native export supports one fixed HTTP scenario, literal URLs, explicit status co
 ## Use a plugin in an existing script
 
 You can add a single assertion to a hand-written script. The [public plugin collection](https://github.com/MaxoPerf/load-testing-plugins/tree/7be45f5d45ba6710474cba04d0fa89213f6c2c64) includes the generators, Docker builds and native examples for [k6](https://github.com/MaxoPerf/load-testing-plugins/tree/7be45f5d45ba6710474cba04d0fa89213f6c2c64/k6/ai-runtime), [JMeter](https://github.com/MaxoPerf/load-testing-plugins/tree/7be45f5d45ba6710474cba04d0fa89213f6c2c64/jmeter/ai-runtime), [Locust](https://github.com/MaxoPerf/load-testing-plugins/tree/7be45f5d45ba6710474cba04d0fa89213f6c2c64/locust/ai-runtime) and [Gatling](https://github.com/MaxoPerf/load-testing-plugins/tree/7be45f5d45ba6710474cba04d0fa89213f6c2c64/gatling/ai-runtime). Use the [bridge contract](https://github.com/MaxoPerf/load-testing-plugins/blob/7be45f5d45ba6710474cba04d0fa89213f6c2c64/specs/ai-runtime.md) to supply your own decision host. Keep native failure checks enabled. In particular, never pass `--no-thresholds` to k6.
+
+## Compile an HTTP instruction once
+
+Use this form when you want a provider to turn an explicit request instruction into a reviewable YAML step. Save it as `intent.yaml`. The method, URL and expected status define what the provider may generate. For a known request, writing `request` directly skips the model call.
+
+```yaml
+version: 1
+execution:
+  - executor: http
+    scenario: catalog
+scenarios:
+  catalog:
+    steps:
+      - ai:
+          action: request   # Compile one HTTP request. Never send it during compilation.
+          instruction: GET https://example.org/items and expect 200
+```
+
+With a local Chat Completions server running, substitute its model and endpoint. The provider receives the instruction, including the URL. Keep credentials and private data out of it. The example address illustrates compilation only.
+
+```sh
+miniperf compile intent.yaml --executor k6 --output generated \
+  --compile-provider local --compile-model local-model \
+  --compile-endpoint http://127.0.0.1:8080/v1
+cat generated/reviewed.yaml
+miniperf plan generated/reviewed.yaml --executor k6
+miniperf compile generated/reviewed.yaml --executor jmeter --output jmeter-reviewed
+```
+
+Check the direct URL, method, status and disabled redirects in `reviewed.yaml`. MiniPerf rejects changes to those values. The last two commands work offline. For another engine, change `jmeter` to `locust` or `gatling` and choose a new directory. A runtime assertion still needs a runtime provider at execution time.
+
+## Package a deterministic k6 test
+
+Use the reviewed file above. The portable export puts the load schedule in `load.yaml` and embeds the correlation helper in `main.js` when needed. Keep both files together.
+
+```sh
+miniperf compile generated/reviewed.yaml --executor k6 --portable --output load
+cat load/load.yaml
+cat load/main.js
+```
+
+Use a target you control before running `miniperf load/load.yaml`. The shared k6 schedule distributes the total iterations across users on each worker. Individual users can finish different numbers of iterations. This export rejects runtime AI checks. Use the native runtime bridge above for those tests. Creating the files does not upload them or launch a MaxoPerf run.

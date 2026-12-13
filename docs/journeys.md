@@ -1500,7 +1500,7 @@ Before requesting a managed run on a development MaxoPerf installation, check th
 
 ## Prepare a report without sending test traffic
 
-Run `miniperf project report RESULTS_DIRECTORY --output report.json` against a completed native journey. Add `--json` for machine-readable output. The SDK equivalent is `await externalReport(directory)`. The reader verifies the local KPI and error files, reconciles the outcome counts and emits per-second buckets with hashed labels. It omits raw messages, recordings and model responses. Hashed labels can still be correlated across reports.
+Run `miniperf project report RESULTS_DIRECTORY --output report.json` against a completed native journey or external results import. Journey reports retain schema version 1. Imported reports use version 2 with `executor: external-results-loader` and permit a request-only report without creating parent samples. Both are untrusted. Add `--json` for machine-readable output. The SDK equivalent is `await externalReport(directory)`. The reader verifies the local KPI and error files, reconciles the outcome counts and emits per-second buckets with hashed labels. It omits raw messages, recordings and model responses. Hashed labels can still be correlated across reports.
 
 The report marks its provenance as external and untrusted. These commands work offline.
 

@@ -1,5 +1,7 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { z } from 'zod';
+import { parseStrictJson } from '../../journey/strict-json.js';
 import type { FunctionalCase } from './readers.js';
 import { compileApiritifScenario } from './apiritif-expressions.js';
 
@@ -58,19 +60,30 @@ def test_requests(monkeypatch):
   return {script, report, count:users * iterations, sensitive};
 }
 
+// Generated Apiritif writes only the top-level iteration fields, without
+// the suite, worker or request tree of the standard functional report.
+const iteration = z.strictObject({
+  test_case: z.literal('test_requests'),
+  status: z.enum(['PASSED', 'FAILED', 'BROKEN', 'SKIPPED']),
+  start_time: z.number().nonnegative().refine(value => Number.isSafeInteger(Math.round(value * 1000))),
+  duration: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER / 1000),
+  error_msg: z.string().nullable(),
+});
+
+export function readApiritifCase(line: string): FunctionalCase {
+  const parsed = iteration.safeParse(parseStrictJson(line));
+  if (!parsed.success) throw new Error('Invalid native Apiritif case');
+  const row = parsed.data;
+  const status = row.status.toLowerCase() as FunctionalCase['status'];
+  return {label:'test_generated::test_requests', caseName:'test_generated.test_requests', status,
+    timestampMs:Math.round(row.start_time * 1000), elapsedMs:row.duration * 1000, message:row.error_msg ?? undefined,
+    ...(status === 'failed' && {failureKind:'assertion' as const})};
+}
+
 export async function apiritifCases(report: string, expected: number): Promise<FunctionalCase[]> {
   if ((await stat(report)).size > 16 * 1024 * 1024) throw new Error('Apiritif iteration report exceeds 16 MiB processing budget');
   const text = (await readFile(report, 'utf8')).trim();
-  const cases = (text ? text.split('\n') : []).map(line => {
-    const row = JSON.parse(line);
-    if (row.test_case !== 'test_requests' || !['PASSED','FAILED','BROKEN','SKIPPED'].includes(row.status) ||
-        !Number.isFinite(row.start_time) || !Number.isFinite(row.duration) || row.duration < 0 ||
-        (row.error_msg !== null && typeof row.error_msg !== 'string')) throw new Error('Invalid native Apiritif case');
-    const status = row.status.toLowerCase() as FunctionalCase['status'];
-    return {label:'test_generated::test_requests', caseName:'test_generated.test_requests', status,
-      timestampMs:Math.round(row.start_time * 1000), elapsedMs:row.duration * 1000, message:row.error_msg ?? undefined,
-      ...(status === 'failed' && {failureKind:'assertion' as const})};
-  });
+  const cases = (text ? text.split('\n') : []).map(readApiritifCase);
   if (cases.length !== expected) throw new Error(`Apiritif recorded ${cases.length} of ${expected} iterations`);
   return cases;
 }

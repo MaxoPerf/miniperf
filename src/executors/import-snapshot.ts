@@ -1,3 +1,12 @@
+import {importSiege} from './import-siege.js';
+import {importSelenium} from './import-selenium.js';
+import {importRobot} from './import-robot.js';
+import {importNewman} from './import-newman.js';
+import {importMolotov} from './import-molotov.js';
+import {importMochaIsolated} from './import-mocha.js';
+import {importMocha} from './import-mocha.js';
+import {importDotnet} from './import-dotnet.js';
+import {importApiritif} from './import-apiritif.js';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -13,6 +22,15 @@ import {importVegeta} from './import-vegeta.js';
 type Reader=(data:Buffer,scenarioId:string,scenarioRef?:string)=>Iterable<SampleEvent>;
 const functional=(name:Parameters<typeof importFunctional>[3]):Reader=>(data,id,ref)=>importFunctional(data,id,ref,name);
 const readers={
+  'siege-csv':importSiege,
+  'selenium-ldjson':importSelenium,
+  'robot-xml':importRobot,
+  'newman-json':importNewman,
+  'molotov-json':importMolotov,
+  'mocha-isolated-json':importMochaIsolated,
+  'mocha-json':importMocha,
+  'dotnet-ndjson':importDotnet,
+  'apiritif-ldjson':importApiritif,
   'gatling-binary':importGatling,
   'grinder-log':importGrinder,
   'locust-requests':importLocust,
@@ -26,6 +44,20 @@ const readers={
 export type NativeReportFormat=keyof typeof readers;
 export const nativeReportFormats=Object.freeze(Object.keys(readers) as NativeReportFormat[]);
 const maxBytes=16*1024*1024;
+const maxEvents=100000;
+
+// Keep discoverable names separate from the parser's internal identifiers.
+export const detectedReaders=Object.freeze({
+  'jmeter-csv':'csv','jmeter-xml':'xml','k6-json':'k6-json','k6-csv':'k6-csv',
+  'ab-tsv':'ab','gatling-text':'gatling','miniperf-ldjson':'ldjson',
+} as const);
+export function replayFormats(){
+  return {
+    detected:Object.keys(detectedReaders),
+    explicit:['functional-ldjson','phantom-phout',...nativeReportFormats],
+    snapshots:{formats:[...nativeReportFormats],maxBytes,maxEvents},
+  };
+}
 
 export function readNativeReport(format:NativeReportFormat,data:Buffer,scenarioId:string,scenarioRef?:string){
   if(!Object.hasOwn(readers,format)||!Buffer.isBuffer(data)||data.length>maxBytes||!scenarioId)
@@ -82,7 +114,7 @@ export function createNativeImport(format:NativeReportFormat,config:Config,scena
         // Two passes avoid retaining a second in-memory array of observations.
         let count=0;
         for(const row of read()){
-          if(!Number.isFinite(row.timestamp)||++count>100000)throw Error('Invalid native report time or excessive sample count');
+          if(!Number.isFinite(row.timestamp)||++count>maxEvents)throw Error('Invalid native report time or excessive sample count');
           if(count%256===0)await tick(undefined,{signal:ctx.signal});
         }
         if(!count)throw Error('Native report contains no measurements');

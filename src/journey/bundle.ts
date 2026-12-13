@@ -41,7 +41,7 @@ function scanUseBindings(text:string,allowed:(name:string)=>boolean) {
     });
 }
 
-function checkContent(text:string,name:string,uses?:Set<string>) {
+export function checkContent(text:string,name:string,uses?:Set<string>) {
   if(sensitive.test(text)) reject(name);
   if(/\.(csv|tsv)$/i.test(name)) {
     const end=text.indexOf('\n');

@@ -10,6 +10,9 @@ const paths = ['MINIPERF_K6_PATH','MINIPERF_JMETER_PATH','MINIPERF_NATIVE_K6_BIN
 if (process.arch === 'x64') paths.push('MINIPERF_TEST_SELENIUM_PYTEST','MINIPERF_TEST_SELENIUM_PYTHON','MINIPERF_TEST_WDIO','MINIPERF_TEST_WDIO_NODE_MODULES','MINIPERF_TEST_CHROMEDRIVER','MINIPERF_TEST_CHROME');
 paths.push('MINIPERF_REAL_BRIDGE_PYTHON','MINIPERF_TEST_JAVA','MINIPERF_TEST_FIREFOX','MINIPERF_TEST_GECKODRIVER');
 const lanes = [
+  {file:'test/import-apiritif.test.mjs',pattern:'^imports real Apiritif',min:1},
+  {file:'test/import-mocha.test.mjs',pattern:'^real Mocha whole-suite',min:1},
+  {file:'test/import-robot.test.mjs',pattern:'^real Robot schema',min:1},
   {file:'test/testng-source.test.mjs',min:2},
   {file:'test/native-tools.test.mjs',min:3},
   {file:'test/cloud-upload.test.mjs',pattern:'^cloud CLI hands native JMeter',min:2},
@@ -57,6 +60,7 @@ const lanes = [
   {file:'test/functional-native.test.mjs',pattern:'^native (Mocha|Newman|Robot|NUnit|xUnit)',min:5},
 ];
 if (process.arch === 'x64') lanes.push(
+  {file:'test/import-selenium.test.mjs',pattern:'^generated Selenium report imports',min:1},
   {file:'test/mcp-local-operator.test.mjs',min:9},
   {file:'test/functional-native.test.mjs',pattern:'^native (Selenium|WDIO)',min:2},
   {file:'test/wdio-assertion.test.mjs',min:2},
