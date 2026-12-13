@@ -258,7 +258,8 @@ async function agent(t,setup,settings={}){
     const value=JSON.parse(result.content[0].text);
     assert.deepEqual(result.structuredContent,value);
     const {validate}=await import('../dist/schemas/index.js');
-    assert.deepEqual(validate('mcp-'+name.replace('_','-')+'-output','1.0.0',value),[]);
+    assert.equal(value.schemaVersion,args.schemaVersion??'1.0.0');
+    assert.deepEqual(validate('mcp-'+name.replace('_','-')+'-output',value.schemaVersion,value),[]);
     assert.equal(value.startsTest,false);
     return value;
   };
@@ -604,6 +605,23 @@ test('read-only receipt lookup binds the actor destination, key and reviewed pol
     await call('cloud_status',{...argsMcp,...extra},true);
   assert.equal(state.calls.length,before);
   assert.deepEqual((await call('cloud_status',argsMcp)).receipt,result);
+  let capture='image_unavailable';
+  state.override=(_req,res,send)=>{res.setHeader('X-MiniPerf-Capture-Status',capture);send(200,result);};
+  assert.equal((await sdk.status(review,key)).miniPerfCaptureStatus,capture);
+  assert.equal((await cli(...args)).miniPerfCaptureStatus,capture);
+  assert.match(await human(...args),/Error body capture.*runner image/i);
+  const old=await call('cloud_status',argsMcp);
+  assert.deepEqual(old,{schemaVersion:'1.0.0',startsTest:false,receipt:result});
+  for(capture of ['enabled','disabled','image_unavailable','unknown']){
+    const modern=await call('cloud_status',{...argsMcp,schemaVersion:'1.1.0'});
+    assert.deepEqual(modern,{schemaVersion:'1.1.0',startsTest:false,receipt:result,miniPerfCaptureStatus:capture});
+  }
+  capture='private-response';
+  await assert.rejects(sdk.status(review,key),e=>/receipt/i.test(e.message)&&!e.message.includes(capture));
+  await call('cloud_status',{...argsMcp,schemaVersion:'1.1.0'},true);
+  state.override=(_req,_res,send)=>send(200,result);
+  assert.deepEqual(await call('cloud_status',{...argsMcp,schemaVersion:'1.1.0'}),
+    {schemaVersion:'1.1.0',startsTest:false,receipt:result});
   assert.equal(prompts.length,0);
   result={found:false};
   assert.deepEqual((await call('cloud_status',argsMcp)).receipt,result);

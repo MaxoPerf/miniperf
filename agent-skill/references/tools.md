@@ -247,10 +247,10 @@ Inputs · `schemaVersion*`, `action*`, `path*`, `at`
 
 ### `cloud_status`
 
-Look up an existing managed run with its workspace review JSON and original launch key. A missing receipt may still be pending. Never starts a test.
+Look up an existing managed run with its workspace review JSON and original launch key. Use schemaVersion 1.1.0 to include the saved capture decision when available. A missing receipt may still be pending. Never starts a test.
 
 Inputs · `schemaVersion*`, `path*`, `key*`
-<!-- contract 3880a6664d522af39233a48e395bafc3c33d58644244676d74aff404eba63ec8 -->
+<!-- contract 396c5c0182f519aa89be78319503d7f1265d28abbe002e30ec3dbb24d038b6d8 -->
 
 ## --allow-cloud --allow-writes
 

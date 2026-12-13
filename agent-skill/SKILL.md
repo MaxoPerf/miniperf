@@ -223,5 +223,7 @@ For an authorized CLI launch, register the uploaded revision with `miniperf clou
 Preview `miniperf cloud run` with its review file, destination and fresh request key.
 Only after explicit approval of billable load repeat with `--apply --authorize-load --confirm DIGEST`.
 Use `cloud_status` with the original review and launch key after an uncertain response.
+Request `schemaVersion` `1.1.0` for the optional `miniPerfCaptureStatus` beside `receipt`.
+An enabled decision permits capture. Verify sample availability separately.
 A missing receipt may still be pending. With `--allow-cloud-cancel`, `cloud_cancel`
 requires confirmation of the run and mode. Prefer graceful stop. Verify terminal status.

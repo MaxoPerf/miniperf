@@ -2,6 +2,8 @@
 
 The artifact directory contains line-delimited JSON files for metrics and errors and a separate JSON file for captured exchanges. A completed line is one record. A metric line describes an observed population for one second, scenario, executor, label, sample kind and outcome. The scenario ID identifies the execution. The scenario reference links it to the project. Two executors can use the same request label.
 
+For managed load runs, [check the capture decision at launch](journeys.md#check-a-launch-without-starting-work) before investigating a missing sample.
+
 ## From native records to the wire
 
 The k6 reader uses native HTTP duration points. The JMeter reader reads timings, response codes, assertion failures and success flags from JTL. Each adapter associates the native result with a scenario and emits an observation with its elapsed time and verdict. Generated k6 requests and supported JMeter results can also supply a failed exchange. Original-body availability depends on the native format and capture configuration.

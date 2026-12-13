@@ -1,4 +1,4 @@
-import {managedReceipt} from '../schemas/mcp-cloud.js';
+import {managedReceipt,captureStatus} from '../schemas/mcp-cloud.js';
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
@@ -181,9 +181,11 @@ function client({destination,submit,cancelRun}:Cloud) {
     return lookup(preview(input,key).test,key);
   }
   async function lookup(test:ManagedReview['test'],key:string){
-    const result=managedReceipt.safeParse(await submit('receipts',key,reviewedFields(test)));
+    const result=z.strictObject({receipt:managedReceipt,capture:captureStatus.nullable()})
+      .safeParse(await submit('receipts',key,reviewedFields(test)));
     if(!result.success)throw Error('Invalid MiniPerf receipt response. Retry the status check with the same review and key.');
-    return {...result.data,startsTest:false as const};
+    const {receipt,capture}=result.data;
+    return {...receipt,...(receipt.found && capture && {miniPerfCaptureStatus:capture}),startsTest:false as const};
   }
 
   async function launch(input:unknown,{key,confirm,authorizeLoad}:ManagedApproval) {
@@ -205,7 +207,7 @@ function client({destination,submit,cancelRun}:Cloud) {
     const current=await lookup(plan.test,key);
     if(!current.found)throw Error('Receipt not found. The launch may still be pending. Check cloud status again.');
     const confirm=createHash('sha256').update(JSON.stringify(['miniperf-cancel-v1',plan.confirm,current.runId,mode])).digest('hex');
-    return {...current,mode,confirm};
+    return {found:current.found,runId:current.runId,status:current.status,startsTest:current.startsTest,mode,confirm};
   }
 
   async function cancel(input:unknown,{key,mode,confirm}:ManagedCancelApproval){
@@ -315,8 +317,16 @@ export async function managedCommand(action:'register'|'run'|'status'|'cancel',p
   }
   if(action==='status'){
     const result=await sdk.status(review,key);
+    const capture=result.miniPerfCaptureStatus;
+    const descriptions={
+      enabled:'enabled for supported failed exchanges',
+      disabled:'off for this run',
+      image_unavailable:'unavailable on this runner image',
+      unknown:'historical setting unknown',
+    };
     return show(result,[result.found?'Run '+result.runId+' · '+result.status:
-      'Receipt not found. The launch may still be pending. Check again with the same key.']);
+      'Receipt not found. The launch may still be pending. Check again with the same key.',
+      ...(capture?['Error body capture: '+descriptions[capture]]:[])]);
   }
   const {confirm}=sdk.preview(review,key);
   const {revision,testId,placement:target,users,browsers,estimatedVuHours}=review.test;

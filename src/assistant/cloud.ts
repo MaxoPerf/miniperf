@@ -92,18 +92,18 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
     return {...summary,previewId:pending?.id};
   }));
   server.registerTool('cloud_status',{
-    description:'Look up an existing managed run with its workspace review JSON and original launch key. A missing receipt may still be pending. Never starts a test.',
+    description:'Look up an existing managed run with its workspace review JSON and original launch key. Use schemaVersion 1.1.0 to include the saved capture decision when available. A missing receipt may still be pending. Never starts a test.',
     annotations:{readOnlyHint:true},
     inputSchema:cloudSchemas.cloud_status.input,outputSchema:cloudSchemas.cloud_status.output
-  },async ({path,key},extra)=>exclusive(async()=>{
+  },async ({path,key,schemaVersion},extra)=>exclusive(async()=>{
     const signal=AbortSignal.any([session.signal,extra.signal]);
     try {
       const {loadManagedReview,managedJourneys}=await import('../journey/cloud-run.js');
       const review=await loadManagedReview(await service.transferPath(path,'status'));
       signal.throwIfAborted();
       const sessionClient=managedJourneys({...destination,tokenEnv:scope['token-env']},signal);
-      const {startsTest,...receipt}=await sessionClient.status(review,key);
-      return {receipt};
+      const {startsTest,miniPerfCaptureStatus,...receipt}=await sessionClient.status(review,key);
+      return {schemaVersion,receipt,...(schemaVersion==='1.1.0' && miniPerfCaptureStatus && {miniPerfCaptureStatus})};
     } catch {
       throw new ReviewError('Receipt lookup failed. Check the original review, key and access. No launch was requested.');
     }

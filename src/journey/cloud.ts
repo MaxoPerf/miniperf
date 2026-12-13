@@ -106,7 +106,10 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
       const result:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
       if(!result || typeof result!=='object') throw Error();
       if(post?.action==='cancel'&&response.status!==202)throw Error();
-      if(post?.action==='receipts'&&response.status!==200)throw Error();
+      if(post?.action==='receipts'){
+        if(response.status!==200)throw Error();
+        return {receipt:result,capture:response.headers.get('X-MiniPerf-Capture-Status')};
+      }
       if(post?.action==='runs'){
         const replayed=response.headers.get('idempotent-replayed')==='true';
         if(response.status!==(replayed?200:201)||Array.isArray(result))throw Error();

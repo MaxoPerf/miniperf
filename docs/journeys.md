@@ -1528,6 +1528,17 @@ node dist/cli.js cloud status cart.review.json "${target[@]}" --key run-cart-001
 * `found: false` means no committed receipt was visible. The launch may still be pending. Check again with the same key. A fresh key can start another billable run.
 * A changed review, missing access or unavailable API produces an error. Preserve the review and key while you resolve it.
 
+For a managed load run, look for `miniPerfCaptureStatus` in the JSON output or in the result of `await sdk.status(review, 'run-cart-001')`. It records the decision at launch, even if someone later changes the saved test.
+
+| Value | What it tells you |
+| --- | --- |
+| `enabled` | The worker could capture failed exchanges. Check the report for retained samples. |
+| `disabled` | The test had capture turned off at launch. |
+| `image_unavailable` | The test requested capture, but the worker image lacked approval for it. |
+| `unknown` | The stored run lacks consistent information about capture. |
+
+Older servers and other workloads may omit this field. Leave it unset when absent. Clients reading the API directly can check the optional `X-MiniPerf-Capture-Status` response header. The receipt body stays the same.
+
 This command never supplies load authorization. It reads the receipt through `POST /v1/projects/{projectId}/miniperf/receipts` and always reports `startsTest: false` on success. A lookup needs the same actor, account, project and reviewed settings, including any public environment values, workspace secret or tunnel references, or runtime AI policy. Keep the token in the configured environment variable.
 
 ### Cancel a managed run
@@ -1769,7 +1780,7 @@ node dist/cli.js mcp --workspace "$PWD" --allow-cloud \
 
 This enables read-only comparisons. Add `--allow-writes` to enable `cloud_apply` and the local editing tools. Use a client that supports MCP form elicitation and shows the confirmation to a human. Access to cloud transfers and permission to run local HTTP tests are independent.
 
-To [check a launch](#check-a-launch-without-starting-work), call `cloud_status` with `{"schemaVersion":"1.0.0","path":"library.review.json","key":"run-library-001"}`. Use the original private review file inside the workspace for the configured project. The tool returns `receipt.found` and, when available, `receipt.runId` and `receipt.status`. It needs only `--allow-cloud`.
+To [check a launch](#check-a-launch-without-starting-work), call `cloud_status` with `{"schemaVersion":"1.0.0","path":"library.review.json","key":"run-library-001"}`. Use the original private review file inside the workspace for the configured project. The tool returns `receipt.found` and, when available, `receipt.runId` and `receipt.status`. It needs only `--allow-cloud`. Request `schemaVersion` `1.1.0` to receive the optional `miniPerfCaptureStatus` alongside `receipt`. Version `1.0.0` omits this field.
 
 To let an agent request a stop, add `--allow-cloud-cancel` to the server's `--allow-cloud` configuration. This permission is independent of `--allow-writes`. Call `cloud_cancel` with `{"schemaVersion":"1.0.0","path":"library.review.json","key":"run-library-001","mode":"graceful"}`. The client must show the human approval form. Verify the destination, revision, run ID and mode. The server reopens the review and checks the receipt again after approval. It rejects a changed review, a different run and an expired or declined prompt. Use `cloud_status` to check the outcome. Treat `kill` as a separate decision because it can lose results.
 
