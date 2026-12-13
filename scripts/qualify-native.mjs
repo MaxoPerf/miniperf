@@ -38,6 +38,7 @@ const lanes = [
   {file:'test/robot-options.test.mjs',pattern:'^native Robot',min:1},
   {file:'test/robot-iterations.test.mjs',pattern:'^native Robot',min:2},
   {file:'test/functional-pytest.test.mjs',min:3},
+  {file:'test/failed-transactions.test.mjs',min:8},
   {file:'test/pytest-options.test.mjs',min:3},
   {file:'test/remote-streaming.test.mjs',pattern:'^(remote pytest xdist|remote pytest case metrics|bridge byte cursor|live native bridge pytest)',min:5},
   {file:'test/apiritif-capture.test.mjs',min:4},

@@ -114,6 +114,42 @@ The aggregate and error reports each allow one additional attempt after `modules
 
 Each final `labels_bulk` interval includes `hstRt` when every transaction in the interval has a measured response-time bin. The value is a base64-encoded compressed HdrHistogram V2 in milliseconds, with three significant figures and a one-hour recording ceiling. Values above one hour enter the ceiling bin for this field. Raw timing sums and maxima retain their original range. An interval from a saved report can have complete scalar timings and no distribution. The reporter then sends its measured timings and omits `hstRt`. It also omits summary percentiles when the label's combined distribution is incomplete.
 
+## Save failed transactions for a reporting session
+
+Enable `modules.blazemeter.generateFailedTransactions` to write `failed_transactions.json` in the run’s artifact directory. The option defaults to false. The older spelling `generate-failed-transactions` also works. Use one spelling per mapping.
+
+For a functional run with an existing BlazeMeter session, set `BZA_SESSION_ID` and `BZA_SESSION_TOKEN` in your environment. Put a pytest suite under `tests` and run `miniperf -n load.yaml` with this configuration.
+
+```yaml
+settings:
+  artifactsDir: out
+  aggregator: functional-consolidator
+  env:
+    BZA_SESSION_ID: "$BZA_SESSION_ID"
+    BZA_SESSION_TOKEN: "$BZA_SESSION_TOKEN"
+modules:
+  blazemeter:
+    generateFailedTransactions: true
+execution:
+  - executor: pytest
+    scenario:
+      script: tests
+reporting:
+  - module: blazemeter
+    sessionId: "${BZA_SESSION_ID}"
+    signature: "${BZA_SESSION_TOKEN}"
+    sendData: false
+```
+
+This example uses the session identity locally. It makes no provider request, sends no metrics and leaves session termination to the owner. Never commit a signature. The same file can accompany the engine health reporter or a final external metrics submission. For a new external reporting session, generation waits for the provider to return a session ID. MiniPerf writes the file before submitting the metrics. Uploading the artifact archive is unsupported.
+
+Read `reportInfo` for the session ID, optional test ID, creation time in epoch seconds and report type `FAILED_TRANSACTIONS`. Check `transactions` for the failures. A passing run produces an empty list.
+
+- Functional mode records each failed or broken case with its start time and duration in seconds when available. A case-sensitive `AssertionError` in the message or trace produces an assertion named `assert::<case>`. A missing case name falls back to the suite. General browser errors have a null response code. The report omits traces and response bodies.
+- Load mode groups failures by transaction label and leaves timing fields null. Look in `errors`, `assertions` and `failedEmbeddedResources`. JMeter XML supplies up to 1,024 failed direct HTTP children per failed HTTP sample. The reader keeps the first 8,192 characters of each nested URL field. These entries do not add transaction samples. URLs are redacted. A CSV without nested results cannot recover them.
+
+If the optional file cannot be written, the reporter warns and retains the original run verdict. Functional and resource details have a 64 MiB collection budget. Review the run log before treating a missing file as evidence of success.
+
 ## Engine health for an existing BlazeMeter session
 
 Select the BlazeMeter reporter and supply an existing session ID, its signature and the Happysocks address. Use `send-data: false` for telemetry-only reporting. The signature authenticates the websocket. The session owner remains responsible for KPI submission and termination.

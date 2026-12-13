@@ -1,3 +1,4 @@
+import {redactResultText} from '../../ldjson.js';
 import type { CapturedExchange } from './failed-exchange.js';
 import { SaxesParser } from 'saxes';
 
@@ -20,13 +21,15 @@ export function jmeterObservationMetrics(values: JtlMetricValues, code: string |
   return metrics;
 }
 
+type EmbeddedResource={url:string;statusCode:string|null};
 export interface JmeterSample {
+  failedEmbeddedResources?:EmbeddedResource[];
   metrics: JtlMetricValues;
   timestampMs:number; elapsedMs:number; label:string; success:boolean; code:string; message?:string; dataType?:string;
   httpSample:boolean; hostname?:string; groupThreads?:string; threadName?:string; assertion?:string; replayFailure?:string; method?:string; url?:string; requestHeaders?:string; responseHeaders?:string;
   requestBody?:string; responseBody?:string;
 }
-type Entry = { attrs:Record<string,string>; fields:Record<string,string>; depth:number; assertion?:string; replayFailure?:string };
+type Entry = { resources?:EmbeddedResource[]; attrs:Record<string,string>; fields:Record<string,string>; depth:number; assertion?:string; replayFailure?:string };
 const httpFields=new Set(['method','java.net.URL','requestHeader','responseHeader','queryString','responseData']);
 const limit=8*1024*1024;
 
@@ -34,6 +37,7 @@ const limit=8*1024*1024;
 export class JmeterXmlReader {
   private parser = new SaxesParser();
   private sample?:Entry;
+  private resource?:{depth:number;url:string;label:string;statusCode:string|null};
   private assertion?:{depth:number; fields:Record<string,string>};
   private path:string[] = [];
   private output:JmeterSample[] = [];
@@ -49,6 +53,11 @@ export class JmeterXmlReader {
       if (this.path.length>128) throw new Error('JMeter XML nesting limit exceeded');
       if (!this.sample && (tag.name==='httpSample' || tag.name==='sample')) {
         this.sample={attrs:tag.attributes as Record<string,string>,fields:{},depth:this.path.length};
+      } else if (this.sample && this.sample.attrs.s==='false' && this.path.length===this.sample.depth+1 &&
+          this.path.at(-2)==='httpSample' && tag.name==='httpSample' && tag.attributes.s==='false') {
+        // A nested HTTP failure is evidence for its parent, never a new transaction.
+        this.resource={depth:this.path.length,url:'',label:String(tag.attributes.lb??''),
+          statusCode:tag.attributes.rc?redactResultText(String(tag.attributes.rc)):null};
       } else if (this.sample && tag.name==='assertionResult') {
         this.assertion={depth:this.path.length,fields:{}};
       } else if (this.sample && capture && this.sample.attrs.s==='false' && this.path.length===this.sample.depth+1 && httpFields.has(tag.name)) {
@@ -60,6 +69,10 @@ export class JmeterXmlReader {
     const text=(value:string)=>{
       const key=this.path.at(-1), sample=this.sample;
       if (!sample || !key) return;
+      if(this.resource && key==='java.net.URL' && this.path.length===this.resource.depth+1){
+        this.resource.url+=value.slice(0,8192-this.resource.url.length);
+        return;
+      }
       const fields=this.assertion && this.path.length===this.assertion.depth+1 ? this.assertion.fields :
         this.path.length===sample.depth+1 ? sample.fields : undefined;
       if (!fields || !Object.hasOwn(fields,key)) return;
@@ -70,6 +83,12 @@ export class JmeterXmlReader {
     this.parser.on('closetag',()=>{
       this.progress=this.parser.position;
       const sample=this.sample;
+      if(sample && this.resource && this.path.length===this.resource.depth){
+        const url=this.resource.url.trim()||this.resource.label;
+        if(/^https?:\/\//i.test(url) && (sample.resources?.length??0)<1024)
+          (sample.resources??=[]).push({url:redactResultText(url),statusCode:this.resource.statusCode});
+        this.resource=undefined;
+      }
       if (sample && this.assertion && this.path.length===this.assertion.depth) {
         const f=this.assertion.fields;
         if (f.failure?.trim().toLowerCase()==='true' || f.error?.trim().toLowerCase()==='true') {
@@ -83,7 +102,7 @@ export class JmeterXmlReader {
         if (!a.ts?.trim() || !a.t?.trim() || !Number.isFinite(timestampMs) || timestampMs<0 ||
             !Number.isFinite(elapsedMs) || elapsedMs<0 || !['true','false'].includes(a.s)) throw new Error('Invalid JMeter XML timing or outcome');
         this.output.push({timestampMs,elapsedMs,metrics:{bytes:a.by,Latency:a.lt,Connect:a.ct,allThreads:a.na},httpSample:this.path.at(-1)==='httpSample',hostname:a.hn,groupThreads:a.ng ?? a.gt,threadName:a.tn,label:a.lb ?? '',success:a.s==='true',code:a.rc ?? '',message:a.rm,dataType:a.dt,
-          assertion:sample.assertion,replayFailure:sample.replayFailure,method:f.method,url:f['java.net.URL'],requestHeaders:f.requestHeader,responseHeaders:f.responseHeader,
+          ...(sample.resources&&{failedEmbeddedResources:sample.resources}),assertion:sample.assertion,replayFailure:sample.replayFailure,method:f.method,url:f['java.net.URL'],requestHeaders:f.requestHeader,responseHeaders:f.responseHeader,
           requestBody:f.queryString,responseBody:f.responseData});
         this.sample=undefined;
       }

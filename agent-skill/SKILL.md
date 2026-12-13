@@ -39,6 +39,11 @@ For [local and remote pytest](../docs/executors.md#run-pytest-with-multiple-work
 Fixed counts use the controller CPU ceiling. Automatic selection runs on the execution host.
 Treat overlapping case peaks as one shared concurrency reading.
 
+For a [failed transaction report](../docs/services.md#save-failed-transactions-for-a-reporting-session),
+check the selected reporter and session before setting `modules.blazemeter.generateFailedTransactions`.
+Keep signatures in environment bindings. A missing file can mean generation was disabled or failed.
+Check the run verdict and the original KPI rows before drawing conclusions.
+
 ## Inspect and repair YAML
 
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's

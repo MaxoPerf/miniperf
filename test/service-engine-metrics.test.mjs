@@ -59,7 +59,7 @@ test('CLI monitors real local engine health and replays a native VU gauge into t
     'vus,1710000010,6,,,,','vus_max,1710000010,80,,,,'].join('\n'));
   const config={settings:{'artifacts-dir':'results','check-interval':'25ms',env:{BZA_SESSION_TOKEN:'$BZA_SESSION_TOKEN'}},execution:{executor:'external-results-loader',delay:'350ms',scenario:{'data-file':'k6.csv'}},
     services:[{module:'monitoring',local:[{label:'native-host',metrics:['mem','disk-space'],interval:'35ms'}]}],
-    modules:{blazemeter:{...p.settings,'engine-metrics-send-interval':'50ms'}},reporting:[{...spec,signature:'${BZA_SESSION_TOKEN}'}]};
+    modules:{blazemeter:{...p.settings,generateFailedTransactions:true,'engine-metrics-send-interval':'50ms'}},reporting:[{...spec,signature:'${BZA_SESSION_TOKEN}'}]};
   await writeFile(join(dir,'run.json'),JSON.stringify(config));
   const result=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'-n','run.json'],{cwd:dir,timeout:20000,env:{...process.env,BZA_SESSION_TOKEN:spec.signature}});
   assert.ok(!JSON.stringify(result).includes(spec.signature));
@@ -70,6 +70,7 @@ test('CLI monitors real local engine health and replays a native VU gauge into t
   assert.ok(health.flatMap(([,items])=>items).every(b=>b.metadata.source==='native-host' && Number.isSafeInteger(b.timestamp) &&
     Number.isFinite(b.values.mem) && Number.isFinite(b.values.disk_space) && Object.keys(b.values).length===2));
   assert.deepEqual(p.batches.filter(([e])=>e==='concurrency'),[['concurrency',[{timestamp:1710000010000,concurrency:6,metadata:{sessionId:'s7',masterId:9}}]]]);
+  assert.equal(JSON.parse(await readFile(join(dir,'results','failed_transactions.json'),'utf8')).reportInfo.sessionId,'s7');
   for(const f of await readdir(join(dir,'results'))) if(/\.(json|yml|log)$/.test(f)) assert.ok(!(await readFile(join(dir,'results',f),'utf8')).includes(spec.signature),f);
 });
 test('invalid configuration and negative or missing acknowledgements never start or stop a session',async t=>{

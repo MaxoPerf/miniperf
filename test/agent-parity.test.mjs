@@ -221,3 +221,32 @@ test('a future nested option cannot pass parity with only one spelling or no run
   assert.throws(()=>checkYamlKeys(schema,aliasFor,value=>value),/retryDelay/);
   assert.throws(()=>checkYamlKeys(schema,aliasFor,()=>({})),/Missing expected exception/);
 });
+
+test('every registered workload option normalizes both spellings and rejects collisions',async()=>{
+  const {workloadGrammar,workloadKeys,workloadOverride}=await import('../dist/workload-keys.js');
+  const {aliasFor}=await import('../dist/yaml-spelling.js');
+  let checked=0;
+  function visit(rule,path,wrap) {
+    for(const key of rule.keys??[]){
+      const alias=aliasFor(key);
+      if(alias===key) continue;
+      const label=[...path,key].join('.');
+      const original=wrap({[key]:42});
+      assert.deepEqual(workloadKeys(wrap({[alias]:42})),original,label);
+      for(const row of [{[key]:42,[alias]:42},{[alias]:42,[key]:42}])
+        assert.throws(()=>workloadKeys(wrap(row)),/not both/,label);
+      const override=[...path,alias];
+      workloadOverride(override,original);
+      assert.deepEqual(override,[...path,key],label);
+      checked++;
+    }
+    for(const [key,child] of Object.entries(rule.fields??{}))
+      visit(child,[...path,key],value=>wrap({[key]:value}));
+    if(rule.values) visit(rule.values,[...path,'myScenario'],value=>wrap({myScenario:value}));
+    if(rule.items) visit(rule.items,[...path,'0'],value=>wrap([value]));
+    for(const [module,options] of Object.entries(rule.reporters??{}))
+      visit(options,path,value=>wrap({module,...value}));
+  }
+  visit(workloadGrammar(),[],value=>value);
+  assert.ok(checked>100);
+});

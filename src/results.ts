@@ -457,6 +457,24 @@ export class ResultAggregator {
     return result;
   }
 
+  /** Partition cumulative transaction errors without dropping unclassified failures. */
+  *failedTransactionGroups() {
+    for(const {scope,fresh,retained,errors} of this.populations(b=>
+      b.sampleKind==='transaction' && b.label && b.label!=='COMBINED' ? b.label : undefined)){
+      const all=this.summarizeScope(fresh,retained,errors,{sampleKind:'transaction'});
+      if(!all.knownFailures)continue;
+      const assertions=new Map<string,number>();
+      const add=(code:string,message:string,count:number)=>{
+        const key=JSON.stringify([code,message]);
+        assertions.set(key,(assertions.get(key)??0)+count);
+      };
+      for(const bucket of fresh)if(bucket.outcome==='failed_assertion')
+        for(const e of bucket.errors.values())add(e.code,e.message,e.count);
+      for(const e of errors)if(e.errorType==='assertion')add(e.responseCode,e.responseMessage,e.sample_count);
+      yield {label:scope.label,errors:all.errors,assertions};
+    }
+  }
+
   /** Influx and hosted interval formats identify a transaction by label and second. */
   reportingIntervals(allLabels=false): Interval[] {
     const result:Interval[] = [];

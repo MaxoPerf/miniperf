@@ -163,6 +163,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
         const exchange=capture ? jmeterFailedExchange(sample) : undefined;
         if (exchange && !exchange.label) exchange.label='N/A';
         await send(ctx,event(sample.timestampMs,sample.label || 'N/A',sample.elapsedMs,failed?(assertion?'failed_assertion':'unknown'):'passed',{
+          ...(sample.failedEmbeddedResources && {failedEmbeddedResources:sample.failedEmbeddedResources}),
           ...(failed && {failureObserved:true,error:{code:sample.code,message:sample.replayFailure ?? sample.message ?? 'unknown error'}}),
           ...(sample.code && {responseCode:sample.code}),...(exchange && {evidenceAvailability:'available'}),
         }),sample.threadName);

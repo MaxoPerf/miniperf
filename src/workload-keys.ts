@@ -6,6 +6,7 @@ type Rule = {
   fields?:Record<string,Rule>;
   values?:Rule;
   items?:Rule;
+  reporters?:Record<string,Rule>;
 };
 
 // Only descend through MiniPerf grammar positions. Scenario names, headers,
@@ -31,7 +32,15 @@ const cacheKeys=['cache-dir','downloads-disabled'];
 const cachedTool:Rule={keys:cacheKeys};
 const pythonLoad:Rule={keys:[...cacheKeys,'python-path','auto-install']};
 const bridge:Rule={keys:['bridge-url','bridge-token','remote-os']};
+const providerReport:Rule={keys:['send-data','session-id','test-id','upload-artifacts','public-report','master-id','calibration-id','calibration-step-id']};
+const reporter:Rule={reporters:{blazemeter:providerReport}};
+function reporterOptions(rule:Rule,input:unknown){
+  const module=(input as Row | undefined)?.module;
+  return rule.reporters && typeof module==='string' && Object.hasOwn(rule.reporters,module)
+    ? rule.reporters[module] : undefined;
+}
 const modules:Rule={fields:{
+  blazemeter:{keys:['generate-failed-transactions','data-address','send-monitoring','send-concurrency-metric','happysocks-address']},
   'remote-pytest':bridge,'remote-selenium':bridge,'remote-jmeter':bridge,'remote-playwright':bridge,'remote-junit':bridge,
   k6:{keys:[...cacheKeys,'disable-native-api']},
   jmeter:{keys:[...cacheKeys,'java-path','protocol-handlers']},
@@ -41,7 +50,7 @@ const modules:Rule={fields:{
 }};
 const root:Rule={
   keys:['cli-aliases','included-configs','locations-weighted','install-id'],
-  fields:{settings,modules,cli:{fields:{linter:{keys:['ignored-warnings','lint-and-exit']}}},execution:{...execution,items:execution},scenarios:{values:scenario}},
+  fields:{settings,modules,reporting:{items:reporter},cli:{fields:{linter:{keys:['ignored-warnings','lint-and-exit']}}},execution:{...execution,items:execution},scenarios:{values:scenario}},
 };
 
 function field(rule:Rule,name:string) {
@@ -56,6 +65,8 @@ function field(rule:Rule,name:string) {
 function normalize(input:unknown,rule?:Rule):unknown {
   if (!rule || !input || typeof input!=='object') return input;
   if (Array.isArray(input)) return rule.items ? input.map(item=>normalize(item,rule.items)) : input;
+  const options=reporterOptions(rule,input);
+  if(options)return normalize(input,options);
   const names=new Map<string,string>();
   return Object.fromEntries(Object.entries(input).map(([key,value])=>{
     const {name,next}=field(rule,key);
@@ -67,17 +78,23 @@ function normalize(input:unknown,rule?:Rule):unknown {
   }));
 }
 
+/** Internal snapshot for exhaustive spelling checks. */
+export function workloadGrammar():Rule {return structuredClone(root);}
 export function workloadExecution(input:unknown):unknown {return normalize(input,execution);}
 export function workloadKeys(input:Row):Row {return normalize(input,root) as Row;}
 
 // Resolve dotted overrides before mutating the merged document, including a
 // complete mapping supplied as the value. A later override replaces the same
 // option even when it uses a different spelling from the file.
-export function workloadOverride(path:string[]) {
+export function workloadOverride(path:string[],config:Row) {
   let rule:Rule|undefined=root;
   for (let i=0;rule && i<path.length;i++) {
     if (/^-?\d+$/.test(path[i]) && rule.items) {
       rule=rule.items;
+      // Only a known reporter owns these fields. A whole replacement item
+      // chooses its own grammar from the incoming module declaration.
+      if(rule.reporters && i+1<path.length && Array.isArray(config.reporting))
+        rule=reporterOptions(rule,config.reporting[Number(path[i])])??rule;
     } else {
       const match=field(rule,path[i]);
       path[i]=match.name;

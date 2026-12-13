@@ -1,3 +1,4 @@
+import {failedTransactions} from './failed-transactions.js';
 import {providerHistogram} from './provider-histogram.js';
 import {uploadCloudWorkload,type CloudWorkload} from './cloud-upload.js';
 import {discoverCloud} from './cloud-discovery.js';
@@ -16,7 +17,7 @@ export interface CloudFinalReport {
   reportUrl:string;
   csv:(filename:string)=>Promise<unknown>;
 }
-export interface ExternalOptions {workload?:CloudWorkload; explicitHosted:boolean; results:ResultAggregator; onRemoteResults?:(result:{aggregate:unknown;errors:unknown}, source:CloudFinalReport)=>void|Promise<void>; fetch?:typeof fetch; waitForRetry?:(milliseconds:number, signal?:AbortSignal)=>Promise<void>; output?:(message:string)=>void}
+export interface ExternalOptions {functionalMode?:boolean; artifactsDir?:string; warning?:(message:string)=>void; workload?:CloudWorkload; explicitHosted:boolean; results:ResultAggregator; onRemoteResults?:(result:{aggregate:unknown;errors:unknown}, source:CloudFinalReport)=>void|Promise<void>; fetch?:typeof fetch; waitForRetry?:(milliseconds:number, signal?:AbortSignal)=>Promise<void>; output?:(message:string)=>void}
 type Dict=Record<string,unknown>;
 const object=(value:unknown):value is Dict=>!!value && typeof value==='object' && !Array.isArray(value);
 const identifier=(value:unknown):string=>{const s=String(value ?? '');if(!/^[A-Za-z0-9_-]+$/.test(s)) throw new Error('Invalid remote identifier');return s;};
@@ -164,16 +165,32 @@ function summary(s:ResultSummary,first:number,last:number) {
 }
 /** Final-result upload; unsupported live and artifact features are rejected rather than ignored. */
 export function createExternalReporter(spec:Dict,settings:Dict,options:ExternalOptions):MonitoringReporter {
+  const generate=settings['generate-failed-transactions'];
+  if(generate!==undefined && typeof generate!=='boolean')throw Error('generate-failed-transactions requires a boolean');
+  const artifact=generate?failedTransactions(options,[settings.token,spec.signature]):undefined;
+  if(artifact && spec['send-data']===false && !settings['send-concurrency-metric'] && settings['happysocks-address']===undefined){
+    if(!options.explicitHosted||spec['upload-artifacts']||settings['send-monitoring']||spec['public-report'])
+      throw Error('Unsupported external reporting mode');
+    identifier(spec['session-id']);
+    if(spec['test-id']!==undefined)identifier(spec['test-id']);
+    if(typeof spec.signature!=='string'||!spec.signature.trim())throw Error('A session signature is required');
+    return {onSample:artifact.onSample,flush:()=>artifact.write(spec['session-id'],spec['test-id'])};
+  }
   if(settings['happysocks-address']!==undefined || spec['send-data']===false || settings['send-concurrency-metric']) {
     if(!options.explicitHosted || typeof settings['happysocks-address']!=='string' || !settings['happysocks-address']) throw Error('Select the provider and configure happysocks-address for engine metrics');
-    return createEngineMetricsReporter(spec,settings,options.results,providerEndpoint(settings['happysocks-address'],''));
+    const metrics=createEngineMetricsReporter(spec,settings,options.results,providerEndpoint(settings['happysocks-address'],''));
+    if(!artifact)return metrics;
+    return {...metrics,onSample:artifact.onSample,async flush(ctx){
+      await artifact.write(spec['session-id'],spec['test-id']);
+      await metrics.flush?.(ctx);
+    }};
   }
   const client=new ExternalClient(settings,options);
   if(spec['upload-artifacts'] || settings['send-monitoring'] || spec['session-id'] || spec['public-report']) throw new Error('Requested external reporting mode is unsupported');
   const testId=spec['test-id']===undefined ? undefined : identifier(spec['test-id']);
   if(settings.token && !testId) throw new Error('Authenticated external reporting requires test-id');
   let final:Promise<void>|undefined;
-  return {flush(){return final ??= (async()=>{
+  return {onSample:artifact?.onSample,flush(){return final ??= (async()=>{
     const buckets=options.results.reportingIntervals();
     if(!buckets.length) throw new Error('No samples available for external reporting');
     const labels=[...new Set(buckets.filter(b=>b.label!=='COMBINED').map(b=>b.label))].sort(), first=Math.min(...buckets.map(b=>b.timestampMs/1000)),last=Math.max(...buckets.map(b=>b.timestampMs/1000));
@@ -195,7 +212,9 @@ export function createExternalReporter(spec:Dict,settings:Dict,options:ExternalO
     const session=identifier(started.session.id),signature=started.signature;
     const query=new URLSearchParams({session_id:session,signature,test_id:String(started.session.testId ?? 'None'),user_id:String(started.session.userId ?? 'None'),pq:'0',target:'labels_bulk',update:'1'});
     let failure:unknown;
-    try {const response=await client.request(`/submit.php?${query}`,'POST',{labels:payloadLabels,sourceID:randomUUID(),final:true},true);if(response.response_code!==undefined && response.response_code!==200) throw new Error('External data submission was rejected'); if(object(response.result) && object(response.result.session) && typeof response.result.session.statusCode==='number' && response.result.session.statusCode>100) throw new Error('Remote session was stopped');}
+    try {
+      await artifact?.write(started.session.id,started.session.testId);
+      const response=await client.request(`/submit.php?${query}`,'POST',{labels:payloadLabels,sourceID:randomUUID(),final:true},true);if(response.response_code!==undefined && response.response_code!==200) throw new Error('External data submission was rejected'); if(object(response.result) && object(response.result.session) && typeof response.result.session.statusCode==='number' && response.result.session.statusCode>100) throw new Error('Remote session was stopped');}
     catch(e){failure=e;}
     try {await client.request(`/api/v4/sessions/${session}/${testId?'stop':'terminate-external'}`,'POST',testId ? undefined : {signature,testId:started.session.testId,sessionId:started.session.id});} catch(e){failure ??= e;}
     if(failure) throw failure;

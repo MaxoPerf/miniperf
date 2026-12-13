@@ -91,7 +91,7 @@ function applyOverride(config: Mapping, expression: string, literalMappings: Wea
   const path = expression.slice(0, equals).split('.');
   if (path.some(part => !part)) throw new Error('Invalid override path');
   const rhs = expression.slice(equals + 1);
-  const normalizeValue = workloadOverride(path);
+  const normalizeValue = workloadOverride(path,config);
   const parts = path.map(part => /^-?\d+$/.test(part) ? Number(part) : part);
   if (parts.some(part => typeof part === 'number' && (!Number.isSafeInteger(part) || part > 100_000))) throw new Error('Invalid override index');
   let current: Container = config;

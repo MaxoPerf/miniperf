@@ -278,7 +278,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       if (['passfail','console','maxoperf_aggregate_ldjson'].includes(id)) continue;
       if (id==='blazemeter') {
         if (plan.provisioning==='cloud' && plan.executions.length) continue;
-        const reporter=createExternalReporter(params,mapping(moduleSettings[String(source ?? spec.module)],spec.module),{explicitHosted:true,results:sharedResults,output:options.log});
+        const reporter=createExternalReporter(params,mapping(moduleSettings[String(source ?? spec.module)],spec.module),{explicitHosted:true,results:sharedResults,output:options.log,warning:options.warning,artifactsDir:options.artifactsDir??options.projectDir,functionalMode});
         reporters.push(reporter);
         if(reporter.recordMonitoring) monitoringListeners.push(reporter.recordMonitoring);
         if(reporter.checkMetrics) metricsChecks.push({check:reporter.checkMetrics});

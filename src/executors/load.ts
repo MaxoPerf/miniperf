@@ -695,7 +695,7 @@ class NativeLoad implements LifecycleInstance {
       || sample.assertion && !(Number.isFinite(status) && status >= 400);
     const outcome=!failed?'passed':assertion?'failed_assertion':'failed_error_code';
     this.observationCount++;
-    await context.emit({kind:'observation',timestamp:sample.timestampMs,timestampMs:sample.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:sample.label,sampleKind:'transaction',outcome,elapsedMs:sample.elapsedMs,...jmeterObservationMetrics(gauge ? {...sample.metrics,allThreads:gauge.allThreads} : sample.metrics,sample.code,gauge?.partitionId ?? this.jmeterPartitionId),...(failed && {error:{code:sample.code,message}})});
+    await context.emit({kind:'observation',timestamp:sample.timestampMs,timestampMs:sample.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:sample.label,sampleKind:'transaction',outcome,elapsedMs:sample.elapsedMs,...(sample.failedEmbeddedResources && {failedEmbeddedResources:sample.failedEmbeddedResources}),...jmeterObservationMetrics(gauge ? {...sample.metrics,allThreads:gauge.allThreads} : sample.metrics,sample.code,gauge?.partitionId ?? this.jmeterPartitionId),...(failed && {error:{code:sample.code,message}})});
     if (!failed) return;
     const exchange=jmeterFailedExchange(sample);
     if (exchange) await this.evidence(context,exchange);
