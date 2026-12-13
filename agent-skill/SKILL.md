@@ -44,6 +44,11 @@ check the selected reporter and session before setting `modules.blazemeter.gener
 Keep signatures in environment bindings. A missing file can mean generation was disabled or failed.
 Check the run verdict and the original KPI rows before drawing conclusions.
 
+For generated Selenium journeys, use `modules.selenium.generateFlowMarkers` and
+scenario `skipOnFailure` together to report remaining cases as skipped to Apiritif
+handlers. Count only executed transactions in KPI totals. Use `dataSources` and
+`variableNames` for headerless CSV input and preserve the original column names.
+
 ## Inspect and repair YAML
 
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's

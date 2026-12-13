@@ -59,11 +59,11 @@ test('native Chrome reads a finite YAML data source once per assigned row; a mis
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const origin='http://127.0.0.1:'+server.address().port;
-  await writeFile(join(dir,'rows.csv'),'id,note\nA,one\nB,two\nC,three\nD,four\n');
+  await writeFile(join(dir,'rows.csv'),'A,one\nB,two\nC,three\nD,four\n');
   const spec = {execution:[{executor:'selenium',scenario:'data',iterations:3,concurrency:2}],
     modules:{selenium:{command:pytest,chromeBinary:chrome,driverPath:driver,headless:true,noSandbox:true}},
     settings:{'artifacts-dir':join(dir,'out'),master_publish_url:origin+'/publish',captureErrorBodies:false},
-    scenarios:{data:{'data-sources':[{path:'rows.csv',loop:false}],'generate-flow-markers':true,
+    scenarios:{data:{dataSources:[{path:'rows.csv',variableNames:'id,note',loop:false}],'generate-flow-markers':true,
       requests:[{label:'Measured',url:origin+'/visit/${id}/${note}',actions:[{type:'rawCode',param:"do_testdata_orchestration('publish', 'row', '', True)"}]}]}}};
   const config=join(dir,'run.yml');
   const {stringify}=await import('yaml');
@@ -77,7 +77,7 @@ test('native Chrome reads a finite YAML data source once per assigned row; a mis
   const samples=(await readFile(join(dir,'out','maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
   assert.equal(samples.filter(row=>row.label==='Measured' && row.outcome==='all').reduce((n,row)=>n+row.succ,0),4);
   spec.settings['artifacts-dir']=join(dir,'invalid');
-  spec.scenarios.data['data-sources']=[{path:'missing.csv'}];
+  spec.scenarios.data.dataSources=[{path:'missing.csv'}];
   await writeFile(config,stringify(spec));
   spec.execution[0].iterations=1;
   spec.execution[0].concurrency=1;
@@ -96,7 +96,7 @@ test('native Chrome reads a finite YAML data source once per assigned row; a mis
   const {stdout}=await exec(process.execPath,[cli,'-n',config],{cwd:dir});
   assert.match(stdout,/Test test_data - FAILED/);
   await writeFile(join(dir,'empty.csv'),'id,note\n');
-  spec.scenarios.data['data-sources']=[{path:'empty.csv',delimiter:','}];
+  spec.scenarios.data.dataSources=[{path:'empty.csv',delimiter:','}];
   spec.settings.aggregator='consolidator';
   spec.settings['artifacts-dir']=join(dir,'empty');
   await writeFile(config,stringify(spec));

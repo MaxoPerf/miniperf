@@ -37,6 +37,8 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `external` | An explicit executable with an argument list | The runner preserves native process exit and output. A process that emits no measured test results produces an empty KPI stream. |
 | `external-results-loader` | Reprocess retained test results | Reads native k6 CSV with Unix-second timestamps, supported JTL CSV/XML, Gatling text logs, ApacheBench TSV and aggregate LDJSON. Only the observations present in the input can be recovered. |
 
+For JVM tests, set `modules.junit.consoleJar`, `modules.testng.testngClasspath` and `modules.testng.testClass` as needed. The same options accept `console-jar`, `testng-classpath` and `test-class`. Class names and paths stay literal.
+
 For a bridge project, the executor names are `remote-jmeter`, `remote-selenium`, `remote-junit`, `remote-pytest` and `remote-playwright`. Loopback protocol fixtures exercised the bridge contract. Live provider qualification is open. [Bridge setup and accepted input modes](remote.md)
 
 Use the same result filter across engines. Unknown outcomes can still have measured latency. A case with known failure and missing duration can still affect a failure criterion. Choosing the passed population keeps only measurements whose outcome has been established. [Result semantics](results.md) · [Functional input and output details](functional-capabilities.json) · [Which workloads can grow and drain](live-control.md) · [Native tool installation](native-tools.md)
@@ -449,9 +451,32 @@ Set the transport explicitly. `NONE` selects plaintext for this local fixture. I
 
 ### Selenium flow markers
 
-For a generated Chrome journey, set `generate-flow-markers: true` in the scenario or in `modules.selenium`. A scenario setting overrides the module setting. Each executed transaction sends a start and stop WebDriver marker. Native Apiritif action handlers registered in that worker thread receive the same session and lifecycle, including the test-data iteration when one is present.
+For a generated Chrome journey, set `generateFlowMarkers: true` in the scenario or in `modules.selenium`. A scenario setting overrides the module setting. Each executed transaction sends a start and stop WebDriver marker. Native Apiritif action handlers registered in that worker thread receive the same session and lifecycle, including the test-data iteration when one is present.
 
-When `skip-on-failure: true` stops a journey, each remaining transaction sends a start and a skipped stop to the registered action handlers. The browser receives no command for those transactions. They contribute zero hits, errors and latency observations. An error in one handler while reporting a skipped case leaves the remaining handlers active.
+With markers enabled, when `skipOnFailure: true` stops a journey, each remaining transaction sends a start and a skipped stop to the registered action handlers. The browser receives no command for those transactions. They contribute zero hits, errors and latency observations. An error in one handler while reporting a skipped case leaves the remaining handlers active.
+
+This example enables markers for all generated Chrome scenarios and stops checkout after its first failure.
+
+```yaml
+modules:
+  selenium:
+    headless: true
+    generateFlowMarkers: true
+execution:
+  - executor: selenium
+    scenario: checkout
+scenarios:
+  checkout:
+    skipOnFailure: true
+    requests:
+      - label: Open cart
+        url: https://example.com/
+        actions: ["assertTitle(Example Domain)"]
+      - label: Review
+        url: https://example.com/review
+```
+
+You can also write `generate-flow-markers`, `skip-on-failure`, `chrome-binary`, `driver-path` and `no-sandbox`. Choose one spelling per option in each mapping. Leave browser sandboxing enabled unless your environment requires a specific override.
 
 ### Selenium test data publication
 
@@ -469,7 +494,7 @@ Each publish creates a session UUID. Un-publish uses the most recent session for
 
 ### Selenium CSV data sources
 
-For generated Selenium journeys, `data-sources` accepts local CSV filenames and mappings. A mapping accepts `path`, `delimiter`, `variable-names`, `encoding`, `quoted` and `loop`. A header supplies names by default. Setting `variable-names: 'id,name'` makes the first record data. Later sources override same-named fields from earlier sources and the scenario's initial variables.
+For generated Selenium journeys, `dataSources` accepts local CSV filenames and mappings. A mapping accepts `path`, `delimiter`, `variableNames`, `encoding`, `quoted` and `loop`. A header supplies names by default. Setting `variable-names: 'id,name'` makes the first record data. Later sources override same-named fields from earlier sources and the scenario's initial variables.
 
 ```yaml
 execution:

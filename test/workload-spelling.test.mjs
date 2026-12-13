@@ -119,3 +119,36 @@ test('built-in tool settings accept either spelling while plugin options and JVM
     content:`modules:\n  k6:\n    ${key}: cold\n`}),overrides:[`modules.k6.${override}=warm`]});
   assert.deepEqual((await load('cache-dir','cacheDir')).config,(await load('cacheDir','cache-dir')).config);
 });
+
+test('browser and Java module options normalize through the file loader before launch',async()=>{
+  const read=(content,overrides=[])=>compileConfig(['case.yaml'],{readSource:async()=>({path:'case.yaml',content}),overrides});
+  const camel=`modules:
+  selenium: {chromeBinary: chrome, driverPath: driver, noSandbox: false, generateFlowMarkers: true}
+  junit: {consoleJar: console.jar}
+  testng: {testngClasspath: path, testClass: Demo}
+`;
+  const dashed=`modules:
+  selenium: {chrome-binary: chrome, driver-path: driver, no-sandbox: false, generate-flow-markers: true}
+  junit: {console-jar: console.jar}
+  testng: {testng-classpath: path, test-class: Demo}
+`;
+  const expected={selenium:{chromeBinary:'chrome',driverPath:'driver',noSandbox:false,'generate-flow-markers':true},
+    junit:{consoleJar:'console.jar'},testng:{testngClasspath:'path',testClass:'Demo'}};
+  for(const source of [camel,dashed]){
+    assert.deepEqual((await read(source)).config.modules,expected);
+    const changed=await read(source,['modules.selenium.generateFlowMarkers=false','modules.testng.test-class=Other']);
+    assert.equal(changed.config.modules.selenium['generate-flow-markers'],false);
+    assert.equal(changed.config.modules.testng.testClass,'Other');
+  }
+  await assert.rejects(read(camel.replace('driverPath: driver','driverPath: driver, driver-path: driver')),/not both/);
+});
+
+test('CSV source keys normalize in named and inline scenarios without rewriting column names',async()=>{
+  const source={path:'data.csv',variableNames:'variableNames,random-order',randomOrder:false};
+  const scenario={dataSources:[source]};
+  const result=await config({scenarios:{orders:scenario},execution:[{scenario}]});
+  const expected={'data-sources':[{path:source.path,'variable-names':source.variableNames,'random-order':false}]};
+  assert.deepEqual(result.config.scenarios.orders,expected);
+  assert.deepEqual(result.config.execution[0].scenario,expected);
+  await assert.rejects(config({scenarios:{orders:{dataSources:[{...source,'variable-names':source.variableNames}]}}}),/not both/);
+});

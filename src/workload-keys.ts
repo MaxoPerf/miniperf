@@ -12,7 +12,7 @@ type Rule = {
 // Only descend through MiniPerf grammar positions. Scenario names, headers,
 // request payloads, environment variables and plugin options are literal.
 const replay=['data-file','data-file-pattern','data-format','errors-file','phantom-full-log'];
-const scenario:Rule={keys:[
+const scenario:Rule={fields:{'data-sources':{items:{keys:['variable-names','random-order']}}},keys:[
   ...replay,'default-address','follow-redirects','retrieve-resources','think-time','data-sources',
   'report-granularity','report-exclude-prefix','additional-args','additional-classpath','console-jar',
   'force-parent-sample','generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime',
@@ -46,6 +46,8 @@ const modules:Rule={fields:{
   jmeter:{keys:[...cacheKeys,'java-path','protocol-handlers']},
   locust:pythonLoad,molotov:pythonLoad,
   mocha:cachedTool,newman:cachedTool,pytest:cachedTool,robot:cachedTool,
+  selenium:{keys:['chromeBinary','driverPath','noSandbox','generate-flow-markers']},
+  junit:{keys:['consoleJar']},testng:{keys:['testngClasspath','testClass']},
   nunit:{keys:['testFilter']},xunit:{keys:['testFilter']},
 }};
 const root:Rule={

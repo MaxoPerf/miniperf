@@ -7,6 +7,7 @@ import {dirname,join} from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
+import {stringify} from 'yaml';
 import {seleniumScenario} from '../dist/executors/functional/selenium-actions.js';
 
 const exec = promisify(execFile);
@@ -21,7 +22,7 @@ test('Selenium uses scenario flow marker selection ahead of the module setting',
   assert.throws(()=>seleniumScenario({...base,'generate-flow-markers':17}),/boolean/);
 });
 
-test('native Selenium reports skipped cases to thread-local handlers without sending browser markers or recording hits',{
+for(const style of ['camelCase','kebab-case']) test('native Selenium sends skipped cases only to handlers with '+style,{
   skip:!(pytest && apiritif && chrome && driver) && 'requires matched Chrome, driver, Selenium and Apiritif',
   timeout:90000,
 },async t=>{
@@ -36,9 +37,14 @@ test('native Selenium reports skipped cases to thread-local handlers without sen
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const origin='http://127.0.0.1:'+server.address().port;
   const project={execution:[{executor:'selenium',scenario:'checkout'}],settings:{'artifacts-dir':join(dir,'out'),captureErrorBodies:false},
-    modules:{selenium:{command:apiritif,headless:true,noSandbox:true,chromeBinary:chrome,driverPath:driver,'generate-flow-markers':true}},
-    scenarios:{checkout:{'skip-on-failure':true,requests:[{label:'Good',url:origin+'/good'},{label:'Check',url:origin+'/check',actions:['assertTitle(other)']},{label:'Finish',url:origin+'/finish'}]}}};
-  await writeFile(join(dir,'run.json'),JSON.stringify(project));
+    modules:{selenium:{command:apiritif,headless:true,noSandbox:true,chromeBinary:chrome,driverPath:driver,generateFlowMarkers:true}},
+    scenarios:{checkout:{skipOnFailure:true,requests:[{label:'Good',url:origin+'/good'},{label:'Check',url:origin+'/check',actions:['assertTitle(other)']},{label:'Finish',url:origin+'/finish'},{label:'Receipt',url:origin+'/receipt'}]}}};
+  if(style==='kebab-case'){
+    project.modules.selenium={command:apiritif,headless:true,'no-sandbox':true,'chrome-binary':chrome,'driver-path':driver,'generate-flow-markers':true};
+    delete project.scenarios.checkout.skipOnFailure;
+    project.scenarios.checkout['skip-on-failure']=true;
+  }
+  await writeFile(join(dir,'run.yaml'),stringify(project));
   const moduleDir=(await exec(join(dirname(pytest),'python'),['-c','import selenium, pathlib; print(pathlib.Path(selenium.__file__).resolve().parent.parent)'])).stdout.trim();
   await writeFile(join(dir,'flow_witness.py'),`import json, os, sys
 sys.path.append(os.environ['SELENIUM_TEST_IMPORT'])
@@ -71,7 +77,7 @@ def pytest_runtest_setup(item):
 `);
   let status=0, diagnostic;
   try {
-    await exec(process.execPath,[cli,'-n',join(dir,'run.json')],{cwd:dir,env:{...process.env,HOME:dir,PYTHONPATH:dir,PYTEST_PLUGINS:'flow_witness',SELENIUM_TEST_IMPORT:moduleDir,FLOW_WITNESS:join(dir,'witness.jsonl')},timeout:60000});
+    await exec(process.execPath,[cli,'-n',join(dir,'run.yaml')],{cwd:dir,env:{...process.env,HOME:dir,PYTHONPATH:dir,PYTEST_PLUGINS:'flow_witness',SELENIUM_TEST_IMPORT:moduleDir,FLOW_WITNESS:join(dir,'witness.jsonl')},timeout:60000});
   } catch (error) {
     status=error.code; diagnostic=(String(error.stderr) + String(error.stdout)).slice(-1800);
     assert.equal(status,1,error.stderr);
@@ -83,7 +89,8 @@ def pytest_runtest_setup(item):
   assert.ok(events[0][1].length>0);
   const callbacks=events.filter(e=>e[0]==='handler');
   assert.deepEqual(callbacks.map(e=>[e[2],e[3].testCaseName ?? e[3].status]),[
-    ['test_case_start','Good'],['test_case_stop','passed'],['test_case_start','Check'],['test_case_stop','failed'],['test_case_start','Finish'],['test_case_stop','skipped']]);
+    ['test_case_start','Good'],['test_case_stop','passed'],['test_case_start','Check'],['test_case_stop','failed'],['test_case_start','Finish'],['test_case_stop','skipped'],
+    ['test_case_start','Receipt'],['test_case_stop','skipped']]);
   assert.deepEqual(callbacks[4][3],{testCaseName:'Finish',testSuiteName:'stored checkout',testDataIterationId:0});
   assert.deepEqual(callbacks[5][3],{status:'skipped',message:''});
   const markers=events.filter(e=>e[0]==='driver');
@@ -91,10 +98,22 @@ def pytest_runtest_setup(item):
   const out=join(dir,'out');
   const kpis=(await readdir(out)).find(name=>name.startsWith('maxoperf-kpis'));
   const rows=(await readFile(join(out,kpis),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
-  assert.equal(rows.some(row=>row.label==='Finish'),false);
+  assert.equal(rows.some(row=>row.label==='Finish'||row.label==='Receipt'),false);
   assert.equal(rows.filter(row=>row.label==='COMBINED'&&row.outcome==='all').reduce((total,row)=>total+row.count,0),2);
-  if (process.env.MINIPERF_SELENIUM_MARKER_RECEIPT) {
+  if (style==='camelCase' && process.env.MINIPERF_SELENIUM_MARKER_RECEIPT) {
     await writeFile(process.env.MINIPERF_SELENIUM_MARKER_RECEIPT,JSON.stringify({visits,exit:status,events,
       executed:rows.filter(row=>row.label!=='COMBINED'&&row.outcome==='all').map(row=>({label:row.label,count:row.count,fail:row.fail}))},null,2)+'\n');
   }
+});
+
+test('the documented module and scenario enable both markers and early stop',async()=>{
+  const {compileConfig}=await import('../dist/config.js');
+  const doc=await readFile(new URL('../docs/executors.md',import.meta.url),'utf8');
+  const content=doc.split('### Selenium flow markers')[1].split('```yaml')[1].split('```')[0];
+  const {config}=await compileConfig(['checkout.yaml'],{readSource:async()=>({path:'checkout.yaml',content})});
+  const settings=config.modules.selenium;
+  const journey=seleniumScenario(config.scenarios.checkout,undefined,settings['generate-flow-markers']);
+  assert.equal(journey.markers,true);
+  assert.equal(journey.stopAfterFailure,true);
+  assert.deepEqual(journey.transactions.map(row=>row.label),['Open cart','Review']);
 });
