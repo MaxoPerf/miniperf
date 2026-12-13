@@ -1,3 +1,4 @@
+import {parseTlsBinding,readTlsBinding} from './shared-tls.js';
 import {validateShared,type SharedBinding} from './coordinator.js';
 import {parseTunnelOrigins} from './tunnels.js';
 import {parsePublicEnv} from './public-env.js';
@@ -94,11 +95,16 @@ export async function readManagedSecrets(signal:AbortSignal):Promise<Record<stri
 export function assignmentFromEnv():Assignment|undefined {
   const {MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerId,MAXOPERF_SCENARIO_MANIFEST:manifestPath}=process.env;
   const path=process.env.MAXOPERF_SHARED_SOCKET,token=process.env.MAXOPERF_SHARED_TOKEN;
+  const tlsFile=process.env.MAXOPERF_SHARED_TLS_FILE;
+  delete process.env.MAXOPERF_SHARED_TLS_FILE;
   delete process.env.MAXOPERF_SHARED_SOCKET;
   delete process.env.MAXOPERF_SHARED_TOKEN;
-  if(runId===undefined&&runnerId===undefined&&manifestPath===undefined&&path===undefined&&token===undefined) return;
+  if(runId===undefined&&runnerId===undefined&&manifestPath===undefined&&path===undefined&&token===undefined&&tlsFile===undefined) return;
   const assignment={runId:runId??'',runnerId:runnerId??'',manifestPath:manifestPath??''};
-  if(path!==undefined||token!==undefined)Object.assign(assignment,{shared:{path,token}});
+  if(tlsFile!==undefined){
+    if(path!==undefined||token!==undefined)throw Error('Conflicting shared coordinator bindings');
+    Object.assign(assignment,{shared:readTlsBinding(tlsFile)});
+  }else if(path!==undefined||token!==undefined)Object.assign(assignment,{shared:{path,token}});
   const raw=process.env.MAXOPERF_TRACE_HEADERS;
   if(raw!==undefined){
     delete process.env.MAXOPERF_TRACE_HEADERS;
@@ -123,7 +129,7 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
   const trace=input.trace===undefined?undefined:parseTraceConfig(input.trace);
   if(trace&&trace.tracestate!=='maxoperf='+runId) throw Error('Managed trace identity mismatch');
   const partition=input.partition&&{...input.partition};
-  const shared=input.shared&&{...input.shared};
+  const shared=input.shared&&('tls' in input.shared?parseTlsBinding(input.shared):{...input.shared});
   if(shared&&!partition)throw Error('Shared coordinator requires a managed worker partition');
   if(partition){
     if(project.hooks||project.tools||project.mcp||(!shared&&Object.hasOwn(project.variables??{},'shared')))

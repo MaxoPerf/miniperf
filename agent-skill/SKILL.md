@@ -72,6 +72,24 @@ worker its own single-use token and never log it. Close the coordinator in `fina
 After a disconnect, inspect the outcome before retrying. A queue item may already
 have been consumed. Respect the managed plan's worker limit.
 
+## Coordinate workers across hosts
+
+Only use approved hosts and an explicit SDK supervisor. For TLS 1.3 mutual
+authentication, use `startJourneyTlsCoordinator` with a server certificate,
+private key and explicit client CA. Set `clientSha256` in runner order to the
+lowercase SHA-256 hex digests of the distinct worker certificates' DER bytes
+(`X509Certificate.raw`). Give each worker only its own single-use run token.
+In `assignment.shared`, pair `token` with `tls` containing the host, actual hub
+port, matching `serverName`, server CA and worker certificate and key as PEM.
+
+For CLI workers set `MAXOPERF_SHARED_TLS_FILE` to an absolute path to a private
+worker-owned regular file with mode `0600` containing the entire `{tls, token}`
+JSON binding. Leave the Unix socket and token variables unset. Never request
+private keys or tokens in chat. Check trust, slot order and file permissions
+if a worker cannot join. Never bypass verification or replay uncertain effects.
+Wait for workers before closing the hub and remove credential files after exit.
+This SDK path grants no fleet admission or extra managed worker capacity.
+
 ## Compile and replay a journey
 
 ```sh

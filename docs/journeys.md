@@ -419,7 +419,79 @@ A supervisor can also spawn CLI processes. Give each child its own `MAXOPERF_RUN
 
 The coordinator waits up to 30 seconds for the roster. A worker failure interrupts active peers, including blocked readers. Each step reads the latest shared values at its start. Use `await` or a barrier to order dependent operations. One JSON value can occupy up to 64 KiB. Shared variables allow 1,024 names and 512 KiB combined. All queues together allow 1,024 pending items and 4 MiB.
 
-Coordination requires an explicit local SDK supervisor. It does not enroll workers in MaxoPerf or share state between hosts. For cloud projects, check the [frozen plan](#check-a-packed-run-before-allocating-workers) for the worker limit.
+## Share state across hosts with mutual TLS
+
+Use an explicit SDK supervisor for workers on separate hosts you control. The [handoff journey](../examples/journey/shared-workers.yaml) and [partition rules](#share-a-queue-across-two-local-workers) stay the same. The coordinator uses TLS 1.3 and verifies both peers. Neither coordinator enrolls workers in MaxoPerf. For managed execution, respect the [frozen plan's worker limit](#check-a-packed-run-before-allocating-workers) and fleet admission checks.
+
+Provision a server certificate for `hub.test` and a distinct client certificate and private key for each worker. Supply certificates, keys and trusted CA certificates as PEM strings. The supervisor trusts the CA that issued the worker certificates. Each worker trusts the CA that issued the server certificate. Keep private keys on their respective hosts.
+
+### Start the coordinator
+
+In this example, `workerCerts` holds the public client certificates in runner order. Pin each leaf certificate using the lowercase SHA-256 hex digest of its DER bytes. Hashing the PEM text gives a different value. Bind to the IP address of an approved private interface reachable from the workers. Use a DNS name from the server certificate for `serverName`, even when connecting by IP. Port zero requests an available port.
+
+```js
+import {createHash, X509Certificate} from 'node:crypto';
+import {startJourneyTlsCoordinator} from '@maxoperf/miniperf';
+
+export async function supervise({runId, cert, key, ca, workerCerts, launch}) {
+  const runnerIds = ['worker-0', 'worker-1'];
+  const host = '10.0.0.1';
+  const clientSha256 = workerCerts.map(pem =>
+    createHash('sha256').update(new X509Certificate(pem).raw).digest('hex')
+  );
+  const hub = await startJourneyTlsCoordinator({
+    runId, runnerIds, host, port: 0, cert, key, ca, clientSha256,
+  });
+  try {
+    const results = await Promise.allSettled(runnerIds.map(async (runnerId, index) =>
+      launch({
+        runId, runnerId, partition: {index, count: runnerIds.length},
+        host, port: hub.port, serverName: 'hub.test', token: hub.tokens[index],
+      })
+    ));
+    return results.map((result, index) => {
+      if (result.status === 'rejected') throw Error('Check worker ' + runnerIds[index]);
+      return result.value;
+    });
+  } finally {
+    await hub.close();
+  }
+}
+```
+
+Supply your own `launch` function. Use a private, authenticated channel to deliver each assignment only to its intended worker. Have the function wait for that worker's final result with a bounded timeout. Returning at dispatch would close the coordinator too soon. Keep the token out of command arguments, output, YAML and project archives.
+
+### Connect each worker
+
+Each worker combines its assignment with its own client credentials and server CA. Use the same frozen revision and manifest on both hosts. The example uses the [handoff manifest](../examples/journey/shared-workers.mjs) and a fresh output directory per worker.
+
+```js
+import {runJourney} from '@maxoperf/miniperf';
+
+export async function runWorker(job, {file, manifestPath, directory, ca, cert, key}) {
+  const {runId, runnerId, partition, host, port, serverName, token} = job;
+  const shared = {tls: {host, port, serverName, ca, cert, key}, token};
+  return runJourney(file, {
+    frozen: true, directory, signal: AbortSignal.timeout(60000),
+    assignment: {runId, runnerId, manifestPath, partition, shared},
+  });
+}
+```
+
+### Launch a CLI worker
+
+On Unix, create a private regular file owned by the worker with mode `0600` outside the project. Use no symbolic or hard links. Write the entire `shared` object above as UTF-8 JSON with `tls` and `token` at the top level. Use `JSON.stringify(shared)` to preserve PEM line breaks. The file limit is 256 KiB.
+
+Pass the absolute path in `MAXOPERF_SHARED_TLS_FILE`. Leave `MAXOPERF_SHARED_SOCKET` and `MAXOPERF_SHARED_TOKEN` unset. Remove the file after the worker exits. For a supervisor using run ID `demo`, the first worker could run the following command.
+
+```sh
+MAXOPERF_RUN_ID=demo MAXOPERF_RUNNER_ID=worker-0 \
+MAXOPERF_SCENARIO_MANIFEST=/run/miniperf/manifest.json \
+MAXOPERF_SHARED_TLS_FILE=/run/miniperf/worker-0.json \
+miniperf run shared-workers.yaml --frozen --worker-partition 0/2 --output ./worker-0 --json
+```
+
+Launch `worker-1` concurrently with its own file, output directory and partition `1/2`. Expect one completed iteration and zero failures per worker. If a worker cannot join, check the selected port, server certificate name, trusted CAs, roster order and certificate digest for that slot. Never disable verification or reuse a token. After an interrupted operation, reconcile any effects before starting a new run with fresh tokens.
 
 ## Connect an editor agent
 
@@ -1063,7 +1135,7 @@ node dist/cli.js project inspect library.json --frozen --revision REVISION --jso
 
 The check restores the archive into a private temporary directory and runs the same frozen compiler and structural checks as replay. It removes the temporary checkout on exit. A changed flow with an old lock fails even when the archive digest is valid. Recompile from reviewed source and pack again.
 
-Read `plan.executions` in order. A concurrency of three on two browsers contributes six users. `plan.users` totals the matrix across executions. `plan.maxWorkers` limits partitioning. Capacity still needs separate approval. For cloud execution, a project with shared actions, shared variables, hooks or project tools needs a single worker. The [local SDK supervisor](#share-a-queue-across-two-local-workers) does not change this limit. Inspect the browser flag even when an execution is labeled HTTP. A cookie transfer can require a browser.
+Read `plan.executions` in order. A concurrency of three on two browsers contributes six users. `plan.users` totals the matrix across executions. `plan.maxWorkers` limits partitioning. Capacity still needs separate approval. For cloud execution, a project with shared actions, shared variables, hooks or project tools needs a single worker. Neither the [local](#share-a-queue-across-two-local-workers) nor [cross-host](#share-state-across-hosts-with-mutual-tls) SDK supervisor changes this limit. Inspect the browser flag even when an execution is labeled HTTP. A cookie transfer can require a browser.
 
 ```js
 import {inspectFrozenJourneyBundle} from '@maxoperf/miniperf';

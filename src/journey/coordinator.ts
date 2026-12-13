@@ -1,11 +1,13 @@
+import {parseTlsBinding,tlsListener,tlsWorkerSocket,type SharedTlsBinding,type TlsListener} from './shared-tls.js';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {addAbortListener,once} from 'node:events';
 import {chmod,mkdtemp,rmdir} from 'node:fs/promises';
 import {createConnection,createServer,Socket} from 'node:net';
+import {TLSSocket} from 'node:tls';
 import {isAbsolute,join,resolve} from 'node:path';
 import {SharedOperations} from './shared-operations.js';
 
-export type SharedBinding={path:string;token:string};
+export type SharedBinding={path:string;token:string}|SharedTlsBinding;
 type Identity={runId:string;runnerId:string;partition:{index:number;count:number}};
 type Frame=Record<string,unknown>;
 const maxBytes=1024*1024;
@@ -15,7 +17,9 @@ const validToken=(token:unknown):token is string=>typeof token==='string'&&/^[a-
 const validPath=(path:unknown):path is string=>typeof path==='string'&&isAbsolute(path)&&!path.includes('\0')&&Buffer.byteLength(path)<=103;
 
 export function validateShared(binding:SharedBinding){
-  if(!binding||!validPath(binding.path)||!validToken(binding.token))throw failure();
+  if(!object(binding))throw failure();
+  if('tls' in binding){parseTlsBinding(binding);return;}
+  if(!validPath(binding.path)||!validToken(binding.token))throw failure();
 }
 
 // One ordered duplex stream per worker. No reconnect or replay of uncertain
@@ -50,16 +54,14 @@ function receive(socket:Socket,accept:(frame:Frame)=>void){
   });
 }
 
-export async function startJourneyCoordinator(options:{runId:string;runnerIds:readonly string[];directory:string}){
-  const {runId,directory}=options;
-  const runnerIds=[...options.runnerIds];
-  if(process.platform==='win32'||runnerIds.length<2||runnerIds.length>10000||
+type Roster={runId:string;runnerIds:readonly string[]};
+function sharedRun({runId,runnerIds:ids}:Roster){
+  const runnerIds=[...ids];
+  if(runnerIds.length<2||runnerIds.length>10000||
     new Set(runnerIds).size!==runnerIds.length||
     [runId,...runnerIds].some(id=>typeof id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(id)))
-    throw Error('Expected a unique Unix worker roster for shared state');
+    throw Error('Expected a unique worker roster for shared state');
   const tokens=runnerIds.map(()=>randomBytes(32).toString('hex'));
-  const root=await mkdtemp(join(resolve(directory),'mp-'));
-  const path=join(root,'s');
   const sockets=new Set<Socket>();
   const workers=new Map<number,Socket>();
   const timers=new Map<Socket,NodeJS.Timeout>();
@@ -74,7 +76,7 @@ export async function startJourneyCoordinator(options:{runId:string;runnerIds:re
     workers.clear();
     state=undefined;
   }
-  const server=createServer(socket=>{
+  function accept(socket:Socket,certIndex?:number){
     if(stop.signal.aborted||sockets.size>=runnerIds.length+16){socket.destroy();return;}
     sockets.add(socket);
     let joined=false,finished=false,last=0,inflight=0,seen=-1;
@@ -90,7 +92,7 @@ export async function startJourneyCoordinator(options:{runId:string;runnerIds:re
       if(!joined){
         const {index,token,initial}=frame;
         if(typeof index!=='number'||!Number.isSafeInteger(index)||index<0||index>=runnerIds.length||
-          frame.runId!==runId||frame.runnerId!==runnerIds[index]||frame.count!==runnerIds.length||
+          (certIndex!==undefined&&certIndex!==index)||frame.runId!==runId||frame.runnerId!==runnerIds[index]||frame.count!==runnerIds.length||
           workers.has(index)||!validToken(token)||!timingSafeEqual(Buffer.from(token),Buffer.from(tokens[index])))throw failure();
         joined=true;
         if(!object(initial)||!validToken(frame.digest))throw failure();
@@ -131,7 +133,37 @@ export async function startJourneyCoordinator(options:{runId:string;runnerIds:re
         ()=>send(socket,{id,error:true}),
       ).catch(()=>socket.destroy()).finally(()=>inflight--);
     });
-  });
+  }
+  return {tokens:[...tokens],accept,abort};
+}
+
+export async function startJourneyTlsCoordinator(options:Roster&TlsListener){
+  const {tokens,accept,abort}=sharedRun(options);
+  const {server,terminate}=tlsListener(options,tokens.length,accept);
+  let closing:Promise<void>|undefined;
+  function close(){
+    return closing??=(async()=>{
+      abort();
+      terminate();
+      if(server.listening)await new Promise<void>(done=>server.close(()=>done()));
+    })();
+  }
+  try{
+    server.listen({host:options.host,port:options.port,exclusive:true});
+    await once(server,'listening');
+    server.on('error',()=>{abort();terminate();});
+    const addr=server.address();
+    if(!addr||typeof addr==='string')throw failure();
+    return {port:addr.port,tokens,close};
+  }catch{await close();throw failure();}
+}
+
+export async function startJourneyCoordinator(options:Roster&{directory:string}){
+  if(process.platform==='win32')throw Error('Local coordination requires Unix sockets');
+  const {tokens,accept,abort}=sharedRun(options);
+  const root=await mkdtemp(join(resolve(options.directory),'mp-'));
+  const path=join(root,'s');
+  const server=createServer(accept);
   let closing:Promise<void>|undefined;
   function close(){
     return closing??=(async()=>{
@@ -146,14 +178,14 @@ export async function startJourneyCoordinator(options:{runId:string;runnerIds:re
     await once(server,'listening');
     await chmod(path,0o600);
     server.on('error',abort);
-    return {path,tokens:[...tokens],close};
+    return {path,tokens,close};
   }catch(error){await close();throw error;}
 }
 
 export async function connectShared(binding:SharedBinding,identity:Identity,digest:string,initial:Frame,signal:AbortSignal){
   validateShared(binding);
   signal.throwIfAborted();
-  const socket=createConnection(binding.path);
+  const socket='tls' in binding?tlsWorkerSocket(binding):createConnection(binding.path);
   const lost=new AbortController();
   const pending=new Map<number,{snapshot:boolean;resolve:(value:unknown)=>void;reject:(reason:Error)=>void}>();
   let seq=0,done=false;
@@ -192,6 +224,12 @@ export async function connectShared(binding:SharedBinding,identity:Identity,dige
     }finally{clearTimeout(timer);}
   }
   try{
+    // Do not queue a grant or shared defaults for an unverified endpoint.
+    if(socket instanceof TLSSocket){
+      const handshake=AbortSignal.any([signal,lost.signal,AbortSignal.timeout(10000)]);
+      await once(socket,'secureConnect',{signal:handshake}).catch(()=>{throw failure();});
+      if(!socket.authorized||handshake.aborted)throw failure();
+    }
     await request({runId:identity.runId,runnerId:identity.runnerId,...identity.partition,token:binding.token,digest,initial},30000);
   }catch(error){disconnect();throw error;}
   return {
