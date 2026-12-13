@@ -40,13 +40,22 @@ const providerReport:Rule={keys:['send-data','session-id','test-id','upload-arti
 const cloud={keys:['prepare-only','dump-locations','default-location','test-id','data-address',
   'launch-existing-test','test-type','cloud-mode','delete-test-files','dedicated-ips','send-report-email']};
 export function cloudOptions(input:Row):Row {return normalize(input,cloud) as Row;}
+const prom={items:{keys:['token-env','max-age']}};
+const apm={items:{keys:['query-key-env','max-age','account-id','entity-selector','api-key-env']}};
+const monitoring:Rule={keys:['new-relic','server-agent'],fields:{
+  prometheus:prom,mimir:prom,loki:prom,datadog:apm,dynatrace:apm,'new-relic':apm,
+  influxdb:{items:{keys:['token-env','username-env','password-env']}},
+  elasticsearch:{items:{keys:['api-key-env','time-field','group-by']}},
+  ssh:{items:{keys:['known-hosts']}},
+  criteria:{items:{keys:['max-gap','at-least','at-most']}},
+}};
 const recorder={keys:['simple-output','smart-output']};
 function placed(names:string[],specific:Record<string,Rule>):Rule {
   return {byModule:Object.fromEntries(names.map(name=>
-    [name,{keys:['run-at',...(specific[name]?.keys??[])]}]))};
+    [name,{...specific[name],keys:['run-at',...(specific[name]?.keys??[])]}]))};
 }
 const service=placed([...singleInstanceModules.services,'unpacker','pip-install','android-emulator',
-  'appium','screenshoter','capturehar','shellexec','passfail'],{proxy2jmx:recorder});
+  'appium','screenshoter','capturehar','shellexec','passfail'],{proxy2jmx:recorder,monitoring});
 const reporter=placed([...singleInstanceModules.reporting,'passfail','final-stats','final_stats',
   'junit-xml','maxoperf_aggregate_ldjson'],{blazemeter:providerReport,'influxdb-reporter':{keys:['send-data']}});
 function moduleOptions(rule:Rule,input:unknown){

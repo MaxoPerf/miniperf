@@ -10,6 +10,8 @@ For every supported API executor, require a deterministic export to its own runn
 
 Compare exported execution on the native engine, the local CLI and managed workers. Check observed traffic, timing, isolation, credentials, lifecycle, assertions, failure criteria and artifacts. Require the external results loader to read every supported native result file using shared readers. Capture stream-only observations for replay and label unavailable data. Include failure cases, working examples, genuine terminal recordings and client parity evidence. Apply this review to new targets and existing targets whenever they change.
 
+Require a tested native runtime plugin per executor for live API decisions. Route decisions through the configured MiniPerf runtime. Keep model credentials, tool permissions and budgets in the runtime. Never charge business KPIs for bridge requests. Exercise real plugins under concurrency, explicit denial, timeout, cancellation, provider failure and worker loss. Prove frozen replay needs no inference.
+
 ## Start with a reproducible test
 
 Use Node.js 22.12 or newer and npm. From the repository root, install the locked dependencies and build both the SDK and CLI.
@@ -146,3 +148,9 @@ node scripts/ci/qualify-npm.mjs --scoped --public-tag=latest --sha256="$REVIEWED
 ## Publish code and recordings
 
 Use the [documentation rules](AGENTS.md#keep-documentation-readable-and-executable) for every new guide, reference and sample. Give each code fence a language and each new source extension a lexer. Verify syntax colors and copy fidelity in the built site. Capture actual command output with a local fixture, label previews and plans precisely, and place the GIF by the relevant command. Check playback, reduced motion, download links and mobile layouts with the [site checks](site/README.md#verify-the-library).
+
+### Share native assertion plugins
+
+Maintain each native runtime generator in the public [MaxoPerf load-testing plugins repository](https://github.com/MaxoPerf/load-testing-plugins), under `<engine>/ai-runtime/plugin.ts`. Keep the application-specific launch policy, provider grants and budgets in MiniPerf. Give each new engine a public example, contract tests, Docker build and real native integration test. Never include private endpoints, credentials or customer data.
+
+After reviewing the public commit, check it out in a sibling clone and run `node scripts/runtime-plugins.mjs ../load-testing-plugins --sync`. Review the revision pin and generated diff. Run the same command without `--sync` to verify every byte. CI checks the pinned public commit. CLI users need no extra download at runtime.

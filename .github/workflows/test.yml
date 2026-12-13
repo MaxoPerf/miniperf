@@ -13,6 +13,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Compare bundled plugins with the pinned public source
+        run: |
+          set -euo pipefail
+          revision=$(cat scripts/runtime-plugins.rev)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          dir="$RUNNER_TEMP/load-testing-plugins"
+          git init -q "$dir"
+          git -C "$dir" fetch --depth 1 https://github.com/MaxoPerf/load-testing-plugins.git "$revision"
+          git -C "$dir" checkout --detach FETCH_HEAD
+          node scripts/runtime-plugins.mjs "$dir"
       - run: npm ci
       - run: npm test
       - run: npm run pack:cli

@@ -15,6 +15,7 @@ export class CliArgumentError extends Error {
 
 export interface Arguments {
   configFiles: string[];
+  monitorPermissions?: string[];
   aliases: string[];
   overrides: string[];
   logFile: string | null;
@@ -63,6 +64,7 @@ Options:
   -h, --help               Show this help and exit
       --version            Show version and exit
       --exclude-failed-transactions  Show percentiles for passing transactions
+      --allow-monitor NAME     Authorize a trusted monitor kind (repeatable)
   -l, --log PATH           Log file location
   -o, --option PATH=VALUE  Override a configuration value (repeatable)
   -locations               List eligible cloud locations and exit
@@ -76,7 +78,7 @@ const flags = {
   '--help':'help', '--version':'version',
 } as const;
 const legacyNames = ['--log','--option',...Object.keys(flags).filter(name=>name!=='--version')];
-const fullNames = new Set([...legacyNames,'--version','--exclude-failed-transactions']);
+const fullNames = new Set([...legacyNames,'--allow-monitor','--version','--exclude-failed-transactions']);
 
 /** Parse argv excluding the executable and script names. */
 export function parseArguments(argv: readonly string[]): Arguments {
@@ -105,6 +107,12 @@ export function parseArguments(argv: readonly string[]): Arguments {
       // Version is an explicit extension; existing abbreviations keep their historical meaning.
       const name = supplied === '--version' ? supplied : matches.length === 1 ? matches[0] : supplied;
       const attached = split < 0 ? undefined : arg.slice(split + 1);
+      if (name==='--allow-monitor') {
+        const value=attached ?? argv[++i];
+        if(!value||!/^[a-z0-9][a-z0-9._:-]*$/.test(value))throw new CliArgumentError('Expected a monitor kind after --allow-monitor');
+        (result.monitorPermissions??=[]).push(value);
+        continue;
+      }
       if (name === '--log' || name === '--option') {
         const value = attached ?? argv[++i];
         if (value === undefined) throw new CliArgumentError(`${name} requires a value`);

@@ -66,13 +66,87 @@ Use a service entry for options marked **Entry**. Put **Module** options under `
 
 ## Monitoring sources
 
-Each source needs a nonempty `metrics` list. Set `logging: true` on a source to retain CSV measurements in the artifacts directory. CSV logging defaults to off. Local entries combine into one client, with later fields taking precedence. Remote entries use separate clients.
+The three sources in this table use a nonempty `metrics` list. The query and command sources below use one `metric` per entry. Set `logging: true` on a source to retain CSV measurements in the artifacts directory. CSV logging defaults to off. Local entries combine into one client, with later fields taking precedence. Remote entries use separate clients.
 
 | Entry key | Inputs and defaults | Data and failure behavior |
 | --- | --- | --- |
 | `local` | `label: local`, `interval: 1s`. Bundled metrics are `cpu`, `mem`, `disk-space` and `engine-loop`. Linux also enables `bytes-sent`, `bytes-recv`, `disk-read`, `disk-write` and `conn-all`. | CPU, memory and disk usage are percentages. Engine loop usage is a ratio. Linux adds byte rates and connection counts. Unsupported metrics or unavailable counters fail the run. |
 | `graphite` | HTTP(S) `address` and target expressions. Defaults to a label from the address, `interval: 5s`, `timeout: 5s`, `until: 0s`. The default `from` lookback is 1,000 times the interval, or 5,000s. | Queries `/render` for the last non-null value per series. Responses are limited to 8 MiB. Failed polls clear cached readings, warn and retry at the next interval. |
 | `server-agent` | PerfMon TCP `address` with optional port, default 4444. Label defaults to host and port. Interval defaults to 1s, truncated to whole seconds. Connection and handshake timeout defaults to 10s. | Requires a running compatible peer. Uses the peer's numeric scale. A bad frame or disconnect fails the run. |
+
+### Query and command monitors
+
+In a workload, put a **list** under each source key in the `monitoring` service. A list item defines one scalar signal. For a reusable example, see [Check queue lag](guide-monitoring.html#fail-a-run-when-queue-lag-exceeds-one-second).
+
+| Common key | Contract |
+| --- | --- |
+| `label`, `metric` | Required strings. Start with an ASCII letter, digit or underscore. Dots and hyphens are also allowed after the first character. Up to 100 characters each. Use a unique pair per service. |
+| `unit` | `count`, `seconds`, `milliseconds`, `percent`, `ratio`, `bytes/s` or `unspecified` (default). Describes the returned number. MiniPerf does not rescale the query result. |
+| `interval`, `timeout` | Each defaults to 5s. Interval ranges from 1ms to 24h and timeout from 1ms to 120s. The first poll runs at startup. Each signal waits one interval after its poll finishes, independently of virtual users. Polls of the same signal never overlap. |
+| `logging` | Defaults to `false`. Set `true` for `monitor-LABEL-METRIC.csv` with `ts,value,unit`. The timestamp is the local observation time in epoch seconds. Use a fresh artifacts directory. The file contains successful measurements only. |
+| `reducer` | Query sources only. Choose `min`, `max`, `sum` or `mean` to combine multiple series in a poll. Without it, a multi-series answer is unavailable. Use separate queries and labels for independent checks. |
+
+Use an HTTPS `endpoint` without credentials, query parameters or fragments. HTTP is accepted for `127.0.0.1`, `localhost` and `[::1]`. Redirects are refused. Fields ending in `Env` name process environment variables. Pass names only. Put secret values in the launching environment, outside YAML, query text and CLI overrides. [Grant each trusted kind](ref-cli.html#authorize-monitoring) that uses a credential binding, a command, SSH or a custom collector.
+
+#### Prometheus, Mimir and Loki
+
+All three require `endpoint` and a numeric `query` of at most 8,192 bytes. Optional `tokenEnv` supplies a bearer token. Use a base URL or the matching API route. The default operations are below.
+
+| Source | Instant query | Expression |
+| --- | --- | --- |
+| `prometheus` | `/api/v1/query` | PromQL, for example `queue_lag_seconds{queue="orders"}` |
+| `mimir` | `/prometheus/api/v1/query` | PromQL. Set `tenant` for a single `X-Scope-OrgID` header. |
+| `loki` | `/loki/api/v1/query` | Numeric LogQL, for example `sum(count_over_time({app="books"}[1m]))`. Optional `tenant` as for Mimir. Raw log streams and histograms are unsupported. |
+
+Instant results must be a scalar or vector. For `query_range`, set both `range` and `step`, for example `5m` and `15s`. Every series must have every point on the inclusive grid, at most 1,000 points. Range must divide evenly by step. Only the last value per series enters the reducer. `maxAge` defaults to 60s and checks freshness of the returned timestamp. All three durations take whole seconds from 1s to 24h. Limits are 1 MiB per response and 1,000 distinct series. Duplicate labels, warnings, gaps, nonnumeric or stale results invalidate the poll.
+
+#### InfluxDB and Elasticsearch
+
+Both require a base `endpoint`. The lookback `window` defaults to 1m and accepts 1ms through 24h. Responses are limited to 1 MiB and 1,000 series. The following settings select the protocol and authentication.
+
+| Source | Required options | Optional settings |
+| --- | --- | --- |
+| `influxdb` v1 | `version: 1`, `dialect: influxql`, `database`, `query` | Supply both `usernameEnv` and `passwordEnv` for HTTP Basic authentication. Uses `/query` with millisecond timestamps. |
+| `influxdb` v2 | `version: 2`, `dialect: flux`, `org`, `bucket`, `query` | `tokenEnv` for token authentication. Uses `/api/v2/query` with typed CSV. |
+| `elasticsearch` | `index` naming an index, data stream or pattern | `apiKeyEnv` for the encoded API key, `timeField` (default `@timestamp`), `query`, `aggregation`, `field`, `percentile`, `groupBy`. |
+
+For InfluxDB, provide a structured `query` such as `{measurement: queue, field: lag_ms, tags: {queue: orders}}`. Tags are optional, with up to 32 exact string pairs. MiniPerf builds the query and reads the latest numeric value per series in the window. Raw InfluxQL, raw Flux and InfluxDB 3 SQL are unsupported.
+
+Elasticsearch accepts one Query DSL filter object under `query`, for example `{term: {queue.keyword: orders}}`. The default `aggregation: count` takes no field and can return zero for an exact ungrouped count. Set `field` for `min`, `max`, `avg`, `sum` or `percentile`. Only the last requires `percentile` from 0 to 100. Use `groupBy` for terms buckets and `reducer` across buckets. Incomplete shards, truncated buckets and empty numeric aggregates produce no measurement.
+
+#### Datadog, Dynatrace and New Relic
+
+Each requires `query` (up to 8,192 characters) and `queryKeyEnv`. Use a provider `site` or override the API base with `endpoint`. Never specify both. The `window` defaults to 5m and accepts 1s through 24h. `maxAge` defaults to the window and can be shortened to 1ms. MiniPerf takes the latest numeric point from **each** series before reducing. A missing or stale series invalidates the poll. The complete poll shares a 15s ceiling, 2 MiB response budget, 1,024 series and 50,000 points.
+
+| Source | Settings | Protocol |
+| --- | --- | --- |
+| `datadog` | `apiKeyEnv` names the API key. `queryKeyEnv` names the application key. Sites are `datadoghq.com` (default), `datadoghq.eu`, `us3.datadoghq.com`, `us5.datadoghq.com`, `ap1.datadoghq.com` and `ddog-gov.com`. | Metrics v1 `/api/v1/query`. Include tags and grouping in the query, for example `max:queue.lag{queue:orders} by {host}`. |
+| `dynatrace` | Provide the environment ID as `site` or set `endpoint`. For a classic token use a metric selector and optional `entitySelector`. | Classic Metrics v2, 1m resolution, up to 20 pages. A platform token starting with `dt0s16.` selects DQL on the apps host. Supply a time series query with filters in DQL. Omit `entitySelector`, `from:`, `to:` and `timeframe:`. MiniPerf polls pending queries every 300ms with a 100-record limit. |
+| `newRelic` | `site` is `US` (default) or `EU`. Supply `accountId` as a positive integer or digit string up to 2147483647 and a New Relic user key via `queryKeyEnv`. | NerdGraph NRQL. Omit `SINCE` and `UNTIL`. MiniPerf adds the poll window and defaults to `TIMESERIES 1 minute`. Facets, numeric selections and percentile fields can produce multiple series. The CLI grant uses `new-relic`. |
+
+#### Local and SSH commands
+
+Both sources require POSIX and a trusted `command` array of 1–128 strings, up to 64 KiB including argument separators. The executable comes first. Use a read-only diagnostic. Keep secrets out of arguments. Direct shell executables are rejected. MiniPerf does not sandbox the executable. Use only commands and arguments you trust.
+
+| Source | Configuration and behavior |
+| --- | --- |
+| `command` | Absolute executable path or a command name on `/usr/bin:/bin`. Runs locally without shell expansion, in `/` with `LC_ALL=C`, the fixed PATH and no inherited application variables. |
+| `ssh` | Requires `host`, `user`, an absolute local `knownHosts` file and an absolute remote executable. `port` defaults to 22. Supply an absolute local `identity` file or use the agent socket in `SSH_AUTH_SOCK`. MiniPerf invokes `/usr/bin/ssh` in batch mode with strict host key checks and no forwarding. The remote POSIX login shell must support the quoted arguments and `/usr/bin/timeout`. Connections can be reused with a 15s idle limit. No SSH config, bastion or local fallback. |
+
+Return one finite number on standard output or set `field` to read one top-level numeric JSON property. Dots are literal. A nonzero exit, timeout, invalid result or more than 64 KiB of combined stdout and stderr invalidates the poll. Standard error never supplies a measurement.
+
+### Monitoring criteria
+
+Put `criteria` beside the source lists under the same `monitoring` service. Match `source` to the item's `label` and specify its `metric`. Each list item takes exactly one trigger, either `above` (>), `below` (<), `atLeast` (≥) or `atMost` (≤). A number uses the signal's unit. A duration such as `1s` requires `unit: seconds` or `unit: milliseconds`. Use one suffix from `ms`, `s`, `m`, `h`, `d`.
+
+| Rule option | Meaning |
+| --- | --- |
+| `for` | Optional positive duration. Trigger only after consecutive matching observations span this time. A nonmatch or gap resets the pending duration. |
+| `maxGap` | Optional positive duration. A longer gap between observations or between the last sample and the end makes evidence unavailable. Leave headroom for poll time as well as the interval. |
+| `required` | Defaults to `true`. No samples, a failed collection, invalid or late samples or an excessive gap trigger the policy even without a threshold breach. `false` tolerates missing evidence while still checking observed values. |
+| `policy` | `fail` (default) finishes the workload and fails the verdict. `stop` requests an early stop and fails. `warn` emits a warning without failing the check. A triggered criterion stays triggered after recovery. A failing criterion gives CLI exit code 3. |
+
+The ten query and command sources report a gap on a failed poll and warn. Ordinary polling resumes at the next interval unless the run stops. A valid zero counts as evidence. Query windows and reducers operate within one poll. The `for` duration spans local observations across polls.
 
 ## Aggregation and pass criteria
 

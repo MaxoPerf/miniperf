@@ -9,4 +9,6 @@ For MiniPerf-owned YAML keys, support `camelCase` and `kebab-case` equally. Keep
 
 For every terminal GIF, enforce the [real operation and outcome rule](../../AGENTS.md#keep-documentation-readable-and-executable). Reject help, lint, fabricated output and unrelated recordings. Require the actual executor run or command result, poster, matching capture evidence and passing site checks.
 
-For every API test feature and executor change apply [native executor parity](../../CONTRIBUTING.md#native-executor-parity). Cover browser/API intent parity, unified YAML, native script export, plugins and user code, tools, native scheduling and custom groups, and shared live and offline result readers. Require actual target execution evidence.
+For every API test feature and executor change apply [native executor parity](../../CONTRIBUTING.md#native-executor-parity). Cover browser/API intent parity, unified YAML, native script export, plugins and user code, tools, native scheduling and custom groups, and shared live and offline result readers. Require each executor’s tested live AI plugin to use the configured MiniPerf runtime. Verify frozen execution makes zero inference calls. Require actual target execution evidence.
+
+Maintain shared native runtime plugins in the public MaxoPerf/load-testing-plugins repository first. Follow the [plugin sync procedure](../../CONTRIBUTING.md#share-native-assertion-plugins) and verify the pinned copies, public examples and real engine tests before delivery.

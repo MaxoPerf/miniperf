@@ -33,8 +33,25 @@ miniperf --install-tools -o modules.install-checker.include=k6
 | `--quiet` | `-q` | Show only warnings and errors. |
 | `--verbose` | `-v` | Enable detailed messages. |
 | `--no-system-configs` | `-n` | Skip system, bundled and user defaults. Supply the configuration your workload needs. |
+| `--allow-monitor KIND` | | Authorize one trusted monitor kind for a workload. Repeat for additional kinds. |
 | `--exclude-failed-transactions` | | Set the console filter to passed without changing the saved verdict. |
 | `--` | | Treat remaining workload arguments as filenames. |
+
+## Authorize monitoring
+
+Inspect every source and included file before granting access. A grant covers **all entries of that kind** in the workload. It belongs to the invocation. A workload cannot grant itself access by setting a YAML field.
+
+- Use `--allow-monitor command` for local diagnostics and `--allow-monitor ssh` for remote ones. Each needs its own grant.
+- For a query that references credentials such as `tokenEnv` or `queryKeyEnv`, authorize the source kind. The YAML key `newRelic` uses the CLI name `new-relic`. Grant a custom collector by its registered name.
+- An unauthenticated loopback query needs no grant. Review endpoints and query text even when no credentials are required.
+
+For example, after preparing the [queue lag workload](guide-monitoring.html#fail-a-run-when-queue-lag-exceeds-one-second), run one boundary check. This executes the included local diagnostic and writes a new artifacts directory. The one-dash spelling `-allow-monitor` has the same effect as `--allow-monitor`.
+
+```sh
+QUEUE_LAG_MS=1000 miniperf -n -allow-monitor command -o settings.artifactsDir=check run.yaml
+```
+
+With a strict `above: 1s` check, 1,000 ms passes. A breach or unavailable required observation under the default failure policy returns exit 3. If authorization is missing, review the [monitor settings](ref-modules.html#monitoring-sources) before trying again. Never pass secret values in options or query expressions.
 
 ## Built-in aliases
 

@@ -1,3 +1,5 @@
+import {MonitorCriteria} from './monitor-criteria.js';
+import type {MonitoringSample} from './services/monitoring.js';
 import type {CriterionPosition} from './schemas/run-verdict.js';
 import type { UntimedKpiRow } from './untimed.js';
 import { CriteriaEvaluator, type CriterionConfig } from './criteria.js';
@@ -30,17 +32,25 @@ class CriterionPopulation extends ResultAggregator {
 }
 
 export class RunCriteria {
+  private readonly monitors:MonitorCriteria;
   private stopVerdict?: CriteriaExit;
   private readonly countedWithoutConnect = new WeakSet<MeasuredObservation>();
   private readonly scopes: { id?:string; execution?:number; evaluator:CriteriaEvaluator; data: ResultAggregator }[] = [];
-  constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void, percentiles?:readonly number[]) {
+  constructor(plan:RunPlan, private readonly onStop: (verdict:CriteriaExit)=>void, percentiles?:readonly number[], warning?:(message:string)=>void) {
     const global = [...plan.services,...plan.reporting].filter(item=>item.module==='passfail').flatMap(item=>rules(item.criteria));
+    this.monitors = new MonitorCriteria(plan.services,global.length,({rule,message})=>{
+      if(this.stopVerdict) return;
+      this.stopVerdict = new CriteriaExit(3,message,{rule});
+      this.onStop(this.stopVerdict);
+    },warning);
     if (global.length) this.scopes.push({evaluator:new CriteriaEvaluator(global,percentiles),data:new CriterionPopulation(this.countedWithoutConnect)});
     plan.executions.forEach((exec,index)=>{
       const scoped = [...rules(exec.settings.criteria),...rules(exec.scenario.criteria)];
       if (scoped.length) this.scopes.push({execution:index+1,id:localScenarioId(exec.settings.scenario,exec.settings,index),evaluator:new CriteriaEvaluator(scoped,percentiles),data:new CriterionPopulation(this.countedWithoutConnect)});
     });
   }
+  addMonitoring(sample:MonitoringSample,service=0) { this.monitors.add(sample,service); }
+  monitoringGap(source:string,metric:string,service=0) { this.monitors.gap(source,metric,service); }
   add(sample: MeasuredObservation, countWithoutConnect = false) {
     if (sample.sampleKind === 'transaction' && sample.executor === 'playwright' && sample.responseCode === undefined && 'verdictCode' in sample &&
         (sample.verdictCode === '200' || sample.verdictCode === '500')) {
@@ -73,14 +83,16 @@ export class RunCriteria {
       }
     }
   }
-  reports() { return this.scopes.flatMap(scope=>scope.evaluator.reports()); }
-  finish(cumulativeStartMs?:number) {
+  reports() { return [...this.scopes.flatMap(scope=>scope.evaluator.reports()), ...this.monitors.reports()]; }
+  finish(cumulativeStartMs?:number,monitorEndMs?:number) {
     let failure = this.stopVerdict?.exitCode === 3 ? this.stopVerdict : undefined;
     for (const {execution,evaluator,data} of this.scopes) {
       evaluator.finish(data,cumulativeStartMs);
       const verdict = evaluator.firstVerdict(rule => rule.fail && (!rule.timeframeSeconds || !rule.stop));
       if (verdict) failure ??= new CriteriaExit(3, verdict.message,{rule:verdict.rule,...(execution && {execution})});
     }
+    const monitor = this.monitors.finish(monitorEndMs);
+    if (monitor) failure ??= new CriteriaExit(3,monitor.message,{rule:monitor.rule});
     if (failure) throw failure;
   }
 }

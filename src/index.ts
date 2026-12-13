@@ -38,3 +38,14 @@ export {inspectJourneyCoordinationDigest} from './journey/api.js';
 export {startJourneyCoordinator,startJourneyTlsCoordinator} from './journey/coordinator.js';
 export {relayJourneyWorker} from './journey/worker-relay.js';
 export {previewJourneyFreeze,freezeJourney} from './journey/freeze.js';
+
+export type {MonitorSourceFactory,MonitorPoll} from '@maxoperf/miniperf-sdk';
+export type {MonitoringSample,MonitoringOptions} from './services/monitoring.js';
+export {evaluateApiRuntime,type ApiRuntimeEvidence,type ApiRuntimeOptions,type ApiRuntimeProvider,type ApiRuntimeReceipt,type ApiRuntimeResponse} from './journey/api-runtime.js';
+export {k6RuntimePlugin} from './executors/load/k6-runtime-plugin.js';
+export {startApiRuntimeBridge,type ApiBridgeOptions} from './journey/api-runtime-bridge.js';
+export {compileNativeApi} from './journey/api-native-export.js';
+export {apiNativePlan,type ApiNativePlan} from './journey/api-native-plan.js';
+export {locustRuntimePlugin} from './executors/load/locust-runtime-plugin.js';
+export {jmeterRuntimePlugin} from './executors/load/jmeter-runtime-plugin.js';
+export {gatlingRuntimePlugin} from './executors/load/gatling-runtime-plugin.js';

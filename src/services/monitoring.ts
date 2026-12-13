@@ -1,12 +1,17 @@
 import { cpus, freemem, totalmem } from 'node:os';
 import { appendFile, open, readFile, readdir, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { LifecycleContext, LifecycleInstance } from '@maxoperf/miniperf-sdk';
+import {createSignalClient,signalKinds} from './monitor-signals.js';
+import type { MonitorSourceFactory, LifecycleContext, LifecycleInstance } from '@maxoperf/miniperf-sdk';
 import { durationMs } from '../plan.js';
 import { createServerAgentClient } from './server-agent.js';
 import { createGraphiteClient } from './graphite.js';
-export interface MonitoringSample {source:string; ts:number; metric:string; value:number; unit:'percent'|'bytes/s'|'count'|'ratio'|'unspecified'}
-export interface MonitoringOptions {artifactsDir:string; onMonitoring?:(sample:MonitoringSample)=>void|Promise<void>; engineLoop?:()=>number; warning?:(message:string)=>void}
+export interface MonitoringSample {source:string; ts:number; metric:string; value:number; unit:'percent'|'bytes/s'|'count'|'ratio'|'seconds'|'milliseconds'|'unspecified'}
+export interface MonitoringOptions {
+  monitorSources?:Readonly<Record<string,MonitorSourceFactory>>;
+  monitorPermissions?:readonly string[];
+  onMonitoringGap?:(source:string,metric:string)=>void;
+  artifactsDir:string; onMonitoring?:(sample:MonitoringSample)=>void|Promise<void>; engineLoop?:()=>number; warning?:(message:string)=>void}
 const object=(value:unknown):value is Record<string,unknown> => !!value && typeof value==='object' && !Array.isArray(value);
 const supported=new Set(['cpu','mem','disk-space','bytes-recv','bytes-sent','disk-read','disk-write','conn-all','engine-loop']);
 function cpuTicks() {let idle=0,total=0; for (const core of cpus()) {idle+=core.times.idle; total+=Object.values(core.times).reduce((a,b)=>a+b,0);} return {idle,total};}
@@ -43,8 +48,20 @@ const factories: Record<string, (config:Record<string,unknown>, options:Monitori
 
 export function createMonitoringService(spec:Record<string,unknown>, options:MonitoringOptions):LifecycleInstance {
   const sources:LifecycleInstance[]=[];
+  const series=new Set<string>();
   for (const [name, configs] of Object.entries(spec)) {
-    if (name==='module' || name==='run-at') continue;
+    if (name==='module' || name==='run-at' || name==='criteria') continue;
+    if (signalKinds.has(name) || Object.hasOwn(options.monitorSources??{},name)) {
+      if(!Array.isArray(configs)||!configs.length)throw Error('Monitoring '+name+' requires a list of source settings');
+      for(const config of configs){
+        if(!object(config))throw Error('Invalid monitor definition');
+        const id=JSON.stringify([config.label,config.metric]);
+        if(series.has(id))throw Error('Duplicate monitor label and metric');
+        series.add(id);
+        sources.push(createSignalClient(name,config,options));
+      }
+      continue;
+    }
     if (name!=='local' && !Object.hasOwn(factories,name)) throw new Error(`Unsupported monitoring source: ${name}`);
     if (!Array.isArray(configs) || configs.some(config=>!object(config))) throw new Error(`Monitoring ${name} requires a list of source settings`);
     if (!configs.length) continue;

@@ -17,10 +17,10 @@ import { createVirtualDisplay } from './services/virtual-display.js';
 import { createAndroidEmulator } from './services/android-emulator.js';
 import { createAppiumService } from './services/appium.js';
 import { createShellService, type ShellOptions } from './services/shell.js';
-import { createMonitoringService, type MonitoringSample } from './services/monitoring.js';
+import { createMonitoringService, type MonitoringOptions, type MonitoringSample } from './services/monitoring.js';
 import { createInfluxReporter } from './services/influx.js';
 
-export interface BuiltinOptions extends ShellOptions {
+export interface BuiltinOptions extends ShellOptions, Pick<MonitoringOptions,'monitorPermissions'|'monitorSources'|'onMonitoringGap'> {
   recorder?: RecorderScope;
   keyboardInterrupt?: ()=>boolean;
   results: ResultAggregator;

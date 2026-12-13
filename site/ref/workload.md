@@ -82,14 +82,14 @@ scenarios:
     defaultAddress: "${TARGET}"
 ```
 
-MiniPerf injects `TAURUS_ARTIFACTS_DIR` into the run environment after selecting the directory. Use it in downstream paths. Avoid credentials in workload files, command-line overrides, request labels and saved artifacts.
+Set `settings.artifactsDir` explicitly when another tool needs a predictable path. Give each run its own directory to preserve previous reports. Avoid credentials in workload files, command-line overrides, request labels and saved artifacts.
 
 ## File order and merging
 
 MiniPerf reads YAML mappings, including JSON objects and multiple documents separated by `---`. It skips empty documents. Quote string values such as `"on"`, `"no"`, `"0123"` and clock times to avoid YAML 1.1 scalar conversion.
 
-1. System files and installed packages with `bzt-configs.json` participate in filename order with the bundled `10-base-config.yml` defaults. The system directory is `/etc/bzt.d` on Linux, `/usr/local/etc/bzt.d` on macOS and `etc/bzt.d` on the executable drive on Windows.
-2. MiniPerf reads `~/.bzt-rc`, creating an empty mapping when absent. Use `-n` or `--no-system-configs` to skip this and the first layer, including bundled reporters, aliases and executor defaults.
+1. System files and installed packages that provide configuration defaults participate in filename order with the bundled `10-base-config.yml` defaults.
+2. MiniPerf reads the personal settings file in your home directory, creating an empty mapping when absent. Use `-n` or `--no-system-configs` to skip this and the first layer, including bundled reporters, aliases and executor defaults.
 3. Positional configuration files merge left to right. Generated shorthands follow in groups of URLs, then `.jmx` plans, then `.jtl` results. A positional HTTP URL starts a JMeter load profile with normal defaults. Use `includedConfigs` for a remote configuration.
 4. Includes load in batches, with nested includes in the next batch. MiniPerf skips previously visited include paths. Local lookup starts in the working directory, then searches directories of loaded positional files. Relative includes from a remote document resolve against its URL. Only include trusted documents.
 5. CLI aliases merge in selection order. Repeatable `-o` overrides apply last, in order, even when placed earlier on the command line. Environment expansion follows.

@@ -15,13 +15,14 @@ groups={
  'cloud':'MaxoPerf and tunnels','tools':'SDK, tools and services'
 }
 routes={
- 'setup':'start install installation','ai':'checkout compilation ai runtime',
+ 'setup':'start install installation','ai':'checkout compilation ai runtime native-api',
  'browser':'forest selectors playwright selenium','agents':'local-agents mcp agents',
  'data':'api-data flows','load':'performance resize','engines':'controls k6 jmeter gatling locust',
- 'monitoring':'monitoring cloud-monitoring','results':'results',
+ 'monitoring':'monitoring monitor-extension cloud-monitoring','results':'results import-results',
  'cloud':'cloud-scale tunnels cloud','tools':'extension services sdk'
 }
 short={
+ 'native-api':'Export API tests','monitor-extension':'Build a monitor','import-results':'Import saved results',
  'api-data':'API requests and variables','controls':'CSV and live controls',
  'start':'First local run','install':'Install MiniPerf','installation':'Automatic installs',
  'checkout':'Visual checkout','compilation':'Compilation patterns','ai':'Inspect a lock','runtime':'Runtime evaluation',
@@ -35,7 +36,7 @@ short={
 }
 refs={
  'setup':'distribution native-tools schemas services-pip-install services-unpacker',
- 'agents':'assistants local-agents SKILL tools','ai':'inference-providers runtime-assertion',
+ 'agents':'assistants local-agents SKILL tools','ai':'inference-providers runtime-assertion api-runtime',
  'browser':'functional-capabilities services-proxy-recorder','data':'journeys journey-internals apiritif-expressions',
  'load':'live-control terminal','engines':'executors dotnet-load gatling-generated jmeter-csv jmeter-grpc testng-source url-shorthand converters',
  'monitoring':'monitoring-graphite monitoring-server-agent','results':'results phantom-phout replay-jmeter-evidence vegeta',
@@ -116,6 +117,8 @@ def render(out,mp,tracked,pages,revision):
                 intro,_,rest=body.strip().partition('\n\n')
                 lead=re.sub(r'\[([^]]+)\]\([^)]+\)',r'\1',intro).replace('`','').replace('**','')
                 body=convert(rest,src)
+                if key in ['k6','jmeter','gatling','locust']:
+                    body+='<p>Use one HTTP project across four engines with '+guide_link('native-api')+'.</p>'
                 if key=='checkout':
                     recorded=json.loads(Path('assets/checkout.json').read_text())['compiled']
                     caption='# Inspect each action in order. Only the visual check stays live.'
@@ -198,6 +201,8 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
                 intro,rest=text.split('\n\n',1)
                 text=intro+'\n\n'+Path('terminal.md').read_text()+'\n'+rest
             body=convert(text,name)
+            if name=='docs/api-runtime.md':
+                body+='<p>'+guide_link('native-api')+'</p>'+clip('native-verdict','Compare two k6 runs with identical status codes.')
             if name=='docs/terminal.md':
                 for panel,caption in [('results','Dashboard and keyboard help'),('control','Resize from one to two users')]:
                     base='../assets/tours/terminal-'+panel

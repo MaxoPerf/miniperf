@@ -20,7 +20,7 @@ import { performance } from 'node:perf_hooks';
 import { createSampleConsumers } from './sample-plugins.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { type CloudFinalReport, cloudPreflight, createCloudProvisioner, createExternalReporter } from './services/hosted.js';
-import type { MonitoringSample } from './services/monitoring.js';
+import type { MonitoringOptions, MonitoringSample } from './services/monitoring.js';
 import { provisionerFromSettings } from './services/provider-console.js';
 import { withPythonPackageScope } from './prerequisites/python-environment.js';
 import { exposeExistingPythonPackages } from './services/pip-install.js';
@@ -29,7 +29,7 @@ import { classicExecutors } from './executors/classic.js';
 import { remoteExecutors } from './executors/remote.js';
 import { replayExecutors } from './executors/replay.js';
 import type { ResultSource } from './result-watermarks.js';
-import { CriteriaExit, localScenarioId } from './run-criteria.js';
+import { CriteriaExit, localScenarioId, RunCriteria } from './run-criteria.js';
 import type {HistoricalKpiRow} from './kpi-rows.js';
 import { ResultAggregator, type HistoricalErrorRow, type SampleObservation } from './results.js';
 import { loadExecutors } from './executors/load.js';
@@ -88,6 +88,12 @@ export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>,wa
     services:instances('services').filter(shouldRun), reporting,
     ...(consoleExcluded && {consoleReporterExcluded:true}),
     executions:plan.executions.map(item=>({...item,executor:resolveId(typeof item.settings.executor==='string'?item.settings.executor:item.executor)}))};
+  // Hosted launches delegate the workload and cannot attest to local monitor evidence.
+  if ((result.provisioning==='cloud' || result.provisioning==='maxoperf') &&
+      result.services.some(s=>s.module==='monitoring' && s.criteria!==undefined &&
+        (!Array.isArray(s.criteria) || s.criteria.length>0))) {
+    throw new Error('Monitor criteria require local provisioning. Remove them before launching a hosted workload.');
+  }
   Object.defineProperty(result,'__sourceProvisioning',{value:sourceProvisioning,enumerable:true});
   resolvedPlans.add(result);return result;
 }
@@ -124,7 +130,8 @@ export function resultSources(plan: RunPlan): ResultSource[] {
 
 export class KeyboardInterrupt extends Error { constructor() {super('Interrupted');} }
 
-export interface SessionOptions {
+export interface SessionOptions extends Pick<MonitoringOptions,'monitorPermissions'|'monitorSources'> {
+  runCriteria?: RunCriteria;
   projectDir: string;
   entrypoint?: string;
   fileSearchPaths?: readonly string[];
@@ -176,6 +183,11 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   }
   for (const [id, adapter] of Object.entries({...loadExecutors, ...functionalExecutors, ...classicExecutors, ...replayExecutors, ...remoteExecutors})) registry.executors.set(id, adapter);
   const controller = new AbortController();
+  // The CLI's output writer feeds request criteria. Standalone sessions also check
+  // monitoring even when the caller supplied no writer or sample callbacks.
+  const criteria = options.runCriteria ?? new RunCriteria({
+    ...plan,executions:[],reporting:[],services:plan.services.filter(s=>s.module==='monitoring'),
+  }, verdict=>controller.abort(verdict), undefined, options.warning ?? options.log);
   const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
   // Lint snapshots preserve the authored shorthand. A running session records the
   // reporter declarations it initialized in the effective configuration.
@@ -253,12 +265,24 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   const aggregatorClass=mapping(moduleSettings[aggregator],'aggregator').class ?? aggregator;
   const functionalMode=aggregatorClass==='functional-consolidator' || aggregatorClass==='bzt.modules.functional.FunctionalAggregator';
   let cloudReport:CloudFinalReport|undefined;
-  const builtin = (id: string) => ({
+  const monitorSources = {...Object.fromEntries(registry.monitorSources), ...options.monitorSources};
+  const criteriaResults = options.runCriteria || criteria.reports().length
+    ? ()=>[...(options.criteriaResults?.() ?? []), ...criteria.reports()]
+    : options.criteriaResults;
+  const builtin = (id: string,monitorIndex=-1) => ({
+    monitorSources, monitorPermissions:options.monitorPermissions,
+    onMonitoringGap:(source:string,metric:string)=>criteria.monitoringGap(source,metric,monitorIndex),
     percentiles, functionalMode, terminationSignal:options.terminationSignal, cloudReport:()=>cloudReport, warning:options.warning,
     durationSeconds:()=>Math.max(0,endedSecond-startedSecond), recorder, keyboardInterrupt:()=>failure instanceof KeyboardInterrupt,
     projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir, provisioning:plan.provisioning,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,
-    onMonitoring:async (sample:MonitoringSample)=>{monitoring.push(sample);if(monitoring.length>1024) monitoring.shift(); for(const listener of monitoringListeners) listener(sample); await options.onMonitoring?.(sample);},
+    onMonitoring:async (sample:MonitoringSample)=>{
+      criteria.addMonitoring(sample,monitorIndex);
+      monitoring.push(sample);
+      if(monitoring.length>1024) monitoring.shift();
+      for(const listener of monitoringListeners) listener(sample);
+      await options.onMonitoring?.(sample);
+    },
     engineLoop:()=>{const delta=performance.eventLoopUtilization(loop);loop=performance.eventLoopUtilization();return delta.utilization;},
     fileSearchPaths:options.fileSearchPaths,
     onUnpacked(names:Map<string,string>, roots:string[]) {
@@ -266,7 +290,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       for (const root of roots) assetRoots.add(root);
       options.onConfigChange?.();
     },
-    entrypoint:options.entrypoint, installers:registry.installers, toolSettings:moduleSettings, criteriaResults:options.criteriaResults, results:sharedResults, output:options.log ?? (()=>{}),
+    entrypoint:options.entrypoint, installers:registry.installers, toolSettings:moduleSettings, criteriaResults, results:sharedResults, output:options.log ?? (()=>{}),
     stopReason:()=>({exitCode:failure instanceof CriteriaExit ? failure.exitCode : failed ? 1 : 0, message:failure instanceof Error ? failure.message : undefined}),
   });
   options.onPanels?.([...registry.panels].map(([id, panel]): TerminalPanel => {
@@ -320,13 +344,14 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
     }
     if (!prepareInOrder) registerReporters();
     const services:Participant[] = [];
+    let nextMonitor = 0;
     for (const spec of plan.services) {
       const id=spec.module; const {__sourceModule:source,...params}=spec;
       if (id === 'passfail') continue;
       // Builtin helpers also accept direct calls and compare against the resolved provider.
       const {'run-at':runAt,...settings}=params;
       const builtinParams = runAt == null ? settings : {...settings,'run-at':plan.provisioning};
-      const native = createBuiltinService(id,builtinParams,builtin(String(source ?? spec.module)));
+      const native = createBuiltinService(id,builtinParams,builtin(String(source ?? spec.module),id==='monitoring'?nextMonitor++:-1));
       if (native) builtinServices.add(native);
       const service = native ?? await requireContribution(registry.services,id,'service').create(params,context);
       services.push(service);
@@ -452,7 +477,8 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
     controller.abort(error);
   }
   finally {
-    endedSecond = Math.floor(Date.now()/1000);
+    const monitorEndMs = Date.now();
+    endedSecond = Math.floor(monitorEndMs/1000);
     monitor.abort();
     try {beginGracefulShutdown();} catch (error) {remember(error);}
     for (const service of started) try { await service.shutdown?.(context); } catch (error) { remember(error); }
@@ -462,7 +488,10 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
     await postProcess(started.filter(service => !builtinServices.has(service)));
     try { await delivery; } catch (error) { remember(error); }
     try { if(workerRows.length)sharedResults.addHistoricalRows(workerRows,workerErrors); } catch (error) { remember(error); }
-    try { await options.beforeReportFlush?.(); } catch (error) { remember(error); }
+    try {
+      await options.beforeReportFlush?.();
+      if (!options.terminationSignal?.aborted) criteria.finish(sharedResults.cumulativeStartMs,monitorEndMs);
+    } catch (error) { remember(error); }
     for (const reporter of reporters) try { await reporter.flush?.(context); } catch (error) { remember(error); }
     // Built-in service finalizers (including shell commands) observe the first verdict from these phases.
     await postProcess([...started.filter(service => builtinServices.has(service)),...deferredFinalizers]);

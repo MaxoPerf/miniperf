@@ -45,6 +45,95 @@ These three one-second samples come from a local run of this fixture. Use your o
 
 Two users wait longer for each response, so throughput falls even with no HTTP failures. A poll can miss the exact transition. Compare complete seconds on both sides. For a control run, change the fixture's 450 to 80 and restart it. The dip should disappear. The two processes share your machine, so repeat on separate hosts before diagnosing a real service.
 
+## Fail a run when queue lag exceeds one second
+
+Try this in a fresh directory on Linux with Node.js 22.12 or later and `/usr/bin/printf`. Install the CLI with `npm install -g @maxoperf/miniperf`. For one-off use, substitute `npx @maxoperf/miniperf` for `miniperf`. This exercise replays one successful request and collects a new reading from a local command. You control the value so you can test the boundary without a queue or a vendor account.
+
+Save the reusable monitor as `queue.yaml`.
+
+```yaml
+services:
+  - module: monitoring
+    command:
+      - label: queue
+        metric: lag
+        unit: milliseconds
+        # The fixture prints one number. MiniPerf passes each argument separately.
+        command: [/usr/bin/printf, '%s', '${LAG_MS}']
+        logging: true
+    criteria:
+      - source: queue  # Matches the label above.
+        metric: lag
+        above: 1s      # Exactly 1,000 ms is allowed.
+        policy: fail
+```
+
+Save the workload beside it as `run.yaml`. The process variable supplies a nonsecret test value. MiniPerf expands `${LAG_MS}` after combining the files. A separate workload can include the same monitor and supply a different value.
+
+```yaml
+includedConfigs: [queue.yaml]
+settings:
+  env:
+    LAG_MS: '$QUEUE_LAG_MS'  # Bind from the terminal that launches MiniPerf.
+execution:
+  - executor: external-results-loader
+    dataFile: input.jtl       # Replay the same successful request each time.
+```
+
+Review the included file first. The `command` grant authorizes **every** command monitor in this run. The commands below create a small JMeter CSV and three separate artifact directories. Run the final case in a shell that allows a nonzero exit so you can inspect the status.
+
+```sh
+printf '%s\n' 'timeStamp,elapsed,label,responseCode,responseMessage,success' \
+  '1000,25,checkout,200,OK,true' > input.jtl
+QUEUE_LAG_MS=999 miniperf -n --allow-monitor command -o settings.artifactsDir=under run.yaml
+QUEUE_LAG_MS=1000 miniperf -n --allow-monitor command -o settings.artifactsDir=boundary run.yaml
+QUEUE_LAG_MS=1001 miniperf -n --allow-monitor command -o settings.artifactsDir=breach run.yaml
+echo "$?"
+cat breach/monitor-queue-lag.csv
+cat breach/miniperf-verdict.json
+```
+
+Expect exit 0 at 999 and 1,000 ms. At 1,001 ms, expect **exit 3** and a failed criterion for `queue.lag > 1s`. The CSV contains the measured value, and the verdict records `criterion_failed`. Both files matter. The request succeeded in every case. To fail on equality too, replace `above` with `atLeast`. Choose a new output directory for each rerun.
+
+### Switch to Prometheus
+
+For a live workload, replace only the `command` list in `queue.yaml` with the following list at the same indentation. Keep the existing criterion. Use this example only if you have a local Prometheus endpoint exposing `queue_lag_seconds` with the indicated queue label.
+
+```yaml
+    prometheus:
+      - label: queue
+        metric: lag
+        unit: seconds  # The query now returns seconds. The limit stays 1s.
+        endpoint: http://127.0.0.1:9090
+        query: 'queue_lag_seconds{queue="orders"}'
+        reducer: max   # Check the slowest matching series.
+        maxAge: 30s
+        interval: 5s
+        timeout: 2s
+        logging: true
+```
+
+Remove the unused `settings.env` mapping from `run.yaml`. Run `miniperf -n -o settings.artifactsDir=orders run.yaml` to take an initial reading. The replay still uses saved request data, while the monitor queries **current** data. Include `queue.yaml` in a longer workload to observe repeated polls. Use a separate label and criterion for each queue if you need to identify which queue breached the limit.
+
+An unauthenticated loopback query needs no monitor grant. For an authenticated Prometheus endpoint, use HTTPS and set `tokenEnv: PROM_READ_TOKEN` beside `query`. Provide the token through your process environment and authorize the reviewed destination with `--allow-monitor prometheus`. Keep secrets out of `settings.env`, arguments and queries because the effective workload is saved.
+
+### Handle spikes and missing readings
+
+To tolerate brief spikes on a longer test, replace the criterion with this one. The example allows 12 seconds between successful observations, leaving room for the 5s interval and collection time.
+
+```yaml
+    criteria:
+      - source: queue
+        metric: lag
+        above: 1s
+        for: 15s       # Matching observations must span at least 15 seconds.
+        maxGap: 12s    # Also check the last observation at the end of the run.
+        required: true
+        policy: stop   # Stop early and fail once triggered.
+```
+
+A reading at or below 1s resets a pending breach. Once triggered, a failure survives recovery. A failed poll, stale response or missing measurement can independently trigger this required check, even before 15 seconds. Check the endpoint, query, units, clock and credential binding. A failed poll leaves no numeric CSV row. Use `policy: warn` for an advisory check or `required: false` only when missing evidence is acceptable. See [monitoring sources and criteria](library/ref-modules.html#monitoring-sources) for all ten adapters, supported query dialects and limits.
+
 ## Monitor a real target
 
 Start with one [Graphite series](../../docs/monitoring-graphite.md) whose units and source you know. Change the address, label and metrics together. Use a reachable read-only endpoint. Graphite reports the last non-null reading in the selected window. Check its freshness separately. Use the [ServerAgent guide](../../docs/monitoring-server-agent.md) for a TCP peer on a trusted network. Confirm the peer's units before setting any limit.

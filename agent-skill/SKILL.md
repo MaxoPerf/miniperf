@@ -167,6 +167,15 @@ Run `doctor` before launch. A short dataset needs more rows or a smaller plan.
 Only enable `exhaustion: reuse` when sharing records is intentional. Timed runs
 draw from worker-local stripes and may exhaust a stripe during execution.
 
+## Check workload signals
+
+Use a `monitoring` service under `services` in a workload with `execution`. Keep reusable definitions and their `criteria` together in an `includedConfigs` file. Review merged settings, every endpoint, executable, argument and SSH host key file. Bind secrets by process variable **name** with fields such as `tokenEnv`. Keep values out of YAML, `settings.env`, overrides and logs.
+
+- For `prometheus`, `mimir`, `loki`, `influxdb`, `elasticsearch`, `datadog`, `dynatrace`, `newRelic`, `command` and `ssh`, give each entry one unique `label` and `metric` pair. Confirm the returned unit. Specify a `reducer` for multiple series. Preserve literal tags and query syntax.
+- Require explicit approval for each trusted kind that uses credentials, executes commands, connects over SSH or runs a custom collector. Repeat `--allow-monitor KIND` (or `-allow-monitor KIND`) as needed. A grant covers every matching entry. Use `new-relic` for `newRelic`. No grant is needed for an unauthenticated loopback query. Never retry a denied operation with broader permissions or switch an SSH check to a local command.
+- For queue lag, set `label: queue`, `metric: lag` and the real `unit` (`milliseconds` or `seconds`). A criterion of `{source: queue, metric: lag, above: 1s}` allows 1,000 ms and fails at 1,001 ms. `for` requires consecutive observations spanning the duration. `maxGap` bounds gaps and final sample age. Required missing evidence triggers the policy. Do not silently relax the threshold or disable the requirement.
+- A failed check exits 3 even with successful requests. `policy: stop` requests an early failure, `fail` finishes the workload and `warn` is advisory. Verify `miniperf-verdict.json` and the diagnostic. With `logging: true`, inspect `monitor-queue-lag.csv` for actual measurements. A missing row is not zero. Replaying a request file with a monitor polls the current source, so never present it as historical monitor evidence.
+
 ## Review browser scripts
 
 For `scriptEval`, `storeEval` and `assertEval`, declare `vars.read`, `vars.write` and `vars.reset` explicitly as needed. Use `vars: {}` for literal page code with no inputs. Keep secrets out of the browser. Review the entire project before approving `--trust-tools`. Live compilation executes these scripts. Never turn on trust automatically to make a run pass. Hosted admission rejects the `browser-actions` permission. See [the cart example](../examples/journey/page-script.yaml).
@@ -402,3 +411,5 @@ requires confirmation of the run and mode. Prefer graceful stop. Verify terminal
 ### CLI spelling
 
 Both `--install-tools` and `-install-tools` select the tool check. Use either dash count for full MiniPerf long options and built-in aliases. Preserve short flags, values, the `--` separator and arguments to external commands exactly.
+
+For a fixed HTTP scenario, use `miniperf plan api.yaml --executor k6 --json` to review planned requests and runtime decisions. Select `k6`, `jmeter`, `locust` or `gatling`. Use `miniperf compile api.yaml --executor k6 --output scripts` with a new directory. Export is offline. Check the target, response disclosure, user count and budgets before launching. Runtime companions require the local host grant described in the native API guide. Do not copy tokens to project files or allow native flags that disable thresholds.

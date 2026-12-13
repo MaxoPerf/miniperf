@@ -161,6 +161,12 @@ jobs:
           printf '%s\n' '{"sdk":{"version":"8.0.406","rollForward":"disable"}}' > "$RUNNER_TEMP/native-tmp/global.json"
           export TMPDIR="$RUNNER_TEMP/native-tmp"
           node scripts/qualify-native.mjs
+      - name: Check HTTP exports, assertion plugins and SSH monitors
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssh-server
+          sudo mkdir -p /run/sshd
+          node --test --test-concurrency=2 test/{jmeter,k6}-{runtime-plugin,api-export}.test.mjs test/{api-runtime-bridge,command-source}.test.mjs
       - name: Exercise every built-in tool through MCP with Chrome and k6
         if: matrix.k6_arch == 'amd64'
         run: npm run test:mcp

@@ -91,7 +91,13 @@ export interface PluginManifest {
   /** Host capabilities required by this plugin. */
   capabilities: string[];
 }
+/** One scalar observation per completed poll. Stop promptly when the signal aborts. */
+export type MonitorPoll = ((signal:AbortSignal)=>Promise<number>) & {close?:()=>Awaitable<void>};
+export interface MonitorSourceFactory {
+  create(config:Record<string,unknown>,context:{timeoutMs:number}):MonitorPoll;
+}
 export interface PluginContributions {
+  monitorSources?: Record<string, MonitorSourceFactory>;
   executors?: Record<string, LifecycleModule>;
   readers?: Record<string, LifecycleModule>;
   generators?: Record<string, LifecycleModule>;

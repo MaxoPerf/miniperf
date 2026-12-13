@@ -1,0 +1,41 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {compileNativeApi} from '@maxoperf/miniperf';
+
+test('documented native API project exports offline with identical SDK and CLI output',t=>{
+  const cwd=mkdtempSync(join(tmpdir(),'native-api-'));
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  const guide=readFileSync('site/guides/native-api.md','utf8');
+  const yaml=guide.split('```yaml\n')[1].split('```')[0];
+  writeFileSync(join(cwd,'api.yaml'),yaml);
+  const run=(...args)=>spawnSync(process.execPath,[resolve('dist/cli.js'),...args],{cwd,encoding:'utf8',timeout:15000});
+  for(const name of ['k6','jmeter','gatling','locust']){
+    const {summary,files,steps}=compileNativeApi(yaml,name);
+    assert.equal(summary.runtimeCalls,6);
+    assert.equal(summary.requests,6);
+    assert.equal(steps[0].stepId,'available');
+    const plan=run('plan','api.yaml','-executor',name,'--json');
+    assert.equal(plan.status,0,plan.stderr);
+    assert.deepEqual(JSON.parse(plan.stdout),summary);
+    assert.equal(existsSync(join(cwd,name)),false);
+    const args=['compile','api.yaml','--executor',name,'--output',name,'--json'];
+    const compiled=run(...args);
+    assert.equal(compiled.status,0,compiled.stderr);
+    assert.deepEqual(JSON.parse(compiled.stdout),summary);
+    assert.equal(run(...args).status,1);
+    for(const [file,text] of Object.entries(files)){
+      assert.equal(readFileSync(join(cwd,name,file),'utf8'),text);
+      assert.ok(!text.includes(steps[0].instruction));
+    }
+  }
+  for(const args of [['compile','--live'],['compile'],['plan','--output','wrong'],['run']]){
+    const rejected=run(...args,'api.yaml','--executor','k6');
+    assert.equal(rejected.status,1,rejected.stderr);
+    assert.match(rejected.stderr,/--executor|--output/);
+  }
+  assert.throws(()=>compileNativeApi(yaml,'constructor'),/executor/);
+});

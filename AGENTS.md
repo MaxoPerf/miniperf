@@ -10,7 +10,7 @@ Read [Choose between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md) befo
 
 ## Keep API and browser execution aligned
 
-Apply [native executor parity](CONTRIBUTING.md#native-executor-parity) to every API test feature and executor change. Preserve browser and API intent semantics through the same YAML. Require native export, plugins, custom code, tools, load groups, scheduling and offline result import for each supported API executor. Verify the generated artifact on the real engine and through MiniPerf, locally and on MaxoPerf. This is a delivery requirement. Consult the tested capability matrix before advertising support.
+Apply [native executor parity](CONTRIBUTING.md#native-executor-parity) to every API test feature and executor change. Preserve browser and API intent semantics through the same YAML. Require native export, plugins, custom code, tools, load groups, scheduling and offline result import for each supported API executor. For live decisions require a native plugin per executor calling the configured MiniPerf AI runtime, with scoped permissions, budgets and control traffic excluded from application metrics. Verify the generated artifact on the real engine and through MiniPerf, locally and on MaxoPerf. This is a delivery requirement. Consult the tested capability matrix before advertising support.
 
 ## YAML keys
 
@@ -46,3 +46,5 @@ Every code block in the docs and reference library must use syntax highlighting,
 All MiniPerf long CLI options and built-in workload aliases accept both single and double dashes. This applies to every new command, the bundled SDK and converter binaries. Use the shared option parser or normalize at the option position only. Keep values, short switches, the end marker and tool arguments intact. Test both spellings and update the CLI reference and examples together.
 
 Keep [the reference library](site/README.md#keep-the-reference-complete) synchronized with commands, option declarations, YAML, modules, executor registrations and platform support. Write user installation examples with npm or npx and use the installed `miniperf` command. Document minimum versions without directing users to development archives.
+
+Maintain shared native runtime plugins in the public MaxoPerf/load-testing-plugins repository first. Follow the [plugin sync procedure](CONTRIBUTING.md#share-native-assertion-plugins) and verify the pinned copies, public examples and real engine tests before delivery.

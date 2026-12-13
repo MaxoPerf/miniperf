@@ -1,0 +1,105 @@
+import type {apiNativePlan} from '../../journey/api-native-plan.js';
+import {locustRuntimePlugin} from './locust-runtime-plugin.js';
+
+// Keep authorization and instructions on the host. A deterministic plan imports
+// no bridge code and requires no runtime configuration.
+const bridge = `import os
+import re
+from miniperf_runtime import evaluate
+
+port = os.environ.get("MINIPERF_RUNTIME_PORT", "")
+if (not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535
+        or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", os.environ.get("MINIPERF_RUNTIME_TOKEN", ""))):
+    raise SystemExit("Missing or invalid MiniPerf runtime bridge settings")
+`;
+
+export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:number):Record<string,string> {
+  const {users,iterations,scenario}=plan;
+  if (!Number.isSafeInteger(users) || users<1 || !Number.isSafeInteger(iterations) || iterations<1 ||
+      !Number.isSafeInteger(users*iterations) || !plan.steps.length)
+    throw Error('Invalid Locust execution budget');
+  const steps=plan.steps.map(({id,url,method,status,assertions})=>({
+    id,url,method,status,checks:assertions.map(check=>check.id),
+  }));
+  const ids=steps.flatMap(step=>step.checks);
+  const evaluate=ids.length ? `
+                for check in step["checks"]:
+                    evaluate(check, response, self.vu, iteration, plan["scenario"])` : '';
+  const script=`# Run with: locust -f locustfile.py --headless --only-summary
+import itertools
+import json
+from pathlib import Path
+
+from locust import HttpUser, LoadTestShape, constant, events, task
+from locust.exception import StopUser
+from locust.runners import LocalRunner
+
+${ids.length ? bridge : ''}
+plan = json.loads(Path(__file__).with_name("requests.json").read_text(encoding="utf-8"))
+users = plan["users"]
+iterations = plan["iterations"]
+identities = itertools.count(1)
+completed = 0
+
+
+@events.init.add_listener
+def validate(environment, runner, **kwargs):
+    if not isinstance(runner, LocalRunner) or not environment.parsed_options.headless:
+        raise SystemExit("This fixed budget requires local headless Locust")
+    options = environment.parsed_options
+    if options.num_users not in (None, users) or options.run_time or options.spawn_rate or options.reset_stats:
+        raise SystemExit("Use the exported Locust budget without overrides or stats resets")
+
+
+@events.quitting.add_listener
+def verify_budget(environment, **kwargs):
+    if completed != users * iterations:
+        environment.process_exit_code = 1
+
+
+class FixedBudget(LoadTestShape):
+    def tick(self):
+        if completed == users * iterations:
+            return None
+        return users, users
+
+
+class Journey(HttpUser):
+    host = ""  # Every step carries its own absolute URL.
+    wait_time = constant(0)
+
+    def on_start(self):
+        self.vu = next(identities)
+        self.iteration = 0
+
+    @task
+    def journey(self):
+        global completed
+        if self.iteration >= iterations:
+            raise StopUser()
+        iteration = self.iteration
+        self.iteration += 1
+        try:
+            self.run_steps(iteration)
+        finally:
+            # A failed check ends this iteration without reissuing its requests.
+            completed += 1
+
+    def run_steps(self, iteration):
+        for step in plan["steps"]:
+            with self.client.request(step["method"], step["url"], name=step["id"],
+                                     allow_redirects=False, catch_response=True, timeout=30) as response:
+                if response.error:
+                    response.failure(RuntimeError("HTTP request failed"))
+                    return
+                if response.status_code != step["status"]:
+                    response.failure("Unexpected HTTP status %d, expected %d" % (response.status_code, step["status"]))
+                    return${evaluate}
+                response.success()
+`;
+  return {
+    'locustfile.py':script,
+    'requests.json':JSON.stringify({scenario,users,iterations,steps},null,2)+'\n',
+    ...(ids.length ? {'miniperf_runtime.py':locustRuntimePlugin(ids,timeoutMs)} : {}),
+  };
+}

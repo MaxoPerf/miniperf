@@ -840,6 +840,14 @@
     "output": "reader · 3 steps · 1 user per browser × 1 iteration · chrome\nRuntime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nsteps[1] · compiled (call) · \"reserve.yaml\" steps[0]\nworkspace · \"style.md\" · \"Prefer labeled controls. Leave unrelated settings unchanged.\"\nproject · directive 1 · \"Use English\"\nscenario · directive 1 · \"Use the catalog\"\nflow · directive 1 · \"Check status\"\ncall · directive 1 · \"Reserve one copy\"\nShared runtime AI limit · 30 decisions per run · within-limit",
     "png": "62bd6a5d11e23f3eaf9d3ea46534bc36b6b3f91f68263847b4fe90c39b13ea7c"
   },
+  "import-results": {
+    "caption": "Replay two saved JMeter samples offline. Both pass and p95 is 60 ms.",
+    "command": "miniperf -n -q import.yaml &&\nminiperf inspect passed --plain | sed '/^Latest second/d'",
+    "exit": 0,
+    "gif": "523efe230227f7b76009895f69cb6cf41fd97a05ac2c09053de757684fc6a253",
+    "output": "Original run COMPLETED · exit 0\nall transactions 2, known failures 0, p95 60 ms, p99 60 ms\ncheckout (external-results-loader): 2 transactions, p95 60 ms, p99 60 ms, known failures 0",
+    "png": "5d6899d77da38ecdbb1069f0480ac88db4eb856635bd8ffed51a6db4ab6f3bcc"
+  },
   "install-tools": {
     "caption": "Check the installed k6 binary",
     "command": "miniperf -install-tools -o modules.install-checker.include=k6 2>&1 | grep -v 'Artifacts dir'",
@@ -855,6 +863,38 @@
     "gif": "6f3de0396b0454d43728d98b53015c2d8f355b3d1a12fe6b203cf117e2ffa4c7",
     "output": "project_tools\nproject_freeze_preview\nproject_manifest\nproject_validate\nproject_create\nproject_preview\nproject_apply",
     "png": "ca5854038cdd25ad60d8614367cb64d53278257c86f7a9f679b165cb75c77d0d"
+  },
+  "monitor-extension": {
+    "caption": "The orders queue passes at 1,000 ms. Returns reaches 1,001 ms and fails with exit 3.",
+    "command": "QUEUE=orders miniperf -n --allow-monitor lag-reader:file run.yaml 2>&1 | tail -2\nQUEUE=returns miniperf -n --allow-monitor lag-reader:file run.yaml 2>&1 | tail -2",
+    "exit": 3,
+    "gif": "9b6c5cac9314eb58b3fb9d420a78e76237355f3ba499677dc3f6691fa99a000e",
+    "output": "22:39:54 INFO: Completed · 1 samples\n22:39:54 INFO: Done performing with code: 0\n22:39:54 ERROR: Monitor queue.lag > 1s: observed 1001 milliseconds at 1797201594.685\n22:39:54 WARNING: Done performing with code: 3",
+    "png": "7db4c30f12d6528a8a9755a47989f418f4dd0372a7e63cad837c3de7457214a5"
+  },
+  "monitor-lag": {
+    "caption": "A passing HTTP sample still fails the queue lag criterion at 1,001 ms.",
+    "command": "QUEUE_LAG_MS=1001 miniperf -n --allow-monitor command run.yaml 2>&1 | tail -2",
+    "exit": 3,
+    "gif": "e77d475c2b79dc07446e2c80889473e2f5a0e4c2830be81279d5e94d6c1b86ea",
+    "output": "22:44:10 ERROR: Monitor queue.lag > 1s: observed 1001 milliseconds at 1797201850.627\n22:44:10 WARNING: Done performing with code: 3",
+    "png": "37ae48c997ccf4aefc3be806a183be4dc18dbc6ed01ba000c389934c949becc0"
+  },
+  "native-api": {
+    "caption": "Plan six requests and export four native projects without sending traffic.",
+    "command": "miniperf plan api.yaml --executor k6\nfor engine in k6 jmeter locust gatling; do\n  miniperf compile api.yaml --executor \"$engine\" --output \"$engine\"\ndone | grep Wrote",
+    "exit": 0,
+    "gif": "7b31b026c77a813f1a93e94bd1cea89e0a0ec939bf16bf33b09aa1329f646937",
+    "output": "k6 · books · 2 users × 3 iterations\n6 planned requests · up to 6 runtime decisions\nWould write main.js, runtime.js\nWrote main.js, runtime.js\nWrote main.jmx, runtime.groovy\nWrote locustfile.py, requests.json, miniperf_runtime.py\nWrote MiniPerfSimulation.java, MiniPerfRuntime.java",
+    "png": "ce51cd8d876315910dcb5bdbebd32624d35bb5c9facc8f15bdaee57af88babfd"
+  },
+  "native-verdict": {
+    "caption": "Keep HTTP 200 and change only the delivery state. The second run fails.",
+    "command": "node check.mjs\nSTOCK=late node check.mjs",
+    "exit": 1,
+    "gif": "316d39a682f231028a3af729206a2cc71e8384c8eaf956cfb7fe8ee6f9a514d4",
+    "output": "6 passed out of 6 decisions\nCheck failed 99\n0 passed out of 6 decisions",
+    "png": "e9497210701c971206a036ab44c07285555e3b9826bed44e4356adcd66ebddf6"
   },
   "replay-project": {
     "caption": "The frozen journey finds book 17 through the API and verifies the reservation in Chrome.",

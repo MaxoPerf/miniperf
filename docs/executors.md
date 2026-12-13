@@ -58,7 +58,7 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `newman` | [Postman collection with variables](#run-a-postman-collection) | Newman JSON records HTTP response time and status separately from script assertions. |
 | `wdio` | WebdriverIO and ChromeDriver | The configured JUnit reporter supplies native case durations and verdicts. In Mocha suites, matching case observations identify Node and WebdriverIO matcher assertions. Untyped failures retain their native duration with an unknown failure subtype. |
 | `external` | An explicit executable with an argument list | The runner preserves native process exit and output. A process that emits no measured test results produces an empty KPI stream. |
-| `external-results-loader` | Reprocess retained test results | Reads native k6 CSV with Unix-second timestamps, supported JTL CSV/XML, Gatling text logs, ApacheBench TSV and aggregate LDJSON. Only the observations present in the input can be recovered. |
+| `external-results-loader` | Reprocess retained test results | Reads native k6 JSON points, k6 CSV with Unix-second timestamps, supported JTL CSV/XML, Gatling text logs, ApacheBench TSV and aggregate LDJSON. Only the observations present in the input can be recovered. |
 
 For JVM tests, set `modules.junit.consoleJar`, `modules.testng.testngClasspath` and `modules.testng.testClass` as needed. The same options accept `console-jar`, `testng-classpath` and `test-class`. Class names and paths stay literal.
 
@@ -402,6 +402,32 @@ The live reader uses each native HTTP duration point’s status and expected-res
 A nonempty scenario tag on a completed request establishes at least one active VU. Setup and teardown requests normally carry an empty scenario tag and have a floor of zero. The reader takes the greater of that floor and the first periodic `vus` measurement available from the same process and UTC second. Each controlled worker has its own single-VU process. The configured VU ceiling and the `vus_max` gauge describe capacity.
 
 For CSV replay, retain the native header and the default Unix-second timestamp format. Each `http_reqs` point counts once. Duration values in milliseconds can contribute only to requests with the same timestamp and full set of tags. Missing or conflicting timings stay unavailable. The readers buffer recent seconds for correlation. Live criteria can use the request floor when a periodic observation has yet to arrive. Batch byte metrics do not identify individual HTTP requests.
+
+### Replay native k6 JSON
+
+Keep the `samples.jsonl` file from the k6 executor directory or use a point file created by k6 with `--out json=points.json`. Replay works offline without k6 or access to the original target. Save this configuration as `replay.yaml` beside `points.json`.
+
+```yaml
+execution:
+  - executor: external-results-loader
+    scenario: books
+    dataFile: points.json  # One native Metric or Point object per line
+    dataFormat: k6-json  # Optional when detecting the format by content
+scenarios:
+  books: {}  # Give imported measurements a stable scenario name.
+reporting:
+  - module: passfail
+    criteria:
+      - 'fail>0, continue as failed'  # Evaluate the imported transactions.
+```
+
+Run `miniperf -n -o settings.artifactsDir=replayed replay.yaml`. Inspect the saved data with `miniperf inspect replayed --tier=transaction --plain`. A measured failure triggers exit 3 with this criterion. The native process exit and threshold verdict are absent from the point file. Replaying a run evaluates the criteria you supply now.
+
+The reader accepts both `dataFormat` and `data-format`. Each `http_req_duration` point produces one transaction with millisecond timing. Matching `http_reqs` counters never add another sample. The live and offline readers use the same label, status, expected-response and VU rules. A standalone `checks` point cannot identify which request it checked. Response bodies are absent. Omit `errorsFile`.
+
+The JSON and CSV readers exclude MiniPerf runtime bridge calls carrying both `name=__miniperf_runtime` and `miniperf_internal=runtime`. When k6 supplies an actual URL it must also identify a loopback host. k6 may replace the URL with the custom name. Avoid using both reserved tags together on your own requests.
+
+For a growing file, set `tail: true` and allow enough `resultsTimeout` for the longest pause between writes. Replay buffers a split line and accepts a complete final object without a newline. A corrupt final object fails the import. Keep records below the 8 MiB input buffer limit. The correlation window holds up to 200,000 duration points or 64 MiB of request records. A summary export, a JSON array or a stream without HTTP duration points cannot supply this report.
 
 ## Run a plan on JMeter servers
 

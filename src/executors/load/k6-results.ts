@@ -1,10 +1,25 @@
 import {randomUUID} from 'node:crypto';
+import {isObject} from '../../plan.js';
 
 type Tags = Record<string,string>;
 type Request = {timestampMs:number; tags:Tags; elapsedMs:number|null};
 type CsvGroup = {request:Request; count:number; durations:number[]};
 type Interval = {gauge?:number; requests:Request[]; csv:Map<string,CsvGroup>; size:number};
 type Emit = (row:ReturnType<typeof observation>)=>Promise<void>;
+
+// k6 normally copies the custom request name into the URL system tag.
+// A distinct URL is only internal when it still identifies a loopback host.
+function isRuntimeBridge(tags:Tags, csv=false):boolean {
+  if (tags.name!=='__miniperf_runtime') return false;
+  if (csv) {
+    const markers=new URLSearchParams(tags.extra_tags).getAll('miniperf_internal');
+    if (markers.length!==1 || markers[0]!=='runtime') return false;
+  } else if (tags.miniperf_internal!=='runtime') return false;
+  if (!tags.url || tags.url===tags.name) return true;
+  const url=URL.parse(tags.url);
+  return !!url && (url.protocol==='http:' || url.protocol==='https:') && !url.username && !url.password &&
+    (url.hostname==='localhost' || url.hostname==='[::1]' || /^127(?:\.\d+){3}$/.test(url.hostname));
+}
 
 function observation({timestampMs,tags,elapsedMs}:Request, gauge:number, partitionId:string) {
   const code=tags.status || '', failed=!!tags.error || tags.expected_response==='false';
@@ -21,8 +36,10 @@ function nonnegative(value:unknown, field:string):number {
 }
 
 type K6Data = {time?:string; value?:number; tags?:Tags};
-function readRequest(data:K6Data|undefined):Request {
-  const timestampMs=Date.parse(data?.time ?? '');
+function isTags(value:unknown):value is Tags {
+  return isObject(value) && Object.values(value).every(field=>typeof field==='string');
+}
+function readRequest(data:K6Data|undefined,timestampMs=Date.parse(data?.time ?? '')):Request {
   if (!Number.isFinite(timestampMs)) throw Error('Invalid k6 timestamp');
   return {timestampMs,tags:data?.tags ?? {},elapsedMs:nonnegative(data?.value,'duration')};
 }
@@ -56,14 +73,33 @@ export class K6Results {
     if (!Number.isSafeInteger(vus)) throw Error('Invalid k6 vus');
     window.gauge ??= vus;  // the native reader uses the first periodic measurement in its interval
   }
-  json(event:{type:string; metric:string; data?:K6Data}, size:number) {
-    if (event.type!=='Point' || !['vus','http_req_duration'].includes(event.metric)) return;
-    const timestampMs=Date.parse(event.data?.time ?? '');
-    if (!Number.isFinite(timestampMs)) throw Error('Invalid k6 timestamp');
+  json(event:unknown, size:number) {
+    if (!isObject(event) || typeof event.metric!=='string' || !event.metric || !isObject(event.data) || 'source_kind' in event)
+      throw Error('Invalid k6 JSON record');
+    const {metric,data}=event;
+    if (event.type==='Metric') {
+      if (data.name!==metric || typeof data.type!=='string' || !['counter','gauge','rate','trend'].includes(data.type))
+        throw Error('Invalid k6 metric definition');
+      return;
+    }
+    if (event.type!=='Point' || typeof data.value!=='number' || !Number.isFinite(data.value) ||
+        (data.tags!==undefined && !isTags(data.tags)))
+      throw Error('Invalid k6 JSON point');
+    // Native timestamps include a zone and may have up to nine fractional digits.
+    if (typeof data.time!=='string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(data.time))
+      throw Error('Invalid k6 timestamp');
+    const timestampMs=Date.parse(data.time);
+    // Date.parse silently carries invalid days such as February 30 into March.
+    const day=Number(data.time.slice(8,10));
+    if (!Number.isFinite(timestampMs) || (day>28 && new Date(data.time.slice(0,10)).getUTCDate()!==day))
+      throw Error('Invalid k6 timestamp');
+    if (metric!=='vus' && metric!=='http_req_duration') return;
+    if (metric==='vus') {this.gauge(this.window(timestampMs),data.value);return;}
+    const request=readRequest({value:data.value,tags:data.tags},timestampMs);
+    if (isRuntimeBridge(request.tags)) return;
     const window=this.window(timestampMs);
-    if (event.metric==='vus') {this.gauge(window,event.data?.value);return;}
     this.reserve(window,size);
-    window.requests.push(readRequest(event.data));
+    window.requests.push(request);
   }
   csv(fields:string[],header:string[],size:number) {
     if (fields.length!==header.length) throw Error('Invalid k6 CSV column count');
@@ -72,8 +108,9 @@ export class K6Results {
     const seconds=nonnegative(timestamp,'CSV epoch seconds');
     const timestampMs=seconds*1000;
     if (!Number.isSafeInteger(seconds) || seconds>253402300799) throw Error('Invalid k6 CSV epoch seconds');
+    if (metric==='vus') {this.gauge(this.window(timestampMs),value);return;}
+    if (isRuntimeBridge(tags,true)) return;
     const window=this.window(timestampMs);
-    if (metric==='vus') {this.gauge(window,value);return;}
     this.reserve(window,size);
     const key=JSON.stringify([timestamp,tags]);  // includes every system/custom tag and metadata column
     let group=window.csv.get(key);

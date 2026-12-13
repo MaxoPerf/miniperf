@@ -31,7 +31,7 @@
 - [ ] `npm run check:schemas -- --base origin/main` with the actual PR base
 - [ ] `npm run check:parity` after building
 - [ ] Relevant native, browser, package and integration checks including `npm run test:mcp` for MCP changes
-- [ ] API and executor changes cover browser parity, YAML to native export, plugins, custom code, tools, custom groups, scheduling and offline result import. Link native and managed evidence or explain scope.
+- [ ] API and executor changes cover browser parity, YAML to native export, plugins, custom code, tools, custom groups, scheduling, the configured runtime plugin and offline result import. Link native and managed evidence or explain scope.
 - [ ] Updated help, guides, internals and runnable examples verified
 - [ ] Each changed GIF shows the actual operation and its result. Check the command, output, exit, poster, capture evidence and rendered page. Reject help or lint substitutes.
 

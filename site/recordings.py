@@ -6,6 +6,9 @@ import re
 
 # Search the rendered command blocks first. Some guides contain only prose.
 guides = {
+    'monitor-extension': ('monitor-extension', 'Verify the grant and the limit', 'Test a custom queue reader on both sides of the limit'),
+    'import-results': ('import-results', 'miniperf -n -q import.yaml', 'Replay two saved JMeter samples offline'),
+    'native-api': ('native-api', 'miniperf plan api.yaml', 'Export a single plan to all four native engines'),
     'install': ('version', '--version', 'Verify the installed version'),
     'installation': ('install-tools', '-install-tools', 'Check the configured k6 binary'),
     'start': ('replay-project', '--frozen', 'Replay the compiled library journey'),
@@ -60,7 +63,7 @@ def verify_captures():
             raise ValueError('Record the operation instead of usage or lint: '+key)
         if key.startswith('terminal-') and row.get('interaction'):continue
         output=row['output'].strip()
-        if not output or re.match(r'usage:|miniperf .*\[--',output,re.I) or row['exit']!=(3 if key=='example-checkout-run-yml' else 0):
+        if not output or re.match(r'usage:|miniperf .*\[--',output,re.I) or row['exit']!={'example-checkout-run-yml':3,'monitor-lag':3,'monitor-extension':3,'native-verdict':1}.get(key,0):
             raise ValueError('Missing command outcome: '+key)
         if key.startswith('cmd-') and 'miniperf '+key[4:].replace('-',' ',1) not in command:
             raise ValueError('Wrong command for '+key)
@@ -88,11 +91,17 @@ def clip(key,caption):
             f'<figcaption>{caption} <a href="{base}.gif">GIF</a> <button class="toggle">Play</button></figcaption>{transcript}</figure>')
 
 def inline(body,key):
-    recording,needle,caption=guides[key]
+    if key=='monitoring':
+        body=insert(body,'monitor-lag','QUEUE_LAG_MS=1001',captures['monitor-lag']['caption'])
+    if key=='native-api':
+        body=insert(body,'native-verdict','STOCK=late node',captures['native-verdict']['caption'])
+    return insert(body,*guides[key],key)
+
+def insert(body,recording,needle,caption,key=''):
     blocks=list(re.finditer(r'<pre\b.*?</pre>',body,re.S))
     match=next((m for m in blocks if needle in html.unescape(re.sub('<[^>]+>', '', m[0]))),None)
     if not match:
-        match=next((m for m in re.finditer(r'<(?:p|h2)\b.*?</(?:p|h2)>',body,re.S) if needle in m[0]),None)
+        match=next((m for m in re.finditer(r'<(?:p|h2|h3)\b.*?</(?:p|h2|h3)>',body,re.S) if needle in m[0]),None)
     if not match:
         raise ValueError(f'Find a related step for {key} ({needle})')
     end=match.end()
@@ -101,6 +110,8 @@ def inline(body,key):
     return body[:end]+clip(recording,caption)+body[end:]
 
 def lookup(body,key):
+    if key=='modules':
+        body=insert(body,'monitor-lag','Monitoring criteria',captures['monitor-lag']['caption'])
     if key.startswith('executor-'):
         engine=key[9:]
         recording='example-load-lab-'+engine+'-yaml' if engine in ('k6','jmeter','locust','gatling') else key

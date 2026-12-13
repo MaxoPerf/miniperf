@@ -1,3 +1,5 @@
+import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {compileNativeApi} from './api-native-export.js';
 import {cliTunnels} from './tunnels.js';
 import {terminalQuestions} from './questions.js';
 import {takeControlOptions} from '../controls/environment.js';
@@ -14,6 +16,7 @@ import {planJourney,compileJourney,runJourney} from './api.js';
 import {createProvider} from './provider.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
+  --executor NAME       Plan or compile native API files for k6, jmeter, locust or gatling
   --explain             Show modes, guidance sources and estimated runtime decisions
   --show-guidance       Include raw guidance text with --explain
   --directive TEXT      Append a temporary AI directive (repeatable)
@@ -74,7 +77,7 @@ export async function journeyCommand(command:string,args:string[]) {
   const publicEnv=takePublicEnv();
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
-    explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
+    executor:str,explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
     'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
@@ -101,6 +104,25 @@ export async function journeyCommand(command:string,args:string[]) {
       assignment.resourceGrant=resourceGrant;
     }
     if(broker)assignment.broker=broker;
+  }
+  if(v.executor!==undefined){
+    if(!['plan','compile'].includes(command)||assignmentFromEnv()||
+       Object.keys(v).some(k=>!['executor','json',...(command==='compile'?['output']:[])].includes(k)))
+      throw Error('Use --executor with local plan or compile, optional --json and compile --output DIR');
+    if(command==='compile'&&!v.output?.trim())throw Error('Use --output DIR for a new native project directory');
+    const {summary,files}=compileNativeApi(readFileSync(file,'utf8'),v.executor);
+    if(v.output){
+      const directory=resolve(v.output);
+      mkdirSync(directory,{mode:0o700});
+      for(const [name,source] of Object.entries(files))
+        writeFileSync(join(directory,name),source,{mode:0o600,flag:'wx'});
+    }
+    console.log(v.json?JSON.stringify(summary):[
+      summary.executor+' · '+summary.scenario+' · '+summary.users+' users × '+summary.iterations+' iterations',
+      summary.requests+' planned requests · up to '+summary.runtimeCalls+' runtime decisions',
+      (v.output?'Wrote ':'Would write ')+summary.files.join(', ')
+    ].join('\n'));
+    return 0;
   }
   if(v['worker-partition']!==undefined){
     const match=/^(0|[1-9]\d*)\/([1-9]\d*)$/.exec(v['worker-partition']);

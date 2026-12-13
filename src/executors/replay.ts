@@ -19,7 +19,7 @@ import { inferVersion, validate } from '../schemas/index.js';
 
 type Obj = Record<string,unknown>;
 export type ReplayEvent = SampleEvent & { evidenceAvailability: 'available'|'unavailable'; [key:string]: unknown };
-type Format = 'k6-csv'|'csv'|'xml'|'ab'|'gatling'|'ldjson';
+type Format = 'k6-json'|'k6-csv'|'csv'|'xml'|'ab'|'gatling'|'ldjson';
 const MAX_PENDING = 8 * 1024 * 1024;
 function numeric(value: string | undefined, field: string, clampNegative = false): number {
   const number=Number(value);
@@ -61,7 +61,10 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
   let path:string|undefined, identity='', offset=0, pending='', format:Format|undefined, header:string[]|undefined, decoder=new StringDecoder('utf8'), seen=0, lastChange=Date.now(), gatlingLegacy=false, paused=false, paceMs=0;
   // JMeter's allThreads is a JVM-wide gauge. Labels and thread groups on the
   // same source share it; independently registered files and named engines do not.
-  const functional=(config['data-format']??scenario['data-format'])==='functional-ldjson';
+  const selectedFormat=config['data-format']??scenario['data-format'];
+  const functional=selectedFormat==='functional-ldjson';
+  const explicitK6=selectedFormat==='k6-json';
+  const k6Format=()=>format==='k6-json' || format==='k6-csv';
   if(functional && (config['errors-file']??scenario['errors-file'])!==undefined)
     throw new Error('Functional replay does not accept a separate errors-file');
   let functionalRows=0;
@@ -80,7 +83,33 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
     else if(readChars>0 && readChars<readSize/2) readSize=Math.max(readSize/2,initialReadSize);
     readBytes=0;readChars=0;
   }
-  const identify=(first:string):Format=> { const trimmed=first.trimStart(); if(trimmed.startsWith('<?xml')||trimmed.startsWith('<testResults'))return 'xml'; if(first.startsWith('starttime\tseconds\tctime\tdtime\tttime\twait'))return 'ab'; if(first.startsWith('RUN\t')||first.includes('\tRUN\t'))return 'gatling'; if(trimmed.startsWith('{'))return 'ldjson';if(first.startsWith('metric_name,') && ['timestamp','metric_value'].every(k=>splitCsv(first).includes(k)))return 'k6-csv';if(/timestamp/i.test(first)&&/elapsed/i.test(first))return 'csv'; if(/^\d+\.\d{3}\t/.test(first))throw new Error('Phantom phout replay requires explicit data-format: phantom-phout');throw new Error('Unsupported replay format'); };
+  function jsonFormat(first:string):Format {
+    let row:unknown;
+    try {row=JSON.parse(first);} catch {throw new Error('Invalid replay LDJSON');}
+    const type=mapping(row,'replay row').type;
+    return type==='Point' || type==='Metric' ? 'k6-json' : 'ldjson';
+  }
+  // A tail can end with just one point and no newline. Let a complete point
+  // start the idle clock, but defer validation and emission to the final read.
+  function pendingK6Point() {
+    if (!config.tail || (format && format!=='k6-json') || !pending.trimEnd().endsWith('}')) return false;
+    try {
+      const row=JSON.parse(pending);
+      return row.type==='Point' && row.metric==='http_req_duration';
+    } catch {return false;}
+  }
+  const identify=(first:string):Format=> {
+    if(explicitK6)return 'k6-json';
+    const trimmed=first.trimStart();
+    if(trimmed.startsWith('<?xml')||trimmed.startsWith('<testResults'))return 'xml';
+    if(first.startsWith('starttime\tseconds\tctime\tdtime\tttime\twait'))return 'ab';
+    if(first.startsWith('RUN\t')||first.includes('\tRUN\t'))return 'gatling';
+    if(trimmed.startsWith('{'))return jsonFormat(first);
+    if(first.startsWith('metric_name,') && ['timestamp','metric_value'].every(k=>splitCsv(first).includes(k)))return 'k6-csv';
+    if(/timestamp/i.test(first)&&/elapsed/i.test(first))return 'csv';
+    if(/^\d+\.\d{3}\t/.test(first))throw new Error('Phantom phout replay requires explicit data-format: phantom-phout');
+    throw new Error('Unsupported replay format');
+  };
   const event=(timestamp:number,label:string,elapsed:number|null,outcome:string,extra:Obj={}):ReplayEvent=>({kind:outcome==='unknown'?'replay-unclassified':'observation', timestamp, timestampMs:timestamp,scenarioId, ...(scenarioRef?{scenarioRef}:{}),executor:'external-results-loader',label,sampleKind:'transaction',...(outcome==='unknown'?{outcomeAvailability:'unavailable'}:{outcome}),elapsedMs:elapsed,evidenceAvailability:'unavailable',...extra});
   async function send(ctx:LifecycleContext,e:ReplayEvent,threadName?:string){ if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');
     if(paceMs>0) await new Promise<void>((resolveDelay,reject) => {const timer=setTimeout(()=>{ctx.signal.removeEventListener('abort',cancel);resolveDelay();},paceMs);const cancel=()=>{clearTimeout(timer);reject(ctx.signal.reason??new Error('Replay aborted'));};ctx.signal.addEventListener('abort',cancel,{once:true});if(ctx.signal.aborted)cancel();});
@@ -100,6 +129,19 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       return;
     }
     if(!format) format=identify(line);
+    if(format==='k6-json') {
+      if((config['errors-file']??scenario['errors-file'])!==undefined)
+        throw new Error('k6 JSON replay does not accept a separate errors-file');
+      try {
+        k6.json(JSON.parse(line),Buffer.byteLength(line));
+      } catch(error) {
+        // Retain complete measurements before a corrupt record, without logging its contents.
+        await flushK6(ctx,true);
+        if(error instanceof SyntaxError) throw new Error('Invalid k6 JSON result');
+        throw error;
+      }
+      return;
+    }
     if(format==='k6-csv') {
       const fields=splitCsv(line);
       if (!header) header=fields;
@@ -170,7 +212,13 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
     if(format==='ldjson') {let value:unknown;try{value=JSON.parse(line);}catch{throw new Error('Invalid replay LDJSON');} const row=mapping(value,'replay row'); if(isUntimedMarker(row)) needsSidecar = true; if(row.source_kind!=='kpi' && row.source_kind!=='error')throw new Error('Unsupported replay LDJSON record'); const id=row.source_kind==='kpi'?'scenario-kpi':'scenario-error';const errors=validate(id,inferVersion(id,row),row);if(errors.length)throw new Error(`Invalid replay record: ${errors.join('; ')}`); const ts=typeof row.timestamp==='number'?row.timestamp*1000:Date.parse(String(row.timestamp));if(!Number.isFinite(ts))throw new Error('Invalid replay timestamp'); await send(ctx,{kind:row.source_kind==='kpi'?'replay-aggregate':'replay-error',timestamp:ts,evidenceAvailability:'unavailable',row});}
   }
   async function drain(ctx:LifecycleContext,final:boolean,finalRead=final) {
-    if(!format) {const nl=pending.indexOf('\n'); if(nl<0&&!final && !pending.trimStart().startsWith('<?xml')&&!pending.trimStart().startsWith('<testResults'))return; const first=nl<0?pending:pending.slice(0,nl);if(!first.trim())return;format=functional?'ldjson':identify(first);}
+    if(!format) {
+      pending=pending.trimStart();
+      if(!pending) return;
+      const nl=pending.indexOf('\n');
+      if(nl<0 && !final && !pending.startsWith('<?xml') && !pending.startsWith('<testResults')) return;
+      format=functional?'ldjson':identify(nl<0?pending:pending.slice(0,nl));
+    }
     if(format==='xml') {
       xml ??= new JmeterXmlReader(capture,true);
       const samples=xml.write(pending,final);pending='';
@@ -206,11 +254,11 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       }
     }
     if(final&&pending.trim()){const line=pending.replace(/\r$/,'');pending='';await processRecord(line,ctx);}
-    if(format==='k6-csv') await flushK6(ctx,final);
+    if(k6Format()) await flushK6(ctx,final);
   }
   return {
     get format(){return format;},
-    get seen(){return functional ? functionalRows : seen || Number(format==='k6-csv' && k6.pendingRequests);},
+    get seen(){return functional ? functionalRows : seen || Number(k6.pendingRequests || pendingK6Point());},
     get lastChange(){return lastChange;},get paused(){return paused;},
     pause(){paused=true;}, resume(){paused=false;lastChange=Date.now();}, setPace(ms:number){if(!Number.isFinite(ms)||ms<0)throw new RangeError('Replay pace must be nonnegative');paceMs=ms;},
     async poll(ctx:LifecycleContext,final=false,firstChunkOnly=false):Promise<void> {
@@ -235,12 +283,22 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       if(!path){if(final)throw new Error('Replay input pattern matched no nonempty file');return;}
       let st;try{st=await stat(path);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT'&&!final)return;throw e;}
       if(!st.isFile())throw new Error('Replay input must be a file');
-      const id=`${st.dev}:${st.ino}`;if(identity && (identity!==id||st.size<offset)){if(format==='k6-csv'){await flushK6(ctx,true);k6=new K6Results();}offset=0;pending='';format=undefined;xml=undefined;header=undefined;countOmittedConnect=false;gatlingLegacy=false;decoder=new StringDecoder('utf8');}identity=id;
+      const id=`${st.dev}:${st.ino}`;
+      if(identity && (identity!==id||st.size<offset)){
+        if(format==='k6-json' || explicitK6 || (!format && pending.startsWith('{'))) {
+          pending+=decoder.end();
+          await drain(ctx,true);
+        } else if(format==='k6-csv') await flushK6(ctx,true);
+        if(k6Format()) k6=new K6Results();
+        offset=0;pending='';format=undefined;xml=undefined;header=undefined;countOmittedConnect=false;gatlingLegacy=false;decoder=new StringDecoder('utf8');
+      }
+      identity=id;
       if(st.size>offset){lastChange=Date.now(); const handle=await open(path,'r');try {const buffer=Buffer.alloc(65536);while(offset<st.size){if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,st.size-offset),offset);if(!bytesRead)break;offset+=bytesRead;pending+=decoder.write(buffer.subarray(0,bytesRead));if(Buffer.byteLength(pending)>MAX_PENDING)throw new Error('Replay buffer limit exceeded');await drain(ctx,false,final);if(firstChunkOnly)break;}}finally{await handle.close();}}
       if(ordered && format==='csv') endRead();
       if (final) {
         pending+=decoder.end();
         await drain(ctx,true);
+        if (!seen && (format==='k6-json' || explicitK6)) throw new Error('No k6 http_req_duration points in JSON replay');
         if (needsSidecar) {
           for (const row of await readUntimedSidecar(path)) {
             await send(ctx,{kind:'replay-untimed',timestamp:row.timestamp*1000,evidenceAvailability:'unavailable',row});
@@ -331,6 +389,7 @@ export const replayExecutors: Record<string,LifecycleModule> = {
     const groups=new Map<string,Record<string,unknown>>();let groupBytes=0;
     const tail=settings.tail===true, timeout=durationMs(settings['results-timeout']??'1s'), start=Date.now(), wait=durationMs(settings['wait-for-file']??'1s');let finished=false;
     const sideContext=(ctx:LifecycleContext):LifecycleContext=>({...ctx,async emit(event){
+      if(side?.format==='k6-json') throw new Error('k6 JSON points cannot serve as an errors-file');
       if(event.kind==='replay-error' || event.kind==='failed-exchange'){await ctx.emit(event);return;}
       if(event.kind==='replay-aggregate')throw new Error('errors-file contains KPI rows');
       if(event.kind==='observation' && event.outcome==='passed')return;
