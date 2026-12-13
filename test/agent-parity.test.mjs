@@ -78,6 +78,9 @@ test('contributor entry points route feature work to the same parity rules',asyn
 });
 
 test('YAML compatibility guidance reaches contributors, agents and reviewers',async()=>{
+  const skill=await read('agent-skill/SKILL.md');
+  for(const term of ['camelCase','kebab-case','nested fields','both spellings','equal values','user data','third-party'])
+    assert.ok(skill.includes(term),'Operator skill must explain '+term);
   for(const file of ['AGENTS.md','CONTRIBUTING.md','.cursor/rules/feature-parity.mdc','.github/pull_request_template.md']){
     const source=await read(file);
     for(const term of ['camelCase','kebab-case','duplicate','same mapping','literal','third-party','schema','editor','client','documentation'])
