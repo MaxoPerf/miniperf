@@ -486,7 +486,8 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
             const access=names.length?options.toolAccess!(names):undefined;
             // Text checks need no live page or click authority.
-            const page=await options.live?.evidence(instruction,sequence?.every(k=>k==='assertText')?'assert':ai.action);
+            const textChecks=sequence?.[0]==='click'?sequence.length-1:0;
+            const page=await options.live?.evidence(instruction,sequence?.every(k=>k==='assertText')?'assert':ai.action,textChecks);
             shared=!!page;
             progress('inferring');
             session.checkSource();
@@ -503,7 +504,10 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
           }
           const resolved = scheduledActions?lockedActions.parse(scheduledActions):validate(output,instruction,where);
           checkIntent(resolved);
-          if(shared&&resolved.length!==1) throw Error(where+': expected one live target');
+          // Only an explicit sequence can authorize additional checks on this observation.
+          if(shared&&(!('click' in resolved[0])||(!sequence&&resolved.length!==1)||
+             resolved.slice(1).some(step=>!('assertText' in step))))
+            throw Error(where+': expected one live target');
           progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
           compiled = {id,sourceHash:inputHash??'',provider:provenance,outputHash:hash(answer?[resolved,answer]:resolved),actions:resolved,...(answer?{answer}:{})};
         }

@@ -2080,7 +2080,21 @@ MiniPerf asks the compiler once for the list. It checks the number, order and ki
 
 The list accepts 1–40 entries from `click`, `type`, `assertText` (also `assert-text`), `press`, `wait` and `go`. Use a reader supporting journey project schema 1.4.0. Generated values and targets can still change. Review them separately, especially when two checks share a kind. For exact targets and text, use a reviewed `compiled` list. Keep the scalar `action: assert` when the compiler may decide how many text checks to generate.
 
-Use the action list in auto, compiled or compile-on-run mode without `ai.input` or `ai.compiled`. Runtime decisions use a single action. During live compilation, one click or a list of text checks can be resolved together. For mixed sequences, compile without `--live` or split the instruction at the page change.
+Use the action list in auto, compiled or compile-on-run mode without `ai.input` or `ai.compiled`. Runtime decisions use a single action. With `--live`, a list can contain text checks alone or start with one click followed by up to 39 text checks. Split additional clicks into separate instructions so each one uses a fresh observation. Compile other sequences without `--live`.
+
+For a live run against the example server, replace the AI step in the example with this one. Start the instruction with an explicit click and supply the selectors and expected text for the checks.
+
+```yaml
+- id: receipt
+  ai:
+    mode: compile-on-run
+    action: [click, assertText, assertText]
+    instruction: >-
+      Click Reserve book, then check that output#status reads Reserved
+      and button#reserve reads Reserve book.
+```
+
+Use [the live provider flags](#compile-against-a-live-browser) including `--share-page --allow-generated`. MiniPerf shares the eligible target names before the click. It validates the whole response before clicking and runs both checks locally without sending the resulting page to the compiler. An SDK compiler receives `page.targets` and `page.textChecks` (2 here). Return a list starting with `{click: selectedTarget}` using the exact role and name from the list, followed by two `assertText` actions. Check-only lists need `--allow-generated` and receive no page evidence.
 
 Start `node examples/journey/server.mjs` and run `node examples/journey/compile-on-run.mjs` in another terminal. Look for two successful runs with `calls` increasing from 1 to 2. No model key is required. The callback runs during compilation, before the virtual users start. To decide from a live observation during each iteration, use runtime mode.
 

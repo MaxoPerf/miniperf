@@ -335,3 +335,20 @@ test('compile providers return repeated text checks with ordered fallback select
   assert.match(JSON.stringify(calls[0].messages),/ordered alternatives/);
   await assert.rejects(provider.compile('Check status'),/invalid_response/);
 });
+
+test('live target and repeated text checks share a single constrained response',async t=>{
+  const checks=[{assertText:{css:'h1',expected:'Cart'}},
+    {assertText:{locators:[{by:'id',value:'cart'},{by:'css',value:'h1'}],expected:'Cart'}}];
+  const target={role:'button',name:'Reserve'};
+  const {options,calls}=await fixture(t,n=>({target:{id:n===4?'t9':'t1',
+    checks:n===2?[checks[0]]:n===3?[checks[0],{click:target}]:checks}}));
+  const provider=createProvider(options);
+  const generate=()=>provider.compile('Click Reserve and check Cart twice',undefined,{targets:[target],textChecks:2});
+  assert.deepEqual(await generate(),[{click:target},...checks]);
+  assert.equal(calls.length,1);
+  const shape=calls[0].response_format.json_schema.schema.properties.target.properties;
+  assert.deepEqual(shape.id.enum,['t1','unresolved']);
+  assert.equal(shape.checks.minItems,2);
+  assert.equal(shape.checks.maxItems,2);
+  for(let i=0;i<3;i++)await assert.rejects(generate(),/invalid_response/);
+});

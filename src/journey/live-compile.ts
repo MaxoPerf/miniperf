@@ -20,7 +20,7 @@ import {browserConfiguration,fields,list,only,type Fields,type Project} from './
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 
 type Target={role:'button'|'link';name:string};
-export type LiveEvidence={targets:Target[]};
+export type LiveEvidence={targets:Target[];textChecks?:number};
 type Settings={
   evaluateRuntime?:boolean;evaluator?:Evaluator;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;checkSource:()=>void;
@@ -99,8 +99,8 @@ export function liveDriver(bundle:Project,options:Settings){
           runtimeSteps.push(step);
         }else if(Array.isArray(ai.action)){
           const sequence=actionSequence(ai,ai.mode??step.mode,key)!;
-          if(!sequence.every(kind=>kind==='assertText')&&!(sequence.length===1&&sequence[0]==='click'))
-            throw Error('Live compilation accepts one click or text checks. Compile mixed action sequences without --live.');
+          if(!sequence.every((kind,i)=>kind==='assertText'||(i===0&&kind==='click')))
+            throw Error('Live compilation accepts an optional initial click followed by text checks. Compile other sequences without --live.');
         }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act'&&ai.action!=='assert')throw unsupported();
       }
       if(['scriptEval','storeEval','assertEval'].some(k=>step.action===k||Object.hasOwn(step,k))) {
@@ -208,7 +208,7 @@ export function liveDriver(bundle:Project,options:Settings){
       choice={element:selected.element,target,id:selected.id,page:current};
       return {actions:[{click:target}],answer};
     },
-    async evidence(instruction:string,intent?:unknown):Promise<LiveEvidence|undefined>{
+    async evidence(instruction:string,intent?:unknown,textChecks=0):Promise<LiveEvidence|undefined>{
       if(intent==='assert'){
         if(!options.allowGenerated)throw Error('Review generated checks before enabling --allow-generated.');
         return;
@@ -227,7 +227,7 @@ export function liveDriver(bundle:Project,options:Settings){
         if(elements.length!==1) throw Error('Ambiguous or changed live target');
         handles.push(elements[0]);
       }
-      return {targets:structuredClone(targets)};
+      return {targets:structuredClone(targets),...(textChecks?{textChecks}:{})};
     },
     async execute(step:Fields,path:string,generated=false,suggest=false){
       if(generated&&!options.allowGenerated) throw Error('Review cached generated actions before enabling --allow-generated.');

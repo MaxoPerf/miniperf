@@ -351,7 +351,7 @@ live('text-only compilation can return repeated checks without observing or clic
   assert.ok(!traffic.some(([p])=>p==='/cart'));
 });
 
-live('ordered text checks keep page evidence private and mixed live sequences fail before traffic',async t=>{
+live('ordered text checks keep page evidence private and two live clicks fail before traffic',async t=>{
   const {file,options,traffic}=await fixture(t,{id:'confirmed',ai:{
     action:['assertText','assert-text'],instruction:'Check the two Duplicate labels'
   }});
@@ -363,11 +363,66 @@ live('ordered text checks keep page evidence private and mixed live sequences fa
   }};
   const settings={...options,allowGenerated:true,compileProvider:provider};
   const source=await readFile(file,'utf8');
-  await writeFile(file,source.replace('assertText','click'));
+  await writeFile(file,source.replace('assertText','click').replace('assert-text','click'));
   await assert.rejects(compileJourney(file,settings),/without --live/);
   assert.equal(traffic.length,0);
   assert.equal(calls,0);
   await writeFile(file,source);
   await compileJourney(file,settings);
   assert.equal(calls,1);
+});
+
+live('one observed click can precede repeated checks without sharing the destination',async t=>{
+  const {file,lock,root,options,traffic}=await fixture(t,{id:'confirmed',ai:{
+    action:['click','assertText','assert-text'],instruction:'Click Reserve then verify Cart in h1 twice'
+  }});
+  const click={click:{role:'button',name:'Reserve'}};
+  const checks=[{assertText:{css:'h1',expected:'Cart'}},
+    {assertText:{locators:[{by:'id',value:'missing'},{by:'css',value:'h1'}],expected:'Cart'}}];
+  const calls=[];
+  let actions=[click,checks[0],click];
+  const settings={...options,allowGenerated:true,compileProvider:{async compile(prompt,tools,page){
+    calls.push(page);
+    return actions;
+  }}};
+  await assert.rejects(compileJourney(file,settings),/share-page/);
+  assert.equal(calls.length,0);
+  settings.sharePage=true;
+  await assert.rejects(compileJourney(file,settings),/expected action sequence/);
+  assert.equal(traffic.filter(([p])=>p==='/cart').length,0);
+  await assert.rejects(readFile(lock),{code:'ENOENT'});
+  actions=[click,...checks];
+  await compileJourney(file,settings);
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[1],{targets:[click.click,{role:'link',name:'Help'}],textChecks:2});
+  assert.deepEqual(parse(await readFile(lock,'utf8')).scenarios.shop.steps[0].actions,actions);
+  assert.equal(traffic.filter(([p])=>p==='/cart').length,1);
+  await runJourney(file,{frozen:true,signal:options.signal,trustTools:true,directory:join(root,'out')});
+  assert.equal(traffic.filter(([p])=>p==='/cart').length,2);
+});
+
+live('CLI compiles a fresh click and two checks with one local provider request',async t=>{
+  const {cli,traffic,lock}=await fixture(t,{id:'confirmed',ai:{
+    mode:'compile-on-run',action:['click','assertText','assertText'],
+    instruction:'Click Reserve then check Cart in h1 and body'
+  }});
+  const requests=[];
+  const checks=['h1','body'].map(css=>({assertText:{css,expected:'Cart'}}));
+  const server=createServer(async(req,res)=>{
+    let body='';
+    for await(const chunk of req)body+=chunk;
+    requests.push(JSON.parse(body));
+    const content=JSON.stringify({target:{id:'t1',checks}});
+    res.setHeader('content-type','application/json');
+    res.end(JSON.stringify({choices:[{message:{content}}]}));
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  await cli('--provider','local','--model','test','--endpoint','http://127.0.0.1:'+server.address().port+'/v1',
+    '--share-page','--allow-generated','--json');
+  assert.equal(requests.length,1);
+  assert.doesNotMatch(JSON.stringify(requests),/private-body|private-field|Duplicate/);
+  assert.deepEqual(parse(await readFile(lock,'utf8')).scenarios.shop.steps[0].actions,
+    [{click:{role:'button',name:'Reserve'}},...checks]);
+  assert.equal(traffic.filter(([p])=>p==='/cart').length,1);
 });

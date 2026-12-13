@@ -13,6 +13,9 @@ const selector = z.union([
   z.strictObject({ testId: text }),
   z.strictObject({ text }),
 ]);
+const cssCheck = z.strictObject({ assertText: z.strictObject({ css: text, expected: text }) });
+const locatorCheck = z.strictObject({ assertText: z.strictObject({ locators, expected: text }) });
+export const generatedTextCheck = z.union([cssCheck, locatorCheck]);
 const originalAction = z.union([
   z.strictObject({ go: text }),
   z.strictObject({ click: selector }),
@@ -33,14 +36,14 @@ const originalAction = z.union([
     ]),
   }),
   z.strictObject({ type: z.strictObject({ css: text, value: text }) }),
-  z.strictObject({ assertText: z.strictObject({ css: text, expected: text }) }),
+  cssCheck,
   z.strictObject({ press: z.strictObject({ css: text, key: text }) }),
 ]);
 const action = z.union([
   ...originalAction.options,
   z.strictObject({ click: z.strictObject({ locators }) }),
   z.strictObject({ type: z.strictObject({ locators, value: text }) }),
-  z.strictObject({ assertText: z.strictObject({ locators, expected: text }) }),
+  locatorCheck,
 ]);
 export const actions = z.array(action).min(1).max(maxCompiledActions);
 // A model may never emit an executable call. Only a source-owned instruction
