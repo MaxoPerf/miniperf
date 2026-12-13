@@ -173,7 +173,18 @@ If a worker cannot start, verify the approved IDs, workspace access and worker r
 
 The planner walks expanded steps, AI tool grants and hooks with `referencedToolNamespaces`. Each referenced namespace resolves through the project's server registry. The selected aliases join the ordinary tunnel requirements. Offline discovery uses the same server schema and opens no connection.
 
-The compiler can use an existing binding without launching a browser. Live compilation and execution share their operation's tunnel lifetime with tool registries. A per-user client resolves the alias to a validated origin, appends the fixed path and rejects redirects on every HTTP request. The declaration and version pin belong to the project. The actual origin is a launch input. Changing the server can change fresh tool results. The managed assignment guard still rejects project registries alongside tunnel grants.
+The compiler can use an existing binding without launching a browser. Live compilation and execution share their operation's tunnel lifetime with tool registries. A per-user client resolves the alias to a validated origin, appends the fixed path and rejects redirects on every HTTP request. The declaration and version pin belong to the project. The actual origin is a launch input. Changing the server can change fresh tool results. A managed tunnel binding alone cannot enable project tools.
+
+### Verify a worker resource grant
+
+The development supervisor can exercise a separately reviewed, fixed MCP resource read on one worker. The hosted registration API still rejects project tools. The worker contract is internal. Keep it out of YAML, user CLI arguments, agent prompts and saved project configuration.
+
+1. Inspect the frozen bytes and check `plan.permissions`, `plan.mcpResources` and the selected tunnel destinations. A complete review identifies every method, server version, worker use and required evaluation lookup. Only worker reads are eligible here.
+2. The trusted supervisor supplies the reviewed resource digest alongside the project revision, canonical HTTPS origins, run ID, worker ID and expiry. MiniPerf consumes the private envelope once, checks the identity against the assignment and compares the bound origins and source revision before preparation.
+3. After resolving the frozen lock, MiniPerf rechecks the revision and reconstructs the resource summary from the exact executable steps. A missing summary, changed digest, runtime evaluator, shared state coordinator, worker partition, secret binding, local override or expired grant stops the run. The grant deadline also bounds work in progress.
+4. Only the per-user registry for those verified reads is enabled. Browser paths, scripts, hooks and arbitrary tools receive no extra authority. The server version and returned resource URI must still match. Direct steps and scheduled calls execute in order. A scheduled call retains its argument and method checks.
+
+Run `node --test test/journey-resource-grant.test.mjs` after building the checkout. The HTTPS fixture needs OpenSSL. It verifies both reads, rejects substituted assignments before network access and checks that the result text stays out of console output. A matching digest does not authorize delivery to an AI provider.
 
 ### Follow a workspace tunnel into the worker
 

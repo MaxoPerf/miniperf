@@ -9,7 +9,40 @@ import {Socket} from 'node:net';
 import {parseScenarioManifest} from '../scenario-manifest.js';
 import type {Project} from './project.js';
 
-export interface Assignment {shared?:SharedBinding;trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
+// Supplied only by the trusted supervisor after project and destination review.
+export interface ResourceGrant {
+  version:1; runId:string; runnerId:string; revision:string; sha256:string;
+  origins:Record<string,string>; expiresAtMs:number;
+}
+
+function parseResourceGrant(value:unknown):ResourceGrant{
+  const invalid=()=>Error('Invalid managed MCP resource grant');
+  if(!value||typeof value!=='object'||Array.isArray(value))throw invalid();
+  const keys=['version','runId','runnerId','revision','sha256','origins','expiresAtMs'];
+  if(Reflect.ownKeys(value).length!==keys.length||
+      keys.some(key=>!Object.getOwnPropertyDescriptor(value,key)?.enumerable||
+        !Object.hasOwn(Object.getOwnPropertyDescriptor(value,key)!,'value')))throw invalid();
+  const {version,runId,runnerId,revision,sha256,origins,expiresAtMs}=value as ResourceGrant;
+  const digest=(item:unknown)=>typeof item==='string'&&/^[a-f0-9]{64}$/.test(item);
+  if(version!==1||typeof runId!=='string'||typeof runnerId!=='string'||!digest(revision)||!digest(sha256)||
+    !Number.isSafeInteger(expiresAtMs)||expiresAtMs<=Date.now()||expiresAtMs-Date.now()>2147483647)throw invalid();
+  try{return {version,runId,runnerId,revision,sha256,origins:parseTunnelOrigins(origins),expiresAtMs};}
+  catch{throw invalid();}
+}
+
+export function takeResourceGrant(){
+  const raw=process.env.MAXOPERF_MCP_RESOURCE_GRANT;
+  delete process.env.MAXOPERF_MCP_RESOURCE_GRANT;
+  if(raw===undefined)return;
+  try{
+    if(Buffer.byteLength(raw)>9216)throw Error();
+    const grant=parseResourceGrant(JSON.parse(raw));
+    if(JSON.stringify(grant)!==raw)throw Error();
+    return grant;
+  }catch{throw Error('Invalid managed MCP resource grant');}
+}
+
+export interface Assignment {resourceGrant?:ResourceGrant;shared?:SharedBinding;trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
 
 function validate(assignment:Assignment) {
   if(assignment.shared!==undefined)validateShared(assignment.shared);
@@ -132,6 +165,9 @@ export function assignmentFromEnv():Assignment|undefined {
 export async function bindAssignment({plans,project}:Project,input:Assignment) {
   const {runId,runnerId,manifestPath,releasedAtUnixMs}=input;
   validate(input);
+  const resourceGrant=input.resourceGrant===undefined?undefined:parseResourceGrant(input.resourceGrant);
+  if(resourceGrant&&(resourceGrant.runId!==runId||resourceGrant.runnerId!==runnerId||
+    input.partition||input.shared||input.broker))throw Error('Incompatible managed MCP resource grant');
   const trace=input.trace===undefined?undefined:parseTraceConfig(input.trace);
   if(trace&&trace.tracestate!=='maxoperf='+runId) throw Error('Managed trace identity mismatch');
   const partition=input.partition&&{...input.partition};
@@ -156,7 +192,7 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
     }
   }
   await bindManifest(plans,manifestPath);
-  return {runId,runnerId,partition,shared,releasedAtUnixMs,broker:input.broker,trace};
+  return {runId,runnerId,partition,shared,releasedAtUnixMs,broker:input.broker,trace,...(resourceGrant&&{resourceGrant})};
 }
 
 export async function bindManifest(plans:Project['plans'],manifestPath:string){

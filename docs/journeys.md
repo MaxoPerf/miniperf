@@ -713,7 +713,7 @@ await runJourney('mcp-tunnel.yaml', {
 
 To let a compiler consult the resource, declare `ai: true` on the method and include `tools: [inventory.policy]` on the AI step. Pass the same tunnel and trust options to `compileJourney` with your compiler, or use `--tunnel stock=STOCK --trust-tools` with a CLI compiler provider. For a required runtime lookup, use `tools: [{call: inventory.policy}]`. Review what the provider will receive. Frozen replay can still contact the server and read fresh data.
 
-Use an HTTPS origin or loopback HTTP. The fixed path accepts letters, digits, underscores, dots, tildes, hyphens and slash separators. Redirects, traversal, query strings, custom headers and credentials are rejected. Only use a server you trust. Binding a ready origin opens no public port. Managed workers still reject project tool execution. For compiler-only tools, review a separate frozen copy before cloud transfer.
+Use an HTTPS origin or loopback HTTP. The fixed path accepts letters, digits, underscores, dots, tildes, hyphens and slash separators. Redirects, traversal, query strings, custom headers and credentials are rejected. Only use a server you trust. Binding a ready origin opens no public port. The hosted API still rejects project tools. The [worker qualification path](journey-internals.md#verify-a-worker-resource-grant) covers fixed reads with a separate supervisor grant. For compiler-only tools, review a separate frozen copy before cloud transfer.
 
 ## Read an MCP resource
 

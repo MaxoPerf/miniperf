@@ -9,7 +9,7 @@ import {parseArgs} from 'node:util';
 import {resolve,dirname,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {takeBroker} from './broker.js';
-import {assignmentFromEnv,readManagedSecrets,takePublicEnv,takeTunnelOrigins} from './managed.js';
+import {assignmentFromEnv,readManagedSecrets,takePublicEnv,takeResourceGrant,takeTunnelOrigins} from './managed.js';
 import {planJourney,compileJourney,runJourney} from './api.js';
 import {createProvider} from './provider.js';
 
@@ -69,6 +69,7 @@ export async function journeyCommand(command:string,args:string[]) {
   const secretFd=process.env.MAXOPERF_SECRET_FD;
   delete process.env.MAXOPERF_SECRET_FD;
   if(secretFd!==undefined&&secretFd!=='3')throw Error('Invalid managed secret descriptor');
+  const resourceGrant=takeResourceGrant();
   const tunnelOrigins=takeTunnelOrigins();
   const publicEnv=takePublicEnv();
   const str={type:'string'} as const, flag={type:'boolean'} as const;
@@ -83,18 +84,22 @@ export async function journeyCommand(command:string,args:string[]) {
   if(v['evaluate-runtime']&&(command!=='compile'||!v.live)) throw Error('Use --evaluate-runtime with compile --live');
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
   if(v.ask&&(command!=='compile'||!v.live)) throw Error('Use --ask with compile --live');
-  if(v.help&&!secretFd&&!tunnelOrigins){console.log(help);return 0;}
+  if(v.help&&!secretFd&&!tunnelOrigins&&!resourceGrant){console.log(help);return 0;}
   if(positionals.length>1) throw Error('Expected one project file');
   const file=resolve(positionals[0]??'miniperf.yaml');
   const broker=takeBroker();
   const assignment=command==='run'?assignmentFromEnv():undefined;
   if(secretFd&&broker)throw Error('Managed secret bindings cannot be used with a runtime broker');
-  if(assignment?.shared||publicEnv||broker||secretFd||tunnelOrigins||(assignment&&v.tunnel)){
+  if(resourceGrant||assignment?.shared||publicEnv||broker||secretFd||tunnelOrigins||(assignment&&v.tunnel)){
     // Public bindings and broker grants are reviewed together. Permit output
     // and worker controls, never a local override of the reviewed inputs.
     const allowed=['frozen','json','plain','progress','output','worker-partition'];
     if(!assignment||!v.frozen||Object.keys(v).some(name=>!allowed.includes(name)))
       throw Error('Managed public environment, secret bindings, tunnel origins or runtime broker require an isolated frozen assignment');
+    if(resourceGrant){
+      if(secretFd||broker||!tunnelOrigins)throw Error('Incompatible managed MCP resource grant');
+      assignment.resourceGrant=resourceGrant;
+    }
     if(broker)assignment.broker=broker;
   }
   if(v['worker-partition']!==undefined){

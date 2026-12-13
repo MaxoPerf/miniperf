@@ -1,3 +1,4 @@
+import {resourceReview} from './resource-review.js';
 import {runtimeTools} from './runtime-tools.js';
 import {scriptAccess} from './script-vars.js';
 import {connectShared} from './coordinator.js';
@@ -86,7 +87,7 @@ function checkShared(action:string,spec:Fields) {
 // Shared by the executor and the offline package inspector. Only examine
 // compiled actions here. Never resolve credentials, import tools or launch a driver.
 export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
-  options:{trustTools?:boolean;evaluator:boolean;workers:number;coordinated?:boolean;inspectToolStep?:(step:Fields)=>void}) {
+  options:{trustTools?:boolean;evaluator:boolean;workers:number;coordinated?:boolean;resourceReads?:boolean;inspectToolStep?:(step:Fields)=>void}) {
   const predicates=new Map<Fields,ReturnType<typeof condition>>();
   const sharedSteps=new Map<Fields,string>();
   const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
@@ -95,7 +96,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
   const browserUsers=new Set<Journey>();
   function requireTrust(kind:string,message:string){
     permissions.add(kind);
-    if(!options.trustTools) throw Error(message);
+    if(!options.trustTools&&!(kind==='tools'&&options.resourceReads)) throw Error(message);
   }
   if(project.tools||project.mcp) requireTrust('tools','Review project tools and enable --trust-tools to execute them');
   if(project.hooks) permissions.add('hooks');
@@ -179,9 +180,19 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const run={id:assignment?.runId??options.controls?.runId??randomUUID()};
   const partition=assignment?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
-  const {predicates,sharedSteps,total}=checkProject({project,plans},{
+  const grant=assignment?.resourceGrant;
+  const review=grant?resourceReview():undefined;
+  const {predicates,sharedSteps,total,permissions}=checkProject({project,plans},{
+    resourceReads:!!grant,inspectToolStep:review?.visit,
     trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',workers:partition.count,coordinated:!!assignment?.shared
   });
+  if(grant){
+    const checked=review?.inspect(project,permissions);
+    const remaining=grant.expiresAtMs-Date.now();
+    if(!checked||checked.sha256!==grant.sha256||checked.reads.some(read=>read.evidence)||
+      remaining<=0||remaining>2147483647)throw Error('Invalid or expired managed MCP resource grant');
+    signal=AbortSignal.any([signal,AbortSignal.timeout(remaining)]);
+  }
   await mkdir(options.directory,{recursive:true});
   const writer=await LdjsonWriter.create({directory:options.directory,
     runnerId:assignment?.runnerId,kpiFormat:assignment?'managed-v1':'saved'});
@@ -198,7 +209,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     }
     const cookies=new Map<string,string>();
     let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
-    const tools=options.trustTools?createTools(project,root,signal,options.tunnel):undefined;
+    const tools=options.trustTools||grant?createTools(project,root,signal,options.tunnel):undefined;
     let scope:Fields={};
     const resolve=(value:unknown)=>interpolate(value,scope);
     let iterationNumber=1;

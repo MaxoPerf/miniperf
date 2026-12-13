@@ -5,6 +5,10 @@ import {displayNames} from './display-names.js';
 
 async function main(argv: string[]): Promise<number> {
   const first=argv[0];
+  if(process.env.MAXOPERF_MCP_RESOURCE_GRANT!==undefined&&first!=='run'){
+    delete process.env.MAXOPERF_MCP_RESOURCE_GRANT;
+    throw new CliArgumentError('Managed MCP resource grants require a frozen journey run');
+  }
   const positional=first&&!first.startsWith('-')&&/\.(?:ya?ml|json)$/i.test(first);
   if(positional&&(await import('./journey/dispatch.js')).isJourneyFile(first)){
     const {journeyCommand}=await import('./journey/cli.js');

@@ -140,6 +140,8 @@ values or third-party configuration. Repeat actions as separate list entries.
    Compare `resourceReview.sha256` with `plan.mcpResources.sha256` when present.
    Review worker reads separately from evidence sent to the evaluator.
    A matching digest grants no permission to connect, upload or execute.
+   Never construct worker grants or pass supervisor environment variables
+   to a local test. Hosted registration still rejects project tools.
    Use `project_freeze` only with write access, the same revision, a new workspace
    directory and client confirmation. Inspect the resulting frozen revision.
    Runtime AI remains active and still needs approval. Neither tool runs a test.

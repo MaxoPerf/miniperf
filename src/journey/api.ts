@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {resourceReview} from './resource-review.js';
 import {prepareDatasets} from './variables.js';
 import {runtimeInstruction,runtimeNode} from './runtime-step.js';
@@ -186,6 +187,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       throw Error('Project revision mismatch. Review the current project before running.');
   }
   if(options.assignment&&options.scenario!==undefined) throw Error('Managed runs require all assigned scenarios');
+  const sourceRevision=options.assignment?.resourceGrant!==undefined?previewJourneyBundle(path).revision:undefined;
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   if(options.assignment?.partition!==undefined&&(!options.frozen||options.browsers!==undefined))
     throw Error('Worker partitions require frozen replay with project browsers');
@@ -193,18 +195,21 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // workers must never invoke local tunnel factories.
   const tunnels=options.assignment&&options.tunnels!==undefined?parseTunnelOrigins(options.tunnels):options.tunnels;
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
-  const overrides=!options.frozen||options.trustTools||options.provider||options.runtimeProvider||
+  const grant=assignment?.resourceGrant;
+  const localOverrides=!options.frozen||options.trustTools||options.provider||options.runtimeProvider||
     options.freeRuntime||options.compileProvider||options.browsers||options.directives||options.profile||options.allowGenerated||
-    options.debug||bundle.project.tools||bundle.project.hooks||bundle.project.mcp;
+    options.debug||bundle.project.hooks;
+  const overrides=localOverrides||bundle.project.tools||bundle.project.mcp;
   // A managed secret must only enter deterministic replay. In particular,
   // debug callbacks receive the entire scope and live AI can observe the page.
   const runtime=bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'));
   if(assignment?.shared&&overrides)throw Error('Shared coordinator requires isolated frozen replay');
-  if(assignment&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
+  if(assignment&&!grant&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
     throw Error('Managed secrets require isolated frozen replay without AI providers, tools, debug or project overrides');
-  // Tunnel bindings populate variables only. The broker still authorizes each
-  // runtime step against the actual page origin, independently of this map.
-  if(assignment&&tunnels&&(overrides||(runtime&&!assignment.broker)))
+  if(grant&&(localOverrides||assignment.broker||runtime||Object.keys(options.secrets??{}).length||
+    !isDeepStrictEqual(grant.origins,tunnels)||sourceRevision!==grant.revision))
+    throw Error('Incompatible managed MCP resource grant');
+  if(assignment&&tunnels&&!grant&&(overrides||(runtime&&!assignment.broker)))
     throw Error('Managed tunnel origins require isolated frozen replay and a managed broker for runtime AI');
   if(assignment?.broker&&(overrides||(assignment.partition&&assignment.releasedAtUnixMs===undefined)))
     throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
@@ -243,6 +248,8 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     }
     await writeFile(join(directory,'project.revision'),revision,{flag:'wx',mode:0o600});
   }
+  if(grant&&previewJourneyBundle(path).revision!==grant.revision)
+    throw Error('Project changed after managed MCP resource grant');
   let replayBindings=tunnels;
   if(sourceTools.size&&tunnels){
     const used=new Set(bundle.plans.flatMap(plan=>tunnelNames(bundle,plan,options.profile)));
