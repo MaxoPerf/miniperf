@@ -1,6 +1,8 @@
 """Exercise the shipped container and its offline checkout recording."""
 
+import hashlib
 import json
+from pathlib import Path
 import subprocess
 import sys
 import uuid
@@ -22,6 +24,22 @@ def qualify(image):
         uid = int(docker(*options, "--entrypoint", "id", image, "-u"))
         if uid == 0:
             raise RuntimeError("The standalone runner started as root")
+        def read(path):
+            return docker(*options, "--entrypoint", "cat", image, "/opt/runtime/" + path)
+        receipt = json.loads(read("runtime.json"))
+        if receipt["sourceLockSha256"] != hashlib.sha256(Path("package-lock.json").read_bytes()).hexdigest():
+            raise ValueError("Image was built from another source lock")
+        lock = read("package-lock.json") + "\n"
+        if receipt["runtimeLockSha256"] != hashlib.sha256(lock.encode()).hexdigest():
+            raise ValueError("Production lock does not match the receipt")
+        installed = json.loads(read("node_modules/.package-lock.json"))["packages"]
+        for name in ("@maxoperf/miniperf", "@maxoperf/miniperf-sdk"):
+            path = "node_modules/" + name
+            expected = receipt["packages"][name]["integrity"]
+            if not expected.startswith("sha512-") or any(
+                packages[path]["integrity"] != expected for packages in (installed, json.loads(lock)["packages"])
+            ):
+                raise ValueError(f"Unverified npm integrity for {name}")
         docker(*options, "--workdir", "/opt/miniperf", "--entrypoint", "node", image,
                "--input-type=module", "-e", """
             import {Client} from '@modelcontextprotocol/sdk/client/index.js';
@@ -48,7 +66,7 @@ def qualify(image):
             if (observed["filter"], summary["count"], summary["p95Ms"]) != (outcome, count, p95):
                 raise ValueError(f"{outcome} inspection returned {observed}")
             views[outcome] = {"count": count, "p95Ms": p95}
-        return {"configuration": {"uid": uid, "network": "none", "rootfs": "read-only"},
+        return {"runtime": receipt, "configuration": {"uid": uid, "network": "none", "rootfs": "read-only"},
                 "criteria_exit": 3, "views": views}
     finally:
         docker("volume", "rm", volume)

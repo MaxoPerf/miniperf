@@ -17,3 +17,13 @@
 packages/sdk/dist/
 packages/sdk/node_modules/
 packages/sdk/test/
+!README.md
+!docs/
+!docs/**
+!native/
+!native/dotnet/
+!native/dotnet/*.cs
+!native/dotnet/*.csproj
+!native/dotnet/packages.lock.json
+!scripts/
+!scripts/locked-runtime.mjs

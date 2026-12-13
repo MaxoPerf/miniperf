@@ -122,3 +122,18 @@ The [Linux native workflow](https://github.com/MaxoPerf/miniperf/blob/fa1c12684e
 A normal CLI run loads the bundled module classes and CLI aliases before the machine, personal, and project configuration. The default executor is JMeter. Linux monitoring collects CPU, memory, network, disk, engine-loop and connection metrics. Use `-lint` to inspect the effective configuration in the artifact directory. Use `-n` to start with project inputs alone.
 
 Local JMeter runs load four default properties into the JVM. The values for `jmeter.save.saveservice.autoflush`, `jmeter.save.saveservice.connect_time`, and `jmeterengine.force.system.exit` are `true`. The value for `summariser.name` is an empty string. Set these names as literal keys under `modules.jmeter.properties` to override them. The native adapter stages supported plugins selected by the workload or explicitly listed under `modules.jmeter.plugins`.
+
+## Verify the runtime used in an image
+
+After `npm ci` and `npm run build`, create a clean installation from the same checkout.
+
+```sh
+node scripts/locked-runtime.mjs ./runtime-check
+docker build -t miniperf:local .
+docker run --rm --network none --entrypoint cat miniperf:local /opt/runtime/runtime.json > image-runtime.json
+cmp runtime-check/runtime.json image-runtime.json
+```
+
+Use a new directory. The script packs the CLI and SDK and installs production dependencies offline with lifecycle scripts disabled. A missing cache entry stops the build. Run `npm ci` on a connected build machine to populate its cache.
+
+The receipt contains SHA-512 integrity values for both npm archives and SHA-256 digests for the source and production lockfiles. Build from a clean checkout with matching Node and npm versions. Keep the receipt and archives with the immutable image digest. Compare receipts before accepting a managed runner build, then verify the installed files and run the workload checks. A receipt alone cannot establish who built the image.
