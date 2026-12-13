@@ -120,11 +120,23 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
 }
 export type Project=ReturnType<typeof readProject>;
 
-export function countSteps(steps:unknown[]):number {
+export const sharedFields:Record<string,string[]>={
+  publish:['name','value'],await:['variable','timeout','timeoutMs'],
+  increment:['name','by'],push:['queue','value'],pop:['queue','timeout','timeoutMs'],
+  barrier:['name','count','timeout','timeoutMs']
+};
+
+export function coordination(project:Project['project'],hasSharedAction:boolean){
+  return hasSharedAction||Object.hasOwn(project.variables??{},'shared')?{coordination:'shared-v1' as const}:{};
+}
+
+export function countSteps(steps:unknown[],visit?:(row:Fields)=>void):number {
+  const count=(items:unknown[])=>countSteps(items,visit);
   return steps.reduce<number>((total,step)=>{
     const row=fields(step,'step');
-    if(row.if!==undefined) return total+countSteps(list(row.then,'then'))+countSteps(list(row.else??[],'else'));
-    if(row.transaction!==undefined||row.repeat!==undefined||row['for-each']!==undefined) return total+countSteps(list(row.steps??row.do,'steps'));
+    if(row.if!==undefined) return total+count(list(row.then,'then'))+count(list(row.else??[],'else'));
+    if(row.transaction!==undefined||row.repeat!==undefined||row['for-each']!==undefined) return total+count(list(row.steps??row.do,'steps'));
+    visit?.(row);
     return total+1;
   },0);
 }
@@ -145,5 +157,9 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
 }
 
 export function summarizeProject(bundle:Project) {
-  return bundle.plans.map(({name,browsers,concurrency,pacing,steps})=>({name,browsers,concurrency,...pacing,steps:countSteps(steps)}));
+  return bundle.plans.map(({name,browsers,concurrency,pacing,steps})=>{
+    let shared=false;
+    const count=countSteps(steps,row=>{shared ||= Object.keys(sharedFields).some(key=>Object.hasOwn(row,key));});
+    return {name,browsers,concurrency,...pacing,steps:count,...coordination(bundle.project,shared)};
+  });
 }

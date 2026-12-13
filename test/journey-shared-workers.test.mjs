@@ -114,6 +114,39 @@ test('one failed user interrupts its sibling and remote queue readers',unix,asyn
 test('shared plans keep a single-worker fleet ceiling without a managed coordinator',async t=>{
   const {inspectFrozenPlan}=await import('../dist/journey/api.js');
   const plan=await inspectFrozenPlan(resolve('examples/journey/shared-workers.yaml'),t.signal);
+  assert.equal(plan.coordination,'shared-v1');
+  const args=[cli,'plan',resolve('examples/journey/shared-workers.yaml')];
+  const options={signal:t.signal,timeout:30000};
+  const {stdout}=await exec(process.execPath,args,options);
+  assert.match(stdout,/Shared state .*one managed worker/);
+  const json=await exec(process.execPath,[...args,'--json'],options);
+  assert.equal(JSON.parse(json.stdout).scenarios[0].coordination,plan.coordination);
   assert.equal(plan.users,2);
   assert.equal(plan.maxWorkers,1);
+});
+
+test('inspection distinguishes shared state from literal payload keys and one-user limits',async t=>{
+  const {planJourney,packJourney,previewJourneyBundle,inspectFrozenJourneyBundle}=await import('@maxoperf/miniperf');
+  const root=await mkdtemp(resolve('.shared-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const file=join(root,'shop.yaml');
+  for(const [name,variables,step,expected] of [
+    ['declared',{shared:{item:'private-value'}},{assert:true},'shared-v1'],
+    ['nested',{}, {if:false,then:[{repeat:2,steps:[{push:{queue:'private-orders',value:1}}]}]},'shared-v1'],
+    ['literal',{}, {request:{url:'https://example.invalid/',method:'POST',body:{push:'private-value'}}},undefined],
+    ['single',{}, {assert:true},undefined]
+  ]){
+    const users=name==='single'?1:2;
+    await writeFile(file,stringify({variables,execution:[{scenario:'shop',concurrency:users,iterations:1}],
+      scenarios:{shop:{steps:[step]}}}));
+    const scenario=planJourney(file)[0];
+    assert.equal(scenario.coordination,expected,name);
+    const {revision}=previewJourneyBundle(file);
+    const output=join(root,name+'.json');
+    await packJourney(file,output,revision);
+    const {plan}=await inspectFrozenJourneyBundle(output,revision);
+    assert.equal(plan.coordination,expected,name);
+    assert.equal(plan.maxWorkers,expected?1:users,name);
+    assert.doesNotMatch(JSON.stringify({scenario,plan}),/private-/);
+  }
 });

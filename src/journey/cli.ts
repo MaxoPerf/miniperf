@@ -130,6 +130,7 @@ export async function journeyCommand(command:string,args:string[]) {
       (s.rampMs?' · ramp '+s.rampMs+' ms':'')+
       (s.durationMs?' · duration '+s.durationMs+' ms':'')+
       (s.arrivalRate?' · '+s.arrivalRate+' starts/s':'')+' · '+s.browsers.join(', '));
+      if(s.coordination) console.log('  Shared state · use one managed worker or an explicit SDK coordinator across partitions');
       if(s.tunnels?.length) console.log('  Required tunnels · '+s.tunnels.join(', '));
       if(s.runtimeAI){
         const {initialDecisions,peakDemand,perIteration}=s.runtimeAI;

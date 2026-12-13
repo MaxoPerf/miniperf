@@ -16,7 +16,7 @@ import {LdjsonWriter} from '../ldjson.js';
 import type {SampleObservation} from '../results.js';
 import {condition} from './conditions.js';
 import {isObject} from '../plan.js';
-import {browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
+import {sharedFields,browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
 import {assign,createVariables,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
 import {createTools} from './tools.js';
 import {checkedRequest} from './http.js';
@@ -62,12 +62,6 @@ export function mergeHeaders(...sources:unknown[]) {
   }
   return result;
 }
-const sharedFields:Record<string,string[]>={
-  publish:['name','value'],await:['variable','timeout','timeoutMs'],
-  increment:['name','by'],push:['queue','value'],pop:['queue','timeout','timeoutMs'],
-  barrier:['name','count','timeout','timeoutMs']
-};
-
 function sharedTimeout(spec:Fields) {
   if (spec.timeout!==undefined && spec.timeoutMs!==undefined) throw Error('Use either timeout or timeoutMs');
   return positive(spec.timeoutMs??resolvedDuration(spec.timeout??'30s','shared timeout'),'timeoutMs',2147483647);

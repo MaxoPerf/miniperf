@@ -70,7 +70,10 @@ Use the same frozen project and identical initial JSON values on every partition
 Omit tools and hooks. Keep the coordinator socket in a private directory, give each
 worker its own single-use token and never log it. Close the coordinator in `finally`.
 After a disconnect, inspect the outcome before retrying. A queue item may already
-have been consumed. Respect the managed plan's worker limit.
+have been consumed. Inspect each scenario's `coordination` in `project_validate`
+and check `plan.coordination` in the frozen archive. For `shared-v1`, select one
+managed worker. Keep the requested user count. A low `maxWorkers` alone does
+not identify a shared journey.
 
 ## Coordinate workers across hosts
 
