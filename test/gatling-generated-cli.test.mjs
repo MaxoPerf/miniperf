@@ -120,7 +120,7 @@ test('generated Gatling CLI executes ordered HTTP, measured transactions and a f
 
 test('generated Gatling CLI caps timed repeats at the requested load duration', live, async t => {
   const times=[];
-  const {code,output,artifacts}=await execute(t, {concurrency:1,'ramp-up':'1s','hold-for':'2s',throughput:4}, {
+  const {code,output,artifacts}=await execute(t, {concurrency:1,'ramp-up':'1s','hold-for':'2s',throughput:{local:4.75}}, {
     requests:['/paced'], 'think-time':'20ms',
   }, ['fail>0%, continue as failed'], (req,res)=>{times.push(Date.now());res.end('ready');});
   assert.equal(code,0,output);

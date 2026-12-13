@@ -1,3 +1,4 @@
+import {wholeRate} from '../whole-rate.js';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { validateHeaderName, validateHeaderValue } from 'node:http';
@@ -293,7 +294,7 @@ export async function generateGatlingSimulation(scenario: Obj, execution: Obj, f
   const inject = ramp ? `rampUsers(${users}).during(Duration.ofMillis(${ramp}L))` : `atOnceUsers(${users})`;
   let throttle = '';
   if (execution.throughput !== undefined) {
-    const rate = integer(execution.throughput, 'throughput', 1);
+    const rate = integer(wholeRate(execution.throughput), 'throughput', 1);
     if (!total) throw new Error('Gatling throughput requires ramp-up or hold-for');
     const start = ramp ? `reachRps(${rate}).in(Duration.ofMillis(${ramp}L))` : `jumpToRps(${rate})`;
     throttle = `.throttle(${start}, holdFor(Duration.ofMillis(${total}L)))`;

@@ -197,3 +197,14 @@ test('generated Gatling reports unknown and recursive includes and unsupported c
   assert.match(filter.output,/Unsupported Gatling retrieve-resources-regex.*BlackList and WhiteList/);
   assert.deepEqual(server.seen,[]);
 });
+
+test('Gatling truncates numeric rates but rejects fractional text and zero targets',async()=>{
+  const generate=throughput=>generateGatlingSimulation({requests:['https://example.test/']},
+    {throughput,'ramp-up':'250ms','hold-for':'1s'},[],{enabled:false});
+  const source=await generate(1.75);
+  assert.ok(source.includes('reachRps(1).in(Duration.ofMillis(250L))'));
+  assert.ok(source.includes('maxDuration(Duration.ofMillis(1250L))'));
+  assert.ok(source.includes('forever()'));
+  assert.equal(await generate('1'),source);
+  for(const rate of ['1.75',0.5,-1,Infinity]) await assert.rejects(generate(rate),/throughput/);
+});

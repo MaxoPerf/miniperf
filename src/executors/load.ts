@@ -1,3 +1,4 @@
+import {generatedTimer} from './load/jmeter-throughput.js';
 import {LocustWorkers} from './load/locust-workers.js';
 import {K6Exit} from './load/k6-exit.js';
 import {locustPlan,locustTask,locustHook} from './load/locust.js';
@@ -15,7 +16,7 @@ import { MqttCheckResults } from './load/jmeter-mqtt.js';
 import { prepareJmeterProtocolPlugins } from './load/jmeter-protocol-plugins.js';
 import {jmeterIterations} from './load/jmeter-iterations.js';
 import { urlWorkload, type LocalUrlFeedback } from './load/jmeter-url-shorthand.js';
-import { jmeterCommonPlugin, jmeterConcurrencyPlugin, type JmeterPluginFile } from './load/jmeter-plugins.js';
+import { jmeterThroughputPlugin, jmeterCommonPlugin, jmeterConcurrencyPlugin, type JmeterPluginFile } from './load/jmeter-plugins.js';
 import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
@@ -350,8 +351,9 @@ class NativeLoad implements LifecycleInstance {
     }
     if (this.id === 'molotov') throw new Error(`${this.id} requires a native scenario script`);
     const ordinaryJmeter = this.id === 'jmeter' && !urlProfile && !this.jmeterControl;
-    if ((!ordinaryJmeter && this.config['ramp-up'] !== undefined) || (this.config.throughput !== undefined && !urlProfile)) throw new Error('Unsupported generated load setting');
+    if ((!ordinaryJmeter && this.config['ramp-up'] !== undefined) || (this.config.throughput !== undefined && !urlProfile && (!ordinaryJmeter || this.servers.length))) throw new Error('Unsupported generated load setting');
     if (this.id === 'k6' && this.config['hold-for'] !== undefined && this.config.iterations !== undefined) throw new Error('Combining iterations and hold-for is unsupported for k6');
+    const timer=ordinaryJmeter && this.config.throughput!==undefined ? generatedTimer(this.config) : undefined;
     const concurrency = ordinaryJmeter ? generatedJmeterConcurrency(this.config.concurrency)
       : urlProfile?.feedback ? 1 : integer(this.config.concurrency,1,'concurrency');
     const iterations = k6Iterations ?? integer(this.config.iterations,1,'iterations');
@@ -377,7 +379,8 @@ class NativeLoad implements LifecycleInstance {
         this.urlFeedback=urlProfile.feedback;
         samplers=urlProfile.timer+urlProfile.pause+samplers;
       }
-      await this.prepareJmeterPlugins(samplers, settings,urlProfile?.plugins);
+      if(timer) samplers=timer+samplers;
+      await this.prepareJmeterPlugins(samplers, settings,timer ? [jmeterThroughputPlugin,jmeterCommonPlugin] : urlProfile?.plugins);
       const hold = this.config['hold-for'];
       const threadGroup=urlProfile?.feedback ? concurrencyGroup(String(this.config.concurrency),hold) : undefined;
       const plan=this.jmeterControl ? jmeterControlScript(samplers,concurrency,hold)

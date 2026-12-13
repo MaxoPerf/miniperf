@@ -91,6 +91,11 @@ export function compilePlan(config: ObjectConfig, findScript?:FindScript): RunPl
       if(Object.hasOwn(byProvider,provisioning) && byProvider[provisioning]===null) throw new Error('concurrency must be a positive integer');
       runtime.concurrency=Object.hasOwn(byProvider,provisioning) ? byProvider[provisioning] : undefined;
     }
+    if(localRun && (executor==='gatling' || executor==='jmeter') && isObject(runtime.throughput)) {
+      const rates=runtime.throughput;
+      if(!Object.hasOwn(rates,provisioning) || rates[provisioning]==null) throw new Error(`Missing throughput for ${provisioning}`);
+      runtime.throughput=rates[provisioning];
+    }
     let source = entry.scenario;
     if(localRun && findScript && (isObject(source) || typeof source==='string' && !Object.hasOwn(scenarios,source))) {
       const file=typeof source==='string' ? findScript(source) : undefined;

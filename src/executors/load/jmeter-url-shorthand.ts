@@ -1,3 +1,4 @@
+import {throughputTimer} from './jmeter-throughput.js';
 import {defaultJmeterProperties} from '../../builtin-modules.js';
 import {isDeepStrictEqual} from 'node:util';
 import {urlRampAction} from '../../arguments.js';
@@ -55,9 +56,7 @@ export function urlWorkload(scenario:Config,execution:Config,settings:Config) {
   const longestTimerRow = 2_147_483_647; // Native JMeterProperty.getIntValue() seconds.
   if (feedback && duration>=longestTimerRow) throw new Error('Adaptive URL hold-for exceeds the JMeter timer range');
   const timerDuration = feedback ? longestTimerRow : duration;
-  const timerType='kg.apc.jmeter.timers.VariableThroughputTimer';
-  const timer=element(timerType,timerType+'Gui','Throughput_Limiter',
-    '<collectionProp name="load_profile"><collectionProp name="">'+prop('',String(rate))+prop('',String(rate))+prop('',timerDuration)+'</collectionProp></collectionProp>');
+  const timer=throughputTimer([[rate,rate,timerDuration]]);
   const plugins=feedback ? [jmeterThroughputPlugin,jmeterCommonPlugin,jmeterConcurrencyPlugin] : [jmeterThroughputPlugin,jmeterCommonPlugin];
   return {scenario:{...scenario,requests:requests.slice(1),...(feedback && {'follow-redirects':false})},pause,timer,feedback,plugins};
 }

@@ -1,3 +1,4 @@
+import {wholeRate} from '../whole-rate.js';
 import { durationMs, isObject } from '../../plan.js';
 
 function count(value: unknown, name: string): number {
@@ -55,7 +56,7 @@ export function k6NativeShortcuts(script: string, execution: Record<string, unkn
   const local = (value:unknown) => isObject(value) ? value.local : value;
   const vus = count(local(execution.concurrency), 'concurrency');
   const iterations = count(execution.iterations, 'iterations');
-  const throughput = count(local(execution.throughput), 'throughput');
+  const throughput = count(wholeRate(local(execution.throughput)), 'throughput');
   const steps = count(execution.steps, 'steps');
   const hold = durationMs(execution['hold-for']) / 1000;
   const ramp = durationMs(execution['ramp-up']) / 1000;

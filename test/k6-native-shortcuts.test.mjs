@@ -162,7 +162,7 @@ test('native k6 CLI records the effective schedule, warns about ignored load and
   await assert.rejects(launch({'load-source':'yaml',iterations:2},'yaml-conflict','--iterations=4'),
     error=>error.code===1&&/Remove native load flags.*load-source: yaml/.test(error.stdout));
   assert.deepEqual(hits,[]);
-  const out=await launch({iterations:99,throughput:20,steps:2,'hold-for':'1.2s'},'hold');
+  const out=await launch({iterations:99,throughput:1.75,steps:2,'hold-for':'1.2s'},'hold');
   const log=await readFile(join(out,'miniperf.log'),'utf8');
   assert.match(log,/WARNING.*Ignoring iterations.*hold-for/);
   assert.match(log,/WARNING.*throughput and steps/);
@@ -176,4 +176,12 @@ test('native k6 CLI records the effective schedule, warns about ignored load and
     assert.ok(count>0);
     assert.equal(rows.filter(row=>row.label===base+path&&row.outcome===outcome).reduce((n,row)=>n+row.count,0),count);
   }
+});
+
+test('k6 validates fractional throughput before warning about unsupported pacing',()=>{
+  assert.throws(()=>k6NativeShortcuts('',{throughput:'1.75'}),/throughput/);
+  assert.throws(()=>k6NativeShortcuts('',{throughput:0.5}),/throughput/);
+  const warnings=[];
+  k6NativeShortcuts('',{throughput:1.75},message=>warnings.push(message));
+  assert.match(warnings.join(' '),/ignores YAML throughput/);
 });

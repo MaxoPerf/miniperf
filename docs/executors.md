@@ -6,6 +6,29 @@ A local execution can also reference an existing script filename. A matching nam
 
 For an ordinary generated JMeter plan, `concurrency: {local: 2}` selects two local workers. JMeter truncates numeric fractions toward zero and assigns one worker when the truncated value is zero. For example, `0`, `0.5`, `-0.5` and `1.5` each select one worker, while `2.9` selects two. A value of `-1` stops before the first request. Decimal integer text such as `"2"` is accepted. Blank text and `"1.5"` fail validation. Both YAML booleans select one worker. These rules select worker count. Set `iterations: 1` to run the scenario once per worker. Live control and URL throughput profiles use their own concurrency settings.
 
+### Choose a throughput target
+
+For local generated JMeter requests, set a target in requests per second. The timer plugin paces requests across the workers. Actual throughput depends on response time and available workers.
+
+```yaml
+execution:
+  - executor: jmeter
+    scenario: catalog
+    concurrency: 2
+    throughput: {local: 1.75}
+    rampUp: 1s
+    holdFor: 4s
+scenarios:
+  catalog:
+    requests:
+      - http://127.0.0.1:8080/catalog
+```
+
+JMeter accepts both `1.75` and `"1.75"`. It uses up to three decimal places. Use whole seconds for each phase and a positive total duration. A `250ms` ramp fails before any requests. The generated timer is unavailable for distributed execution, live control and existing JMX scripts.
+
+Generated Gatling accepts millisecond ramps. Numeric `1.75` selects 1 request per second. Quoted `"1.75"` and targets that truncate to zero fail validation. For native k6 scripts, configure pacing in the script. The default shortcut mode warns when it ignores a positive YAML throughput target.
+
+
 On an authored JMX, a positive integer `iterations` sets the main loop count of each enabled standard thread group. The runner creates a private temporary JMX beside the source to preserve relative file lookups, and removes it during cleanup. The input directory must permit creation of that temporary file. Setup groups, teardown groups and nested loops retain their authored counts.
 
 In local sessions, each directly launched JMeter, k6, Locust or Molotov workload receives an absolute `GRACEFUL` path in the run's artifact directory. The paths start as absent. At shutdown the runner creates the last workload's marker, keeps it visible to shell shutdown hooks, and removes it before shell post-processing. Multiple concurrent executions therefore receive distinct paths. A hook can check its own workload's path without polling the other paths.
