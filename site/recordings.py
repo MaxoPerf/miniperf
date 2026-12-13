@@ -1,32 +1,33 @@
 """Place verified terminal captures beside the operation they demonstrate."""
 from pathlib import Path
 import html
+import hashlib,json
 import re
 
 # Search the rendered command blocks first. Some guides contain only prose.
 guides = {
-    'install': ('preview-version', '--version', 'Verify the installed version'),
+    'install': ('version', '--version', 'Verify the installed version'),
     'installation': ('install-tools', '-install-tools', 'Check the configured k6 binary'),
     'start': ('replay-project', '--frozen', 'Replay the compiled library journey'),
     'checkout': ('example-journey-checkout-yaml', 'plan examples', 'Review the checkout plan locally'),
     'compilation': ('compile-native', 'compile examples', 'Compile the reservation flow'),
     'ai': ('compile-project', 'compile', 'Compile five library steps'),
     'runtime': ('example-journey-free-runtime-yaml', 'free-runtime', 'Locate the runtime decision in the plan'),
-    'forest': ('example-journey-forest-yaml', 'forest.yaml', 'Review the visual check before execution'),
+    'forest': ('runtime-eval', 'forest.yaml', 'Run the visual check with a local pixel-checking fixture'),
     'selectors': ('example-journey-twins-yaml', 'locators', 'Plan repeated checks with fallback selectors'),
-    'local-agents': ('discover', 'ai discover', 'Discover installed agent commands'),
-    'mcp': ('mcp-help', 'mcp --help', 'Inspect local MCP permissions'),
-    'agents': ('mcp-help', 'mcp', 'Inspect the MCP startup options'),
+    'local-agents': ('cmd-ai-discover', 'ai discover', 'Discover installed agent commands'),
+    'mcp': ('mcp-session', 'command -v miniperf', 'List project tools through MCP'),
+    'agents': ('mcp-session', 'mcp', 'List project tools through MCP'),
     'api-data': ('run-state', 'state.yaml', 'Run four visits with two users'),
     'flows': ('guidance', '--show-guidance', 'Inspect inherited directives'),
-    'performance': ('run-datasets', 'datasets.yaml', 'Run the CSV baseline'),
+    'performance': ('run-datasets', 'datasets.yaml', 'Run six visits with three readers'),
     'resize': ('example-journey-resize-yaml', 'resize.yaml', 'Review the load plan'),
     'controls': ('terminal-control', 'Observe the change', 'Raise k6 from one to two users'),
     'monitoring': ('example-monitoring-books-yaml', 'books.yaml', 'Run the monitored bookstore'),
     'cloud-monitoring': ('run-retry', 'retry.yaml', 'Run the local readiness check'),
     'results': ('example-checkout-run-yml', 'run.yml', 'See a failing checkout verdict'),
     'cloud-scale': ('example-mixed-load-group-yaml', 'project pack', 'Review the files before upload'),
-    'cloud': ('live-help', 'cloud', 'Inspect the cloud commands locally'),
+    'cloud': ('upload-review', 'cloud', 'Review the local project files before upload'),
     'tunnels': ('example-journey-tunnel-yaml', 'tunnel.yaml', 'Review the tunnel plan locally'),
     'extension': ('sdk-check', 'sdk check', 'Check the stock plugin'),
     'services': ('example-extension-guard-yaml', 'guard.yaml', 'Run the stock service and executor'),
@@ -39,15 +40,52 @@ topics = dict(setup='installation',ai='compilation',browser='playwright',agents=
               data='api-data',load='performance',engines='controls',monitoring='monitoring',
               results='results',cloud='cloud-scale',tools='extension')
 
+captures=json.loads(Path('captures.json').read_text())
+
+def verify_captures():
+    files={p.stem:p for p in Path('assets').rglob('*.gif')}
+    if set(files)!=set(captures):
+        raise ValueError(f'Update terminal recording evidence for {set(files)^set(captures)}')
+    for key,path in files.items():
+        row=captures[key]
+        for ext in ('gif','png'):
+            if hashlib.sha256(path.with_suffix('.'+ext).read_bytes()).hexdigest()!=row[ext]:
+                raise ValueError('Unverified capture or poster: '+key)
+        if key=='compile':
+            if row.get('sequence')!=['example-journey-miniperf-yaml','compile-project','replay-project']:
+                raise ValueError('Show plan, compilation and frozen replay on the homepage')
+            continue
+        command=row['command']
+        if re.search(r'(?:^|\s)(?:--?help|-h|--?lint|help|lint)(?:\s|$)',command):
+            raise ValueError('Record the operation instead of usage or lint: '+key)
+        if key.startswith('terminal-') and row.get('interaction'):continue
+        output=row['output'].strip()
+        if not output or re.match(r'usage:|miniperf .*\[--',output,re.I) or row['exit']!=(3 if key=='example-checkout-run-yml' else 0):
+            raise ValueError('Missing command outcome: '+key)
+        if key.startswith('cmd-') and 'miniperf '+key[4:].replace('-',' ',1) not in command:
+            raise ValueError('Wrong command for '+key)
+        if key.startswith('executor-') and (key[9:]+'.yaml' not in command or 'miniperf -n' not in command):
+            raise ValueError('Run the actual executor for '+key)
+verify_captures()
+
 def clip(key,caption):
+    if key=='example-journey-stock-yaml':key='cmd-project-import-mcp'
     for suffix in ('.gif','.png'):
         if not Path('assets/tours/'+key+suffix).is_file():
             raise ValueError('Missing terminal capture for '+key)
     base='../assets/tours/'+key
     caption=html.escape(caption)
-    width,height=(1010,468) if key=='terminal-control' else (1111,415)
+    width,height=(1010,468) if key=='terminal-control' else (1146,438)
+    row=captures[key]
+    transcript=''
+    if 'output' in row:
+        command=html.escape(row['command'])
+        output=html.escape(row['output'])
+        transcript=(f'<details class="transcript"><summary>Command and output · exit {row["exit"]}</summary>'
+                    f'<pre><code class="language-bash">{command}</code></pre>'
+                    f'<pre><code class="language-text">{output}</code></pre></details>')
     return (f'<figure><img alt="{caption}" width="{width}" height="{height}" data-motion="{base}" src="{base}.png">'
-            f'<figcaption>{caption} <a href="{base}.gif">GIF</a> <button class="toggle">Play</button></figcaption></figure>')
+            f'<figcaption>{caption} <a href="{base}.gif">GIF</a> <button class="toggle">Play</button></figcaption>{transcript}</figure>')
 
 def inline(body,key):
     recording,needle,caption=guides[key]
@@ -64,10 +102,17 @@ def inline(body,key):
 
 def lookup(body,key):
     if key.startswith('executor-'):
-        recording,caption=key,'Lint '+key[9:]+' configuration locally'
+        engine=key[9:]
+        recording='example-load-lab-'+engine+'-yaml' if engine in ('k6','jmeter','locust','gatling') else key
+        caption=captures[recording]['caption']
+        if engine.startswith('remote-'):caption='Loopback worker · '+caption
     elif key=='cli' or key.startswith('cli-'):
         recording='cmd-'+(key[4:] or 'root')
-        caption='Read command help in the terminal'
+        if key=='cli-plan-compile-run':
+            end=body.index('</pre>')+len('</pre>')
+            return body[:end]+clip('compile-project',captures['compile-project']['caption'])+clip('replay-project',captures['replay-project']['caption'])+body[end:]
+        recording={'cmd-root':'example-load-lab-k6-yaml','cmd-project':'example-mixed-load-group-yaml'}.get(recording,recording)
+        caption=captures[recording]['caption']
     else:
         recording,caption={
             'journey':('run-state','Example · Run a stateful API journey'),
@@ -76,7 +121,7 @@ def lookup(body,key):
             'workload':('example-load-lab-jmeter-yaml','Example · Run the JMeter CSV lab'),
             'modules':('example-monitoring-books-yaml','Example · Collect bookstore metrics'),
             'results':('example-checkout-run-yml','Example · Reproduce a failed assertion'),
-            'operator':('mcp-help','Check the MCP startup permissions'),
+            'operator':('mcp-session','List project tools through MCP'),
             'utilities':('convert-jmx','Convert the Books JMX file'),
         }[key]
     start=body.index('Serve MCP over stdio') if key=='operator' else body.index('Monitoring sources') if key=='modules' else 0

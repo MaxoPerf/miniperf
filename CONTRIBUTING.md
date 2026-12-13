@@ -2,6 +2,14 @@
 
 Start with [AGENTS.md](AGENTS.md) and [the boundary between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md). MiniPerf owns test behavior. Keep local authoring, execution and inspection usable without a MaxoPerf account. MaxoPerf owns platform resources, authorization, scheduling and admission.
 
+## Native executor parity
+
+For every test feature, compare browser and API behavior for intent, ordered compilation, runtime decisions, providers, shared flows, state, correlation, user tools, MCP, hooks, locks and diagnostics. Keep portable behavior in the shared YAML and engine. Test the same fixture on each applicable path and explain any domain-specific differences.
+
+For every supported API executor, require a deterministic export to its own runnable script or configuration. Keep native options namespaced and third-party keys verbatim. Support native dependencies and plugins, user-owned code before, between and after steps, tool plugins with typed inputs and outputs, custom thread groups or equivalent, and native schedulers. Persist source mappings and dependency and permission manifests. Preserve custom code during regeneration. Reject unsupported combinations before starting traffic. Document the effective load split, hooks and precedence.
+
+Compare exported execution on the native engine, the local CLI and managed workers. Check observed traffic, timing, isolation, credentials, lifecycle, assertions, failure criteria and artifacts. Require the external results loader to read every supported native result file using shared readers. Capture stream-only observations for replay and label unavailable data. Include failure cases, working examples, genuine terminal recordings and client parity evidence. Apply this review to new targets and existing targets whenever they change.
+
 ## Start with a reproducible test
 
 Use Node.js 22.12 or newer and npm. From the repository root, install the locked dependencies and build both the SDK and CLI.

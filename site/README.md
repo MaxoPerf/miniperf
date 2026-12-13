@@ -27,7 +27,7 @@ The Checkout tab replays recorded MaxoMart screens without contacting the store.
 
 ## Verify the library
 
-The static library groups every tracked guide, SDK and agent reference, example and fixture. Docs search includes their titles, topics and source paths. Mobile readers can use **Topics** or search from the header. Each entry also has a direct link in `llms.txt`.
+The static library groups every tracked guide, SDK and agent reference, example and fixture. Docs search includes their titles, topics and source paths. Mobile readers can use **Docs** or **Reference** or search from the header. Each entry also has a direct link in `llms.txt`.
 
 After building, run these checks with the local server above running.
 
@@ -48,11 +48,13 @@ Declare the language on every fenced block, including short commands and YAML fr
 
 ### Record the operation at the point of use
 
-Use the installed CLI and the local fixture. Record real terminal frames or browser interactions. Show the input, the command and its observed outcome. Do not substitute animated explanations. A plan, preview or help screen must say what it shows. Never imply that it completed a cloud launch or called an AI provider. Avoid credentials, usernames, private paths and unrelated windows in every frame.
+Use the installed CLI and the local fixture. Record real terminal frames or browser interactions. Show the input, the command and its observed outcome. Do not substitute animated explanations. Never use help, lint or usage output as a demonstration. Use plan output only for planning, and identify offline reviews and loopback fixtures. Each executor must run and report its observed outcome. Never imply that it completed a cloud launch or called an AI provider. Avoid credentials, usernames, private paths and unrelated windows in every frame.
 
-The current recordings use an isolated Xterm with 90 columns and 16 lines. Capture the example, type the command, capture it before Enter, then capture its result. Leave enough time to read each frame. The load examples use plain output filtered to the final lines. Keep pipeline failure propagation enabled and check exit codes before publishing. The checkout replay intentionally returns 3. Use a fresh loopback fixture for each repeatable experiment.
+The current recordings use an isolated Xterm with 93 columns and 17 lines. Capture the example, type the command, capture it before Enter, then capture its result. Leave enough time to read each frame. The load examples use plain output filtered to the final lines. Keep pipeline failure propagation enabled and check exit codes before publishing. The checkout replay intentionally returns 3. Use a fresh loopback fixture for each repeatable experiment.
 
 Save a looping GIF and a same-size PNG poster under `site/assets/tours/`. The example basename is `example-` followed by the path below `examples/` in lowercase with runs of punctuation replaced by a single hyphen. Map guide recordings to a nearby command in `site/recordings.py`. Each YAML article shows its clip after the command. Keep keyboard controls, direct links and reduced-motion posters accessible. Refresh the recording when the example, CLI behavior or terminal layout changes.
+
+Update `site/captures.json` in the same change. Record the exact shell command, actual filtered standard output and error, exit code, caption and SHA-256 of both the GIF and the PNG. For interactive recordings document the keys pressed. For stitched walkthroughs list the source recordings in order. Never edit the measured output. Check that the last frame matches the result and that every command is legible. The build rejects untracked media, changed digests, missing outcomes, usage screens and incorrect command associations. The browser check exercises playback and reduced motion.
 
 Include the generated media in the change. Rebuild the package after editing examples. The site check compares the YAML file on disk with both the raw download and its entry in the ZIP. Re-run the local and managed image comparisons after changing the package.
 

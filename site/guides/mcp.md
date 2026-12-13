@@ -12,7 +12,6 @@ Install Node.js 22.12 or later and the [MiniPerf CLI](#install). On macOS or Lin
 cd examples/journey
 pwd
 command -v miniperf
-miniperf mcp --help
 node debug-fixture.mjs
 ```
 

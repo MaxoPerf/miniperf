@@ -105,3 +105,6 @@ article figure figcaption a{margin-left:auto}
 #rail nav[aria-label="Reference"]{margin-bottom:20px;overflow-wrap:anywhere}
 .related-guide::before{content:"Guide · ";color:var(--lime);font-size:11px}
 @media(max-width:360px){.top{gap:6px}.searchOpen svg{display:none}}
+figure .transcript{padding:0 15px 6px;font-size:14px}
+figure .transcript summary{color:var(--lime)}
+figure .transcript pre{white-space:pre-wrap;overflow-wrap:anywhere}

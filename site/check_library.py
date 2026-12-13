@@ -58,6 +58,18 @@ for path,page in pages.items():
     for base in page.motion:
         for ext in ('.gif','.png'):
             assert (path.parent/(base+ext)).is_file(),(path,base)
+captures=json.loads(Path('site/captures.json').read_text())
+shown={Path(name).name for page in pages.values() for name in page.motion}
+assert shown==set(captures)-{'compile'},shown.symmetric_difference(set(captures)-{'compile'})
+for path,page in pages.items():
+    if path.name.startswith('ref-executor-'):
+        engine=path.stem.removeprefix('ref-executor-')
+        assert len(page.motion)==1 and engine+'.yaml' in captures[Path(page.motion[0]).name]['command'],path
+    if path.name.startswith('ref-cli-'):
+        command=path.stem.removeprefix('ref-cli-').replace('-',' ',1)
+        if command!='plan compile-run':
+            assert any('miniperf '+command in captures[Path(name).name]['command'] for name in page.motion),path
+print('Verified',len(captures),'recordings and reference command associations')
 print('Highlighted',sum(len(p.languages) for p in pages.values()),'code blocks')
 errors=set()
 for path,page in pages.items():

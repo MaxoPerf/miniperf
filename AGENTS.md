@@ -8,9 +8,13 @@ Update guides, internal design notes, examples and tests in the same change. Run
 
 Read [Choose between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md) before changing commands, cloud exchange, SDKs, MCP tools, schemas or execution behavior.
 
+## Keep API and browser execution aligned
+
+Apply [native executor parity](CONTRIBUTING.md#native-executor-parity) to every API test feature and executor change. Preserve browser and API intent semantics through the same YAML. Require native export, plugins, custom code, tools, load groups, scheduling and offline result import for each supported API executor. Verify the generated artifact on the real engine and through MiniPerf, locally and on MaxoPerf. This is a delivery requirement. Consult the tested capability matrix before advertising support.
+
 ## YAML keys
 
-Use the installed `miniperf` command in CLI examples. Show `npm install -g miniperf` for installation and `npx miniperf` for one-off use. Until the first public release, lead with the tested tarball install. Keep standalone Node scripts and library imports distinct from CLI commands. See [release checks](CONTRIBUTING.md#release-the-cli).
+Use the installed `miniperf` command in CLI examples. Show `npm install -g @maxoperf/miniperf` for installation and `npx @maxoperf/miniperf` for one-off use. Keep standalone Node scripts and library imports distinct from CLI commands. See [release checks](CONTRIBUTING.md#release-the-cli).
 
 For every new or changed MiniPerf-owned YAML key, accept `camelCase` and `kebab-case` equally, including nested options. Preserve existing spellings and use `camelCase` in examples. Reject duplicate spellings of one option in the same mapping, even with equal values. Preserve literal user data and third-party keys. Follow the [YAML compatibility checks](CONTRIBUTING.md#accept-both-yaml-key-styles) for real parser tests, schemas, editors, clients and documentation.
 
@@ -36,6 +40,8 @@ Test success and failure at each affected boundary. Compare the same revision ac
 ## Keep documentation readable and executable
 
 Every code block in the docs and reference library must use syntax highlighting, including YAML examples, generated snippets and source files. Label Markdown fences and use the shared renderer. Preserve exact copyable text and agent Markdown. Every guide, topic and YAML example needs a real recording of the relevant command or example beside the operation it demonstrates. Keep full-size stills for terminal views. See [the publishing checks](site/README.md#add-a-guide-or-an-example) and run them for every change.
+
+**Required for every GIF.** Run the documented operation with the installed package and a working fixture. Capture the actual command, observable result and exit status. Never substitute help, lint, usage text, a fabricated response or an unrelated operation. Show a plan only when demonstrating planning. Show a real test result for each executor. Identify offline reviews, local evaluators and loopback workers explicitly. Keep credentials and private paths out of recordings. Update the poster and evidence in `site/captures.json`, inspect every frame and run the [site checks](site/README.md#verify-the-library). Block publication when the command or its outcome is missing.
 
 All MiniPerf long CLI options and built-in workload aliases accept both single and double dashes. This applies to every new command, the bundled SDK and converter binaries. Use the shared option parser or normalize at the option position only. Keep values, short switches, the end marker and tool arguments intact. Test both spellings and update the CLI reference and examples together.
 

@@ -88,7 +88,14 @@ try{
     assert.equal(await page.locator('[data-source="reference/cli-cloud"]:visible').count(),1);
     await visit('/library/executors.html');
     assert.equal(await page.locator('[data-source^="reference/executor-"]').count(),29);
+    await visit('/library/ref-cli-ai-discover.html');
+    await page.locator('.transcript summary').click();
+    assert.match(await page.locator('.transcript pre').first().textContent(),/miniperf ai discover --json/);
+    const agents=await page.locator('.transcript pre').last().textContent();
+    assert.ok(agents.trim()&&!/usage:|--help/i.test(agents));
+    assert.match(await page.locator('figure img').getAttribute('data-motion'),/cmd-ai-discover$/);
     await visit('/library/ref-executor-k6.html');
+    assert.match(await page.locator('.transcript pre').last().textContent(),/transactions.*known failures/);
     await visit('/library/ref-cli-plan-compile-run.html');
     await visit('/library/docs-terminal.html');
     const clips=page.locator('figure img[data-motion]');

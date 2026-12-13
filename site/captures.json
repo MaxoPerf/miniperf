@@ -1,0 +1,943 @@
+{
+  "cmd-ai-discover": {
+    "caption": "Find installed agents on PATH without sending a model request",
+    "command": "miniperf ai discover --json | jq -r '\n  .providers[] | select(.installed) | .command'",
+    "exit": 0,
+    "gif": "bedf702b6503784d8e42dc0777f7bcd97f40cf62f5dda0a7dc205f010690fbf2",
+    "output": "codex\nclaude\nagy\ncursor-agent",
+    "png": "21935cf4a1ac64d02dfb33d3a4e8d37969c05b8d03c9ed04715b0b2a393aed40"
+  },
+  "cmd-ai-probe": {
+    "caption": "The loopback fixture distinguishes two fresh color tiles and passes the vision probe.",
+    "command": "miniperf ai probe --provider local --model tiles --endpoint \"$ENDPOINT\" --check vision --send",
+    "exit": 0,
+    "gif": "daa40cf4cda112efe10679c4f7356d771da36c68134f23cfe934a4d3cf35282c",
+    "output": "local · vision · passed · up to 2 provider turns\nTwo generated red and blue tiles and synthetic observation IDs",
+    "png": "2e7c0ddc89b84afec292967720b14911da8e20c8a614b13a160483d8fc170857"
+  },
+  "cmd-cloud": {
+    "caption": "Preview a two-call compilation budget offline. No AI request or test starts.",
+    "command": "rev=$(miniperf project pack reserve.yaml --json | jq -r .revision)\nminiperf cloud compile --origin http://localhost --account demo --project books \\\n  --name reserve --output pinned --test tst-0123456789 --revision \"$rev\" \\\n  --token-env TOKEN --max-calls 2 --key reserve1 --json \\\n  | jq \"{action,state,output,maxCalls,apply,startsTest}\"",
+    "exit": 0,
+    "gif": "50668f0280f131655b4d5c3e08106c3dc85cef7bf4eb98bb000c71aa04c46057",
+    "output": "{\n  \"action\": \"compile\",\n  \"state\": \"preview\",\n  \"output\": \"pinned\",\n  \"maxCalls\": 2,\n  \"apply\": false,\n  \"startsTest\": false\n}",
+    "png": "0773df33774552041601254d1375cdddda59298d2a118186cef085efbc9719fb"
+  },
+  "cmd-doctor": {
+    "caption": "Check a local project's plan and variable bindings",
+    "command": "miniperf doctor books.yaml --json | jq '.checks'",
+    "exit": 0,
+    "gif": "ed4b8f7b74d85a2f23da8a0efa029545c6e4165cabfa1b0981afa6b2e86c03ae",
+    "output": "[\n  {\n    \"name\": \"project\",\n    \"status\": \"ok\",\n    \"detail\": \"1 execution plan(s) parsed.\"\n  },\n  {\n    \"name\": \"variables\",\n    \"status\": \"ok\",\n    \"detail\": \"Profile, dataset and initial variable checks passed.\"\n  }\n]",
+    "png": "fafc4867e8c50f0c730a04688a6c0758b569111066011ed0c1ce00abed9b42aa"
+  },
+  "cmd-init": {
+    "caption": "Generate and inspect an API smoke test",
+    "command": "miniperf init --url http://127.0.0.1:8787 --output smoke.yaml >/dev/null && cat smoke.yaml",
+    "exit": 0,
+    "gif": "cdda0086d2272e61219c7697904407006784e5a7ca34d840845d4943fcc8654d",
+    "output": "version: 1\nscenarios:\n  smoke:\n    steps:\n      - request:\n          url: http://127.0.0.1:8787/\n          method: GET\n          status: 200",
+    "png": "2696266f745fce2a3751956eda88b00c1969c10fc231a9e07b1a4a22d9769e5e"
+  },
+  "cmd-project-import-ai": {
+    "caption": "The draft maps five numbered instruction lines to stable YAML step IDs.",
+    "command": "miniperf project import-ai reserve.txt -o reserve.yaml --json | jq -c '.lines[]'",
+    "exit": 0,
+    "gif": "e6e4f0348a743751f4c99d5e4d4d05bd5c4b693c0ade1ba314e2a92e66cd0fe1",
+    "output": "{\"line\":2,\"id\":\"ai-a6878fa4ce624006cf45-1\"}\n{\"line\":3,\"id\":\"ai-2735979330dd4c7526eb-1\"}\n{\"line\":4,\"id\":\"ai-cd343b8b567d591d720a-1\"}\n{\"line\":5,\"id\":\"ai-f74bf0a7691e2919edc2-1\"}\n{\"line\":6,\"id\":\"ai-2f54605a3d53cf492412-1\"}",
+    "png": "832a4ad236f6f8bc03937573f64f7e88faec6e4f9973dd5c736c7b13620969ab"
+  },
+  "cmd-project-import-mcp": {
+    "caption": "Preview the warehouse lookup method as inventory.lookup. AI access remains disabled.",
+    "command": "miniperf project import-mcp stock.yaml --from warehouse.config.json \\\n  --server warehouse --as inventory --method lookup",
+    "exit": 0,
+    "gif": "02ffd79373f3673c52fca4ee5eef2e66c5829b7f903124a28068f596cb1cd235",
+    "output": "Preview warehouse mcp-stdio → inventory lookup · AI disabled \nRevision 85b899e4333869602c3a3e07bf5a4b1a474a3e0280bf62efd0a787b51fa708cc",
+    "png": "39160733a1ba405500a6ceb7a1bad0f2f50be0be414cd638dfb3572cd016bd5d"
+  },
+  "cmd-project-tools": {
+    "caption": "The offline catalog shows lookup accepts a SKU and requires warehouse version 1.0.0.",
+    "command": "miniperf project tools inventory.yaml",
+    "exit": 0,
+    "gif": "54db8658d3d1440badedd345b5d985e469283d1982106c4e056a4c59be0d2426",
+    "output": "inventory · mcp-stdio · 10000ms\n  Requires MCP server 1.0.0\n  inventory.lookup(sku) · AI eligible",
+    "png": "09d4c0e11d4df7261ded5eb2ea1610d29e25b97702eb8a55139eff1d9a0d5b64"
+  },
+  "cmd-record": {
+    "caption": "Chrome captured the visit and the Reserve book click as two YAML steps.",
+    "command": "miniperf record http://127.0.0.1:38580 -o book.yml 2>&1 | grep -v ^Saved; cat book.yml",
+    "exit": 0,
+    "gif": "95e3d56ed0a022a9f9c59fe02471bea972af7221add1d991089b163482d508bb",
+    "output": "Ordinary typed values will be saved. Use --private to hide all input.\nRecording. Press Enter or Ctrl+C here, or close the tab to save.\nversion: 1\nscenarios:\n  recorded:\n    browser: chrome\n    steps:\n      - go: http://127.0.0.1:38580/\n      - click:\n          css: \"#reserve\"",
+    "png": "165d37acee03c87143552a33147532da7ae54c260b6faacd5bb4e66901bfb306"
+  },
+  "compile": {
+    "gif": "48fd39dd37a9eae68be0d82ed1ec847f1aa8fca992067fb350004c97bdb5a16e",
+    "png": "5f4084ee58f40f100d4dded471560702ad8d1993ceb5d500ccd5789b2089ad79",
+    "sequence": [
+      "example-journey-miniperf-yaml",
+      "compile-project",
+      "replay-project"
+    ]
+  },
+  "compile-native": {
+    "caption": "The native compiler resolves the reservation flow to a click on #reserve.",
+    "command": "miniperf compile examples/journey/guidance.yaml --progress && grep -A2 actions: examples/journey/guidance.lock.yaml",
+    "exit": 0,
+    "gif": "5570347ab38554d4c9f134139a87c6f1502bb15b7c2b90864ac8e4b2601f35e8",
+    "output": "\"reader\" · steps[1] · compiled · native\nCompiled 3 steps\n        actions:\n          - click:\n              css: \"#reserve\"",
+    "png": "c3e35652c5b51d3d3570105f6f168ba47c4040b34013ef72bb5baa5e8e71044d"
+  },
+  "compile-project": {
+    "caption": "MiniPerf compiles five library steps and resolves the reservation click locally.",
+    "command": "miniperf compile examples/journey/miniperf.yaml --progress",
+    "exit": 0,
+    "gif": "0c42e53e4fdb2e6b5bddfe4185c71e716abeb133e29fac2f681de000ff8ccfae",
+    "output": "\"reserve\" · steps[0].steps[3] · auto · native\nCompiled 5 steps",
+    "png": "e1d818810943322e3c9021a6d43770f3877962811add535dbbe4ea2835e77844"
+  },
+  "convert-jmx": {
+    "caption": "Convert a JMeter test plan into YAML",
+    "command": "jmx2yaml books.jmx > conversion.log 2>&1 && head -10 books.jmx.yaml",
+    "exit": 0,
+    "gif": "5e60e9dc7f5b150b2bada964b12a2b9b8df667fac54bfd3ccb19d470fd04ddab",
+    "output": "scenarios:\n  Reader:\n    requests:\n      - url: http://127.0.0.1:8787/?item=${item}\n        method: GET\n        label: Find book\n        follow-redirects: true\n    store-cookie: false\n    store-cache: false\n    use-dns-cache-mgr: false",
+    "png": "b59bee2e5b31a17d0b81ef985e9e6890138ea5f10480795ad82f8e4e233d4dc1"
+  },
+  "example-checkout-run-yml": {
+    "caption": "See the checkout criterion fail with exit 3",
+    "command": "miniperf -n examples/checkout/run.yml 2>&1 | tail -2",
+    "exit": 3,
+    "gif": "14946409f905ad5755f0009737af4d2cfcb13e3c1b583133e45ac5a459f25b46",
+    "output": "22:19:22 ERROR: Failed: fail>0 for 1 sec\n22:19:22 WARNING: Done performing with code: 3",
+    "png": "6a46c6cd48a2b30805eb49dba8d3ef139001fd03c8662fa63318ae3daf703f99"
+  },
+  "example-extension-guard-yaml": {
+    "caption": "The guard verifies the catalog fingerprint before the first read.",
+    "command": "miniperf -n -q run.yaml guard.yaml",
+    "exit": 0,
+    "gif": "3f7104e095646e53f57f767ff9860424a29ac3d3a98790855457ee57c6845e21",
+    "output": "Catalog verified\nReading atlas\nStopped atlas\nCompleted 3 of 3 reads",
+    "png": "84ccedb1fd5ff97fb7cfab71105c5e4588324b5c62437376f7457b1703614d90"
+  },
+  "example-extension-journey-yaml": {
+    "caption": "The hook checks stock for atlas and primer in a single successful iteration.",
+    "command": "miniperf run journey.yaml --frozen --trust-tools --json | jq 'del(.directory)'",
+    "exit": 0,
+    "gif": "2d46bf1b80f432c818be0f09a453bd7f9ababd8549a38777bcb6b54e53068a8a",
+    "output": "{\n  \"users\": 1,\n  \"completed\": 1,\n  \"failed\": 0\n}",
+    "png": "056d007113ead575bccf5248e7e2da358e2bf972654466bdaf88dc5ecad5ba4d"
+  },
+  "example-extension-run-yaml": {
+    "caption": "The custom executor completes three catalog reads and reports three passes.",
+    "command": "miniperf -n -q run.yaml && miniperf inspect results | jq '.summary.outcomes'",
+    "exit": 0,
+    "gif": "d3f1b19651facb4921165169ed776f5747cde51dcefcf732cfa7e234b14f3cd5",
+    "output": "Reading atlas\nStopped atlas\nCompleted 3 of 3 reads\n{\n  \"passed\": 3,\n  \"failed_error_code\": 0,\n  \"failed_assertion\": 0\n}",
+    "png": "9fb182bdb2b69e87b9ee15f8be101c887521bd638e720ff6e937a184117bffc4"
+  },
+  "example-functional-replay-replay-yml": {
+    "caption": "Read the final verdict from a local replay",
+    "command": "cd examples/functional-replay && miniperf -n replay.yml 2>&1 | tail -2 && jq .verdict replay-output/miniperf-verdict.json",
+    "exit": 0,
+    "gif": "6f6a6b8b5055ecf4516cdada140b3dbeeaa4c881258e14603b1e9fb3e3c8c5d5",
+    "output": "22:19:36 INFO: Completed · 0 samples\n22:19:36 INFO: Done performing with code: 0\n{\n  \"status\": \"completed\",\n  \"exit_code\": 0,\n  \"reason\": \"completed\"\n}",
+    "png": "a29bc2d568e5118195cc7c968cfa7df5c4cd0c324b08ace000f94ad4f0055633"
+  },
+  "example-journey-browsers-yaml": {
+    "caption": "Inspect the execution plan for browsers.yaml",
+    "command": "miniperf plan examples/journey/browsers.yaml --explain",
+    "exit": 0,
+    "gif": "7730ef8f7d8587e1515fe56ee7ffac423644441ebb916643b19b8597799e60c4",
+    "output": "library · 3 steps · 1 user per browser × 1 iteration · firefox\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "10fe27c6bb136c8dc894e471a5f0364167b913e2f914d493fec0294d7e4381b0"
+  },
+  "example-journey-checkout-yaml": {
+    "caption": "Inspect the execution plan for checkout.yaml",
+    "command": "miniperf plan examples/journey/checkout.yaml --explain",
+    "exit": 0,
+    "gif": "7a5ccd286c1b92aebec39dc0d94734e9feb876891bd615bfd04c488e012e69e2",
+    "output": "guest · 6 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1] · auto (default) · project steps[1]\n    scenario · \"maxomart.md\"\n  steps[2] · auto (default) · project steps[2]\n    scenario · \"maxomart.md\"\n  steps[3] · auto (default) · project steps[3]\n    scenario · \"maxomart.md\"\n  steps[4] · auto (default) · project steps[4]\n    scenario · \"maxomart.md\"\n    ai · directive 1\n    ai · directive 2\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "abf2e6541a4f63bf850e5d8fa310b104835ca4b625b3ff777790ad95b35804d5"
+  },
+  "example-journey-choose-yaml": {
+    "caption": "Inspect the execution plan for choose.yaml",
+    "command": "miniperf plan examples/journey/choose.yaml --explain",
+    "exit": 0,
+    "gif": "1eb4f739fecb665cad7879c3fa415132916f49d200e25835ae7ece4bfcd8d7d0",
+    "output": "editions · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1] · auto (default) · project steps[1]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "ef8abdf4ef0c05853a009b01e89a5b42a49e978acb583f906b83ff13f66b60a5"
+  },
+  "example-journey-cities-yaml": {
+    "caption": "Inspect the execution plan for cities.yaml",
+    "command": "miniperf plan examples/journey/cities.yaml --explain",
+    "exit": 0,
+    "gif": "a86e6c3757b1a7675ffc0ab6aabeed3fe41e66d4c8dca4995dd7d2654cc1217c",
+    "output": "tour · 3 steps · 2 users per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "a588fc6cf1349c9f5abffed55b96d2a1602de34fea09de4f6c5e4a9342909e58"
+  },
+  "example-journey-compile-on-run-yaml": {
+    "caption": "Inspect the execution plan for compile-on-run.yaml",
+    "command": "miniperf plan examples/journey/compile-on-run.yaml --explain",
+    "exit": 0,
+    "gif": "e180dc3c48446eed31c0c3082b0e8658ca846f7a60d8f03a3e75def1750bf322",
+    "output": "reserve · 2 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1] · compile-on-run (ai) · project steps[1]\n    ai · directive 1\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "af25fe06b14eecf5aefbc7709c030b319ad8efc3dceadf427aaaf4719f9c5e9f"
+  },
+  "example-journey-counter-yaml": {
+    "caption": "Inspect the execution plan for counter.yaml",
+    "command": "miniperf plan examples/journey/counter.yaml --explain",
+    "exit": 0,
+    "gif": "dd51aed8f8d071171a6dabe488b9a62d76a7b1a8042e40fe0baf2d96b42d178f",
+    "output": "counter · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "4425c84bb5353a704e8d17de36eb7295f37d7387a9fa6c4c1fd56d262be02e6a"
+  },
+  "example-journey-datasets-yaml": {
+    "caption": "Inspect the execution plan for datasets.yaml",
+    "command": "miniperf plan examples/journey/datasets.yaml --explain",
+    "exit": 0,
+    "gif": "f9f3f2ddcefa2a47ef84e32cf05e4ad56ddb08d9ab206a886ff08056dfd171b9",
+    "output": "catalog · 1 step · 3 users per browser × 2 iterations · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "bae28650875c9d7563f79dbb7d3ee34670d9493ece5b5af71a1b75bdd2c6c5c1"
+  },
+  "example-journey-debug-ai-yaml": {
+    "caption": "Inspect the execution plan for debug-ai.yaml",
+    "command": "miniperf plan examples/journey/debug-ai.yaml --explain",
+    "exit": 0,
+    "gif": "efecdb80a2cb85dd04636332b4a0a577f7776f7e1dcbb94070cbb99fde04cc59",
+    "output": "demo · 6 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 4 steps per user iteration · 4 initial decisions · 12 decisions at peak demand\n  steps[1] · runtime (ai) · project steps[1]\n  steps[2] · runtime (ai) · project steps[2]\n  steps[3] · runtime (ai) · project steps[3]\n  steps[4] · runtime (ai) · project steps[4]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "2c2fcbfde3004bbad3ebdcec3d83b4340d681b4076ddbb5a8a83ca229d21a377"
+  },
+  "example-journey-debug-interactive-yaml": {
+    "caption": "Inspect the execution plan for debug-interactive.yaml",
+    "command": "miniperf plan examples/journey/debug-interactive.yaml --explain",
+    "exit": 0,
+    "gif": "1a51970a81e5b17837a32ea58f14607aebb34ab49e6756acca89c41ebed13a0f",
+    "output": "profile · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "28093f14e7cbffa8bb328d11ef61352690d874285f9fbfb07e5d27d1a31ae2d0"
+  },
+  "example-journey-debug-yaml": {
+    "caption": "Inspect the execution plan for debug.yaml",
+    "command": "miniperf plan examples/journey/debug.yaml --explain",
+    "exit": 0,
+    "gif": "b02eecd472bf755659e00c97f6d86612fab60a548111fff7a8ae54e7fa820b2a",
+    "output": "profile · 5 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[4] · auto (default) · compiled action active · project steps[4]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "281f3f1574a3e1782c978f917e0b709c9ccdaf96e5b4d106504e852d0026cf2d"
+  },
+  "example-journey-elements-yaml": {
+    "caption": "Inspect the execution plan for elements.yaml",
+    "command": "miniperf plan examples/journey/elements.yaml --explain",
+    "exit": 0,
+    "gif": "f71e890dc44b574b640fb7640f2c53169237abb8ada752036b9c21dfdfecb2a6",
+    "output": "editions · 5 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "fe8a4b6c9a580a7694aef39dea729166f1dd3551f557a661af806802442f00ab"
+  },
+  "example-journey-flows-catalog-entry-yaml": {
+    "caption": "Inspect the execution plan for outputs.yaml",
+    "command": "miniperf plan examples/journey/outputs.yaml --explain",
+    "exit": 0,
+    "gif": "63b60c3f29713d82457ca675c3a9ab0106aab0117c04b0e6f494e7fb661125af",
+    "output": "browse · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "5322e676480ce72e949b936975d35569ea5f11a39a279747ce155a9e27ddd4e2"
+  },
+  "example-journey-flows-find-book-yaml": {
+    "caption": "Inspect the execution plan for outputs.yaml",
+    "command": "miniperf plan examples/journey/outputs.yaml --explain",
+    "exit": 0,
+    "gif": "63b60c3f29713d82457ca675c3a9ab0106aab0117c04b0e6f494e7fb661125af",
+    "output": "browse · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "5322e676480ce72e949b936975d35569ea5f11a39a279747ce155a9e27ddd4e2"
+  },
+  "example-journey-flows-read-with-identity-yaml": {
+    "caption": "Inspect the execution plan for named.yaml",
+    "command": "miniperf plan examples/journey/named.yaml --explain",
+    "exit": 0,
+    "gif": "39c21bbf5e055cb49f2a2750ea361a0d032f23d21bda1cd6491c2397c9edc8af",
+    "output": "browse · 1 step · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "1aff41e484fb1eef1b07e975c5e58874c32f6c5c93b143e7f5a46efc830b5cf8"
+  },
+  "example-journey-forest-agent-yaml": {
+    "caption": "Inspect the execution plan for forest-agent.yaml",
+    "command": "miniperf plan examples/journey/forest-agent.yaml --explain",
+    "exit": 0,
+    "gif": "ab1aa92f478236e4f3a24d778afd54c6fdb4d2d365d52c0510278defcf862488",
+    "output": "library · 4 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1] · auto (default) · project steps[1]\n  steps[3] · auto (default) · project steps[3]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "d05c79e254be3301b9f62b079109c6250d5dd4634a6dba0be8a21bc99a6d6851"
+  },
+  "example-journey-forest-yaml": {
+    "caption": "Inspect the execution plan for forest.yaml",
+    "command": "miniperf plan examples/journey/forest.yaml --explain",
+    "exit": 0,
+    "gif": "9029737b6bace68568222ee8be0d8e6a2929b54996a49a7caeff70480eae9c73",
+    "output": "library · 2 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 1 step per user iteration · 1 initial decision · 3 decisions at peak demand\n  steps[1] · runtime (ai) · project steps[1]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "dfa851645f80cf5a9006db65c7391c88c42e419afc9820671e2e262e95e824fd"
+  },
+  "example-journey-free-runtime-yaml": {
+    "caption": "Inspect the execution plan for free-runtime.yaml",
+    "command": "miniperf plan examples/journey/free-runtime.yaml --explain",
+    "exit": 0,
+    "gif": "99190901a7c541a487e49941668139a3adb27f6e5bc61740349ec4042307cb71",
+    "output": "library · 4 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 1 step per user iteration · 1 initial decision · 3 decisions at peak demand\n  steps[3] · runtime (ai) · project steps[3]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "e1ede9ad4c26a693d0c885e9ae3c02a65a3780aecbb0348ea140dc3f8898b97e"
+  },
+  "example-journey-guidance-yaml": {
+    "caption": "Inspect the execution plan for guidance.yaml",
+    "command": "miniperf plan examples/journey/guidance.yaml --explain",
+    "exit": 0,
+    "gif": "ae9c4a6f40149d6b923eb3ddbd3e2306de5f74b561d59c8d50c077eea14869d1",
+    "output": "reader · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1] · compiled (call) · \"reserve.yaml\" steps[0]\n    workspace · \"style.md\"\n    project · directive 1\n    scenario · directive 1\n    flow · directive 1\n    call · directive 1\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "542775cb1fd1ab3d4329a081b6117b43ba39f0e1afb8270670e0b69a72cf5d23"
+  },
+  "example-journey-inventory-yaml": {
+    "caption": "Inspect the execution plan for inventory.yaml",
+    "command": "miniperf plan examples/journey/inventory.yaml --explain",
+    "exit": 0,
+    "gif": "b556f14e4cf4428ccd921050fb3d5fcc490103f571a6d28a0d752066941eae09",
+    "output": "stock · 4 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[2] · auto (default) · project steps[2]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "874a9511c19b8bb3818b0fc8eb7c451e7298035f88f6bdc51b5cfdca8f5b43e2"
+  },
+  "example-journey-live-loop-yaml": {
+    "caption": "Inspect the execution plan for live-loop.yaml",
+    "command": "miniperf plan examples/journey/live-loop.yaml --explain",
+    "exit": 0,
+    "gif": "436a18edc5cd1e1b69e714a401ab97a28fced873972099508d69312f6d649419",
+    "output": "reserve · 5 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[0].steps[2] · auto (default) · project steps[0].steps[2]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "7d1dc5923d3bc171477777561ca3911a36da2dd474d0dc58153b43d9da39f6a8"
+  },
+  "example-journey-live-yaml": {
+    "caption": "Inspect the execution plan for live.yaml",
+    "command": "miniperf plan examples/journey/live.yaml --explain",
+    "exit": 0,
+    "gif": "4c9dfc54e7fa4e6f5f7f9687144d5dc1f0fbd610b836a96c88f456716691e60c",
+    "output": "reserve · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1] · auto (default) · project steps[1]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "62924214cf9b415efba729a3beca17f1df6ef2d18601e31d85d593b841ab6797"
+  },
+  "example-journey-lookup-yaml": {
+    "caption": "Inspect the execution plan for miniperf.yaml",
+    "command": "miniperf plan examples/journey/miniperf.yaml --explain",
+    "exit": 0,
+    "gif": "87c99663196d9f3c11d121f92c3dd54ba0288c91eed39b168c65f89038588f5c",
+    "output": "reserve · 5 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[0].steps[3] · auto (default) · project steps[0].steps[3]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "1c29ffa19ba7effe5ad6ec189f35070b3636ccd6c3affece2dfa185a4fdaa5e9"
+  },
+  "example-journey-loop-hooks-yaml": {
+    "caption": "Inspect the execution plan for loop-hooks.yaml",
+    "command": "miniperf plan examples/journey/loop-hooks.yaml --explain",
+    "exit": 0,
+    "gif": "245a939ac3ecd467e561719b66eef807a99103cd05e1966a20976b03f3aae067",
+    "output": "books · 2 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "0f40dafff392de32e33d69c821631d57fede380d72c6500179866d6932f269d7"
+  },
+  "example-journey-managed-reservation-yaml": {
+    "caption": "Inspect the execution plan for managed-reservation.yaml",
+    "command": "miniperf plan examples/journey/managed-reservation.yaml --explain",
+    "exit": 0,
+    "gif": "019fa0bc71a0e58a8040ce82e0f8691783d81184b95ca88ebe407beed319ce69",
+    "output": "reserve · 5 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 1 step per user iteration · 1 initial decision · 3 decisions at peak demand\n  steps[2] · compiled (ai) · compiled action active · project steps[2]\n  steps[3] · auto (default) · compiled action active · project steps[3]\n  steps[4] · runtime (ai) · project steps[4]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "13527e03b5685edc10913ef5376c78407087e89c242edc0b81a892674323b20f"
+  },
+  "example-journey-mcp-tunnel-yaml": {
+    "caption": "Inspect the execution plan for mcp-tunnel.yaml",
+    "command": "miniperf plan examples/journey/mcp-tunnel.yaml --explain",
+    "exit": 0,
+    "gif": "3ea077c6cbf9c68ef4db82ddb358f6ca2625775e6fcdccaad4fdb44e0e7b2c81",
+    "output": "policy · 4 steps · 1 user per browser × 1 iteration · chrome\n  Required tunnels · stock\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[2] · auto (default) · project steps[2]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "749d73de31fa80b622568daa96fd4edd59f49058d225d9e036f0dc4777b243a8"
+  },
+  "example-journey-miniperf-yaml": {
+    "caption": "Inspect the execution plan for miniperf.yaml",
+    "command": "miniperf plan examples/journey/miniperf.yaml --explain",
+    "exit": 0,
+    "gif": "87c99663196d9f3c11d121f92c3dd54ba0288c91eed39b168c65f89038588f5c",
+    "output": "reserve · 5 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[0].steps[3] · auto (default) · project steps[0].steps[3]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "1c29ffa19ba7effe5ad6ec189f35070b3636ccd6c3affece2dfa185a4fdaa5e9"
+  },
+  "example-journey-mixed-yaml": {
+    "caption": "Inspect the execution plan for mixed.yaml",
+    "command": "miniperf plan examples/journey/mixed.yaml --explain",
+    "exit": 0,
+    "gif": "63c68b3ab841c2fa3eca82368adc0fd7eefe50bffe2da8395dea8f5da7a7f4f5",
+    "output": "reserve · 5 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 2 steps per user iteration · 2 initial decisions · 6 decisions at peak demand\n  steps[0].steps[1] · runtime (ai) · project steps[0].steps[1]\n  steps[0].steps[3] · auto (default) · project steps[0].steps[3]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "63c73c6dae7e16faafe0ff77effebbddf7e94dd3e3e156b155f39bf019daa3f6"
+  },
+  "example-journey-named-twins-yaml": {
+    "caption": "Inspect the execution plan for named-twins.yaml",
+    "command": "miniperf plan examples/journey/named-twins.yaml --explain",
+    "exit": 0,
+    "gif": "90c7e734603ccb50cd5dec47fad250106b8c6b9c52351a15eabc429a05fbba10",
+    "output": "reserve · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1].ai.compiled[0] · \"library.reserve-book\" · \"pages/library.yaml\" · 7f5e5d39324e\n  steps[2].ai.compiled[0] · \"library.status\" · \"pages/library.yaml\" · f6c242106fce\n  steps[2].ai.compiled[1] · \"library.reserve-book\" · \"pages/library.yaml\" · 7f5e5d39324e\n  steps[1] · compiled (scenario) · compiled action active · project steps[1]\n  steps[2] · compiled (scenario) · compiled action active · project steps[2]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "cbe58b04dd6337f70a4adf81c00466b31d8fe30f308a5f4bf410f4e11000dd1f"
+  },
+  "example-journey-named-yaml": {
+    "caption": "Inspect the execution plan for named.yaml",
+    "command": "miniperf plan examples/journey/named.yaml --explain",
+    "exit": 0,
+    "gif": "39c21bbf5e055cb49f2a2750ea361a0d032f23d21bda1cd6491c2397c9edc8af",
+    "output": "browse · 1 step · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "1aff41e484fb1eef1b07e975c5e58874c32f6c5c93b143e7f5a46efc830b5cf8"
+  },
+  "example-journey-outputs-yaml": {
+    "caption": "Inspect the execution plan for outputs.yaml",
+    "command": "miniperf plan examples/journey/outputs.yaml --explain",
+    "exit": 0,
+    "gif": "63b60c3f29713d82457ca675c3a9ab0106aab0117c04b0e6f494e7fb661125af",
+    "output": "browse · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "5322e676480ce72e949b936975d35569ea5f11a39a279747ce155a9e27ddd4e2"
+  },
+  "example-journey-page-script-yaml": {
+    "caption": "Inspect the execution plan for page-script.yaml",
+    "command": "miniperf plan examples/journey/page-script.yaml --explain",
+    "exit": 0,
+    "gif": "90016c2743623555ca33edf72399ca608faf4817292b8dcf07c84498ebe7dc95",
+    "output": "cart · 5 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "0bb38329ad6986b751f1a91a21aff3b5e4aa89be84154375a47144060281f0e5"
+  },
+  "example-journey-pages-library-yaml": {
+    "caption": "Inspect the execution plan for named-twins.yaml",
+    "command": "miniperf plan examples/journey/named-twins.yaml --explain",
+    "exit": 0,
+    "gif": "90c7e734603ccb50cd5dec47fad250106b8c6b9c52351a15eabc429a05fbba10",
+    "output": "reserve · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1].ai.compiled[0] · \"library.reserve-book\" · \"pages/library.yaml\" · 7f5e5d39324e\n  steps[2].ai.compiled[0] · \"library.status\" · \"pages/library.yaml\" · f6c242106fce\n  steps[2].ai.compiled[1] · \"library.reserve-book\" · \"pages/library.yaml\" · 7f5e5d39324e\n  steps[1] · compiled (scenario) · compiled action active · project steps[1]\n  steps[2] · compiled (scenario) · compiled action active · project steps[2]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "cbe58b04dd6337f70a4adf81c00466b31d8fe30f308a5f4bf410f4e11000dd1f"
+  },
+  "example-journey-providers-yaml": {
+    "caption": "Inspect the execution plan for providers.yaml",
+    "command": "miniperf plan examples/journey/providers.yaml --explain",
+    "exit": 0,
+    "gif": "24b419c0e7121d5d842da658f5258d9b04b2cd76bd1bfa0ff2c8fa22b03c5367",
+    "output": "reserve · 4 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 1 step per user iteration · 1 initial decision · 3 decisions at peak demand\n  steps[1] · auto (default) · project steps[1]\n  steps[3] · runtime (ai) · project steps[3]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "005759482d181ca1b72c827a549b1f8735bafb2a5e8c632a6166947379f0a436"
+  },
+  "example-journey-quoted-fields-yaml": {
+    "caption": "Inspect the execution plan for quoted-fields.yaml",
+    "command": "miniperf plan examples/journey/quoted-fields.yaml --explain",
+    "exit": 0,
+    "gif": "6760561087b09cb8d264f1f8ccf288381b1489bbac318d8f495680351936d28c",
+    "output": "find · 2 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "07769fc7619f144d6d863896321ff5cd76099877ac76e596a79461a97ba5770d"
+  },
+  "example-journey-reserve-yaml": {
+    "caption": "Inspect the execution plan for guidance.yaml",
+    "command": "miniperf plan examples/journey/guidance.yaml --explain",
+    "exit": 0,
+    "gif": "ae9c4a6f40149d6b923eb3ddbd3e2306de5f74b561d59c8d50c077eea14869d1",
+    "output": "reader · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1] · compiled (call) · \"reserve.yaml\" steps[0]\n    workspace · \"style.md\"\n    project · directive 1\n    scenario · directive 1\n    flow · directive 1\n    call · directive 1\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "542775cb1fd1ab3d4329a081b6117b43ba39f0e1afb8270670e0b69a72cf5d23"
+  },
+  "example-journey-resize-yaml": {
+    "caption": "Inspect the execution plan for resize.yaml",
+    "command": "miniperf plan examples/journey/resize.yaml --explain",
+    "exit": 0,
+    "gif": "b2d87c9893a65b291981b8bb954652c89c8440b598e4f83002420a816be5af0d",
+    "output": "catalog · 1 step · 4 users per browser · starting 2 per browser · duration 60000 ms · 8 starts/s · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "6f0bf005011bf9cf5799309ccce8ba1d46b103770c3e5ccff5f10a8c832cb994"
+  },
+  "example-journey-resource-yaml": {
+    "caption": "Inspect the execution plan for resource.yaml",
+    "command": "miniperf plan examples/journey/resource.yaml --explain",
+    "exit": 0,
+    "gif": "d8cc9bdd40bf96ec5e6660ae721c7245a2e858af4e1d6ae3c0ffccaf24505da9",
+    "output": "policy · 4 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[2] · auto (default) · project steps[2]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "4acd8d68d714e66102bc9d054f80292e5489092db7ac46646f154405453ed047"
+  },
+  "example-journey-retry-yaml": {
+    "caption": "Inspect the execution plan for retry.yaml",
+    "command": "miniperf plan examples/journey/retry.yaml --explain",
+    "exit": 0,
+    "gif": "05120f65b706823b3aa436137d5a7416bc6c62fa179ecb9b96d9ab410f190340",
+    "output": "ready · 1 step · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "aa2e89f2cbeb43fb76afa1848248cd4fe383aab35634d2bd49c730a88fbd8282"
+  },
+  "example-journey-reviewed-form-yaml": {
+    "caption": "Inspect the execution plan for reviewed-form.yaml",
+    "command": "miniperf plan examples/journey/reviewed-form.yaml --explain",
+    "exit": 0,
+    "gif": "1f46dcab994f6baad91e2905a1bf9a0850bb178307ab2e119c973d3b04c24c12",
+    "output": "reserve · 1 step · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[0] · auto (default) · compiled action active · project steps[0]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "dc6977f02135e9ea5fcb1f83356c810a99b749e5f894c3cf561a46c137a69f6e"
+  },
+  "example-journey-runtime-lookup-yaml": {
+    "caption": "Inspect the execution plan for runtime-lookup.yaml",
+    "command": "miniperf plan examples/journey/runtime-lookup.yaml --explain",
+    "exit": 0,
+    "gif": "d4c7edfb2cd009832bbc8a0e66955efdee2da07336f7748e1a6bef17979f5c82",
+    "output": "stock · 2 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 1 step per user iteration · 1 initial decision · 3 decisions at peak demand\n  steps[1] · runtime (ai) · project steps[1]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "d52b5b62c0cca2f5e4a50d044741ac3c4b45e78df17788c6414402a13c9e3689"
+  },
+  "example-journey-sdk-hooks-yaml": {
+    "caption": "Inspect the execution plan for sdk-hooks.yaml",
+    "command": "miniperf plan examples/journey/sdk-hooks.yaml --explain",
+    "exit": 0,
+    "gif": "c991c7891328db88f6d5c41302b8454a447b2e42c83e6bf0ca6f1b0deda254a6",
+    "output": "stock · 2 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "de5aa6ff17492f3a428112ffb7623ce092252ea2ae27fc980100c2dfe6cf0e81"
+  },
+  "example-journey-shared-workers-yaml": {
+    "caption": "Inspect the execution plan for shared-workers.yaml",
+    "command": "miniperf plan examples/journey/shared-workers.yaml --explain",
+    "exit": 0,
+    "gif": "c28e0b9b6a3e70e95938a7749b89e34f71a716e40deb458382c438896d8a14c7",
+    "output": "handoff · 6 steps · 2 users per browser × 1 iteration · chrome\n  Shared state · use one managed worker or an explicit SDK coordinator across partitions\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "9609e69217e24d75113d564d4475d36e18d5c14d293c62ce4b5816e8472032b8"
+  },
+  "example-journey-state-yaml": {
+    "caption": "Inspect the execution plan for state.yaml",
+    "command": "miniperf plan examples/journey/state.yaml --explain",
+    "exit": 0,
+    "gif": "55dd456ad19a1352fea211a6847b5863ddf88fc798cf3d7d3324e116884dcbca",
+    "output": "returnVisit · 6 steps · 2 users per browser × 2 iterations · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "6b524863860bf0ac1dac05b5514baec2828e0579ce065a4ebe55153a0058c7ef"
+  },
+  "example-journey-tunnel-yaml": {
+    "caption": "Inspect the execution plan for tunnel.yaml",
+    "command": "miniperf plan examples/journey/tunnel.yaml --explain",
+    "exit": 0,
+    "gif": "28daf21a1e9f231b27d2f5b294c3d788c38878269f01fceb068ca4fe0f3d44e6",
+    "output": "reserve · 3 steps · 1 user per browser × 1 iteration · chrome\n  Required tunnels · library\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1] · auto (default) · project steps[1]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "41f8d6cb159c73ccd12c1a1dba40258a62ebcb59b44ab98cf9e168ece299803e"
+  },
+  "example-journey-twins-yaml": {
+    "caption": "Inspect the execution plan for twins.yaml",
+    "command": "miniperf plan examples/journey/twins.yaml --explain",
+    "exit": 0,
+    "gif": "71227c9d5c0cf5442902dce7cd81bfe087b43441aa2df509d935c3d2ca23c382",
+    "output": "reserve · 3 steps · 1 user per browser × 1 iteration · chrome\n  Runtime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\n  steps[1] · compiled (ai) · compiled action active · project steps[1]\n  steps[2] · auto (default) · compiled action active · project steps[2]\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "3ea46618a42879de5d0bc2eba5ecea151c6edf81ffe3afc9ee1440bd22fd5320"
+  },
+  "example-load-lab-gatling-yaml": {
+    "caption": "Two Gatling users made three lookups each. All six passed.",
+    "command": "miniperf -n -o settings.artifactsDir=gatling-out gatling.yaml > run.log 2>&1\nminiperf inspect gatling-out --plain | grep -v \"^Latest second\"",
+    "exit": 0,
+    "gif": "7c8a8c12df5d4c3fbeb4448bdedf9cce25050047d6d827a6db7af78f3a8d35fc",
+    "output": "Original run COMPLETED · exit 0\nall transactions 6, known failures 0, p95 78 ms, p99 78 ms\nbooks (gatling): 6 transactions, p95 78 ms, p99 78 ms, known failures 0",
+    "png": "6116a1e516aec2faae569cd365cefc8c508e162627c977fc400c875dd9d2761d"
+  },
+  "example-load-lab-jmeter-live-yaml": {
+    "caption": "One JMeter reader recycled the two book IDs throughout the timed run.",
+    "command": "miniperf -n -o settings.artifactsDir=jmeter-live-out jmeter-live.yaml > run.log 2>&1\nminiperf inspect jmeter-live-out --plain | grep -v \"^Latest second\"",
+    "exit": 0,
+    "gif": "860e020853e477ac8c6ec552a230141e691b13a8123e951d2764ebb0365b50d9",
+    "output": "Original run COMPLETED · exit 0\nall transactions 465, known failures 0, p95 64 ms, p99 66 ms\nbooks (jmeter): 465 transactions, p95 64 ms, p99 66 ms, known failures 0",
+    "png": "d04b29c04b3fd734159e8fc9bfa424aaaecac921e8f3509bb5ad98953366b653"
+  },
+  "example-load-lab-jmeter-script-yaml": {
+    "caption": "The JMX plan ran two lookups with no recorded failures.",
+    "command": "miniperf -n -o settings.artifactsDir=jmeter-script-out jmeter-script.yaml > run.log 2>&1\nminiperf inspect jmeter-script-out --plain | grep -v \"^Latest second\"",
+    "exit": 0,
+    "gif": "b486b14595a85406ed09aa0c2fbd3b5aabb38d0b0aa6675542232d2899bb4534",
+    "output": "Original run COMPLETED · exit 0\nall transactions 2, known failures 0, p95 96 ms, p99 96 ms\nbooks (jmeter): 2 transactions, p95 96 ms, p99 96 ms, known failures 0",
+    "png": "28053d9357761c73da87cec824dd926e350b86e6081225018f627aafb7154a87"
+  },
+  "example-load-lab-jmeter-yaml": {
+    "caption": "The generated JMeter plan read both CSV rows and completed two lookups.",
+    "command": "miniperf -n -o settings.artifactsDir=jmeter-out jmeter.yaml > run.log 2>&1\nminiperf inspect jmeter-out --plain",
+    "exit": 0,
+    "gif": "e567bfbc77f1b1dfb01dd7c83e072c1762943ef167015a984ce49a6a6d582993",
+    "output": "Original run COMPLETED · exit 0\nall transactions 2, known failures 0, p95 96 ms, p99 96 ms\nLatest second 1 VU, 2 passed, 0 failed, avg 0.080 s | All-run avg 0.080 s, 0% failures\nbooks (jmeter): 2 transactions, p95 96 ms, p99 96 ms, known failures 0",
+    "png": "0009f1849898f09c752bf0fbbe0839b19376a88a7c6e36bcb0e790018ecec263"
+  },
+  "example-load-lab-k6-live-yaml": {
+    "caption": "One k6 user repeatedly requested atlas during the timed run.",
+    "command": "miniperf -n -o settings.artifactsDir=k6-live-out k6-live.yaml > run.log 2>&1\nminiperf inspect k6-live-out --plain | grep -v \"^Latest second\"",
+    "exit": 0,
+    "gif": "1aef5cf49da67b0c7ca14fefb98ccbda6687c6c86a2caef0e2816c2643bf1517",
+    "output": "Original run COMPLETED · exit 0\nall transactions 486, known failures 0, p95 63 ms, p99 65 ms\nbooks (k6): 486 transactions, p95 63 ms, p99 65 ms, known failures 0",
+    "png": "8eb782d4ea9bf31953788a1f09dce190f6dc3d54bd857c7ffb9e87f6468accd8"
+  },
+  "example-load-lab-k6-yaml": {
+    "caption": "k6 checked both book IDs from the CSV and recorded two passing transactions.",
+    "command": "miniperf -n -o settings.artifactsDir=k6-out k6.yaml > run.log 2>&1\nminiperf inspect k6-out --plain | grep -v \"^Latest second\"",
+    "exit": 0,
+    "gif": "c03ae4f8cfc13875a194beca48ab201d2ed212bc24ecfd8bcbe2774476d08cc8",
+    "output": "Original run COMPLETED · exit 0\nall transactions 2, known failures 0, p95 66 ms, p99 66 ms\nbooks (k6): 2 transactions, p95 66 ms, p99 66 ms, known failures 0",
+    "png": "b057cb709a1f13f4c524c52cb19d9a4a0ae769a12dc29b1c4ed5f3e9579218f7"
+  },
+  "example-load-lab-locust-yaml": {
+    "caption": "A Locust reader alternated between atlas and novel for 30 seconds.",
+    "command": "miniperf -n -o settings.artifactsDir=locust-out locust.yaml > run.log 2>&1\nminiperf inspect locust-out --tier=request --plain",
+    "exit": 0,
+    "gif": "bd55de3bfabcc60f8d647d555188081b1cc6bbb61fdd1976fc4dbd6f57f0c477",
+    "output": "Original run COMPLETED · exit 0\nall requests 28, known failures 0, p95 66 ms, p99 83 ms\nbooks (locust): 28 requests, p95 66 ms, p99 83 ms, known failures 0",
+    "png": "e6ff6520fbdf6b7a3976295ad936b555ffbc221331ed60022a98266877194e33"
+  },
+  "example-load-lab-playwright-yaml": {
+    "caption": "Playwright checked atlas and novel in separate Chromium cases.",
+    "command": "miniperf -n -o settings.artifactsDir=playwright-out playwright.yaml > run.log 2>&1\nminiperf inspect playwright-out --plain | grep -v \"^Latest second\"",
+    "exit": 0,
+    "gif": "036353971795585faddafba7e1540b7c0716dd151860d8b804120b5dbd74442e",
+    "output": "Original run COMPLETED · exit 0\nall transactions 2, known failures 0, p95 271 ms, p99 271 ms\nbooks (playwright): 2 transactions, p95 271 ms, p99 271 ms, known failures 0",
+    "png": "0e659b721000db74b407cfba6979784cc50c4463cdacf687aff2b4fd485c7886"
+  },
+  "example-load-lab-selenium-yaml": {
+    "caption": "Both Selenium cases matched the book ID in headless Chrome.",
+    "command": "miniperf -n -o settings.artifactsDir=selenium-out selenium.yaml > run.log 2>&1\nminiperf inspect selenium-out --plain | grep -v \"^Latest second\"",
+    "exit": 0,
+    "gif": "7a7558d5edf143b33e89938c60fd68c902cb03b8f3f269b292ba0266139376cc",
+    "output": "Original run COMPLETED · exit 0\nall transactions 2, known failures 0, p95 1519 ms, p99 1519 ms\nbooks (selenium): 2 transactions, p95 1519 ms, p99 1519 ms, known failures 0",
+    "png": "c1632b1992d4649211030097f79714b9952ec2a344be59e7bef839e0409b7081"
+  },
+  "example-mixed-load-group-yaml": {
+    "caption": "Review the files and revision for group.yaml",
+    "command": "miniperf project pack examples/mixed-load/group.yaml --json | jq '{entry, files: [.assets[].path], revision}'",
+    "exit": 0,
+    "gif": "3b01258abffab193d3be662557bdc419846fe298be4a6419ee2c424dbb65d6c4",
+    "output": "{\n  \"entry\": \"group.yaml\",\n  \"files\": [\n    \"group.yaml\",\n    \"purchase.js\"\n  ],\n  \"revision\": \"3825e1b807b261a0bb3a87f4efec757afb997258137c2deb1d01ce71cf2d18fa\"\n}",
+    "png": "272d9f14f4082c33dda7be4f34ae490a3ec6f44793abc53c61e7da0a632ec0cf"
+  },
+  "example-mixed-load-grouped-requests-yaml": {
+    "caption": "Review the files and revision for grouped-requests.yaml",
+    "command": "miniperf project pack examples/mixed-load/grouped-requests.yaml --json | jq '{entry, files: [.assets[].path], revision}'",
+    "exit": 0,
+    "gif": "4863cb15fb09d8dd540986dd00d9ee326f62e3602df6706120706bf5372d30a0",
+    "output": "{\n  \"entry\": \"grouped-requests.yaml\",\n  \"files\": [\n    \"grouped-requests.yaml\"\n  ],\n  \"revision\": \"aca38b81a590feb42edafefabf92e57e45dbdbda69372736b4463535c245808c\"\n}",
+    "png": "4a19293ccca843a7e0176ce70183c04d93d477ecc8e3931aa1d23f4b4f798890"
+  },
+  "example-mixed-load-load-yaml": {
+    "caption": "Review the files and revision for load.yaml",
+    "command": "miniperf project pack examples/mixed-load/load.yaml --json | jq '{entry, files: [.assets[].path], revision}'",
+    "exit": 0,
+    "gif": "6a0820b33c5dc519f07a62a3cc3d4ecce0920984c810e7e7edf6f8b4a1dece40",
+    "output": "{\n  \"entry\": \"load.yaml\",\n  \"files\": [\n    \"load.yaml\",\n    \"purchase.js\"\n  ],\n  \"revision\": \"8f6cdf6dbf2f7681e78febb1cc7225c0ce63b0709c09fcb5e18aece3f0ed64c9\"\n}",
+    "png": "23f35457a263bfc9f3a35d78ff148a6a6f8db355fe6a4737d606faf11d50cbe0"
+  },
+  "example-mixed-load-locust-yaml": {
+    "caption": "Review the files and revision for locust.yaml",
+    "command": "miniperf project pack examples/mixed-load/locust.yaml --json | jq '{entry, files: [.assets[].path], revision}'",
+    "exit": 0,
+    "gif": "1a569e618dc434c392b4fd7587c8632433863fc5230e91791cfbf1402c6dace9",
+    "output": "{\n  \"entry\": \"locust.yaml\",\n  \"files\": [\n    \"locust.yaml\"\n  ],\n  \"revision\": \"348a503bbb81291758cd8e63bf230e5d5a7243b967fb30708ff3f0f80323b5c5\"\n}",
+    "png": "ac7996ae04615173fc4971de533733e8491c437f292d8fddd7c5d6bcf5d6ac52"
+  },
+  "example-mixed-load-requests-yaml": {
+    "caption": "Review the files and revision for requests.yaml",
+    "command": "miniperf project pack examples/mixed-load/requests.yaml --json | jq '{entry, files: [.assets[].path], revision}'",
+    "exit": 0,
+    "gif": "297118853ffdcdafa705c986c57d0682aeafec692dc460cf4c68aa7b783a2a7f",
+    "output": "{\n  \"entry\": \"requests.yaml\",\n  \"files\": [\n    \"requests.yaml\"\n  ],\n  \"revision\": \"f410572a292c046aba5900070d94ffdba9da14a50e103b985bd087a089828468\"\n}",
+    "png": "6b5bc776d1cbb4f87c5a4128baa14524d799c18a84f827ed21d3131e57440aeb"
+  },
+  "example-monitoring-books-yaml": {
+    "caption": "Mean latency rises during the 450 ms delay. Request volume recovers as the delay falls.",
+    "command": "miniperf -n -q books.yaml && node timeline.mjs | cut -c1-54 | sed -n '2~2p'",
+    "exit": 0,
+    "gif": "be586560075a08a0270bcae1c0f170e5a07dd6376f0b3395f182b4f9da134dc4",
+    "output": "│ (index) │ second     │ requests │ meanMs │ delayMs │\n│ 0       │ 1797200333 │ 20       │ 82     │ '80'    │\n│ 2       │ 1797200335 │ 24       │ 81     │ '80'    │\n│ 4       │ 1797200337 │ 6        │ 451    │ '450'   │\n│ 6       │ 1797200339 │ 4        │ 451    │ '450'   │\n│ 8       │ 1797200341 │ 4        │ 452    │ '450'   │\n│ 10      │ 1797200343 │ 26       │ 81     │ '80'    │\n│ 12      │ 1797200345 │ 4        │ 82     │ '—'     │",
+    "png": "590095bf75f5db89225da7e19b6a0820b6e8e5f5c069fd6ec4b156e18203968a"
+  },
+  "example-monitoring-three-sources-yaml": {
+    "caption": "The run records samples from Graphite, ServerAgent and the local collector. Counts include headers.",
+    "command": "miniperf -n -q three-sources.yaml && wc -l three-results/*.csv",
+    "exit": 0,
+    "gif": "afde4416da52fe1dd5e49b65a26b852cd3230d3f352bfec859c50ba48fb994a3",
+    "output": "13 three-results/Graphite_logs_application.csv\n  13 three-results/SAlogs_127.0.0.1_8790.csv\n  13 three-results/local_monitoring_logs.csv\n  39 total",
+    "png": "91538d80c0222c268fd32941e20fe3311e38f3c394bc849a31fefae82cf1871c"
+  },
+  "executor-ab": {
+    "caption": "ApacheBench sends two GETs. The timing log supplies both measurements.",
+    "command": "miniperf -n -q -o settings.artifactsDir=ab-results ab.yaml &&\nminiperf inspect ab-results --tier=transaction --plain | grep -v '^Latest second'",
+    "exit": 0,
+    "gif": "48ef56ee5536b7259cbee6845793b47de3d7aedeba4997194e1e55e53b94872d",
+    "output": "Original run COMPLETED · exit 0\nall transactions 2, known failures 0, p95 70 ms, p99 70 ms\nbooks (ab): 2 transactions, p95 70 ms, p99 70 ms, known failures 0",
+    "png": "09d0a7a815e1e34a877cc8ca3c7db9b24e57566ccd23a09ecb254d111582667f"
+  },
+  "executor-apiritif": {
+    "caption": "Apiritif completed two HTTP iterations for one user without failures.",
+    "command": "miniperf -n apiritif.yaml 2>&1 | tail -2; miniperf inspect out --plain | tail -1",
+    "exit": 0,
+    "gif": "06701aab974da5e4f70b0750d50f07f21fde44a104c6473e641c8fb4e7555c4c",
+    "output": "22:18:28 INFO: Completed · 2 samples\n22:18:28 INFO: Done performing with code: 0\nbooks (apiritif): 2 transactions, p95 63 ms, p99 63 ms, known failures 0",
+    "png": "610187224c7660305f5fe16faca60580ea3958701d2ca239bb3282407e5525f2"
+  },
+  "executor-external": {
+    "caption": "Node checked the Books server syntax. The command exited successfully and produced no request samples.",
+    "command": "miniperf -n external.yaml 2>&1 | tail -n +3 | fold -sw 82",
+    "exit": 0,
+    "gif": "645d596b29c4efe817634389e739f4a7ce3de72e85d2d260cadd08777ff37517",
+    "output": "22:18:44 INFO: External command cannot provide failed-exchange evidence\n22:18:44 INFO: External command completed; per-request samples and outcomes are \nunavailable\n22:18:44 INFO: Test duration: 0:00:00\n22:18:44 INFO: No samples recorded\n22:18:44 INFO: Completed · 0 samples\n22:18:44 INFO: Done performing with code: 0",
+    "png": "2c271787e11969e9b1a2322a13ca58c0785cc8894f0263d1836088365ea8bf05"
+  },
+  "executor-external-results-loader": {
+    "caption": "MiniPerf replayed two successful samples from the saved JMeter report without sending new traffic.",
+    "command": "miniperf -n external-results-loader.yaml 2>&1 | tail -n +3",
+    "exit": 0,
+    "gif": "869dceb07bf6a0dc284463d915cfe72f564870cd48483430661bcb2a6cd68390",
+    "output": "22:18:14 INFO: Test duration: 0:00:00\n22:18:14 INFO: Samples count: 2, 0.00% failures\n22:18:14 INFO: Request label stats:\nlabel | status | succ | avg_rt | error\n22:18:14 INFO: Find book | OK | 100.00% | 0.087 | \n22:18:14 INFO: Completed · 2 samples\n22:18:14 INFO: Done performing with code: 0",
+    "png": "8f06ad7f6cfb8e1c7a1f296cd0ca466617c436cef7a494aa2fde0706a6b2b0cd"
+  },
+  "executor-grinder": {
+    "caption": "Two Grinder threads each run three instrumented book lookups.",
+    "command": "miniperf -n -q -o settings.artifactsDir=grinder-results grinder.yaml &&\nminiperf inspect grinder-results --tier=transaction --plain | grep -v '^Latest second'",
+    "exit": 0,
+    "gif": "ffa199151b9bbd394dc9d43c6f24db1f53dd18be8ec5ca0899cdc8eb26adde78",
+    "output": "Original run COMPLETED · exit 0\nall transactions 6, known failures 0, p95 170 ms, p99 170 ms\nbooks (grinder): 6 transactions, p95 170 ms, p99 170 ms, known failures 0",
+    "png": "d4ad5ccf49e1ad70c6965304cbdc816e3dc71ac4c03c027321dfaeff710509d0"
+  },
+  "executor-junit": {
+    "caption": "JUnit discovers the compiled book lookup and verifies the returned title.",
+    "command": "miniperf -n -q -o settings.artifactsDir=junit-results junit.yaml &&\nminiperf inspect junit-results --tier=transaction --plain | grep -v '^Latest second'",
+    "exit": 0,
+    "gif": "e36a0865978dc4b4c9b7d381488f9b47491f5d54b482c365fdadc349368af5fc",
+    "output": "Original run COMPLETED · exit 0\nall transactions 1, known failures 0, p95 92 ms, p99 92 ms\nbooks (junit): 1 transactions, p95 92 ms, p99 92 ms, known failures 0",
+    "png": "7e39bde1bbd0d70d8157451b7a4bab680810c378e70cab7e2b80aed01f52f69c"
+  },
+  "executor-mocha": {
+    "caption": "Mocha checked two local responses in separate test processes.",
+    "command": "miniperf -n mocha.yaml 2>&1 | tail -2; miniperf inspect out --plain | tail -1",
+    "exit": 0,
+    "gif": "a95e91305fbbf6f47bed8a42944c9697b516ae3613965df17a438fa158236841",
+    "output": "22:18:20 INFO: Completed · 2 samples\n22:18:20 INFO: Done performing with code: 0\nbooks (mocha): 2 transactions, p95 98 ms, p99 98 ms, known failures 0",
+    "png": "f19689470c1ee56b0cb241c900e3e52223b5353a4053010e6e97f378df55fa40"
+  },
+  "executor-molotov": {
+    "caption": "Two async workers check the returned title. Inspect their HTTP requests.",
+    "command": "miniperf -n -q -o settings.artifactsDir=molotov-results molotov.yaml &&\nminiperf inspect molotov-results --tier=request --plain | grep -v '^Latest second'",
+    "exit": 0,
+    "gif": "4b2a42e7f3046de6d53bd0e09fa7a20a85aba12c3627cac0d87b31ebb3850823",
+    "output": "Original run COMPLETED · exit 0\nall requests 330, known failures 0, p95 64 ms, p99 66 ms\nbooks (molotov): 330 requests, p95 64 ms, p99 66 ms, known failures 0",
+    "png": "f3f42ea50330194ebbbcb6eb664598995c6621512e2d7abb503dc17a6dd8774c"
+  },
+  "executor-newman": {
+    "caption": "Newman ran the collection twice. Both atlas lookups passed.",
+    "command": "miniperf -n newman.yaml 2>&1 | tail -2; miniperf inspect out --plain | tail -1",
+    "exit": 0,
+    "gif": "0e63e8a44d85ccedb99aeee796a1e64518114902e7495d88610b2c0a04c48f37",
+    "output": "22:18:22 INFO: Completed · 2 samples\n22:18:22 INFO: Done performing with code: 0\nbooks (newman): 2 transactions, p95 90 ms, p99 90 ms, known failures 0",
+    "png": "c01e69205641829be4bd78b4bb7f069ccb85c9f401b6d839639496eff71a8fe1"
+  },
+  "executor-nunit": {
+    "caption": "Two NUnit workers run the compiled book test three times each.",
+    "command": "miniperf -n -q -o settings.artifactsDir=nunit-results nunit.yaml &&\nminiperf inspect nunit-results --tier=transaction --plain | grep -v '^Latest second'",
+    "exit": 0,
+    "gif": "67bf26125b4593eed87129b462357d0aa61ddf91b90f16af5f867fe3ab25410c",
+    "output": "Original run COMPLETED · exit 0\nall transactions 6, known failures 0, p95 132 ms, p99 132 ms\nbooks (nunit): 6 transactions, p95 132 ms, p99 132 ms, known failures 0",
+    "png": "e66ed69779daf9e871de9e6ff362b03d24501913991fc2037ba79843a76c74e2"
+  },
+  "executor-playwright": {
+    "caption": "Playwright checked the heading and selected item for both CSV rows.",
+    "command": "miniperf -n playwright.yaml 2>&1 | tail -2; miniperf inspect out --plain | tail -1",
+    "exit": 0,
+    "gif": "f2e2194afcd942152d7d4c434305e217ee5d4f95aeddc01fa061a2ce406b7560",
+    "output": "22:18:08 INFO: Completed · 2 samples\n22:18:08 INFO: Done performing with code: 0\nbooks (playwright): 2 transactions, p95 1352 ms, p99 1352 ms, known failures 0",
+    "png": "254beddb646dd3cb2c6eeddfc5ec59b49e67147cb9a4a757d7f1423ea6ce01ce"
+  },
+  "executor-pytest": {
+    "caption": "The pytest lookup filter selected two cases. Both returned the expected item.",
+    "command": "miniperf -n pytest.yaml 2>&1 | tail -2; miniperf inspect out --plain | tail -1",
+    "exit": 0,
+    "gif": "814ed4cce34945145b23213b0d68806eb8ebf2d2099cb0d2f6857abec98ad850",
+    "output": "22:18:24 INFO: Completed · 2 samples\n22:18:24 INFO: Done performing with code: 0\nbooks (pytest): 2 transactions, p95 65 ms, p99 65 ms, known failures 0",
+    "png": "21470caf83eaa21460efc91e0ab55a28e01027b87a4e75aee412c71ce8a9df7f"
+  },
+  "executor-remote-jmeter": {
+    "caption": "JMeter read two rows from the uploaded CSV. Both book requests succeeded.",
+    "command": "miniperf -n remote-jmeter.yaml 2>&1 | tail -n +3",
+    "exit": 0,
+    "gif": "90c4e4900b38aa600f2b4ef0d1c7247730ff9ca51664b6cd548980339c2cdb62",
+    "output": "22:18:13 INFO: Test duration: 0:00:04\n22:18:13 INFO: Samples count: 2, 0.00% failures\n22:18:13 INFO: Request label stats:\nlabel | status | succ | avg_rt | error\n22:18:13 INFO: Find book | OK | 100.00% | 0.087 | \n22:18:13 INFO: Completed · 2 samples\n22:18:13 INFO: Done performing with code: 0",
+    "png": "e09f46acaa14b2d61719ac3fb7b6aeabd8b42d6e6aacb74ae0b5796ec1e4ba67"
+  },
+  "executor-remote-junit": {
+    "caption": "The worker ran both Jupiter cases. MiniPerf collected their passing XML results.",
+    "command": "miniperf -n remote-junit.yaml 2>&1 | tail -n +3",
+    "exit": 0,
+    "gif": "fad0b6439f9478430de325114b33376e65b566a591f21a346e418918760bd9a8",
+    "output": "22:18:29 INFO: Test duration: 0:00:02\n22:18:29 INFO: Samples count: 2, 0.00% failures\n22:18:29 INFO: Request label stats:\nlabel | status | succ | avg_rt | error\n22:18:29 INFO: BooksTest::findBook(String)[1] | OK | 100.00% | 0.408 | \n22:18:29 INFO: BooksTest::findBook(String)[2] | OK | 100.00% | 0.068 | \n22:18:29 INFO: Completed · 2 samples\n22:18:29 INFO: Done performing with code: 0",
+    "png": "eaf2c0dd5e7c3803b23b403b6280476b529c2802530ffcdaf5c36d0554d27556"
+  },
+  "executor-remote-playwright": {
+    "caption": "Playwright Test verified both books in Chrome on the loopback worker.",
+    "command": "miniperf -n remote-playwright.yaml 2>&1 | tail -n +3",
+    "exit": 0,
+    "gif": "a444a696978227c84e303aa9c86a5f5af51c327d8db96e8fb3ad3a4851cd33d9",
+    "output": "22:18:22 INFO: Test duration: 0:00:04\n22:18:22 INFO: Samples count: 2, 0.00% failures\n22:18:22 INFO: Request label stats:\nlabel | status | succ | avg_rt | error\n22:18:22 INFO: first book: atlas | OK | 100.00% | 1.113 | \n22:18:22 INFO: second book: novel | OK | 100.00% | 0.255 | \n22:18:22 INFO: Completed · 2 samples\n22:18:22 INFO: Done performing with code: 0",
+    "png": "fac8c383ed57da09fa06ce730e8727787161d150d80b6fba997ffe6fe4a70fc6"
+  },
+  "executor-remote-pytest": {
+    "caption": "The loopback worker ran both selected pytest cases. Each book lookup passed.",
+    "command": "miniperf -n remote-pytest.yaml 2>&1 | tail -n +3",
+    "exit": 0,
+    "gif": "71f1646e1cc646f71c148eb94ea071d2b624e12faffb13ece4c1fa4c64e5761e",
+    "output": "22:18:17 INFO: Test duration: 0:00:01\n22:18:17 INFO: Samples count: 2, 0.00% failures\n22:18:17 INFO: Request label stats:\nlabel | status | succ | avg_rt | error\n22:18:17 INFO: test_api::test_books[atlas] | OK | 100.00% | 0.070 | \n22:18:17 INFO: test_api::test_books[novel] | OK | 100.00% | 0.062 | \n22:18:17 INFO: Completed · 2 samples\n22:18:17 INFO: Done performing with code: 0",
+    "png": "d72e0cb26daabcd6d0a1c36222c127f729ea2bc07bdc8554cfe1c6d785e8ab4a"
+  },
+  "executor-remote-selenium": {
+    "caption": "Selenium opened both book pages in headless Chrome and verified the displayed titles.",
+    "command": "miniperf -n remote-selenium.yaml 2>&1 | tail -n +3",
+    "exit": 0,
+    "gif": "a5016a25b47147fe24bee429af6022176806892cfa102b0033fa63634b2ae94c",
+    "output": "22:18:26 INFO: Test duration: 0:00:03\n22:18:26 INFO: Samples count: 2, 0.00% failures\n22:18:26 INFO: Request label stats:\nlabel | status | succ | avg_rt | error\n22:18:26 INFO: test_books::test_books[atlas] | OK | 100.00% | 1.426 | \n22:18:26 INFO: test_books::test_books[novel] | OK | 100.00% | 1.442 | \n22:18:26 INFO: Completed · 2 samples\n22:18:26 INFO: Done performing with code: 0",
+    "png": "b09fcb03d91b728117bd7b31b76c484efb13505a6565b447f5a88e94b7dca969"
+  },
+  "executor-robot": {
+    "caption": "Robot Framework ran the tagged smoke test twice. Both checks passed.",
+    "command": "miniperf -n robot.yaml 2>&1 | tail -2; miniperf inspect out --plain | tail -1",
+    "exit": 0,
+    "gif": "1f6249e7a8a88ce11ad14bde9291ffd71750d4d34b4224d6cf86c11cec250337",
+    "output": "22:18:26 INFO: Completed · 2 samples\n22:18:26 INFO: Done performing with code: 0\nbooks (robot): 2 transactions, p95 69 ms, p99 69 ms, known failures 0",
+    "png": "a726fd476af4533b32c0ede183f72e1e69b9c13ec5753b24a2b7d3b6d7adf5dc"
+  },
+  "executor-selenium": {
+    "caption": "Two isolated Selenium cases opened Chrome and checked one book each.",
+    "command": "miniperf -n selenium.yaml 2>&1 | tail -2; miniperf inspect out --plain | tail -1",
+    "exit": 0,
+    "gif": "07eeed3fbff528dc8682dd7e7ae7f58d962dfd4a8d99c1e9af8e65d41a51e501",
+    "output": "22:18:18 INFO: Completed · 2 samples\n22:18:18 INFO: Done performing with code: 0\nbooks (selenium): 2 transactions, p95 2405 ms, p99 2405 ms, known failures 0",
+    "png": "36265af94a079198a571a1a6cc17c2703607bc130ea03962c1b99e3d387b9fcf"
+  },
+  "executor-siege": {
+    "caption": "Two Siege clients request the same book for five seconds.",
+    "command": "miniperf -n -q -o settings.artifactsDir=siege-results siege.yaml &&\nminiperf inspect siege-results --tier=transaction --plain | grep -v '^Latest second'",
+    "exit": 0,
+    "gif": "89eb390c5ff2a89dcb07897efaed9afd4f7acf8c8d299d2690be7cfecdde4e50",
+    "output": "Original run COMPLETED · exit 0\nall transactions 164, known failures 0, p95 70 ms, p99 70 ms\nbooks (siege): 164 transactions, p95 70 ms, p99 70 ms, known failures 0",
+    "png": "494d161fa48caaa31511310245eb1eb95a1a38b8f05cec556e3f2b94913c1c23"
+  },
+  "executor-testng": {
+    "caption": "TestNG compiles BooksTest.java and runs the same check twice.",
+    "command": "miniperf -n -q -o settings.artifactsDir=testng-results testng.yaml &&\nminiperf inspect testng-results --tier=transaction --plain | grep -v '^Latest second'",
+    "exit": 0,
+    "gif": "2b507fb3cde4e5b51c5dbcf39c9df5c22e432f584432e1712ff47c1c69719102",
+    "output": "Original run COMPLETED · exit 0\nall transactions 2, known failures 0, p95 83 ms, p99 83 ms\nbooks (testng): 2 transactions, p95 83 ms, p99 83 ms, known failures 0",
+    "png": "76f2f9a281aef1dbe42a7e2ce05c1e6de642b52ccd67ad7df398c0d64310fa3e"
+  },
+  "executor-tsung": {
+    "caption": "Tsung measures each request as new readers arrive over five seconds.",
+    "command": "miniperf -n -q -o settings.artifactsDir=tsung-results tsung.yaml &&\nminiperf inspect tsung-results --tier=request --plain | grep -v '^Latest second'",
+    "exit": 0,
+    "gif": "8699ce5d48b117b9b6b9742c830a8e543abfd98b01e4932a88c1d2129fd71bdc",
+    "output": "Original run COMPLETED · exit 0\nall requests 10, known failures 0, p95 65 ms, p99 65 ms\nbooks (tsung): 10 requests, p95 65 ms, p99 65 ms, known failures 0",
+    "png": "0303e64a6f69e4039e54c5939e81e5137b3b9174f04373a3136ddbbb1abdf5ae"
+  },
+  "executor-vegeta": {
+    "caption": "Two requests per second for five seconds give ten book lookups.",
+    "command": "miniperf -n -q -o settings.artifactsDir=vegeta-results vegeta.yaml &&\nminiperf inspect vegeta-results --tier=request --plain | grep -v '^Latest second'",
+    "exit": 0,
+    "gif": "94ecd690e36112c52fa0d0e552d707ecd8d2c57c2c0bd6d6cdf2a6d3529ae9b4",
+    "output": "Original run COMPLETED · exit 0\nall requests 10, known failures 0, p95 68 ms, p99 68 ms\nbooks (vegeta): 10 requests, p95 68 ms, p99 68 ms, known failures 0",
+    "png": "a9ec6d1fbc388275daaa61e35c3450849599261c640f8a185418a95142d9ac83"
+  },
+  "executor-wdio": {
+    "caption": "WebdriverIO verified both book names in Chrome. Both cases passed.",
+    "command": "miniperf -n wdio.yaml 2>&1 | tail -2; miniperf inspect out --plain | tail -1",
+    "exit": 0,
+    "gif": "9a7709b5805fc01c705d7156bc23a660ce0f6e53103e4d0799a7d753d7bfbcb5",
+    "output": "22:18:03 INFO: Completed · 2 samples\n22:18:03 INFO: Done performing with code: 0\nbooks (wdio): 2 transactions, p95 160 ms, p99 160 ms, known failures 0",
+    "png": "f172748bc338820dd708976329b51e908a160e0e783c0071bc6b4894506c0c67"
+  },
+  "executor-xunit": {
+    "caption": "Two xUnit workers each execute the book lookup three times.",
+    "command": "miniperf -n -q -o settings.artifactsDir=xunit-results xunit.yaml &&\nminiperf inspect xunit-results --tier=transaction --plain | grep -v '^Latest second'",
+    "exit": 0,
+    "gif": "ecafb71520400dc9e106813e20fcca5a6c4a4733b2d6ec39ea01f2003945c779",
+    "output": "Original run COMPLETED · exit 0\nall transactions 6, known failures 0, p95 132 ms, p99 132 ms\nbooks (xunit): 6 transactions, p95 132 ms, p99 132 ms, known failures 0",
+    "png": "98073a0946c2c1e5f1aed28c042ab6e41ad9e68b2696e6296113216706ced2dc"
+  },
+  "guidance": {
+    "caption": "The reservation inherits five directives, ending with the instruction to reserve one copy.",
+    "command": "miniperf plan examples/journey/guidance.yaml --explain --show-guidance | sed \"s/^ *//\"",
+    "exit": 0,
+    "gif": "1d9edb13903c7f0315e8b08b60a5632de672c4544da42fbcd265bda3ef1cca0f",
+    "output": "reader · 3 steps · 1 user per browser × 1 iteration · chrome\nRuntime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nsteps[1] · compiled (call) · \"reserve.yaml\" steps[0]\nworkspace · \"style.md\" · \"Prefer labeled controls. Leave unrelated settings unchanged.\"\nproject · directive 1 · \"Use English\"\nscenario · directive 1 · \"Use the catalog\"\nflow · directive 1 · \"Check status\"\ncall · directive 1 · \"Reserve one copy\"\nShared runtime AI limit · 30 decisions per run · within-limit",
+    "png": "62bd6a5d11e23f3eaf9d3ea46534bc36b6b3f91f68263847b4fe90c39b13ea7c"
+  },
+  "install-tools": {
+    "caption": "Check the installed k6 binary",
+    "command": "miniperf -install-tools -o modules.install-checker.include=k6 2>&1 | grep -v 'Artifacts dir'",
+    "exit": 0,
+    "gif": "04678896a53721e06a3932113c200289849f7512b1b5b51b02b93ae36f879a42",
+    "output": "22:19:21 INFO: miniperf 0.1.1\n22:19:21 INFO: k6: 0.54.0 (configured)\n22:19:21 INFO: Test duration: 0:00:00\n22:19:21 INFO: No samples recorded\n22:19:21 INFO: Completed · 0 samples\n22:19:21 INFO: Done performing with code: 0",
+    "png": "bf64953df1946e7927189fd54a068706865085a9967f614299fe956705568bbd"
+  },
+  "mcp-session": {
+    "caption": "A local MCP client lists the project tools exposed over standard input and output.",
+    "command": "miniperf mcp --workspace . < rpc.jsonl | jq -r '.result.tools[]?.name' | grep ^project",
+    "exit": 0,
+    "gif": "6f3de0396b0454d43728d98b53015c2d8f355b3d1a12fe6b203cf117e2ffa4c7",
+    "output": "project_tools\nproject_freeze_preview\nproject_manifest\nproject_validate\nproject_create\nproject_preview\nproject_apply",
+    "png": "ca5854038cdd25ad60d8614367cb64d53278257c86f7a9f679b165cb75c77d0d"
+  },
+  "replay-project": {
+    "caption": "The frozen journey finds book 17 through the API and verifies the reservation in Chrome.",
+    "command": "miniperf run examples/journey/miniperf.yaml --trust-tools --frozen --progress 2>&1 | sed \"s@ Results:.*@@\"",
+    "exit": 0,
+    "gif": "e3fac81cd7eda10673558df7f045fa3c4c914f9c1e1635580d3f0a8b9772d158",
+    "output": "reserve · Step 1.1 · passed · 34 ms\nreserve · Step 1.1 · passed · 37 ms\nreserve · Step 1.2 · passed · 4 ms\nreserve · Step 1.3 · passed · 1763 ms\nreserve · reserve · passed · 169 ms\nreserve · Step 1.5 · passed · 330 ms\nreserve · Reserve · passed · 2305 ms\nCompleted 1 iterations.",
+    "png": "5f4084ee58f40f100d4dded471560702ad8d1993ceb5d500ccd5789b2089ad79"
+  },
+  "run-datasets": {
+    "caption": "Three readers make six visits using a new ticket each time. All six pass.",
+    "command": "miniperf run examples/journey/datasets.yaml --json | jq 'del(.directory)'",
+    "exit": 0,
+    "gif": "a391a6bb7b008792d1e79a4bc816767827d6af1f2487bb481e0e63ac35907d64",
+    "output": "{\n  \"users\": 3,\n  \"completed\": 6,\n  \"failed\": 0\n}",
+    "png": "555d864f19ce3f58d13b1f7a1e40ebee1ed46cec495c91e5f2ca1418664a2240"
+  },
+  "run-retry": {
+    "caption": "The local readiness check passes. The fixture returns HTTP 200 on the first attempt.",
+    "command": "miniperf run examples/journey/retry.yaml --json | jq 'del(.directory)'",
+    "exit": 0,
+    "gif": "c7b3c4731817662223bd48560bde9a43873af388c1621727cf36c4c9bccc593a",
+    "output": "{\n  \"users\": 1,\n  \"completed\": 1,\n  \"failed\": 0\n}",
+    "png": "dee05ed19d1d5e83820976fc734de74e88950e54c9fb08ae7ed691e16fb26b59"
+  },
+  "run-state": {
+    "caption": "Both readers carry the extracted book ID into their second visit. All four visits pass.",
+    "command": "miniperf run examples/journey/state.yaml --json | jq 'del(.directory)'",
+    "exit": 0,
+    "gif": "eea22cc7156d3c3ba99bda33c0a00efb335c1da8fd3064ee8cded2cbb16947c4",
+    "output": "{\n  \"users\": 2,\n  \"completed\": 4,\n  \"failed\": 0\n}",
+    "png": "6b0c55d19b40d1b753a1485fd605f8617a8420dd8519cb286e431d6898b42fa1"
+  },
+  "runtime-eval": {
+    "caption": "The local fixture checks the browser screenshot for the forest cover’s green pixels.",
+    "command": "miniperf run examples/journey/forest.yaml --trust-tools --runtime-provider local --runtime-model forest --runtime-endpoint \"$ENDPOINT\" --progress 2>&1 | sed \"s@ Results:.*@@\"",
+    "exit": 0,
+    "gif": "1a1aae83f3e5b5cda5407720a4ed660891fc11a287ac7da3959e605fc8cb6910",
+    "output": "library · Step 1 · passed · 2686 ms\nsteps[1] · user 1 · passed · 1 decisions · assertion_passed\nlibrary · Step 2 · passed · 687 ms\nlibrary · library · passed · 3376 ms\nCompleted 1 iterations.",
+    "png": "c3818cad0c9340341e3fb7a98b5c31ae1abeda2abb4ed3b24556c66c504cc851"
+  },
+  "sdk-check": {
+    "caption": "Three checks pass with the installed plugin and the schema rejects zero reads.",
+    "command": "miniperf sdk check node_modules/local-stock-probe/index.mjs --invalid invalid.json",
+    "exit": 0,
+    "gif": "b1416c773752a17450daaabdb799de7cc343647fdaaab7cbad0002977d6f7b9d",
+    "output": "Locked: SDK 0.1.0; plugin local-stock-probe@1.0.0\nstock:fingerprint provides run()\nReading atlas\nchecks: 3\nStopped atlas\nCompleted 3 of 3 reads\nConformance passed",
+    "png": "44017b02be7bea678f8118c813767d77d496fef7db70bf00883529edeb11b394"
+  },
+  "sdk-scaffold": {
+    "caption": "The scaffold creates the TypeScript entry point, package manifest and compiler settings.",
+    "command": "miniperf sdk scaffold my-probe --typescript >/dev/null && find my-probe -type f",
+    "exit": 0,
+    "gif": "1ae934b7bc70d0b92033d8622cf8c1e7ed199c4548f020813302ed190c885e5f",
+    "output": "my-probe/package.json\nmy-probe/src/index.ts\nmy-probe/tsconfig.json",
+    "png": "3f3921bcdb904a3e112107f3e7119a90fc4fb27774e9e2a8f3233c442c52ec90"
+  },
+  "terminal-control": {
+    "command": "miniperf examples/load-lab/k6-live.yaml",
+    "gif": "d2a6ac58af99e8b49f7dc9320db4000a95f5c37f75778aee2979746145cd3a74",
+    "interaction": "c, 2, Enter, y, Esc",
+    "png": "1eca40df1ba08abbc771c889fba374244b8a910119d9eb5bda4d465c9227147c"
+  },
+  "terminal-results": {
+    "command": "miniperf examples/load-lab/k6-live.yaml",
+    "gif": "64a905c7f5023e0ade6c1c7b5086b28e385c86748dda398abb56ca667d7dffd9",
+    "interaction": "a, Esc, ?",
+    "png": "3a86bb9dacbae05dfc2a51fbab8882d91a1f09e7f3184d9f5d3548ed813695bb"
+  },
+  "upload-review": {
+    "caption": "Review the local project's file list before upload",
+    "command": "miniperf project pack examples/journey/miniperf.yaml --json |\n  jq '{entry, files: [.assets[].path]}'",
+    "exit": 0,
+    "gif": "e60e36aca25261cf151ef893964f7a454477f3b12202ef977c01a61e42613432",
+    "output": "{\n  \"entry\": \"miniperf.yaml\",\n  \"files\": [\n    \"catalog.mjs\",\n    \"lookup.yaml\",\n    \"miniperf.yaml\"\n  ]\n}",
+    "png": "a89d010c511326dbd3ec057ca8f5770fd0112a853a7b38f59834a78e9be29071"
+  },
+  "version": {
+    "caption": "Verify the installed CLI and check the Books project",
+    "command": "miniperf --version && miniperf doctor books.yaml --json | jq -r \".checks[].detail\"",
+    "exit": 0,
+    "gif": "4f7658314f809a446dcfa15e2c19d8618234c73fa34129799f0591c7e08df00a",
+    "output": "miniperf 0.1.1\n1 execution plan(s) parsed.\nProfile, dataset and initial variable checks passed.",
+    "png": "c527dec984202d48a4a2df00ae064bddf74b6ad780f3b3d3cffd27a1f40d60a8"
+  }
+}
