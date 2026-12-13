@@ -2,6 +2,7 @@ import {failedTransactions} from './failed-transactions.js';
 import {providerHistogram} from './provider-histogram.js';
 import {uploadCloudWorkload,type CloudWorkload} from './cloud-upload.js';
 import {discoverCloud} from './cloud-discovery.js';
+import {cloudOptions} from '../workload-keys.js';
 import {builtinClasses} from '../builtin-modules.js';
 import {basename,extname} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -86,10 +87,10 @@ export async function cloudPreflight(config:Dict, requireLocations:boolean, outp
   const name=typeof config.provisioning==='string' ? config.provisioning : 'local';
   const modules=object(config.modules) ? config.modules : {};
   const provider=modules[name], shared=modules.blazemeter;
-  const settings={...(object(shared) ? shared : {}),...(object(provider) ? provider : {})};
   const kind=object(provider) && typeof provider.class==='string' ? builtinClasses[provider.class] : name;
+  if(kind!=='cloud' && !requireLocations) return false;
+  const settings={...cloudOptions(object(shared) ? shared : {}),...cloudOptions(object(provider) ? provider : {})};
   if(requireLocations && (kind!=='cloud' || settings['dump-locations']!==true)) throw Error('-locations requires read-only cloud location discovery');
-  if(kind!=='cloud') return false;
   if(!discoveryEnabled(settings)) return false;
   if(typeof settings.token!=='string' || !settings.token) throw Error('A provider token is required');
   const client=new ExternalClient(settings,{explicitHosted:true,output});
@@ -100,6 +101,7 @@ const result=(response:Dict):Dict=>{if(!object(response.result)) throw new Error
 
 /** Prepare a selected test, then start a single master and retain its final reports. */
 export function createCloudProvisioner(spec:Dict,settings:Dict,options:ExternalOptions):LifecycleInstance {
+  settings=cloudOptions(settings);
   const client=new ExternalClient(settings,options);
   if(!settings.token) throw new Error('A provider token is required');
   if(discoveryEnabled(settings)) return {

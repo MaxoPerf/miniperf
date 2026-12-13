@@ -6,7 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {stringify} from 'yaml';
 import {isObject,mapping,type RunPlan} from '../plan.js';
 import {flattenJmx} from './cloud-jmx.js';
-import {resolveCloudTarget} from './cloud-discovery.js';
+import {isProviderLink,resolveCloudTarget} from './cloud-discovery.js';
 
 const providerWorkloadFilename = 'taurus.yml';
 
@@ -164,7 +164,10 @@ function makeDocument(work:CloudWorkload,target:Awaited<ReturnType<typeof resolv
     if(['jmeter','ab','gatling','junit','molotov','siege','testng','tsung'].includes(name)) delete mod.path;
     if(name==='jmeter') delete mod['protocol-handlers'];
     if(name==='console') delete mod.disable;
-    if([provision,'cloud','blazemeter'].includes(name)) for(const key of ['address','data-address','token','happysocks-address']) delete mod[key];
+    if([provision,'cloud','blazemeter'].includes(name)) {
+      for(const key of ['address','data-address','token','happysocks-address']) delete mod[key];
+      for(const key of ['test','test-id']) if(isProviderLink(mod[key])) delete mod[key];
+    }
     if(Object.keys(mod).length) modules[name]=mod;
   }
   const checkLocations=(v:unknown)=>{

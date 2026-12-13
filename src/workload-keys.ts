@@ -37,6 +37,9 @@ const cachedTool:Rule={keys:cacheKeys};
 const pythonLoad:Rule={keys:[...cacheKeys,'python-path','auto-install']};
 const bridge:Rule={keys:['bridge-url','bridge-token','remote-os']};
 const providerReport:Rule={keys:['send-data','session-id','test-id','upload-artifacts','public-report','master-id','calibration-id','calibration-step-id']};
+const cloud={keys:['prepare-only','dump-locations','default-location','test-id','data-address',
+  'launch-existing-test','test-type','cloud-mode','delete-test-files','dedicated-ips','send-report-email']};
+export function cloudOptions(input:Row):Row {return normalize(input,cloud) as Row;}
 const recorder={keys:['simple-output','smart-output']};
 function placed(names:string[],specific:Record<string,Rule>):Rule {
   return {byModule:Object.fromEntries(names.map(name=>
@@ -53,7 +56,8 @@ function moduleOptions(rule:Rule,input:unknown){
 }
 const modules:Rule={fields:{
   proxy2jmx:recorder,
-  blazemeter:{keys:['generate-failed-transactions','data-address','send-monitoring','send-concurrency-metric','happysocks-address']},
+  cloud,
+  blazemeter:{keys:[...cloud.keys,'generate-failed-transactions','send-monitoring','send-concurrency-metric','happysocks-address']},
   'remote-pytest':bridge,'remote-selenium':bridge,'remote-jmeter':bridge,'remote-playwright':bridge,'remote-junit':bridge,
   k6:{keys:[...cacheKeys,'disable-native-api']},
   jmeter:{keys:[...cacheKeys,'java-path','protocol-handlers']},

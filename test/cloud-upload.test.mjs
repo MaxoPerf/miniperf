@@ -221,3 +221,40 @@ test('cloud JMX assets enforce the project boundary, collision rules and active 
   assert.equal(parts[3].bytes.toString(),'project-root priority');
   const data=parts[1].bytes.toString();for(const original of [ordinary,'${runtimeCsv}','never-upload.jtl','not-selected.csv'])assert.ok(data.includes(original));
 });
+
+test('copied test links never create a new test or send page state in the workload',async t=>{
+  const f=await fixture(t);
+  const link='https://a.blazemeter.com/app/#/accounts/1/workspaces/3/projects/6/tests/';
+  f.settings.test=link+'7/history/details?filter=private-tab';
+  await f.run();
+  assert.ok(!f.calls.some(c=>c.path==='/api/v4/tests'||c.path==='/api/v4/user'));
+  assert.ok(f.calls.some(c=>c.path==='/api/v4/tests/7/start'));
+  assert.doesNotMatch(f.uploads[0][0].bytes.toString(),/private-tab|blazemeter\.com\/app/);
+  for(const id of ['','7other','9007199254740992','missing']){
+    f.calls.length=0;
+    f.settings.test=link+id;
+    await assert.rejects(f.run(),e=>e.code===1 && /Invalid provider test link/.test(e.stdout+e.stderr));
+    assert.deepEqual(f.calls,[]);
+  }
+});
+
+test('both YAML styles stop at read-only preflight and reject ambiguous modes before I/O',async t=>{
+  const f=await fixture(t,{existing:true});
+  for(const [key,location] of [['prepareOnly','defaultLocation'],['prepare-only','default-location']]){
+    f.calls.length=0;
+    f.config.modules.cloud={...f.settings,[key]:true};
+    delete f.config.modules.cloud['default-location'];
+    f.config.modules.cloud[location]='eu-demo';
+    const result=await f.run();
+    assert.ok(f.calls.length>0 && f.calls.every(c=>c.method==='GET'));
+    assert.match(result.stdout+result.stderr,/default location eu-demo/);
+    assert.deepEqual(f.uploads,[]);
+  }
+  for(const flags of [{prepareOnly:true,'prepare-only':true},{'prepare-only':false,prepareOnly:true},
+      {prepareOnly:'invalid'},{'prepare-only':'invalid'}]){
+    f.calls.length=0;
+    f.config.modules.cloud={...f.settings,...flags};
+    await assert.rejects(f.run(),e=>e.code===1 && /not both|must be a boolean/.test(e.stdout+e.stderr));
+    assert.deepEqual(f.calls,[]);
+  }
+});

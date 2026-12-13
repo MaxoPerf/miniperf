@@ -12,6 +12,10 @@ Use MiniPerf to run tests. Use the MaxoPerf CLI to manage platform resources as 
 Where both support a cloud operation, preserve the same destination, revision and retry
 semantics. Choose one execution path to avoid duplicate traffic.
 
+For a BlazeMeter workload with a copied test URL, use `modules.cloud.test` and
+`prepareOnly: true` first. Confirm the account, workspace, project and test IDs.
+Page tabs and filters carry no scope. Never retry a rejected link as a test name.
+
 Start with the user's requested outcome and the smallest relevant file. For a stdio
 client, configure `miniperf mcp --workspace /absolute/path/to/project`. Read
 `miniperf://capabilities` and `tools/list` before acting. Check the [tool reference](references/tools.md)

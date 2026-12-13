@@ -235,7 +235,7 @@ To check how a saved test resolves, select `provisioning: cloud` and enable `mod
 provisioning: cloud
 modules:
   cloud:
-    prepare-only: true
+    prepareOnly: true
     account: Example account
     workspace: Performance
     project: Storefront
@@ -243,6 +243,8 @@ modules:
 ```
 
 Supply the provider token through your configuration. Shared `modules.blazemeter` options apply to discovery, with `modules.cloud` taking precedence. Account, workspace and project accept numeric IDs or names. The test can also be a digit string or a full BlazeMeter test link. Omitted scope resolves through the account’s default project. Leaving `test` unset selects the provider’s default saved test by name. Missing or ambiguous resources fail the preflight. The result prints the resolved IDs and eligible default location.
+
+For a copied test link, set `test` to the full quoted URL and omit the three name selectors. For example, `test: "https://a.blazemeter.com/app/#/accounts/1/workspaces/3/projects/6/tests/7/history/details?view=recent"` selects test 7 under project 6. Preflight and workload upload use the four numeric IDs and ignore the browser tab, query and fragment. The link never changes the configured API destination. A malformed route under that app prefix, an unsafe integer or a conflicting scope stops the operation before discovery. Check the resolved IDs with `prepareOnly: true` before authorizing an upload to an existing test.
 
 The built-in default is `us-central1-a`. Override it with `modules.cloud.default-location`. If it is unavailable in the selected workspace, the CLI chooses the first sorted sandbox usable for load testing, then the first sorted location. This value describes the selection rule for a prospective workload. The saved test keeps its own location plan. The preflight uses read-only requests.
 

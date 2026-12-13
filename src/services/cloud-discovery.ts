@@ -81,20 +81,35 @@ export async function discoverCloud(read:Reader,settings:Row):Promise<string> {
   const target=await resolveCloudTarget(read,settings,false);
   return `Cloud preflight: account ${id(target.account)}, workspace ${id(target.workspace)}, project ${id(target.project)}, test ${id(target.saved!)} (${visible(target.saved!.name)}), default location ${target.defaultLocation}`;
 }
+const testLinkPrefix='https://a.blazemeter.com/app/';
+export function isProviderLink(value:unknown):value is string {
+  return typeof value==='string' && value.startsWith(testLinkPrefix);
+}
+
+// Only the route identifies the test. Never use a copied tab or filter as a
+// name to search or create, or send a request to the pasted URL.
+export function parseProviderTestLink(value:unknown) {
+  if(!isProviderLink(value)) return undefined;
+  const match=/^#\/accounts\/(\d+)\/workspaces\/(\d+)\/projects\/(\d+)\/tests\/(\d+)(?=[/?#]|$)/.exec(value.slice(testLinkPrefix.length));
+  if(!match) throw Error('Invalid provider test link');
+  const ids=match.slice(1).map(Number);
+  if(!ids.every(Number.isSafeInteger)) throw Error('Invalid provider test link');
+  return ids;
+}
+
 export async function resolveCloudTarget(read:Reader,settings:Row,upload:boolean) {
-  const {accounts,enabled}=await inventory(read);
   let {account,workspace,project,test}=settings;
   const direct=settings['test-id'];
   if(direct!==undefined && test!==undefined && String(direct)!==String(test)) throw Error('Conflicting provider test selectors');
   test ??= direct ?? 'Taurus Cloud Test';
-  const link=typeof test==='string' && /^https:\/\/a\.blazemeter\.com\/app\/#\/accounts\/(\d+)\/workspaces\/(\d+)\/projects\/(\d+)\/tests\/(\d+)(?:\/\w+)?$/.exec(test);
-  if(link) {
-    const selectors=[account,workspace,project];
-    for(let i=0;i<3;i++) if(selectors[i]!==undefined && String(selectors[i])!==link[i+1]) throw Error('Conflicting provider scope and test link');
-    const ids=link.slice(1).map(Number);
-    if(!ids.every(Number.isSafeInteger)) throw Error('Invalid provider test link');
+  const ids=parseProviderTestLink(test);
+  if(ids) {
+    for(const [index,selector] of [account,workspace,project].entries()) {
+      if(selector!==undefined && String(selector)!==String(ids[index])) throw Error('Conflicting provider scope and test link');
+    }
     [account,workspace,project,test]=ids;
   }
+  const {accounts,enabled}=await inventory(read);
   let defaults:Row={};
   if(account===undefined || workspace===undefined || project===undefined) {
     const user=(await read('/api/v4/user')).result;

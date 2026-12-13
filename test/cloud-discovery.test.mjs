@@ -111,7 +111,7 @@ test('saved test links and the first sorted eligible location preserve scope',as
 
 test('cloud provisioner factories also expose a read-only lifecycle for location dumps',async t=>{
   const {base,calls}=await fixture(t),seen=[];
-  const cloud=createCloudProvisioner({hasLocalExecutions:true},{...base.modules.blazemeter,'dump-locations':true,'test-id':7},
+  const cloud=createCloudProvisioner({hasLocalExecutions:true},{...base.modules.blazemeter,dumpLocations:true,testId:7},
     {explicitHosted:true,output:text=>seen.push(text)});
   await cloud.prepare();await cloud.startup?.();assert.equal(await cloud.check(),true);await cloud.shutdown?.();
   assert.ok(calls.length>0 && calls.every(([method])=>method==='GET'));assert.match(seen[0],/harbor-private/);
@@ -122,4 +122,30 @@ test('locations CLI exits one after its GETs when no workspace is enabled',async
   await assert.rejects(run(base,['-n','-locations']),e=>e.code===1 && /no active workspaces/.test(e.stdout+e.stderr));
   assert.deepEqual(calls.map(x=>x[1]),['/api/v4/accounts','/api/v4/workspaces?accountId=1&enabled=true&limit=100&skip=0',
     '/api/v4/workspaces?accountId=2&enabled=true&limit=100&skip=0']);
+});
+
+test('copied provider tabs use ID lookup without forwarding their suffix or defaulting scope',async t=>{
+  const {base,calls,run}=await fixture(t);
+  const link='https://a.blazemeter.com/app/#/accounts/01/workspaces/3/projects/6/tests/007';
+  base.modules.cloud={'prepare-only':true,account:1,test:link+'/history/details?filter=private-tab#summary'};
+  const {stdout,stderr}=await run(base);
+  assert.match(stdout+stderr,/account 1, workspace 3, project 6, test 7 /);
+  assert.doesNotMatch(stdout+stderr,/private-tab/);
+  assert.ok(calls.some(([,path])=>path==='/api/v4/tests/7'));
+  assert.ok(calls.every(([method,path])=>method==='GET' && !/private-tab|tests\?|user$/.test(path)));
+  for(const tail of ['/','?view=history','#summary','/history/details/']){
+    assert.match(await discoverCloud(async path=>provider(path),{test:link+tail}),/test 7 /);
+  }
+  await assert.rejects(discoverCloud(async path=>provider(path),{test:link+'/report?id=1',workspace:5}),/Conflicting provider scope/);
+});
+
+test('shared provider options and a renamed built-in keep preflight read-only',async t=>{
+  const {base,calls,run}=await fixture(t);
+  base.provisioning='selected';
+  base.modules.selected={class:'bzt.modules.blazemeter.CloudProvisioning',testId:7};
+  base.modules.blazemeter.prepareOnly=true;
+  const {stdout,stderr}=await run(base);
+  assert.match(stdout+stderr,/project 6, test 7 /);
+  assert.ok(calls.some(([,path])=>path==='/api/v4/tests/7'));
+  assert.ok(calls.every(([method])=>method==='GET'));
 });
