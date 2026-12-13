@@ -36,3 +36,4 @@ export type {RuntimeNode,LiveReceipt,ReplayReceipt} from './journey/runtime-step
 export {inspectJourneyCoordinationDigest} from './journey/api.js';
 export {startJourneyCoordinator,startJourneyTlsCoordinator} from './journey/coordinator.js';
 export {relayJourneyWorker} from './journey/worker-relay.js';
+export {previewJourneyFreeze,freezeJourney} from './journey/freeze.js';

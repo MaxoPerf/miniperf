@@ -47,7 +47,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   if(options.sharePage&&!options.live) throw Error('--share-page requires --live');
   if(options.live&&(preview||frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
   if(frozen&&requiresFreshCompilation(bundle))
-    throw Error('A compile-on-run instruction requires fresh compilation. For frozen replay, pin reviewed actions in compiled mode.');
+    throw Error('A compile-on-run instruction requires fresh compilation. For frozen replay, review the lock and use miniperf project freeze to save a separate copy.');
   const batch=beginCompilation(bundle.file);
   const generated:string[]=[];
   const snapshots=bundle.plans.map(plan=>compilationInputs(bundle,plan));
@@ -206,7 +206,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(generated.length&&!frozen&&!options.allowGenerated) {
     const review='Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. ';
     if(requiresFreshCompilation(bundle))
-      throw Error(review+'Each compile-on-run instruction resolves again on the next run. Pin reviewed actions in compiled mode or explicitly allow fresh actions with --allow-generated.');
+      throw Error(review+'Each compile-on-run instruction resolves again on the next run. Use miniperf project freeze after reviewing the lock or explicitly allow fresh actions with --allow-generated.');
     throw Error(review+'Run with --frozen after review, or explicitly opt into --allow-generated.');
   }
   const datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition);

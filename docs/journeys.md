@@ -2140,7 +2140,39 @@ node dist/cli.js run examples/journey/reviewed-form.yaml --frozen --json
 
 The example opens a book, waits for the reservation button, presses Enter and runs two text checks. Expect five steps and one completed iteration with zero failures. Neither command needs a model key.
 
-To freeze your own form, inspect the generated actions in the lock before copying them into `ai.compiled`. Review destinations, input values, key presses and assertions in order. For a mixed list use `mode: compiled` and `action: act`. Use a full HTTP or HTTPS address without credentials, query or fragment for `go`. Use a CSS selector and key for `press`. For a timed `wait`, supply CSS, condition and a positive timeout in seconds or milliseconds. Recompile after editing. Keep the fresh source separately if future runs should still resolve new actions.
+### Save a frozen copy
+
+After the [two fresh runs](#compile-an-instruction-on-every-run), review the source, flow files and `examples/journey/compile-on-run.lock.yaml`. Check the destinations, inputs and selectors for each invocation. Expect one click and two text checks in order. Previewing a copy does not imply approval of the provider's choices.
+
+```sh
+node dist/cli.js project freeze examples/journey/compile-on-run.yaml --json
+```
+
+Expect `instructions: 1` and `actions: 3`. Set `INPUT_REVISION` to the reviewed preview's `revision`. Set `FROZEN_REVISION` to its `frozenRevision`. Leave the sample server running for the last command.
+
+```sh
+node dist/cli.js project freeze examples/journey/compile-on-run.yaml --output reviewed --revision "$INPUT_REVISION"
+node dist/cli.js project pack reviewed/compile-on-run.yaml --output reviewed.json --revision "$FROZEN_REVISION"
+node dist/cli.js project inspect reviewed.json --frozen --revision "$FROZEN_REVISION"
+node dist/cli.js run reviewed/compile-on-run.yaml --frozen --project-revision "$FROZEN_REVISION"
+```
+
+Use the new revision when transferring the copy to MaxoPerf. The original still compiles on each run. Packing and inspection are local. Hosted admission checks the release, permissions and bindings separately.
+
+The [SDK example](../examples/journey/freeze.mjs) supports the same two steps. Run `node examples/journey/freeze.mjs` to preview, then pass the reviewed input revision and a new directory. Agents can use [the assistant or local MCP](assistants.md#save-a-reviewed-compilation).
+
+```js
+import {previewJourneyFreeze,freezeJourney} from '@maxoperf/miniperf';
+
+const preview = await previewJourneyFreeze(file);
+if (preview.revision !== approvedInputRevision) throw Error('Review the changed project');
+const copy = await freezeJourney(file, 'reviewed-copy', approvedInputRevision);
+console.log(copy.frozenRevision);
+```
+
+MiniPerf validates the complete lock, expands each flow call separately and writes ordered `ai.compiled` arrays. Effective guidance stays with each instruction. The copy has a new lock and standalone steps. Keep the original to edit shared flows, preserve comments or recompile later. Runtime AI remains active with its inactive alternatives and still needs an evaluator. Freezing never runs a test, sends a prompt or grants tool access.
+
+Use a new directory and include every scenario in the execution list. Recompile the full project after a partial compile or a change to the source, dataset or flow. The export stops on a damaged lock, a scheduled AI tool call or any difference between reviewed and replayed actions. Keep files private because they can contain instructions and literal values.
 
 ### Switch a reviewed step to runtime
 

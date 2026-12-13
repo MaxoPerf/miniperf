@@ -184,6 +184,7 @@ miniperf project schema [project|lock|bundle]
 miniperf project import-ai FILE --output NEW.yaml [--json]
 miniperf project import-mcp [project.yaml] [--from .mcp.json] [--server NAME --method NAME]
 miniperf project tools [project.yaml] [--connect NAMESPACE --trust-tools]
+miniperf project freeze [project.yaml] [--output NEW_DIRECTORY --revision SHA256] [--json]
 miniperf project pack [project.yaml] [--output FILE --revision SHA256]
 miniperf project inspect BUNDLE [--frozen [--revision SHA256] [--workers N]]
 miniperf project activate BUNDLE [project.yaml] [--scenario NAME] [--show-source] [--apply --revision SHA256 --backup NEW_FILE]
@@ -204,7 +205,7 @@ export async function exchangeCommand(args:string[]){
   if(args[0]==='import-ai') return (await import('./import-ai.js')).importAICommand(args.slice(1));
   if(args[0]==='import-mcp') return (await import('./import-mcp.js')).importMcp(args.slice(1));
   if(args[0]==='tools') return (await import('./tool-catalog.js')).toolCommand(args.slice(1));
-  const {positionals:[action,path,local,...extra],values}=parseArgs({args,allowPositionals:true,options:{
+  const {positionals:[action,path,local,...extra],values,tokens}=parseArgs({args,allowPositionals:true,tokens:true,options:{
     workers:{type:'string'},backup:{type:'string'},frozen:{type:'boolean'},element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
     json:{type:'boolean'},help:{type:'boolean',short:'h'},output:{type:'string',short:'o'},revision:{type:'string'}
   }});
@@ -272,6 +273,18 @@ export async function exchangeCommand(args:string[]){
     return 0;
   }
   if(Boolean(output)!==Boolean(revision)) throw Error(help);
+  if(action==='freeze'){
+    const allowed=new Set(['--output','--revision','--json']);
+    for(const token of tokens)
+      if(token.kind==='option'&&!allowed.delete(token.rawName)) throw Error(help);
+    if(path?.trim()===''||output?.trim()===''||revision&&!/^[a-f0-9]{64}$/.test(revision)) throw Error(help);
+    const {previewJourneyFreeze,freezeJourney}=await import('./freeze.js');
+    const result=output&&revision?await freezeJourney(path??entry,output,revision):
+      await previewJourneyFreeze(path??entry);
+    const {revision:input,entry:file,instructions,actions,frozenRevision}=result;
+    console.log(JSON.stringify({revision:input,entry:file,instructions,actions,frozenRevision},null,values.json?0:2));
+    return 0;
+  }
   if(action==='diff'&&path&&!output){
     const changes=await diffJourneyBundle(local??entry,path);
     console.log(JSON.stringify(changes,null,values.json?0:2));

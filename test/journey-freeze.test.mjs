@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,writeFile,rm,access} from 'node:fs/promises';
+import {join} from 'node:path';
+import {parse,stringify} from 'yaml';
+import {compileJourney,freezeJourney,previewJourneyFreeze,previewJourneyBundle,planJourney,runJourney} from '@maxoperf/miniperf';
+
+async function fixture(t){
+  const dir=await mkdtemp(join(process.cwd(),'.freeze-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'shop.yaml'),flow=join(dir,'check.yaml'),lock=join(dir,'shop.lock.yaml'),output=join(dir,'reviewed');
+  const signal=AbortSignal.timeout(30000);
+  const steps=[{id:'one',use:'./check.yaml'},{id:'two',use:'./check.yaml'}];
+  await writeFile(file,stringify({directives:['Use receipt'],scenarios:{shop:{steps}}}));
+  await writeFile(flow,stringify({steps:[{id:'line',ai:{mode:'compile-on-run',action:['assertText','assert-text'],instruction:'Review private totals'}}]}));
+  let n=0;
+  const compileProvider={compile:async()=>[
+    {assertText:{css:'#total'+(++n),expected:'First'}},
+    {assertText:{locators:[{by:'id',value:'old'},{by:'css',value:'.amount'}],expected:'Second'}}
+  ]};
+  await compileJourney(file,{signal,compileProvider});
+  return {file,output,flow,lock,signal,compileProvider};
+}
+
+test('freeze binds the reviewed lock per flow invocation without changing the editable original',async t=>{
+  const {file,output,signal}=await fixture(t);
+  const before=previewJourneyBundle(file);
+  const preview=await previewJourneyFreeze(file);
+  assert.equal(preview.revision,before.revision);
+  assert.equal(preview.instructions,2);
+  assert.equal(preview.actions,4);
+  assert.doesNotMatch(JSON.stringify(preview),/private totals|#total/);
+  assert.deepEqual(await freezeJourney(file,output,preview.revision),preview);
+  const pinned=join(output,preview.entry);
+  assert.equal(previewJourneyBundle(pinned).revision,preview.frozenRevision);
+  const steps=parse(await readFile(pinned,'utf8')).scenarios.shop.steps;
+  assert.deepEqual(steps.map(s=>s.ai.compiled[0].assertText.css),['#total1','#total2']);
+  for(const step of steps){
+    assert.equal(step.ai.mode,'compiled');
+    assert.equal(step.ai.compiled[1].assertText.locators.length,2);
+    assert.deepEqual(step.ai.directives,['Use receipt']);
+  }
+  assert.equal(planJourney(pinned,{explain:true})[0].resolution[0].compiled,'active');
+  await compileJourney(pinned,{signal,frozen:true});
+  await assert.rejects(compileJourney(file,{signal,frozen:true}),/fresh compilation/);
+  assert.deepEqual(previewJourneyBundle(file),before);
+  await assert.rejects(freezeJourney(file,output,preview.revision),/exists/);
+});
+
+test('rejects stale approvals, dependency drift and incomplete or damaged locks before writing',async t=>{
+  const {file,flow,output,signal,lock,compileProvider}=await fixture(t);
+  const {revision}=await previewJourneyFreeze(file);
+  await compileJourney(file,{signal,compileProvider});
+  await assert.rejects(freezeJourney(file,output,revision),/revision/i);
+  const source=await readFile(flow,'utf8');
+  await writeFile(flow,source+'\n# edited');
+  await assert.rejects(previewJourneyFreeze(file),/drift|stale/);
+  await writeFile(flow,source);
+  await writeFile(lock,(await readFile(lock,'utf8')).replace('First','Changed'));
+  await assert.rejects(previewJourneyFreeze(file),/lock/);
+  await rm(lock);
+  await assert.rejects(previewJourneyFreeze(file),/missing|lock/);
+  await assert.rejects(access(output),{code:'ENOENT'});
+});
+
+test('a pinned copy passes archive inspection and Chrome replays both checks without inference',
+  {skip:!process.env.MINIPERF_TEST_CHROME,timeout:45000},async t=>{
+  const {createServer}=await import('node:http');
+  const {libraryRequest}=await import('../examples/journey/server.mjs');
+  const {packJourney,inspectFrozenJourneyBundle}=await import('@maxoperf/miniperf');
+  let traffic=0,calls=0;
+  const server=createServer((req,res)=>{if(req.url==='/record')traffic++;libraryRequest(req,res);});
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const dir=await mkdtemp(join(process.cwd(),'.freeze-live-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'miniperf.yaml'),output=join(dir,'copy'),archive=join(dir,'review.json');
+  const project=parse(await readFile(new URL('../examples/journey/compile-on-run.yaml',import.meta.url),'utf8'));
+  project.scenarios.reserve.steps[0].go='http://127.0.0.1:'+server.address().port+'/record';
+  project.browser={executablePath:process.env.MINIPERF_TEST_CHROME};
+  await writeFile(file,stringify(project));
+  const signal=t.signal;
+  await compileJourney(file,{signal,compileProvider:{async compile(){
+    calls++;
+    return [{click:{css:'#reserve'}},{assertText:{locators:[{by:'id',value:'previous'},{by:'css',value:'#status'}],expected:'Reserved'}},
+      {assertText:{css:'button#reserve',expected:'Reserve book'}}];
+  }}});
+  const preview=await previewJourneyFreeze(file);
+  const {entry,frozenRevision}=await freezeJourney(file,output,preview.revision);
+  const copy=join(output,entry);
+  await packJourney(copy,archive,frozenRevision);
+  const checked=await inspectFrozenJourneyBundle(archive,frozenRevision);
+  assert.equal(checked.plan.users,1);
+  assert.equal(traffic,0);
+  const labels=[];
+  await assert.rejects(runJourney(copy,{signal,frozen:true,directory:join(dir,'denied')}),/trust-tools/);
+  assert.equal(traffic,0);
+  const result=await runJourney(copy,{signal,projectRevision:frozenRevision,frozen:true,trustTools:true,
+    sample:event=>labels.push(event.stepLabel),directory:join(dir,'result')});
+  assert.equal(result.failed,0);
+  assert.equal(result.completed,1);
+  assert.deepEqual(labels.filter(label=>label?.startsWith('receipt.')),['receipt.1','receipt.2','receipt.3']);
+  assert.equal(traffic,1);
+  assert.equal(calls,1);
+});
+
+test('retains runtime guidance and the inactive alternative without running it',async t=>{
+  const {file,output,signal,compileProvider}=await fixture(t);
+  const doc=parse(await readFile(file,'utf8'));
+  const twin=[{click:{css:'#saved'}}];
+  doc.scenarios.shop.steps.push({id:'later',ai:{mode:'runtime',action:'act',
+    instruction:'Review the page',directives:['Stay here'],compiled:twin}});
+  await writeFile(file,stringify(doc));
+  await compileJourney(file,{signal,compileProvider});
+  const {revision}=await previewJourneyFreeze(file);
+  const {entry}=await freezeJourney(file,output,revision);
+  const pinned=join(output,entry);
+  const step=parse(await readFile(pinned,'utf8')).scenarios.shop.steps.at(-1);
+  assert.equal(step.ai.mode,'runtime');
+  assert.deepEqual(step.ai.directives,['Use receipt','Stay here']);
+  assert.deepEqual(step.ai.compiled,twin);
+  assert.equal(planJourney(pinned,{explain:true})[0].resolution.at(-1).compiled,'inactive');
+});
+
+test('rejects partial compilation and out-of-order lock entries even with matching counts',async t=>{
+  const {file,signal,compileProvider,lock}=await fixture(t);
+  const data=parse(await readFile(lock,'utf8'));
+  data.scenarios.shop.steps.reverse();
+  await writeFile(lock,stringify(data));
+  await assert.rejects(previewJourneyFreeze(file),/stale/);
+  await rm(lock);
+  await compileJourney(file,{signal,compileProvider,until:'one.line'});
+  await assert.rejects(previewJourneyFreeze(file),/stale|missing/);
+});

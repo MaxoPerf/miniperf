@@ -36,6 +36,7 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf project import-mcp               Review and import selected workspace methods
   miniperf project tools                    Inspect declared tools and AI permissions
   miniperf project pin-flows                Review or pin scenario dependencies
+  miniperf project freeze [project.yaml]     Preview or save a frozen copy of reviewed AI actions
   miniperf project pack|inspect|diff|unpack  Review and exchange projects offline
   miniperf init [--type api|browser]         Write miniperf.yaml without sending traffic
   miniperf doctor [project.yaml]            Check a journey's local prerequisites

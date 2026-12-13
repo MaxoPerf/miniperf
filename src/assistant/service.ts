@@ -280,6 +280,34 @@ export class AssistantService {
     if(action!=='upload-results'&&!/\.ya?ml$/i.test(path)) throw Error('Expected a YAML project.');
     return this.path(path,true);
   }
+  async previewFreeze(path:string){
+    try {
+      if(!/\.ya?ml$/i.test(path)) throw Error();
+      const {previewJourneyFreeze}=await import('../journey/freeze.js');
+      const file=await this.read(path,true);
+      const {revision,entry,frozenRevision,instructions,actions}=await previewJourneyFreeze(file.path);
+      return {revision,entry,frozenRevision,instructions,actions};
+    } catch {throw Error('Cannot preview this project. Check the source and compilation lock locally.');}
+  }
+  async freezeProject(path:string,output:string,revision:string,approve:(summary:string)=>Promise<boolean>,signal:AbortSignal){
+    if(!this.allowWrites)throw Error('Enable workspace writes before freezing projects.');
+    const review=await this.previewFreeze(path);
+    if(revision!==review.revision)throw Error('Stale project revision. Preview again.');
+    try {await this.transferPath(output,'pull');}
+    catch {throw Error('Choose a new directory at the workspace root.');}
+    signal.throwIfAborted();
+    if(!await approve(JSON.stringify({path,output,...review})))throw Error('Project freeze declined.');
+    try {
+      const {freezeJourney}=await import('../journey/freeze.js');
+      // Both paths may have changed during confirmation. The writer also verifies
+      // the source revision and creates the destination exclusively.
+      const file=await this.read(path,true);
+      const target=await this.transferPath(output,'pull');
+      signal.throwIfAborted();
+      const {entry,frozenRevision,instructions,actions}=await freezeJourney(file.path,target,revision);
+      return {revision,entry,frozenRevision,instructions,actions,output};
+    } catch {throw Error('Cannot freeze this project. Check the output directory and preview again.');}
+  }
   async projectManifest(path:string){
     try {
       if(!/\.ya?ml$/i.test(path)) throw Error();

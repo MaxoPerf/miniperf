@@ -14,12 +14,15 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
     if (operation === 'hosted') return await runHostedCommand(args,out,io.env ?? process.env,io.signal);
     if (!operation || operation === '--help') {
       out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH [--include-result-summary]] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--plugin PACKAGE --provider namespace:id] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
+      out('Usage: miniperf assistant freeze --file PATH [--output DIR --revision SHA256 --apply --confirm]\n');
       out(hostedUsage);
       return 0;
     }
-    if (!['author','diagnose','explain'].includes(operation)) throw new Error('Unknown assistant operation');
+    if (!['author','diagnose','explain','freeze'].includes(operation)) throw new Error('Unknown assistant operation');
     const flags = new Set(['--send','--apply','--confirm','--include-result-summary']);
-    const allowed = new Set(['--plugin','--provider','--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--context','--mode','--approve-digest','--api-key-env',...flags]);
+    const allowed = operation==='freeze'
+      ? new Set(['--file','--output','--revision','--apply','--confirm'])
+      : new Set(['--plugin','--provider','--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--context','--mode','--approve-digest','--api-key-env',...flags]);
     const values:Record<string,string> = {};
     for (let i=0;i<args.length;i++) {
       const key=args[i]!;
@@ -28,6 +31,19 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       else { const value=args[++i]; if (value === undefined || value.startsWith('--')) throw new Error(`Missing value for ${key}`); values[key]=value; }
     }
     const service = await AssistantService.create(workspace,{allowWrites:values['--apply']==='true'});
+    if(operation==='freeze'){
+      const path=values['--file'],output=values['--output'],revision=values['--revision'];
+      if(!path)throw Error('Freeze requires --file PATH');
+      if(!values['--apply']&&!values['--confirm']&&output===undefined&&revision===undefined){
+        out(JSON.stringify({operation,preview:await service.previewFreeze(path)})+'\n');
+      }else{
+        if(!values['--apply']||!values['--confirm']||!output||!revision)
+          throw Error('Freeze requires --output DIR --revision SHA256 --apply --confirm');
+        const applied=await service.freezeProject(path,output,revision,async()=>true,io.signal??new AbortController().signal);
+        out(JSON.stringify({operation,applied})+'\n');
+      }
+      return 0;
+    }
     const includeSummary = values['--include-result-summary'] === 'true';
     if (includeSummary && (!values['--results'] || !values['--endpoint'] || operation === 'author')) {
       throw new Error('--include-result-summary requires diagnose or explain, --results and an explicit provider');

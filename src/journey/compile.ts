@@ -292,6 +292,19 @@ function dependencyDrift(before:Record<string,string>, after:Record<string,strin
 
 /** Compile before resolving any user, dataset or secret values. */
 export async function compileSteps(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>): Promise<unknown[]> {
+  return resolveCompilation(steps,options,batch);
+}
+
+// Materialize reviewed lock entries for a separate authoring snapshot only.
+// Never pass this path through runtime options, including untyped SDK input.
+export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'projectTools'>){
+  const pins=new Map<object,Record<string,unknown>[]>();
+  const {file,scenario,signal,dependencyHashes,dependencies,projectTools}=options;
+  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,projectTools,frozen:true},undefined,pins);
+  return {pins,resolved};
+}
+
+async function resolveCompilation(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>,pins?:Map<object,Record<string,unknown>[]>): Promise<unknown[]> {
   const {file,scenario:name,frozen,signal,provider} = options;
   signal.throwIfAborted();
   if (!name || Object.hasOwn(Object.prototype,name)) throw Error('Invalid compile scenario name');
@@ -442,7 +455,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
         prefix=hash([prefix,resolvedEntry.outputHash]);
         return true;
       });
-      const reusable=()=>mode !== 'compile-on-run' && inputHash!==undefined && cached?.sourceHash === inputHash;
+      const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached?.sourceHash === inputHash;
       const prepare=async(execute:boolean)=>{
         let compiled:Entry;
         const reuse = cached && reusable();
@@ -521,11 +534,14 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
             throw Error(where+': modified live compilation lock');
         }
         if(generated) options.onProviderActions?.(id,compiled.provider);
+        const reviewed=pins?[] as Record<string,unknown>[]:undefined;
         for (const [i,action] of compiled.actions.entries()) {
           const identity=compiled.actions.length>1?{id:id+'.'+(i+1)}:metadata;
           const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
+          reviewed?.push(active);
           activeSteps.push({...identity,...active});
         }
+        if(reviewed)pins!.set(step,reviewed);
         generatedAction=generated;
         resolvedEntry=compiled;
       }
@@ -576,6 +592,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
   signal.throwIfAborted();
   session.checkSource();
   if (frozen && hasAi && (!previous || previous.steps.length !== entries.length)) throw stale(name);
+  if (pins && previous && !isDeepStrictEqual(previous.steps,entries)) throw stale(name);
   if (!frozen && !options.preview && (hasAi || previous || pinned)) {
     // Preserve the reviewed tail only if neither source nor compiled prefix changed.
     // A partial digest cannot satisfy a frozen full-run check.

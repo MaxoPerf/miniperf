@@ -117,6 +117,19 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     inputSchema:{path:z.string().min(1),scenario:z.string().optional()}
   },async ({path,scenario})=>wrap(()=>service.resolveFlows(path,scenario)));
   server.registerTool('journey_compile',{description:'Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock.',inputSchema:{path:z.string().min(1),scenario:z.string().optional(),frozen:z.boolean().default(false)}},async ({path,scenario,frozen})=>wrap(()=>service.previewCompilation(path,frozen,scenario)));
+  const freezeInput={path:z.string().min(1).max(512).regex(/\.ya?ml$/i)};
+  server.registerTool('project_freeze_preview',{
+    description:'Check a compiled journey offline. Return source and frozen revisions and counts without exposing source or running AI.',
+    inputSchema:freezeInput
+  },async ({path})=>wrap(()=>service.previewFreeze(path)));
+  if(options.allowWrites)server.registerTool('project_freeze',{
+    description:'After project_freeze_preview, copy a reviewed project into a new workspace directory with generated actions pinned. Runtime AI stays active for future runs. Requires client confirmation.',
+    inputSchema:{...freezeInput,output:z.string().min(1).max(100),revision:z.string().regex(/^[a-f0-9]{64}$/)}
+  },async ({path,output,revision},extra)=>wrap(()=>service.freezeProject(path,output,revision,async summary=>{
+    const reply=await server.server.elicitInput({mode:'form',message:'Write a separate project with generated actions pinned? Runtime AI steps are retained. '+summary,
+      requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Create this frozen project'}},required:['confirm']}},{signal:extra.signal});
+    return reply.action==='accept'&&reply.content?.confirm===true;
+  },extra.signal)));
   server.registerTool('project_manifest',{description:'Review project revision, file size and binding counts locally. Returns no source or filenames.',inputSchema:{path:z.string().min(1)}},async ({path})=>wrap(()=>service.projectManifest(path)));
   server.registerTool('results_export_preview',{description:'Check an existing journey report and summarize external results without uploading or executing a test.',inputSchema:{path:z.string().min(1)}},async ({path})=>wrap(()=>service.externalSummary(path)));
   server.registerTool('project_validate',{description:'Validate a workspace configuration without running it.',inputSchema:{path:z.string().min(1)}}, async ({path})=>wrap(()=>service.validate(path)));

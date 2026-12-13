@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {parse} from 'yaml';
+import {join} from 'node:path';
+import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
+import {ElicitRequestSchema} from '@modelcontextprotocol/sdk/types.js';
+import {compileJourney,previewJourneyBundle} from '@maxoperf/miniperf';
+import {runAssistantCommand} from '../dist/assistant/cli.js';
+import {createMcpServer} from '../dist/mcp.js';
+import {Client} from './mcp-client.mjs';
+
+const path='shop.yaml';
+const source=JSON.stringify({scenarios:{shop:{steps:[
+  {id:'pick',ai:'Choose private-product'},
+  {id:'verify',ai:{mode:'runtime',action:'assert',instruction:'Check private-total'}}
+]}}});
+const privateText=/private-product|private-total|private-locator/;
+
+async function fixture(t){
+  const workspace=await mkdtemp(join(tmpdir(),'mini-freeze-'));
+  t.after(()=>rm(workspace,{recursive:true,force:true}));
+  const file=join(workspace,path);
+  await writeFile(file,source);
+  await compileJourney(file,{signal:t.signal,compileProvider:{compile:async()=>[{click:{css:'#private-locator'}}]}});
+  const lock=join(workspace,'shop.lock.yaml');
+  const original=await readFile(lock,'utf8');
+  return {workspace,file,lock,original};
+}
+
+async function connect(t,workspace,approve){
+  const server=await createMcpServer({workspace,allowWrites:!!approve});
+  const client=new Client({name:'freeze-test',version:'1'},{capabilities:{elicitation:{form:{}}}});
+  if(approve)client.setRequestHandler(ElicitRequestSchema,async request=>{
+    const yes=await approve(request.params.message);
+    return yes?{action:'accept',content:{confirm:true}}:{action:'decline'};
+  });
+  const [a,b]=InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async()=>{await client.close();await server.close();});
+  return client;
+}
+
+test('freeze preview stays offline and apply binds the reviewed lock and approved destination',async t=>{
+  const {workspace,file,lock,original}=await fixture(t);
+  const reader=await connect(t,workspace);
+  const names=(await reader.listTools()).tools.map(tool=>tool.name);
+  assert.ok(names.includes('project_freeze_preview'));
+  assert.ok(!names.includes('project_freeze'));
+  const preview=await reader.callTool({name:'project_freeze_preview',arguments:{path}});
+  assert.doesNotMatch(JSON.stringify(preview),privateText);
+  assert.ok(!preview.isError);
+  const review=JSON.parse(preview.content[0].text);
+  assert.equal(review.instructions,1);
+  assert.equal(review.actions,1);
+  const {revision}=review;
+  const prompts=[];
+  let decision='decline';
+  const client=await connect(t,workspace,async message=>{
+    prompts.push(message);
+    if(decision==='mutate')await writeFile(file,source.replace('private-product','different'));
+    return decision!=='decline';
+  });
+  const apply=(args={})=>client.callTool({name:'project_freeze',arguments:{path,revision,output:'release',...args}});
+  await symlink(workspace,join(workspace,'link'));
+  for(const args of [{path:'link/shop.yaml'},{output:'link'},{output:'link/out'},{output:'../outside'},
+    {output:workspace},{revision:'f'.repeat(64)}]){
+    const result=await apply(args);
+    assert.equal(result.isError,true);
+    assert.doesNotMatch(JSON.stringify(result),privateText);
+  }
+  assert.equal(prompts.length,0);
+  assert.equal((await apply()).isError,true);
+  assert.equal(prompts.length,1);
+  assert.ok(prompts[0].includes('release')&&prompts[0].includes(revision));
+  decision='mutate';
+  assert.equal((await apply()).isError,true);
+  await assert.rejects(readFile(join(workspace,'release',path)),{code:'ENOENT'});
+  await writeFile(file,source);
+  decision='accept';
+  const result=await apply();
+  assert.ok(!result.isError);
+  assert.doesNotMatch(JSON.stringify({prompts,result}),privateText);
+  assert.equal(JSON.parse(result.content[0].text).frozenRevision,review.frozenRevision);
+  const copy=join(workspace,'release',review.entry);
+  assert.equal(previewJourneyBundle(copy).revision,review.frozenRevision);
+  const steps=parse(await readFile(copy,'utf8')).scenarios.shop.steps;
+  assert.equal(steps[0].ai.compiled[0].click.css,'#private-locator');
+  assert.equal(steps[1].ai.mode,'runtime');
+  assert.equal((await apply()).isError,true);
+  assert.equal(prompts.length,3);
+  assert.equal(await readFile(file,'utf8'),source);
+  assert.equal(await readFile(lock,'utf8'),original);
+});
+
+test('assistant freeze requires explicit approval and a pinned revision, with no inference options',async t=>{
+  const {workspace}=await fixture(t);
+  async function invoke(...args){
+    let text='';
+    const write=chunk=>{text+=chunk;};
+    const code=await runAssistantCommand(['freeze','--file',path,...args],workspace,{stdout:write,stderr:write,signal:t.signal});
+    assert.doesNotMatch(text,privateText);
+    return {code,text};
+  }
+  const first=await invoke();
+  assert.equal(first.code,0);
+  const {revision,frozenRevision}=JSON.parse(first.text).preview;
+  const args=['--output','copy','--revision',revision,'--apply'];
+  assert.equal((await invoke(...args)).code,1);
+  assert.equal((await invoke(...args,'--confirm','--send')).code,1);
+  assert.equal((await invoke('--output','copy','--apply','--confirm')).code,1);
+  const saved=await invoke(...args,'--confirm');
+  assert.equal(saved.code,0);
+  assert.equal(JSON.parse(saved.text).applied.frozenRevision,frozenRevision);
+  assert.equal((await invoke(...args,'--confirm')).code,1);
+});

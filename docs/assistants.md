@@ -4,6 +4,25 @@
 
 The local assistant can inspect a workspace configuration, preview a proposed YAML change, and summarize an existing KPI LDJSON artifact. The built-in inspection tools operate on local files. Validation uses the shared YAML compiler and linter. A project may use nested `included-configs` entries for regular files inside the workspace. The compiler searches the workspace root first and then the primary file’s directory, including for nested references. Configuration paths through symlinks, paths leaving the workspace, home-directory shortcuts and URLs are refused. Inspection reads up to 128 included files, with a 1 MiB per-file limit and 8 MiB total. It reads configuration and builds the plan without launching executors or making HTTP requests.
 
+## Save a reviewed compilation
+
+After reviewing the actions in a full compilation lock, use `project_freeze_preview` with
+`path`. Compare the input `revision`, instruction count, action count and proposed
+`frozenRevision`. To save the copy, enable `--allow-writes` and call `project_freeze`
+with the same path, input revision and a new directory name under the workspace root.
+The MCP client must confirm the write. A changed input requires another preview.
+
+The local assistant accepts the same operation. Use the first command's
+`preview.revision` for `REVISION` after inspecting the project and lock.
+
+```sh
+miniperf assistant freeze --file miniperf.yaml
+miniperf assistant freeze --file miniperf.yaml --output reviewed --revision "$REVISION" --apply --confirm
+```
+
+[Check the resulting copy](journeys.md#save-a-frozen-copy). Runtime AI steps still
+need their evaluator. Neither interface runs the test, contacts a model or uploads the copy.
+
 ## Use the operator skill
 
 The [MiniPerf skill](../agent-skill/SKILL.md) and its [tool reference](../agent-skill/references/tools.md) ship in the npm package. For a client that reads skill directories, copy the complete `agent-skill` directory as `miniperf` in the client's skill directory. Keep `references/tools.md` beside the skill in its `references` subdirectory.

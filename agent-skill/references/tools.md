@@ -63,6 +63,13 @@ Create one new native YAML journey at the workspace root after explicit approval
 Inputs · `path*`, `content*`
 <!-- contract 87d7c12d405e3fec68c22aaf9ce4c9e6a35e1257902727fce696cbb4a5b20ae9 -->
 
+### `project_freeze_preview`
+
+Check a compiled journey offline. Return source and frozen revisions and counts without exposing source or running AI.
+
+Inputs · `path*`
+<!-- contract 43424a93c613242ba03899da991b468e6eaf96e4b3730d8f59b5d271c1c09ef7 -->
+
 ### `project_manifest`
 
 Review project revision, file size and binding counts locally. Returns no source or filenames.
@@ -120,6 +127,13 @@ After flow_compare, save a reviewed snapshot and update one scenario with client
 
 Inputs · `element`, `only`, `path*`, `scenario*`, `restore`, `revision*`
 <!-- contract 265c606d198b872673df2809c0a508b5cdc460670b6ccd88e60e0bdb22e88302 -->
+
+### `project_freeze`
+
+After project_freeze_preview, copy a reviewed project into a new workspace directory with generated actions pinned. Runtime AI stays active for future runs. Requires client confirmation.
+
+Inputs · `path*`, `output*`, `revision*`
+<!-- contract 7e2326d01e6477e88af990ade23f937a1a593af2c54de708d553c0cc3419573a -->
 
 ## --allow-local-run
 
