@@ -6,7 +6,7 @@ MiniPerf starts the installed CLI on your machine. The CLI may send instructions
 
 ## Choose a signed-in CLI or an API key
 
-Install the [MiniPerf preview](#preview), Node.js 22.12 or later, and Google Chrome. Install one of the following agent CLIs under the same OS account that runs MiniPerf. Start with the CLI’s default model.
+Install the [MiniPerf CLI](#install), Node.js 22.12 or later, and Google Chrome. Install one of the following agent CLIs under the same OS account that runs MiniPerf. Start with the CLI’s default model.
 
 | MiniPerf provider | Sign in interactively | Key accepted by the adapter | How MiniPerf sends a screenshot |
 | --- | --- | --- | --- |

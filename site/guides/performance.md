@@ -2,7 +2,7 @@
 
 Start with one question. Can the catalog serve five correct lookups per second while a reader reserves a book? Measure the API alone, check the browser alone, then run them together. Keep the results in separate directories so you can tell which experience changed.
 
-Use Node.js 22.12 or later and the MiniPerf preview CLI. Unpack the examples and work in the directory containing `examples`. These commands target a [local library fixture](../../examples/journey/server.mjs). Only generate load against a system you have permission to test. Agree on a traffic ceiling, a stop condition and a recovery window before moving beyond the fixture.
+Use Node.js 22.12 or later and the MiniPerf CLI. Unpack the examples and work in the directory containing `examples`. These commands target a [local library fixture](../../examples/journey/server.mjs). Only generate load against a system you have permission to test. Agree on a traffic ceiling, a stop condition and a recovery window before moving beyond the fixture.
 
 ## Establish a baseline
 

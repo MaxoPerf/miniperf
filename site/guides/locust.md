@@ -4,7 +4,7 @@ Start with one reader, grow to three and watch the Books server handle more requ
 
 ## Prepare the lab
 
-Install the [MiniPerf preview](#preview) and Node.js 22.12 or later. On supported Linux x64 and arm64 hosts, MiniPerf can acquire Locust 2.47.0 on first use with CPython 3.11, venv and ensurepip available. For an existing installation, set `MINIPERF_LOCUST_PATH` to the absolute path of the Locust 2.47.0 executable.
+Install the [MiniPerf CLI](#install) and Node.js 22.12 or later. On supported Linux x64 and arm64 hosts, MiniPerf can acquire Locust 2.47.0 on first use with CPython 3.11, venv and ensurepip available. For an existing installation, set `MINIPERF_LOCUST_PATH` to the absolute path of the Locust 2.47.0 executable.
 
 Start two terminals at the project root. Keep the YAML, Python script, [items.csv](../../examples/load-lab/items.csv) and [server.mjs](../../examples/load-lab/server.mjs) together under `examples/load-lab/`. Start the server in the first terminal if it is not already running.
 

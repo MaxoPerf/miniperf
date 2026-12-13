@@ -4,7 +4,7 @@ Did the app slow down or did your laptop run out of capacity? Run two k6 users a
 
 ## Run the experiment
 
-Use the [preview CLI](#preview) on Linux. Download the [examples](assets/miniperf-examples.zip) and unpack them. Check the [installation guide](installation.md) for k6 before the first run. Start the [fixture](../../examples/monitoring/server.mjs) in one terminal.
+Use the [MiniPerf CLI](#install) on Linux. Download the [examples](assets/miniperf-examples.zip) and unpack them. Check the [installation guide](installation.md) for k6 before the first run. Start the [fixture](../../examples/monitoring/server.mjs) in one terminal.
 
 ```sh
 cd examples/monitoring

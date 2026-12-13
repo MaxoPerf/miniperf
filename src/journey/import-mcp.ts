@@ -12,7 +12,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, basename, resolve } from 'node:path';
-import { parseArgs, isDeepStrictEqual } from 'node:util';
+import {parseArgs} from '../cli-options.js';
+import {isDeepStrictEqual} from 'node:util';
 import { parseDocument, isMap } from 'yaml';
 import { localFile } from './dependencies.js';
 import { toolCatalog } from './tool-catalog.js';

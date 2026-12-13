@@ -184,7 +184,9 @@ async function packageForEntry(file) {
 }
 export async function sdkCommand(args, bundled = false) {
   const [command, argument, ...rest] = args;
-  if (command === '--help' || command === '-h') {
+  // SDK check accepts option/value pairs. Leave paths and values untouched.
+  for (let i=0; i<rest.length; i+=2) rest[i]=rest[i].replace(/^-(?=[a-z][a-z-]+)/,'--');
+  if (command === '--help' || command === '-help' || command === '-h') {
     console.log('miniperf sdk scaffold <directory> [--typescript]\nminiperf sdk check <plugin-entry.js> [--valid file] [--invalid file] [--capabilities names] [--previous-lock file] [--lock file]');
     return;
   }

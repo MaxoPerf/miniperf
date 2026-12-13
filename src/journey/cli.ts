@@ -5,7 +5,7 @@ import {serveControlIpc} from '../controls/ipc.js';
 import {ActiveControlRegistry,FileRevisionStore} from '../controls/registry.js';
 import {attachTerminal} from '../terminal/index.js';
 import {ResultAggregator} from '../results.js';
-import {parseArgs} from 'node:util';
+import {parseArgs} from '../cli-options.js';
 import {resolve,dirname,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {takeBroker} from './broker.js';

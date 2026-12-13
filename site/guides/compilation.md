@@ -2,7 +2,7 @@
 
 When should MiniPerf decide which button to press? Use a known selector if you have one. Look at a live page when the button’s accessible name is the best clue. Ask for a fresh decision during execution when the answer depends on what each user sees.
 
-These examples reserve a book against the same local fixture. Use Chrome, Node.js 22.12 or later and the MiniPerf preview CLI. From the directory containing the unpacked examples, start the [library server](../../examples/journey/server.mjs) in one terminal. Run the other commands in a second terminal from the same directory.
+These examples reserve a book against the same local fixture. Use Chrome, Node.js 22.12 or later and the MiniPerf CLI. From the directory containing the unpacked examples, start the [library server](../../examples/journey/server.mjs) in one terminal. Run the other commands in a second terminal from the same directory.
 
 ```sh
 node examples/journey/server.mjs

@@ -42,13 +42,18 @@ with zipfile.ZipFile(site/'assets/miniperf-examples.zip') as archive:
         if name.endswith(('.yaml','.yml')):
             assert archive.read(name)==Path(name).read_bytes()==path.with_suffix('.txt').read_bytes(),name
             assert 'data-motion=' in path.read_text(),name
+for page in site.glob('library/guide-*.md'):
+    text=page.read_text().lower()
+    for stale in ('preview cli','preview archive','miniperf preview','install the preview','maxoperf-miniperf-0.1.1.tgz'):
+        assert stale not in text,(page,stale)
+assert (site/'library/reference.html').is_file()
 terminal=(site/'library/docs-terminal.md').read_text()
 for name in ('terminal-explain.png','terminal-applied.png','terminal-results.gif','terminal-control.gif'):
     assert f'](../assets/tours/{name})' in terminal and (site/'assets/tours'/name).is_file()
 for path,page in pages.items():
     if path.parent!=site/'library':continue
     assert all(page.languages) and page.tokens>=len(page.languages),path
-    if path.name.startswith(('guide-','topic-')) or path.name.endswith(('-yaml.html','-yml.html')):
+    if path.name.startswith(('guide-','topic-','ref-')) or path.name.endswith(('-yaml.html','-yml.html')):
         assert page.motion and '<article><figure' not in path.read_text(),path
     for base in page.motion:
         for ext in ('.gif','.png'):

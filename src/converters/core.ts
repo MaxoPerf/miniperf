@@ -1,3 +1,4 @@
+import {longOption} from '../cli-options.js';
 import {displayNames} from '../display-names.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { stringify as stringifyYaml } from 'yaml';
@@ -113,9 +114,11 @@ export function runConverter(kind: Kind, argv: string[]): number {
   try {
     let input: string | undefined, positional = false;
     for (let i = 0; i < argv.length; i++) {
-      const arg = argv[i];
+      let arg = argv[i];
       if (positional || arg === '-' || !arg.startsWith('-')) { input ??= arg; continue; }
       if (arg === '--') { positional = true; continue; }
+      const candidate=longOption(arg);
+      if(long.includes(candidate.split('=',1)[0]))arg=candidate;
       const short = !arg.startsWith('--');
       let offset = 1;
       do {

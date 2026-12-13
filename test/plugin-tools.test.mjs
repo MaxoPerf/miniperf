@@ -63,6 +63,9 @@ services: [install-checker]
   assert.match(checked, /fixture:echo provides run\(\)/);
   const tool = (...args) => run('miniperf', ['tool','--offline','--plugin','fixture-local-tools', ...args]);
   const args = ['--plugin','--help', 'space inside', '', 'x;$example', '--'];
+  const alternate = run('miniperf', ['tool','-offline','-plugin','fixture-local-tools','fixture:echo','-offline','-help','--plugin']);
+  result(alternate,7);
+  assert.deepEqual(JSON.parse(alternate.stdout),['-offline','-help','--plugin']);
   const command = tool('fixture:echo','--',...args);
   result(command, 7);
   assert.deepEqual(JSON.parse(command.stdout), args);

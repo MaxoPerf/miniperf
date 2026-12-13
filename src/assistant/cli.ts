@@ -1,3 +1,4 @@
+import {longOption} from '../cli-options.js';
 import { hostedUsage, runHostedCommand } from './hosted-cli.js';
 import {previewInference,sendInference} from './inference-plugin.js';
 import {displayNames} from '../display-names.js';
@@ -12,7 +13,7 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
   try {
     const [operation,...args] = argv;
     if (operation === 'hosted') return await runHostedCommand(args,out,io.env ?? process.env,io.signal);
-    if (!operation || operation === '--help') {
+    if (!operation || longOption(operation) === '--help') {
       out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH [--include-result-summary]] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--plugin PACKAGE --provider namespace:id] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
       out('Usage: miniperf assistant freeze --file PATH [--output DIR --revision SHA256 --apply --confirm]\n');
       out(hostedUsage);
@@ -25,7 +26,7 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       : new Set(['--plugin','--provider','--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--context','--mode','--approve-digest','--api-key-env',...flags]);
     const values:Record<string,string> = {};
     for (let i=0;i<args.length;i++) {
-      const key=args[i]!;
+      const key=longOption(args[i]!);
       if (!allowed.has(key) || key in values) throw new Error(`Unknown or repeated assistant option ${key}`);
       if (flags.has(key)) values[key]='true';
       else { const value=args[++i]; if (value === undefined || value.startsWith('--')) throw new Error(`Missing value for ${key}`); values[key]=value; }

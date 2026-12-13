@@ -17,6 +17,9 @@
 </div></header>
 <div class="layout">
 <aside id="rail"><a class="overview" href="{{ root }}docs.html">Getting started</a>
+<a class="overview" href="{{ root }}library/reference.html">Reference library</a>
+<a href="{{ root }}library/commands.html">Commands and flags</a>
+<a href="{{ root }}library/executors.html">Executor directory</a>
 {% for topic,label in groups.items() %}
 <details {% if group==topic or (group=='home' and topic=='ai') %}open{% endif %}>
 <summary>{{ label }}</summary>
@@ -40,14 +43,14 @@
 {% set items=entries|selectattr('group','equalto',topic)|list %}
 {% if items %}<section class="listing"><h2><a href="{{ root }}library/topic-{{ topic }}.html">{{ label }}</a></h2>
 {% for row in items %}
-<a class="item" href="{{ root }}{{ row.href }}" data-source="{{ row.source }}"><span>{{ row.title }}<small>{{ row.source }}</small></span><b>{{ row.kind }}</b></a>
+<a class="item" href="{{ root }}{{ row.href }}" data-source="{{ row.source }}" data-terms="{{ row.terms|default('') }}"><span>{{ row.title }}<small>{{ row.source }}</small></span><b>{{ row.kind }}</b></a>
 {% endfor %}
 </section>{% endif %}
 {% endfor %}
 {% endif %}
 <footer><a href="{{ root }}library/">All topics</a><a href="{{ root }}library/examples.html">YAML cookbook →</a></footer>
 </main>
-<aside class="outline"><strong>On this page</strong><nav aria-label="On this page"></nav><a href="{{ root }}library/guide-preview.html">Get the preview ↗</a></aside>
+<aside class="outline"><strong>On this page</strong><nav aria-label="On this page"></nav><a href="{{ root }}library/guide-install.html">Install MiniPerf ↗</a></aside>
 </div>
 <dialog><form method="dialog"><input id="find" aria-label="Search all docs" type="search" placeholder="Search guides, YAML, tools…"><button>Close</button></form><div id="matches"></div></dialog>
 </body></html>

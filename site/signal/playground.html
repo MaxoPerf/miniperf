@@ -410,7 +410,7 @@ function paintCheckout(){
  $('.label span').textContent=scene?.ai?'Runtime AI  ·  Before cart':active>=0?scene.title:sample.label;
  $('#description strong').textContent=!ready?'Checkout recording':commands?'Run against MaxoMart':active>=0?scene.title:compiled?'21 deterministic actions':'Four AI instructions';
  $('#description p').textContent=!ready?(loading?'Loading the MaxoMart example…':'The example could not load. Retry or select another test.'):
-  commands?'Download the project for the store guide and preview CLI instructions. Review the generated values before submitting one demo order.':
+  commands?'Download the project for the store guide and npm installation instructions. Review the generated values before submitting one demo order.':
   active>=0?scene.detail:compiled?'Add to cart → verify $73.42 → fill shipping and payment → review → place order → verify confirmation.':
   'The AI chooses demo values at compile time. The photo check runs live on each real checkout.';
  $('#scene').textContent=scene?.ai?'Runtime AI · Photo check':'MaxoMart · '+sample.steps[Math.max(active,0)];

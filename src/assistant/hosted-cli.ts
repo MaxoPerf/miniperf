@@ -1,4 +1,4 @@
-import { parseArgs } from 'node:util';
+import {parseArgs,longOption} from '../cli-options.js';
 import { hostedAuthorSurfaces, previewHostedIntent, sendHostedIntent, previewHostedDiagnosis, readHostedDiagnosis } from './hosted.js';
 
 export const hostedUsage = `miniperf assistant hosted author --origin HTTPS_ORIGIN --account-id ID --surface SURFACE --session-id UUID (--test-id ID | --project-id ID) --prompt TEXT
@@ -8,7 +8,7 @@ Author surfaces: ${hostedAuthorSurfaces.join(', ')}\n`;
 
 export async function runHostedCommand(args: string[], out: (text: string) => void, env: NodeJS.ProcessEnv, signal?: AbortSignal) {
   const [operation, ...argv] = args;
-  if (!operation || operation === '--help') { out(hostedUsage); return 0; }
+  if (!operation || longOption(operation) === '--help') { out(hostedUsage); return 0; }
   if (operation !== 'author' && operation !== 'diagnose') throw new Error('Unknown hosted operation');
   const keys = ['origin', 'approve-digest', 'token-env', ...(operation === 'author'
     ? ['account-id','surface','session-id','test-id','project-id','prompt'] : ['run-id','share-token-env'])];

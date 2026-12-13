@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {link,open,unlink} from 'node:fs/promises';
 import {basename,dirname,join,resolve} from 'node:path';
-import {parseArgs} from 'node:util';
+import {parseArgs} from '../cli-options.js';
 import {stringify} from 'yaml';
 
 export function startURL(value:string) {

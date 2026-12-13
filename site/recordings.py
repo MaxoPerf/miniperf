@@ -5,7 +5,7 @@ import re
 
 # Search the rendered command blocks first. Some guides contain only prose.
 guides = {
-    'preview': ('preview-version', '--version', 'Verify the installed version'),
+    'install': ('preview-version', '--version', 'Verify the installed version'),
     'installation': ('install-tools', '-install-tools', 'Check the configured k6 binary'),
     'start': ('replay-project', '--frozen', 'Replay the compiled library journey'),
     'checkout': ('example-journey-checkout-yaml', 'plan examples', 'Review the checkout plan locally'),
@@ -60,4 +60,26 @@ def inline(body,key):
     end=match.end()
     if body.startswith('</div>',end):end+=len('</div>')
     if key=='controls':end=body.index('</p>',end)+4
+    return body[:end]+clip(recording,caption)+body[end:]
+
+def lookup(body,key):
+    if key.startswith('executor-'):
+        recording,caption=key,'Lint '+key[9:]+' configuration locally'
+    elif key=='cli' or key.startswith('cli-'):
+        recording='cmd-'+(key[4:] or 'root')
+        caption='Read command help in the terminal'
+    else:
+        recording,caption={
+            'journey':('run-state','Example · Run a stateful API journey'),
+            'intent':('compile-native','Example · Compile a CSS action in a flow'),
+            'browser':('example-journey-twins-yaml','Example · Plan two browser assertions'),
+            'workload':('example-load-lab-jmeter-yaml','Example · Run the JMeter CSV lab'),
+            'modules':('example-monitoring-books-yaml','Example · Collect bookstore metrics'),
+            'results':('example-checkout-run-yml','Example · Reproduce a failed assertion'),
+            'operator':('mcp-help','Check the MCP startup permissions'),
+            'utilities':('convert-jmx','Convert the Books JMX file'),
+        }[key]
+    start=body.index('Serve MCP over stdio') if key=='operator' else body.index('Monitoring sources') if key=='modules' else 0
+    boundary='</table>' if key in ('modules','utilities') else '</pre>'
+    end=body.index(boundary,start)+len(boundary)
     return body[:end]+clip(recording,caption)+body[end:]

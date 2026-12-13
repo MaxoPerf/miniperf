@@ -26,7 +26,7 @@ miniperf --version
 miniperf --help
 ```
 
-For one-off use, run `npx @maxoperf/miniperf --help`. The [public package](https://www.npmjs.com/package/@maxoperf/miniperf) includes the runner and SDK. The examples below use the installed command.
+For one-off use, run `npx @maxoperf/miniperf --help`. The [public package](https://www.npmjs.com/package/@maxoperf/miniperf) includes the runner and SDK. The examples below use the installed command. From 0.1.1, long options and built-in aliases support one or two dashes, including `-install-tools` and `--install-tools`.
 
 ### Create an extension
 
@@ -38,17 +38,6 @@ cd measured-plugin
 npm install
 npm run build
 miniperf sdk check dist/index.js
-```
-
-### Install from this checkout
-
-From the repository root, build and install this revision. The tarball includes the matching SDK.
-
-```sh
-npm ci
-npm run pack:cli
-npm install -g ./release/maxoperf-miniperf-0.1.1.tgz
-miniperf --version
 ```
 
 ### Replay a recorded run offline

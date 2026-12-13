@@ -1,5 +1,6 @@
 import {randomBytes,randomInt} from 'node:crypto';
-import {parseArgs,isDeepStrictEqual} from 'node:util';
+import {parseArgs} from '../cli-options.js';
+import {isDeepStrictEqual} from 'node:util';
 import {crc32,deflateSync} from 'node:zlib';
 import {InferenceFailure} from '@maxoperf/miniperf-sdk';
 import {createProvider,type JourneyProviderOptions} from './provider.js';

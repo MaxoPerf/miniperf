@@ -36,3 +36,7 @@ Test success and failure at each affected boundary. Compare the same revision ac
 ## Keep documentation readable and executable
 
 Every code block in the docs and reference library must use syntax highlighting, including YAML examples, generated snippets and source files. Label Markdown fences and use the shared renderer. Preserve exact copyable text and agent Markdown. Every guide, topic and YAML example needs a real recording of the relevant command or example beside the operation it demonstrates. Keep full-size stills for terminal views. See [the publishing checks](site/README.md#add-a-guide-or-an-example) and run them for every change.
+
+All MiniPerf long CLI options and built-in workload aliases accept both single and double dashes. This applies to every new command, the bundled SDK and converter binaries. Use the shared option parser or normalize at the option position only. Keep values, short switches, the end marker and tool arguments intact. Test both spellings and update the CLI reference and examples together.
+
+Keep [the reference library](site/README.md#keep-the-reference-complete) synchronized with commands, option declarations, YAML, modules, executor registrations and platform support. Write user installation examples with npm or npx and use the installed `miniperf` command. Document minimum versions without directing users to development archives.

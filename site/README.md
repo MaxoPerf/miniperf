@@ -2,7 +2,7 @@
 
 The static site builds from the checked-out docs, agent skill and tracked examples. The Lab is a browser simulation. The downloadable library runs on localhost and the visual assertion requires an image-capable agent.
 
-## Build and preview
+## Build and serve locally
 
 From the repository root with Node 22 and Python 3.11 or later, use a fresh output directory outside this checkout.
 
@@ -21,7 +21,7 @@ Open http://127.0.0.1:8090/ in a browser. Use Chrome and the command below to ch
 MINIPERF_TEST_CHROME=/usr/bin/google-chrome node --test test/journey-forest.test.mjs
 ```
 
-Publish only the generated directory. The preview archive must match the checkout. The build intentionally fails if the archive or an example is missing. Refresh the quickstart lock excerpt after changing the example. Update the developer guide, agent guide, Lab and browser tests together whenever the execution contract changes.
+Publish only the generated directory. Use npm or npx for user installations. Keep package build steps in maintainer documentation. Refresh the quickstart lock excerpt after changing the example. Update the developer guide, agent guide, Lab and browser tests together whenever the execution contract changes.
 
 The Checkout tab replays recorded MaxoMart screens without contacting the store. Its two-word checkout instruction uses the store context in maxomart.md. The example uses synthetic generation to reproduce the recorded demo values. The recorded screens predate the change from supplied to generated data. The lock records the reviewed SDK compiler response. The run used one guest, one iteration and an extra screenshot after confirmation. The visual evaluator checked the masked product image before submission. Run the offline consistency check with `node --test test/journey-checkout.test.mjs` after building. Never refresh the order by running the public site from CI.
 
@@ -48,10 +48,16 @@ Declare the language on every fenced block, including short commands and YAML fr
 
 ### Record the operation at the point of use
 
-Use the installed preview CLI and the local fixture. Record real terminal frames or browser interactions. Show the input, the command and its observed outcome. Do not substitute animated explanations. A plan, preview or help screen must say what it shows. Never imply that it completed a cloud launch or called an AI provider. Avoid credentials, usernames, private paths and unrelated windows in every frame.
+Use the installed CLI and the local fixture. Record real terminal frames or browser interactions. Show the input, the command and its observed outcome. Do not substitute animated explanations. A plan, preview or help screen must say what it shows. Never imply that it completed a cloud launch or called an AI provider. Avoid credentials, usernames, private paths and unrelated windows in every frame.
 
 The current recordings use an isolated Xterm with 90 columns and 16 lines. Capture the example, type the command, capture it before Enter, then capture its result. Leave enough time to read each frame. The load examples use plain output filtered to the final lines. Keep pipeline failure propagation enabled and check exit codes before publishing. The checkout replay intentionally returns 3. Use a fresh loopback fixture for each repeatable experiment.
 
 Save a looping GIF and a same-size PNG poster under `site/assets/tours/`. The example basename is `example-` followed by the path below `examples/` in lowercase with runs of punctuation replaced by a single hyphen. Map guide recordings to a nearby command in `site/recordings.py`. Each YAML article shows its clip after the command. Keep keyboard controls, direct links and reduced-motion posters accessible. Refresh the recording when the example, CLI behavior or terminal layout changes.
 
-Include the generated media in the change. Rebuild the preview archive after editing examples. The site check compares the YAML file on disk with both the raw download and its entry in the ZIP. Re-run the local and managed image comparisons after changing the preview archive.
+Include the generated media in the change. Rebuild the package after editing examples. The site check compares the YAML file on disk with both the raw download and its entry in the ZIP. Re-run the local and managed image comparisons after changing the package.
+
+## Keep the reference complete
+
+Document user installation with `npx @maxoperf/miniperf --help` or `npm install -g @maxoperf/miniperf`. Use the installed `miniperf` command for subsequent examples. State minimum versions for new features. Keep dry-run options and response field names literal.
+
+The build reads the option declarations in MiniPerf's journey commands and the registered executor maps from the local build. Update `site/options.mjs`, `site/ref/options.json` and the relevant manual parser references together when adding commands. Record new configuration, native capability boundaries and controls in `site/ref/`. Each executor requires an entry in `executors.json` and its own terminal capture. Check the directory, command filter, Markdown index and search links. Use a fresh build before running the website checks.

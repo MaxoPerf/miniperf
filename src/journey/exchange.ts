@@ -4,7 +4,7 @@ import {constants} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {mkdir,mkdtemp,realpath,open,rm,writeFile} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
-import {parseArgs} from 'node:util';
+import {parseArgs} from '../cli-options.js';
 import type {z} from 'zod';
 import {source} from './artifacts.js';
 import {bundleJourney,loadProject} from './bundle.js';
@@ -195,7 +195,7 @@ Use --json for automation. No command starts a test.`;
 
 export async function exchangeCommand(args:string[]){
   if(args[0]==='schema'){
-    const [kind='project',...extra]=args.slice(1,args.at(-1)==='--json'?-1:undefined);
+    const [kind='project',...extra]=args.slice(1,['--json','-json'].includes(args.at(-1)!)?-1:undefined);
     const {journeyContracts}=await import('../schemas/journey.js');
     const contract=journeyContracts.find(item=>item.kind===kind);
     if(extra.length||!contract) throw Error('miniperf project schema [project|lock|bundle]');

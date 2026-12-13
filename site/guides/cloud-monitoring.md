@@ -4,7 +4,7 @@ A local health check answers whether your machine could reach the service at one
 
 ## Start with one local check
 
-Install the [MiniPerf preview](#preview), unpack the [example projects](assets/miniperf-examples.zip) and start the [library server](../../examples/journey/server.mjs) from the directory containing `examples`.
+Install the [MiniPerf CLI](#install), unpack the [example projects](assets/miniperf-examples.zip) and start the [library server](../../examples/journey/server.mjs) from the directory containing `examples`.
 
 ```sh
 node examples/journey/server.mjs

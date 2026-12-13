@@ -2,7 +2,7 @@ import {cliTunnels} from './tunnels.js';
 import {normalizeServerKeys,normalizeToolKeys} from './yaml-keys.js';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import {parseArgs} from '../cli-options.js';
 import { parseDocument } from 'yaml';
 import { isObject } from '../plan.js';
 import { collectCredentials, createTools, serverSchema, toolSchema } from './tools.js';

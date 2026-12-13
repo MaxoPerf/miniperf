@@ -1,3 +1,4 @@
+import {longOption} from './cli-options.js';
 import { readFile } from 'node:fs/promises';
 import type {CloudScope} from './journey/cloud.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -28,7 +29,7 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
   let cloud=false,allowCloudCancel=false;
   let allowWrites = false, allowEvidenceDetails = false;
   for (let i=0; i<args.length; i++) {
-    const flag = args[i];
+    const flag = longOption(args[i]);
     if(flag==='--allow-cloud'&&!cloud) cloud=true;
     else if(flag==='--allow-cloud-cancel'&&!allowCloudCancel)allowCloudCancel=true;
     else if(['--origin','--account','--project','--name','--token-env'].includes(flag)){

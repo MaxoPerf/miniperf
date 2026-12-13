@@ -57,3 +57,10 @@ test('file-backed replay can name an empty scenario without hiding other errors'
   assert.deepEqual(ids(lintConfig({execution:[replay,{executor:'pytest',scenario:'x'}],scenarios})),
     [['undefined-scenario',['execution',1,'scenario']],['no-script-or-requests',['scenarios','x']]]);
 });
+
+test('external validates its command without requiring a scenario',()=>{
+  const lint=row=>lintConfig({cli:{linter:{'lint-and-exit':true}},execution:[{executor:'external',...row}]});
+  assert.equal(lint({cmdline:'node --version'}).exitCode,0);
+  assert.equal(lint({}).problems[0].identifier,'no-cmdline');
+  assert.equal(lint({cmdline:'node --version',scenario:'x'}).exitCode,1);
+});

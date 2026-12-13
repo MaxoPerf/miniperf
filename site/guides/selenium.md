@@ -4,7 +4,7 @@ Check two books in headless Chrome. Each pytest case opens the local Books page,
 
 ## Prepare Chrome and pytest
 
-Install the [MiniPerf preview](#preview), Node.js 22.12 or later, Python 3.13, Chrome and a matching ChromeDriver on your PATH. These commands use a POSIX shell. Unpack the [example projects](assets/miniperf-examples.zip) and start both terminals in the directory containing `examples`, or keep the following files together under `examples/load-lab/`.
+Install the [MiniPerf CLI](#install), Node.js 22.12 or later, Python 3.13, Chrome and a matching ChromeDriver on your PATH. These commands use a POSIX shell. Unpack the [example projects](assets/miniperf-examples.zip) and start both terminals in the directory containing `examples`, or keep the following files together under `examples/load-lab/`.
 
 - [selenium.yaml](../../examples/load-lab/selenium.yaml) selects the pytest executable and enables case isolation.
 - [test_books.py](../../examples/load-lab/test_books.py) reads [items.csv](../../examples/load-lab/items.csv) and gives each row its own test ID.

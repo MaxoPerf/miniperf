@@ -1,4 +1,4 @@
-if(location.pathname.endsWith("/docs.html")&&/^#[a-z-]+$/.test(location.hash)){const key=location.hash.slice(1);const alias={"local-agent":"local-agents",internals:"topic-data",examples:"examples"};const page=alias[key]||key;if(["examples","topic-data","start","preview","ai","runtime","checkout","forest","selectors","performance","local-agents","agents","sdk","cloud","extension","services","monitoring"].includes(page))location.replace("library/"+(page==="examples"||page==="topic-data"?"":"guide-")+page+".html")}
+if(location.pathname.endsWith("/docs.html")&&/^#[a-z-]+$/.test(location.hash)){const key=location.hash.slice(1);const alias={preview:"install","local-agent":"local-agents",internals:"topic-data",examples:"examples"};const page=alias[key]||key;if(["examples","topic-data","start","install","installation","ai","runtime","checkout","forest","selectors","performance","local-agents","agents","sdk","cloud","extension","services","monitoring"].includes(page))location.replace("library/"+(page==="examples"||page==="topic-data"?"":"guide-")+page+".html")}
 const root=document.body.dataset.root;
 const select=s=>document.querySelector(s);
 const toggle=select('.navToggle'),rail=select('#rail');
@@ -18,7 +18,7 @@ function search(){
   if(!index)return;
   matches.replaceChildren();
   for(const entry of index){
-    if(!includes([entry.title,entry.section,entry.source,entry.headings].join(' '),find.value))continue;
+    if(!includes([entry.title,entry.section,entry.source,entry.headings,entry.terms].join(' '),find.value))continue;
     const link=document.createElement('a');
     link.className='item';link.href=root+entry.href;
     const label=document.createElement('span'),hint=document.createElement('small');
@@ -54,7 +54,7 @@ if(filter)filter.oninput=()=>{
   for(const section of document.querySelectorAll('.listing')){
     const count=total;
     for(const entry of section.querySelectorAll('.item')){
-      entry.hidden=!includes(section.querySelector('h2').textContent+' '+entry.innerText+' '+entry.dataset.source+' '+entry.textContent,filter.value);
+      entry.hidden=!includes(section.querySelector('h2').textContent+' '+entry.innerText+' '+entry.dataset.source+' '+entry.dataset.terms+' '+entry.textContent,filter.value);
       if(!entry.hidden)total++;
     }
     section.hidden=total===count;

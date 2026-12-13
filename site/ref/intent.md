@@ -1,0 +1,276 @@
+# AI intent, compilation, and runtime reference
+
+Use an `ai` step to describe a browser action or a check. Compilation resolves instructions into actions for review. Runtime evaluation takes a fresh observation each time the step executes. A frozen test can contain both. Only its compiled actions stay fixed.
+
+## Step syntax
+
+This journey uses the library fixture served by `node examples/journey/server.mjs`. Its first AI step resolves locally. The second needs an image-capable evaluator.
+
+```yaml
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/forest
+      # String shorthand uses the effective mode, auto by default.
+      - id: reserve
+        ai: 'Click button "Reserve book"'
+      - assertText: {css: "#status", expected: Reserved}
+      # Runtime defaults to a visual assertion.
+      - id: cover
+        ai:
+          mode: runtime
+          instruction: Check that the book cover shows a forest.
+```
+
+Save as `library.yaml`. Inspect the lock before running. The last command sends masked page evidence through a signed-in Codex CLI.
+
+```sh
+miniperf plan library.yaml --explain
+miniperf compile library.yaml
+miniperf run library.yaml --frozen --runtime-provider codex --json
+```
+
+Use camelCase or kebab-case for MiniPerf keys. Use one spelling per mapping. Keep user-defined names and literal values unchanged.
+
+| Field inside `ai` | Type and default | Meaning |
+| --- | --- | --- |
+| `instruction` | Required nonblank string | `ai: Find the cart` is shorthand for `ai: {instruction: Find the cart}`. Keep the instruction even with pinned actions. |
+| `mode` | Inherited, then `auto` | Chooses compilation or runtime evaluation. |
+| `action` | String or ordered list | Defaults to `assert` only in runtime mode. Omit for unrestricted compilation. |
+| `input` | String for runtime `type` | The runner resolves and fills the value locally. Keep input separate from the prompt. |
+| `compiled` | One action mapping or list of 1–40 | Supplies reviewed browser actions in the source. |
+| `directives` | List, empty by default | Inline text or a mapping containing only `file`. |
+| `instructions` | Legacy list of file paths | Loads before directives at the same scope. Prefer `directives`. |
+| `tools` | List, no grants by default | Exact tool names or required runtime lookup mappings. |
+| `formInputs` | Mapping of CSS IDs to strings | Supplies exact public fixture values during generation. |
+| `data` | Only `synthetic` | Authorizes the compiler to generate public form data. |
+
+The enclosing step accepts `id`, `label`, `mode`, `save`, `hooks`, `directives`, and `instructions` beside `ai`. Put `save` on this step when a read returns a value. Give steps stable IDs for partial compilation and reporting.
+
+## Mode and guidance resolution
+
+The last explicit mode wins. From outermost to innermost, MiniPerf reads `workspace.ai.mode`, project `ai.mode`, scenario `ai.mode`, flow `mode`, flow call `mode`, step `mode`, then step `ai.mode`. Nested flows repeat the flow and call layers. An explicit `auto` overrides an inherited `runtime`.
+
+Guidance accumulates in the same scope order. Put `directives` and `instructions` alongside the scope’s `ai` settings at workspace, project, and scenario level. MiniPerf resolves file references relative to the declaring file. Repeated CLI `--directive TEXT` entries come last, before the instruction. Review sources with `plan --explain`. Add `--show-guidance` only when raw text is safe to display.
+
+| Effective mode | Resolution | Replay behavior |
+| --- | --- | --- |
+| `auto` | Use an inline pin, matching lock, native instruction, or compiler. | A plain unresolved visual instruction may compile to the single lock action `runtime: assert`. Check for `runtime (lock)` in the plan. |
+| `compiled` | Use reviewed actions, matching lock, native resolution, or a compiler. | No automatic deferral to visual evaluation. Use `--frozen` to require existing compiled results. |
+| `compile-on-run` | Resolve again before each run. Native instructions still work without inference. | Rejects inline pins and frozen replay. Review a lock and use `miniperf project freeze FILE --json` to preview a separate frozen copy. |
+| `runtime` | Evaluate the current browser observation. | Inline alternatives remain validated but inactive. A live evaluator is still required with `--frozen`. |
+
+Automatic visual deferral requires offline `auto` compilation with no native resolution, pinned action, explicit action, input, tools, form data, or save destination. Use explicit runtime mode when the test must inspect pixels. The lock marker belongs in generated output. In source, write `mode: runtime`.
+
+## Generated actions
+
+The native compiler recognizes instructions such as `Visit https://example.org/`, `Click #reserve`, `Click button "Reserve book"`, `Type "Sam" into #name`, and `Wait for #spinner to disappear within 5s`. Ambiguous instructions require a compiler or explicit actions. A list in `action` enforces exact order, length, and repeated kinds. A scalar `assert` constrains generated output to text assertions. Use a list to require a specific mutation.
+
+```yaml
+# One instruction must produce precisely three actions.
+- id: openCart
+  ai:
+    instruction: Click #cart and check that h1 says Cart and #count says 1
+    action: [click, assertText, assertText]
+```
+
+| Generated kind | Accepted action payload |
+| --- | --- |
+| `go` | HTTP or HTTPS URL explicitly present as a separate token in the instruction. No credentials, query, or fragment. |
+| `click` | Single selector or ordered `locators`. |
+| `type` | `css` or `locators` with `value`. The value must occur in the instruction unless authorized by a form option. |
+| `assertText` | `css` or `locators` with nonempty `expected`. The intent list also accepts `assert-text`. |
+| `wait` | Single selector, or `css` with both `condition` and `timeout`. |
+| `press` | `css` and `key`. |
+
+Single selectors use one of `css`, `role` plus `name`, `label`, `testId`, or `text`. A `locators` list has 1–100 ordered `{by, value}` pairs using `id`, `name`, `css`, `xpath`, or `linktext`. Alternatives identify the same element. A failed assertion on the matched element does not advance to another locator.
+
+Timed waits accept `visible`, `notvisible`, `present`, `notpresent`, or `clickable`. Supply a positive integer of up to five digits followed by `ms` or `s`. Native waits default to visible and 30s. Generated timeouts other than `30s` must appear in the instruction. Generated variable references must also appear verbatim there. Most generated text fields accept 1–8,192 characters.
+
+An ordered intent has 1–40 entries and excludes `input`, `compiled`, and runtime mode. A provider cannot emit arbitrary tools, JavaScript, or HTTP steps in its generated action list.
+
+## Reviewed actions in YAML
+
+```yaml
+# The parent ID and child IDs identify the individual actions.
+- id: reserve
+  ai:
+    instruction: Reserve the book and verify the status
+    compiled:
+      - id: submit
+        click: {role: button, name: Reserve book}
+      - id: verify
+        assertText:
+          locators: [{by: id, value: status}, {by: css, value: output}]
+          expected: Reserved
+# A read has one child and a destination on the parent.
+- ai:
+    instruction: Read the current reservation status
+    compiled: {storeText: {css: "#status"}}
+  save: reservation
+```
+
+| Scalar intent | Reviewed actions | Constraints |
+| --- | --- | --- |
+| `act` | `go`, `click`, `press`, `wait` | A multi-action `act` may include typing and assertions. Reads stay separate. |
+| `type` | `type` | Explicit type intent requires matching `input` and typed value. With inferred intent the pinned value suffices. |
+| `read` | `storeText`, `storeValue` | Exactly one action and a parent `save`. |
+| `assert` | `assertText`, `assertValue`, `assertTitle`, `assertPageContains` | Title uses `expected`. Page checks accept `text`, optional `match` (`contains` or `regex`), `ignoreCase`, and `negate`. |
+
+Omit the scalar intent to infer the reviewed actions. Child IDs are optional, unique within the list, start with a letter, and contain up to 64 letters, digits, underscores, or hyphens. Reviewed waits and key presses also accept ordered locators. Named page elements supply locators for clicks, reads, typing, text/value checks, waits, and presses. The test owns the action and its values.
+
+## Form generation
+
+Use one form option for non-live generation. Both exclude runtime mode, inline pins, `input`, and tools. Omit `action`, choose `act`, or supply a sequence containing `type`. Values enter compiler context and the saved lock. Use only public fixtures.
+
+```yaml
+# Quote CSS IDs so YAML does not treat them as comments.
+- ai:
+    instruction: Fill the reader details
+    formInputs: {"#name": Sam, "#city": Boston}
+    action: [type, type]
+# Alternatively, delegate generation of fictional values.
+- ai:
+    instruction: Fill the public delivery form
+    data: synthetic
+```
+
+| Option | Validation |
+| --- | --- |
+| `formInputs` | 1–40 distinct simple CSS IDs starting with a letter after `#`. Each literal string is 1–8,192 characters. Every pair must be typed exactly once. An ordered intent needs one type action per pair. |
+| `data: synthetic` | At least one type action, once per simple ID. Nonblank values up to 256 characters, fewer than 12 digits. Mock payment fields use `DEMO-1234` format, `MM/YY`, and `000`. |
+
+Credential-like fields, variable references, and unsafe literals are rejected. Inspect generated values before replay.
+
+## Runtime actions and evidence
+
+Navigate to a trusted HTTP or HTTPS page first. Keep the combined instruction and inherited guidance within 2,000 characters. Browser operations execute locally in the runner. The model selects a visible target by observation reference.
+
+| `action` | Result |
+| --- | --- |
+| `assert` (default) | Evaluate the current screen. A negative verdict fails the assertion. Uncertainty is an operational failure. |
+| `act` | Click an eligible visible target. Link and form checks restrict destination and window. Review application-side effects. |
+| `type` | Fill an eligible editable element with the required string `input`. The model picks the field. The runner supplies the value. |
+| `read` | Read trimmed text, an input or textarea value, or selected option text. Supply `save` to reuse it. |
+
+```yaml
+# Keep the fixture value separate from the model instruction.
+- ai:
+    mode: runtime
+    action: type
+    instruction: Find the reader name field
+    input: "${env.READER}"
+- ai:
+    mode: runtime
+    action: read
+    instruction: Find the reservation status
+  save: status
+```
+
+| Boundary | Limit or behavior |
+| --- | --- |
+| Decision budget | Up to 3 decisions per step visit and 30 shared across a local run. A wait or scroll consumes a decision. A decision can involve multiple provider turns. |
+| Timing | 20 seconds per runtime step. A requested wait is 1–3,000 ms. Non-assertion actions can scroll up or down by at most one viewport, up to 2,048 px. |
+| Evidence | Protocol v2 sends an observation ID, mode, viewport, up to 96 element summaries, and a masked PNG up to 2 MiB. The viewport must be unzoomed and at most 2,048 px per dimension. |
+| Masking | Up to 128 mask elements. Inputs, textareas, selects, editable content, frames, objects, embeds, `[aria-hidden=true]`, and `[data-runtime-ai-redact]` receive masks. Visible labels, names, and other pixels may expose private data. |
+| Freshness | The driver compares observations, pixels, targets, and destinations before acting or accepting a verdict. A stale target fails the step. Verify the application state before retrying an uncertain click or fill. |
+| Receipts | `--progress` reports decisions on stderr. Run artifacts include `<runId>.ai.ldjson` when receipts exist, with step identity, outcome, reason, decision count, and timing. |
+
+`plan --explain` estimates initial decisions across users, iterations, and browsers. Peak demand assumes three decisions per visit. Dynamic loops may produce unknown estimates. Plan again after compilation to include deferred visual assertions.
+
+## CLI commands and permissions
+
+| Command or flag | Behavior |
+| --- | --- |
+| `plan FILE --explain` | Inspect flow expansion, mode source, active or inactive pins, guidance, and runtime estimates offline. |
+| `compile FILE --preview` | Resolve offline without writing a lock or contacting providers and tools. Unresolved instructions can fail. |
+| `compile FILE` | Publish reviewed candidates to the sibling `NAME.lock.yaml`. Inspect generated actions, destinations, selectors, data, and provenance. A matching source, dependency set, and preceding action chain allow reuse. |
+| `--step ID`, `--until ID`, `--changed` | Choose one. Recompile a selected AI leaf, compile through a selected step, or compile changed steps. Use one scenario for a step or endpoint. Select by ID, expanded path, or ordinal. Refresh stale prerequisites with `--until`. |
+| `compile FILE --live` | Execute one scenario with one browser once. This can change the target application. Excludes preview, frozen mode, hooks, recordings, uploads, screenshots, and frame switches. Ordered generation accepts text checks with an optional initial click. |
+| `--ask`, `--suggest-pages` | During live compilation, resolve ambiguous clicks via stdin or request page-map suggestions. Suggestions require `--json`. |
+| `--share-page` | Permit live compiler access to eligible button and link names and roles. Provider-selected clicks additionally need `--allow-generated`. |
+| `--evaluate-runtime` | During live compilation, authorize runtime evidence sharing and operations. Requires a runtime evaluator. Ordinary compilation leaves these decisions for replay. |
+| `run FILE --frozen` | Check required locks and replay without recompilation. Stale or missing required entries fail. Runtime steps still evaluate. |
+| `--allow-generated` | Permit execution of generated actions without frozen replay, including cached provider output. Without this permission a non-frozen run stops for review when it encounters generated actions. |
+| `--trust-tools` | Broad local permission for reviewed tools, hooks, scripts, browser paths, connections, and recording. Review declarations before granting access. Frozen mode grants no tool permission. |
+| `--scenario NAME`, `--browsers LIST`, `--profile NAME` | Narrow the scenario, select a comma-separated browser matrix, or choose a configuration profile. Keep selections consistent between review and replay. |
+| `--json`, `--progress`, `--output DIR` | Use structured stdout, separate progress on stderr, or choose a run artifact directory. |
+
+## Provider selection and environment
+
+Use either a shared provider or phase-specific providers. Each set of options requires its own provider name. Keep keys out of YAML and command arguments. Supply the name of an environment variable that holds the key.
+
+| Setting | Shared | Compiler | Evaluator |
+| --- | --- | --- | --- |
+| Adapter | `--provider` | `--compile-provider` | `--runtime-provider` |
+| Model ID | `--model` | `--compile-model` | `--runtime-model` |
+| API base | `--endpoint` | `--compile-endpoint` | `--runtime-endpoint` |
+| Key variable | `--api-key-env` | `--compile-api-key-env` | `--runtime-api-key-env` |
+| HTTP event stream | `--stream` | `--compile-stream` | `--runtime-stream` |
+
+| Provider | Compile and evaluate capability | Credentials and limits |
+| --- | --- | --- |
+| `codex` | Installed `codex` CLI, image attachment for vision | Saved login or `CODEX_API_KEY` |
+| `claude` | Installed `claude` CLI, streamed image input | Saved login or `ANTHROPIC_API_KEY`. Key mode uses `--bare`. |
+| `cursor` | Installed `cursor-agent`, ACP image support required for vision | Saved login or `CURSOR_API_KEY` |
+| `agy` | Installed Antigravity CLI, ACP image support required for vision | Saved CLI login only. No explicit API key. |
+| `local` | OpenAI-compatible loopback HTTP or HTTPS endpoint and explicit model | JSON Schema output. Bind a key if required. |
+| `byo` | OpenAI-compatible HTTPS endpoint and explicit model | JSON object output. Bind a bearer key if required. |
+| `openai` | Defaults to `https://api.openai.com/v1`. Requires a model. | Bind an API key explicitly. Select a model supporting the requested structured output and images. |
+| `maxoperf` | Accountless evaluation only via `--runtime-provider maxoperf` | Subject to service admission, remaining allowance, and reset time. No key, model override, streaming, or runtime tools. Up to 256 distinct action/instruction pairs. |
+
+Installed agents use a temporary working directory and a limited environment. They may contact a remote service. Phase-specific adapters pass keys only through explicit bindings. Shared adapters and probes can inherit the named CLI key. Unset those keys before probing a saved login. Check the CLI account and billing mode separately. Agent adapters accept optional model selection and reject endpoint and streaming overrides. At most four installed agent processes run concurrently per MiniPerf process.
+
+HTTP adapters append `/chat/completions` when needed. URLs exclude credentials, query strings, and fragments. Redirects fail. Streaming requires a complete event stream and never falls back to a second request. The ordinary provider adapter limits JSON input data to 64 KiB before image attachment and replies to 128 KiB. Its default inference deadline is 60 seconds, subject to the shorter runtime step deadline.
+
+`miniperf ai discover --json` checks installation. Probe the actual model separately. Probes default to preview. Add `--send` only after reviewing cost and data transfer. Available checks are `compile`, `vision`, `tools`, `runtime-tools`, `parallel`, and `streaming`. A text probe cannot establish image support.
+
+```sh
+miniperf ai probe --provider claude --check compile --json
+miniperf ai probe --provider codex --check vision --json
+miniperf compile test.yaml --compile-provider claude --compile-api-key-env ANTHROPIC_API_KEY
+# Review test.lock.yaml before executing.
+miniperf run test.yaml --frozen --runtime-provider codex --env READER --json
+```
+
+Repeat `--env NAME` for public `${env.NAME}` values and `--secret NAME` for private `${secret.NAME}` bindings. These are test inputs, separate from provider authentication. Avoid credentials in instructions, directives, tool data, visible pages, and locks. Runtime input resolves locally. Keep runtime prompt text static for managed execution.
+
+## Tool permissions and managed boundaries
+
+The compiler and evaluator receive only advertised project methods. Declare each method under `tools.<namespace>.functions.<method>` with `ai: true`, grant the exact name in the step, then authorize trusted local execution with `--trust-tools`. An agent’s personal MCP configuration does not automatically grant the test those methods.
+
+```yaml
+# Keep warehouse.mjs from examples/journey beside this project.
+version: 1
+mcp:
+  servers:
+    warehouse: {command: node, args: [warehouse.mjs], expectedVersion: "1.0.0"}
+tools:
+  inventory:
+    mcp: warehouse
+    functions:
+      lookup: {parameters: [sku], ai: true}
+scenarios:
+  stock:
+    steps:
+      # Supply the URL of your own inventory fixture with --env STOCK_PAGE.
+      - go: "${env.STOCK_PAGE}"
+      - ai:
+          mode: runtime
+          instruction: Check that the displayed stock matches the warehouse count
+          tools:
+            - call: inventory.lookup
+              with: {sku: book}
+```
+
+| Form | When the tool runs |
+| --- | --- |
+| `tools: [inventory.lookup]` | Optional model request during compilation or runtime. Up to 64 advertised names and four distinct model-requested calls per inference. Duplicate requests are refused. |
+| `tools: [{call: inventory.lookup, with: {sku: book}}]` | Required runtime lookup before evaluation. Up to four distinct required methods with literal arguments. Results are reused across follow-up observations during the visit. |
+| `instruction: 'Call inventory.lookup with {"sku":"book"}'` | With exactly `tools: [inventory.lookup]`, schedules a source-authorized call for execution. Supply a JSON object with the declared scalar arguments. Offline compilation records the call without executing it. |
+
+AI tool arguments are limited to 8 KiB and results to 16 KiB. Review even read-only results before permitting disclosure. Failed calls may already have taken effect. Inspect the destination before trying again.
+
+Managed runtime AI uses an approved broker, static instructions, allowed actions, reviewed origins, a decision limit, and evidence-sharing consent. Managed runtime excludes project AI tools and workspace secret bindings. A tunnel binding does not grant AI access to its origin. Local executable paths, CLI logins, and model keys stay local. Check the server and worker capabilities before registering a managed revision.

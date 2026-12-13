@@ -1,0 +1,274 @@
+# Classic workload YAML
+
+Use a classic workload to run a native test script, generate HTTP requests or replay saved results. Each entry in `execution` selects an engine, a scenario and a load profile. The engine determines what an iteration counts. For a versioned journey with `scenarios.<name>.steps`, use the journey format in a separate file.
+
+## Smallest useful workload
+
+Save this as `catalog.yaml`. Start an HTTP server you control on port 8080 that serves `/items` and `/stock`. With both endpoints responding directly, expect 12 requests across two users.
+
+```yaml
+execution:
+  - executor: jmeter
+    scenario: catalog
+    concurrency: 2
+    iterations: 3  # Each user runs the complete list three times.
+scenarios:
+  catalog:
+    defaultAddress: http://127.0.0.1:8080
+    headers:
+      Accept: application/json
+    requests:
+      - url: /items
+        label: Browse
+      - url: /stock
+        label: Check stock
+        headers:
+          X-Channel: local  # Only this request gets the extra header.
+```
+
+```bash
+miniperf -lint catalog.yaml
+miniperf catalog.yaml
+miniperf -o execution.0.concurrency=1 -o execution.0.iterations=1 catalog.yaml
+```
+
+The first command lints the composed configuration. The second runs the test. The third sends one user through the list once. Linting checks structure and common spelling mistakes. Executor preparation also checks engine options, native dependencies and input files.
+
+## Top-level keys
+
+| Key | Shape | Purpose and default |
+| --- | --- | --- |
+| `execution` | List of mappings | Define one entry per workload. A single mapping works locally with a lint warning. Use a list for indexed overrides and mixed runs. |
+| `scenarios` | Name to mapping | Reuse the same script or request list across executions. Names are literal and case sensitive. |
+| `settings` | Mapping | Set run-wide defaults, output, environment and result processing. |
+| `modules` | Module ID to mapping | Configure tools, providers, services and reporters. Use `modules.jmeter.path` for a binary or `modules.local.capacity` to cap active executions. |
+| `provisioning` | Provider ID | Defaults to `local`. The classic `cloud` provider has its own integration. Use `miniperf cloud` commands to interact with MaxoPerf. |
+| `locations`, `locationsWeighted` | Provider configuration | Select placement for a supporting provider. These keys do not distribute a local run. |
+| `services` | List | Each entry is an ID or a mapping with `module`. The bundled list enables local monitoring. |
+| `reporting` | List | Same entry shape as services. Bundled reporters are `final-stats` and `console`. Add `passfail` with `criteria` to enforce thresholds. |
+| `includedConfigs` | List of paths or URLs | Load additional documents after the positional inputs. |
+| `cliAliases` | Name to mapping | Define reusable configuration patches selected with the workload file, such as `-smoke` or `--smoke`. |
+| `cli.linter` | Mapping | Set `lintAndExit: true` to stop after linting. `ignoredWarnings` lists diagnostic IDs to suppress. |
+| `version`, `installId` | Metadata | Recognized by the classic linter. A root `version` together with scenario `steps` selects journey handling. |
+
+## Run settings
+
+These are the bundled defaults for a normal CLI invocation. Machine, package and personal files can change them.
+
+| Key under `settings` | Value and behavior |
+| --- | --- |
+| `defaultExecutor` | `jmeter`. An explicit execution `executor` wins. With `-n`, supply one of these yourself. |
+| `artifactsDir` | Path relative to the working directory or absolute. The default is a timestamped directory using `%Y-%m-%d_%H-%M-%S.%f`. Choose a fresh directory for each run. |
+| `checkInterval` | Scheduler polling interval, default `100ms`. This controls how often MiniPerf checks running modules. |
+| `env` | Name to scalar. The bundled mapping sets `OBJC_DISABLE_INITIALIZE_FORK_SAFETY` to `YES` as text. Use `null` to remove a variable. |
+| `aggregator` | `consolidator` for performance metrics. `functional-consolidator` selects functional mode where supported. |
+| `rampUpExclude` | Off by default. With the consolidator, use the longest configured ramp as the exclusion window. A positive local window requires JMeter or the external results loader throughout the run. |
+| `captureErrorBodies` | Boolean. Defaults on unless `settings.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE` is set to a value other than `"1"`. Explicit boolean wins. Capture depends on engine support. Treat the results as sensitive. |
+| `plugins` | List of installed plugin package names. Empty by default. Load only trusted code. |
+| `sampleListeners` | List of module IDs to receive samples. Empty by default. |
+| `bridgeUrl` | Fallback bridge URL for remote executors. An execution can supply its own `bridgeUrl`. |
+| `masterPublishUrl` | Selenium variable publication endpoint. Also accepts the legacy `master_publish_url`. |
+
+For a value from the shell, declare it in `settings.env` before using it elsewhere. MiniPerf resolves `$NAME` and `${NAME}` there against the process environment, then expands `${NAME}` in string values throughout the configuration using the declared map. Each step makes two passes. Undeclared placeholders can reach the engine unchanged. Keep JMeter variable names distinct from environment keys.
+
+```yaml
+# Overlay for catalog.yaml. Set CATALOG_ORIGIN in the shell before running.
+settings:
+  env:
+    TARGET: "${CATALOG_ORIGIN}"
+  captureErrorBodies: false
+scenarios:
+  catalog:
+    defaultAddress: "${TARGET}"
+```
+
+MiniPerf injects `TAURUS_ARTIFACTS_DIR` into the run environment after selecting the directory. Use it in downstream paths. Avoid credentials in workload files, command-line overrides, request labels and saved artifacts.
+
+## File order and merging
+
+MiniPerf reads YAML mappings, including JSON objects and multiple documents separated by `---`. It skips empty documents. Quote string values such as `"on"`, `"no"`, `"0123"` and clock times to avoid YAML 1.1 scalar conversion.
+
+1. System files and installed packages with `bzt-configs.json` participate in filename order with the bundled `10-base-config.yml` defaults. The system directory is `/etc/bzt.d` on Linux, `/usr/local/etc/bzt.d` on macOS and `etc/bzt.d` on the executable drive on Windows.
+2. MiniPerf reads `~/.bzt-rc`, creating an empty mapping when absent. Use `-n` or `--no-system-configs` to skip this and the first layer, including bundled reporters, aliases and executor defaults.
+3. Positional configuration files merge left to right. Generated shorthands follow in groups of URLs, then `.jmx` plans, then `.jtl` results. A positional HTTP URL starts a JMeter load profile with normal defaults. Use `includedConfigs` for a remote configuration.
+4. Includes load in batches, with nested includes in the next batch. MiniPerf skips previously visited include paths. Local lookup starts in the working directory, then searches directories of loaded positional files. Relative includes from a remote document resolve against its URL. Only include trusted documents.
+5. CLI aliases merge in selection order. Repeatable `-o` overrides apply last, in order, even when placed earlier on the command line. Environment expansion follows.
+
+| Key in a later document | Effect |
+| --- | --- |
+| `settings` | Recursively merge mappings. Later scalars replace earlier values. |
+| `execution` | Append list entries. Repeating an execution in a second file can double the traffic. |
+| `$execution` | Merge matching list positions by zero-based index. Append additional positions and keep unmentioned entries. |
+| `~reporting` | Discard the previous value before applying the new one. Use `~reporting: []` for no reporters. |
+| `^services` | Delete the key. Its supplied value is ignored. |
+
+Save the following as `profiles.yaml` and apply it alongside the catalog file. The overlay patches only the first execution. The alias selects an output folder. Keep the list modifier at the top level because merging the alias definition itself consumes nested modifiers. The second command overrides the iteration count again.
+
+```yaml
+$execution:  # Change the existing first entry in place.
+  - concurrency: 1
+    iterations: 1
+cliAliases:
+  smoke:
+    settings:
+      artifactsDir: ./smoke-results
+```
+
+```bash
+miniperf catalog.yaml profiles.yaml -smoke
+miniperf catalog.yaml profiles.yaml -smoke -o execution.0.iterations=2
+```
+
+## Overrides and aliases
+
+Use `-o PATH=VALUE` or `--option PATH=VALUE`. The value is parsed as YAML. Quote the whole argument in the shell to preserve inner quotes, braces and dollar signs. A dotted path separates keys and list indexes. Use a file overlay for literal keys containing dots.
+
+| Argument | Result |
+| --- | --- |
+| `-o execution.0.holdFor=30s` | Assign a duration on the first execution. Remove its iteration limit separately if needed. |
+| `-o 'execution.0.^iterations='` | Delete the iteration limit. |
+| `-o 'execution.^1='` | Remove the second execution. |
+| `-o 'reporting.-1=final-stats'` | Append a list item. Negative assignment indexes append. |
+| `-o 'settings.env.FEATURE="off"'` | Keep the value as text. |
+| `-o 'scenarios.catalog.*label=Browse'` | Replace matching descendant label values with literal text. This can combine distinct results under one label. |
+| `-o 'reporting=[final-stats]'` | Replace the entire list in one assignment. |
+
+Recognized wrapper keys accept camelCase and kebab-case. For example, `rampUp` and `ramp-up` refer to the same option across layers. Using both spellings in one mapping is an error. Preserve the exact spelling of scenario names, module IDs, HTTP headers, native request options, payload fields, tool properties and plugin keys.
+
+Built-in aliases accept one or two dashes. Common choices are `-local`, `-sequential`, `-func`, `-lint` and `-install-tools`. The remaining bundled patches are `-gui`, `-cloud`, `-locations`, `-detach`, `-report` and `-public` for engine or provider options, and `-nolint`. Check engine support before using a patch. The current linter still runs with `-nolint`. With `-lint`, even a warning gives exit code 1.
+
+## Execution fields
+
+| Key | Meaning |
+| --- | --- |
+| `executor` | Module ID such as `jmeter`, `k6`, `locust`, `gatling`, `pytest` or `playwright`. |
+| `scenario` | Name in `scenarios` or an inline mapping. The local CLI can also discover a script path here. Prefer an explicit `script` for linting. File replay can omit the scenario. |
+| `scenarioId`, `scenarioRef` | Stable result ID and reference where supported. The local ID falls back to the scenario name or `execution-1`, `execution-2` and so on. Give repeated scenarios distinct IDs. |
+| `concurrency` | Desired users or workers. Use a positive integer. Local plans can select the provider's entry from a mapping such as `{local: 2}`. |
+| `iterations` | Count limit. Its unit depends on the executor and load source. |
+| `rampUp`, `holdFor` | Durations for starting users and limiting runtime. See the engine table before combining them. |
+| `throughput` | Target requests per second where supported. Generated JMeter and Gatling accept a local mapping such as `{local: 10}`. |
+| `delay`, `startAt` | Add a delay to the wait until a local clock time such as `"14:30"` or `"2030-01-15 14:30:15"`. A past time contributes zero wait. |
+| `env` | Per-execution child environment for supporting engines. Use identifier names and scalar strings, numbers or booleans. |
+| `loadSource` | k6 schedule owner, `yaml` or `script`. Omitting it selects compatibility behavior. |
+| `steps` | Numeric legacy pacing option. Native k6 warns and ignores positive values. Use script stages for k6. |
+| `liveControl`, `cohortControl` | Opt into supported local resizing modes. Set `maxVus` at least as high as initial concurrency. |
+| `distributed` | JMeter server selection for a distributed plan. |
+| `master`, `workers` | Locust master mode and expected worker count. Master mode requires workers and excludes local live control. |
+| `processes`, `failOnError` | Molotov process settings. Supply a native script and iterations or a hold duration. |
+| `dataFile`, `dataFilePattern`, `dataFormat` | Select retained results for `external-results-loader`. Additional reader options include `errorsFile`, `phantomFullLog`, `tail`, `waitForFile` and `resultsTimeout`. |
+
+Executions can overlap. Set `modules.local.sequential: true` for one active execution or `modules.local.capacity` for a positive whole-number limit. Zero or omitted capacity leaves the count uncapped. Capacity limits executions, while concurrency controls work inside each execution.
+
+## Load profiles by engine
+
+Bare numbers mean seconds. Use `250ms`, `1.5s`, `2m30s`, `1h` or `1d` for explicit units. The shared parser accepts nonnegative durations. Adapters can require whole seconds or a positive total.
+
+| Engine and input | Count and time behavior |
+| --- | --- |
+| Generated JMeter | One thread and one full loop by default. Iterations count loops per thread. Ramp and hold use whole seconds. A hold caps runtime at ramp plus hold. Without iterations, a positive ramp or hold selects timed looping. With iterations and just a ramp, threads finish their loops. |
+| Native JMX | Keep concurrency, ramp, hold and throughput in the script. An iteration override patches enabled standard thread groups in a prepared copy, disables their schedulers and leaves nested loops intact. |
+| Generated k6 | With `loadSource: yaml`, explicitly set positive integer concurrency and iterations. Their product is the shared total. Omit timing, throughput, steps, control options and conflicting native flags or environment settings. Without a load source, iterations are already the shared total, default one. A hold can replace that count. |
+| Native k6 | With `loadSource: script`, remove YAML load fields. With `yaml`, a finite run shares concurrency times iterations. A hold **includes** the ramp. A 2s ramp and 5s hold give 2s climbing and 3s steady. Timed runs ignore iterations. With no source, the literal `externally-controlled` anywhere in the entry file selects script ownership. |
+| Local Locust HTTP | Concurrency times iterations limits individual client requests across users. A redirect chain consumes one slot. With no duration, the deadline is 10s. With no limits, budget one request per user. A positive ramp plus hold gives a deadline rounded down to seconds. The first limit reached wins. |
+| Generated Gatling | Defaults to one user and one full chain. Each user repeats its chain. A time cap is ramp plus hold. With a time cap and no iteration count, users repeat until the cap. HTTP caching can reduce network traffic. |
+| Playwright and pytest | Playwright derives workers from concurrency and repeats each test concurrency times iterations. Pytest uses xdist for multiple workers. Module and class grouping can leave workers idle. |
+
+For **two users, three iterations and two URLs**, generated JMeter and explicit YAML k6 each plan 12 requests. Generated k6 with no load source plans six requests. Local Locust budgets six individual requests. These figures assume successful completion without redirects, retries, extra resources or caching.
+
+For a timed JMeter run, replace the example's execution list using this overlay. With enough threads and a responsive server, the timer targets 10 requests per second during the hold.
+
+```yaml
+~execution:
+  - executor: jmeter
+    scenario: catalog
+    concurrency: 4
+    rampUp: 5s
+    holdFor: 25s  # 30 seconds in total.
+    throughput: 10
+```
+
+Generated local JMeter rounds positive rates to three decimal places and needs a positive whole-second schedule. Its timer excludes distributed and live-controlled runs. Generated Gatling uses whole requests per second and supports millisecond ramps. Locust rejects throughput. For native k6, put arrival rates in the script.
+
+For local live control of generated JMeter or k6, use a positive hold, no iterations and `liveControl: {maxVus: 8}` with an appropriate initial concurrency. Generated k6 also supports finite `cohortControl` separately. Choose only one mode. Linux is the exercised platform. A requested change can take time while current work finishes.
+
+## Scenario fields
+
+Choose either `script` or `requests`. Each adapter recognizes a subset of the fields below. A key passing lint does not guarantee that the selected engine implements it.
+
+| Scenario key | Scope and default |
+| --- | --- |
+| `script` | Native script, suite, collection or plan path for the selected executor. Local discovery tries the working directory and then configuration directories. |
+| `requests` | Nonempty ordered list for a generated scenario. A URL string is a GET request. |
+| `defaultAddress` | Absolute HTTP or HTTPS base for relative URLs. With Locust use a single leading slash on relative paths. |
+| `headers` | String values applied to generated HTTP requests. A request can override the same header case-insensitively. |
+| `timeout` | JMeter sets connect and response timeouts when supplied. Locust defaults to 30s. Gatling applies a scenario-wide timeout. |
+| `thinkTime` | Optional pause. JMeter applies a constant timer before the sample. Locust and Gatling pause after the request. |
+| `followRedirects`, `keepalive` | Default true in generated JMeter and Locust HTTP. Gatling accepts redirect configuration. |
+| `retrieveResources` | Enable HTML resource retrieval in generated JMeter or Gatling. Gatling can filter resources with `retrieveResourcesRegex`. |
+| `storeCache`, `storeCookie`, `useDnsCacheMgr` | JMeter root HTTP session managers, all off by default. Cache clears each iteration. Cookies persist across iterations. Gatling supports `storeCache` and enables caching by default. |
+| `variables`, `properties` | JMeter initializes thread variables from scalar values. Properties configure the engine separately. Keep native property names literal. |
+| `dataSources` | List of input files or source mappings. CSV options and assignment depend on the engine. |
+| `protocol` | Generated JMeter defaults to HTTP. MQTT, gRPC and registered RTE handlers use their own sampler fields and prerequisites. |
+| `forceParentSample` | JMeter transaction default, false. An individual transaction may override it. |
+| `reportGranularity`, `reportExcludePrefix` | Playwright measurement selection and step filtering. Granularity accepts `auto`, `test`, `step` or `step-leaf`. |
+
+## HTTP request fields
+
+Generated k6 accepts only `requests`, `defaultAddress` and `headers` at scenario level. Use the first five fields below for a leaf that also works with generated JMeter and Locust. Keep native request keys such as `think-time` in their exact spelling.
+
+| Request key | Use |
+| --- | --- |
+| `url` | Required HTTP or HTTPS target. Use an absolute URL when there is no scenario base. |
+| `method` | Defaults to GET. Locust accepts GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS. |
+| `label` | Stable display name for result grouping. JMeter and k6 fall back to the authored URL. Avoid embedding customer identifiers. |
+| `headers` | Map of header names to strings. Quote numbers and boolean-like strings. |
+| `body` | Use a string for JMeter and k6. For JSON, send serialized text and a matching content type. Locust also accepts a mapping. Gatling supports JSON and form mappings. |
+| `body-file` | Locust loads a local UTF-8 file when body is absent. Gatling reads a file only with `modules.gatling.miniperfReadBodyFiles: true`. |
+| `timeout`, `think-time`, `follow-redirects` | Override applicable scenario defaults for JMeter and Locust. Gatling supports per-request think time and redirects. |
+| `keepalive` | Generated JMeter HTTP request override. |
+| `assert` | Locust supports a list of checks using `subject`, `contains`, `not` and `regexp` on body, headers or HTTP code. Gatling supports body and HTTP code. Generated JMeter HTTP rejects this key. Use a native JMX assertion when needed. |
+| `extract-regexp`, `extract-jsonpath`, `extract-css-jquery`, `extract-xpath` | JMeter response extractors. Map an output variable to an expression or detailed options. |
+
+## Transactions, control flow and data
+
+A transaction has a name and a nonempty `do` list. JMeter creates a transaction controller. Generated k6 and Locust walk its nested requests in order and report individual requests. The following JMeter overlay expects `/items` to return a JSON object with an `id`.
+
+```yaml
+scenarios:
+  catalog:
+    ~requests:  # Replace the earlier pair of requests.
+      - transaction: Read item
+        includeTimers: false
+        do:
+          - url: /items
+            extract-jsonpath:
+              itemId: {jsonpath: "$.id", match-no: 1}
+          - url: "/items/${itemId}"  # Resolved by this JMeter thread.
+            label: Item details
+```
+
+| Generated JMeter entry | Behavior |
+| --- | --- |
+| `transaction`, `do` | Optional `includeTimers` defaults false. `forceParentSample` overrides the scenario setting. |
+| `if`, `then`, `else` | JMeter condition with a required then list and optional else list. |
+| `loop`, `do` | Repeat a count, variable or `forever`. Bound indefinite loops with a duration. |
+| `while`, `do` | Repeat while a native condition holds. |
+| `foreach`, `do` | Use `item in items` to iterate indexed variables such as `items_1`. |
+| `include-scenario` | Invoke another named scenario. Recursive references fail. The root supplies global headers and thread variables. |
+| `set-variables` | Assign a scalar mapping to the current thread. Right-hand sides are read before any values change. |
+
+For JMeter extractors, `default` falls back to `NOT_FOUND`. Regex uses `regexp`, default capture group 1 and `match-no: 1`. JSONPath uses `jsonpath` and defaults to match 0. CSS uses `expression`, optional `attribute` and match 0. XPath uses `xpath` and match -1. Specify match 1 for the first result. With `scope: variable`, supply `from-variable`.
+
+For JMeter CSV, use `dataSources` entries with `path`, optional `delimiter`, comma-separated `variableNames`, `quoted`, `loop` and `randomOrder`. Without explicit names the first row supplies them. A shared cursor allocates one row per thread iteration. Looping defaults on for load mode and off for functional mode. With `loop: false`, an exhausted file can stop a thread before its iteration budget. Random order needs the native plugin.
+
+## Verify the effective run
+
+Inspect the artifact directory printed at startup. The `merged` YAML and JSON dumps show the direct file and generated inputs. The `effective` dumps include configuration layers, aliases and overrides. Check the latest numbered dump for resolved paths and engine adjustments. When counts surprise you, check for appended execution entries, the chosen load source and inherited deadlines first.
+
+```bash
+miniperf -n -o cli.linter.lintAndExit=true catalog.yaml
+miniperf project pack catalog.yaml --json
+```
+
+The isolated lint command uses the file's explicit executor. The pack command checks the narrower portable format for MaxoPerf and returns a revision and asset list. The catalog example packs successfully. A cloud worker resolves `127.0.0.1` on its own machine. Replace the loopback address with an authorized, reachable target and review the new revision and planned traffic before a cloud launch.

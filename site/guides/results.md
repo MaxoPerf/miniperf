@@ -4,7 +4,7 @@ Replay a saved checkout, find a failure behind an HTTP 200 response and see why 
 
 ## Replay the failing assertion
 
-Install the [preview](#preview) and unpack the [example projects](assets/miniperf-examples.zip) in a fresh directory. Review [the replay rule](../../examples/checkout/run.yml) and [the saved JMeter samples](../../examples/checkout/checkout.jtl).
+Install the [MiniPerf CLI](#install) and unpack the [example projects](assets/miniperf-examples.zip) in a fresh directory. Review [the replay rule](../../examples/checkout/run.yml) and [the saved JMeter samples](../../examples/checkout/checkout.jtl).
 
 ```sh
 miniperf -n examples/checkout/run.yml

@@ -1,0 +1,58 @@
+# MiniPerf CLI options and aliases
+
+Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf/miniperf` to install the executable used below. Check `miniperf --version` before using both long option spellings, available from 0.1.1.
+
+## Choose a command
+
+| Task | Entry point |
+| --- | --- |
+| Start a project or record a session | `init`, `record` |
+| Verify the environment | `doctor`, `ai discover`, `ai probe` |
+| Plan, compile and run steps | `plan`, `compile`, `run` or the journey filename |
+| Run a workload | Supply one or more files, a URL, a script or saved results |
+| Review dependencies or export a project | `project` |
+| Work with MaxoPerf | `cloud` |
+| Read results | `inspect` |
+| Integrate agents | `assistant`, `assistant hosted`, `mcp` |
+| Extend MiniPerf | `sdk scaffold`, `sdk check`, `tool` |
+
+## Workload options
+
+```sh
+miniperf --help
+miniperf -lint examples/load-lab/k6.yaml
+miniperf --install-tools -o modules.install-checker.include=k6
+```
+
+| Long option | Short | Effect |
+| --- | --- | --- |
+| `--help` | `-h` | List commands and exit. |
+| `--version` | | Print the installed version. |
+| `--log PATH` | `-l` | Set the log file location. |
+| `--option PATH=VALUE` | `-o` | Override one configuration value. Repeat in order. |
+| `--quiet` | `-q` | Show only warnings and errors. |
+| `--verbose` | `-v` | Enable detailed messages. |
+| `--no-system-configs` | `-n` | Skip system, bundled and user defaults. Supply the configuration your workload needs. |
+| `--exclude-failed-transactions` | | Set the console filter to passed without changing the saved verdict. |
+| `--` | | Treat remaining workload arguments as filenames. |
+
+## Built-in aliases
+
+Select a preset with either dash count. For example, `-install-tools` and `--install-tools` perform the same check. Leave out `-n` when you need the built-in presets. Reserve full option names for MiniPerf. With a workload file, use either `-smoke` or `--smoke` for a project alias. Avoid names that collide with built-in options and their abbreviations.
+
+| Alias | Setting |
+| --- | --- |
+| `-install-tools` | Run the install checker. Downloads may occur. |
+| `-local` | Choose local provisioning. |
+| `-cloud` | Choose the workload cloud provisioner. The separate `miniperf cloud` subcommands manage MaxoPerf exchange and launch. |
+| `-locations` | Ask the cloud provisioner to list eligible locations. |
+| `-detach` | Request detached cloud execution. |
+| `-func` | Select functional consolidation and disable console reporting. |
+| `-gui` | Set the JMeter GUI option. |
+| `-sequential` | Request sequential local execution. |
+| `-report` | Add the BlazeMeter reporter. |
+| `-public` | Set the public report option. Review visibility before use. |
+| `-lint` | Check configuration and exit. Warnings can fail this check. |
+| `-nolint` | Set the compatibility disable field. The current linter still runs. |
+
+A preset supplies configuration. Support for the selected setting depends on the executor or provider.

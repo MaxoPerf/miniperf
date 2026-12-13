@@ -4,7 +4,7 @@ Make six book lookups with two virtual users. MiniPerf generates a Java simulati
 
 ## Prepare the offline build
 
-Install the [MiniPerf preview](#preview), Node.js 22.12 or later and a JDK such as OpenJDK 17. Use the Gatling 3.13.5 Maven bundle with its populated Maven repository. MiniPerf runs Maven offline, so the repository must already contain Gatling, the Gatling Maven plugin 4.16.1 and their build dependencies. A fresh Maven installation alone will fail on missing dependencies.
+Install the [MiniPerf CLI](#install), Node.js 22.12 or later and a JDK such as OpenJDK 17. Use the Gatling 3.13.5 Maven bundle with its populated Maven repository. MiniPerf runs Maven offline, so the repository must already contain Gatling, the Gatling Maven plugin 4.16.1 and their build dependencies. A fresh Maven installation alone will fail on missing dependencies.
 
 Start two terminals at the project root. Keep the YAML, [items.csv](../../examples/load-lab/items.csv) and [server.mjs](../../examples/load-lab/server.mjs) together under `examples/load-lab/`. In the first terminal, start the Books server unless it is already listening on port 8787.
 

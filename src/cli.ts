@@ -53,7 +53,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (argv[0] === 'mcp') {
     const {parseMcpOptions,runMcpServer,mcpUsage} = await import('./mcp.js');
-    if (argv.length === 2 && ['--help','-h'].includes(argv[1])) { process.stdout.write(mcpUsage+'\nRead miniperf://skill for workflows and miniperf://tools for the built-in reference. Use tools/list for enabled tools.\n'); return 0; }
+    if (argv.length === 2 && ['--help','-help','-h'].includes(argv[1])) { process.stdout.write(mcpUsage+'\nRead miniperf://skill for workflows and miniperf://tools for the built-in reference. Use tools/list for enabled tools.\n'); return 0; }
     await runMcpServer(parseMcpOptions(argv.slice(1)));
     return 0;
   }

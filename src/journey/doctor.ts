@@ -2,7 +2,7 @@ import {constants, existsSync} from 'node:fs';
 import {access, stat} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
-import {parseArgs} from 'node:util';
+import {parseArgs} from '../cli-options.js';
 import {pathExecutable} from '../native-tools.js';
 import {BrowserSelectionError} from './browser.js';
 import {browserConfiguration, requiresBrowser, fields, readProject} from './project.js';

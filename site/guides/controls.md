@@ -6,7 +6,7 @@ See the [terminal recordings and screenshots](../../docs/terminal.md) for a comp
 
 ## Start the lab once
 
-Unpack the [projects](assets/miniperf-examples.zip). Install the [preview](#preview). Run the following in a terminal and keep it open. It serves only loopback traffic. If you see an address-in-use error, check which process already owns port 8787.
+Unpack the [projects](assets/miniperf-examples.zip). Install the [MiniPerf CLI](#install). Run the following in a terminal and keep it open. It serves only loopback traffic. If you see an address-in-use error, check which process already owns port 8787.
 
 ```sh
 node examples/load-lab/server.mjs

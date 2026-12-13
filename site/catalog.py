@@ -3,8 +3,9 @@ import json,re,html,os
 from pathlib import Path
 from urllib.parse import unquote
 import markdown
+from reference import references
 from syntax import highlight,LANGUAGES
-from recordings import clip,inline,topics,guides as guide_clips
+from recordings import clip,inline,lookup,topics,guides as guide_clips
 from jinja2 import Environment,FileSystemLoader,StrictUndefined
 
 groups={
@@ -14,7 +15,7 @@ groups={
  'cloud':'MaxoPerf and tunnels','tools':'SDK, tools and services'
 }
 routes={
- 'setup':'start preview installation','ai':'checkout compilation ai runtime',
+ 'setup':'start install installation','ai':'checkout compilation ai runtime',
  'browser':'forest selectors playwright selenium','agents':'local-agents mcp agents',
  'data':'api-data flows','load':'performance resize','engines':'controls k6 jmeter gatling locust',
  'monitoring':'monitoring cloud-monitoring','results':'results',
@@ -22,7 +23,7 @@ routes={
 }
 short={
  'api-data':'API requests and variables','controls':'CSV and live controls',
- 'start':'First local run','preview':'Install the preview','installation':'Automatic installs',
+ 'start':'First local run','install':'Install MiniPerf','installation':'Automatic installs',
  'checkout':'Visual checkout','compilation':'Compilation patterns','ai':'Inspect a lock','runtime':'Runtime evaluation',
  'forest':'Check a cover image','selectors':'Selectors and assertions','local-agents':'Bring your own agent',
  'mcp':'Author and run via MCP','agents':'Operator skill','flows':'Reuse flows and directives',
@@ -214,6 +215,17 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
             (library/raw).write_text(text)
             lang=LANGUAGES[Path(name).suffix[1:]]
             add(name,file,title,group,'Source',f'<pre><code class="language-{lang}">'+esc(text)+'</code></pre>',f'# {title}\n\n```{lang}\n{text}\n```\n',raw=raw)
+    for key,group,source in references():
+        heading,rest=source.strip().split('\n',1)
+        title=heading.removeprefix('# ')
+        body=markdown.markdown(rest,extensions=['tables','fenced_code','toc','sane_lists'])
+        kind='CLI' if key.startswith('cli') else 'Lookup'
+        if key.startswith('executor-'):kind='Executor'
+        body=lookup(body,key)
+        keywords=' '.join(dict.fromkeys(re.findall(r'`([a-zA-Z][.a-zA-Z0-9_-]+)`',source)))
+        flags=' '.join(sorted(set(re.findall(r'--[a-z][a-z0-9-]*',source))))
+        add('reference/'+key,'ref-'+key+'.html',title,group,kind,body,source)
+        catalog[-1]['terms']=keywords+' '+flags
     def publish(path,title,group,kind,body='',lead='',markdown='',raw='',entries=()):
         download=next((Path(row['source']).name for row in catalog if row['href']==path),'')
         desc=lead or f'{title} in MiniPerf. Browse the related guides, examples and reference files.'
@@ -225,7 +237,23 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         publish(row['href'],row['title'],row['group'],row['kind'],**content[Path(row['href']).name])
     def tiles(items):
         return '<div class="tiles">'+''.join(f'<a class="crate" href="{href}"><i>↗</i><b>{esc(title)}</b><small>{esc(text)}</small></a>' for href,title,text in items)+'</div>'
+    lookups=[row for row in catalog if row['kind'] in ('CLI','Lookup','Reference','Executor')]
+    publish('library/commands.html','Command line reference','setup','Reference',
+        lead='Choose an operation or filter by flag. Each command lists its own options, short forms and value types.',
+        entries=[r for r in lookups if r['kind']=='CLI' or r['source'] in ('reference/operator','reference/utilities')])
+    publish('library/reference.html','Reference library','home','Reference',
+        body=tiles([('commands.html','CLI flags and aliases','Find a command, switch or workload preset.'),
+                    ('ref-journey.html','Journey YAML','Steps, data, flows, hooks and execution.'),
+                    ('executors.html','Executor directory','Compare inputs, prerequisites and controls.'),
+                    ('ref-workload.html','Workload YAML','Execution profiles, scenarios and overrides.'),
+                    ('ref-browser.html','Browser actions','Page objects, selectors and assertions.'),
+                    ('ref-intent.html','AI intent and runtime','Compile actions and control live evaluation.')]),
+        lead='Filter by command, flag, YAML key, engine or topic. Each entry has a Markdown version for agents.',entries=lookups)
+    engines=[row for row in lookups if row['kind']=='Executor']
+    publish('library/executors.html','Executor directory','engines','Reference',
+        lead=f'{len(engines)} registered executors. Each page covers setup, inputs, controls and limits. Lint checks the configuration without starting the target program.',entries=engines)
     hubs=[]
+
     for group,label in groups.items():
         subset=[r for r in catalog if r['group']==group]
         guides=[r for r in subset if r['kind']=='Guide']
@@ -236,6 +264,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         body='<h2>In the terminal</h2><p>Follow along in '+guide_link(key)+'.</p>'+clip(recording,caption)
         publish('library/topic-'+group+'.html',label,group,'Topic',body=body,lead=lead,entries=subset)
     featured=tiles([
+        ('library/reference.html','Reference library','Look up commands, flags, YAML keys and every executor.'),
         ('library/guide-checkout.html','Perform checkout','Turn one instruction into 21 actions and verify the photo.'),
         ('library/guide-local-agents.html','Bring your agent','Connect Claude, Codex, agy or Cursor for compile and runtime.'),
         ('library/guide-performance.html','Design a load test','Choose a rate, feed CSV rows and set a pass criterion.'),
@@ -244,9 +273,9 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         ('library/guide-extension.html','Write an extension','Pass parameters into your own executor, service and hooks.'),
         ('library/guide-cloud-scale.html','Move to MaxoPerf','Check portability and the worker split before launching.')])
     publish('docs.html','What do you want to test?','home','Documentation',
-        body='<p><a href="library/guide-start.html">Run your first journey →</a> &nbsp; <a href="library/guide-preview.html">Install the preview</a></p>'+featured+'<h2>Explore all topics</h2>'+tiles([('library/'+p,t,d) for p,t,d in hubs]),
+        body='<p><a href="library/guide-start.html">Run your first journey →</a> &nbsp; <a href="library/guide-install.html">Install MiniPerf</a></p>'+featured+'<h2>Explore all topics</h2>'+tiles([('library/'+p,t,d) for p,t,d in hubs]),
         lead='Start with a working project. Follow the steps in your terminal or give the Markdown guide to your agent.')
-    publish('library/index.html','Developer library','home','All topics',body=tiles(hubs)+'<h2>All guides and files</h2>',lead='Choose a topic or filter the full collection below. Each YAML example includes a walkthrough, source and verification instructions.',entries=catalog)
+    publish('library/index.html','Developer library','home','All topics',body='<p><a href="reference.html">Browse the reference library →</a> · <a href="executors.html">All executors →</a></p>'+tiles(hubs)+'<h2>All guides and files</h2>',lead='Choose a topic or filter the full collection below. Each YAML example includes a walkthrough, source and verification instructions.',entries=catalog)
     examples=[r for r in catalog if r['kind']=='YAML']
     publish('library/examples.html','YAML cookbook','home','Examples',
         body='<a href="../assets/miniperf-examples.zip">Download all example projects ↓</a>',
@@ -258,7 +287,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         search.append(dict(**row,section=groups[row['group']],headings=html.unescape(re.sub('<[^>]*>','',' '.join(headings)))))
     (out/'assets/search.json').write_text(json.dumps(search,ensure_ascii=False))
     index=['# MiniPerf','', '> Check the installed version and permissions before running. Never put credentials into YAML or prompts. Review traffic, tool access, cloud location and cost before a run.','',
-        '- [Start here](docs.html)','- [All guides and files](library/)','- [Examples with data and scripts](assets/miniperf-examples.zip)','- [Full Markdown](llms-full.txt)']
+        '- [Command line](library/commands.html)','- [Reference library](library/reference.html)','- [Executor directory](library/executors.html)','- [Start here](docs.html)','- [All guides and files](library/)','- [Examples with data and scripts](assets/miniperf-examples.zip)','- [Full Markdown](llms-full.txt)']
     for group,label in groups.items():
         index+=['',f'## {label}','']
         for row in catalog:

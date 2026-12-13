@@ -1,3 +1,5 @@
+import {builtinAliases} from './cli-aliases.js';
+import {longOption} from './cli-options.js';
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -54,6 +56,9 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf tool          Run a command from an installed plugin (see tool --help)
   miniperf mcp           Serve MCP tools over stdio (see mcp --help for workspace and plugin options)
 
+Long options and built-in aliases accept one or two dashes.
+  -install-tools, --install-tools  Check and install configured tools
+
 Options:
   -h, --help               Show this help and exit
       --version            Show version and exit
@@ -66,14 +71,29 @@ Options:
   -n, --no-system-configs  Skip system and user config files
 `;
 
+const flags = {
+  '--quiet':'quiet', '--verbose':'verbose', '--no-system-configs':'noSystemConfigs',
+  '--help':'help', '--version':'version',
+} as const;
+const legacyNames = ['--log','--option',...Object.keys(flags).filter(name=>name!=='--version')];
+const fullNames = new Set([...legacyNames,'--version','--exclude-failed-transactions']);
+
 /** Parse argv excluding the executable and script names. */
 export function parseArguments(argv: readonly string[]): Arguments {
   const result: Arguments = { configFiles: [], aliases: [], overrides: [], logFile: null, quiet: false, verbose: false, noSystemConfigs: false, help: false, version: false };
+  let deferredAlias:string|undefined;
   let positionalOnly = false;
   for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
+    let arg = argv[i];
     if (positionalOnly) { result.configFiles.push(arg); continue; }
     if (arg === '--') { positionalOnly = true; continue; }
+    const canonical=longOption(arg);
+    const option=canonical.split('=',1)[0];
+    if(fullNames.has(option))arg=canonical;
+    if(canonical.startsWith('--') && Object.hasOwn(builtinAliases,canonical.slice(2))){
+      result.aliases.push(canonical.slice(2));
+      continue;
+    }
     if (arg === '--exclude-failed-transactions') {
       result.overrides.push('modules.console.filter=passed');
       continue;
@@ -81,8 +101,7 @@ export function parseArguments(argv: readonly string[]): Arguments {
     if (arg.startsWith('--')) {
       const split = arg.indexOf('=');
       const supplied = split < 0 ? arg : arg.slice(0, split);
-      const names = ['--log', '--option', '--quiet', '--verbose', '--no-system-configs', '--help'];
-      const matches = names.filter(candidate => candidate.startsWith(supplied));
+      const matches = legacyNames.filter(candidate => candidate.startsWith(supplied));
       // Version is an explicit extension; existing abbreviations keep their historical meaning.
       const name = supplied === '--version' ? supplied : matches.length === 1 ? matches[0] : supplied;
       const attached = split < 0 ? undefined : arg.slice(split + 1);
@@ -91,11 +110,15 @@ export function parseArguments(argv: readonly string[]): Arguments {
         if (value === undefined) throw new CliArgumentError(`${name} requires a value`);
         if (name === '--log') result.logFile = value; else result.overrides.push(value);
       } else {
-        const flags: Record<string, 'quiet' | 'verbose' | 'noSystemConfigs' | 'help' | 'version'> = {
-          '--quiet': 'quiet', '--verbose': 'verbose', '--no-system-configs': 'noSystemConfigs', '--help': 'help', '--version': 'version',
-        };
-        const flag = flags[name];
-        if (!flag) throw new CliArgumentError(`Unknown option: ${name}`);
+        if (!Object.hasOwn(flags,name)) {
+          // A project may define this alias in an included file. compileConfig
+          // validates every requested alias before running services or executors.
+          if(attached!==undefined || !/^--[a-zA-Z][a-zA-Z0-9._-]+$/.test(name))throw new CliArgumentError(`Unknown option: ${name}`);
+          deferredAlias??=name;
+          result.aliases.push(name.slice(2));
+          continue;
+        }
+        const flag = flags[name as keyof typeof flags];
         if (attached !== undefined) throw new CliArgumentError(`${name} does not take a value`);
         result[flag] = true;
       }
@@ -112,6 +135,7 @@ export function parseArguments(argv: readonly string[]): Arguments {
     else if (arg.startsWith('-') && arg !== '-') throw new CliArgumentError(`Unknown option: ${arg}`);
     else result.configFiles.push(arg);
   }
+  if(deferredAlias && (!result.configFiles.length||result.help||result.version))throw new CliArgumentError(`Unknown option: ${deferredAlias}`);
   return result;
 }
 

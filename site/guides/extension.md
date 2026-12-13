@@ -6,20 +6,20 @@ This example reads [two book quantities](../../examples/extension/plugin/stock.j
 
 ## Install the example in a separate project
 
-Download the scoped [preview archive](#preview) and unpack the [example projects](assets/miniperf-examples.zip) beside it. From the directory containing both `examples/` and `maxoperf-miniperf-0.1.1.tgz`, inspect the [package metadata](../../examples/extension/plugin/package.json) and [plugin code](../../examples/extension/plugin/index.mjs) first. Both the checker and runner execute local JavaScript with your permissions.
+Unpack the [example projects](assets/miniperf-examples.zip) and inspect the [package metadata](../../examples/extension/plugin/package.json) and [plugin code](../../examples/extension/plugin/index.mjs) first. Both the checker and runner execute local JavaScript with your permissions.
 
-Check the archive checksum on the preview page. In a POSIX shell, copy the example to a new directory. The `--install-links` flag installs a copy of the plugin so the lockfile records its version.
+In a POSIX shell, copy the example to a new directory. The `--install-links` flag installs a copy of the plugin so the lockfile records its version.
 
 ```sh
 cp -R examples/extension stock-lab
 cd stock-lab
 npm init -y
-npm install --ignore-scripts --install-links ../maxoperf-miniperf-0.1.1.tgz ./plugin
+npm install --ignore-scripts --install-links @maxoperf/miniperf ./plugin
 export PATH="$PWD/node_modules/.bin:$PATH"
 miniperf --version
 ```
 
-Check for `0.1.1`. The scoped package supplies the public SDK import `@maxoperf/miniperf/sdk`. The bundled SDK has its own version, `0.1.0`.
+Use version 0.1.1 or later for the bundled SDK. The scoped package supplies the public SDK import `@maxoperf/miniperf/sdk`. The bundled SDK has its own version, `0.1.0`.
 
 ## Connect YAML to the executor
 

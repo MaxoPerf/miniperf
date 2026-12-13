@@ -1,3 +1,4 @@
+import {longOption} from './cli-options.js';
 import {createHash} from 'node:crypto';
 import {readSavedVerdict,verdictLines} from './saved-verdict.js';
 import type {InspectionVerdict,StreamHashes} from './schemas/run-verdict.js';
@@ -177,7 +178,7 @@ export async function runInspect(args:string[]):Promise<number> {
   let filter:TerminalFilter='all',showEvidence=false,seenFilter=false,plain=false;
   let explicitTier: SampleKind | undefined;
   for (let i = 1; i < args.length; i++) {
-    const arg = args[i];
+    const arg = longOption(args[i]);
     if (arg === '--tier' || arg.startsWith('--tier=')) {
       if (explicitTier) throw new Error('Duplicate inspect --tier option');
       const value = arg === '--tier' ? args[++i] : arg.slice('--tier='.length);

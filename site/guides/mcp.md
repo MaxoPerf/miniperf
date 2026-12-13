@@ -6,7 +6,7 @@ The MCP client starts `miniperf mcp` over standard input and output. You don’t
 
 ## Connect a workspace
 
-Install Node.js 22.12 or later and the [MiniPerf preview](#preview). On macOS or Linux, unpack the [example projects](assets/miniperf-examples.zip) into a fresh directory. From the directory containing `examples`, run the following commands. Copy the absolute path that `pwd` prints.
+Install Node.js 22.12 or later and the [MiniPerf CLI](#install). On macOS or Linux, unpack the [example projects](assets/miniperf-examples.zip) into a fresh directory. From the directory containing `examples`, run the following commands. Copy the absolute path that `pwd` prints.
 
 ```sh
 cd examples/journey

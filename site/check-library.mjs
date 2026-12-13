@@ -19,7 +19,7 @@ try{
     await page.getByText('Browse the developer library').click();
     const search=page.getByRole('searchbox');
     await search.fill('jmeter grpc');
-    assert.equal(await page.locator('[data-source]:visible').count(),1);
+    assert.ok(await page.locator('[data-source="docs/jmeter-grpc.md"]:visible').count());
     await search.fill('zzzz-no-match');
     assert.match(await page.locator('output').textContent(),/No matches/);
     await search.fill('SDK extension');
@@ -56,6 +56,13 @@ try{
       assert.ok(await page.locator('pre[data-language="'+lang+'"] .syn-'+(lang==='yaml'?'name':'keyword')).count());
       assert.equal(await page.locator('.code figure').count(),0);
     }
+    await visit('/library/reference.html');
+    await page.getByRole('searchbox').fill('--authorize-load');
+    assert.equal(await page.locator('[data-source="reference/cli-cloud"]:visible').count(),1);
+    await visit('/library/executors.html');
+    assert.equal(await page.locator('[data-source^="reference/executor-"]').count(),29);
+    await visit('/library/ref-executor-k6.html');
+    await visit('/library/ref-cli-plan-compile-run.html');
     await visit('/library/docs-terminal.html');
     const clips=page.locator('figure img[data-motion]');
     assert.equal(await clips.count(),2);

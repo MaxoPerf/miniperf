@@ -138,3 +138,7 @@ cmp runtime-check/runtime.json image-runtime.json
 Use a new directory. The script builds one scoped CLI archive with the SDK inside and installs production dependencies offline with lifecycle scripts disabled. A missing cache entry stops the build. Run `npm ci` on a connected build machine to populate its cache.
 
 The receipt contains the SHA-256 digest and npm SHA-512 integrity value of the scoped archive and SHA-256 digests for the source and production lockfiles. Build from a clean checkout with matching Node and npm versions. Keep the receipt and archive with the immutable image digest. Compare receipts before accepting a managed runner build, then verify the installed files and run the workload checks. A receipt alone cannot establish who built the image.
+
+## Spell long options either way
+
+Starting with 0.1.1, `miniperf -install-tools prewarm.yaml` and `miniperf --install-tools prewarm.yaml` select the same built-in alias. The rule covers all built-in aliases and full long option names. For example, `miniperf plan project.yaml -explain` also accepts `--explain`. Keep short flags such as `-n` and `-o` unchanged. The standalone `--` separator ends option parsing where supported. Arguments after a plugin command ID follow the plugin's own syntax.

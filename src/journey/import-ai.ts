@@ -3,7 +3,7 @@ import { locators } from './twin.js';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { parseArgs } from 'node:util';
+import {parseArgs} from '../cli-options.js';
 import { stringify } from 'yaml';
 import { condition } from './conditions.js';
 import { assertSafePrompt } from './compile.js';

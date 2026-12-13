@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {lstat} from 'node:fs/promises';
 import {outputExists,publish,startURL} from './starter.js';
 import {resolve} from 'node:path';
-import {parseArgs} from 'node:util';
+import {parseArgs} from '../cli-options.js';
 import type {Page} from 'playwright-core';
 import {stringify} from 'yaml';
 import {z} from 'zod';

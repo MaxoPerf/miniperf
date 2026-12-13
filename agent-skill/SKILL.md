@@ -394,3 +394,7 @@ Request `schemaVersion` `1.1.0` for the optional `miniPerfCaptureStatus` beside 
 An enabled decision permits capture. Verify sample availability separately.
 A missing receipt may still be pending. With `--allow-cloud-cancel`, `cloud_cancel`
 requires confirmation of the run and mode. Prefer graceful stop. Verify terminal status.
+
+### CLI spelling
+
+Both `--install-tools` and `-install-tools` select the tool check. Use either dash count for full MiniPerf long options and built-in aliases. Preserve short flags, values, the `--` separator and arguments to external commands exactly.

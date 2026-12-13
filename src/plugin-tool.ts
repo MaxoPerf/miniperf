@@ -1,3 +1,4 @@
+import {longOption} from './cli-options.js';
 import { once } from 'node:events';
 import { CliArgumentError } from './arguments.js';
 import { downloadsDisabled } from './native-tools.js';
@@ -6,7 +7,7 @@ import { loadPlugins, runtimePluginCapabilities } from './plugins.js';
 const usage = 'Usage: miniperf tool [--offline] --plugin PACKAGE namespace:command [--] [args...]';
 
 export async function runPluginTool(argv: string[], projectDir: string): Promise<number> {
-  if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) {
+  if (argv.length === 1 && ['--help', '-help', '-h'].includes(argv[0])) {
     process.stdout.write(usage + '\n');
     return 0;
   }
@@ -14,8 +15,9 @@ export async function runPluginTool(argv: string[], projectDir: string): Promise
   let offline = downloadsDisabled(process.env);
   let i = 0;
   while (argv[i]?.startsWith('-')) {
-    if (argv[i] === '--offline') offline = true;
-    else if (argv[i] === '--plugin' && argv[i + 1] && !argv[i + 1].startsWith('-')) packages.push(argv[++i]);
+    const flag=longOption(argv[i]);
+    if (flag === '--offline') offline = true;
+    else if (flag === '--plugin' && argv[i + 1] && !argv[i + 1].startsWith('-')) packages.push(argv[++i]);
     else throw new CliArgumentError(usage);
     i++;
   }

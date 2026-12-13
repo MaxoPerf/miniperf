@@ -2,7 +2,7 @@
 
 A shared reservation can use the same click and status check in several scenarios. Each caller can add context, choose a mode and pin a reviewed version. Start with one call, then follow a value through two nested API flows.
 
-Use Node.js 22.12 or later, Chrome and the MiniPerf preview CLI. Keep the unpacked examples together. From the directory containing `examples`, start the [library server](../../examples/journey/server.mjs) in one terminal and run the other commands in a second terminal.
+Use Node.js 22.12 or later, Chrome and the MiniPerf CLI. Keep the unpacked examples together. From the directory containing `examples`, start the [library server](../../examples/journey/server.mjs) in one terminal and run the other commands in a second terminal.
 
 ```sh
 node examples/journey/server.mjs

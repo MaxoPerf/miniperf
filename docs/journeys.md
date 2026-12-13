@@ -246,14 +246,12 @@ For Codex, MiniPerf starts a fresh read-only session for each turn and asks the 
 
 For Claude Code, MiniPerf requests restricted mode, disables built-in tools and slash commands, and uses strict MCP configuration. With an API key the CLI runs in bare mode. Without one, the CLI handles sign-in. Visual requests use streaming JSON in both directions. MiniPerf accepts a single successful result and ignores intermediate assistant messages.
 
-To check these adapters on Linux, run the following commands from the built source checkout with Codex CLI 0.177.3 and Claude Code 2.1.346 installed.
+To check a configured adapter, review the probe before sending a request. Use `--send` only with authorization for provider usage.
 
 ```sh
-node scripts/ci/agent-provider.mjs dist/cli.js codex
-node scripts/ci/agent-provider.mjs dist/cli.js claude
+miniperf ai probe --provider codex --check compile --json
+miniperf ai probe --provider claude --check vision --json
 ```
-
-Each check creates a disposable home and points the installed CLI at a loopback server. The server reads synthetic inputs and returns scripted decisions. The check rejects unexpected executable tools in requests and verifies session cleanup. To evaluate the quality of your chosen model, run each probe with `--send` separately.
 
 Agents should inspect `status`, require `passed` for the intended capability and keep `preview` separate from success. A pass applies to that request and configuration. It cannot certify sustained throughput, the user's MCP service or the correctness of a real test. Get authorization for each paid or external check.
 
@@ -1608,7 +1606,7 @@ Changing the destination, revision, test, output, budget or key invalidates the 
 
 ### Register and launch a managed revision
 
-These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with one managed region. A matching development platform can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys. The only supported project tools are [approved fixed resource reads](#approve-fixed-mcp-resource-reads). For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require a MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with one managed region. A matching deployment can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys. The only supported project tools are [approved fixed resource reads](#approve-fixed-mcp-resource-reads). For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
 
 | Managed workload | [Public values](#register-public-environment-values) | [Workspace tunnels](#register-workspace-tunnels) | [Workspace secrets](#register-workspace-secrets) |
 | --- | --- | --- | --- |
@@ -2427,7 +2425,7 @@ Expect two active AI steps, two `pinned` decisions and one completed iteration. 
 
 ## Compile a guest checkout
 
-The [MaxoMart project](../examples/journey/checkout.yaml) opens Eco Handbook and asks a visual evaluator to inspect its photo. For `Perform checkout`, the agent infers the fields from the [store guide](../examples/journey/maxomart.md) and proposes fictional values at compile time. [Connect your agent](local-agents.md) and run these commands with the preview CLI and Chrome.
+The [MaxoMart project](../examples/journey/checkout.yaml) opens Eco Handbook and asks a visual evaluator to inspect its photo. For `Perform checkout`, the agent infers the fields from the [store guide](../examples/journey/maxomart.md) and proposes fictional values at compile time. [Connect your agent](local-agents.md) and run these commands with the MiniPerf CLI and Chrome.
 
 ```sh
 miniperf compile examples/journey/checkout.yaml --compile-provider codex

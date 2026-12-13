@@ -1,32 +1,25 @@
 # Install MiniPerf and check the tools your test needs
 
-Use Node.js 22.12 or later and npm. Local execution needs no MaxoPerf account. Start with the [MiniPerf preview](#preview) for the commands in these guides.
+Use Node.js 22.12 or later and npm. Local execution needs no MaxoPerf account.
 
 ## Install the matching CLI and SDK
 
-From the MiniPerf checkout, build the preview archive and install it. The tarball includes the matching SDK. If you already downloaded the preview, install that file directly with `npm install -g ./FILE.tgz` using its actual filename.
+Run one command with npx or install the CLI globally to use `miniperf` in the rest of the guides.
 
 ```bash
-node --version
-npm ci
-npm run pack:cli
-npm install -g ./release/maxoperf-miniperf-0.1.1.tgz
+npx @maxoperf/miniperf --help
+npm install -g @maxoperf/miniperf
 miniperf --version
 miniperf --help
 ```
 
-For the published release use `npm install -g @maxoperf/miniperf`. For one command use `npx @maxoperf/miniperf --help`. Check `miniperf cloud --help` against the options your automation needs. Preview features can precede a published release.
-
-For CI, install an exact version in your npm project and commit the lockfile. For the preview, place the reviewed archive in the project root and run these commands in a POSIX shell. Make the same archive available to your CI job.
+For CI, install an exact version in your project and commit the lockfile. On the build machine, restore the pinned packages and call the local executable.
 
 ```bash
-npm install --save-dev --save-exact ./maxoperf-miniperf-0.1.1.tgz
+npm install --save-dev --save-exact @maxoperf/miniperf
 npm ci
-export PATH="$PWD/node_modules/.bin:$PATH"
-miniperf --version
+npx miniperf --version
 ```
-
-Keep the archive checksum and source revision with your CI configuration. A version string alone can match several development builds.
 
 The optional platform CLI installs with `npm install -g @maxoperf/cli`. Check `maxoperf miniperf review --help` for saved-test commands. The separate `@maxoperf/tunnel` client connects a port to a workspace tunnel.
 
@@ -60,6 +53,7 @@ MiniPerf checks an explicit tool path first, then searches `PATH`. Where a manag
 The managed k6 and JMeter archives cover Linux and macOS on x64 and arm64, plus Windows x64. For managed Locust on Linux x64 or arm64, use glibc 2.26 or later. Molotov needs glibc 2.17 or later. The Playwright and Selenium lab scripts have their own project dependencies. Follow their setup instructions before running the YAML.
 
 ## Warm and check a cache
+Use either `miniperf -install-tools` or `miniperf --install-tools`. Both spellings work for every built-in alias and long option. Keep short flags such as `-o` unchanged.
 
 Run these commands in order. The first can download k6. The second requires an installed executable or verified local cache. Both exit before workload execution.
 

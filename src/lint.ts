@@ -58,7 +58,10 @@ export function lintConfig(config: unknown): LintResult {
   };
   const checkExecution = (path: LintPath, value: unknown) => {
     if (!mapping(value)) return;
-    if (!('scenario' in value) && value.executor !== 'external-results-loader') report('Error', 'no-scenario', path, "execution item doesn't specify scenario");
+    if (value.executor === 'external') {
+      if(typeof value.cmdline!=='string'||!value.cmdline.trim()) report('Error','no-cmdline',path,'external requires cmdline');
+      if('scenario' in value) report('Error','external-scenario',path,'external does not accept a scenario');
+    } else if (!('scenario' in value) && value.executor !== 'external-results-loader') report('Error', 'no-scenario', path, "execution item doesn't specify scenario");
     for (const key of Object.keys(value)) if (!executionFields.includes(key)) typo(path, key, executionFields);
   };
   const scenarios = mapping(root.scenarios) ? root.scenarios : {};
