@@ -152,3 +152,13 @@ test('CSV source keys normalize in named and inline scenarios without rewriting 
   assert.deepEqual(result.config.execution[0].scenario,expected);
   await assert.rejects(config({scenarios:{orders:{dataSources:[{...source,'variable-names':source.variableNames}]}}}),/not both/);
 });
+
+test('every executor with independent case scheduling accepts either isolation key',async()=>{
+  for(const name of ['playwright','mocha','pytest','selenium','apiritif']){
+    for(const key of ['caseIsolation','case-isolation']){
+      const {config:result}=await config({modules:{[name]:{[key]:true}}});
+      assert.deepEqual(result.modules[name],{caseIsolation:true});
+    }
+    await assert.rejects(config({modules:{[name]:{caseIsolation:true,'case-isolation':true}}}),/not both/);
+  }
+});

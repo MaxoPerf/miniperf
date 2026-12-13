@@ -54,6 +54,11 @@ reporter pings before execution, writes closed seconds periodically and drains
 remaining results at shutdown. Inspect the first connection or write error
 before retrying a run with external side effects.
 
+For Playwright, keep host recording separate from the measurement choice.
+Use `reportGranularity: test` to count one transaction per test even when the
+recording includes many named steps. An HTTP response code and a test verdict
+can differ. Never infer a successful request from a passing assertion.
+
 ## Inspect and repair YAML
 
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's

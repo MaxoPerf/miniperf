@@ -106,3 +106,59 @@ test('native two-worker navigation metrics keep the functional verdict and HTTP 
     }
   } finally { await rm(root,{recursive:true,force:true}); await new Promise(done => server.close(done)); }
 });
+
+test('a runner preload can append its reporter alongside JSON, metrics and case isolation', {
+  skip:!process.env.MINIPERF_TEST_PLAYWRIGHT,timeout:60000,
+},async t=>{
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const {fileURLToPath}=await import('node:url');
+  const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+  const root=await mkdtemp(join(tmpdir(),'pw-reporters-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await writeFile(join(root,'case.spec.cjs'),`
+    const {test}=require('@playwright/test');
+    test('Checkout',async()=>{await test.step('Open cart',async()=>{});});
+  `);
+  const preload=join(root,'preload.cjs');
+  await writeFile(preload,`
+    if(process.argv.includes('test')&&!process.argv.includes('--list')){
+      const index=process.argv.indexOf('--reporter');
+      if(index<0)throw Error('Missing appendable reporter list');
+      process.argv[index+1]+=','+process.env.RECORDING_REPORTER;
+    }
+  `);
+  const reporter=join(root,'recording.cjs');
+  await writeFile(reporter,`
+    module.exports=class {
+      onStepEnd(test,result,step){
+        if(step.category==='test.step')require('node:fs').appendFileSync(process.env.WITNESS,JSON.stringify([test.title,result.parallelIndex,step.title])+'\\n');
+      }
+    };
+  `);
+  for(const key of ['caseIsolation','case-isolation']){
+    const isolated=key==='case-isolation';
+    const file=join(root,key+'.json'),witness=file+'.jsonl';
+    await writeFile(file,JSON.stringify({settings:{artifactsDir:key,captureErrorBodies:false},
+      modules:{playwright:{command:process.env.MINIPERF_TEST_PLAYWRIGHT,[key]:isolated}},
+      execution:[{executor:'playwright',scenario:'cart'}],scenarios:{cart:{script:'case.spec.cjs',reportGranularity:'test'}}}));
+    await promisify(execFile)(process.execPath,[cli,'-n',file],{cwd:root,env:{...process.env,HOME:root,
+      NODE_OPTIONS:'--require '+JSON.stringify(preload),RECORDING_REPORTER:reporter,WITNESS:witness},timeout:25000});
+    assert.deepEqual(JSON.parse(await readFile(witness,'utf8')),['Checkout',0,'Open cart']);
+    const rows=(await readFile(join(root,key,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(JSON.parse);
+    assert.equal(rows.find(r=>r.label==='Checkout'&&r.outcome==='all')?.succ,1);
+  }
+});
+
+test('native managed report directory takes precedence over the old runner variable',async t=>{
+  const {managedNetworkDirectory}=await import('../dist/executors/functional/playwright-metrics.js');
+  const saved={...process.env};
+  t.after(()=>{for(const key of ['MINIPERF_PLAYWRIGHT_REPORT_DIR','TAURUS_PWREPORT_DIR']){
+    if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];
+  }});
+  process.env.TAURUS_PWREPORT_DIR='/legacy';
+  process.env.MINIPERF_PLAYWRIGHT_REPORT_DIR='/native';
+  assert.equal(managedNetworkDirectory(),'/native');
+  delete process.env.MINIPERF_PLAYWRIGHT_REPORT_DIR;
+  assert.equal(managedNetworkDirectory(),'/legacy');
+});

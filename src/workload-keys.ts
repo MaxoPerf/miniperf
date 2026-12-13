@@ -45,8 +45,9 @@ const modules:Rule={fields:{
   k6:{keys:[...cacheKeys,'disable-native-api']},
   jmeter:{keys:[...cacheKeys,'java-path','protocol-handlers']},
   locust:pythonLoad,molotov:pythonLoad,
-  mocha:cachedTool,newman:cachedTool,pytest:cachedTool,robot:cachedTool,
-  selenium:{keys:['chromeBinary','driverPath','noSandbox','generate-flow-markers']},
+  mocha:{keys:[...cacheKeys,'caseIsolation']},newman:cachedTool,pytest:{keys:[...cacheKeys,'caseIsolation']},robot:cachedTool,
+  playwright:{keys:['caseIsolation']},apiritif:{keys:['caseIsolation']},
+  selenium:{keys:['caseIsolation','chromeBinary','driverPath','noSandbox','generate-flow-markers']},
   junit:{keys:['consoleJar']},testng:{keys:['testngClasspath','testClass']},
   nunit:{keys:['testFilter']},xunit:{keys:['testFilter']},
 }};

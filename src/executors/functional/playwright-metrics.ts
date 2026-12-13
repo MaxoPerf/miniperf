@@ -25,7 +25,7 @@ export const contextAttachment = 'miniperf-browser-context-metrics';
 export const metricsReporter = fileURLToPath(new URL('./playwright-metrics.js', import.meta.url));
 
 export function managedNetworkDirectory() {
-  return process.env.TAURUS_PWREPORT_DIR;
+  return process.env.MINIPERF_PLAYWRIGHT_REPORT_DIR || process.env.TAURUS_PWREPORT_DIR;
 }
 
 export function playwrightMetricsEnv(nodeOptions: string | undefined): NodeJS.ProcessEnv {
