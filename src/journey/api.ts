@@ -13,7 +13,7 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {previewJourneyBundle} from './exchange.js';
 import {beginCompilation,compileSteps,lockPath,type CompileOptions} from './compile.js';
 import {estimateRuntime,sharedBudget} from './decision-budget.js';
-import {tunnelNames} from './tunnels.js';
+import {tunnelNames,toolTunnelNames,origin} from './tunnels.js';
 import {checkProject,executeProject} from './engine.js';
 import {coordination,fields,explainProject,readProject,summarizeProject,type Project} from './project.js';
 
@@ -52,7 +52,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   const generated:string[]=[];
   const snapshots=bundle.plans.map(plan=>compilationInputs(bundle,plan));
   const live=options.live?liveDriver(bundle,{...options,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider}):undefined;
-  const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal):undefined;
+  const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal,options.tunnel):undefined;
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
   try {
     for(const [index,plan] of bundle.plans.entries()) {
@@ -137,6 +137,19 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
     ...(coordinated?{coordinatedMaxWorkers:ceiling}:{})};
 }
 
+// Offline compilers can use a ready MCP endpoint. Only live compilation or
+// execution owns the lifecycle of a temporary public tunnel.
+function compilerOrigins(bundle:Project,bindings:TunnelBindings={},strict=false){
+  if(!Object.keys(bindings).length)return;
+  const aliases=new Set(bundle.plans.flatMap(plan=>[...toolTunnelNames(bundle.project,plan)]));
+  const result:Record<string,string>=Object.create(null);
+  for(const [name,value] of Object.entries(bindings)){
+    if(aliases.has(name)&&typeof value==='string')result[name]=origin(value,name);
+    else if(strict)throw Error('Tunnel bindings require live compilation unless binding a ready MCP tunnel');
+  }
+  return Object.freeze(result);
+}
+
 export async function compileJourney(path:string,options:CompileSettings) {
   if(options.evaluateRuntime!==undefined&&typeof options.evaluateRuntime!=='boolean')throw Error('evaluateRuntime must be a boolean');
   if(options.evaluateRuntime&&options.live!==true)throw Error('Use --evaluate-runtime with compile --live');
@@ -151,10 +164,11 @@ export async function compileJourney(path:string,options:CompileSettings) {
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   if(options.suggestPages&&!options.live) throw Error('Page suggestions require live compilation');
   const suggestions:PageSuggestion[]|undefined=options.suggestPages?[]:undefined;
-  if(options.tunnels&&!options.live) throw Error('Tunnel bindings require live compilation');
+  if(options.tunnels&&!options.live&&(options.preview||options.frozen||!options.trustTools||!(options.compileProvider??options.provider)))
+    throw Error('Tunnel bindings require live compilation or a trusted MCP compiler');
   if(options.live&&(options.preview||options.frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
   const generated=options.live?await withTunnels(bundle,options.tunnels,options.signal,options.profile,
-    (tunnel,signal)=>prepare(bundle,{...options,tunnel,signal,suggestions})):await prepare(bundle,options);
+    (tunnel,signal)=>prepare(bundle,{...options,tunnel,signal,suggestions})):await prepare(bundle,{...options,tunnel:compilerOrigins(bundle,options.tunnels,true)});
   const scenarios=summarizeProject(bundle);
   return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated,...(suggestions?{suggestions}:{})};
 }
@@ -189,7 +203,10 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     throw Error('Managed tunnel origins require isolated frozen replay and a managed broker for runtime AI');
   if(assignment?.broker&&(overrides||(assignment.partition&&assignment.releasedAtUnixMs===undefined)))
     throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
-  validateTunnels(bundle,tunnels,options.profile,!!assignment);
+  // Generated steps replace AI grants. A frozen local replay may no longer
+  // need the compiler's server. Managed assignments always validate up front.
+  const sourceTools=assignment?new Set<string>():new Set(bundle.plans.flatMap(plan=>[...toolTunnelNames(bundle.project,plan)]));
+  if(!options.frozen||!sourceTools.size)validateTunnels(bundle,tunnels,options.profile,!!assignment);
   const {provider,compileProvider,runtimeProvider,providerId,signal,frozen}=options;
   if(provider&&(compileProvider||runtimeProvider)) throw Error('Choose a shared provider or separate providers');
   if(options.freeRuntime){
@@ -202,7 +219,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     if(!assignment?.broker&&!options.freeRuntime&&typeof evaluator?.decide!=='function') throw Error('Runtime AI requires an explicit --provider or --runtime-provider');
     if(evaluator?.supportsVision===false) throw Error('Runtime AI requires a visual provider');
   }
-  const generated=await prepare(bundle,{provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
+  const generated=await prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
   if(generated.length&&!frozen&&!options.allowGenerated) {
     const review='Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. ';
     if(requiresFreshCompilation(bundle))
@@ -221,7 +238,12 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     }
     await writeFile(join(directory,'project.revision'),revision,{flag:'wx',mode:0o600});
   }
-  return withTunnels(bundle,tunnels,signal,options.profile,async(tunnel,signal)=>{
+  let replayBindings=tunnels;
+  if(sourceTools.size&&tunnels){
+    const used=new Set(bundle.plans.flatMap(plan=>tunnelNames(bundle,plan,options.profile)));
+    replayBindings=Object.fromEntries(Object.entries(tunnels).filter(([name])=>!sourceTools.has(name)||used.has(name)));
+  }
+  return withTunnels(bundle,replayBindings,signal,options.profile,async(tunnel,signal)=>{
     const session=options.freeRuntime?await admitFreeRuntime(bundle,options.freeRuntime,signal):undefined;
     try {
       return await executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator},assignment,datasets);

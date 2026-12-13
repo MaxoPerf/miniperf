@@ -352,6 +352,11 @@ test('project_tools exposes offline signatures without importing code or forward
   assert.deepEqual(inventory.tools[2].methods,[{name:'warehouse.guide',parameters:[],resource:true,ai:false}]);
   await assert.rejects(readFile(join(dir,'called')),{code:'ENOENT'});
   assert.equal((await call('escape/secret.yml')).isError,true);
+  await writeFile(join(dir,'tunnel.yaml'),await readFile('examples/journey/mcp-tunnel.yaml'));
+  const bound=body(await call('tunnel.yaml'));
+  assert.equal(bound.connected,false);
+  assert.equal(bound.tools[0].source,'mcp-tunnel');
+  assert.doesNotMatch(JSON.stringify(bound),/warehouse|\/mcp/);
   input.tools.shop.module=42;
   await writeFile(join(dir,'invalid.yaml'),JSON.stringify(input));
   const bad=await call('invalid.yaml');

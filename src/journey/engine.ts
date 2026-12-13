@@ -197,7 +197,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     }
     const cookies=new Map<string,string>();
     let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
-    const tools=options.trustTools?createTools(project,root,signal):undefined;
+    const tools=options.trustTools?createTools(project,root,signal,options.tunnel):undefined;
     let scope:Fields={};
     const resolve=(value:unknown)=>interpolate(value,scope);
     let iterationNumber=1;
@@ -389,7 +389,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   let id=0,localUsers=0;
   // Replacement sessions must never reuse another row or partition's user ID.
   let nextUser=total+(partition.index-total%partition.count+partition.count)%partition.count+1;
-  const runTools=options.trustTools&&project.hooks?createTools(project,root,signal):undefined;
+  const runTools=options.trustTools&&project.hooks?createTools(project,root,signal,options.tunnel):undefined;
   const state={run,tunnel:options.tunnel??{},config:vars.config,shared:vars.shared.values,env:options.env??{},secret:options.secrets??{}};
   const hooks=lifecycle(project,root,signal,runTools,()=>state,()=>({run}));
   try {

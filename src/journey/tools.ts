@@ -10,6 +10,7 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 import {z} from 'zod';
 import {callExternal,toolFile} from './tool-external.js';
 
+import {origin} from './tunnels.js';
 import {toolSchema,serverSchema} from './declarations.js';
 export {toolSchema,serverSchema};
 type Fields = Record<string, unknown>;
@@ -56,7 +57,7 @@ import {aiJson,collectCredentials} from './ai-json.js';
 export {aiJson,collectCredentials};
 
 /** Per-user registry. Only construct after the caller has granted project tool execution. */
-export function createTools(project:Fields, root:string, signal:AbortSignal) {
+export function createTools(project:Fields, root:string, signal:AbortSignal, tunnels:Readonly<Record<string,string>>={}) {
   const workspace=realpathSync(root);
   const clients=new Map<string,Promise<Client>>();
   const sessions=new Map<Client,StdioClientTransport|StreamableHTTPClientTransport>();
@@ -72,9 +73,14 @@ export function createTools(project:Fields, root:string, signal:AbortSignal) {
     const parsed=serverSchema.safeParse(own(own(project.mcp,'servers'),alias));
     if(!parsed.success) throw Error('Invalid or missing MCP server '+alias);
     const {expectedVersion,...spec}=parsed.data;
+    if('tunnel' in spec&&!Object.hasOwn(tunnels,spec.tunnel))throw Error('Missing tunnel '+spec.tunnel);
     const transport='command' in spec ?
       new StdioClientTransport({...spec,cwd:workspace,stderr:'ignore'}) :
-      new StreamableHTTPClientTransport(new URL(spec.url),{requestInit:{headers:spec.headers,redirect:'error'}});
+      new StreamableHTTPClientTransport(new URL('tunnel' in spec?
+        origin(tunnels[spec.tunnel],spec.tunnel)+spec.path:spec.url),{
+        requestInit:{headers:'headers' in spec?spec.headers:undefined,redirect:'error'},
+        fetch:'tunnel' in spec?(url,init)=>fetch(url,{...init,redirect:'error'}):undefined
+      });
     const client=new Client({name:'miniperf',version:'1'});
     sessions.set(client,transport);
     const connected=client.connect(transport,{signal:active,timeout}).then(()=>{

@@ -169,6 +169,12 @@ A deterministic journey can use [workspace secret references](journeys.md#regist
 
 If a worker cannot start, verify the approved IDs, workspace access and worker release. Check the descriptor setup and encoded byte count without logging the grant or payload. Setting `MAXOPERF_SECRET_FD` by hand does not create the private channel. For local replay, use `--secret NAME`.
 
+### Resolve an MCP tunnel locally
+
+The planner walks expanded steps, AI tool grants and hooks with `referencedToolNamespaces`. Each referenced namespace resolves through the project's server registry. The selected aliases join the ordinary tunnel requirements. Offline discovery uses the same server schema and opens no connection.
+
+The compiler can use an existing binding without launching a browser. Live compilation and execution share their operation's tunnel lifetime with tool registries. A per-user client resolves the alias to a validated origin, appends the fixed path and rejects redirects on every HTTP request. The declaration and version pin belong to the project. The actual origin is a launch input. Changing the server can change fresh tool results. The managed assignment guard still rejects project registries alongside tunnel grants.
+
 ### Follow a workspace tunnel into the worker
 
 The frozen inspector lists required tunnel aliases under `plan.executions[].tunnels`. [Managed registration](journeys.md#register-workspace-tunnels) maps each alias to a tunnel ID and HTTPS origin. The review, launch confirmation and receipt lookup use the same mapping. MaxoPerf verifies that the ID belongs to an active tunnel in the project's workspace and that its origin matches at registration, launch and worker bootstrap.

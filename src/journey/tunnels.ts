@@ -1,3 +1,5 @@
+import {serverSchema} from './declarations.js';
+import {referencedToolNamespaces} from './tool-pins.js';
 import {profileValues} from './variables.js';
 import {createRequire} from 'node:module';
 import type {Project,Journey} from './project.js';
@@ -36,8 +38,28 @@ export function parseTunnelOrigins(value:unknown):Record<string,string>{
   return origins;
 }
 
+function field(value:unknown,key:string):unknown{
+  return value&&typeof value==='object'&&Object.hasOwn(value,key)?(value as Record<string,unknown>)[key]:undefined;
+}
+
+export function toolTunnelNames(project:Project['project'],plan:Journey){
+  const names=new Set<string>();
+  const servers=field(project.mcp,'servers');
+  if(!servers)return names;
+  for(const name of referencedToolNamespaces(project,plan.scenario,plan.steps)){
+    const alias=field(field(project.tools,name),'mcp');
+    if(typeof alias!=='string') continue;
+    const server=field(servers,alias);
+    if(field(server,'tunnel')===undefined)continue;
+    const parsed=serverSchema.safeParse(server);
+    if(!parsed.success||!('tunnel' in parsed.data))throw Error('Invalid MCP tunnel declaration for '+alias);
+    names.add(parsed.data.tunnel);
+  }
+  return names;
+}
+
 export function tunnelNames({project}:Project,plan:Journey,profile?:string){
-  const names=new Set<string>(),seen=new WeakSet<object>();
+  const names=toolTunnelNames(project,plan),seen=new WeakSet<object>();
   function visit(value:unknown){
     if(typeof value==='string'){
       for(const match of value.matchAll(/\$\$\{|\$\{tunnel\.([^{}]*)\}/g)){
@@ -55,7 +77,7 @@ export function tunnelNames({project}:Project,plan:Journey,profile?:string){
   return [...names].sort();
 }
 
-function origin(value:string,name:string){
+export function origin(value:string,name:string){
   const url=URL.parse(value);
   if(!url||url.username||url.password||url.href!==url.origin+'/'||
       !(url.protocol==='https:'||url.protocol==='http:'&&['127.0.0.1','[::1]','localhost'].includes(url.hostname)))

@@ -9,7 +9,7 @@ import {
   loopEvents,
   optionsSchema,
   projectEvents,
-  serverSchema,
+  serverSchema, legacyServerSchema,
   toolSchema,
 } from '../journey/declarations.js';
 
@@ -155,7 +155,7 @@ const step = {
 };
 const { $schema: browserDraft, ...browserOptions } =
   z.toJSONSchema(optionsSchema);
-const { $schema: serverDraft, ...server } = z.toJSONSchema(serverSchema);
+const { $schema: serverDraft, ...server } = z.toJSONSchema(legacyServerSchema);
 const { $schema: toolDraft, ...tool } = z.toJSONSchema(toolSchema);
 // Freeze earlier readers before adding the resource binding.
 type ToolDefinition={properties:{functions:{additionalProperties:{properties:Record<string,Shape>}}}};
@@ -392,7 +392,19 @@ function resourceSchema(){
   fields.resource={...resourceField,description:'Fixed MCP text resource URI. The method takes no arguments.'};
   return schema;
 }
+function tunnelServerSchema(){
+  const schema=resourceSchema();
+  schema.$id='urn:miniperf:journey-project:1.13.0';
+  const {$schema,...definition}=z.toJSONSchema(serverSchema);
+  (schema.$defs as Record<string,unknown>).server=withYamlAliases(definition);
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.13.0' as const,
+    changes:'Bind MCP servers to named tunnel origins and fixed paths.',
+    schema:tunnelServerSchema(),
+  },
   {
     kind:'project', version:'1.12.0' as const,
     changes:'Bind a named method to a fixed MCP text resource.',

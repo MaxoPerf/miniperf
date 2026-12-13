@@ -319,3 +319,121 @@ test('SDK inspects resource aliases without opening the configured MCP server',a
   assert.deepEqual(result.tools[0].methods,[{name:'shop.rules',parameters:[],resource:true,ai:true}]);
   assert.doesNotMatch(JSON.stringify(result),/private|guide|never-run/);
 });
+
+test('a project MCP tunnel resolves only the selected alias and preserves the exact path',async t=>{
+  const {planJourney,runJourney,inspectJourneyTools}=await import('../dist/index.js');
+  const root=await workspace(t), file=join(root,'inventory.yaml');
+  const yaml=`version: 1
+mcp:
+  servers:
+    stock: {tunnel: warehouse, path: /store/mcp, expected-version: '1'}
+    unused: {tunnel: other, path: /mcp}
+tools:
+  inventory: {mcp: stock, functions: {echo: {ai: true}}}
+  extra: {mcp: unused}
+scenarios:
+  check:
+    steps:
+      - call: inventory.echo
+        with: {word: book}
+        save: result
+      - assert: {expression: "result === 'book'"}
+`;
+  await writeFile(file,yaml);
+  assert.deepEqual(planJourney(file,{explain:true})[0].tunnels,['warehouse']);
+  assert.equal(inspectJourneyTools(yaml).tools.find(v=>v.namespace==='inventory').source,'mcp-tunnel');
+  const options={signal:t.signal,trustTools:true,directory:join(root,'out')};
+  await assert.rejects(runJourney(file,options),/Missing tunnel warehouse/);
+  await writeFile(file,yaml.replace('/store/mcp','//other'));
+  let opens=0;
+  await assert.rejects(runJourney(file,{...options,tunnels:{warehouse(){opens++}}}),/Invalid MCP tunnel/);
+  assert.equal(opens,0);
+  await writeFile(file,yaml);
+  const server=new McpServer({name:'inventory',version:'1'});
+  let calls=0;
+  server.registerTool('echo',{inputSchema:{word:z.string()}},({word})=>{
+    calls++;
+    return {content:[{type:'text',text:word}]};
+  });
+  const transport=new StreamableHTTPServerTransport({sessionIdGenerator:()=>crypto.randomUUID()});
+  await server.connect(transport);
+  const listener=createServer((req,res)=>{
+    assert.equal(req.url,'/store/mcp');
+    assert.equal(req.headers.authorization,undefined);
+    void transport.handleRequest(req,res);
+  });
+  listener.listen(0,'127.0.0.1');
+  await once(listener,'listening');
+  t.after(async()=>{listener.close();listener.closeAllConnections();await server.close()});
+  const warehouse='http://127.0.0.1:'+listener.address().port;
+  await runJourney(file,{...options,tunnels:{warehouse}});
+  assert.equal(calls,1);
+});
+
+test('MCP tunnel declarations cannot redirect the binding or attach credentials',async()=>{
+  const {serverSchema}=await import('../dist/journey/tools.js');
+  const base={tunnel:'stock',path:'/mcp'};
+  assert.ok(serverSchema.safeParse(base).success);
+  for(const path of ['//host','/a/../mcp','/./mcp','/%2F','/a?x','/a#x','/\\host','https://other/mcp','/a\n']){
+    assert.ok(!serverSchema.safeParse({...base,path}).success,path);
+  }
+  for(const other of [{url:'https://other'},{headers:{Authorization:'secret'}},{tunnel:'constructor'}])
+    assert.ok(!serverSchema.safeParse({...base,...other}).success);
+});
+
+test('one tunnel project works through CLI discovery, frozen replay and SDK AI compilation',async t=>{
+  const {spawn,execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const {readFile}=await import('node:fs/promises');
+  const {compileJourney}=await import('../dist/index.js');
+  const root=await workspace(t), file=join(root,'shop.yaml');
+  const service=spawn(process.execPath,['examples/journey/warehouse-http.mjs'],{env:{...process.env,PORT:'0'},stdio:['ignore','pipe','inherit']});
+  t.after(()=>service.kill());
+  const [line]=await once(service.stdout,'data',{signal:AbortSignal.timeout(10000)});
+  const address=String(line).trim();
+  const cli=async(...args)=>JSON.parse((await promisify(execFile)(process.execPath,['dist/cli.js',...args,'--json'],{
+    env:{...process.env,STOCK:address},timeout:15000
+  })).stdout);
+  const yaml=await readFile('examples/journey/mcp-tunnel.yaml','utf8');
+  await writeFile(file,yaml);
+  const connect=['project','tools',file,'--connect','inventory','--trust-tools'];
+  await assert.rejects(cli(...connect),/Missing tunnel stock/);
+  const catalog=await cli(...connect,'--tunnel','stock=STOCK');
+  assert.deepEqual(catalog.server.resources,['inventory.policy']);
+  assert.ok(!JSON.stringify(catalog).includes(address));
+  await cli('compile',file);
+  const {inspectFrozenPlan}=await import('../dist/journey/api.js');
+  const plan=await inspectFrozenPlan(file,t.signal);
+  assert.deepEqual(plan.permissions,['tools']);
+  assert.deepEqual(plan.executions[0].tunnels,['stock']);
+  await assert.rejects(cli('run',file,'--frozen','--tunnel','stock=STOCK'),/trust-tools/);
+  const result=await cli('run',file,'--frozen','--trust-tools','--tunnel','stock=STOCK','--output',join(root,'out'));
+  assert.equal(result.completed,1);
+  const source=join(root,'compiler.yaml');
+  await writeFile(source,yaml.split('    steps:')[0]+'    steps:\n      - ai: {instruction: Check book availability, tools: [inventory.policy]}\n');
+  let calls=0;
+  const compiler={async compile(_,access){
+    assert.equal(await access.call('inventory.policy',{}),'Reserve only books in stock.');
+    calls++;
+    return [{assertText:{css:'h1',expected:'Books'}}];
+  }};
+  await compileJourney(source,{compileProvider:compiler,trustTools:true,signal:t.signal,tunnels:{stock:address}});
+  assert.equal(calls,1);
+  assert.ok(!(await readFile(join(root,'compiler.lock.yaml'),'utf8')).includes(address));
+});
+
+test('tunneled MCP refuses redirects even on the same origin',async t=>{
+  const paths=[];
+  const listener=createServer((req,res)=>{
+    paths.push(req.url);
+    if(req.url==='/mcp')res.writeHead(307,{Location:'/other'}).end();
+    else res.writeHead(404).end();
+  });
+  listener.listen(0,'127.0.0.1');
+  await once(listener,'listening');
+  const registry=createTools({mcp:{servers:{api:{tunnel:'stock',path:'/mcp'}}}},
+    process.cwd(),t.signal,{stock:'http://127.0.0.1:'+listener.address().port});
+  t.after(async()=>{listener.close();listener.closeAllConnections();await registry.close()});
+  await assert.rejects(registry.discover('api',3000));
+  assert.deepEqual(paths,['/mcp']);
+});

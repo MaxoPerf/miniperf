@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.12.0",
+  "$id": "urn:miniperf:journey-project:1.13.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -3363,6 +3363,45 @@
           },
           "required": [
             "url"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "expectedVersion",
+                  "expected-version"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "expectedVersion": {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+            },
+            "expected-version": {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^\\d+(?:\\.\\d+){0,3}$"
+            },
+            "tunnel": {
+              "type": "string",
+              "pattern": "^(?!(?:__proto__|prototype|constructor)$)[a-zA-Z_][a-zA-Z0-9_-]{0,62}$"
+            },
+            "path": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^\\/(?:(?!\\.{1,2}(?:\\/|$))[a-zA-Z0-9._~-]+(?:\\/(?!\\.{1,2}(?:\\/|$))[a-zA-Z0-9._~-]+)*\\/?)?$"
+            }
+          },
+          "required": [
+            "tunnel",
+            "path"
           ],
           "additionalProperties": false,
           "allOf": [

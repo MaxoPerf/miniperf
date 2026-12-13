@@ -105,7 +105,7 @@ export async function journeyCommand(command:string,args:string[]) {
   if(v['project-revision']!==undefined&&command!=='run')throw Error('Use --project-revision with run --frozen');
   if(v.expose&&assignmentFromEnv())throw Error('Managed assignments cannot expose local ports');
   if(v.live&&(v.preview||v.frozen))throw Error('Live compilation cannot use preview or frozen mode');
-  if((v.tunnel||v.expose)&&command!=='run'&&!v.live)throw Error('Use tunnel bindings with run or compile --live');
+  if((v.tunnel||v.expose)&&command!=='run'&&!v.live&&!(command==='compile'&&v.tunnel&&!v.expose&&v['trust-tools']))throw Error('Use tunnel bindings with run or compile --live');
   const selection={profile:v.profile,directives:v.directive,scenario:v.scenario,browsers:v.browsers?.split(',')};
   const selected=v.step!==undefined||v.until!==undefined;
   if(command==='plan'&&v.progress)throw Error('Use --progress with compile or run');

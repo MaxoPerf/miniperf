@@ -347,8 +347,10 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
+  if(field==='toolTunnel')return record(project)&&record(project.mcp)&&record(project.mcp.servers)&&
+    Object.values(project.mcp.servers).some(server=>record(server)&&Object.hasOwn(server,'tunnel'));
   if(field==='resource')return record(project)&&record(project.tools)&&Object.values(project.tools).some(
     tool=>record(tool)&&record(tool.functions)&&Object.values(tool.functions).some(
       spec=>record(spec)&&Object.hasOwn(spec,'resource')));
@@ -414,6 +416,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'toolTunnel'))return '1.13.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'resource'))return '1.12.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'lookups'))return '1.11.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'implicitAssert'))return '1.10.0';

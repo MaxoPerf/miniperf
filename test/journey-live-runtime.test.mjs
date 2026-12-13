@@ -282,3 +282,36 @@ test('the compiler and visual evaluator share a pinned MCP resource declaration'
   assert.deepEqual(seen,Array(2).fill('Reserve only books in stock.'));
   assert.doesNotMatch(await readFile(lock,'utf8'),/Reserve only books|warehouse:\/\/books/);
 });
+
+test('a tunnel supplies the same MCP resource to live compilation, evaluation and frozen Chrome replay',native,async t=>{
+  const {spawn}=await import('node:child_process');
+  const {once}=await import('node:events');
+  const {root,save,file,options,lock}=await fixture(t);
+  const {tools,mcp}=parse(await readFile('examples/journey/mcp-tunnel.yaml','utf8'));
+  const service=spawn(process.execPath,['examples/journey/warehouse-http.mjs'],{env:{...process.env,PORT:'0'},stdio:['ignore','pipe','inherit']});
+  t.after(()=>service.kill());
+  const [line]=await once(service.stdout,'data',{signal:AbortSignal.timeout(10000)});
+  const tunnels={stock:String(line).trim()};
+  await save([
+    {ai:{action:'assert',instruction:'Check the next button against policy',tools:['inventory.policy']}},
+    {ai:{instruction:'Verify policy',mode:'runtime',tools:[{call:'inventory.policy'}]}}
+  ],{tools,mcp});
+  const seen=[];
+  const compileProvider={async compile(_,access){
+    seen.push(await access.call('inventory.policy',{}));
+    return [{assertText:{css:'button',expected:'Continue'}}];
+  }};
+  const runtimeProvider={async decide(_,e){
+    seen.push(e.lookups[0].result);
+    return verdict(e);
+  }};
+  await compileJourney(file,{...options,tunnels,allowGenerated:true,compileProvider,runtimeProvider});
+  await runJourney(file,{directory:join(root,'results'),frozen:true,signal:t.signal,trustTools:true,tunnels,runtimeProvider});
+  assert.deepEqual(seen,Array(3).fill('Reserve only books in stock.'));
+  assert.ok(!(await readFile(lock,'utf8')).includes(tunnels.stock));
+  // The compiler consumes this grant. Generated replay has no MCP calls.
+  await save([{ai:{action:'assert',instruction:'Verify the button label with the current warehouse policy',tools:['inventory.policy']}}],{tools,mcp});
+  await runJourney(file,{directory:join(root,'compile-run'),signal:t.signal,trustTools:true,tunnels,compileProvider,allowGenerated:true});
+  await runJourney(file,{directory:join(root,'frozen'),signal:t.signal,trustTools:true,frozen:true});
+  assert.equal(seen.length,4);
+});

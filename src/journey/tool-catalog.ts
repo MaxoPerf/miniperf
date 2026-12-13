@@ -1,3 +1,4 @@
+import {cliTunnels} from './tunnels.js';
 import {normalizeServerKeys,normalizeToolKeys} from './yaml-keys.js';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -6,7 +7,7 @@ import { parseDocument } from 'yaml';
 import { isObject } from '../plan.js';
 import { collectCredentials, createTools, serverSchema, toolSchema } from './tools.js';
 
-const help = 'miniperf project tools [project.yaml] [--json] [--connect NAMESPACE --trust-tools]';
+const help = 'miniperf project tools [project.yaml] [--json] [--connect NAMESPACE --trust-tools [--tunnel NAME=ENV]]';
 const invalid = () =>
   Error('Cannot inspect tools. Check the project, identifiers and server declarations.');
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -55,12 +56,12 @@ function parse(text: string) {
         collectCredentials(
           secrets,
           tool.headers,
-          server && ('command' in server ? server.env : server.headers),
+          server && ('command' in server ? server.env : 'headers' in server ? server.headers : undefined),
         );
         const source = server
           ? 'command' in server
             ? 'mcp-stdio'
-            : 'mcp-http'
+            : 'tunnel' in server ? 'mcp-tunnel' : 'mcp-http'
           : tool.module
             ? 'module'
             : tool.package
@@ -110,7 +111,7 @@ export function toolCatalog(text: string) {
   return bounded({ connected: false as const, tools: parse(text).tools });
 }
 
-async function discover(text: string, root: string, namespace: string) {
+async function discover(text: string, root: string, namespace: string, binding?: string) {
   const { project, tools, check } = parse(text);
   const target = tools.find((t) => t.namespace === namespace);
   if (!target || !target.source.startsWith('mcp-'))
@@ -122,7 +123,11 @@ async function discover(text: string, root: string, namespace: string) {
   // selected server to discovery so the handshake checks the same declaration.
   const servers=(project.mcp as {servers:Record<string,unknown>}).servers;
   const selected=normalizeServerKeys(servers[alias]);
-  const registry = createTools({mcp:{servers:{[alias]:selected}}}, root, controller.signal);
+  const spec=serverSchema.parse(selected);
+  const tunnels=cliTunnels(binding?[binding]:[]);
+  if ('tunnel' in spec && !Object.hasOwn(tunnels,spec.tunnel)) throw Error('Missing tunnel '+spec.tunnel);
+  if (!('tunnel' in spec) && binding) throw Error('Unused tunnel binding');
+  const registry = createTools({mcp:{servers:{[alias]:selected}}}, root, controller.signal, tunnels as Record<string,string>);
   process.on('SIGINT', cancel);
   process.on('SIGTERM', cancel);
   try {
@@ -192,6 +197,7 @@ export async function toolCommand(args: string[]) {
     options: {
       json: flag,
       connect: { type: 'string' },
+      tunnel: { type: 'string' },
       'trust-tools': flag,
       help: { ...flag, short: 'h' },
     },
@@ -205,13 +211,13 @@ export async function toolCommand(args: string[]) {
   }
   if (
     positionals.length > 1 ||
-    v.connect === '' ||
+    v.connect === '' || (v.tunnel!==undefined&&(!v.connect||!v.tunnel)) ||
     Boolean(v.connect) !== Boolean(v['trust-tools'])
   )
     throw Error(help);
   const path = resolve(positionals[0] ?? 'miniperf.yaml');
   const text = await readFile(path, 'utf8');
-  const result = v.connect ? await discover(text, dirname(path), v.connect) : toolCatalog(text);
+  const result = v.connect ? await discover(text, dirname(path), v.connect, v.tunnel) : toolCatalog(text);
   const server = result.connected ? result.server : undefined;
   if (v.json) console.log(JSON.stringify(result));
   else {

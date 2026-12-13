@@ -116,7 +116,7 @@ export function liveDriver(bundle:Project,options:Settings){
   const run={id:randomUUID()};
   const cookies=new Map<string,string>();
   const vars=createVariables(project,root,{tunnel:options.tunnel,profile:options.profile,env:options.env,secrets:options.secrets,run});
-  const tools=options.trustTools?createTools(project,root,options.signal):undefined;
+  const tools=options.trustTools?createTools(project,root,options.signal,options.tunnel):undefined;
   const scope=vars.user(1,plan.scenario)(1);
   const resolve=(v:unknown)=>interpolate(v,scope);
   const sensitive=[...Object.values(options.tunnel??{}),...Object.values(options.env??{}),...Object.values(options.secrets??{})].filter(Boolean);

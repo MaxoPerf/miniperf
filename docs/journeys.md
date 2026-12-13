@@ -670,6 +670,51 @@ miniperf compile inventory.yaml
 miniperf run inventory.yaml --trust-tools --frozen --json
 ```
 
+## Bind an MCP server through a tunnel
+
+A developer can use a loopback MCP server while a teammate uses a different HTTPS endpoint. Keep the alias and path in Git. Supply the origin at launch. This requires journey schema 1.13.0 or later.
+
+```yaml
+mcp:
+  servers:
+    warehouse:
+      tunnel: stock
+      path: /mcp
+      expectedVersion: "1.0.0"
+```
+
+Try the [inventory project](../examples/journey/mcp-tunnel.yaml) from a built checkout. In one terminal run `node examples/journey/warehouse-http.mjs`. Leave the server running. In another terminal run the following commands.
+
+```sh
+cd examples/journey
+export STOCK=http://127.0.0.1:41419
+miniperf plan mcp-tunnel.yaml --explain
+miniperf project tools mcp-tunnel.yaml
+miniperf project tools mcp-tunnel.yaml --connect inventory --trust-tools --tunnel stock=STOCK
+miniperf compile mcp-tunnel.yaml
+miniperf run mcp-tunnel.yaml --frozen --trust-tools --tunnel stock=STOCK --json
+```
+
+The plan lists `stock`. Offline discovery reports `mcp-tunnel`. Connected discovery checks the version and lists `inventory.policy`. The test reads the warehouse policy directly, then checks that the scheduled AI call returns the same text. No model or MaxoPerf account is needed. Stop the fixture with Ctrl+C.
+
+From the same directory, the SDK equivalent for replay is
+
+```js
+import {runJourney} from '@maxoperf/miniperf';
+
+await runJourney('mcp-tunnel.yaml', {
+  signal: AbortSignal.timeout(30000),
+  directory: 'results/stock',
+  frozen: true,
+  trustTools: true,
+  tunnels: {stock: process.env.STOCK}
+});
+```
+
+To let a compiler consult the resource, declare `ai: true` on the method and include `tools: [inventory.policy]` on the AI step. Pass the same tunnel and trust options to `compileJourney` with your compiler, or use `--tunnel stock=STOCK --trust-tools` with a CLI compiler provider. For a required runtime lookup, use `tools: [{call: inventory.policy}]`. Review what the provider will receive. Frozen replay can still contact the server and read fresh data.
+
+Use an HTTPS origin or loopback HTTP. The fixed path accepts letters, digits, underscores, dots, tildes, hyphens and slash separators. Redirects, traversal, query strings, custom headers and credentials are rejected. Only use a server you trust. Binding a ready origin opens no public port. Managed workers still reject project tool execution. For compiler-only tools, review a separate frozen copy before cloud transfer.
+
 ## Read an MCP resource
 
 Use a resource when a server already publishes reference text, such as a warehouse policy. Give the URI a local name under a declared MCP namespace. This needs journey schema 1.12.0 or later.
@@ -2216,6 +2261,8 @@ The resolver appends guidance in order. Workspace settings come from the portabl
 The most specific explicit mode wins in the same scope order. The default is auto. Workspace, project and scenario settings use `ai.mode`. Flows, calls and steps use `mode`. An explicit mode inside a step's AI object takes precedence over its outer step.
 
 For a generated step like `- ai: Open Eco Handbook`, omit both `mode` and `action`. Add `action` if you want to constrain the generated actions. In runtime mode, omitting `action` means `assert`. This also applies when a step inherits runtime mode. Older readers before journey schema 1.10.0 need an explicit `action: assert`. When you write a `compiled` list, you can omit `action` too. MiniPerf runs each entry in order. An explicit `action` adds a constraint, such as allowing only assertions. A generated lock needs no change to the original step.
+
+For a provider-generated text check during `compile --live`, set `action: assert` or specify an all-`assertText` action sequence. That route generates checks without sharing live targets. Unconstrained live provider steps require an explicit click instruction and permission to share the page and execute generated actions. Runtime visual checks still default to `assert`.
 
 Run `miniperf plan project.yaml --explain` before compiling. A short AI step in a flow that inherits runtime mode can only check the page. Choose `act` for a browser interaction, `read` to extract a value or `type` to fill a field. Supply a string `input` for `type`. If you meant to compile the step, override the inherited mode with `auto`. The planner checks these choices before the compiler can send an earlier instruction to a provider.
 

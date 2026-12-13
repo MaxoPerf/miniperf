@@ -95,7 +95,7 @@ const expectedVersion = z
   .regex(/^\d+(?:\.\d+){0,3}$/)
   .max(40)
   .optional();
-export const serverSchema = z.union([
+export const legacyServerSchema = z.union([
   z.strictObject({
     expectedVersion,
     command: z.string().min(1),
@@ -106,6 +106,14 @@ export const serverSchema = z.union([
     expectedVersion,
     url: z.url({ protocol: /^https?$/ }),
     headers: strings.optional(),
+  }),
+]);
+export const serverSchema = z.union([
+  ...legacyServerSchema.options,
+  z.strictObject({
+    expectedVersion,
+    tunnel: z.string().regex(/^(?!(?:__proto__|prototype|constructor)$)[a-zA-Z_][a-zA-Z0-9_-]{0,62}$/),
+    path: z.string().max(512).regex(/^\/(?:(?!\.{1,2}(?:\/|$))[a-zA-Z0-9._~-]+(?:\/(?!\.{1,2}(?:\/|$))[a-zA-Z0-9._~-]+)*\/?)?$/),
   }),
 ]);
 export const toolSchema = z

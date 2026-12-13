@@ -82,6 +82,8 @@ With the checkout as your workspace, ask your agent to list the tool grants for 
 {"name":"project_tools","arguments":{"path":"examples/journey/inventory.yaml"}}
 ```
 
+For the [tunnel example](journeys.md#bind-an-mcp-server-through-a-tunnel), call `project_tools` with `examples/journey/mcp-tunnel.yaml`. The result identifies `mcp-tunnel` without resolving the endpoint. Use the local CLI for an approved connection. Keep the origin in an environment variable and review the permissions before sending lookup results to a model.
+
 A method marked `resource: true` reads a fixed MCP text resource and takes no arguments. The offline catalog omits its URI and content. See [the resource example](journeys.md#read-an-mcp-resource).
 
 Expect `connected: false`. Inside `tools[0].methods` look for this declaration.

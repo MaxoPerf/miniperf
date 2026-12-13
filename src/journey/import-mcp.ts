@@ -73,7 +73,7 @@ function supported(value: unknown, root: string) {
   const parsed = serverSchema.safeParse(
     httpUrl === undefined ? options : { ...options, url: httpUrl },
   );
-  if (!parsed.success) return;
+  if (!parsed.success || 'tunnel' in parsed.data) return;
   const server = parsed.data;
   if ('command' in server) {
     if (

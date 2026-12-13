@@ -140,6 +140,11 @@ values or third-party configuration. Repeat actions as separate list entries.
    directory and client confirmation. Inspect the resulting frozen revision.
    Runtime AI remains active and still needs approval. Neither tool runs a test.
 
+For `mcp-tunnel`, inspect the alias with `miniperf plan --explain`. Keep the
+origin outside YAML. Connect only after reviewing the selected namespace,
+destination and data sharing. Use a ready binding such as `--tunnel stock=STOCK`
+with `--trust-tools`. Never infer approval to expose a port or run cloud tools.
+
 CLI inspection equivalents include `miniperf project schema`, `miniperf project tools miniperf.yaml`,
 `miniperf project pin-flows miniperf.yaml --scenario NAME` and
 `miniperf project activate known-good.json miniperf.yaml --json`.

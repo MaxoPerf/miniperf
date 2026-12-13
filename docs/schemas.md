@@ -84,6 +84,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.0.0 | miniperf-sdk | `sha256:33cd1397c7f6ae53a862fabd4b9190adb894dcb32dc6bbf11f054445bae1e605` | Initial reviewed inference request. SDK version 1.0 uses a combined 64 KiB UTF-8 prompt and context budget. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.13.0 | miniperf | `sha256:0b960cbd48b80941c6854f4ecd7b8a1b8c8bde358bba271290810e21b8e08d70` | Bind MCP servers to named tunnel origins and fixed paths. |
 | journey-project | 1.12.0 | miniperf | `sha256:bbe2f86079769b43ed4d3e89365305bf6d0e5759a326dd0fee7fa6e710a3f80d` | Bind a named method to a fixed MCP text resource. |
 | journey-project | 1.11.0 | miniperf | `sha256:642834bda353cf76a51cdeebe00c4e5437a7f6820cce2ca5ac95912bb0c532af` | Fetch required tool results before runtime AI decisions. |
 | journey-project | 1.10.0 | miniperf | `sha256:1c0e12a024f82c180293a0f7c250423aee0fa85a9b6d4fddda5a872be3cc263e` | Default omitted runtime AI actions to assert, including shorthand instructions and inherited runtime mode. |
