@@ -430,3 +430,25 @@ test('agent rejects an invalid action in inherited runtime mode before granting 
     assert.doesNotMatch(JSON.stringify(result),/PRIVATE|test.yml|miniperf-mcp/i);
   }
 });
+
+test('native HTTP export through stdio exposes counts and filenames without disclosing project data',async t=>{
+  const {client,dir}=await setup(t);
+  const path='api.yaml';
+  const yaml=(await readFile('site/guides/native-api.md','utf8')).split('```yaml\n')[1].split('```')[0];
+  await writeFile(join(dir,path),yaml);
+  const preview=(executor,extra={})=>client.callTool({name:'journey_compile',arguments:{path,executor,...extra}});
+  for(const name of ['k6','jmeter','locust','gatling']){
+    const result=body(await preview(name));
+    assert.equal(result.executor,name);
+    assert.equal(result.requests,6);
+    assert.equal(result.runtimeCalls,6);
+    assert.ok(result.files.length>=2);
+    assert.doesNotMatch(JSON.stringify(result),/books|atlas|delivery|127\.0\.0\.1/);
+  }
+  for(const args of [{scenario:'books'},{frozen:true},{path:'../api.yaml'}])
+    assert.equal((await preview('k6',args)).isError,true);
+  await writeFile(join(dir,path),yaml.replace('status: 200','privateInput: 200'));
+  const failed=await preview('jmeter');
+  assert.equal(failed.isError,true);
+  assert.doesNotMatch(JSON.stringify(failed),/privateInput/);
+});

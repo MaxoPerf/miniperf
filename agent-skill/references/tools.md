@@ -44,10 +44,10 @@ Inputs · `path*`, `scenario`
 
 ### `journey_compile`
 
-Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock.
+Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock or executor to review native HTTP file names and budgets.
 
-Inputs · `path*`, `scenario`, `frozen`
-<!-- contract c234905b886b3f677af2f20615b824499ddb1fef032508fb7f5f69728065a485 -->
+Inputs · `path*`, `scenario`, `frozen`, `executor`
+<!-- contract e102a4e3592cd9b1db60b85f8253fd2ac973db76ab8f357684f82b18137dc14d -->
 
 ### `project_apply`
 

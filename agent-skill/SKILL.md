@@ -413,3 +413,5 @@ requires confirmation of the run and mode. Prefer graceful stop. Verify terminal
 Both `--install-tools` and `-install-tools` select the tool check. Use either dash count for full MiniPerf long options and built-in aliases. Preserve short flags, values, the `--` separator and arguments to external commands exactly.
 
 For a fixed HTTP scenario, use `miniperf plan api.yaml --executor k6 --json` to review planned requests and runtime decisions. Select `k6`, `jmeter`, `locust` or `gatling`. Use `miniperf compile api.yaml --executor k6 --output scripts` with a new directory. Export is offline. Check the target, response disclosure, user count and budgets before launching. Runtime companions require the local host grant described in the native API guide. Do not copy tokens to project files or allow native flags that disable thresholds.
+
+In read-only MCP sessions, call `journey_compile` with `{"path":"api.yaml","executor":"k6"}` to inspect native export budgets and filenames. Omit `scenario` and `frozen` when selecting an executor. Never infer that a provider or execution grant exists from a successful plan.

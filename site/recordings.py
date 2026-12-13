@@ -91,6 +91,8 @@ def clip(key,caption):
             f'<figcaption>{caption} <a href="{base}.gif">GIF</a> <button class="toggle">Play</button></figcaption>{transcript}</figure>')
 
 def inline(body,key):
+    if key=='mcp':
+        body=insert(body,'mcp-api','rpc.jsonl | jq',captures['mcp-api']['caption'])
     if key=='monitoring':
         body=insert(body,'monitor-lag','QUEUE_LAG_MS=1001',captures['monitor-lag']['caption'])
     if key=='native-api':

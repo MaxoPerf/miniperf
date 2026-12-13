@@ -856,6 +856,14 @@
     "output": "22:19:21 INFO: miniperf 0.1.1\n22:19:21 INFO: k6: 0.54.0 (configured)\n22:19:21 INFO: Test duration: 0:00:00\n22:19:21 INFO: No samples recorded\n22:19:21 INFO: Completed · 0 samples\n22:19:21 INFO: Done performing with code: 0",
     "png": "bf64953df1946e7927189fd54a068706865085a9967f614299fe956705568bbd"
   },
+  "mcp-api": {
+    "caption": "Read the k6 request and decision budgets through a local MCP session.",
+    "command": "miniperf mcp --workspace . < rpc.jsonl | jq -r '.result.content[]?.text' | jq .",
+    "exit": 0,
+    "gif": "abd75fdc17812f6deb989dec42f3da0f3382ab7034815750d50c4e0048abfb00",
+    "output": "{\n  \"preview\": true,\n  \"executor\": \"k6\",\n  \"users\": 2,\n  \"iterations\": 3,\n  \"requests\": 6,\n  \"runtimeCalls\": 6,\n  \"files\": [\n    \"main.js\",\n    \"runtime.js\"\n  ]\n}",
+    "png": "35dd6027a6d0de1be3527242b9964867bbdd4b531cca160de5276b5e62e82c79"
+  },
   "mcp-session": {
     "caption": "A local MCP client lists the project tools exposed over standard input and output.",
     "command": "miniperf mcp --workspace . < rpc.jsonl | jq -r '.result.tools[]?.name' | grep ^project",
@@ -876,9 +884,9 @@
     "caption": "A passing HTTP sample still fails the queue lag criterion at 1,001 ms.",
     "command": "QUEUE_LAG_MS=1001 miniperf -n --allow-monitor command run.yaml 2>&1 | tail -2",
     "exit": 3,
-    "gif": "e77d475c2b79dc07446e2c80889473e2f5a0e4c2830be81279d5e94d6c1b86ea",
-    "output": "22:44:10 ERROR: Monitor queue.lag > 1s: observed 1001 milliseconds at 1797201850.627\n22:44:10 WARNING: Done performing with code: 3",
-    "png": "37ae48c997ccf4aefc3be806a183be4dc18dbc6ed01ba000c389934c949becc0"
+    "gif": "3ac3adc3e80d0b7d2acfc6040ea86ff1ef1d7aed9c42dd4a33ee7a984a98576e",
+    "output": "22:50:10 ERROR: Monitor queue.lag > 1s: observed 1001 milliseconds at 1797202210.812\n22:50:10 WARNING: Done performing with code: 3",
+    "png": "a7b6eb6916393c0e9237a7fc6fe8cb22f6682958ece94a2f27e5479b0d573ac3"
   },
   "native-api": {
     "caption": "Plan six requests and export four native projects without sending traffic.",

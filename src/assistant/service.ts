@@ -245,8 +245,17 @@ export class AssistantService {
     } catch {throw Error('Cannot resolve this journey. Check the project and its dependencies locally.');}
     throw Error('Resolution exceeds the response limit. Select one scenario or inspect locally.');
   }
-  async previewCompilation(path:string,frozen:boolean,scenario?:string) {
+  async previewCompilation(path:string,frozen:boolean,scenario?:string,executor?:string) {
     const file=await this.read(path,true);
+    if(executor!==undefined){
+      if(frozen||scenario!==undefined)throw Error('Native API export requires a single scenario without lock selection.');
+      const {compileNativeApi}=await import('../journey/api-native-export.js');
+      try{
+        const {summary}=compileNativeApi(file.text,executor);
+        const {users,iterations,requests,runtimeCalls,files}=summary;
+        return {preview:true,executor,users,iterations,requests,runtimeCalls,files};
+      }catch{throw Error('Cannot export HTTP plan. Check literal request URLs, explicit status codes and runtime assertions locally.');}
+    }
     try {
       const bundle=parseProject(file.text,file.path,scenario);
       prepareDatasets(bundle.project,bundle.root,bundle.plans);

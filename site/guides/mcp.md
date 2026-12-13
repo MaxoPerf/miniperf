@@ -166,3 +166,25 @@ scenarios:
 Call `run_review` with `{"schemaVersion":"1.0.0","path":"load.yaml"}`. Inspect the URL, request count, and worker ceiling. The review sends no traffic. Within five minutes, call `run_start` with the same schema version, `reviewId`, and the `planDigest` from `plan.planDigest`. Approve the form. Poll `run_status` with the schema version, returned `runId`, and same digest. Keep the stdio session open until the process exits.
 
 If k6 is outside the trusted search path, set `MINIPERF_K6_PATH` to its absolute executable path in the server environment. When finished, restore the read-only configuration, disconnect, and stop the fixture with Ctrl+C.
+
+## Estimate native API decisions before exporting
+
+Save the [API guide](#native-api) example as `api.yaml` in the workspace. In a read-only session ask your agent to compare the four export targets. Here is the first tool call.
+
+```json
+{"name":"journey_compile","arguments":{"path":"api.yaml","executor":"k6"}}
+```
+
+Repeat with `jmeter`, `locust` and `gatling`. Each should report two users, three iterations, six requests and up to six decisions. File names vary by engine. The tool returns counts and names without exposing instructions, URLs or generated source. It writes no files and starts no engines. Omit `scenario` and `frozen` for this operation. Review the project before using the export command in the guide.
+
+To reproduce the call without an agent, save these three JSON messages as separate lines in `rpc.jsonl` beside `api.yaml`. The first two messages open the session. The last requests a k6 export estimate. Run the command from that directory with `jq` installed.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"bookshop","version":"1.0.0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"journey_compile","arguments":{"path":"api.yaml","executor":"k6"}}}
+```
+
+```sh
+miniperf mcp --workspace . < rpc.jsonl | jq -r '.result.content[]?.text' | jq .
+```

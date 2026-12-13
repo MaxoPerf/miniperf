@@ -117,7 +117,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     description:'Inspect expanded AI steps, nested flow paths, effective modes, estimated runtime decisions and ordered guidance sources. Omits prompt and directive text. No execution or inference.',
     inputSchema:{path:z.string().min(1),scenario:z.string().optional()}
   },async ({path,scenario})=>wrap(()=>service.resolveFlows(path,scenario)));
-  server.registerTool('journey_compile',{description:'Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock.',inputSchema:{path:z.string().min(1),scenario:z.string().optional(),frozen:z.boolean().default(false)}},async ({path,scenario,frozen})=>wrap(()=>service.previewCompilation(path,frozen,scenario)));
+  server.registerTool('journey_compile',{description:'Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock or executor to review native HTTP file names and budgets.',inputSchema:{path:z.string().min(1),scenario:z.string().optional(),frozen:z.boolean().default(false),executor:z.enum(['k6','jmeter','locust','gatling']).optional()}},async ({path,scenario,frozen,executor})=>wrap(()=>service.previewCompilation(path,frozen,scenario,executor)));
   const freezeInput={path:z.string().min(1).max(512).regex(/\.ya?ml$/i)};
   server.registerTool('project_freeze_preview',{
     description:'Check a compiled journey offline. Return source and frozen revisions, counts and any omission of compiler-only tools without exposing source or running AI.',
