@@ -409,10 +409,10 @@ test('guidance corrections point to the owning YAML key without disclosing file 
   }
 });
 
-test('agent rejects inherited runtime mode without an action before granting a preview',async t=>{
+test('agent rejects an invalid action in inherited runtime mode before granting a preview',async t=>{
   const {client,dir}=await setup(t);
   const path='test.yml';
-  const content='scenarios:\n  main:\n    ai: {mode: runtime}\n    steps:\n      - ai: PRIVATE\n';
+  const content='scenarios:\n  main:\n    ai: {mode: runtime}\n    steps:\n      - ai: {instruction: PRIVATE, action: invalid}\n';
   await writeFile(join(dir,path),content);
   for(const [name,args] of [['project_validate',{path}],['project_preview',{path,content}]]){
     const result=body(await client.callTool({name,arguments:args}));

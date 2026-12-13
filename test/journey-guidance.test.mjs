@@ -209,7 +209,7 @@ test('reject incomplete runtime steps before any inference or lock publication, 
     return [{click:{css:'#book'}}];
   }}};
   const first={ai:'Choose a book'};
-  for(const ai of [{instruction:'PRIVATE'},{instruction:'PRIVATE',action:'unknown'},
+  for(const ai of [{instruction:'PRIVATE',input:'PRIVATE'},{instruction:'PRIVATE',action:null},{instruction:'PRIVATE',action:'unknown'},
     {instruction:'PRIVATE',action:'type'}]){
     await write('cart.yaml',{steps:[{if:'ready',then:[{ai}]}]});
     await write('miniperf.yaml',{scenarios:{shop:{steps:[first,{use:'./cart.yaml',mode:'runtime'}]}}});
@@ -222,7 +222,7 @@ test('reject incomplete runtime steps before any inference or lock publication, 
   }
   await assert.rejects(cli('plan'),/runtime.*input/i);
   await write('miniperf.yaml',{workspace:{ai:{mode:'runtime'}},scenarios:{shop:{steps:[
-    {ai:'Choose a book',mode:'auto'},{ai:{instruction:'Check book',action:'assert'}}
+    {ai:'Choose a book',mode:'auto'},{ai:'Check book'}
   ]}}});
   await sdk.compileJourney(file,options);
   assert.deepEqual(calls,['Choose a book']);

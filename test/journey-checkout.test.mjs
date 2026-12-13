@@ -19,6 +19,7 @@ test('recorded checkout expands one intent into the reviewed lock without contac
   const intent=parse(lab.source).scenarios.guest.steps;
   assert.ok(intent.filter(step=>step.ai).length>intent.length/2);
   assert.doesNotMatch(lab.source,/instructions:|formInputs|form-inputs|Demo Reader|DEMO-4242|#checkout-/);
+  assert.equal(intent[3].ai.action,undefined);
   assert.equal(intent[4].ai.data,'synthetic');
   await writeFile(expanded,lab.compiled);
   const steps=parse(lab.compiled).scenarios.guest.steps;

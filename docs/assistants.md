@@ -94,7 +94,7 @@ If `project_validate` or `project_preview` returns `valid: false`, check `diagno
 
 For `invalid_guidance`, inspect the reported key or list item. Use `instruction` for one goal inside an AI step. Write optional rules as a list, such as `directives: [Guest only, {file: store.md}]`. At workspace, project and scenario scope, place the list alongside `ai`. Inside a step, put it next to the goal. Preview again before applying the edit.
 
-For `invalid_runtime_action`, check the effective mode on the step and its parent flow, call and scenario. Give the step one explicit runtime action. For `type`, supply a string `input`. If the step should compile, set `mode: auto` on that step. Avoid guessing an interaction from a visual assertion. A failed validation grants no write permission.
+For `invalid_runtime_action`, check the effective mode on the step and its parent flow, call and scenario. Omit `action` for a visual assertion. Choose `act`, `read` or `type` explicitly for other operations. For `type`, supply a string `input`. If the step should compile, set `mode: auto` on that step. Avoid guessing an interaction from a visual assertion. A failed validation grants no write permission.
 
 ### Exchange projects with MaxoPerf
 
@@ -274,7 +274,7 @@ Open [debug.yaml](../examples/journey/debug.yaml). The API returns a reader name
 
 The final AI step contains two ordered `assertText` actions. The approval lists each action and maps its step number to the parent and child IDs under `pins`. Step 5 checks the heading. Step 6 checks the reader name. In each list the first matching locator wins. If that element contains the wrong text, the assertion fails without trying another locator.
 
-For inline `compiled` actions, omit `mode` and `action` or set the mode to `auto` or `compiled`. Runtime steps still require an explicit action and the AI debugger. You can step through `go`, `click`, `storeText` with a parent `save`, and `assertText`. Use simple tags, classes, IDs or ordered ID and CSS locators. Each action counts toward the 20-step fixture limit. These actions run without a model or lock file. Debugging reports individual action samples. Use normal replay for transaction metrics.
+For inline `compiled` actions, omit `mode` and `action` or set the mode to `auto` or `compiled`. Use the AI debugger for runtime steps. Omitted runtime actions default to `assert`. You can step through `go`, `click`, `storeText` with a parent `save`, and `assertText`. Use simple tags, classes, IDs or ordered ID and CSS locators. Each action counts toward the 20-step fixture limit. These actions run without a model or lock file. Debugging reports individual action samples. Use normal replay for transaction metrics.
 
 1. Call `journey_debug_start` with `{"schemaVersion":"1.0.0","path":"debug.yaml"}`. Review the target URLs and actions in the client. On approval, expect `paused` at step 1 with no traffic. Editing the source during review invalidates approval.
 2. Send `journey_debug_control` with the session ID and revision from that result. For example, replace the ID and revision in the following request with the returned values.
@@ -341,7 +341,7 @@ args = ["mcp", "--workspace", "/absolute/path/to/examples/journey",
 3. Step again to type the fixture value. Check the first receipt for `typed`. Resume with the latest revision. Expect `clicked`, `read` and `assertion_passed` in the next receipts. The last native assertion compares the paragraph against the saved value. Status shows variable types, decision counts and timings. It omits the screenshots and saved values.
 4. Use `cancel` to stop a pending decision. A step can use up to three decisions including waits and scrolls. A session can use up to 30 in two minutes. If you see `RUNTIME_AI_DECISION_LIMIT`, inspect page readiness and the instruction before retrying. Each new run needs approval.
 
-These three AI tools appear only with the model flag. The ordinary debug tools cannot start or control an AI run. Keep the same single-scenario fixture restrictions and use explicit runtime actions. The model endpoint comes from server startup. The debugger accepts no project tools, provider credentials or compiled alternatives.
+These three AI tools appear only with the model flag. The ordinary debug tools cannot start or control an AI run. Keep the same single-scenario fixture restrictions and set `mode: runtime` on each live step. Only assertions can omit `action`. The model endpoint comes from server startup. The debugger accepts no project tools, provider credentials or compiled alternatives.
 
 ## Review a compilation with an agent
 

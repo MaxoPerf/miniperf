@@ -2,7 +2,7 @@ version: 1
 compiler: 1.0.0
 scenarios:
   guest:
-    sourceHash: sha256:15fc0baa1a39323f79100b87aba060e481ef621e01e37e59b7d7f062c101face
+    sourceHash: sha256:086323ab1c9a107726dfd3dda1678065cfb86b4857261bb38930c67ecff75508
     steps:
       - id: book
         sourceHash: sha256:7fd27ab6a2e988756efcfa6b3c990f0da0035f45a5bcf1c32cf1ded5756757e6
@@ -24,7 +24,7 @@ scenarios:
               condition: visible
               timeout: 15s
       - id: checkout
-        sourceHash: sha256:f581b30a8352c4ed4d5b464f9c942b6ea51a76f444b5815407008cf44d60e26c
+        sourceHash: sha256:09d3cbc629109f8e37cfcf0e40cf0f50c7e48309f7786f2f7c72756c4d6e6e42
         provider: codex
         outputHash: sha256:41903c5909ee3bab9625dfdb39dde3be5a3e705dfba3c07fcf3979890e6a0840
         actions:

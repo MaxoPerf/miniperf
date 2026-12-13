@@ -1,5 +1,5 @@
 import {withYamlAliases} from './yaml-aliases.js';
-import {journeyContracts} from './journey.js';
+import {journeyContracts, runtimeAssertion} from './journey.js';
 import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
 import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
 import type {InferenceRequest, InferenceEvent} from '@maxoperf/miniperf-sdk';
@@ -341,14 +341,17 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'pin'|'inputs'|'synthetic'|'file'|'retry'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'pin'|'inputs'|'synthetic'|'file'|'retry'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
   const files=(scope:unknown)=>field==='file'&&record(scope)&&Array.isArray(scope.directives)&&scope.directives.some(record);
   if(files(project)||(record(project)&&files(project.workspace)))return true;
-  function visit(steps:unknown):boolean {
+  const aiMode = (scope: unknown) => record(scope) && record(scope.ai) ? scope.ai.mode : undefined;
+  function visit(steps:unknown, inherited:unknown):boolean {
     return Array.isArray(steps)&&steps.some(step=>{
       if(!record(step))return false;
       if(files(step)||files(step.ai))return true;
+      if(field==='implicitAssert' && (aiMode(step) ?? step.mode ?? inherited)==='runtime' &&
+        (typeof step.ai==='string' || (record(step.ai) && !Object.hasOwn(step.ai,'action'))))return true;
       if(field==='retry' && record(step.request) && Object.hasOwn(step.request,'retry'))return true;
       if(record(step.ai)){
         if(field==='synthetic' && Object.hasOwn(step.ai,'data'))return true;
@@ -356,29 +359,18 @@ function hasJourneyFeature(project:unknown,field:'pin'|'inputs'|'synthetic'|'fil
         const pin=step.ai.compiled;
         if(field==='pin' && record(pin) && ['go','press','wait'].some(k=>Object.hasOwn(pin,k)))return true;
       }
-      return ['steps','do','then','else'].some(k=>visit(step[k]));
+      return ['steps','do','then','else'].some(k=>visit(step[k], inherited));
     });
   }
-  return record(project)&&record(project.scenarios)&&Object.values(project.scenarios).some(s=>record(s)&&(files(s)||visit(s.steps)));
+  if(!record(project)||!record(project.scenarios))return false;
+  const inherited = aiMode(project) ?? aiMode(project.workspace);
+  return Object.values(project.scenarios).some(s=>record(s)&&(files(s)||visit(s.steps, aiMode(s) ?? inherited)));
 }
 export function inferVersion(id: string, value: unknown): Version {
   if (id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
-  if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
-  if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
-  if(id==='journey-project'&&hasJourneyFeature(value,'retry'))return '1.9.0';
-  if(id==='journey-project'&&hasJourneyFeature(value,'file'))return '1.8.0';
-  if(id==='journey-project'&&hasJourneyFeature(value,'synthetic'))return '1.7.0';
-  if(id==='journey-project'&&hasJourneyFeature(value,'inputs'))return '1.6.0';
-  if(id==='journey-project'&&hasJourneyFeature(value))return '1.5.0';
-  if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
-    if(!validate(id,'1.1.0',value).length)return '1.1.0';
-    if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
-    if(id==='journey-project'&&!validate(id,'1.3.0',value).length)return '1.3.0';
-    if(id==='journey-project'&&!validate(id,'1.4.0',value).length)return '1.4.0';
-    if(id==='journey-project'&&!validate(id,'1.5.0',value).length)return '1.5.0';
-  }
+  if(id==='journey-project'||id==='journey-lock'||id==='journey-bundle')return minimumVersion(id,value);
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
@@ -412,6 +404,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'implicitAssert'))return '1.10.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'retry'))return '1.9.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'file'))return '1.8.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'synthetic'))return '1.7.0';
@@ -486,6 +479,10 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
         if (key === 'default') { errors.push(`${path} default changed`); breaking = true; }
         else metadata = true;
       } else if (key === 'items' && a[key] && b[key] && typeof a[key] === 'object' && typeof b[key] === 'object') walk(a[key] as Schema, b[key] as Schema, `${path}/*`);
+      // Runtime already rejects generated action lists. Only the exact
+      // transition from a required action to an assertion default is additive.
+      else if (key === 'then' && source?.id === 'journey-project' && path === '$/$defs/ai' &&
+          same(a.then, {required:['action']}) && same(b.then, runtimeAssertion)) additive = true;
       // A new YAML field may introduce conflict and mode checks. Only accept
       // appended guards that are vacuous when all newly declared keys are absent.
       else if (key === 'allOf' && source?.id==='journey-project' &&

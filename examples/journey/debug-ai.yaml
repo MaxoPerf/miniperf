@@ -19,6 +19,5 @@ scenarios:
         save: status
       - ai:
           mode: runtime
-          action: assert
           instruction: The status says fixture-result
       - assertText: {locators: [{by: css, value: "#reader"}, {by: css, value: p}], expected: "${status}"}

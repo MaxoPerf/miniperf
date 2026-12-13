@@ -356,7 +356,26 @@ function retrySchema() {
   });
   return schema;
 }
+// The default applies only to runtime decisions. Generated instructions may
+// still use an ordered action list, which cannot authorize runtime operations.
+export const runtimeAssertion = {
+  properties: { action: { ...ai.properties.action, default: 'assert' } },
+};
+function runtimeAssertionSchema() {
+  const schema = retrySchema();
+  schema.$id = 'urn:miniperf:journey-project:1.10.0';
+  const defs = schema.$defs as { ai: { then: Shape; properties: { action: Shape } } };
+  defs.ai.then = runtimeAssertion;
+  defs.ai.properties.action.description =
+    'Runtime AI defaults to assert when action is omitted. For generated actions, use an ordered list and repeat a kind for each required check.';
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind: 'project', version: '1.10.0' as const,
+    changes: 'Default omitted runtime AI actions to assert, including shorthand instructions and inherited runtime mode.',
+    schema: runtimeAssertionSchema(),
+  },
   {
     kind: 'project', version: '1.9.0' as const,
     changes: 'Allow bounded retries for specified transient HTTP statuses on bodyless GET and HEAD requests.',

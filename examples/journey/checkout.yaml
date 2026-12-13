@@ -13,7 +13,6 @@ scenarios:
       - id: photo
         ai:
           mode: runtime
-          action: assert
           instruction: Verify the photo shows a person facing a mountain lake.
       - id: checkout
         ai:

@@ -446,12 +446,15 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         if ('ai' in step) {
           const rawAI = typeof step.ai==='string'?{instruction:step.ai}:step.ai;
           if (!record(rawAI)) throw Error('Invalid AI instruction');
-          const ai=bindAlternative(rawAI,output);
+          let ai=bindAlternative(rawAI,output);
           if(ai!==rawAI)step.ai=ai;
           const effective=[...directives,...guidance(step,file,'step'),...guidance(ai,file,'ai'),...temporary];
           const chosen=choose(choose(mode,step.mode,'step'),ai.mode,'ai');
           actionSequence(ai,chosen?.mode,output);
-          if(chosen?.mode==='runtime')runtimeAction(ai,output);
+          if(chosen?.mode==='runtime'){
+            ai={...ai,action:runtimeAction(ai,output)};
+            step.ai=ai;
+          }
           const pinned=compiledTwin(ai,step.save,chosen?.mode,output);
           resolution.push({
             ...(pinned?{compiled:chosen?.mode==='runtime'?'inactive' as const:'active' as const}:{}),

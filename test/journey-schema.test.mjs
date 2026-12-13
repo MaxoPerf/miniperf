@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { catalog, validate, inferVersion } from '../dist/schemas/index.js';
 
 const id = 'journey-project';
-const errors = (value) => validate(id, '1.9.0', value);
+const errors = (value) => validate(id, '1.10.0', value);
 test('editor and CLI expose the registered schema offline and all standalone project examples conform', async () => {
   const schema = catalog.find((e) => e.id === id)?.schema;
   assert.ok(schema);
@@ -33,7 +33,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
       [],
       name + ': ' + errors(project).slice(0, 4).join(', '),
     );
-    assert.equal(inferVersion(id, project), name==='retry.yaml'?'1.9.0':['checkout.yaml','guidance.yaml'].includes(name)?'1.8.0':name==='reviewed-form.yaml'?'1.5.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['debug.yaml','twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0',name);
+    assert.equal(inferVersion(id, project), ['forest.yaml','checkout.yaml','debug-ai.yaml'].includes(name)?'1.10.0':name==='retry.yaml'?'1.9.0':name==='guidance.yaml'?'1.8.0':name==='reviewed-form.yaml'?'1.5.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['debug.yaml','twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0',name);
   }
   assert.ok(count >= 20);
 });
@@ -55,7 +55,7 @@ test('editor diagnostics cover mixed actions, nested mistakes, unknown grants an
     make({ ai: { mode: 'runtime', action: 'invent', instruction: 'Click' } }),
     make({ ai: { mode: 'frozen', instruction: 'Click' } }),
     make({ ai: { instruction: 'Check stock', tools: ['lookup'] } }),
-    make({ ai: { mode: 'runtime', instruction: 'Check stock' } }),
+    make({ ai: { mode: 'runtime', action: null, instruction: 'Check stock' } }),
     make({ request: { method: 'GET' } }),
     make({ assert: true }, { tools: { catalog: { http: 'invalid' } } }),
     make({ call: 'bad' }),
@@ -320,4 +320,58 @@ test('request retry guards cannot change existing request constraints', async ()
   assert.deepEqual(compare(), []);
   after.$defs.step.anyOf[1].properties.request.allOf.push({ not: { required: ['method'] } });
   assert.ok(compare().some(e => e.includes('allOf')));
+});
+
+test('omitted runtime action selects the assertion reader at every AI scope', async () => {
+  const { minimumVersion } = await import('../dist/schemas/index.js');
+  const runtime = { ai: { mode: 'runtime' } };
+  const instruction = 'The cover shows a forest';
+  const project = (step, root = {}, scenario = {}) => ({
+    ...root, scenarios: { library: { ...scenario, steps: [{ if: true, then: [step] }] } },
+  });
+  const explicit = project({ ai: { mode: 'runtime', instruction } });
+  assert.ok(validate(id, '1.9.0', explicit).length);
+  for (const input of [
+    explicit,
+    project({ ai: instruction, mode: 'runtime' }),
+    project({ ai: { instruction } }, {}, runtime),
+    project({ ai: instruction }, runtime),
+    project({ ai: instruction }, { workspace: runtime }),
+    project({ ai: { mode: 'runtime', instruction }, mode: 'compiled' }),
+    project({ ai: instruction }, { directives: [{ file: 'guide.md' }] }, runtime),
+  ]) {
+    assert.equal(minimumVersion(id, input), '1.10.0');
+    assert.equal(inferVersion(id, input), '1.10.0');
+    assert.deepEqual(errors(input), []);
+  }
+  const compiled = { ai: { mode: 'compiled' } };
+  for (const input of [
+    project({ ai: { mode: 'runtime', action: 'assert', instruction } }),
+    project({ ai: instruction }),
+    project({ ai: instruction }, { workspace: runtime, ...compiled }),
+    project({ ai: instruction }, runtime, compiled),
+    project({ ai: instruction, mode: 'auto' }, runtime),
+    project({ ai: { instruction, mode: 'compiled' }, mode: 'runtime' }),
+    project({ request: { url: '/items', json: explicit } }, runtime),
+  ]) {
+    assert.equal(minimumVersion(id, input), '1.0.0');
+    assert.equal(inferVersion(id, input), '1.0.0');
+    assert.deepEqual(errors(input), []);
+  }
+  for (const action of [null, false, '', 'click', 'invent', ['click']])
+    assert.ok(errors(project({ ai: { mode: 'runtime', instruction, action } })).length);
+});
+
+test('the assertion default is conditional and leaves historical action guards intact', async () => {
+  const { checkCompatibility } = await import('../dist/schemas/index.js');
+  const schema = version => structuredClone(catalog.find(e => e.id === id && e.version === version).schema);
+  const before = schema('1.9.0');
+  const after = schema('1.10.0');
+  assert.deepEqual(before.$defs.ai.then, { required: ['action'] });
+  assert.equal(after.$defs.ai.then.properties.action.default, 'assert');
+  assert.equal(after.$defs.ai.properties.action.default, undefined);
+  const check = () => checkCompatibility(before, after, '1.9.0', '1.10.0', 'Runtime assertions');
+  assert.deepEqual(check(), []);
+  after.$defs.ai.then.properties.action.default = 'act';
+  assert.ok(check().some(e => e.includes('then')));
 });

@@ -81,7 +81,7 @@ test('TUI rejects invalid runtime steps without showing a running test', {skip:p
 import os, pty, select, subprocess, sys, tempfile
 with tempfile.TemporaryDirectory() as root:
     with open(os.path.join(root,'miniperf.yaml'),'w') as f:
-        f.write('scenarios:\n  main:\n    ai: {mode: runtime}\n    steps:\n      - ai: PRIVATE\n')
+        f.write('scenarios:\n  main:\n    ai: {mode: runtime}\n    steps:\n      - ai: {instruction: PRIVATE, action: invalid}\n')
     master,slave=pty.openpty()
     try:
         result=subprocess.run([sys.argv[1],sys.argv[2],'run'],cwd=root,stdin=slave,stdout=slave,stderr=slave,timeout=12)

@@ -227,7 +227,6 @@ scenarios:
     steps:
       - go: http://127.0.0.1:41417/forest
       - ai:
-          action: assert
           mode: runtime
           instruction: >-
             Ensure page shows a picture of a
@@ -242,7 +241,7 @@ node examples/journey/server.mjs
 # provider costs before running.
 miniperf run test.yaml --runtime-provider cursor --json`,
 label:'Runtime AI assertion',intent:'Ensure page shows a picture of a book with a forest cover',
-steps:['Open page','Inspect image','AI verdict'], lines:[6,8,10],initial:10,link:'forest'},
+steps:['Open page','Inspect image','AI verdict'], lines:[6,8,9],initial:9,link:'forest'},
 load:{label:'API load test',intent:'Request the catalog twice for each of three users',
 yaml:`version: 1
 execution:

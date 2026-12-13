@@ -557,7 +557,7 @@ test('inherited runtime action errors stop compilation and execution before prov
     {ai:'Choose a product'},
     {use:'./visual.yaml',mode:'runtime'}
   ]}}});
-  await put('visual.yaml',{steps:[{ai:'PRIVATE'}]});
+  await put('visual.yaml',{steps:[{ai:{instruction:'PRIVATE',action:'invalid'}}]});
   const provider=['--provider','local','--model','writer','--endpoint',base];
   for(const args of [['compile',...provider],['run',...provider],['project','pack','miniperf.yaml']]){
     await assert.rejects(cli(...args),error=>{
@@ -577,7 +577,7 @@ test('SDK reports execution start once after validation and before any scenario 
   const starts=[];
   const settings={directory:join(cwd,'results'),signal:t.signal,onExecutionStart:()=>starts.push(traffic.length)};
   const main={steps:[{request:{url:base+'/new'}}]};
-  await put('miniperf.yaml',{scenarios:{main,invalid:{steps:[{ai:'Check',mode:'runtime'}]}}});
+  await put('miniperf.yaml',{scenarios:{main,invalid:{steps:[{ai:{instruction:'Check',action:null},mode:'runtime'}]}}});
   await assert.rejects(runJourney(file,settings),/runtime action/);
   assert.deepEqual(starts,[]);
   assert.deepEqual(traffic,[]);

@@ -29,7 +29,7 @@ const variable=z.string().regex(/^[A-Za-z]\w{0,47}$/);
 type DebugAI={origin:string;model:string};
 const instruction=z.string().trim().min(1).max(512);
 const step=z.union([
-  z.strictObject({ai:z.strictObject({mode:z.literal('runtime'),instruction,action:z.enum(['act','assert'])})}),
+  z.strictObject({ai:z.strictObject({mode:z.literal('runtime'),instruction,action:z.enum(['act','assert']).default('assert')})}),
   z.strictObject({ai:z.strictObject({mode:z.literal('runtime'),instruction,action:z.literal('read')}),save:variable.optional()}),
   z.strictObject({ai:z.strictObject({mode:z.literal('runtime'),instruction,action:z.literal('type'),input:z.string().max(128).regex(/^[^$]*$/)})}),
   z.strictObject({request:z.strictObject({

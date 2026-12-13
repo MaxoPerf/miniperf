@@ -59,7 +59,10 @@ export class InvalidRuntimeAction extends Error {
 // Check the effective mode after expanding flows, before collecting provider jobs.
 // This also protects archived sources written by older clients.
 export function runtimeAction(ai:Record<string,unknown>,where:string) {
-  const action=ai.action;
+  // Never infer write permission from the prompt or an inactive pin.
+  const action=ai.action===undefined?'assert':ai.action;
+  if(ai.action===undefined&&ai.input!==undefined)
+    throw new InvalidRuntimeAction(where,'Set action: type to provide runtime input.');
   if(action!=='act'&&action!=='assert'&&action!=='type'&&action!=='read')
     throw new InvalidRuntimeAction(where,'Expected runtime action act, assert, type or read. Set ai.action or choose a compilation mode.');
   if(action==='type'&&typeof ai.input!=='string')

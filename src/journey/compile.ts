@@ -457,7 +457,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       chain.push(()=>{inputHash=prefix=hash([prefix,step]);return true;});
       const form=authorizedForm(ai,mode,!!options.live,where);
       const sequence=actionSequence(ai,mode,where);
-      const pinnedAction=compiledTwin(ai,step.save,mode,where);
+      const runtimeKind=mode==='runtime'?runtimeAction(ai,where):undefined;
+
+      const pinnedAction=compiledTwin(runtimeKind?{...ai,action:runtimeKind}:ai,step.save,mode,where);
       const cached=prior.get(id);
       const checkIntent=(output:Entry['actions'])=>{
         if(sequence&&(sequence.length!==output.length||sequence.some((kind,i)=>!Object.hasOwn(output[i],kind))))
@@ -468,12 +470,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       // A mode switch must never dispatch the old action. Keep it only for exact
       // source, prefix and dependency matches when the author restores that mode.
       if(cached&&(mode==='runtime'||pinnedAction)) inactive.push(cached);
-      if (mode === 'runtime') {
+      if (runtimeKind) {
         if(stopped&&target?.child!==undefined)throw Error(where+': compiled action is inactive in runtime mode');
         const {compiled:_,...runtime}=ai;
-        const active={...step,ai:{...runtime,mode}};
-        const action=runtimeAction(ai,where);
-        options.onRuntimeStep?.(active,pathId,action);
+        const active={...step,ai:{...runtime,mode,action:runtimeKind}};
+        options.onRuntimeStep?.(active,pathId,runtimeKind);
         let announced=false;
         jobs.set(pathId,async execute=>{
           if(!announced){progress('runtime');announced=true;}

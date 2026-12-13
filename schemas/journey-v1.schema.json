@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.9.0",
+  "$id": "urn:miniperf:journey-project:1.10.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -2416,9 +2416,18 @@
         }
       },
       "then": {
-        "required": [
-          "action"
-        ]
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "act",
+              "assert",
+              "type",
+              "read"
+            ],
+            "default": "assert"
+          }
+        }
       },
       "properties": {
         "instructions": {
@@ -2497,7 +2506,7 @@
               "maxItems": 40
             }
           ],
-          "description": "Use an ordered list to constrain generated actions. Repeat a kind for each required check."
+          "description": "Runtime AI defaults to assert when action is omitted. For generated actions, use an ordered list and repeat a kind for each required check."
         },
         "compiled": {
           "anyOf": [

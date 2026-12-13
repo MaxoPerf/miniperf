@@ -69,7 +69,7 @@ test('runtime type, read, click and assertion reach a later compile target witho
     {assert:'${typed} === ${secret.CODE}'},
     ai('act'),
     {id:'finish',ai:'Choose Finish'},
-    ai('assert',{compiled:{assertTitle:{expected:'INACTIVE'}}}),
+    {ai:{mode:'runtime',instruction:'Inspect assert',compiled:{assertTitle:{expected:'INACTIVE'}}}},
     {assertText:{css:'button',expected:'Done'}}
   ]);
   const before=await readFile(file);
@@ -101,7 +101,7 @@ test('runtime type, read, click and assertion reach a later compile target witho
 
 test('CLI separates visual evaluator from compiler and free admission contains only runtime steps',native,async t=>{
   const {save,calls,origin,cli}=await fixture(t);
-  await save([{ai:'Click Continue'},ai('assert')]);
+  await save([{ai:'Click Continue'},{ai:{mode:'runtime',instruction:'Inspect assert'}}]);
   const flags=['--live','--evaluate-runtime','--runtime-endpoint',origin,'--runtime-provider'];
   const {stderr}=await cli(...flags,'local','--runtime-model','reader');
   assert.match(stderr,/runtimeReceipt/);
@@ -118,6 +118,22 @@ test('CLI separates visual evaluator from compiler and free admission contains o
   await save([{if:false,then:[ai('assert')]}]);
   await cli(...flags,'maxoperf');
   assert.equal(calls.length,0);
+});
+
+test('implicit runtime assertions reject provider clicks before dispatch',native,async t=>{
+  const {file,save,visits,options,lock}=await fixture(t);
+  await save([{ai:'Click Continue',mode:'runtime'}]);
+  const modes=[];
+  let targetRef;
+  await assert.rejects(compileJourney(file,{...options,runtimeProvider:{decide:async(_,e)=>{
+    modes.push(e.mode);
+    targetRef=e.elements.find(row=>row.clickable)?.ref;
+    return {schemaVersion:2,observationId:e.observationId,kind:'action',op:'click',targetRef};
+  }}}),/PROVIDER_UNAVAILABLE/);
+  assert.ok(targetRef);
+  assert.deepEqual(modes,['assert']);
+  assert.ok(!visits.includes('/next'));
+  await assert.rejects(readFile(lock),{code:'ENOENT'});
 });
 
 test('a later failed runtime assertion leaves the reviewed lock and emits a failure receipt',native,async t=>{

@@ -2151,9 +2151,9 @@ The resolver appends guidance in order. Workspace settings come from the portabl
 
 The most specific explicit mode wins in the same scope order. The default is auto. Workspace, project and scenario settings use `ai.mode`. Flows, calls and steps use `mode`. An explicit mode inside a step's AI object takes precedence over its outer step.
 
-For a generated step like `- ai: Open Eco Handbook`, omit both `mode` and `action`. Add `action` if you want to constrain the generated actions. Runtime steps require one explicit action (`assert`, `act`, `read` or `type`), even when they inherit runtime mode. When you write a `compiled` list, you can omit `action` too. MiniPerf runs each entry in order. An explicit `action` adds a constraint, such as allowing only assertions. A generated lock needs no change to the original step.
+For a generated step like `- ai: Open Eco Handbook`, omit both `mode` and `action`. Add `action` if you want to constrain the generated actions. In runtime mode, omitting `action` means `assert`. This also applies when a step inherits runtime mode. Older readers before journey schema 1.10.0 need an explicit `action: assert`. When you write a `compiled` list, you can omit `action` too. MiniPerf runs each entry in order. An explicit `action` adds a constraint, such as allowing only assertions. A generated lock needs no change to the original step.
 
-Run `miniperf plan project.yaml --explain` before compiling. If a flow inherits runtime mode, expand its short AI step to give it an action. Use `assert` for a visual check, `act` for a browser interaction, `read` to extract a value or `type` to fill a field. Supply a string `input` for `type`. If you meant to compile the step, override the inherited mode with `auto`. The planner checks these choices before the compiler can send an earlier instruction to a provider.
+Run `miniperf plan project.yaml --explain` before compiling. A short AI step in a flow that inherits runtime mode can only check the page. Choose `act` for a browser interaction, `read` to extract a value or `type` to fill a field. Supply a string `input` for `type`. If you meant to compile the step, override the inherited mode with `auto`. The planner checks these choices before the compiler can send an earlier instruction to a provider.
 
 ```yaml
 scenarios:
@@ -2162,7 +2162,7 @@ scenarios:
     steps:
       - go: https://demo.maxoperf.com/catalog?category=Books
       - ai: {instruction: 'Click CSS [data-testid="product-card-eco-handbook"] a:not([aria-hidden])', mode: auto}
-      - ai: {instruction: Verify the product photo, action: assert}
+      - ai: Verify the product photo
 ```
 
 If the planner points to a guidance key, check its scope. The `ai` settings on a workspace, project or scenario set the default mode. Put shared `directives` alongside those settings. Inside an AI step, use `instruction` for one goal and a list for `directives`. See [the complete example](../examples/journey/guidance.yaml).
@@ -2399,7 +2399,7 @@ In the [compiled example](../examples/journey/twins.yaml), change the first `mod
 | `type` | `type` | Use the same input or variable reference in both forms |
 | `read` | `storeText`, `storeValue` | Set a single `save` on the enclosing step |
 
-The `check-reservation` step in `twins.yaml` omits both fields. The two `assertText` entries check separate elements. Each locator list gives fallback selectors for one element. To switch this step to a live AI check, add both `mode: runtime` and `action: assert`. Older engines that require an action for pins can use `action: assert` in the compiled step too.
+The `check-reservation` step in `twins.yaml` omits both fields. The two `assertText` entries check separate elements. Each locator list gives fallback selectors for one element. To switch this step to a live AI check, add `mode: runtime`. Older engines that require an action for pins can use `action: assert` in the compiled step too.
 
 A pinned `type` already contains its value. If you also set `action: type`, supply the same value in `input`. A pinned `storeText` or `storeValue` still needs a single `save` on the step.
 
