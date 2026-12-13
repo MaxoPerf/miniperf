@@ -2435,6 +2435,8 @@ miniperf compile examples/journey/checkout.yaml --compile-provider codex
 miniperf run examples/journey/checkout.yaml --frozen --runtime-provider codex --json
 ```
 
+The Lab sets `mode: runtime` only for the photo. The other steps inherit their mode, which defaults to `auto`. When the Lab shows `compiled`, MiniPerf can replay that list directly in `auto` mode. You can omit `action` for these steps. At runtime, omitting it means `assert`. Specify `action: act` for a live click, `action: type` with `input` for typing, or `action: read` to extract a value.
+
 The recorded checkout expands into 21 ordered actions. Fresh compilation can differ. Check the subtotal, all eight field bindings and the single order submission. The photo assertion still calls your visual provider on every run. If confirmation fails after submission, check the order before retrying.
 
 Use `instruction` for the goal and `directives` for optional guidance. A short step like `- ai: Open Eco Handbook` is shorthand for an instruction. The guest scenario loads the public store guide once with `directives: [{file: maxomart.md}]`. Only checkout adds `Guest only` and `Verify $73.42`. Review the explicit price assertion to see what the replay enforces.

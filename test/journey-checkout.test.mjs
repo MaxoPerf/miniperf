@@ -19,12 +19,14 @@ test('recorded checkout expands one intent into the reviewed lock without contac
   const intent=parse(lab.source).scenarios.guest.steps;
   assert.ok(intent.filter(step=>step.ai).length>intent.length/2);
   assert.doesNotMatch(lab.source,/instructions:|formInputs|form-inputs|Demo Reader|DEMO-4242|#checkout-/);
-  assert.equal(intent[3].ai.action,undefined);
   assert.equal(intent[4].ai.data,'synthetic');
   await writeFile(expanded,lab.compiled);
   const steps=parse(lab.compiled).scenarios.guest.steps;
   assert.deepEqual(parse(lab.compiled).scenarios.guest.directives,[{file:'maxomart.md'}]);
-  assert.equal(steps[3].ai.mode,'runtime');
+  for (const project of [intent,steps]) {
+    assert.deepEqual(project.filter(s=>s.ai).map(s=>s.ai.mode),[undefined,undefined,'runtime',undefined]);
+    for (const step of project) assert.equal(step.ai?.action,undefined);
+  }
   assert.equal(steps[4].ai.instruction,'Perform checkout');
   assert.deepEqual(steps[4].ai.compiled,actions);
   assert.equal(actions.length,21);
@@ -44,8 +46,10 @@ test('recorded checkout expands one intent into the reviewed lock without contac
     assert.equal((await compileJourney(file,{signal:t.signal,frozen:true})).steps,27);
   }
   assert.equal(lab.scenes.length,8);
-  for(const scene of lab.scenes){
-    assert.ok(lab.compiled.split('\n')[scene.line-1]?.trim());
+  const highlights=['category=Books','product-card-eco-handbook','mode: runtime','cart-subtotal',
+    'Demo Reader','DEMO-4242','Review your order','Order Confirmed!'];
+  for(const [index,scene] of lab.scenes.entries()){
+    assert.ok(lab.compiled.split('\n')[scene.line-1]?.includes(highlights[index]),scene.title);
     assert.match(scene.image,/^\.\.\/assets\/shop\/[a-z]+\.jpg$/);
     assert.ok((await asset(scene.image.slice(10))).length>1000);
   }
