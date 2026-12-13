@@ -1,3 +1,7 @@
+# Generate k6 traffic with a shared origin and headers
+# The YAML load source selects generated k6 traffic. Both paths inherit X-Edition.
+# The detail request overrides X-Reader with the lowercase spelling x-reader and
+# the value detail.
 execution:
   - executor: k6
     scenario: library

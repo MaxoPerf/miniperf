@@ -141,9 +141,13 @@ test('a pinned stdio resource can be read directly and scheduled with no argumen
   assert.doesNotMatch(content,/warehouse:\/\/books|Reserve only books/);
   const report=await runJourney(file,{...settings,frozen:true,trustTools:true});
   assert.equal(report.completed,1);
-  await writeFile(file,example.replace('books/policy','books/other'));
+  const changed=parse(example);
+  changed.tools.inventory.functions.policy.resource='warehouse://books/other';
+  await writeFile(file,stringify(changed));
   await assert.rejects(runJourney(file,{...settings,frozen:true,trustTools:true}),/stale|changed|different|lock/i);
-  await writeFile(file,example.replace('Call inventory.policy','Call inventory.policy with {"uri":"other"}'));
+  const invalid=parse(example);
+  invalid.scenarios.policy.steps.find(step=>step.ai).ai.instruction='Call inventory.policy with {"uri":"other"}';
+  await writeFile(file,stringify(invalid));
   await assert.rejects(compileJourney(file,settings),/declared scalar/);
 });
 

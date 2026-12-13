@@ -1,3 +1,7 @@
+# Package a request list beside an authored k6 script
+# The catalog scenario sends a Browse request using JMeter. The purchase scenario
+# uses k6 to run purchase.js with TARGET set to the same loopback server. Each
+# scenario has one user and two iterations.
 execution:
   - scenario: catalog
     concurrency: 1

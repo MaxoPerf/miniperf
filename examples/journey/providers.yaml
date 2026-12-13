@@ -1,3 +1,7 @@
+# Use different models for compilation and evaluation
+# The button instruction uses automatic routing. A native text check verifies
+# Reserved. The last AI step explicitly requests a runtime assertion. The companion
+# providers.mjs connects separate writer and reader endpoints.
 version: 1
 browser: {name: chrome}
 scenarios:

@@ -1,3 +1,6 @@
+# Visit both Reserve buttons in page order
+# The element list tries the Reserve button role and a CSS fallback. Each pass
+# binds one button to edition. Clicking that element changes the output.
 version: 1
 scenarios:
   editions:

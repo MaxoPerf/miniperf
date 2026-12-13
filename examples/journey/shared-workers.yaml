@@ -1,3 +1,6 @@
+# Hand an order from one virtual user to another
+# User 1 pushes order 17. The other user waits up to five seconds to pop it. Both
+# increment the shared finished counter before joining the delivered barrier.
 version: 1
 variables:
   shared:

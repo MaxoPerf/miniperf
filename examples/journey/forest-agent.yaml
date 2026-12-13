@@ -1,3 +1,7 @@
+# Combine a generated click with a visual check
+# The reserve instruction identifies the button by name. An ordinary assertion
+# checks Reserved. The last instruction asks for a book with a forest cover and
+# leaves routing on auto.
 version: 1
 browser: {name: chrome}
 scenarios:

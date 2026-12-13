@@ -1,3 +1,7 @@
+# Read a fixed resource from a local MCP server
+# MiniPerf can launch warehouse.mjs over stdio. The inventory.policy function
+# points to warehouse://books/policy. The first read saves policy and the AI-
+# assisted read saves reviewed.
 version: 1
 mcp:
   servers:

@@ -1,3 +1,7 @@
+# Use a nested flow’s return values in a request
+# The save mapping on find-book.yaml renames book to selected and media to
+# responseType. The last request uses selected in its path and responseType in
+# X-Catalog-Format.
 version: 1
 config:
   origin: http://127.0.0.1:41417

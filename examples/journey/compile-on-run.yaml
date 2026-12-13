@@ -1,3 +1,7 @@
+# Require a fresh click and two checks
+# The receipt instruction sets compile-on-run and lists click followed by
+# assertText twice. The directive asks for both the reservation status and button
+# label.
 version: 1
 scenarios:
   reserve:

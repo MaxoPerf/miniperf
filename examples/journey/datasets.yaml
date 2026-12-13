@@ -1,3 +1,7 @@
+# Give each visit a distinct ticket
+# Three reader rows supply Ada, Sam and Lee. The visits generator builds a ticket
+# from row.id with unique-per-iteration allocation. The request sends both values
+# in separate headers.
 version: 1
 config:
   origin: http://127.0.0.1:41417

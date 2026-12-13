@@ -1,3 +1,6 @@
+# Count down while the loop index goes up
+# Three repeats start n at 5 and subtract 2 each time. The branch compares n with
+# the string “3” and checks the numeric loop.number.
 version: 1
 scenarios:
   counter:

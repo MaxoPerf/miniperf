@@ -16,6 +16,18 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run pack:cli
+      - name: Check Signal guides, links, downloads and agent index
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/docs-env"
+          source "$RUNNER_TEMP/docs-env/bin/activate"
+          python -m pip install -r site/requirements.txt
+          python -B site/build.py "$RUNNER_TEMP/docs"
+          python site/check_library.py "$RUNNER_TEMP/docs"
+          python -m http.server 41838 --bind 127.0.0.1 --directory "$RUNNER_TEMP/docs" &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          MINIPERF_TEST_CHROME="$(command -v google-chrome)" node site/check-library.mjs http://127.0.0.1:41838
       - run: node scripts/ci/qualify-npm.mjs
       - run: node scripts/ci/qualify-npm.mjs --scoped
       - name: Verify published schema history
@@ -46,7 +58,7 @@ jobs:
           docker build --network=none --tag miniperf-ci:changed - <<'EOF'
           FROM miniperf-ci:standalone
           USER root
-          RUN echo changed >> /opt/runtime/node_modules/@maxoperf/miniperf-sdk/README.md
+          RUN echo changed >> /opt/runtime/node_modules/@maxoperf/miniperf/node_modules/@maxoperf/miniperf-sdk/README.md
           USER node
           EOF
           if python3 scripts/ci/qualify-standalone.py miniperf-ci:changed 2> drift.log; then

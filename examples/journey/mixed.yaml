@@ -1,3 +1,6 @@
+# Choose a control by color in changing layouts
+# Both layouts render in a 448 by 224 viewport. The red button moves between
+# passes. Only the select-cover instruction explicitly requests a runtime action.
 version: 1
 browser:
   name: chrome

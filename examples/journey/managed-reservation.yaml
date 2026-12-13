@@ -1,3 +1,7 @@
+# Review a reservation before moving to managed execution
+# SITE supplies the API and browser origin. READER is a public header value. Two
+# compiled instructions click the button and check the status and label. A runtime
+# assertion checks their placement.
 version: 1
 scenarios:
   reserve:

@@ -1,3 +1,6 @@
+# Follow an asynchronous profile update
+# The interactive page from debug-fixture.mjs loads profile.js. Clicking the button
+# fetches /user.json, replaces Waiting in the paragraph and disables the button.
 version: 1
 scenarios:
   profile:

@@ -1,3 +1,6 @@
+# Read JSON fields containing dots and spaces
+# The first request checks the boolean field in stock under the first entry of
+# book.list. A second bracket expression extracts catalog number as bookId.
 version: 1
 name: Find a book by catalog number
 config:

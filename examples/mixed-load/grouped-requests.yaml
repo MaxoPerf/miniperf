@@ -1,3 +1,6 @@
+# Nest requests inside named transactions
+# The generated k6 list opens Browse and requests /api/books. Its nested Read group
+# requests /books/17 with a reader override. Both paths use defaultAddress.
 execution:
   - executor: k6
     scenario: library

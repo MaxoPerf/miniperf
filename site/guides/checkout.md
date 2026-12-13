@@ -1,0 +1,92 @@
+# Check the product photo before a MaxoMart guest checkout
+
+A book can have the right title and the wrong photo. This journey opens Eco Handbook, waits for its image and asks a visual evaluator to check the scene before placing one synthetic order. You can inspect the plan without contacting the store.
+
+## Read the six steps
+
+Use the MiniPerf preview CLI with Node.js 22.12 or later and Chrome. Unpack the examples and work from the directory containing `examples`. Keep [checkout.yaml](../../examples/journey/checkout.yaml) beside the [MaxoMart store guide](../../examples/journey/maxomart.md).
+
+```yaml
+# Let the agent choose checkout inputs. Save the confirmation after the visual check.
+version: 1
+name: MaxoMart guest checkout
+browser: {name: chrome, timeout: 15s, viewport: {width: 1280, height: 800}}
+scenarios:
+  guest:
+    directives: [{file: maxomart.md}]
+    steps:
+      - go: https://demo.maxoperf.com/catalog?category=Books
+      - ai: Open Eco Handbook
+      - ai: Check the title and wait up to 15s for the photo
+      - ai: Verify the photo shows a person facing a mountain lake.
+      - ai:
+          instruction: Perform checkout
+          data: synthetic
+          directives: [Guest only, Verify $73.42]
+      - storeText: {css: '[data-testid="order-id"]'}
+        save: orderId
+```
+
+The store guide gives all four AI instructions the selectors and mock payment format. The checkout instruction adds two constraints. The compiler chooses fictional shipping and payment values and saves them in the lock. Anyone who can read the lock can see those values. Use only demo data.
+
+## Compile and review the order
+
+The commands use a signed-in Codex CLI. Its model must accept images for the photo check. Preview the vision probe first. Add `--send` to the probe to test the agent with generated input. Provider calls can incur charges.
+
+```sh
+miniperf ai discover --json
+miniperf ai probe --provider codex --check vision --json
+```
+
+Read the store guide before sending it to the compiler. To generate a fresh plan, start with the source and store guide in a directory without a matching lock. If you already have the recorded lock, skip the first command.
+
+```sh
+miniperf compile examples/journey/checkout.yaml --compile-provider codex --progress
+miniperf plan examples/journey/checkout.yaml --explain
+miniperf compile examples/journey/checkout.yaml --frozen
+```
+
+Open `examples/journey/checkout.lock.yaml`. The recorded version expands to 27 steps. A new compilation can differ. Check these three points before running.
+
+1. The title must match **Eco Handbook** and the photo must become visible. An image with the right alt text can still show the wrong scene.
+2. The recorded photo step has `runtime: assert` in the lock and `steps[3] · runtime (lock)` in the plan. This schedules a fresh visual decision on each replay.
+3. The recorded checkout expands into 21 actions. Check the **$73.42** subtotal assertion, five shipping fields, three mock payment fields, one order submission and the **Order Confirmed!** heading. The last source step saves the displayed order ID as `orderId`.
+
+If the compiler chose a text check for the photo, replace that one AI step with the following mapping. Recompile and review the new lock. The explicit runtime mode makes the visual check mandatory.
+
+```yaml
+# Use this override only when the compiler does not preserve the visual check.
+- ai:
+    mode: runtime
+    action: assert
+    instruction: Verify the photo shows a person facing a mountain lake.
+```
+
+## Run once with a live evaluator
+
+**This command can place a demo order.** Use a fresh results directory. The evaluator receives a masked screenshot and page metadata. Check your agent’s permissions and data handling before running. Frozen replay reuses the reviewed actions and field values while the photo verdict comes from the current page.
+
+```sh
+miniperf run examples/journey/checkout.yaml --frozen --runtime-provider codex --progress --output checkout-results
+```
+
+Look for the runtime receipt with its outcome, decision count and reason code. A visual failure calls for checking what loaded before the evaluator ran. A failure after submission calls for checking the order first. Repeating the run can place another order.
+
+## Explore the saved results
+
+Open the terminal dashboard without visiting MaxoMart again.
+
+```sh
+miniperf inspect checkout-results
+```
+
+Select **guest**. Press **t** to move from the whole transaction to its steps, **f** to filter by outcome and **a** to explain the selection. One passing checkout confirms one journey. A single observation tells you little about latency under load.
+
+For an agent or CI log, inspect assertion failures separately and export an offline summary. The export uses hashed labels and omits screenshots and model responses.
+
+```sh
+miniperf inspect checkout-results --tier=step --filter=failed_assertion --plain
+miniperf project report checkout-results --output checkout-report.json --json
+```
+
+A zero count under the assertion filter can still hide an operational error. Check `transaction.passed`, `step.failedAssertion` and `step.failedErrorCode` in the report alongside the original run outcome.

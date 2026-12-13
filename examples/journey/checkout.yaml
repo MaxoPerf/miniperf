@@ -1,3 +1,6 @@
+# One guest order with a visual check
+# The store guide applies to every AI step. Let the compiler choose synthetic
+# details for checkout. Save the confirmation after the order.
 version: 1
 name: MaxoMart guest checkout
 browser: {name: chrome, timeout: 15s, viewport: {width: 1280, height: 800}}

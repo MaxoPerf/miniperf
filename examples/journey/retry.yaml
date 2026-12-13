@@ -1,3 +1,6 @@
+# Retry temporary service failures with a fixed limit
+# The request expects HTTP 200 from /record. The retry block allows three attempts
+# in total and waits 200 milliseconds between attempts for 429, 502, 503 or 504.
 version: 1
 name: Check the library
 scenarios:

@@ -1,3 +1,7 @@
+# Keep two distinct checks under one instruction
+# The first compiled instruction clicks the Reserve book button. The second keeps
+# the child IDs status and button. Each child has its own locator order and
+# expected text.
 version: 1
 scenarios:
   reserve:

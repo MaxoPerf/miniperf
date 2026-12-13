@@ -27,7 +27,7 @@ The Checkout tab replays recorded MaxoMart screens without contacting the store.
 
 ## Verify the library
 
-The static library groups every tracked guide, SDK and agent reference, example and fixture. Docs search includes their titles, topics and source paths. Mobile readers can use **Library** in the header. Each entry also has a direct link in `llms.txt`.
+The static library groups every tracked guide, SDK and agent reference, example and fixture. Docs search includes their titles, topics and source paths. Mobile readers can use **Topics** or search from the header. Each entry also has a direct link in `llms.txt`.
 
 After building, run these checks with the local server above running.
 
@@ -35,3 +35,23 @@ After building, run these checks with the local server above running.
 python3 site/check_library.py ../miniperf-public
 MINIPERF_TEST_CHROME=/usr/bin/google-chrome node site/check-library.mjs http://127.0.0.1:8090
 ```
+
+## Add a guide or an example
+
+Write a Markdown guide under `site/guides/` with an H1 title, a short opening paragraph, working commands, expected observations and failure handling. Register the topic and navigation label in `site/catalog.py`. Guide links resolve relative to the Markdown file. Link to the actual fixture inside `examples/` so the generated page opens its article.
+
+Every tracked example YAML needs comments that explain the purpose and the important fields. Add a record keyed by repository path in `site/example-notes.json` with `title`, `why`, `read`, `verify` and `command`. Describe required permissions, traffic and file writes before the command. For a fragment, use an executable parent and explain the relationship. Verify the command and its failure case against the same CLI package as the download.
+
+The walkthroughs illustrate control flow. They do not execute commands. Keep slide text within the viewport and only include verified observations. With ffmpeg and Chrome installed, regenerate the GIFs and reduced-motion posters from the root of the repository.
+
+```bash
+set -euo pipefail
+export MINIPERF_TEST_CHROME=/usr/bin/google-chrome
+scratch=$(mktemp -d "$HOME/.miniperf-walkthrough-XXXXXXXX")
+trap 'rm -r -- "$scratch"' EXIT
+node site/walkthroughs.mjs
+python3 site/watch-examples.py "$scratch/examples.json"
+node site/walkthroughs.mjs "$scratch/examples.json"
+```
+
+Include the generated media in the change. Rebuild the preview archive after editing examples. The site check compares the YAML file on disk with both the raw download and its entry in the ZIP. Re-run the local and managed image comparisons after changing the preview archive.

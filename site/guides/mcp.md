@@ -1,0 +1,169 @@
+# Author, run, and debug tests from your agent
+
+Give your agent access to a local MiniPerf workspace over Model Context Protocol (MCP). In this walkthrough, the agent creates a test, runs a request that returns 404, previews a repair, and runs it again. You approve each write and each run.
+
+The MCP client starts `miniperf mcp` over standard input and output. You don’t need a MaxoPerf account or an inference key for the server. Your agent may send tool arguments and results to its own model. Use disposable fixtures, review your client permissions, and keep secrets out of prompts and files.
+
+## Connect a workspace
+
+Install Node.js 22.12 or later and the [MiniPerf preview](#preview). On macOS or Linux, unpack the [example projects](assets/miniperf-examples.zip) into a fresh directory. From the directory containing `examples`, run the following commands. Copy the absolute path that `pwd` prints.
+
+```sh
+cd examples/journey
+pwd
+command -v miniperf
+miniperf mcp --help
+node debug-fixture.mjs
+```
+
+Leave this terminal running. The fixture listens on `http://127.0.0.1:8080`. Keep that address consistent in the client configuration and test. In another terminal, open the same directory.
+
+Choose one configuration below. Start with read-only access. Replace `/absolute/path/to/examples/journey` with the directory you copied. Use the absolute path to the MiniPerf executable if the client doesn’t inherit your shell’s PATH.
+
+### Codex
+
+Add this entry to `~/.codex/config.toml` and start a fresh session. See [Codex MCP configuration](https://developers.openai.com/codex/mcp/).
+
+```toml
+[mcp_servers.miniperf]
+command = "miniperf"
+args = ["mcp", "--workspace", "/absolute/path/to/examples/journey"]
+```
+
+### Claude Code, Cursor, or Antigravity
+
+For [Claude Code](https://code.claude.com/docs/en/mcp), save this JSON as `mcp.json` and launch `claude --strict-mcp-config --mcp-config ./mcp.json`. For Cursor, merge the server entry into your client’s MCP settings. For [Antigravity CLI](https://antigravity.google/docs/cli/mcp/), merge it into `~/.gemini/config/mcp_config.json`. Preserve existing servers.
+
+```json
+{
+  "mcpServers": {
+    "miniperf": {
+      "command": "miniperf",
+      "args": ["mcp", "--workspace", "/absolute/path/to/examples/journey"]
+    }
+  }
+}
+```
+
+Ask your agent to verify the connection.
+
+> Use only MiniPerf MCP tools. Read miniperf://capabilities and list the available tools. Validate debug.yaml with project_validate. Report any diagnostics. Do not edit files or send requests.
+
+Expect `writesEnabled` and `trafficControl` to be false and the project to validate. If your client doesn’t expose resources, use its tool list and validation result. The server also offers `miniperf://skill` and `miniperf://tools` for operating guidance. The live tool list reflects the startup flags. Some listed tools still enforce permissions at call time.
+
+## Allow writes and one local destination
+
+The rest of the walkthrough requires a client with interactive MCP form elicitation. This lets the server ask for approval. If the client doesn’t display the form, use a client that supports it or keep the session read-only.
+
+Replace the existing `args` array with the following array and reconnect. Keep the same absolute workspace. This grants permission to request writes and local HTTP runs. Browser debugging has a separate flag.
+
+```json
+[
+  "mcp", "--workspace", "/absolute/path/to/examples/journey",
+  "--allow-writes", "--allow-local-run", "http://127.0.0.1:8080"
+]
+```
+
+Check for `writesEnabled: true`, `trafficControl: true`, and the `journey_debug` tool. Tell your agent to use only MiniPerf tools and wait for approval before each change or run. The server’s workspace boundaries apply to MiniPerf calls. Restrict any separate shell and file tools in the client too.
+
+## Create and run a failing test
+
+Give your agent this prompt. The missing endpoint is deliberate.
+
+> Create smoke.yaml with project_create using exactly the YAML below. Validate the saved file, then call journey_compile for an offline preview. Ask me before using journey_debug. Stop after the first failed request and report the step and HTTP status.
+
+```yaml
+# Use a missing route to practice failure diagnosis before approving a repair.
+scenarios:
+  smoke:
+    steps:
+      - request: {url: "http://127.0.0.1:8080/missing", status: 200}
+```
+
+Review the new filename and destination. Declining creation leaves the workspace unchanged. Creation accepts a new journey at the workspace root. If `smoke.yaml` already exists, use a fresh name throughout. Validation and compilation preview produce no traffic.
+
+For clients that show tool calls, these JSON objects are the `tools/call` parameters. Each call is separate. The first passes YAML as a string.
+
+```json
+{"name":"project_create","arguments":{"path":"smoke.yaml","content":"scenarios:\n  smoke:\n    steps:\n      - request: {url: \"http://127.0.0.1:8080/missing\", status: 200}\n"}}
+```
+
+```json
+{"name":"project_validate","arguments":{"path":"smoke.yaml"}}
+```
+
+```json
+{"name":"journey_compile","arguments":{"path":"smoke.yaml"}}
+```
+
+```json
+{"name":"journey_debug","arguments":{"schemaVersion":"1.0.0","path":"smoke.yaml"}}
+```
+
+Approve one GET to `/missing`. Expect `failedStep: 1` and `samples[0].responseCode` equal to `"404"`. The fixture terminal should log one request. The debugger permits up to ten GET attempts including retries at the approved loopback origin. Redirects, cookies, browser actions, external tools, and inference are outside this HTTP profile.
+
+## Preview a repair and verify the result
+
+The fixture serves a reader at `/user.json`. Ask the agent to repair the URL while keeping the status assertion.
+
+> Use project_preview to change only /missing to /user.json. Show me the diff and validation result. Wait for my confirmation. Apply exactly the reviewed content with project_apply and run journey_debug again with approval. Compare both outcomes.
+
+```json
+{"name":"project_preview","arguments":{"path":"smoke.yaml","content":"scenarios:\n  smoke:\n    steps:\n      - request: {url: \"http://127.0.0.1:8080/user.json\", status: 200}\n"}}
+```
+
+Check `valid: true`. For `project_apply`, pass the identical `path` and `content`, the returned `baseDigest` and `previewId`, and `confirmed: true` after review. Approve the client form separately. A changed file, changed proposal, consumed preview, or new server session requires a fresh preview.
+
+Repeat the same `journey_debug` request. Expect `passed: true` and response code `"200"`. Check that the fixture logged exactly one new GET to `/user.json`.
+
+## Step through the browser
+
+Install Google Chrome. For this read-only debugging session, replace the server arguments and reconnect.
+
+```json
+[
+  "mcp", "--workspace", "/absolute/path/to/examples/journey",
+  "--allow-browser-debug", "http://127.0.0.1:8080"
+]
+```
+
+Ask your agent to use the included `debug.yaml` fixture.
+
+> Start journey_debug_start for debug.yaml. Step once to fetch the reader and once to load the profile. At each pause show me the step number, selector match count, and variable names and types. Use journey_debug_snapshot before and after the click. Then resume and report the final assertions.
+
+```json
+{"name":"journey_debug_start","arguments":{"schemaVersion":"1.0.0","path":"debug.yaml"}}
+```
+
+After approval the session pauses before step 1. Keep the returned `sessionId`. Every call below includes `schemaVersion: "1.0.0"` and that session ID.
+
+| Tool | Additional fields | What to check |
+| --- | --- | --- |
+| `journey_debug_control` | Latest `revision`, `command: "step"` | Dispatch one step, then poll status. |
+| `journey_debug_status` | None | Wait for `paused` or a terminal state. Use the new revision for the next command. |
+| `journey_debug_snapshot` | Latest paused `revision` after navigation | Check visibility, selector matches, and whether the details element expanded. |
+| `journey_debug_control` | Latest `revision`, `command: "resume"` or `"cancel"` | Continue to completion or stop, then poll status. |
+
+The first GET extracts `reader`. The click expands the profile. Two compiled assertions check the heading and displayed name. Snapshots omit text and values. The session expires after two minutes. Start a new approved session if it expires. This profile handles static pages with scripts disabled. Live AI requires a separate evaluator grant.
+
+## Run a small load test
+
+With the original `--allow-local-run` configuration, install k6 and save this separate file as `load.yaml` in the workspace using your editor. The `project_create` tool accepts native journeys only. Keep the fixture running.
+
+```yaml
+# A small load test lets the agent preview the traffic budget before execution.
+execution:
+  - executor: k6
+    scenario: smoke
+    concurrency: 1
+    iterations: 6
+    cohortControl: {maxVus: 2}
+scenarios:
+  smoke:
+    requests:
+      - http://127.0.0.1:8080/user.json
+```
+
+Call `run_review` with `{"schemaVersion":"1.0.0","path":"load.yaml"}`. Inspect the URL, request count, and worker ceiling. The review sends no traffic. Within five minutes, call `run_start` with the same schema version, `reviewId`, and the `planDigest` from `plan.planDigest`. Approve the form. Poll `run_status` with the schema version, returned `runId`, and same digest. Keep the stdio session open until the process exits.
+
+If k6 is outside the trusted search path, set `MINIPERF_K6_PATH` to its absolute executable path in the server environment. When finished, restore the read-only configuration, disconnect, and stop the fixture with Ctrl+C.

@@ -1,3 +1,6 @@
+# Build a fresh URL before each loop pass
+# Before each pass, catalog.link combines the example origin with book 17 or 23 and
+# saves detail. The body uses loop.first to select the expected URL.
 version: 1
 tools:
   catalog: ./catalog.mjs

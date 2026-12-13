@@ -1,3 +1,7 @@
+# Read an MCP resource through a named tunnel
+# The warehouse server expects version 1.0.0 at /mcp through the stock tunnel. The
+# policy function pins one resource URI. The scenario reads it directly and through
+# an AI instruction.
 version: 1
 mcp:
   servers:

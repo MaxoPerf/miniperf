@@ -1,0 +1,9 @@
+{
+  "examples/monitoring/books.yaml": {
+    "title": "Correlate a slow request with target metrics",
+    "why": "Learn to separate a slow target from a saturated load generator. A local bookstore introduces a five-second period of higher latency.",
+    "read": "Two k6 users request Books for twelve seconds. Local samples describe the generator. Graphite reports delay and active requests at the application.",
+    "verify": "Start the monitoring fixture first. Compare the 450 ms delay window with the Books transaction series, then check for recovery to about 80 ms.",
+    "command": "cd examples/monitoring\nminiperf -n books.yaml\nnode timeline.mjs books-results"
+  }
+}

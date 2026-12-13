@@ -1,3 +1,7 @@
+# Trace instructions from the workspace into a flow
+# Workspace guidance comes from style.md. The project requests English, the
+# scenario selects the catalog and the call requests one copy. The call sets
+# compiled mode for reserve.yaml.
 version: 1
 workspace:
   directives: [{file: style.md}]

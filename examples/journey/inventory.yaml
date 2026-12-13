@@ -1,3 +1,7 @@
+# Call a warehouse tool directly and through AI
+# The warehouse server runs warehouse.mjs over stdio. The inventory namespace
+# exposes lookup with a sku argument. The AI step explicitly lists
+# inventory.lookup.
 version: 1
 mcp:
   servers:

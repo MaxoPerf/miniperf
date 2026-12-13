@@ -1,3 +1,6 @@
+# Rename outputs across nested flows
+# The inner call loads catalog-entry.yaml relative to this file. Its save mapping
+# renames id to book and format to media. A second request checks for Reserve book.
 outputs: [book, media]
 steps:
   - use: ./catalog-entry.yaml

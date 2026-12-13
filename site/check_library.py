@@ -1,27 +1,52 @@
 """Verify the reference advertised to readers and agents after a site build."""
 from pathlib import Path
-import subprocess, sys
+import json,subprocess,sys,zipfile
+from urllib.parse import unquote,urlsplit
 from html.parser import HTMLParser
 
-class Catalog(HTMLParser):
-    def __init__(self):
+class Page(HTMLParser):
+    def __init__(self,path):
         super().__init__()
-        self.entries = []
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == 'a' and 'data-source' in attrs:
-            self.entries.append((attrs['data-source'], attrs['href']))
+        self.entries=[]
+        self.ids=set()
+        self.links=[]
+        self.feed(path.read_text())
+    def handle_starttag(self,tag,attrs):
+        attrs=dict(attrs)
+        if 'id' in attrs:self.ids.add(attrs['id'])
+        if tag=='a' and 'data-source' in attrs:self.entries.append((attrs['data-source'],attrs['href']))
+        for key in ('href','src'):
+            if key in attrs:self.links.append(attrs[key])
 
-site = Path(sys.argv[1])
-expected = subprocess.check_output(['git', 'ls-files', 'docs', 'examples', 'agent-skill', 'packages/sdk/README.md'], text=True).splitlines()
-catalog = Catalog()
-catalog.feed((site/'library/index.html').read_text())
-assert sorted(name for name, _ in catalog.entries) == expected
-assert len(set(path for _, path in catalog.entries)) == len(expected)
-guide = (site/'docs.html').read_text()
-agents = (site/'llms.txt').read_text()
-for name, path in catalog.entries:
-    assert (site/'library'/path).is_file(), name
-    assert 'library/'+path in agents, name
-    assert 'library/'+path in guide, name
-print(f'Verified {len(expected)} references in the static library, docs search and agent index.')
+site=Path(sys.argv[1]).resolve()
+expected=set(subprocess.check_output(['git','ls-files','docs','examples','agent-skill','packages/sdk/README.md'],text=True).splitlines())
+pages={f:Page(f) for f in site.rglob('*.html')}
+catalog=pages[site/'library/index.html'].entries
+assert expected<={name for name,_ in catalog},expected-{name for name,_ in catalog}
+assert len(set(path for _,path in catalog))==len(catalog)
+agents=(site/'llms.txt').read_text()
+search=json.loads((site/'assets/search.json').read_text())
+assert {entry['href'] for entry in search}=={str((site/'library'/file).resolve().relative_to(site)) for _,file in catalog}
+with zipfile.ZipFile(site/'assets/miniperf-examples.zip') as archive:
+    for name,file in catalog:
+        path=(site/'library'/file).resolve()
+        assert path in pages,name
+        assert 'library/'+path.name in agents,name
+        assert path.with_suffix('.md').is_file(),name
+        if name.endswith(('.yaml','.yml')):
+            assert archive.read(name)==Path(name).read_bytes()==path.with_suffix('.txt').read_bytes(),name
+            assert 'data-motion=' in path.read_text(),name
+errors=set()
+for path,page in pages.items():
+    for href in page.links:
+        url=urlsplit(href)
+        if url.scheme or url.netloc:continue
+        dest=(path.parent/unquote(url.path)).resolve() if url.path else path
+        if dest.is_dir():dest/='index.html'
+        if not dest.is_file() or not dest.is_relative_to(site):
+            errors.add((path.name,href))
+        elif url.fragment and dest in pages and unquote(url.fragment) not in pages[dest].ids:
+            errors.add((path.name,href))
+for path,href in sorted(errors):print(path,'→',href)
+assert not errors,len(errors)
+print(f'Verified {len(catalog)} entries, {len(pages)} HTML pages, example downloads, search and Markdown.')

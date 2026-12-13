@@ -1,0 +1,18 @@
+# Resize a JMeter test while recycling its data
+# The books execution starts one reader, sets a 30-second hold and allows up to four
+# virtual users. The CSV source loops so new requests can keep using atlas and novel.
+execution:
+  - executor: jmeter
+    scenario: books
+    concurrency: 1
+    holdFor: 30s  # Give the operator time to change the target.
+    liveControl:
+      maxVus: 4
+scenarios:
+  books:
+    dataSources:
+      - path: items.csv
+        loop: true  # Recycle both books for the full duration.
+    requests:
+      - url: http://127.0.0.1:8787/?item=${item}
+        label: Find book

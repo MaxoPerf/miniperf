@@ -1,3 +1,7 @@
+# Compare an API response with a browser profile
+# The request extracts reader from $.name. Opening the profile and clicking summary
+# reveals a paragraph. storeText saves displayed. The profile instruction contains
+# separate heading and reader assertions.
 version: 1
 scenarios:
   profile:

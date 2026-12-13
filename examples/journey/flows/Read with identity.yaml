@@ -1,3 +1,6 @@
+# Declare separate text and secret flow inputs
+# This flow declares TITLE as a string and PASSWORD as a secret. The request sends
+# them in X-Title and X-Reader. The caller in named.yaml supplies both arguments.
 parameters:
   TITLE: string
   PASSWORD: secret

@@ -1,3 +1,7 @@
+# Reuse a reservation with its own guidance
+# The flow adds Check status to the caller’s directives. The submit instruction
+# identifies #reserve explicitly and the text assertion checks the status ID with
+# an output fallback.
 directives: [Check status]
 steps:
   - id: submit

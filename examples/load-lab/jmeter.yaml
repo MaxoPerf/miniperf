@@ -1,0 +1,17 @@
+# Generate a two-request JMeter workload
+# One thread runs two iterations. The header in items.csv defines item and the
+# request inserts it into the query string. The data source stops at the end of the
+# file.
+execution:
+  - executor: jmeter
+    scenario: books
+    concurrency: 1  # One reader visits both books in order.
+    iterations: 2
+scenarios:
+  books:
+    dataSources:
+      - path: items.csv
+        loop: false  # Stop this thread at the end of the file.
+    requests:
+      - url: http://127.0.0.1:8787/?item=${item}  # Column name from the header.
+        label: Find book

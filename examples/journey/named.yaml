@@ -1,3 +1,7 @@
+# Pass a quoted title and a secret to a flow
+# The first “with” belongs to Read with identity. The next one introduces the
+# arguments. Quotes keep New, with notes together. The unquoted secret reference
+# binds PASSWORD to READER.
 version: 1
 scenarios:
   browse:

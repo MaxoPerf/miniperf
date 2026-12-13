@@ -1,0 +1,86 @@
+{
+  "examples/extension/guard.yaml": {
+    "title": "Check a catalog fingerprint before measuring stock",
+    "why": "A changed input file can invalidate a comparison between two runs. Add a startup check so an unexpected catalog stops the workload before any measurements.",
+    "read": "Load run.yaml first and guard.yaml second. The stock:guard service compares the configured digest with a SHA-256 hash of the parsed catalog serialized by the plugin.",
+    "verify": "This runs the installed plugin. Use the reviewed stock-lab directory from the extension guide. Look for Catalog verified before the first read. A stale digest should produce Catalog changed.",
+    "command": "miniperf -n run.yaml guard.yaml"
+  },
+  "examples/extension/journey.yaml": {
+    "title": "Check inventory from a journey hook",
+    "why": "Use a named export from a local extension to prepare a value for each pass through a test.",
+    "read": "The catalog namespace exposes quantity from local-stock-probe. The loop binds atlas and primer to sku. Its beforeEach hook saves units and the body checks for a positive value.",
+    "verify": "This grants local code execution. Review and install the plugin in stock-lab and run miniperf compile journey.yaml there first. Expect one completed iteration with zero failures for atlas and primer.",
+    "command": "miniperf run journey.yaml --frozen --trust-tools --json"
+  },
+  "examples/extension/run.yaml": {
+    "title": "Measure local file reads with a custom executor",
+    "why": "A performance sample can represent work that never touches a network. Here the executor measures catalog reads and reports each one as a transaction.",
+    "read": "The plugins list names the installed npm package. The executor name combines the manifest ID stock with the contribution lookup. The params select atlas and request three reads.",
+    "verify": "This executes local plugin code and writes results. Follow the extension guide to review and install local-stock-probe in stock-lab, then run there. Expect three Read catalog transactions.",
+    "command": "miniperf -n run.yaml"
+  },
+  "examples/load-lab/gatling.yaml": {
+    "title": "Feed a generated Gatling test from a CSV file",
+    "why": "A successful HTTP response can still contain the wrong item. Compare each response with the book ID that generated its request.",
+    "read": "Two users make three passes each. The feeder cycles through items.csv and Gatling substitutes the item column in both the URL and the literal HTML assertion. The scenario disables caching.",
+    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Use a JDK and the populated offline Gatling 3.13.5 Maven bundle from the guide. Expect six lookups. Each must return 200 and show the selected item.",
+    "command": "miniperf -n -o settings.artifactsDir=gatling-out examples/load-lab/gatling.yaml"
+  },
+  "examples/load-lab/jmeter-live.yaml": {
+    "title": "Resize a JMeter test while recycling its data",
+    "why": "Keep a small catalog busy long enough to observe changes in active readers without running out of input rows.",
+    "read": "The books execution starts one reader, sets a 30-second hold and allows up to four virtual users. The CSV source loops so new requests can keep using atlas and novel.",
+    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Use Java and a Linux terminal. MiniPerf can download JMeter and the concurrency plugins on first use. Change the target while the timer is active and watch the Find book samples continue.",
+    "command": "miniperf examples/load-lab/jmeter-live.yaml"
+  },
+  "examples/load-lab/jmeter-script.yaml": {
+    "title": "Keep the workload definition in a JMX file",
+    "why": "Reuse a JMeter plan that already specifies how many threads to run and where each request gets its input.",
+    "read": "The YAML selects JMeter and points the books scenario at books.jmx. That file defines one Reader thread, two loops and a CSV Data Set that stops the thread at the end of items.csv.",
+    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Use Java and keep items.csv beside books.jmx. MiniPerf can download JMeter on first use. Expect one atlas lookup and one novel lookup.",
+    "command": "miniperf -n -o settings.artifacts-dir=./artifacts/jmeter-script examples/load-lab/jmeter-script.yaml"
+  },
+  "examples/load-lab/jmeter.yaml": {
+    "title": "Generate a two-request JMeter workload",
+    "why": "Use a short YAML request list to send each book ID once and make the input order easy to inspect.",
+    "read": "One thread runs two iterations. The header in items.csv defines item and the request inserts it into the query string. The data source stops at the end of the file.",
+    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Install Java and keep items.csv beside the YAML. MiniPerf can download JMeter on first use. Check the server log for atlas followed by novel.",
+    "command": "miniperf -n -o settings.artifacts-dir=./artifacts/jmeter examples/load-lab/jmeter.yaml"
+  },
+  "examples/load-lab/k6-live.yaml": {
+    "title": "Change the size of a generated k6 test",
+    "why": "Use a single fixed lookup to observe the effect of resizing without introducing a second request or a changing data source.",
+    "read": "The books scenario lists one request for atlas. MiniPerf generates the controlled k6 scenario. The execution starts at one user, caps the target at four and holds for 30 seconds.",
+    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Use a Linux terminal. MiniPerf can download k6 on first use. Raise the target and compare the active user count with the rate of Find book samples.",
+    "command": "miniperf examples/load-lab/k6-live.yaml"
+  },
+  "examples/load-lab/k6.yaml": {
+    "title": "Drive a k6 script with YAML load settings",
+    "why": "Keep assertions and data selection in JavaScript while changing the workload size from the project file.",
+    "read": "The loadSource field gives YAML control of concurrency and iterations. One user makes two passes through k6.js. The script indexes items.csv with the current iteration number and checks the response body.",
+    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Review k6.js and keep items.csv beside it. MiniPerf can download k6 on first use. Look for two passing transactions, one for atlas and one for novel. The script requires every check to pass.",
+    "command": "miniperf -n -o settings.artifacts-dir=./artifacts/k6 examples/load-lab/k6.yaml"
+  },
+  "examples/load-lab/locust.yaml": {
+    "title": "Give each Locust reader a book list",
+    "why": "See how a Python user class can control data selection and request pacing while MiniPerf sets the user limit.",
+    "read": "The YAML points to book_reader.py. Each Reader starts its own cycle over items.csv and waits one second between tasks. The task marks an HTTP 200 response as failed if the requested book is missing.",
+    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Review book_reader.py and set up Locust 2.47.0 or the Python prerequisites for automatic installation. Inspect Look up book failures for mismatched content.",
+    "command": "miniperf -n -o settings.artifactsDir=locust-out examples/load-lab/locust.yaml"
+  },
+  "examples/load-lab/playwright.yaml": {
+    "title": "Run two Playwright cases in isolated processes",
+    "why": "Give each browser case a distinct place in the test file so the runner can schedule it independently.",
+    "read": "The books scenario references books.spec.cjs and a local Playwright Test command. The spec reads two CSV rows and declares a separate test for each. The caseIsolation setting gives each case its own process.",
+    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Install Playwright Test and Chromium as shown in the guide. Review books.spec.cjs before launching the browsers. Both cases should find the Books heading and their respective item names.",
+    "command": "miniperf -o settings.artifacts-dir=./artifacts/playwright examples/load-lab/playwright.yaml"
+  },
+  "examples/load-lab/selenium.yaml": {
+    "title": "Turn CSV rows into isolated Selenium cases",
+    "why": "Use pytest parameters to give each book an independent browser session and a separate test outcome.",
+    "read": "The YAML selects test_books.py and the pytest command in the local virtual environment. The script reads items.csv, starts headless Chrome for each item and checks the heading and item ID.",
+    "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Prepare the local pytest environment, Chrome and matching ChromeDriver. Review test_books.py before launching the browsers. Look for separate passing cases for atlas and novel.",
+    "command": "miniperf -o settings.artifacts-dir=./artifacts/selenium examples/load-lab/selenium.yaml"
+  }
+}

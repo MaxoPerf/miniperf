@@ -1,0 +1,10 @@
+# Keep the workload definition in a JMX file
+# The YAML selects JMeter and points the books scenario at books.jmx. That file
+# defines one Reader thread, two loops and a CSV Data Set that stops the thread at
+# the end of items.csv.
+execution:
+  - executor: jmeter
+    scenario: books
+scenarios:
+  books:
+    script: books.jmx  # The JMX owns the thread count, loops and CSV input.

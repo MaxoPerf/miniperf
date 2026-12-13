@@ -1,0 +1,13 @@
+# Drive a k6 script with YAML load settings
+# The loadSource field gives YAML control of concurrency and iterations. One user
+# makes two passes through k6.js. The script indexes items.csv with the current
+# iteration number and checks the response body.
+execution:
+  - executor: k6
+    scenario: books
+    loadSource: yaml  # MiniPerf passes the load settings to the script.
+    concurrency: 1
+    iterations: 2     # One reader makes two lookups.
+scenarios:
+  books:
+    script: k6.js     # The script reads items.csv beside it.

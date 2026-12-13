@@ -1,3 +1,6 @@
+# Debug four runtime decisions in one form
+# The /app fixture accepts sample-input. The type action enters it, act presses
+# Send, read saves status and the final AI instruction checks fixture-result.
 version: 1
 scenarios:
   demo:

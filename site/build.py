@@ -17,9 +17,12 @@ shutil.copytree('signal',out/'signal')
 lab=out/'signal/playground.html'
 revision=hashlib.sha256(lab.read_bytes()+Path('assets/checkout.json').read_bytes()).hexdigest()[:12]
 lab.write_text(lab.read_text().replace('../assets/checkout.json',f'../assets/checkout.json?v={revision}'))
-home=Path('index.html').read_text().replace('signal/playground.html',f'signal/playground.html?v={revision}')
+home=Path('index.html').read_text()
+home=re.sub(r'docs.html\?theme=signal#([a-z-]+)',lambda m:'library/examples.html' if m[1]=='examples' else 'library/guide-'+{'local-agent':'local-agents','agents':'mcp','start':'start'}.get(m[1],m[1])+'.html',home)
+home=home.replace('href="library/guide-start.html">Docs','href="docs.html">Docs')
+home=home.replace('signal/playground.html',f'signal/playground.html?v={revision}')
 (out/'index.html').write_text(home)
-signal=home.replace('href="library/"','href="../library/"').replace('signal/playground.html','playground.html').replace('assets/','../assets/').replace('docs.html?','../docs.html?')
+signal=home.replace('href="library/','href="../library/').replace('href="docs.html','href="../docs.html').replace('signal/playground.html','playground.html').replace('assets/','../assets/').replace('docs.html?','../docs.html?')
 (out/'signal/index.html').write_text(signal)
 archive='maxoperf-miniperf-'+json.loads((mp/'package.json').read_text())['version']+'.tgz'
 package=mp/'release'/archive
@@ -63,7 +66,8 @@ add('runtime','Intent and execution','Choose when AI runs','Compile once for a f
 <h2>Recompile at launch</h2><p>This source requests three actions in sequence, including two separate text assertions. A launch-time compile can choose new targets. Check <a href="library/docs-journeys.html#compile-an-instruction-on-every-run">provider configuration and permissions</a> before using it.</p>'''+example('compile-on-run.yaml')+'''
 <h2>Mix fixed and live decisions</h2><p>The two layouts swap positions. A model picks the red cover at runtime and a frozen step reserves the book. <a href="library/docs-journeys.html#compile-through-runtime-ai-steps">Follow the full example →</a></p>'''+example('mixed.yaml'))
 add('selectors','Intent and execution','Repeat checks and try fallback selectors','Put checks in an ordered list. Within each check, list alternate locators in priority order.','''
-<p>With the library fixture running, this project checks two different elements. If the ID no longer identifies the status, the first check can use the CSS selector. The second check runs independently.</p>'''+code('''version: 1
+<p>With the library fixture running, this project checks two different elements. If the ID no longer identifies the status, the first check can use the CSS selector. The second check runs independently.</p>'''+code('''# Try locators in order within one check. Repeat assertText for another check.
+version: 1
 scenarios:
   reserve:
     browser: chrome
@@ -90,125 +94,18 @@ add('cloud','Build and extend','Move a project to MaxoPerf','Use MiniPerf for lo
 <h2>Approve a new remote copy</h2><p>Replace REVISION with the exact local hash you reviewed. This stores a source copy. Launching managed workers is a separate operation with its own review. A cloud runner needs a reachable target or a configured tunnel to access a private site.</p>'''+code('miniperf cloud push examples/journey/miniperf.yaml "${target[@]}" --apply --revision REVISION --base new')+'''
 <p><a href="library/docs-journeys.html#exchange-projects-with-maxoperf">Register, launch and inspect results →</a></p><p><a href="library/docs-journeys.html#exchange-projects-with-maxoperf">MaxoPerf CLI and migration guide →</a></p>''')
 add('performance','Intent and execution','Run an API load test','Try a minute of traffic against the local library. Give each virtual reader a distinct request header.', '<p>Start the <a href="#start">example server</a> first. Set the initial concurrency to two, the concurrency limit to four and the target arrival rate to eight per second.</p>'+example('resize.yaml')+code('miniperf plan examples/journey/resize.yaml\nminiperf run examples/journey/resize.yaml --json')+'<p>Compare the completed iterations with the target. Look for errors and latency changes before increasing concurrency. Only run load against systems you own or have permission to test.</p>')
-samples={'AI and replay':'checkout forest forest-agent miniperf compile-on-run live live-loop free-runtime providers guidance debug-ai reviewed-form', 'Browser and API':'browsers elements resize inventory mixed page-script reserve lookup named', 'Data and shared state':'cities datasets outputs quoted-fields shared-workers state counter stock', 'Extensions and deployment':'sdk-hooks loop-hooks tunnel managed-reservation'}
-body='<p><a download href="assets/miniperf-examples.zip">Download projects and supporting files ↓</a> · <a href="library/examples.html">All source files</a></p><p>Use the <a href="#preview">preview build</a> and keep each YAML file beside its supporting files. Start with the <a href="#start">local fixture</a>. Review tools, network destinations and <a href="#runtime">model settings</a> before running. Some examples require credentials or cloud access.</p><input id="filter" type="search" placeholder="Filter by filename or YAML key" aria-label="Filter examples">'
-for group,names in samples.items():
- body+='<section><h2>'+group+'</h2>'
- for n in names.split():
-  f=n+'.yaml'
-  body+='<details><summary>'+f+'</summary>'+example(f)+code('miniperf plan examples/journey/'+f)+'</details>'
- body+='</section>'
-add('examples','Reference','Explore 33 YAML examples','Open a project to read its source and copy the command to inspect its plan.',body)
-add('internals','Reference','Inside MiniPerf','Trace a journey from its source to the worker that reports the results.', '<h2>Follow a run</h2><p><a href="library/docs-journey-internals.html">Runner internals</a> · <a href="library/docs-journeys.html">Journey reference</a></p><h2>Connect tools</h2><p><a href="library/docs-assistants.html">Agent setup</a> · <a href="library/agent-skill-references-tools.html">MCP operations</a> · <a href="library/docs-inference-providers.html">Inference providers</a></p><h2>Browse the complete collection</h2><p><a href="library/">Developer library →</a></p>')
-
-def guide(source):
- parts=source.split('\n',1)[1].split('```')
- return ''.join(code(x.split('\n',1)[1]) if i%2 else markdown.markdown(x,extensions=['tables']) for i,x in enumerate(parts))
-guideText=(mp/'docs/local-agents.md').read_text()
-(out/'local-agents.md').write_text(guideText.replace('../examples/journey/forest-agent.yaml','assets/forest-agent.yaml').replace('../examples/journey/forest.yaml','assets/forest.yaml').replace('journeys.md#','library/docs-journeys.html#').replace('assistants.md#','library/docs-assistants.html#'))
-for f in ['forest.yaml','forest-agent.yaml','forest.svg']:shutil.copy(files/f,out/'assets'/f)
-add('local-agent','Build and extend','Compile and evaluate with your agent','Connect Codex, Claude Code, Cursor or agy to MiniPerf. Try the same agent in both phases or pair a compiler with a visual evaluator.', '<p><a download href="assets/miniperf-examples.zip">Download the examples and server ↓</a> · <a href="local-agents.md">Markdown guide</a></p>'+guide((out/'local-agents.md').read_text()).replace('href="assets/forest.yaml"','href="#forest"').replace('href="assets/forest-agent.yaml"','href="#forest-agent"')+'<h2 id="forest-agent">Full combined test</h2>'+example('forest-agent.yaml'))
-pages['local-agent']['body']=pages['local-agent']['body'].replace('href="#forest-agent"','href="assets/forest-agent.yaml"')
-pages['agents']['body']='<p><a href="#local-agent">Use your agent as the MiniPerf compiler and runtime evaluator →</a></p>'+pages['agents']['body']
 add('forest','Intent and execution','Check a book cover with AI','Run the Visual AI example in Chrome. A live visual assertion checks the artwork even when the book title stays the same.', '''<div class="forest"><img src="assets/forest.svg" width="160" height="213" alt="Pacific Trails with evergreen trees, a sun and a winding river"><p>“Ensure page shows a picture of a book with a forest cover”</p></div>
-<h2>Start the fixture</h2><p><a href="assets/miniperf-examples.zip" download>Download the examples ↓</a> and unpack them. Install Chrome, MiniPerf and an image-capable agent CLI. <a href="#local-agent">Connect and probe your agent</a> before sharing a screenshot. In one terminal run</p>'''+code('node examples/journey/server.mjs')+'''<h2>Read the test</h2><p>Open <code>examples/journey/forest.yaml</code>. Navigation is fixed. The second step asks the evaluator for a new decision on every run.</p>'''+example('forest.yaml')+'''<h2>Evaluate in Chrome</h2><p>In a second terminal, use the same directory. With Cursor signed in, run</p>'''+code('miniperf run examples/journey/forest.yaml --runtime-provider cursor --json')+'''<p>To try a negative case, replace the illustration in the unpacked <code>examples/journey/forest.svg</code> with a plain book cover and rerun. Inspect the visual verdict. Restore the original artwork and stop the server with Ctrl+C.</p><p><a href="#local-agent">Add a compiled reservation and replay it with a live evaluator →</a></p>''')
-for key in ['ai','runtime']:pages[key]['body']='<p><a href="#local-agent">Use your installed agent for this step →</a> · <a href="#forest">Try the forest cover example</a></p>'+pages[key]['body']
-
+<h2>Start the fixture</h2><p><a href="assets/miniperf-examples.zip" download>Download the examples ↓</a> and unpack them. Install Chrome, MiniPerf and an image-capable agent CLI. <a href="#local-agents">Connect and probe your agent</a> before sharing a screenshot. In one terminal run</p>'''+code('node examples/journey/server.mjs')+'''<h2>Read the test</h2><p>Open <code>examples/journey/forest.yaml</code>. Navigation is fixed. The second step asks the evaluator for a new decision on every run.</p>'''+example('forest.yaml')+'''<h2>Evaluate in Chrome</h2><p>In a second terminal, use the same directory. With Cursor signed in, run</p>'''+code('miniperf run examples/journey/forest.yaml --runtime-provider cursor --json')+'''<p>To try a negative case, replace the illustration in the unpacked <code>examples/journey/forest.svg</code> with a plain book cover and rerun. Inspect the visual verdict. Restore the original artwork and stop the server with Ctrl+C.</p><p><a href="#local-agents">Add a compiled reservation and replay it with a live evaluator →</a></p>''')
+for f in ['forest.yaml','forest-agent.yaml','forest.svg']:shutil.copy(files/f,out/'assets'/f)
 checkout=json.loads(Path('assets/checkout.json').read_text())
 with zipfile.ZipFile(out/'assets/maxomart-checkout.zip','w',zipfile.ZIP_DEFLATED) as z:
     z.write(files/'checkout.yaml','checkout.yaml')
     z.write(files/'maxomart.md','maxomart.md')
     z.write('assets/checkout.lock.yaml','checkout.lock.yaml')
-    z.writestr('compiled.yaml',checkout['compiled'])
+    z.writestr('compiled.yaml','# Review the ordered checkout actions and live visual check before execution.\n'+checkout['compiled'])
 shutil.copy(files/'checkout.yaml',out/'assets')
 shutil.copy(files/'maxomart.md',out/'assets')
-add('checkout','Intent and execution','From “Perform checkout” to 21 actions','Walk through one guest order on demo.maxoperf.com. The recorded Lab sends no traffic. Running this project submits one synthetic order.', '''
-<p><a href="index.html#lab">Open the Lab ↗</a> · <a href="assets/maxomart-checkout.zip" download>Download the source, lock and expanded YAML ↓</a></p>
-<h2>Start with the intent</h2><p>Four of the six steps use AI. The <code>instruction</code> says what to do. Optional <code>directives</code> guide the agent. The guest scenario shares the <a href="assets/maxomart.md">store guide</a> across all four steps. Checkout adds two short rules. With <code>data: synthetic</code>, the compiler chooses fictional form values. You supply no name, address or card details.</p>'''+example('checkout.yaml')+'''
-<h2>Do I need mode or action?</h2><p>For checkout, omit both. MiniPerf inherits <code>mode</code> and defaults to <code>auto</code>. The compiler chooses the actions. Write <code>- ai: Verify the photo shows a person facing a mountain lake.</code> The compiler can defer this judgment to a vision model. The Compiled tab shows its decision as <code>mode: runtime</code>. In runtime mode, <code>action</code> defaults to <code>assert</code>. Choose <code>act</code>, <code>type</code> or <code>read</code> explicitly for other operations. A handwritten <code>compiled</code> list already specifies what to do, so you can omit <code>action</code>. Run <code>miniperf plan checkout.yaml --explain</code> after compilation to see which checks need a runtime provider.</p>
-<h2>Read the generated sequence</h2><p>Choose <strong>Compile intent</strong> in the Lab. The coding agent mapped “Perform checkout” to 21 actions. MiniPerf validated and saved the actions in the lock. Check the generated data before running. The explicit subtotal assertion enforces the price. The photo check still uses a vision agent at runtime.</p>'''+code(checkout['compiled'],'yaml')+'''
-<h2>Replay the reviewed version</h2><p>Install the <a href="#preview">preview CLI</a> and Chrome. <a href="#local-agent">Connect an image-capable agent</a>. Unzip the download, inspect the lock, then run from the extracted directory. The photo check sends a masked screenshot to your chosen evaluator and may incur provider charges. Use only synthetic data.</p>'''+code('miniperf plan checkout.yaml\nminiperf run checkout.yaml --frozen --runtime-provider codex --json')+'''
-<p>The 21 actions replay in order. The photo judgment runs fresh each time. If the photo fails, the checkout stops. After submission the test checks the confirmation heading and saves the order ID. Check the store before retrying a failed confirmation.</p>
-<h2>Compile your own version</h2><p>Copy <code>checkout.yaml</code> and <code>maxomart.md</code> into a fresh folder so the compiler cannot reuse the lock. A new model response may differ. Review the selectors, values and single submit action before replay.</p>'''+code(checkout['commands']))
 
-pages={k:pages[k] for k in ['start','preview','ai','runtime','checkout','forest','selectors','performance','local-agent','agents','sdk','cloud','examples','internals']}
-library=out/'library'
-library.mkdir()
+from catalog import render
 revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=mp,text=True).strip()
-sources=sorted(tracked('docs')+tracked('examples')+tracked('agent-skill')+['packages/sdk/README.md'])
-links={name:re.sub('[^a-zA-Z0-9_-]','-',name.removesuffix('.md'))+'.html' for name in sources}
-def reference(path, title, body):
-    path.write_text(f'''<!doctype html><html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(title)} · MiniPerf</title>
-<style>
-body{{margin:0 auto;width:min(90%,880px);font:17px/1.65 system-ui;color:#e4e6df;background:#0d100e;overflow-wrap:anywhere;padding-bottom:80px}}
-a{{color:#d4fc46;text-underline-offset:4px}}header{{padding:22px 0;border-bottom:1px solid #454841;margin-bottom:32px;display:flex;gap:24px}}
-h1,h2,h3{{letter-spacing:-.03em;line-height:1.15;margin:1.5em 0 .6em}}pre,table{{display:block;overflow:auto;background:#181e18;padding:1em;border-radius:12px;font-size:14px}}code{{color:#daeac4}}td,th{{text-align:left;padding:.6em;border-bottom:1px solid #454841}}img{{max-width:100%}}
-</style><header><a href="../">MiniPerf.io</a><a href="../docs.html">Guides</a><a href="./">Reference</a></header>
-<main>{body}</main></html>''')
-groups={
-    'AI and browser journeys':'journeys runtime-assertion local-agents inference-providers',
-    'CLI and MaxoPerf':'distribution terminal cli-boundaries maxoperf live-control',
-    'SDK and agents':'README SKILL assistants tools',
-    'Engine and schemas':'journey-internals schemas functional-capabilities executors native-tools remote',
-    'Load tests and converters':'converters url-shorthand jmeter-csv jmeter-grpc gatling-generated dotnet-load testng-source apiritif-expressions',
-    'Results and monitoring':'results replay-jmeter-evidence phantom-phout vegeta monitoring-graphite monitoring-server-agent',
-    'Services':'services services-pip-install services-proxy-recorder services-unpacker',
-}
-catalog=[]
-def category(name):
-    if name.startswith('examples/'):
-        return 'Example projects and flows' if name.endswith(('.yaml','.yml')) else 'Example code and fixtures'
-    return next((label for label,keys in groups.items() if Path(name).stem in keys.split()),'More references')
-for name,file in links.items():
-    text=(mp/name).read_text()
-    if name.endswith('.md'):
-        def rewrite(match):
-            dest=match[1]
-            if re.match('^(?:[a-z]+:|#|/)',dest):return match[0]
-            raw,sep,fragment=dest.partition('#')
-            key=os.path.normpath(os.path.join(os.path.dirname(name),raw))
-            target=links.get(key,'https://github.com/MaxoPerf/miniperf/blob/'+revision+'/'+key)
-            return 'href="'+esc(target+sep+fragment)+'"'
-        body=markdown.markdown(text,extensions=['tables','fenced_code','toc'])
-        body=re.sub('href="([^"]+)"',rewrite,body)
-    else:
-        body='<h1>'+esc(name)+'</h1><pre>'+esc(text)+'</pre>'
-    heading=re.search(r'^# (.+)$',text,re.M) if name.endswith('.md') else None
-    title=heading[1].strip() if heading else name.removeprefix('examples/')
-    if name=='docs/functional-capabilities.json':title='Functional executor capabilities'
-    if name=='packages/sdk/README.md':title='MiniPerf extension SDK'
-    catalog.append(dict(title=title,source=name,group=category(name),href='library/'+file))
-    reference(library/file,title,body)
-
-def collection(examples):
-    title='Example sources' if examples else 'Developer library'
-    entries=[row for row in catalog if not examples or row['source'].startswith('examples/')]
-    intro='Download the complete projects to keep fixtures beside each test.' if examples else 'Find a guide, inspect the engine or open an example. Start with the quickstart for your first run.'
-    body=f'''<h1>{title}</h1><p>{intro}</p>
-    <p><a href="../docs.html#start">Quickstart</a> · <a href="../assets/miniperf-examples.zip" download>Download examples</a> · <a href="../llms.txt">Agent index</a></p>
-    <input type="search" aria-label="Search library" placeholder="Search by topic, title or filename" hidden>
-    <p role="status">{len(entries)} entries</p>'''
-    for label in [*groups,'More references','Example projects and flows','Example code and fixtures']:
-        rows=[row for row in entries if row['group']==label]
-        if not rows:continue
-        body+='<section><h2>'+esc(label)+'</h2>'
-        for row in sorted(rows,key=lambda r:r['title'].casefold()):
-            name=row['source']
-            body+=f'''<a data-source="{esc(name)}" href="{links[name]}">{esc(row['title'])}<small>{esc(name)}</small></a>'''
-        body+='</section>'
-    body+=Path('library.template').read_text()
-    reference(library/('examples.html' if examples else 'index.html'),title,body)
-collection(False)
-collection(True)
-out.joinpath('docs.html').write_text(Path('docs.template').read_text().replace('___CATALOG___',json.dumps(catalog).replace('<','\\u003c')).replace('___PAGES___',json.dumps(pages).replace('</','<\\/')))
-out.joinpath('llms.txt').write_text('# MiniPerf\n\n> Local performance and functional tests. Compile intent, inspect actions, replay the frozen plan. Live AI evaluation can vary.\n\nInstall with npm install -g @maxoperf/miniperf. Check miniperf --version and miniperf --help before using preview commands. Review external tools, costs, targets and data access with the user before execution. Never include secret values in YAML.\n\n'+''.join('- ['+v['title']+'](docs.html#'+k+'): '+v['desc']+'\n' for k,v in pages.items())+'\n## Static references\n\n- [MCP tools](library/agent-skill-references-tools.html)\n- [Local assistants](library/docs-assistants.html)\n- [Journey syntax](library/docs-journeys.html)\n- [Source projects](library/examples.html)\n- [Runner internals](library/docs-journey-internals.html)\n')
-
-with (out/'llms.txt').open('a') as f:f.write('\n- [Use installed agents for compilation and runtime](local-agents.md)\n- [Checkout source](assets/checkout.yaml) · [Store context](assets/maxomart.md) · [Reviewed lock](assets/checkout.lock.yaml)\n- [Forest test](assets/forest.yaml)\n- [Compiled reservation and live cover check](assets/forest-agent.yaml)\n')
-
-# Keep long-form references readable without client-side JavaScript.
-
-with (out/'llms.txt').open('a') as index:
-    index.write('\n## Complete library\n')
-    for row in catalog:
-        index.write(f"- [{row['title']}]({row['href']}) ({row['group']})\n")
+render(out,mp,tracked,pages,revision)

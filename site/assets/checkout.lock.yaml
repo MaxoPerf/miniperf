@@ -1,3 +1,5 @@
+# Recorded guest checkout. Compare each source hash before replay.
+# The photo uses a fresh runtime assertion. Review all checkout actions first.
 version: 1
 compiler: 1.0.0
 scenarios:

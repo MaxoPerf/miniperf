@@ -1,3 +1,6 @@
+# Compare a text assertion with a visual verdict
+# After opening /record, the scenario clicks #reserve and checks the output text.
+# The runtime assertion then asks whether Reserved is visible on the page.
 version: 1
 browser: {name: chrome}
 scenarios:

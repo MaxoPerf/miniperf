@@ -1,3 +1,7 @@
+# Limit the variables that page scripts can change
+# The first script reads and updates quantity and sets the title. storeEval saves
+# the title as summary. A later script resets quantity and deletes summary using
+# separate permissions.
 version: 1
 browser: chrome
 variables:

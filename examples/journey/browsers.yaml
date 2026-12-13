@@ -1,3 +1,7 @@
+# Set a Firefox viewport for a reservation
+# The project selects Firefox. The library scenario supplies a 720 by 800 viewport,
+# opens /record and clicks #reserve. The assertion tries the status ID before the
+# output selector.
 version: 1
 browser: firefox
 scenarios:

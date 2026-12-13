@@ -1,3 +1,6 @@
+# Resolve two buttons with the same label
+# The /choose fixture renders two Reserve buttons. The choose-edition ID lets a
+# live compiler focus on that instruction. The final assertion requires Hardcover.
 version: 1
 scenarios:
   editions:
