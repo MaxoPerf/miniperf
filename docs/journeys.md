@@ -2063,7 +2063,17 @@ node dist/cli.js run examples/journey/twins.yaml --frozen --json
 
 Expect two active AI steps, two `pinned` decisions and one completed iteration. The results group `check-reservation.status` and `check-reservation.button` under `check-reservation`. The compiler preserves locator order and makes no inference call for this action. The same applies in `auto` mode. Remove the pin before choosing `compile-on-run`.
 
-Change the first `mode` to `runtime` and repeat the plan and compile commands. The plan now identifies the compiled action as inactive. Supply an explicit runtime provider to run the test. Review what the provider will see before sharing any page. The inactive action is removed from the runtime step. A failed runtime decision ends the step without executing the saved click. Restore `compiled` and recompile to switch back. Each edit invalidates frozen replay until the lock matches again.
+### Compile an instruction on every run
+
+Choose `mode: compile-on-run` when you want a fresh resolution for each run. One instruction can produce several ordered actions. The [YAML example](../examples/journey/compile-on-run.yaml) checks the reservation and the button label together. Its [SDK example](../examples/journey/compile-on-run.mjs) uses a local compiler callback with two fixed text checks. The first tries an ID and then a CSS selector. The second uses CSS directly.
+
+Start `node examples/journey/server.mjs` and run `node examples/journey/compile-on-run.mjs` in another terminal. Look for two successful runs with `calls` increasing from 1 to 2. No model key is required. The callback runs during compilation, before the virtual users start. To decide from a live observation during each iteration, use runtime mode.
+
+Inspect the instruction and directives before sending them to any provider. A previous lock cannot authorize the next generated actions. Only use `--allow-generated` or SDK `allowGenerated: true` when you trust the compiler to produce actions for immediate execution. For frozen replay, switch to compiled mode, put the reviewed actions in the ordered `compiled` list, and compile again.
+
+### Switch a reviewed step to runtime
+
+In the [compiled example](../examples/journey/twins.yaml), change the first `mode` to `runtime` and repeat the plan and compile commands. The plan now identifies the compiled action as inactive. Supply an explicit runtime provider to run the test. Review what the provider will see before sharing any page. The inactive action is removed from the runtime step. A failed runtime decision ends the step without executing the saved click. Restore `compiled` and recompile to switch back. Each edit invalidates frozen replay until the lock matches again.
 
 | Runtime action | Supported compiled alternative | Shared data |
 | --- | --- | --- |

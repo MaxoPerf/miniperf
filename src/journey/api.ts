@@ -32,6 +32,9 @@ export function planJourney(path:string,options:PlanOptions={}) {
   return options.explain?explainProject(bundle,options.showGuidance,options.profile):summarizeProject(bundle);
 }
 
+const requiresFreshCompilation=(bundle:Project)=>
+  bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='compile-on-run'));
+
 async function prepare(bundle:Project,options:CompileSettings & {suggestions?:PageSuggestion[];tunnel?:Record<string,string>}) {
   if(options.provider&&options.compileProvider) throw Error('Choose a shared provider or separate providers');
   const compiler=options.compileProvider??options.provider;
@@ -41,6 +44,8 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   if(options.onQuestion&&!options.live) throw Error('Compiler questions require live compilation');
   if(options.sharePage&&!options.live) throw Error('--share-page requires --live');
   if(options.live&&(preview||frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
+  if(frozen&&requiresFreshCompilation(bundle))
+    throw Error('A compile-on-run instruction requires fresh compilation. For frozen replay, pin reviewed actions in compiled mode.');
   const batch=beginCompilation(bundle.file);
   const generated:string[]=[];
   const snapshots=bundle.plans.map(plan=>compilationInputs(bundle,plan));
@@ -191,7 +196,10 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   }
   const generated=await prepare(bundle,{provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env});
   if(generated.length&&!frozen&&!options.allowGenerated) {
-    throw Error('Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. Run with --frozen after review, or explicitly opt into --allow-generated.');
+    const review='Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. ';
+    if(requiresFreshCompilation(bundle))
+      throw Error(review+'Each compile-on-run instruction resolves again on the next run. Pin reviewed actions in compiled mode or explicitly allow fresh actions with --allow-generated.');
+    throw Error(review+'Run with --frozen after review, or explicitly opt into --allow-generated.');
   }
   const datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition);
   return withTunnels(bundle,tunnels,signal,options.profile,async(tunnel,signal)=>{

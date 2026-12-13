@@ -251,3 +251,19 @@ test('generated assertion lists survive frozen locks and reject side effects or 
   assert.deepEqual(validate('journey-lock','1.1.0',value),[]);
   assert.deepEqual(value.scenarios.shop.steps[0].actions,output);
 });
+
+test('compile-on-run review explains fresh approval and never recommends replaying a stale lock',async t=>{
+  const {runJourney}=await import('@maxoperf/miniperf');
+  const {file,put,options:{signal}}=await setup(t);
+  await put({id:'select',ai:{mode:'compile-on-run',instruction:'Choose cart'}});
+  let calls=0;
+  const compileProvider={compile:async()=>{calls++;return [{click:{css:'#cart'}}];}};
+  await assert.rejects(runJourney(file,{signal,compileProvider}),error=>{
+    assert.match(error.message,/compile-on-run.*--allow-generated/);
+    assert.doesNotMatch(error.message,/Run with --frozen/);
+    return true;
+  });
+  assert.equal(calls,1);
+  await assert.rejects(runJourney(file,{signal,compileProvider,frozen:true}),/compile-on-run.*frozen/);
+  assert.equal(calls,1);
+});
