@@ -200,6 +200,18 @@ test('each declared multiword journey key has both spellings in the editor and a
   assert.ok(count>100);
 });
 
+test('shared flows and standalone tool catalogs accept every applicable journey alias',async()=>{
+  const {aliasFor,normalizeFlowKeys,normalizeServerKeys,normalizeToolKeys}=await import('../dist/journey/yaml-keys.js');
+  const {$defs}=JSON.parse(await read('schemas/journey-v1.schema.json'));
+  for(const [name,normalize] of [
+    ['steps',value=>normalizeFlowKeys({steps:value})],
+    ['tool',normalizeToolKeys],
+    ['server',normalizeServerKeys],
+  ]){
+    assert.ok(checkYamlKeys({$defs,$ref:'#/$defs/'+name},aliasFor,normalize)>0,name);
+  }
+});
+
 test('declared workload control keys have equivalent spellings and reject duplicates',async()=>{
   const {workloadExecution}=await import('../dist/workload-keys.js');
   const {aliasFor}=await import('../dist/yaml-spelling.js');

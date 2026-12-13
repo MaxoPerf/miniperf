@@ -45,7 +45,7 @@ For example, `rampUp` and `ramp-up` select the same option. Reject duplicates in
 
 Resolve aliases only at known MiniPerf fields. Preserve literal user data and third-party keys, including scenario and variable names, headers, request bodies and tool arguments. A blanket recursive key conversion can change the test itself.
 
-Register each new multiword workload option at its grammar position in `src/workload-keys.ts`, including built-in reporter options. Run `npm run check:parity` after building. It walks the registered workload paths, checks dotted overrides and rejects mixed spellings in both orders. It also checks the journey and control schemas. A key read directly in an executor can escape these checks, so reviewers must verify registration against new option reads.
+Register each new multiword workload option at its grammar position in `src/workload-keys.ts`, including built-in reporter options. Run `npm run check:parity` after building. It walks the registered workload paths, checks dotted overrides and rejects mixed spellings in both orders. It also checks the journey and control schemas, shared flow steps and standalone tool and MCP server definitions. When adding a new YAML entry point, include its production normalizer in the parity suite so future keys inherit these checks. A key read directly in an executor can escape these checks, so reviewers must verify registration against new option reads.
 
 Include the following evidence in the YAML row of the PR.
 
