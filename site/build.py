@@ -13,7 +13,14 @@ out.mkdir(parents=True,exist_ok=False)
 os.chdir(site)
 shutil.copytree('assets',out/'assets')
 shutil.copytree('signal',out/'signal')
-shutil.copy('index.html',out)
+# The selected Signal prototype and canonical homepage share one source.
+lab=out/'signal/playground.html'
+revision=hashlib.sha256(lab.read_bytes()+Path('assets/checkout.json').read_bytes()).hexdigest()[:12]
+lab.write_text(lab.read_text().replace('../assets/checkout.json',f'../assets/checkout.json?v={revision}'))
+home=Path('index.html').read_text().replace('signal/playground.html',f'signal/playground.html?v={revision}')
+(out/'index.html').write_text(home)
+signal=home.replace('signal/playground.html','playground.html').replace('assets/','../assets/').replace('docs.html?','../docs.html?')
+(out/'signal/index.html').write_text(signal)
 archive='maxoperf-miniperf-'+json.loads((mp/'package.json').read_text())['version']+'.tgz'
 package=mp/'release'/archive
 shutil.copy(package,out/'assets')
