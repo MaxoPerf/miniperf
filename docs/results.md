@@ -24,6 +24,29 @@ During inspection, matching blended `succ` and `fail` counts can prove an empty 
 
 A native input that uses the literal label `COMBINED` can represent a standalone population. A named label and a literal `COMBINED` in the same one-second scope collide with the rollup key. The writer rejects that collision.
 
+## Select the input for replay
+
+Use `external-results-loader` to read an existing report. For a directory where a producer writes a new JMeter CSV, save this as `replay.yaml` and run `miniperf replay.yaml`.
+
+```yaml
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+    dataFilePattern: "reports/run-*.csv"
+    tail: true
+    waitForFile: 30s
+    resultsTimeout: 5s
+scenarios:
+  checkout:
+    dataFile: reports/archive.csv
+```
+
+The execution replaces the scenario’s input selector. Here the archive is ignored even if nothing matches. For a snapshot, use `dataFile` on the execution and omit `tail`. Both `dataFilePattern` and `data-file-pattern` refer to the same option.
+
+The reader chooses the lexically last path. Zero-pad sequence numbers so `run-10.csv` sorts after `run-09.csv`. If that file is empty the reader waits in tail mode. After choosing a nonempty file it stays on that path. Keep a paired `errorsFile` outside the pattern.
+
+In tail mode `waitForFile` bounds the wait for the first observation. After reading samples, `resultsTimeout` ends the replay when the reader stops making progress. Without tail mode, a missing input fails the snapshot immediately.
+
 ## Mixed native and replayed samples
 
 A reporter counts each live sample and each independent retained population once. Influx points identify a transaction by label and second, so matching observations from different executors share one weighted point. An independent retained `COMBINED`-only partition contributes its own interval.

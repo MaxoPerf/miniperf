@@ -39,3 +39,42 @@ test('pause, pacing and abort affect ingestion rather than the historical worklo
 test('missing historical success marker stays unknown',async t=>{
  const dir=temp(t),events=[];writeFileSync(join(dir,'x.csv'),'timeStamp,elapsed,label\n1000,2,old\n');await createReplayReader(config(dir,'x.csv')).poll(ctx(events),true);assert.equal(events[0].kind,'replay-unclassified');assert.equal(events[0].outcomeAvailability,'unavailable');
 });
+
+test('execution pattern supersedes scenario file and waits for the lexical last match',async t=>{
+  const dir=temp(t),events=[];
+  const csv=label=>'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,3,'+label+',200,OK,true\n';
+  writeFileSync(join(dir,'stale.csv'),csv('stale'));
+  const reader=createReplayReader(config(dir,undefined,{scenario:{'data-file':'stale.csv'},'data-file-pattern':'run-*.csv'}));
+  await reader.poll(ctx(events));
+  assert.deepEqual(events,[]);
+  writeFileSync(join(dir,'run-01.csv'),csv('earlier'));
+  writeFileSync(join(dir,'run-02.csv'),'');
+  await reader.poll(ctx(events));
+  assert.deepEqual(events,[]);
+  appendFileSync(join(dir,'run-02.csv'),csv('latest'));
+  await reader.poll(ctx(events),true);
+  assert.deepEqual(events.map(x=>x.label),['latest']);
+});
+
+test('missing file and unmatched glob have bounded waits independent of results timeout',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000});
+  const dir=temp(t);
+  for(const source of [{'data-file':'missing.csv'},{'data-file-pattern':'missing-*.csv'}]){
+    const loader=replayExecutors['external-results-loader'].create(config(dir,undefined,{
+      ...source,tail:true,'results-timeout':'10ms','wait-for-file':'500ms',
+    }));
+    const context=ctx([]);
+    t.mock.timers.tick(100);
+    assert.equal(await loader.check(context),false);
+    t.mock.timers.tick(401);
+    await assert.rejects(loader.check(context),/wait-for-file timeout/);
+  }
+});
+
+test('a glob cannot select the errors sidecar as the main replay source',async t=>{
+  const dir=temp(t);
+  writeFileSync(join(dir,'side.xml'),'<testResults/>');
+  const source=config(dir,undefined,{'data-file-pattern':'*.xml','errors-file':'side.xml'});
+  await assert.rejects(createReplayReader(source).poll(ctx([]),true),/errors-file must differ/);
+  assert.throws(()=>createReplayReader({...source,'data-file-pattern':'  '}),/Replay requires/);
+});

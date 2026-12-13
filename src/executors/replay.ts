@@ -37,10 +37,23 @@ export function countsUnmeasuredReplayConnect(event: SampleEvent): boolean { ret
 
 type ExchangeConsumer = (ctx:LifecycleContext, sample:JmeterSample, exchange:CapturedExchange)=>Promise<void>;
 type AssertionConsumer = (event:ReplayEvent,threadName?:string)=>void;
-export function createReplayReader(config: Obj, externalReplayCriteria = false, onExchange?:ExchangeConsumer, onAssertion?:AssertionConsumer, consolidation?:()=>JtlConsolidation, ordered?:{queue:JtlLabelOrder; includes:(label:string)=>boolean; tail:boolean;release:(ctx:LifecycleContext,final:boolean)=>Promise<void>}) {
+// File and glob are alternate selectors for one input. An execution that
+// supplies either replaces the entire scenario selector, including on replay
+// paths which validate the main input against a paired error file.
+function replayScenario(config:Obj) {
   const scenario=mapping(config.scenario,'scenario');
+  if(config['data-file']===undefined && config['data-file-pattern']===undefined) return scenario;
+  const copy={...scenario};
+  delete copy['data-file'];
+  delete copy['data-file-pattern'];
+  return copy;
+}
+
+export function createReplayReader(config: Obj, externalReplayCriteria = false, onExchange?:ExchangeConsumer, onAssertion?:AssertionConsumer, consolidation?:()=>JtlConsolidation, ordered?:{queue:JtlLabelOrder; includes:(label:string)=>boolean; tail:boolean;release:(ctx:LifecycleContext,final:boolean)=>Promise<void>}) {
+  const scenario=replayScenario(config);
   const file=config['data-file']??scenario['data-file']; const pattern=config['data-file-pattern']??scenario['data-file-pattern'];
-  if (typeof file !== 'string' && typeof pattern !== 'string') throw new Error('Replay requires data-file or data-file-pattern');
+  if (file!==undefined ? typeof file!=='string' || !file.trim() : typeof pattern!=='string' || !pattern.trim())
+    throw new Error('Replay requires data-file or data-file-pattern');
   if(typeof config.scenarioId !== 'string' || !config.scenarioId) throw new Error('Replay requires scenarioId');
   const project=typeof config.projectDir === 'string'?config.projectDir:process.cwd();
   const scenarioId=config.scenarioId, scenarioRef=typeof config.scenarioName==='string'?config.scenarioName:undefined;
@@ -184,7 +197,22 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
     async poll(ctx:LifecycleContext,final=false,firstChunkOnly=false):Promise<void> {
       if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');
       if(paused)return;
-      if(!path){ if(typeof file==='string')path=resolve(project,file); else {const matches=globSync(resolve(project,pattern as string)).sort();if(matches.length){const latest=matches.at(-1)!;if((await stat(latest)).size>0)path=latest;}} }
+      if(!path){
+        if(typeof file==='string') path=resolve(project,file);
+        else {
+          const latest=globSync(resolve(project,pattern as string)).sort().at(-1);
+          if(latest){
+            const side=config['errors-file']??scenario['errors-file'];
+            if(typeof side==='string' && resolve(project,side)===latest)
+              throw new Error('errors-file must differ from data-file');
+            try {
+              if((await stat(latest)).size>0) path=latest;
+            } catch(error) {
+              if((error as NodeJS.ErrnoException).code!=='ENOENT') throw error;
+            }
+          }
+        }
+      }
       if(!path){if(final)throw new Error('Replay input pattern matched no nonempty file');return;}
       let st;try{st=await stat(path);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT'&&!final)return;throw e;}
       if(!st.isFile())throw new Error('Replay input must be a file');
@@ -249,7 +277,7 @@ function sideError(event:SampleEvent) {
 
 export const replayExecutors: Record<string,LifecycleModule> = {
   'external-results-loader': {create(config) {
-    const settings=mapping(config,'replay execution'), scenario=mapping(settings.scenario,'scenario');
+    const settings=mapping(config,'replay execution'), scenario=replayScenario(settings);
     const errorFile=settings['errors-file']??scenario['errors-file'];if(errorFile!==undefined && (typeof errorFile!=='string'||!errorFile))throw new Error('errors-file must be a nonempty path');
     const mainFile=settings['data-file']??scenario['data-file'];if(typeof errorFile==='string' && typeof mainFile==='string' && resolve(String(settings.projectDir??process.cwd()),errorFile)===resolve(String(settings.projectDir??process.cwd()),mainFile))throw new Error('errors-file must differ from data-file');
     const scope={scenarioId:String(settings.scenarioId),scenarioRef:typeof settings.scenarioName==='string' ? settings.scenarioName : undefined,executor:'external-results-loader'};
@@ -280,7 +308,7 @@ export const replayExecutors: Record<string,LifecycleModule> = {
       ? {queue:new JtlLabelOrder(),includes:settings.jtlLabelFilter as (label:string)=>boolean,tail:settings.tail===true,release:releaseBatch} : undefined;
     const track=(ordered || settings.tail===true) && !errorFile ? ()=>timing??=new JtlConsolidation(mapping(settings.consolidationSettings,'consolidation settings')) : undefined;
     const reader=createReplayReader(settings,true,record('main'),errorFile ? assertions('main') : undefined,track,ordered);
-    const side=typeof errorFile==='string'?createReplayReader({...settings,'data-file':errorFile,'data-file-pattern':undefined,scenario:{}},false,record('side'),assertions('side')):undefined;
+    const side=typeof errorFile==='string'?createReplayReader({...settings,'data-file':errorFile,'data-file-pattern':undefined,'errors-file':undefined,scenario:{}},false,record('side'),assertions('side')):undefined;
     const groups=new Map<string,Record<string,unknown>>();let groupBytes=0;
     const tail=settings.tail===true, timeout=durationMs(settings['results-timeout']??'1s'), start=Date.now(), wait=durationMs(settings['wait-for-file']??'1s');let finished=false;
     const sideContext=(ctx:LifecycleContext):LifecycleContext=>({...ctx,async emit(event){
