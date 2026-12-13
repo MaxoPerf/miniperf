@@ -272,22 +272,33 @@ let mode='checkout',view='yaml',active=-1,timer,running=false,copyTimer;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let tourTimer,tourIndex=0,paused=reduced.matches;
 const tour=$('#tour');
+function tourSteps(){
+ const sample=samples.checkout;
+ if(mode!=='checkout'||!sample.scenes||active>=0)return;
+ return view==='compiled'?sample.actions:view==='yaml'?sample.intents:undefined;
+}
+function showTourStep(smooth){
+ const steps=tourSteps();
+ if(!steps)return;
+ const [start,end]=steps[tourIndex],code=$('#code');
+ for(const line of code.querySelectorAll('.hot'))line.classList.remove('hot');
+ for(let i=start;i<end;i++)code.children[i].classList.add('hot');
+ if(view==='compiled')$('#description strong').textContent='Step '+(tourIndex+1)+' of '+steps.length;
+ centerLine(smooth);
+}
 function syncTour(){
  clearInterval(tourTimer);
- const lines=samples.checkout.intents;
- tour.hidden=mode!=='checkout'||view!=='yaml'||!samples.checkout.scenes;
- if(tour.hidden)return;
+ const steps=tourSteps();
+ tour.hidden=!steps;
+ if(!steps)return;
  tour.querySelector('use').setAttribute('href',paused?'#go':'#pause');
  tour.querySelector('span').textContent=paused?'Play':'Pause';
- tour.setAttribute('aria-label',(paused?'Play':'Pause')+' AI instruction highlights');
+ tour.setAttribute('aria-label',(paused?'Play':'Pause')+(view==='compiled'?' compiled step':' AI instruction')+' highlights');
  if(paused||document.hidden)return;
  tourTimer=setInterval(()=>{
-  tourIndex=(tourIndex+1)%lines.length;
-  const code=$('#code');
-  code.querySelector('.hot')?.classList.remove('hot');
-  code.children[lines[tourIndex]-1].classList.add('hot');
-  centerLine(true);
- },2800);
+  tourIndex=(tourIndex+1)%steps.length;
+  showTourStep(true);
+ },view==='compiled'?1900:2800);
 }
 tour.onclick=()=>{paused=!paused;syncTour()};
 document.addEventListener('visibilitychange',syncTour);
@@ -301,7 +312,7 @@ function renderCode(){
  tourIndex=0;
  syncTour();
  const sample=samples[mode],src=sample[view];
- const hot=view==='compiled'?(sample.scenes[active]?.line??sample.expansion):view==='yaml'?(sample.lines?.[active]||sample.initial):0;
+ const hot=view==='compiled'?sample.scenes[active]?.line:view==='yaml'?(sample.lines?.[active]||sample.initial):0;
  const code=$('#code'), scroll=code.scrollTop, follow=code.dataset.view===view&&active>=0;
  if(code.dataset.view!==view)$('#copy span').textContent='Copy';
  code.dataset.view=view;
@@ -317,13 +328,15 @@ function renderCode(){
  return line;
  }));
  code.scrollTop=follow?scroll:0;
- if(mode==='checkout')centerLine(follow);
+ if(tourSteps())showTourStep(false);
+ else if(mode==='checkout')centerLine(follow);
  $$('.tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
 }
 function centerLine(smooth){
- const code=$('#code'),focus=code.querySelector('.hot');
- if(!focus)return;
- const center=focus.getBoundingClientRect().top-code.getBoundingClientRect().top+code.scrollTop-(code.clientHeight-focus.offsetHeight)/2;
+ const code=$('#code'),lines=code.querySelectorAll('.hot');
+ if(!lines.length)return;
+ const top=lines[0].getBoundingClientRect().top,bottom=lines[lines.length-1].getBoundingClientRect().bottom;
+ const center=(top+bottom-code.clientHeight)/2-code.getBoundingClientRect().top+code.scrollTop;
  code.scrollTo({top:center,behavior:smooth&&!reduced.matches?'smooth':'instant'});
 }
 new ResizeObserver(()=>{if(mode==='checkout')centerLine(false)}).observe($('#code'));
@@ -337,15 +350,20 @@ async function loadCheckout(){
   const result=await fetch('../assets/checkout.json',{signal:AbortSignal.timeout(12000)});
   if(!result.ok)throw Error();
   const data=await result.json(), raw=data.source.split('\n'), plan=data.compiled.split('\n');
-  const intents=raw.flatMap((line,i)=>/^\s*(?:- ai:|instruction:)\s+\S/.test(line)?[i+1]:[]);
-  const initial=intents[0];
-  const checkoutLine=plan.findIndex(line=>line.includes('Perform checkout'));
-  const expansion=checkoutLine<0?0:plan.findIndex((line,i)=>i>checkoutLine&&line.trim()==='compiled:')+1;
-  if(!initial||!expansion||typeof data.commands!=='string'||!data.commands.trim()||
+  const intents=raw.flatMap((line,i)=>/^\s*(?:- ai:|instruction:)\s+\S/.test(line)?[[i,i+1]]:[]);
+  // Keep the selector, expected value and timeout with their action. Ignore
+  // AI wrapper IDs and show the live photo decision in its execution order.
+  const actions=plan.flatMap((line,i)=>{
+   if(!/^\s*- (?:go|storeText):|^            - \w+:|^\s*mode: runtime$/.test(line))return [];
+   let end=i+1;
+   while(end<plan.length&&plan[end].trim()&&!/^\s*- |^\s*compiled:/.test(plan[end]))end++;
+   return [[i,end]];
+  });
+  if(!intents.length||!actions.length||typeof data.commands!=='string'||!data.commands.trim()||
      !Array.isArray(data.scenes)||data.scenes.length!==sample.steps.length||
      data.scenes.some((scene,index)=>!Number.isInteger(scene.line)||!plan[scene.line-1]?.trim()||
        !/^\.\.\/assets\/shop\/[a-z0-9_-]+\.jpg$/i.test(scene.image)||!scene.title||!scene.detail||scene.ai!==(index===2)))throw Error();
-  Object.assign(sample,{yaml:data.source,compiled:data.compiled,replay:data.commands,intents,initial,expansion,scenes:data.scenes});
+  Object.assign(sample,{yaml:data.source,compiled:data.compiled,replay:data.commands,intents,actions,scenes:data.scenes});
  }catch{
   sample.scenes=null;
  }finally{
@@ -506,7 +524,7 @@ $$('.tabs button').forEach(b=>b.onclick=()=>{
  $('#copy span').textContent='Copy';
  if(mode!=='checkout'){renderCode();return}
  if(view==='yaml'){compiled=false;move(-1);return}
- if(view==='compiled')compiled=true;
+ if(view==='compiled'){compiled=true;move(-1);return}
  move(active);
 });
 select(mode);

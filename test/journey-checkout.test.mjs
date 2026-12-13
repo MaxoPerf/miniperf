@@ -89,3 +89,44 @@ test('example directives stay short and leave reusable context in directive file
     });
   }
 });
+
+test('Signal loops through complete compiled actions and yields to manual replay',
+  {skip:!process.env.MINIPERF_TEST_CHROME,timeout:30000},async t=>{
+  const {chromium}=await import('playwright-core');
+  const browser=await chromium.launch({executablePath:process.env.MINIPERF_TEST_CHROME});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({reducedMotion:'reduce'});
+  const site=new URL('../site/',import.meta.url);
+  await page.route('**/*',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path==='/signal/playground.html'||path==='/assets/checkout.json')
+      return route.fulfill({path:new URL(path.slice(1),site).pathname});
+    return route.abort();
+  });
+  await page.clock.install();
+  await page.goto('http://127.0.0.1/signal/playground.html');
+  const tour=page.locator('#tour'),code=page.locator('#code');
+  await tour.waitFor();
+  await page.locator('#run').click();
+  assert.equal(await tour.innerText(),'Play');
+  const highlighted=()=>code.locator('.hot > span').allTextContents().then(lines=>lines.join('\n'));
+  const lab=JSON.parse(await readFile(new URL('assets/checkout.json',site),'utf8'));
+  const expected=parse(lab.compiled).scenarios.guest.steps.flatMap(step=>step.ai?.compiled??[step.ai??step]);
+  await tour.click();
+  for(const action of [...expected,expected[0]]){
+    const block=parse(await highlighted());
+    assert.deepEqual(Array.isArray(block)?block[0]:block,action);
+    await page.clock.fastForward(1900);
+  }
+  await tour.click();
+  const stopped=await highlighted();
+  await page.clock.fastForward(4000);
+  assert.equal(await highlighted(),stopped);
+  await tour.click();
+  await page.locator('.step').nth(3).click();
+  await page.clock.fastForward(4000);
+  assert.equal(await tour.isVisible(),false);
+  assert.match(await highlighted(),/cart-subtotal/);
+  await page.locator('.tabs [data-view=yaml]').click();
+  assert.match(await highlighted(),/Open Eco Handbook/);
+});
