@@ -794,12 +794,12 @@ Use [requests.yaml](../examples/mixed-load/requests.yaml) to send two GETs per i
 execution:
   - executor: k6
     scenario: library
-    load-source: yaml
+    loadSource: yaml
     concurrency: 3
     iterations: 4
 scenarios:
   library:
-    default-address: http://127.0.0.1:41417
+    defaultAddress: http://127.0.0.1:41417
     headers:
       X-Reader: demo
       X-Edition: paperback
@@ -812,17 +812,17 @@ scenarios:
           x-reader: detail
 ```
 
-**Check the load before running.** Portable generated k6 requires `load-source: yaml` on the execution and positive integer `concurrency` and `iterations`. Three users share 3 × 4 = 12 iterations. Each iteration calls both endpoints, giving 24 requests against this fixture. Omitting `load-source` keeps the older local budget of four iterations total and prevents packing. See [k6 scheduling](executors.md#count-generated-k6-requests).
+**Check the load before running.** Portable generated k6 requires `loadSource: yaml` on the execution and positive integer `concurrency` and `iterations`. Three users share 3 × 4 = 12 iterations. Each iteration calls both endpoints, giving 24 requests against this fixture. Omitting `loadSource` keeps the older local budget of four iterations total and prevents packing. See [k6 scheduling](executors.md#count-generated-k6-requests).
 
-For portable generated k6, use a URL string for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials, substitutions and execution `env`. To pack an authored k6 script instead, keep `script` in the scenario and omit `load-source` from its execution.
+For portable generated k6, use a URL string for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials, substitutions and execution `env`. To pack an authored k6 script instead, keep `script` in the scenario and omit `loadSource` from its execution.
 
 ### Share an origin across requests
 
-In portable generated JMeter, k6 and Locust scenarios, set `default-address` beside `requests` to choose one origin. The example resolves `/api/books` to `http://127.0.0.1:41417/api/books`. Changing the origin moves both requests together. Existing lists of absolute HTTP or HTTPS URLs work without `default-address`.
+In portable generated JMeter, k6 and Locust scenarios, set `defaultAddress` beside `requests` to choose one origin. The example resolves `/api/books` to `http://127.0.0.1:41417/api/books`. Changing the origin moves both requests together. Existing lists of absolute HTTP or HTTPS URLs work without `defaultAddress`.
 
 - Use a literal lowercase origin such as `https://library.example` or `http://127.0.0.1:41417`. Omit the trailing slash, path, query, fragment and credentials. Put any shared path prefix on each request.
 - Start each path with exactly one slash. An absolute URL must match the configured scheme, host and port. For example, `http://localhost:41417/books/17` uses a different host from the sample origin.
-- With `default-address`, portable projects reject `books/17`, `//other.example/books`, backslashes, fragments, dot segments such as `/books/../admin` and variable substitutions. Use literal values and omit `default-address` from script scenarios.
+- With `defaultAddress`, portable projects reject `books/17`, `//other.example/books`, backslashes, fragments, dot segments such as `/books/../admin` and variable substitutions. Use literal values and omit `defaultAddress` from script scenarios.
 
 ### Set headers for a request list
 
@@ -830,7 +830,7 @@ Generated JMeter, Locust and k6 lists accept `headers` on the scenario and on in
 
 Use public literal strings only. Anyone with the bundle can read the values. Keep names unique within each map, including case variants. Omit credentials, cookies, variable substitutions, leading whitespace and line breaks.
 
-To reuse this list with JMeter or Locust, change `executor` and remove `load-source`. JMeter runs the list four times on each thread. [Locust](#package-a-generated-locust-request-list) counts individual client requests, so the same settings allow 12 requests.
+To reuse this list with JMeter or Locust, change `executor` and remove `loadSource`. JMeter runs the list four times on each thread. [Locust](#package-a-generated-locust-request-list) counts individual client requests, so the same settings allow 12 requests.
 
 ### Run locally and preview two workers
 
@@ -866,7 +866,7 @@ Look for `plan.version` equal to 2. Read `workers[].executions[].totalIterations
 | 0 | 2 | 8 | 16 |
 | 1 | 1 | 4 | 8 |
 
-Before [managed execution](#register-and-launch-a-managed-revision), replace the loopback `default-address` with an authorized origin reachable from the workers. Review the new revision and verify that the API and worker build support generated k6 requests, scenario headers and shared origins. Local inspection starts no workers.
+Before [managed execution](#register-and-launch-a-managed-revision), replace the loopback `defaultAddress` with an authorized origin reachable from the workers. Review the new revision and verify that the API and worker build support generated k6 requests, scenario headers and shared origins. Local inspection starts no workers.
 
 ## Package JMeter requests and k6 together
 
@@ -977,7 +977,7 @@ To try the example locally, install [Locust](executors.md#run-a-locust-request-l
 ### Choose portable Locust settings
 
 - Set `executor: locust`, a unique scenario name, and positive integer `concurrency` and `iterations` on each execution. A load plan accepts up to 100 executions and 10,000 users in total. Every worker needs at least one user per scenario.
-- Give the scenario a nonempty `requests` list. Use an absolute HTTP or HTTPS URL or a [path under `default-address`](#share-an-origin-across-requests) for a GET, or a mapping with `url` and optional `method`, `label`, `body`, and `headers`. Omit credentials and fragments from URLs. Choose GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS.
+- Give the scenario a nonempty `requests` list. Use an absolute HTTP or HTTPS URL or a [path under `defaultAddress`](#share-an-origin-across-requests) for a GET, or a mapping with `url` and optional `method`, `label`, `body`, and `headers`. Omit credentials and fragments from URLs. Choose GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS.
 - Use nonblank labels, text bodies, and string header values. Keep header names unique regardless of case. Avoid leading whitespace and line breaks in values. Leave credentials, cookies, environment settings, and variable substitutions out of the project.
 - Keep Python scripts, assertions, transactions, and custom timing in a [local Locust configuration](executors.md#run-a-locust-request-list). Portable Locust accepts only generated request lists. Add JMeter and k6 as separate executions in the same load plan.
 

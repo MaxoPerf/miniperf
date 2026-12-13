@@ -2,6 +2,8 @@
 
 Live control is opt-in. The local CLI control channel applies to a supported running workload, and an acknowledgement describes what the native runner actually observed. A request can be rejected or partially applied; a requested target alone does not establish that work has drained.
 
+The MiniPerf workload wrapper accepts `holdFor` / `hold-for`, `rampUp` / `ramp-up`, `liveControl` / `live-control`, `cohortControl` / `cohort-control`, `maxVus` / `max-vus` and `pluginsDir` / `plugins-dir`. Use one spelling per option. Generated k6 workloads can also use `loadSource: yaml` and a scenario-level `defaultAddress`. Keep native scripts, tool-specific settings, headers and request bodies in their original format. Configuration files also accept `includedConfigs`, `cliAliases`, `scenarioId` and `scenarioRef`. Each engine still enforces its own limits.
+
 For a generated JMeter workload, select a positive hold period and an initial concurrency no greater than `max-vus`. The runner downloads the two pinned thread-group JARs on first use, verifies their SHA-256 digests and reuses them from the tool cache. The existing JMeter `mirror`, `proxy`, `cache-dir` and `downloads-disabled` settings apply. For a manually provisioned installation, set `plugins-dir` to an absolute directory containing `casutg-3.1.1.jar` and `cmn-0.6.jar`. The generated plan uses one instrumented concurrency thread group; imported JMX files are not eligible. On Linux the generated plan can grow and gracefully shrink. Each retiring JMeter thread finishes its current scenario iteration, including trailing requests and postprocessors. Other threads retain their variables and can continue immediately. A completed decrease reports the remaining worker IDs and requires both the admission count and the native JMeter thread count to reach the target.
 
 A concurrency target of zero drains every worker. Raising the target afterwards starts fresh sessions. A command deadline limits the wait for acknowledgement; an accepted target can still take effect as blocked requests complete. Query the actor for its latest observed state before issuing the next revision. The capability is concurrency in virtual users. The generated plan rejects a force-stop control or a pause/resume command. The run can still be interrupted through the CLI process.
@@ -11,9 +13,9 @@ execution:
   - executor: jmeter
     scenario: smoke
     concurrency: 2
-    hold-for: 30s
-    live-control:
-      max-vus: 8
+    holdFor: 30s
+    liveControl:
+      maxVus: 8
       plugins-dir: /opt/miniperf/jmeter-plugins
 scenarios:
   smoke:
@@ -34,8 +36,8 @@ execution:
   - executor: locust
     scenario: checkout
     concurrency: 1
-    hold-for: 30s
-    live-control: {max-vus: 4}
+    holdFor: 30s
+    liveControl: {maxVus: 4}
 scenarios:
   checkout: {script: checkout.py}
 ```

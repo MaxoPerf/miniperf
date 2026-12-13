@@ -160,3 +160,26 @@ test('each declared multiword journey key has both spellings in the editor and a
   walk(schema,value=>value);
   assert.ok(count>100);
 });
+
+test('declared workload control keys have equivalent spellings and reject duplicates',async()=>{
+  const {workloadExecution}=await import('../dist/workload-keys.js');
+  const {aliasFor}=await import('../dist/yaml-spelling.js');
+  const entries=JSON.parse(await read('schemas/catalog.json'));
+  const controls=entries.filter(entry=>entry.id.endsWith('-control-config'));
+  assert.ok(controls.length>=4);
+  for(const id of new Set(controls.map(item=>item.id))){
+    const latest=controls.filter(row=>row.id===id).sort((a,b)=>b.version.localeCompare(a.version,'en',{numeric:true}))[0];
+    function check(shape,wrap){
+      for(const [key,child] of Object.entries(shape.properties??{})){
+        const alias=aliasFor(key);
+        if(alias!==key){
+          assert.deepEqual(shape.properties[alias],child,id+' '+key);
+          assert.deepEqual(workloadExecution(wrap({[key]:1})),workloadExecution(wrap({[alias]:1})),id+' '+key);
+          assert.throws(()=>workloadExecution(wrap({[key]:1,[alias]:1})),/not both/);
+        }
+        check(child,value=>wrap({[key]:value}));
+      }
+    }
+    check(latest.schema,value=>value);
+  }
+});

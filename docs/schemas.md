@@ -64,6 +64,10 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | cohort-control-config | 1.0.0 | miniperf | `sha256:d3868763294017d98d5ced8a94316bd3d04e10cd539a7f04ecb1623abd0ee9b4` | Initial explicit control configuration |
 | vegeta-cohort-control-config | 1.0.0 | miniperf | `sha256:c32436ff36e0c24bbb563d77773b1e279153160e54687ba4173a12ea077e2531` | Initial explicit control configuration |
 | locust-live-control-config | 1.0.0 | miniperf | `sha256:cd0d2235784aabb9d6e40c7ce6b4f30f2c49eb32512c9ba2ee675389417a0336` | Initial explicit control configuration |
+| live-control-config | 1.1.0 | miniperf | `sha256:b485efbd782a820efd9c2400d4f21aff66d25cac9a4de1f13a13705432814d65` | Allow camelCase and kebab-case in the MiniPerf control wrapper. |
+| cohort-control-config | 1.1.0 | miniperf | `sha256:d735cf9761dee5b71d93449f11d0069150dca1730618f4a31a890ec8f4a1ff68` | Allow camelCase and kebab-case in the MiniPerf control wrapper. |
+| vegeta-cohort-control-config | 1.1.0 | miniperf | `sha256:c1927691aa3b9331374e1cc46d1b95d1ee25a5274b88ba6a0bf7a3244fbb3c7c` | Allow camelCase and kebab-case in the MiniPerf control wrapper. |
+| locust-live-control-config | 1.1.0 | miniperf | `sha256:42c92c5d15392f352f19d95cb9a745f675f432d090dea4619d6daed859848b97` | Allow camelCase and kebab-case in the MiniPerf control wrapper. |
 | scenario-kpi-untimed | 1.0.0 | miniperf | `sha256:d2519d3fa2973178fc6a65d4174ff8f60d028d694043cbe8b9d8c692411a1009` | Initial separate sidecar for outcomes with unavailable duration |
 | mcp-read-tool | 1.0.0 | miniperf-sdk | `sha256:0e2eaf439b2123b335389dfe115abd7e992c1d4e8d4d5f89d6ad7f9689806238` | Initial read-only tool metadata and scalar option schemas |
 | panel-selection | 1.0.0 | miniperf-sdk | `sha256:8f4d46f95b12af5400a09e60f32bb1c8eb5e2679da66297983da9334160597d4` | Initial versioned terminal selection with filtered counts and HDR percentiles |

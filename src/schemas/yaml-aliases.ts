@@ -1,4 +1,4 @@
-import {aliasFor} from '../journey/yaml-keys.js';
+import {aliasFor} from '../yaml-spelling.js';
 
 type Shape = Record<string, unknown>;
 

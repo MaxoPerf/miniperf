@@ -1,3 +1,4 @@
+import {workloadExecution} from '../workload-keys.js';
 import { isAbsolute } from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { durationMs } from '../plan.js';
@@ -25,6 +26,7 @@ function shape(index:number, input:unknown):string[] {
 function record(value:unknown):Obj {return value && typeof value === 'object' && !Array.isArray(value) ? value as Obj : {};}
 /** Validate pure configuration semantics; runtime verifies plugins and control registry separately. */
 export function validateLiveControlConfig(input:unknown, platform:NodeJS.Platform=process.platform):string[] {
+ try { input=workloadExecution(input); } catch(error) { return [(error as Error).message]; }
  const locust=record(input).executor==='locust';
  const errors=shape(locust?3:0,input); if(errors.length)return errors;
  const exec=record(input), scenario=record(exec.scenario), control=record(exec['live-control']);
@@ -43,6 +45,7 @@ export function validateLiveControlConfig(input:unknown, platform:NodeJS.Platfor
  return errors;
 }
 export function validateCohortControlConfig(input:unknown):string[] {
+ try { input=workloadExecution(input); } catch(error) { return [(error as Error).message]; }
  const errors=shape(record(input).executor==='vegeta'?2:1,input); if(errors.length)return errors;
  const exec=record(input), scenario=record(exec.scenario), control=record(exec['cohort-control']);
  if(scenario.script !== undefined) errors.push('Cohort control requires a generated workload');

@@ -239,6 +239,13 @@ for (const [tool, shapes] of Object.entries({...operatorSchemas,...cloudSchemas,
   }
 }
 for (const item of controlSchemas) entries.push({ ...item, owner:'miniperf', producers:['configuration authors'], consumers:['load adapter'], digest:`sha256:${createHash('sha256').update(JSON.stringify(item.schema)).digest('hex')}`, changes:'Initial explicit control configuration' });
+for (const item of controlSchemas) {
+  const schema=withYamlAliases({...item.schema,$id:'urn:miniperf:'+item.id+':1.1.0'});
+  entries.push({id:item.id,version:'1.1.0',schema,owner:'miniperf',producers:['configuration authors'],
+    consumers:['load adapter'],digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
+    changes:'Allow camelCase and kebab-case in the MiniPerf control wrapper.'});
+}
+
 const untimedSchema: Schema = { $schema:'https://json-schema.org/draft/2020-12/schema', $id:'urn:miniperf:scenario-kpi-untimed:1.0.0', title:'Scenario result with unavailable timing', type:'object', properties:{schema_version:{const:1},source_kind:{const:'kpi_timing_unavailable'},timestamp:{type:'integer',minimum:0,'x-unit':'epoch seconds'},scenario_id:str,scenario_ref:str,executor:str,label:str,sample_kind:{enum:['transaction','step','request']},step_label:str,outcome:{enum:['passed','failed_error_code','failed_assertion','unclassified']},count:{type:'integer',minimum:1},timed_count:{type:'integer',minimum:0},known_failures:{type:'integer',minimum:0},timed_sum_rt_ms:{type:'number','x-unit':'milliseconds'},timed_sumsq_rt_ms:{type:'number','x-unit':'milliseconds squared'},timed_min_rt_ms:{type:'number','x-unit':'milliseconds'},timed_max_rt_ms:{type:'number','x-unit':'milliseconds'},timed_rt_hist:{type:'object',additionalProperties:{type:'integer',minimum:1}}},required:['schema_version','source_kind','timestamp','scenario_id','scenario_ref','executor','label','sample_kind','step_label','outcome','count','timed_count','known_failures'],allOf:[{if:{properties:{timed_count:{minimum:1}}},then:{required:['timed_sum_rt_ms','timed_sumsq_rt_ms','timed_min_rt_ms','timed_max_rt_ms','timed_rt_hist']}}],additionalProperties:true};
 entries.push({id:'scenario-kpi-untimed',version:'1.0.0',owner:'miniperf',producers:['local result writer'],consumers:['local result readers'],schema:untimedSchema,digest:`sha256:${createHash('sha256').update(JSON.stringify(untimedSchema)).digest('hex')}`,changes:'Initial separate sidecar for outcomes with unavailable duration'});
 entries.push({id:'mcp-read-tool',version:'1.0.0',owner:'miniperf-sdk',producers:['MCP plugins'],consumers:['local MCP server'],
@@ -327,6 +334,7 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 export function inferVersion(id: string, value: unknown): Version {
   if (id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
+  if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
@@ -364,6 +372,7 @@ export function minimumVersion(id: string, value: unknown): Version {
     return classified ? '1.1.0' : '1.0.0';
   }
   if (id === 'native-control-registration') { const registration = value as {capabilities?: {direction?: unknown}[]} | null; return Array.isArray(registration?.capabilities) && registration.capabilities.some(item => item && item.direction !== undefined) ? '1.1.0' : '1.0.0'; }
+  if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
@@ -388,13 +397,14 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
   if (!old || !next) return ['Versions must be semver'];
   let additive = false, metadata = false, breaking = false;
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  // Compare the canonical grammar when the entire new schema is exactly its
-  // mechanically generated spelling expansion. A changed constraint, missing
-  // property or different guard must still go through the ordinary diff.
-  if (after.$id === 'urn:miniperf:journey-project:1.3.0' && before.$id !== after.$id) {
-    const base = entryFor('journey-project', '1.2.0').schema;
-    if (same(after, withYamlAliases({...base,$id:after.$id}))) {
-      after = base;
+  // Compare mechanically expanded YAML keys against the canonical grammar.
+  // Any other change to a property, guard, or constraint takes the ordinary diff.
+  const source = catalog.find(entry => entry.schema.$id === before.$id && (entry.id==='journey-project' || controlSchemas.some(item=>item.id===entry.id)));
+  if (source && before.$id !== after.$id && after.$id === 'urn:miniperf:'+source.id+':'+newVersion) {
+    const base = catalog.find(entry => entry.id === source.id && entry.version !== newVersion &&
+      same(after, withYamlAliases({...entry.schema,$id:after.$id})));
+    if (base) {
+      after = base.schema;
       additive = true;
     }
   }

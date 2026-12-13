@@ -39,11 +39,16 @@ async function fixture(t) {
   };
   async function run(name, load, settings={}) {
     const out = join(dir, name);
+    const scenario={...checkout};
+    if (load.loadSource) {
+      scenario.defaultAddress=scenario['default-address'];
+      delete scenario['default-address'];
+    }
     await writeFile(join(dir,'run.yaml'), stringify({
       settings:{'artifacts-dir':out},
       modules:{k6:{'downloads-disabled':true, ...settings}},
       execution:{executor:'k6', scenario:'checkout', iterations:2, ...load},
-      scenarios:{checkout},
+      scenarios:{checkout:scenario},
     }));
     await exec(process.execPath, [cli,'-n','run.yaml'], {cwd:dir, env, signal:t.signal});
     return out;
@@ -53,6 +58,7 @@ async function fixture(t) {
 
 // In implicit mode k6 requires at least as many shared iterations as VUs.
 for (const [name, load, total] of [
+  ['camelCase YAML', {loadSource:'yaml', concurrency:3}, 6],
   ['explicit YAML', {'load-source':'yaml', concurrency:3}, 6],
   ['implicit global', {concurrency:2}, 2],
 ]) {

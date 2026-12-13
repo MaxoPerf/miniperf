@@ -1,3 +1,4 @@
+import {workloadKeys} from './workload-keys.js';
 import { readFile, access, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -265,10 +266,11 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
         if (value === null) continue;
         if (!isMapping(value)) throw new Error('Configuration document must be a mapping');
         validateValue(value);
-        const includes = value['included-configs'];
+        const normalized = workloadKeys(value);
+        const includes = normalized['included-configs'];
         if (Array.isArray(includes)) for (const entry of includes) if (typeof entry === 'string') origins.set(entry, actualPath);
-        merge(config, value);
-        if (kind === 'file') merge(merged, value);
+        merge(config, normalized);
+        if (kind === 'file') merge(merged, normalized);
       }
       if (kind === 'file' && !isHttp(path)) searchPaths.push(dirname(path));
       sources.push({ kind, id: sourceId(actualPath) });
@@ -279,13 +281,15 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
   };
   for (const file of options.baseFilesBeforeDefaults ?? []) await load(file, 'base-file');
   if (options.defaults) {
-    validateValue(options.defaults); merge(config, options.defaults);
+    validateValue(options.defaults); merge(config, workloadKeys(options.defaults));
     sources.push({kind: 'defaults', id: 'defaults'});
   }
   for (const file of options.baseFiles ?? []) await load(file, 'base-file');
   for (const file of files) await load(file, 'file');
   for (const [index, document] of (options.generated ?? []).entries()) {
-    validateValue(document); merge(config, document); merge(merged, document);
+    validateValue(document);
+    const normalized = workloadKeys(document);
+    merge(config, normalized); merge(merged, normalized);
     sources.push({kind: 'generated', id: String(index)});
   }
   const includes: string[] = [];
@@ -302,7 +306,7 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
     if (!isMapping(aliases) || !Object.hasOwn(aliases, alias)) throw new Error(`Unknown alias ${safeLabel(alias)}. Available aliases: ${isMapping(aliases) ? Object.keys(aliases).sort().map(safeLabel).join(', ') : ''}`);
     const value = aliases[alias];
     if (!isMapping(value)) throw new Error(`Alias ${safeLabel(alias)} must be a mapping`);
-    merge(config, structuredClone(value)); sources.push({kind: 'alias', id: safeLabel(alias)});
+    merge(config, workloadKeys(structuredClone(value))); sources.push({kind: 'alias', id: safeLabel(alias)});
   }
   const literalMappings = new WeakSet<Mapping>();
   for (const [index, override] of (options.overrides ?? []).entries()) {

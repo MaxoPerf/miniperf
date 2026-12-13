@@ -1,3 +1,4 @@
+import {workloadKeys} from '../workload-keys.js';
 import {parse as parseYaml} from 'yaml';
 import {createHash} from 'node:crypto';
 import {closeSync,constants,fstatSync,lstatSync,openSync,readSync,realpathSync} from 'node:fs';
@@ -123,6 +124,7 @@ export function loadProject(source:Buffer,entry:string){
   if(!config||typeof config!=='object'||'version' in config||!Array.isArray(config.execution)||
       !config.scenarios||typeof config.scenarios!=='object'||
       !Object.values(config.scenarios).some(v=>v&&typeof v==='object'&&('requests' in v||'script' in v)))return;
+  config=workloadKeys(config);
   const scripts=new Set<string>(),names=new Set<string>();
   const invalid=():never=>{throw Error('Use named JMeter or Locust requests, a local k6 .js file or generated k6 requests with load-source: yaml. Set concurrency and iterations.');};
   const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -135,8 +137,8 @@ export function loadProject(source:Buffer,entry:string){
   }
   const executions=[];
   let users=0;
-  if(!record(config.scenarios)||Object.keys(config).some(k=>k!=='execution'&&k!=='scenarios')||
-    !config.execution.length||config.execution.length>100)invalid();
+  if(!record(config.scenarios)||!Array.isArray(config.execution)||Object.keys(config).some(k=>k!=='execution'&&k!=='scenarios')||
+    !config.execution.length||config.execution.length>100)return invalid();
   for(const row of config.execution){
     const name=row?.scenario;
     if(typeof name!=='string'||!name||name.trim()!==name||name.length>256||
@@ -151,12 +153,13 @@ export function loadProject(source:Buffer,entry:string){
     });
     names.add(name);
     const scenario=config.scenarios[name];
+    if(!record(scenario))return invalid();
     const generatedK6=row.executor==='k6'&&row['load-source']==='yaml';
     if(row['load-source']!==undefined&&!generatedK6)invalid();
     if(row.executor==='k6'&&!generatedK6){
       const path=scenario?.script;
       if(typeof path!=='string'||!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,180}\.js$/.test(path)||
-          Object.keys(scenario).length!==1)invalid();
+          Object.keys(scenario).length!==1)return invalid();
       if(row.env!==undefined)strings(row.env,true);
       scripts.add(path);
     }else{
@@ -165,7 +168,7 @@ export function loadProject(source:Buffer,entry:string){
       const engine=generatedK6?'k6':row.executor==='locust'?'Locust':'JMeter';
       if((row.executor!==undefined&&!['jmeter','locust','k6'].includes(row.executor))||
         (literal&&name.includes('${'))||row.env!==undefined||
-        !Array.isArray(scenario?.requests)||!scenario.requests.length||Object.keys(scenario).some(k=>k!=='requests'&&k!=='headers'&&k!=='default-address'))invalid();
+        !Array.isArray(scenario?.requests)||!scenario.requests.length||Object.keys(scenario).some(k=>k!=='requests'&&k!=='headers'&&k!=='default-address'))return invalid();
       if(scenario.headers!==undefined){
         strings(scenario.headers);
         literalHeaders(scenario.headers,engine);

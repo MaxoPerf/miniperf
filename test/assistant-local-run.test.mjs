@@ -44,7 +44,7 @@ test('local plan previews use normal YAML semantics and bind the workspace, exac
     scenario: smoke
     concurrency: 1
     iterations: 3
-    cohort-control: {max-vus: 2}
+    cohortControl: {maxVus: 2}
 scenarios:
   smoke:
     requests:
