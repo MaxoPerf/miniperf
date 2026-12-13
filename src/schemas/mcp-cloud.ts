@@ -73,10 +73,21 @@ export const legacyCloudReview={
       }).optional()
     })
   };
+export const cloudReviewV11={
+  input:legacyCloudReview.input.extend({schemaVersion:statusVersion}),
+  output:legacyCloudReview.output.extend({schemaVersion:statusVersion,resourceSha256:hash.optional()})
+};
+export const resourceReads=z.array(z.strictObject({
+  name:z.string().regex(/^[\w-]+(?:\.[\w-]+)+$/).max(128),
+  tunnel:z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,62}$/),
+  version:z.string().regex(/^\d+(?:\.\d+){0,3}$/).max(40),
+  worker:z.int().positive().max(10000),evidence:z.literal(0)
+})).min(1).max(32);
+const reviewVersion=z.enum(['1.0.0','1.1.0','1.2.0']);
 export const cloudSchemas={
   cloud_review:{
-    input:legacyCloudReview.input.extend({schemaVersion:statusVersion}),
-    output:legacyCloudReview.output.extend({schemaVersion:statusVersion,resourceSha256:hash.optional()})
+    input:cloudReviewV11.input.extend({schemaVersion:reviewVersion}),
+    output:cloudReviewV11.output.extend({schemaVersion:reviewVersion,resourceReads:resourceReads.optional()})
   },
   cloud_sources:{
     input:z.strictObject({...version}),

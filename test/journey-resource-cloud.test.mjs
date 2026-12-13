@@ -19,6 +19,7 @@ const registered={
   tunnelRefs:input.tunnelRefs,resourceSha256
 };
 const key='launch-cart';
+const read={name:'catalog.items',tunnel:'APP',version:'1.2.3',worker:3,evidence:0};
 
 async function fixture(t){
   const tokenEnv='MP_TEST_CLOUD_RESOURCE',previous=process.env[tokenEnv];
@@ -59,6 +60,46 @@ test('resource digest binds registration, recovered review, approval, receipt lo
     assert.equal(sent.resourceSha256,resourceSha256);
     assert.deepEqual(sent.tunnelRefs,input.tunnelRefs);
   }
+});
+
+test('response-only read summaries bind the approval but never travel in request bodies',async t=>{
+  const {state,sdk,review}=await fixture(t);
+  const resourceReads=[read,{...read,name:'catalog_v1.item-prices',version:'2.0.0.0',worker:1}];
+  state.saved={...registered,resourceReads};
+  await assert.rejects(sdk.register({...input,resourceReads}),/Invalid MiniPerf registration/);
+  const saved=await sdk.register(input);
+  assert.deepEqual(saved.test,state.saved);
+  assert.deepEqual(await sdk.review(registered.testId),saved);
+  const {confirm}=sdk.preview(saved,key);
+  const approval={key,confirm,authorizeLoad:true};
+  const changed={...saved,test:{...saved.test,resourceReads:[{...read,worker:4},resourceReads[1]]}};
+  for(const altered of [review,changed]){
+    assert.notEqual(sdk.preview(altered,key).confirm,confirm);
+    await assert.rejects(sdk.launch(altered,approval),/confirm/);
+  }
+  await sdk.status(saved,key);
+  await sdk.launch(saved,approval);
+  assert.deepEqual(state.requests.map(r=>r.action),['tests','review','receipts','runs']);
+  assert.doesNotMatch(JSON.stringify(state.requests),/resourceReads|catalog/);
+});
+
+test('read summaries require a digest, unique dotted names, reviewed tunnels and bounded metadata',async t=>{
+  const {state,sdk,review}=await fixture(t);
+  const overrides=[{name:'catalog'},{name:'a..b'},{name:'a.'+'x'.repeat(127)},{tunnel:'OTHER'},
+    {tunnel:'toString'},{version:'1.2.3.4.5'},{version:'1.x'},{version:'1'.repeat(41)},
+    {worker:0},{worker:10001},{worker:1.5},{evidence:1},{uri:'sensitive-value'}];
+  const rows=Array.from({length:33},(_,i)=>({...read,name:'catalog.item'+i}));
+  const invalid=[null,[],[read,read],rows,...overrides.map(change=>[{...read,...change}])];
+  for(const bad of [{...registered,resourceReads:[read],resourceSha256:undefined},
+    ...invalid.map(resourceReads=>({...registered,resourceReads}))]){
+    assert.throws(()=>sdk.preview({...review,test:bad},key),/Invalid MiniPerf review/);
+  }
+  state.saved={...registered,resourceReads:[{...read,uri:'sensitive-value'}]};
+  const rejected=pattern=>error=>pattern.test(error.message)&&!error.message.includes('sensitive-value');
+  await assert.rejects(sdk.review(registered.testId),rejected(/Invalid MiniPerf review/));
+  await assert.rejects(sdk.register(input),rejected(/receipt mismatch/));
+  state.saved={...registered,resourceReads:rows.slice(0,32)};
+  assert.deepEqual((await sdk.review(registered.testId)).test,state.saved);
 });
 
 test('registration rejects dropped, altered, malformed or unsolicited resource digests',async t=>{
@@ -104,10 +145,13 @@ test('cloud register and run show the exact resource digest and reject CLI overr
   await assert.rejects(cloudCommand([...register.slice(0,-1),'']),/--resource-sha256/);
   await assert.rejects(cloudCommand([...register,...digest]),/duplicate/);
   await assert.rejects(cloudCommand([...run,...digest]),/--resource-sha256/);
-  for(const command of [register,[...register,'--apply'],run]){
+  state.saved={...registered,resourceReads:[read]};
+  for(const command of [register,[...register,'--apply'],['review',...flags,'--test',registered.testId],run]){
     assert.equal(await cloudCommand(command),0);
-    assert.ok(lines.pop().includes(resourceSha256));
+    const text=lines.pop();
+    assert.ok(text.includes(resourceSha256));
+    if(command!==register)assert.match(text,/catalog\.items.*1\.2\.3.*APP.*3 static worker call sites.*0 evidence/);
   }
-  assert.deepEqual(state.requests.map(r=>r.action),['tests']);
+  assert.deepEqual(state.requests.map(r=>r.action),['tests','review']);
   assert.equal(state.requests[0].body.resourceSha256,resourceSha256);
 });

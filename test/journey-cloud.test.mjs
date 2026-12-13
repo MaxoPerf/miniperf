@@ -340,10 +340,14 @@ test('MCP cloud_review exposes only saved launch metadata and binding names with
     runtime:{originCount:1,modes:['assert'],maxDecisions:3,shareEvidence:true}
   });
   const resourceSha256='d'.repeat(64),single={region:placement.region,count:1,maxDurationMs:600000,runnerSize:'s'};
-  state.override=(req,res,send)=>send(200,{...saved,count:1,placement:single,resourceSha256});
+  const resourceReads=[{name:'cart.price',tunnel:'web-cart',version:'1.0.0',worker:2,evidence:0}];
+  state.override=(req,res,send)=>send(200,{...saved,count:1,placement:single,resourceSha256,resourceReads});
   await call('cloud_review',{testId},true);
   assert.deepEqual(await call('cloud_review',{testId,schemaVersion:'1.1.0'}),{
     ...summary,schemaVersion:'1.1.0',placement:single,resourceSha256,bindingNames:{...bindingNames,secretRefs:[]}
+  });
+  assert.deepEqual(await call('cloud_review',{testId,schemaVersion:'1.2.0'}),{
+    ...summary,schemaVersion:'1.2.0',placement:single,resourceSha256,resourceReads,bindingNames:{...bindingNames,secretRefs:[]}
   });
   for(const change of [{name:'other'},{testId:'tst-abcdef1234'},{proof:'invalid'},{provider:'private-model-response'}]){
     state.override=(req,res,send)=>send(200,{...saved,...change});
@@ -352,7 +356,7 @@ test('MCP cloud_review exposes only saved launch metadata and binding names with
   state.override=(req,res,send)=>send(403,{detail:'private-response'});
   await call('cloud_review',{testId},true);
   assert.equal(prompts.length,0);
-  assert.equal(state.calls.length,9);
+  assert.equal(state.calls.length,10);
   for(const request of state.calls){
     assert.equal(request.method,'GET');
     assert.equal(request.path,'/v1/projects/proj-1/miniperf/tests/'+testId+'/review');

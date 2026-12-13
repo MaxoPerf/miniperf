@@ -1812,7 +1812,17 @@ miniperf "${save[@]}"
 miniperf "${save[@]}" --apply
 ```
 
-With the SDK, use `await managedJourneys(scope).register({key, region, revision, workers: 1, seconds: 600, tunnelRefs, resourceSha256: approvedSha256})`. Verify `test.resourceSha256` in the saved review before authorizing a launch. Local MCP clients should request `cloud_review` with `schemaVersion: "1.1.0"`. Older clients cannot review tests with resource grants. Register again after any change.
+With the SDK, use `await managedJourneys(scope).register({key, region, revision, workers: 1, seconds: 600, tunnelRefs, resourceSha256: approvedSha256})`. Compare `test.resourceSha256` and `test.resourceReads` in the saved review with the frozen plan before authorizing a launch. Register again after any change.
+
+For example, the following entry means two places in the frozen plan read `inventory.policy` from version 1.0.0 of the MCP server through the `stock` tunnel.
+
+```json
+{"name":"inventory.policy","tunnel":"stock","version":"1.0.0","worker":2,"evidence":0}
+```
+
+The `worker` field counts static call sites. Loops, users and iterations can multiply the actual requests. The `evidence` field counts reads for AI evaluation and must be zero for this managed mode. The server derives these details from the frozen source. Leave `resourceReads` out of registration, launch and receipt requests.
+
+For local MCP, call `cloud_review` with `schemaVersion: "1.2.0"` and the saved test ID. Version 1.1.0 returns the digest alone for these reads. Version 1.0.0 rejects reviews with resource grants. When a review contains only the digest, inspect the matching frozen project to identify the resources before approval.
 
 ### Register workspace tunnels
 

@@ -141,7 +141,7 @@ values or third-party configuration. Repeat actions as separate list entries.
    Review worker reads separately from evidence sent to the evaluator.
    A matching digest grants no permission to connect, upload or execute.
    Never construct worker grants or pass supervisor environment variables
-   to a local test. Use cloud_review with schemaVersion 1.1.0 to check an approved fixed resource digest. Never infer approval from a tunnel.
+   to a local test. Use `cloud_review` with `schemaVersion: "1.2.0"` to check the fixed resource digest and reads. Never infer approval from a tunnel.
    Use `project_freeze` only with write access, the same revision, a new workspace
    directory and client confirmation. Inspect the resulting frozen revision.
    Runtime AI remains active and still needs approval. Neither tool runs a test.
@@ -378,6 +378,9 @@ and potentially spend quota. After interruption use `cloud_compile_status` with
 Pull and inspect the ready copy before registering it. Generation never starts load.
 
 Use `cloud_review` with `--allow-cloud` and the registered `testId` to recheck a saved test.
+For fixed resources compare `resourceSha256` and each `resourceReads` entry with the frozen
+plan. Check names, versions, tunnel aliases, static worker call sites and zero AI evidence
+reads. If only the digest is available, inspect that exact frozen revision before approval.
 The summary omits values, resource IDs, full origins and the launch proof. Recover the private
 review with `miniperf cloud review` before launch. Never infer approval from a saved review.
 

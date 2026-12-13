@@ -146,7 +146,7 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
     }
   }));
   server.registerTool('cloud_review',{
-    description:'Inspect a saved managed test for the configured name. Returns launch metadata and binding names. Use schemaVersion 1.1.0 for tests with a fixed MCP resource digest. Omits environment values, secret and tunnel IDs, tunnel and AI origins, provider data and launch proof. Cannot authorize a launch, write files or start a test.',
+    description:'Inspect a saved managed test for the configured name. Returns launch metadata and binding names. Use schemaVersion 1.2.0 to inspect fixed MCP resource reads and their digest. Omits environment values, secret and tunnel IDs, tunnel and AI origins, provider data and launch proof. Cannot authorize a launch, write files or start a test.',
     annotations:{readOnlyHint:true},
     inputSchema:cloudSchemas.cloud_review.input,outputSchema:cloudSchemas.cloud_review.output
   },async ({testId,schemaVersion},extra)=>exclusive(async()=>{
@@ -163,6 +163,7 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
       return {
         schemaVersion,testId,name,revision,users,estimatedVuHours,browsers,
         ...(test.resourceSha256&&{resourceSha256:test.resourceSha256}),
+        ...(schemaVersion==='1.2.0'&&test.resourceReads&&{resourceReads:test.resourceReads}),
         placement:{region,count,runnerSize,maxDurationMs,...(syncStartSeconds&&{syncStartSeconds})},
         bindingNames:{
           publicEnv:Object.keys(test.publicEnv??{}),secretRefs:Object.keys(test.secretRefs??{}),
@@ -173,7 +174,7 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
         }})
       };
     } catch {
-      throw new ReviewError('Use schemaVersion 1.1.0 for fixed resources. Review lookup failed. Check the saved test, configured destination and access.');
+      throw new ReviewError('Use schemaVersion 1.2.0 for fixed resources. Review lookup failed. Check the saved test, configured destination and access.');
     }
   }));
   if(allowCancel)server.registerTool('cloud_cancel',{

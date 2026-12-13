@@ -1,6 +1,6 @@
 import {cloudCompile} from './cloud-compile.js';
 import {cloudSources} from './cloud-sources.js';
-import {managedReceipt,captureStatus,cloudCompileSelection} from '../schemas/mcp-cloud.js';
+import {managedReceipt,captureStatus,cloudCompileSelection,resourceReads} from '../schemas/mcp-cloud.js';
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
@@ -104,12 +104,17 @@ function validResource(options:{resourceSha256?:string;tunnelRefs?:unknown;runti
 }
 const test=z.strictObject({
   runtime:runtimePolicy.optional(),publicEnv:publicBindings.optional(),secretRefs:secretReferences.optional(),tunnelRefs:tunnelReferences.optional(),
-  resourceSha256:hash.optional(),revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
+  resourceSha256:hash.optional(),resourceReads:resourceReads.optional(),
+  revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
   name:z.string(),users:count,count,placement,estimatedVuHours:z.number().nonnegative(),
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
 }).refine(r=>(!r.runtime||(!r.secretRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
   &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8)
-  .refine(r=>validResource(r,r.count));
+  .refine(r=>validResource(r,r.count))
+  .refine(r=>!r.resourceReads||(
+    !!r.resourceSha256&&unique(r.resourceReads.map(read=>read.name))&&
+    r.resourceReads.every(read=>Object.hasOwn(r.tunnelRefs??{},read.tunnel))
+  ));
 const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strictObject({
   origin:z.string(),account:z.string(),project:z.string(),name:z.string()
 }),test});
@@ -135,9 +140,11 @@ export type ManagedApproval={key:string;confirm:string;authorizeLoad:true};
 export type ManagedScope=Omit<CloudScope,'token-env'> & {tokenEnv:string};
 
 type ReviewedOptions=Pick<ManagedRegistration,'runtime'|'publicEnv'|'secretRefs'|'tunnelRefs'|'resourceSha256'>;
-function optionSummary({runtime,publicEnv,secretRefs,tunnelRefs,resourceSha256}:ReviewedOptions){
+function optionSummary({runtime,publicEnv,secretRefs,tunnelRefs,resourceSha256,resourceReads:reads}:ReviewedOptions & Pick<ManagedReview['test'],'resourceReads'>){
   return [...runtimeSummary(runtime),...publicSummary(publicEnv),...secretSummary(secretRefs),...tunnelSummary(tunnelRefs),
     ...(resourceSha256?['Resource SHA-256 · '+resourceSha256]:[]),
+    ...(reads??[]).map(({name,version,tunnel,worker,evidence})=>
+      'Resource read · '+name+' v'+version+' via '+tunnel+' · '+worker+' static worker call site'+(worker===1?'':'s')+' · '+evidence+' evidence call sites'),
     ...(runtime&&tunnelRefs?['Tunnel bindings grant no additional runtime AI origins or evidence permissions.']:[])];
 }
 function reviewedOptions({runtime,publicEnv,secretRefs,tunnelRefs,resourceSha256}:ReviewedOptions){

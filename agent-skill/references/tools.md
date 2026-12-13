@@ -268,10 +268,10 @@ Inputs · `schemaVersion*`, `action*`, `path*`, `at`
 
 ### `cloud_review`
 
-Inspect a saved managed test for the configured name. Returns launch metadata and binding names. Use schemaVersion 1.1.0 for tests with a fixed MCP resource digest. Omits environment values, secret and tunnel IDs, tunnel and AI origins, provider data and launch proof. Cannot authorize a launch, write files or start a test.
+Inspect a saved managed test for the configured name. Returns launch metadata and binding names. Use schemaVersion 1.2.0 to inspect fixed MCP resource reads and their digest. Omits environment values, secret and tunnel IDs, tunnel and AI origins, provider data and launch proof. Cannot authorize a launch, write files or start a test.
 
 Inputs · `schemaVersion*`, `testId*`
-<!-- contract c9eab0445c1d581645dac6c82673debc4a142d10da78b1c9db7b621ad07cc33b -->
+<!-- contract 7e73aeedf78339a1eda1fce385c270c236d5aa223e58e48722c55589480b3dd2 -->
 
 ### `cloud_sources`
 
