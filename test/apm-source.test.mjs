@@ -270,3 +270,53 @@ test('New Relic rejects oversized facet identities before expanding them across 
   });
   await assert.rejects(poll('new-relic', { ...nr, reducer: 'sum' }), /facet/i);
 });
+
+test('nested provider failures and invalid buckets cannot hide behind fresh values', async t => {
+  const now = Math.floor(Date.now() / 1000) - 1;
+  const old = now - 301;
+  const pointlist = [[now * 1000, 1]];
+  const bucket = { beginTimeSeconds: now, x: 1 };
+  const series = { timestamps: [now * 1000], values: [1] };
+  const record = { timeframe: { start: new Date(now * 1000).toISOString() }, interval: '60000000000', v: [1] };
+  const graph = account => ({ data: { actor: { account } } });
+  const platform = result => ({ state: 'SUCCEEDED', result: { records: [record], ...result } });
+  let reply;
+  const { poll } = await fixture(t, () => reply);
+  for (const [label, kind, opts, response, pattern] of [
+    ['series warning', 'datadog', dd, { series: [{ pointlist, warnings: ['query-key'] }] }, /partial/i],
+    ['account error', 'new-relic', nr, graph({ error: 'query-key', nrql: { results: [bucket] } }), /error/i],
+    ['reversed bucket', 'new-relic', nr, graph({ nrql: { results: [{ ...bucket, endTimeSeconds: now - 1 }] } }), /malformed/i],
+    ['old column', 'new-relic', nr, graph({ nrql: { results: [bucket, { beginTimeSeconds: old, y: 2 }] } }), /stale/i],
+    ['series error', 'dynatrace', dt, { result: [{ data: [{ ...series, error: 'query-key' }] }] }, /error/i],
+    ['old series', 'dynatrace', dt, { result: [{ data: [series, { timestamps: [old * 1000], values: [2] }] }] }, /stale/i],
+    ['Grail error', 'dynatrace', dql, platform({ metadata: { grail: { errors: ['dt0s16.private'] } } }), /error/i],
+    ['hex interval', 'dynatrace', dql, platform({ records: [{ ...record, interval: '0x3d0900' }] }), /malformed/i],
+    ['old record', 'dynatrace', dql, platform({ records: [record, { ...record, timeframe: { start: new Date(old * 1000).toISOString() } }] }), /stale/i],
+  ]) {
+    await t.test(label, async () => {
+      reply = response;
+      await assert.rejects(poll(kind, { ...opts, reducer: 'max' }), error => {
+        assert.doesNotMatch(error.stack, /query-key|dt0s16|ingest-key/);
+        assert.equal(error.cause, undefined);
+        assert.match(error.message, pattern);
+        return true;
+      });
+    });
+  }
+});
+
+test('transport errors discard private URLs, headers and nested causes', async t => {
+  credentials(t);
+  t.mock.method(globalThis, 'fetch', async url => {
+    throw new Error(String(url), { cause: new Error('query-key ingest-key dt0s16.private') });
+  });
+  for (const [kind, opts] of [['datadog', dd], ['new-relic', nr], ['dynatrace', dt], ['dynatrace', dql]]) {
+    const read = apmSource(kind, { ...opts, endpoint: 'http://127.0.0.1/private-apm-path' });
+    await assert.rejects(read(AbortSignal.timeout(3000)), error => {
+      assert.equal(error.message, 'APM query failed');
+      assert.doesNotMatch(error.stack, /private-apm-path|query-key|ingest-key|dt0s16/);
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+  }
+});

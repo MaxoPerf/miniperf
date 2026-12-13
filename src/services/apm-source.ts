@@ -94,10 +94,12 @@ function list(value: unknown): unknown[] {
   return value;
 }
 
-function complete(body: Mapping) {
+function complete(value: unknown): Mapping {
+  const body = object(value);
   check(!body.error && (!body.errors || Array.isArray(body.errors) && !body.errors.length), 'APM provider returned an error');
   check(!body.partial && !body.truncated && !body.isPartial && !body.isTruncated &&
     (!body.warnings || Array.isArray(body.warnings) && !body.warnings.length), 'Partial APM response');
+  return body;
 }
 
 // All pages and polls share one decompressed byte budget and deadline.
@@ -120,9 +122,7 @@ function transport(signal: AbortSignal) {
       check(remaining >= 0, 'APM response size limit exceeded');
       content += decoder.decode(chunk, { stream: true });
     }
-    const body = object(JSON.parse(content + decoder.decode()));
-    complete(body);
-    return body;
+    return complete(JSON.parse(content + decoder.decode()));
   };
 }
 type Request = ReturnType<typeof transport>;
@@ -174,7 +174,7 @@ async function datadog(request: Request, add: Add, base: string, query: string, 
   check(body.status === undefined || body.status === 'ok', 'Datadog query failed');
   // Each response series is already scoped by expression and tags.
   for (const [index, raw] of list(body.series).entries()) {
-    for (const point of list(object(raw).pointlist)) {
+    for (const point of list(complete(raw).pointlist)) {
       check(Array.isArray(point) && point.length === 2);
       add(String(index), point[0], point[1]);
     }
@@ -185,12 +185,14 @@ const nerdGraph = 'query($accountId: Int!, $nrql: Nrql!) { actor { account(id: $
 async function newRelic(request: Request, add: Add, base: string, query: string, { from, to }: Window, accountId: number, token: string) {
   const nrql = query + ' SINCE ' + from + ' UNTIL ' + to + (/\btimeseries\b/i.test(query) ? '' : ' TIMESERIES 1 minute');
   const body = await request(base + '/graphql', { 'Api-Key': token }, { query: nerdGraph, variables: { accountId, nrql } });
-  const actor = object(object(body.data).actor);
-  const result = object(object(actor.account).nrql);
-  complete(result);
+  const actor = complete(complete(body.data).actor);
+  const result = complete(complete(actor.account).nrql);
   for (const raw of list(result.results)) {
     const { beginTimeSeconds, endTimeSeconds, facet, ...fields } = object(raw);
     check(typeof beginTimeSeconds === 'number');
+    if (endTimeSeconds !== undefined) {
+      check(typeof endTimeSeconds === 'number' && Number.isFinite(endTimeSeconds) && endTimeSeconds > beginTimeSeconds);
+    }
     const ts = beginTimeSeconds * 1000;
     const facets = facet === undefined ? [] : Array.isArray(facet) ? facet : [facet];
     // Bound the identity before copying it into every selected column and percentile.
@@ -223,10 +225,9 @@ async function classic(request: Request, add: Add, base: string, query: string, 
   for (let page = 0; page < 20; page++) {
     const body = await request(base + '/api/v2/metrics/query?' + params, { Authorization: 'Api-Token ' + token });
     for (const metric of list(body.result)) {
-      const result = object(metric);
-      complete(result);
+      const result = complete(metric);
       for (const item of list(result.data)) {
-        const data = object(item);
+        const data = complete(item);
         const timestamps = list(data.timestamps), values = list(data.values);
         check(timestamps.length === values.length);
         const key = String(series++);
@@ -243,9 +244,8 @@ async function classic(request: Request, add: Add, base: string, query: string, 
 }
 
 function dqlRecords(result: Mapping, add: Add) {
-  complete(result);
-  const grail = result.metadata && object(result.metadata).grail;
-  const notifications = grail && object(grail).notifications;
+  const grail = result.metadata === undefined ? undefined : complete(result.metadata).grail;
+  const notifications = grail === undefined ? undefined : complete(grail).notifications;
   if (notifications !== undefined) {
     check(Array.isArray(notifications));
     for (const note of notifications) {
@@ -260,7 +260,7 @@ function dqlRecords(result: Mapping, add: Add) {
   for (const record of records) {
     const { timeframe, interval, ...fields } = object(record);
     const start = object(timeframe).start;
-    check(typeof start === 'string' && (typeof interval === 'number' || typeof interval === 'string'));
+    check(typeof start === 'string' && (typeof interval === 'number' || typeof interval === 'string' && /^\d+$/.test(interval)));
     const first = Date.parse(start), step = Number(interval) / 1e6;
     check(Number.isSafeInteger(step) && step > 0);
     const arrays = Object.values(fields).filter(Array.isArray);
@@ -292,7 +292,7 @@ async function dql(request: Request, add: Add, base: string, query: string, { fr
     body = await request(url + ':poll?request-token=' + encodeURIComponent(id), headers, undefined, true);
   }
   check(body.state === 'SUCCEEDED', 'Dynatrace DQL query failed');
-  dqlRecords(object(body.result), add);
+  dqlRecords(complete(body.result), add);
 }
 
 export function apmSource(kind: string, config: Mapping): (signal: AbortSignal) => Promise<number> {
