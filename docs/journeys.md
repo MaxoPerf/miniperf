@@ -2095,6 +2095,10 @@ The resolver appends guidance in order. Workspace settings come from the portabl
 
 The most specific explicit mode wins in the same scope order. The default is auto. Workspace, project and scenario settings use `ai.mode`. Flows, calls and steps use `mode`. An explicit mode inside a step's AI object takes precedence over its outer step.
 
+For a generated step like `- ai: Open Eco Handbook`, omit both `mode` and `action`. Add `action` if you want to constrain the generated actions. Runtime steps require one explicit action (`assert`, `act`, `read` or `type`), even when they inherit runtime mode. When you write `compiled` actions yourself, set the matching `action` too. A generated lock needs no change to the original step.
+
+If the planner points to a guidance key, check its scope. The `ai` settings on a workspace, project or scenario set the default mode. Put shared `directives` alongside those settings. Inside an AI step, use `instruction` for one goal and a list for `directives`. See [the complete example](../examples/journey/guidance.yaml).
+
 Pass the same temporary directives to compile and frozen replay. Changing them invalidates the affected lock. The source YAML stays unchanged. Keep secrets out of instructions and command history.
 
 ```js

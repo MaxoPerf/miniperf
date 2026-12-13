@@ -29,6 +29,12 @@ CLI or SDK
 4. [Compilation](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/compile.ts) resolves deterministic actions, reuses matching entries or asks an explicitly configured provider. In the example, `Click CSS #reserve` produces a click without inference. A runtime instruction stays in the plan until the browser has a live observation.
 5. [Execution](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/engine.ts) validates the plan before scheduling. An instruction can produce several actions, each measured at execution. Compare the expanded plan with the lock before interpreting a change in sample counts.
 
+### Locate guidance errors
+
+The project loader and flow resolver check the YAML syntax tree before expanding steps. The same check supplies file coordinates to the CLI and an `invalid_guidance` diagnostic to the SDK and MCP. MCP returns the source kind, one-based position and a fixed correction. It omits paths, file contents and prompt text. A rejected preview produces no write approval.
+
+Only inspect keys owned by the journey grammar. Request bodies and tool arguments can contain similarly named fields. Flow parameters can supply lists of inline rules. After binding parameters, the resolver compares file references with the authored steps so a parameter cannot add a file to `directives`.
+
 ## Understand a changed lock
 
 The adjacent lock has one entry per compiled scenario. It records the scenario source digest, dependency hashes and ordered AI entries. Each AI entry includes its identifier, input digest, provider, generated actions and output digest. The input digest incorporates previous actions. Changing a navigation step can invalidate later instructions even when their wording stays the same.

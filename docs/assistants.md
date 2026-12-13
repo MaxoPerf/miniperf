@@ -92,6 +92,8 @@ Use the declaration to draft a `call` with a `sku` argument. Check the revised f
 
 If `project_validate` or `project_preview` returns `valid: false`, check `diagnostics` before proposing edits. For `conflicting_actions`, `source` tells you whether to inspect the project or a referenced flow. The one-based `line` and `column` point to the second key. `first.line` and `first.column` locate the earlier key. The server omits file paths and action values. Run `miniperf plan project.yaml` locally to identify the file when several flows are involved. Split actions into separate steps in the intended order, then preview again. A failed preview grants no approval to write.
 
+For `invalid_guidance`, inspect the reported key or list item. Use `instruction` for one goal inside an AI step. Write optional rules as a list, such as `directives: [Guest only, {file: store.md}]`. At workspace, project and scenario scope, place the list alongside `ai`. Inside a step, put it next to the goal. Preview again before applying the edit.
+
 ### Exchange projects with MaxoPerf
 
 A local server has no cloud tools by default. To compare versions, start it with an explicit workspace, `--allow-cloud` and a single destination. To publish source, pull files or upload local results, also enable `--allow-writes` and use a client that supports confirmation forms. Each transfer needs its own review. The [project exchange guide](journeys.md#share-projects-from-an-editor-agent) includes startup flags, JSON inputs and a [runnable client](../examples/journey/cloud-agent.mjs).

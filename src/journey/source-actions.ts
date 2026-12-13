@@ -1,4 +1,4 @@
-import { isAlias, type Document, isMap, isScalar, isSeq, type LineCounter } from 'yaml';
+import { isNode, isAlias, type Document, isMap, isScalar, isSeq, type LineCounter } from 'yaml';
 import { browserActions, controlActions } from './declarations.js';
 import { aliasFor } from './yaml-keys.js';
 
@@ -28,6 +28,62 @@ export function editableAction(step: unknown) {
 }
 
 type Location = { line: number; column: number };
+
+export class InvalidGuidance extends Error {
+  readonly diagnostic;
+
+  constructor(file: string, source: 'project' | 'flow', location: Location, message: string) {
+    super(`${file}:${location.line}:${location.column} ${message}`);
+    this.diagnostic = { code: 'invalid_guidance', source, ...location, message };
+  }
+}
+
+// Inspect only MiniPerf-owned scopes. Neither user text nor file names belong in MCP diagnostics.
+export function checkGuidance(
+  doc: Document, file: string, lines: LineCounter, node: unknown,
+  scope: 'project' | 'flow' | 'step' | 'ai' | 'defaults', source: 'project' | 'flow',
+) {
+  function resolve(value: unknown): unknown {
+    return isAlias(value) ? value.resolve(doc) : value;
+  }
+  const map = resolve(node);
+  if (!isMap(map)) return;
+  const goal = 'Use instruction for the goal inside an AI step.';
+  const list = 'Use directives with a list of short rules or {file: path} entries.';
+  function fail(at: unknown, message: string): never {
+    const { line, col } = lines.linePos(isNode(at) ? at.range?.[0] ?? 0 : 0);
+    throw new InvalidGuidance(file, source, { line, column: col }, message);
+  }
+  for (const { key, value } of map.items) {
+    if (!isScalar(key)) continue;
+    const name = key.value;
+    if (name === 'ai' && scope === 'project')
+      checkGuidance(doc, file, lines, value, 'defaults', source);
+    if (name === 'instruction' && scope !== 'ai') fail(key, goal);
+    if (name === 'directive') fail(key, list);
+    if (name !== 'directives' && name !== 'instructions') continue;
+    if (scope === 'defaults') fail(key, 'Put directives outside ai, alongside it. ' + list);
+    const entries = resolve(value);
+    // A flow argument can supply a whole list. Validate it after binding,
+    // where checkDirectivePaths also rejects dynamically selected files.
+    if (source === 'flow' && scope !== 'flow' && isScalar(entries) &&
+        typeof entries.value === 'string' && /^\$\{[A-Za-z_]\w*\}$/.test(entries.value)) continue;
+    if (name === 'instructions') {
+      if (!isSeq(entries) || (scope === 'ai' && !map.has('instruction'))) fail(key, goal + ' ' + list);
+      continue;
+    }
+    if (!isSeq(entries)) fail(key, list);
+    for (const item of entries.items) {
+      const entry = resolve(item);
+      if (isScalar(entry) && typeof entry.value === 'string' && entry.value.trim()) continue;
+      if (isMap(entry) && entry.items.length === 1) {
+        const path = resolve(entry.get('file', true));
+        if (isScalar(path) && typeof path.value === 'string' && path.value.trim()) continue;
+      }
+      fail(item ?? key, list);
+    }
+  }
+}
 
 export class ActionConflict extends Error {
   readonly diagnostic;
@@ -101,6 +157,8 @@ export function checkSourceActions(
     }
   }
   if (!isMap(source)) return;
+  const origin = scenario === undefined ? 'flow' : 'project';
+  checkGuidance(doc, file, lines, source, origin, origin);
   if (scenario && source.has('steps'))
     check(source, new Set(['steps', 'requests', 'actions', 'script']));
   const pending = [source.get('steps', true)];
@@ -113,6 +171,10 @@ export function checkSourceActions(
       const step = resolve(item);
       if (!isMap(step)) continue;
       check(step, actionKeys);
+      if (step.has('ai') || step.has('use')) {
+        checkGuidance(doc, file, lines, step, 'step', origin);
+        checkGuidance(doc, file, lines, step.get('ai', true), 'ai', origin);
+      }
       const loop = isLoopStep(step);
       if (loop) check(step, loopBodies);
       if (step.has('if'))

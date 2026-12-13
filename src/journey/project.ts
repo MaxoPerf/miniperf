@@ -1,6 +1,6 @@
 import {normalizeProjectKeys} from './yaml-keys.js';
 import {timingKeys} from './timing-keys.js';
-import {checkSourceActions} from './source-actions.js';
+import {checkGuidance,checkSourceActions} from './source-actions.js';
 import {isObject} from '../plan.js';
 import {BrowserSelectionError,isBrowserStep,validateBrowser} from './browser.js';
 import {elementSelectors,loadLoopFiles,type LoopFiles} from './data-loop.js';
@@ -62,6 +62,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const issue=doc.errors[0]??doc.warnings[0];
   if(issue){const {line,col}=lines.linePos(issue.pos[0]);throw Error(file+':'+line+':'+col+' '+issue.code);}
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
+  checkGuidance(doc,file,lines,doc.contents,'project','project');
+  checkGuidance(doc,file,lines,doc.get('workspace',true),'project','project');
   only(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages'],'project');
   if (project.version!==undefined && project.version!==1) throw Error('Unsupported journey version');
   const root=dirname(file);

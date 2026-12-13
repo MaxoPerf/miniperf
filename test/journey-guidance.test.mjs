@@ -164,3 +164,39 @@ test('flow parameters cannot select local directive files',async t=>{
     assert.throws(()=>sdk.planJourney(file),/literal/);
   }
 });
+
+test('guide authors to the right scope and distinguish goals from files before execution',async t=>{
+  const {write,file,cli}=await fixture(t);
+  const source='scenarios:\n  main:\n    steps:\n      - ai: Open cart\n';
+  for(const [yaml,line,column,hint] of [
+    ['directive: SECRET\n'+source,1,1,/directives.*list/],
+    ['workspace: {ai: {directives: [SECRET]}}\n'+source,1,18,/outside ai/],
+    [source.replace('    steps:', '    ai: {instruction: SECRET}\n    steps:'),3,10,/goal/],
+    [source.replace('Open cart','{instructions: [SECRET]}'),4,14,/instruction.*goal/],
+    [source+'        directives: SECRET\n',5,9,/directives.*list/],
+    [source+'        directives: [{file: SECRET, extra: true}]\n',5,22,/file/]
+  ]){
+    await write('miniperf.yaml',yaml);
+    assert.throws(()=>sdk.planJourney(file),error=>{
+      assert.equal(error.diagnostic?.code,'invalid_guidance',yaml);
+      assert.deepEqual([error.diagnostic.line,error.diagnostic.column],[line,column]);
+      assert.match(error.message,hint);
+      assert.doesNotMatch(error.message,/SECRET/);
+      return true;
+    });
+  }
+  await assert.rejects(cli('plan'),/miniperf.yaml:5:22 .*file/);
+  await write('miniperf.yaml',{scenarios:{s:{steps:[{request:{url:'https://example.test',body:{directive:'ok',instructions:'ok'}}}]}}});
+  assert.equal(sdk.planJourney(file).length,1);
+});
+
+test('flows can still accept an entire inline rule list while file paths remain literal',async t=>{
+  const {file,write}=await fixture(t);
+  await write('cart.yaml',{steps:[{ai:{instruction:'Open cart',directives:'${rules}'}}]});
+  const use=rules=>write('miniperf.yaml',{scenarios:{shop:{steps:[{use:'./cart.yaml',with:{rules}}]}}});
+  await use(['Guest only','Verify total']);
+  const [step]=sdk.planJourney(file,{explain:true,showGuidance:true})[0].resolution;
+  assert.deepEqual(step.guidance.map(item=>item.text),['Guest only','Verify total']);
+  await use([{file:'guide.md'}]);
+  assert.throws(()=>sdk.planJourney(file),/literal/);
+});

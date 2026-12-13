@@ -1,5 +1,5 @@
 import {normalizeFlowKeys,YamlKeyConflict} from './yaml-keys.js';
-import {ActionConflict,checkSourceActions} from './source-actions.js';
+import {InvalidGuidance,ActionConflict,checkSourceActions} from './source-actions.js';
 import {actionSequence,compiledTwin,twinTarget,InvalidActionSequence} from './twin.js';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -468,7 +468,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         }
         result.push(step);
       } catch(error) {
-        if(error instanceof InvalidActionSequence || error instanceof ActionConflict || error instanceof YamlKeyConflict) throw error;
+        if(error instanceof InvalidActionSequence || error instanceof ActionConflict || error instanceof InvalidGuidance || error instanceof YamlKeyConflict) throw error;
         throw Error(`${file?file+':':''}${path}: ${(error as Error).message}`);
       }
     }

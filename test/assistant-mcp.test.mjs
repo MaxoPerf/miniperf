@@ -388,3 +388,23 @@ test('validation and previews expose both action coordinates without paths or pa
     assert.doesNotMatch(JSON.stringify(result),/PRIVATE|SECRET|test.yml|miniperf-mcp/i);
   }
 });
+
+test('guidance corrections point to the owning YAML key without disclosing file or prompt data',async t=>{
+  const {client,dir}=await setup(t);
+  const path='test.yml';
+  const content='scenarios:\n  main:\n    steps:\n      - use: ./private.yaml\n';
+  await writeFile(join(dir,path),content);
+  await writeFile(join(dir,'private.yaml'),'steps:\n  - ai:\n      instructions: SECRET\n');
+  const validate=body(await client.callTool({name:'project_validate',arguments:{path}}));
+  const preview=body(await client.callTool({name:'project_preview',arguments:{path,content:
+    content.replace('use: ./private.yaml','ai: PRIVATE\n        directive: SECRET')}}));
+  for (const [result,source,line,column] of [[validate,'flow',3,7],[preview,'project',5,9]]) {
+    assert.equal(result.valid,false);
+    assert.equal(result.previewId,undefined);
+    const [diagnostic]=result.diagnostics;
+    assert.equal(diagnostic.code,'invalid_guidance');
+    assert.deepEqual([diagnostic.source,diagnostic.line,diagnostic.column],[source,line,column]);
+    assert.match(diagnostic.message,source==='flow'?/instruction.*goal/:/directives.*list/);
+    assert.doesNotMatch(JSON.stringify(result),/PRIVATE|SECRET|test.yml|miniperf-mcp/i);
+  }
+});
