@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { catalog, validate, inferVersion } from '../dist/schemas/index.js';
 
 const id = 'journey-project';
-const errors = (value) => validate(id, '1.4.0', value);
+const errors = (value) => validate(id, '1.5.0', value);
 test('editor and CLI expose the registered schema offline and all standalone project examples conform', async () => {
   const schema = catalog.find((e) => e.id === id)?.schema;
   assert.ok(schema);
@@ -33,7 +33,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
       [],
       name + ': ' + errors(project).slice(0, 4).join(', '),
     );
-    assert.equal(inferVersion(id, project), name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0');
+    assert.equal(inferVersion(id, project), name==='reviewed-form.yaml'?'1.5.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0');
   }
   assert.ok(count >= 20);
 });
@@ -194,4 +194,20 @@ test('ordered compiler intent requires the new reader and preserves older spelli
   const changed=schema('1.4.0');
   delete changed.$defs.execution.properties['hold-for'];
   assert.ok(checkCompatibility(schema('1.2.0'),changed,'1.2.0','1.4.0','Changed').length);
+});
+
+test('form pins select a compatible reader without inspecting request data',async()=>{
+  const {minimumVersion}=await import('../dist/schemas/index.js');
+  const project=step=>({scenarios:{shop:{steps:[{repeat:1,do:[step]}]}}});
+  for(const pin of [{go:'https://example.test/'},{press:{css:'button',key:'Enter'}},{wait:{css:'button'}}]){
+    for(const compiled of [pin,[pin]]){
+      const input=project({ai:{action:'act',instruction:'Reserve',compiled}});
+      assert.deepEqual(errors(input),[]);
+      assert.equal(minimumVersion(id,input),'1.5.0');
+      assert.equal(inferVersion(id,input),'1.5.0');
+      if(Array.isArray(compiled))assert.ok(validate(id,'1.4.0',input).length);
+    }
+    const literal=project({request:{url:'https://example.test/',body:{ai:{compiled:pin}}}});
+    assert.equal(inferVersion(id,literal),'1.0.0');
+  }
 });

@@ -299,3 +299,45 @@ test('one AI line enforces ordered generated kinds and repeated assertions befor
     assert.throws(()=>planJourney(file),/action sequence/);
   }
 });
+
+test('reviewed generated form actions replay in Chrome without a provider',{
+  timeout:45000,skip:!process.env.MINIPERF_TEST_CHROME
+},async t=>{
+  const {createServer}=await import('node:http');
+  const {runJourney}=await import('@maxoperf/miniperf');
+  const {file,lock,options:{signal}}=await setup(t);
+  let visits=0;
+  const server=createServer((req,res)=>{
+    if(req.url==='/')visits++;
+    res.writeHead(200,{'content-type':'text/html'}).end(
+      '<input id="query" onkeydown="if(event.key===\'Enter\')document.querySelector(\'output\').textContent=this.value"><output></output>');
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>server.close());
+  const go='http://127.0.0.1:'+server.address().port+'/';
+  const actions=[{go},{type:{css:'#query',value:'boots'}},{press:{css:'#query',key:'Enter'}},
+    {wait:{css:'output',condition:'visible',timeout:'5s'}},{assertText:{css:'output',expected:'boots'}}];
+  const write=ai=>writeFile(file,stringify({browser:{executablePath:process.env.MINIPERF_TEST_CHROME},
+    scenarios:{shop:{steps:[{id:'form',ai}]}}}));
+  const instruction='Open '+go+' type boots press Enter wait 5s and check output';
+  await write({mode:'compile-on-run',instruction,action:['go','type','press','wait','assertText']});
+  await compileJourney(file,{signal,compileProvider:{compile:async()=>actions}});
+  const reviewed=(await lock()).scenarios.shop.steps[0].actions;
+  assert.deepEqual(reviewed,actions);
+  const pin={mode:'compiled',instruction,action:'act',compiled:reviewed};
+  await write(pin);
+  await compileJourney(file,{signal});
+  assert.equal(visits,0);
+  const samples=[];
+  const result=await runJourney(file,{signal,trustTools:true,frozen:true,directory:file+'.out',sample:s=>samples.push(s)});
+  assert.equal(result.failed,0);
+  assert.equal(visits,1);
+  assert.deepEqual(samples.filter(s=>s.stepLabel?.startsWith('form.')).map(s=>s.stepLabel),
+    ['form.1','form.2','form.3','form.4','form.5']);
+  for(const bad of [{go:'javascript:alert(1)'},{go:'https://user:pass@example.test/'},
+    {press:{css:'#query',key:'Enter',call:'tool'}},{wait:{css:'output',condition:'visible',timeout:'-1s'}}]){
+    await write({...pin,mode:'runtime',compiled:[...actions,bad]});
+    assert.throws(()=>planJourney(file),/compiled/);
+  }
+  assert.equal(visits,1);
+});

@@ -13,7 +13,26 @@ const single=z.union([
 export const twinTarget=z.union([single,z.strictObject({locators})]);
 const expected=z.string().max(8192);
 const check=z.union([z.strictObject({target:single,expected}),z.strictObject({css:text,expected}),z.strictObject({locators,expected})]);
+export const timedWait=(text:z.ZodString)=>z.strictObject({
+  css: text,
+  condition: z.enum([
+    'visible',
+    'notvisible',
+    'present',
+    'notpresent',
+    'clickable',
+  ]),
+  timeout: z.string().regex(/^[1-9][0-9]{0,4}(ms|s)$/),
+});
+export const keyPress=(text:z.ZodString)=>z.strictObject({ press: z.strictObject({ css: text, key: text }) });
+const destination=text.refine(value=>{
+  try {
+    const url=new URL(value);
+    return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password&&!url.search&&!url.hash;
+  } catch {return false;}
+});
 const twin=z.union([
+  z.strictObject({go:destination}),keyPress(text),z.strictObject({wait:z.union([single,timedWait(text)])}),
   z.strictObject({click:twinTarget}),
   z.strictObject({type:z.union([
     z.strictObject({target:single,value:text}),z.strictObject({css:text,value:text}),z.strictObject({locators,text}),z.strictObject({locators,value:text})
@@ -71,7 +90,7 @@ export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown
     const parsed=twin.safeParse(fields);
     if(!parsed.success)throw Error(at+': expected one supported browser action');
     const action=parsed.data;
-    const kind='click' in action?'act':'type' in action?'type':
+    const kind='click' in action||'go' in action||'press' in action||'wait' in action?'act':'type' in action?'type':
       'storeValue' in action||'storeText' in action?'read':'assert';
     const mixed=ai.action==='act'&&list.length>1&&kind!=='read';
     if(kind!==ai.action&&!mixed)throw Error(at+': does not match the runtime action');

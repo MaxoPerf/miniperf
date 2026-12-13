@@ -1,4 +1,4 @@
-import {locators,maxCompiledActions} from './twin.js';
+import {locators,maxCompiledActions,timedWait,keyPress} from './twin.js';
 import { z } from 'zod';
 export const selectionAnswer = z.strictObject({
   questionId: z.string().uuid(),
@@ -22,22 +22,12 @@ const originalAction = z.union([
   z.strictObject({
     wait: z.union([
       selector,
-      z.strictObject({
-        css: text,
-        condition: z.enum([
-          'visible',
-          'notvisible',
-          'present',
-          'notpresent',
-          'clickable',
-        ]),
-        timeout: z.string().regex(/^[1-9][0-9]{0,4}(ms|s)$/),
-      }),
+      timedWait(text),
     ]),
   }),
   z.strictObject({ type: z.strictObject({ css: text, value: text }) }),
   cssCheck,
-  z.strictObject({ press: z.strictObject({ css: text, key: text }) }),
+  keyPress(text),
 ]);
 const action = z.union([
   ...originalAction.options,

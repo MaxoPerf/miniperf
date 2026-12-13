@@ -2100,6 +2100,19 @@ Start `node examples/journey/server.mjs` and run `node examples/journey/compile-
 
 Inspect the instruction and directives before sending them to any provider. A previous lock cannot authorize the next generated actions. Only use `--allow-generated` or SDK `allowGenerated: true` when you trust the compiler to produce actions for immediate execution. For frozen replay, switch to compiled mode, replace the action list with the appropriate scalar intent (for example `action: act` for a mixed group), put the reviewed actions in the ordered `compiled` list and compile again.
 
+### Replay a reviewed form without a provider
+
+Use [reviewed-form.yaml](../examples/journey/reviewed-form.yaml) with a journey 1.5.0 reader. Start the library server in a separate terminal with `node examples/journey/server.mjs`, then run these commands from the repository root.
+
+```sh
+node dist/cli.js compile examples/journey/reviewed-form.yaml --json
+node dist/cli.js run examples/journey/reviewed-form.yaml --frozen --json
+```
+
+The example opens a book, waits for the reservation button, presses Enter and runs two text checks. Expect five steps and one completed iteration with zero failures. Neither command needs a model key.
+
+To freeze your own form, inspect the generated actions in the lock before copying them into `ai.compiled`. Review destinations, input values, key presses and assertions in order. For a mixed list use `mode: compiled` and `action: act`. Use a full HTTP or HTTPS address without credentials, query or fragment for `go`. Use a CSS selector and key for `press`. For a timed `wait`, supply CSS, condition and a positive timeout in seconds or milliseconds. Recompile after editing. Keep the fresh source separately if future runs should still resolve new actions.
+
 ### Switch a reviewed step to runtime
 
 In the [compiled example](../examples/journey/twins.yaml), change the first `mode` to `runtime` and repeat the plan and compile commands. The plan now identifies the compiled action as inactive. Supply an explicit runtime provider to run the test. Review what the provider will see before sharing any page. The inactive action is removed from the runtime step. A failed runtime decision ends the step without executing the saved click. Restore `compiled` and recompile to switch back. Each edit invalidates frozen replay until the lock matches again.

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.4.0",
+  "$id": "urn:miniperf:journey-project:1.5.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -2574,9 +2574,325 @@
               },
               "minItems": 1,
               "maxItems": 40
+            },
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "click": {
+                        "anyOf": [
+                          {
+                            "type": "object"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        ]
+                      },
+                      "type": {
+                        "type": "object"
+                      },
+                      "storeText": {
+                        "anyOf": [
+                          {
+                            "type": "object"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        ]
+                      },
+                      "store-text": {
+                        "anyOf": [
+                          {
+                            "type": "object"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        ]
+                      },
+                      "storeValue": {
+                        "anyOf": [
+                          {
+                            "type": "object"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        ]
+                      },
+                      "store-value": {
+                        "anyOf": [
+                          {
+                            "type": "object"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        ]
+                      },
+                      "assertText": {
+                        "type": "object"
+                      },
+                      "assert-text": {
+                        "type": "object"
+                      },
+                      "assertValue": {
+                        "type": "object"
+                      },
+                      "assert-value": {
+                        "type": "object"
+                      },
+                      "assertTitle": {
+                        "type": "object"
+                      },
+                      "assert-title": {
+                        "type": "object"
+                      },
+                      "assertPageContains": {
+                        "type": "object"
+                      },
+                      "assert-page-contains": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false,
+                    "oneOf": [
+                      {
+                        "required": [
+                          "click"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "type"
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "storeText"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "store-text"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "storeValue"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "store-value"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "assertText"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "assert-text"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "assertValue"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "assert-value"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "assertTitle"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "assert-title"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "required": [],
+                        "allOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "assertPageContains"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "assert-page-contains"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ],
+                    "allOf": [
+                      {
+                        "not": {
+                          "required": [
+                            "storeText",
+                            "store-text"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "storeValue",
+                            "store-value"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "assertText",
+                            "assert-text"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "assertValue",
+                            "assert-value"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "assertTitle",
+                            "assert-title"
+                          ]
+                        }
+                      },
+                      {
+                        "not": {
+                          "required": [
+                            "assertPageContains",
+                            "assert-page-contains"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "go": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "press": {
+                        "type": "object"
+                      },
+                      "wait": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false,
+                    "oneOf": [
+                      {
+                        "required": [
+                          "go"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "press"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "wait"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 40
             }
           ],
-          "description": "Run each action in order. Within one action, locators are ordered alternatives for one element."
+          "description": "Pin reviewed actions in order, including go, press and wait. Use locators for alternatives within one action."
         },
         "input": {},
         "tools": {

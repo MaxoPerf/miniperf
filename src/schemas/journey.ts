@@ -275,7 +275,25 @@ const sequenceProject={...resizableProject,$id:'urn:miniperf:journey-project:1.4
       description:'Use an ordered list to constrain generated actions. Repeat a kind for each required check.'},
   }}}
 };
+const formItem={
+  ...object({id:string,go:string,press:mapping,wait:mapping}),
+  ...one(['go','press','wait']),
+};
+const previousPins=sequenceProject.$defs.ai.properties.compiled;
+const formProject={...sequenceProject,$id:'urn:miniperf:journey-project:1.5.0',
+  $defs:{...sequenceProject.$defs,ai:{...sequenceProject.$defs.ai,properties:{
+    ...sequenceProject.$defs.ai.properties,
+    compiled:{...previousPins,anyOf:[...previousPins.anyOf,
+      {...list({anyOf:[compiledItem,formItem]}),minItems:1,maxItems:maxCompiledActions}],
+      description:'Pin reviewed actions in order, including go, press and wait. Use locators for alternatives within one action.'},
+  }}}
+};
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.5.0' as const,
+    changes:'Replay reviewed navigation, key presses and waits alongside other compiled AI actions.',
+    schema:withYamlAliases(formProject),
+  },
   {
     kind:'project', version:'1.4.0' as const,
     changes:'Require an ordered action list for a generated AI instruction when ai.action is an array.',

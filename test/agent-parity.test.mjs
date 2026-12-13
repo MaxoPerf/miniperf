@@ -126,6 +126,8 @@ test('the MCP client plans both native YAML styles and rejects conflicting keys'
     };
     assert.deepEqual(await plan(alternate),await plan(source));
     const sequence=await read('examples/journey/compile-on-run.yaml');
+    const form=await read('examples/journey/reviewed-form.yaml');
+    assert.deepEqual(await plan(form),await plan(form.replaceAll('assertText','assert-text')));
     assert.deepEqual(await plan(sequence),await plan(sequence.replaceAll('assertText','assert-text')));
     const invalid=await validate(sequence.replace('click, assertText','private-action, assertText'));
     assert.match(JSON.stringify(invalid.content),/action sequence/);

@@ -339,17 +339,33 @@ export function validate(id: string, version: string, value: unknown): string[] 
   }
   return errors;
 }
+// Earlier structural schemas accepted any single mapping for a pin. Check
+// only step containers so a payload that resembles a pin stays literal.
+function hasSingleFormPin(project:unknown):boolean {
+  const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
+  function visit(steps:unknown):boolean {
+    return Array.isArray(steps)&&steps.some(step=>{
+      if(!record(step))return false;
+      const pin=record(step.ai)?step.ai.compiled:undefined;
+      return (record(pin)&&['go','press','wait'].some(k=>Object.hasOwn(pin,k)))||
+        ['steps','do','then','else'].some(k=>visit(step[k]));
+    });
+  }
+  return record(project)&&record(project.scenarios)&&Object.values(project.scenarios).some(s=>record(s)&&visit(s.steps));
+}
 export function inferVersion(id: string, value: unknown): Version {
   if (id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasSingleFormPin(value))return '1.5.0';
   if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
     if(id==='journey-project'&&!validate(id,'1.3.0',value).length)return '1.3.0';
     if(id==='journey-project'&&!validate(id,'1.4.0',value).length)return '1.4.0';
+    if(id==='journey-project'&&!validate(id,'1.5.0',value).length)return '1.5.0';
   }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
@@ -384,11 +400,13 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasSingleFormPin(value))return '1.5.0';
   if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
     if(id==='journey-project'&&!validate(id,'1.3.0',value).length)return '1.3.0';
     if(id==='journey-project'&&!validate(id,'1.4.0',value).length)return '1.4.0';
+    if(id==='journey-project'&&!validate(id,'1.5.0',value).length)return '1.5.0';
   }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
