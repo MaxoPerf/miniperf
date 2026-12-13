@@ -6,6 +6,18 @@ To start a run with failed transactions excluded, use `miniperf --exclude-failed
 
 For a screen reader or an append-only terminal transcript, run `miniperf -o modules.console.mode=plain test.yml`. Progress lines show the transaction count, known failures, p95 and p99. The final line for each scenario shows the same measurements for that scenario. If two executors contribute transactions to one scenario, the transcript labels the combined row `Multiple`. A saved run supports `miniperf inspect DIR --plain --exclude-failed-transactions`. Include `--show-evidence` to print retained exchanges for the selected failure population. Plain mode leaves the keyboard and terminal screen under the caller’s control.
 
+## Compare the latest second with the whole run
+
+Plain output includes both transaction summaries during execution and in `miniperf inspect DIR --plain`. The interactive terminal adds each summary beside its percentiles when the line fits.
+
+```text
+Latest second 2 VUs, 1 passed, 1 failed, avg 0.150 s | All-run avg 0.150 s, 50% failures
+```
+
+The latest second is the most recent observed transaction second, even when your filter matches no transactions in it. The all-run average weights each transaction equally. A configured ramp exclusion affects the all-run summary. The failure percentage rounds down to a whole percent. Both summaries follow the selected outcome. Switch to `all` before using the rate to diagnose a failed run.
+
+With no samples, the counts and failure percentage are zero. Missing timings and virtual user measurements appear as `unavailable`. If a saved report lacks some verdicts, the terminal shows the unknown count and withholds the failure rate. Reading the summary leaves the underlying outcomes available to other reporters.
+
 On color terminals, the status heading and selected row have visual emphasis. `NO_COLOR=1` uses the same text and selection marker without color. The scenario list scrolls around the selected row to leave room for details on compact terminals.
 
 ## Select a result population

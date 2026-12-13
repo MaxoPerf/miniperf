@@ -235,7 +235,9 @@ inspection. Managed workers use the assigned capture policy. Counts and failure
 criteria apply even when bodies are unavailable.
 
 Use `miniperf inspect DIR --plain` for a readable transcript with counts, known
-failures, p95 and p99. A `Multiple` row combines executors. Avoid attributing its
+failures, p95 and p99. Compare the latest observed transaction second with
+the all-run mean and failure rate. Check the active outcome filter first.
+Missing virtual user counts, latencies and verdicts stay unavailable. A `Multiple` row combines executors. Avoid attributing its
 latency to one executor. For automation, read the redirected JSON from
 `miniperf inspect DIR`. Check the run verdict separately from panel timeouts.
 

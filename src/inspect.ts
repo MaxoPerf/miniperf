@@ -13,7 +13,7 @@ import type { HistoricalKpiRow } from './kpi-rows.js';
 import { inferVersion, validate, type ErrorBodyItem } from './schemas/index.js';
 import { attachTerminal, terminalFilters, type TerminalFilter } from './terminal/index.js';
 import { selectScopedEvidence } from './selected-evidence.js';
-import { plainScenarios, plainSummary } from './terminal/plain.js';
+import { plainActivity, plainScenarios, plainSummary } from './terminal/plain.js';
 
 const MIB = 1024*1024;
 const streamLimit = 64*MIB;
@@ -195,7 +195,8 @@ export async function runInspect(args:string[]):Promise<number> {
   const tier = explicitTier ?? 'transaction';
   const selectedEvidence = () => selectScopedEvidence(saved.aggregate, saved.evidence, tier, filter);
   if(plain){
-    process.stdout.write([...verdictLines(saved.runVerdict),plainSummary(saved.aggregate,filter,tier),...plainScenarios(saved.aggregate,filter,tier)].join('\n')+'\n');
+    process.stdout.write([...verdictLines(saved.runVerdict),plainSummary(saved.aggregate,filter,tier),
+      ...(tier==='transaction'?[plainActivity(saved.aggregate,filter)]:[]),...plainScenarios(saved.aggregate,filter,tier)].join('\n')+'\n');
     if(showEvidence) for(const item of selectedEvidence()) process.stdout.write(JSON.stringify(item)+'\n');
     return 0;
   }

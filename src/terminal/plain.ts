@@ -1,3 +1,4 @@
+import {activity} from './activity.js';
 import {displayNames} from '../display-names.js';
 import type { ResultAggregator, SampleKind, SampleOutcome } from '../results.js';
 
@@ -14,9 +15,16 @@ function describe(stats: ReturnType<ResultAggregator['snapshot']>) {
   };
 }
 
-export function plainSummary(aggregate: ResultAggregator, outcome: Population, tier: SampleKind = 'transaction'): string {
-  const {count, failures, latency} = describe(aggregate.snapshot({outcome,sampleKind:tier}));
+export function plainSummary(aggregate: ResultAggregator, outcome: Population, tier: SampleKind = 'transaction', stats=aggregate.snapshot({outcome,sampleKind:tier})): string {
+  const {count, failures, latency} = describe(stats);
   return `${outcome} ${tier}s ${count}, ${failures}, ${latency}`;
+}
+
+export function plainActivity(aggregate:ResultAggregator,outcome:Population,whole=aggregate.snapshot({outcome})):string {
+  const {latestMs}=aggregate.transactionIndex(outcome);
+  const current=latestMs===undefined ? undefined : aggregate.snapshot({outcome,fromMs:latestMs,toMs:latestMs+1000});
+  const {recent,total}=activity(aggregate,latestMs,current,whole);
+  return 'Latest second '+recent+' | All-run '+total;
 }
 
 export function plainScenarios(aggregate: ResultAggregator, outcome: Population, tier: SampleKind = 'transaction'): string[] {
@@ -34,7 +42,8 @@ export function attachPlainTerminal(aggregate: ResultAggregator, output: NodeJS.
   let closed = false;
   function write(status: string) {
     if (closed) return;
-    const line = `miniperf ${status}. ${plainSummary(aggregate,outcome)}`;
+    const whole=aggregate.snapshot({outcome});
+    const line = `miniperf ${status}. ${plainSummary(aggregate,outcome,'transaction',whole)} | ${plainActivity(aggregate,outcome,whole)}`;
     if (line !== lastLine) output.write(line+'\n');
     lastLine = line;
   }

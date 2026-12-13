@@ -1,3 +1,4 @@
+import {activity} from './activity.js';
 import type {InspectionVerdict} from '../schemas/run-verdict.js';
 import {verdictLines} from '../saved-verdict.js';
 import {displayNames} from '../display-names.js';
@@ -99,6 +100,14 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
     percentiles('All-run', whole),
     percentiles('Latest second', current),
   ];
+  if(tier==='transaction'){
+    const {recent,total}=activity(aggregate,latest,current,whole);
+    // Append only whole phrases when they fit. Keep the compact layout usable.
+    for(const [index,text] of [[lines.length-2,total],[lines.length-1,recent]] as const){
+      const extended=lines[index]+' · '+text;
+      if(width(extended)<=columns)lines[index]=extended;
+    }
+  }
   if (window !== 'run' && window !== 'latest') lines.push(percentiles('Window', summary));
   if (!scenarioIds.length) lines.push('Waiting for samples.');
   else if (summary.selectionUnavailable) lines.push('Outcome breakdown is unavailable for this selection.');
