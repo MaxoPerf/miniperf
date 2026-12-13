@@ -181,12 +181,23 @@ export async function runInspect(args:string[]):Promise<number> {
     const {replayFormats}=await import('./executors/import-snapshot.js');
     const formats=replayFormats();
     const plain=options[0]==='--plain'||(!options.length&&process.stdout.isTTY);
+    const section=(title:string,names:readonly string[])=>{
+      const width=Math.min(88,process.stdout.columns||80);
+      const lines=[title];
+      for(const name of [...names].sort()){
+        const last=lines.length-1;
+        if(!last||lines[last].length+name.length+2>width)lines.push('  '+name);
+        else lines[last]+=', '+name;
+      }
+      return lines.join('\n');
+    };
+    const completed=new Set<string>(formats.snapshots.formats);
     console.log(plain?[
       'external-results-loader · dataFormat',
-      'Detected automatically: '+formats.detected.join(', '),
-      'Specify explicitly: '+formats.explicit.join(', '),
-      'Completed files only (16 MiB, 100000 events): '+formats.snapshots.formats.join(', '),
-    ].join('\n'):JSON.stringify(formats));
+      section('Detected automatically',formats.detected),
+      section('Specify explicitly',formats.explicit.filter(name=>!completed.has(name))),
+      section('Specify explicitly · completed files only · 16 MiB · 100,000 events',formats.snapshots.formats),
+    ].join('\n\n'):JSON.stringify(formats));
     return 0;
   }
   const path=args[0];if(!path||path.startsWith('-'))throw new Error('Usage: miniperf inspect <artifact-dir> [--plain] [--tier=transaction|step|request] [--exclude-failed-transactions] [--filter=all|passed|failed_error_code|failed_assertion] [--show-evidence]');

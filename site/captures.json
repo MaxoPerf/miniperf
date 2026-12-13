@@ -856,6 +856,22 @@
     "output": "reader · 3 steps · 1 user per browser × 1 iteration · chrome\nRuntime AI · 0 steps per user iteration · 0 initial decisions · 0 decisions at peak demand\nsteps[1] · compiled (call) · \"reserve.yaml\" steps[0]\nworkspace · \"style.md\" · \"Prefer labeled controls. Leave unrelated settings unchanged.\"\nproject · directive 1 · \"Use English\"\nscenario · directive 1 · \"Use the catalog\"\nflow · directive 1 · \"Check status\"\ncall · directive 1 · \"Reserve one copy\"\nShared runtime AI limit · 30 decisions per run · within-limit",
     "png": "62bd6a5d11e23f3eaf9d3ea46534bc36b6b3f91f68263847b4fe90c39b13ea7c"
   },
+  "import-formats": {
+    "caption": "Find automatic and explicit readers in the installed CLI.",
+    "command": "miniperf inspect --formats --plain",
+    "exit": 0,
+    "gif": "893e747bd3041f466a22861e8c950bc08a6c6485b2f8c98ac632d2ea5d869abd",
+    "output": "external-results-loader · dataFormat\n\nDetected automatically\n  ab-tsv, gatling-text, jmeter-csv, jmeter-xml, k6-csv, k6-json, miniperf-ldjson\n\nSpecify explicitly\n  functional-ldjson, phantom-phout\n\nSpecify explicitly · completed files only · 16 MiB · 100,000 events\n  apiritif-ldjson, dotnet-ndjson, gatling-binary, grinder-log, junit-xml\n  locust-requests, mocha-isolated-json, mocha-json, molotov-json, newman-json\n  playwright-json, robot-xml, selenium-ldjson, siege-csv, trx, tsung-log\n  vegeta-json",
+    "png": "89c4684c61182fac2b8b57e7fd73c2c00eb105aecf25746fb5d6b3519702bcbf"
+  },
+  "import-locust": {
+    "caption": "Inspect a saved Locust request without running the target.",
+    "command": "miniperf -n -q -o settings.artifactsDir=locust-results locust.yaml &&\nminiperf inspect locust-results --tier=request --plain",
+    "exit": 0,
+    "gif": "4cde8e8f91c319ca03c62ee8abaf17739a16015f8e9fb2438b8a11a1ef5e6d45",
+    "output": "Original run COMPLETED · exit 0\nall requests 1, known failures 0, p95 40 ms, p99 40 ms\nexecution-1 (external-results-loader): 1 request, p95 40 ms, p99 40 ms, known failures 0",
+    "png": "dfd195902a5129726b089acbc85b720fa5c4b7b4b4504085de839e71947d2a1f"
+  },
   "import-results": {
     "caption": "Replay two saved JMeter samples offline. Both pass and p95 is 60 ms.",
     "command": "miniperf -n -q import.yaml &&\nminiperf inspect passed --plain | sed '/^Latest second/d'",

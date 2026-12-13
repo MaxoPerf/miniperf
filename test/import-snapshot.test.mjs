@@ -69,6 +69,7 @@ test('documented Locust import works with both key styles and retains request ti
     await run('-n','-q','-o','settings.artifactsDir='+name,'locust.yaml');
     const {stdout}=await run('inspect',name,'--tier=request','--plain');
     assert.match(stdout,/40\s*ms/i);
+    assert.match(stdout,/1 request,/);
     assert.match(stdout,/exit 0/);
   }
 });
@@ -80,7 +81,9 @@ test('CLI and SDK agree on replay formats and reject unknown or mismatched forma
   const run=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'inspect',...args],{timeout:15000});
   for(const flag of ['--formats','-formats'])
     assert.deepEqual(JSON.parse((await run(flag,'-json')).stdout),formats);
-  assert.match((await run('--formats','--plain')).stdout,/locust-requests/);
+  const plain=(await run('--formats','--plain')).stdout;
+  assert.equal(plain.match(/locust-requests/g)?.length,1);
+  assert.ok(plain.split('\n').every(line=>line.length<=80));
   assert.throws(()=>create({'data-format':'constructor'}),/formats/);
   await writeFile(file,'timeStamp,elapsed,label,responseCode,success\n1710000000000,40,Checkout,200,true\n');
   await assert.rejects(create({'data-format':'k6-csv'}).check(ctx),/does not match/);

@@ -92,6 +92,9 @@ def clip(key,caption):
             f'<figcaption>{caption} <a href="{base}.gif">GIF</a> <button class="toggle">Play</button></figcaption>{transcript}</figure>')
 
 def inline(body,key):
+    if key=='import-results':
+        body=insert(body,'import-formats','miniperf inspect --formats --plain',captures['import-formats']['caption'])
+        body=insert(body,'import-locust','miniperf inspect locust-results',captures['import-locust']['caption'])
     if key=='correlation':
         body=insert(body,'correlation-run','miniperf run reviewed/api.yaml',captures['correlation-run']['caption'])
     if key=='mcp':

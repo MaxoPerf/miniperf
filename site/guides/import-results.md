@@ -2,7 +2,13 @@
 
 Use `miniperf inspect DIR` to read a saved MiniPerf run with its original verdict. Use `external-results-loader` to import measurements from a file, evaluate new criteria and save a separate report. The loader reads local files. It does not launch JMeter or k6, contact the original application or need a MaxoPerf account.
 
-Run `miniperf inspect --formats --plain` to list the installed readers. For scripts, use `miniperf inspect --formats --json`. The `detected` list names formats MiniPerf can recognize from content. The `explicit` list needs a `dataFormat` key. The SDK exposes `replayFormats()` and the local MCP resource `miniperf://capabilities` exposes the same lists under `replayFormats`.
+List the readers included in your installed CLI.
+
+```bash
+miniperf inspect --formats --plain
+```
+
+For scripts, use `miniperf inspect --formats --json`. The `detected` list names formats MiniPerf can recognize from content. The `explicit` list needs a `dataFormat` key. The SDK exposes `replayFormats()` and the local MCP resource `miniperf://capabilities` exposes the same lists under `replayFormats`.
 
 ## Prepare two JMeter files
 

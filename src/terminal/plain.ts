@@ -31,7 +31,7 @@ export function plainScenarios(aggregate: ResultAggregator, outcome: Population,
   return [...aggregate.sampleIndex(tier,outcome).scenarios].sort(([a],[b]) => a.localeCompare(b)).map(([id,scenario]) => {
     const {count, failures, latency} = describe(aggregate.snapshot({scenarioId:id,outcome,sampleKind:tier}));
     const executor = scenario.multipleExecutors ? 'Multiple' : printable(scenario.executor);
-    return `${printable(scenario.scenarioRef ?? id)} (${executor}): ${count} ${tier}s, ${latency}, ${failures}`;
+    return `${printable(scenario.scenarioRef ?? id)} (${executor}): ${count} ${tier}${count==='1'?'':'s'}, ${latency}, ${failures}`;
   });
 }
 
