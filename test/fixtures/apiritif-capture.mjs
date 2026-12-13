@@ -63,7 +63,7 @@ export async function runApiritifCapture(dir,kind,capture) {
     const cases=await jsonRows('maxoperf-kpis.ldjson');
     const sums={all:0,passed:0};
     for (const row of cases) if(row.label==='COMBINED'&&row.sample_kind==='transaction'&&Object.hasOwn(sums,row.outcome)) sums[row.outcome]+=row.count;
-    const errors=(await jsonRows('maxoperf-errors.ldjson')).filter(x=>x.label!=='COMBINED').map(x=>({label:x.label,type:x.errorType,count:x.sample_count}));
+    const errors=errorTotals(await jsonRows('maxoperf-errors.ldjson'));
     const evidence=items.filter(x=>x.role==='first').map(x=>({
       source:x.capture_source,scenario:x.scenario_id,ref:x.scenario_ref,label:x.request.url ? new URL(x.sample_label).pathname : x.sample_label,
       path:x.request.url ? new URL(x.request.url).pathname : null,code:x.response_code,status:x.response.status,available:x.response.body_availability,
@@ -74,4 +74,17 @@ export async function runApiritifCapture(dir,kind,capture) {
     return {kind,capture,exit,sums,errors,target:target.sort(),evidence,roles:items.length,workDirectories:(await readdir(temp)).filter(n=>n.startsWith('miniperf-')),
       runtimeValueInArtifacts:text.some(s=>s.includes('runtime-secret-marker')),rawResponseSecretsInArtifacts:text.some(s=>s.includes('raw-private-header')||s.includes('raw-private-password'))};
   } finally {server.closeAllConnections();await new Promise(done=>server.close(done));}
+}
+
+// Independent runs can straddle different one-second LDJSON boundaries.
+export function errorTotals(rows) {
+  const sums=new Map();
+  for(const {label,errorType:type,sample_count:count} of rows){
+    if(label==='COMBINED')continue;
+    const key=JSON.stringify([label,type]);
+    const total=sums.get(key)??{label,type,count:0};
+    total.count+=count;
+    sums.set(key,total);
+  }
+  return [...sums.keys()].sort().map(key=>sums.get(key));
 }

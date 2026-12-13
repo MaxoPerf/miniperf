@@ -3,7 +3,7 @@ import test from 'node:test';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {runApiritifCapture} from './fixtures/apiritif-capture.mjs';
+import {errorTotals,runApiritifCapture} from './fixtures/apiritif-capture.mjs';
 
 for (const kind of ['generated','authored','isolated']) test('native Apiritif transport evidence for '+kind+' cases',{
   skip:!process.env.MINIPERF_TEST_APIRITIF_PYTEST || process.platform==='win32' ? 'requires POSIX and pytest with Apiritif' : false,
@@ -13,6 +13,7 @@ for (const kind of ['generated','authored','isolated']) test('native Apiritif tr
   const disabled=await runApiritifCapture(join(dir,'off'),kind,false);
   for(const key of ['target','sums','errors','exit']) assert.deepEqual(enabled[key],disabled[key],key);
   assert.equal(enabled.exit,1);
+  if(kind==='generated')assert.deepEqual(enabled.errors,[{label:'test_generated::test_requests',type:'assertion',count:2}]);
   assert.deepEqual(enabled.sums,{all:2,passed:kind==='generated'?0:1});
   assert.deepEqual(disabled.evidence,[]);
   for(const run of [enabled,disabled]) {assert.deepEqual(run.workDirectories,[]);assert.equal(run.rawResponseSecretsInArtifacts,false);}
@@ -40,4 +41,12 @@ test('native Apiritif with private runtime values retains measured status withou
   assert.deepEqual(observed.workDirectories,[]);
   assert.deepEqual(observed.evidence.map(x=>[x.label,x.code,x.status,x.path,x.response,x.available]),[
     ['test_generated::test_requests','503',503,null,null,'unavailable']]);
+});
+
+test('Apiritif comparison counts repeated failures across seconds and keeps distinct labels and types',()=>{
+  const row={label:'cart',errorType:'assertion',sample_count:1,timestamp:1};
+  assert.deepEqual(errorTotals([row,{...row,timestamp:2},{...row,label:'COMBINED'},
+    {...row,label:'order'},{...row,errorType:'error'}]),[
+    {label:'cart',type:'assertion',count:2},{label:'cart',type:'error',count:1},
+    {label:'order',type:'assertion',count:1}]);
 });
