@@ -488,7 +488,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         const grouped=pinnedAction.length>1||pinnedAction[0].id!==undefined;
         const selected=stopped&&target?.child!==undefined?pinnedAction.slice(0,target.child+1):pinnedAction;
         const children=selected.map(({action,id:child},i)=>grouped
-          ?{id:id+'.'+(child??i+1),...(ai.action==='read'?{save:step.save}:{}),...action}
+          ?{id:id+'.'+(child??i+1),...('storeText' in action||'storeValue' in action?{save:step.save}:{}),...action}
           :{...metadata,...action});
         const active=grouped?group(children):children[0];
         let announced=false;

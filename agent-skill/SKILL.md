@@ -98,7 +98,7 @@ by an array and a key containing a space. Escape literal template openers as
 `$${`. A wildcard or filter needs an explicit alternative. Never pick the first
 record silently. See `examples/journey/quoted-fields.yaml`.
 
-Check the effective mode of each AI step. It defaults to `auto`. Prefer omitting `action` for unconstrained compilation. Supply one matching action for runtime AI or a hand-authored `compiled` list. A `compile-on-run` instruction resolves afresh before each run. Inspect prompts and directives before sharing them with a provider. Preserve one instruction even when it generates several actions. For a required click and two checks use `action: [click, assertText, assertText]` in the AI mapping with a journey 1.4.0 reader. Verify the generated selectors and text separately. On a sequence mismatch preserve the required actions and correct the instruction or provider. Use a scalar intent for pinned or runtime actions. Never infer approval for new actions from an earlier lock. For frozen execution, pin the reviewed list in compiled mode and recompile. For pinned `go`, `press` or `wait`, use a journey 1.5.0 reader. Verify destinations, inputs and keys before replay. See `examples/journey/reviewed-form.yaml`.
+Check the effective mode of each AI step. It defaults to `auto`. Prefer omitting `action` for unconstrained compilation. Always supply one matching action for runtime AI. For a hand-authored `compiled` list, omit `action` unless you want to constrain the list. Keep the enclosing `save` for a read. A `compile-on-run` instruction resolves afresh before each run. Inspect prompts and directives before sharing them with a provider. Preserve one instruction even when it generates several actions. For a required click and two checks use `action: [click, assertText, assertText]` in the AI mapping with a journey 1.4.0 reader. Verify the generated selectors and text separately. On a sequence mismatch preserve the required actions and correct the instruction or provider. When specifying an intent for pinned or runtime actions, use a scalar. Never infer approval for new actions from an earlier lock. For frozen execution, pin the reviewed list in compiled mode and recompile. For pinned `go`, `press` or `wait`, use a journey 1.5.0 reader. Verify destinations, inputs and keys before replay. See `examples/journey/reviewed-form.yaml`.
 
 The terminal shows `STARTING` during validation and preparation. SDK integrations can observe `onExecutionStart` before scenario dispatch. Check sample counts before reporting that requests reached the target.
 
@@ -275,7 +275,7 @@ Review every target and action in the start form.
   exit 1 can wrap native k6 exit 99 (threshold) or 108 (abort). Check the abort
   phase in worker details. Never infer the exit code from script console output.
 - **Chrome** — `--allow-browser-debug ORIGIN` enables `journey_debug_start`.
-  For inline `mode: compiled`, review the expanded actions and `pins` in the
+  For inline pins in compiled or auto mode, review the expanded actions and `pins` in the
   approval. Each action has a separate step number, even for repeated assertions.
   Map failures to parent and child IDs. Check ID and CSS locator order in the snapshot.
   Poll `journey_debug_status`. Use `journey_debug_control` with the session ID and

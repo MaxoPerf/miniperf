@@ -76,7 +76,7 @@ test('mode compatibility and nested action restrictions are checked even for ina
   }
 });
 
-test('live compile and frozen replay use typed, read and assertion alternatives in Chrome', {
+for(const shorthand of [false,true])test('live compile and frozen replay use typed, read and assertion alternatives in Chrome, shorthand='+shorthand, {
   timeout:30000,skip:!process.env.MINIPERF_TEST_CHROME
 },async t=>{
   const {createServer}=await import('node:http');
@@ -101,8 +101,13 @@ test('live compile and frozen replay use typed, read and assertion alternatives 
     pin('assert',{assertTitle:{expected:'Shop'}}),
     pin('assert',{assertPageContains:{text:'Ada',match:'contains'}})
   ];
+  if(shorthand)for(const step of steps){
+    if(!step.ai)continue;
+    delete step.ai.action;
+    delete step.ai.input;
+  }
   await writeFile(file,stringify({browser:{name:'chrome',executablePath:process.env.MINIPERF_TEST_CHROME},
-    scenarios:{shop:{ai:{mode:'compiled'},steps}}}));
+    scenarios:{shop:{...(shorthand?{}:{ai:{mode:'compiled'}}),steps}}}));
   const signal=options.signal;
   await compileJourney(file,{signal,live:true,trustTools:true});
   assert.equal(visits,1);
@@ -340,4 +345,49 @@ test('reviewed generated form actions replay in Chrome without a provider',{
     assert.throws(()=>planJourney(file),/compiled/);
   }
   assert.equal(visits,1);
+});
+
+test('authored pins need no action or mode and preserve read destinations',async t=>{
+  const {put,file,options}=await setup(t);
+  const compiled=[
+    {click:{css:'#renew'}},
+    {type:{css:'#name',value:'Ada'}},
+    {assertText:{css:'#status',expected:'Renewed'}},
+    {assertText:{locators:[{by:'id',value:'name'},{by:'css',value:'.name'}],expected:'Ada'}}
+  ];
+  for(const [actions,save] of [
+    [compiled], [compiled.slice(2)], [[compiled[1]]],
+    [[{id:'reference',storeText:{css:'#reference'}}],'reference'],
+    [{storeValue:{css:'#name'}},'name']
+  ]){
+    const step={id:'review',ai:{instruction:'Check renewal',compiled:actions},...(save?{save}:{})};
+    await put(step);
+    const [resolution]=planJourney(file,{explain:true})[0].resolution;
+    assert.equal(resolution.mode,'auto');
+    assert.equal(resolution.compiled,'active');
+    assert.deepEqual((await compileJourney(file,options)).generated,[]);
+    const [result]=await compileSteps([step],{...options,frozen:true});
+    const children=result.steps??[result];
+    assert.deepEqual(children.map(({id,...item})=>item),[actions].flat().map(({id,...item})=>({...item,...(save?{save}:{})})));
+  }
+});
+
+test('omitting action cannot enable runtime AI or bypass pin checks',async t=>{
+  const {put,file,options}=await setup(t);
+  const click={click:{css:'#renew'}};
+  const type={type:{css:'#name',value:'Ada'}};
+  for(const [fields,error] of [
+    [{mode:'runtime',compiled:[click]},/runtime action/],
+    [{action:null,compiled:[click]},/does not match/],
+    [{action:'assert',compiled:[click]},/does not match/],
+    [{compiled:[type],input:'Bob'},/same input/],
+    [{compiled:[click,type],input:'Ada'},/only a type/],
+    [{compiled:[{storeValue:{css:'#name'}}]},/save destination/],
+    [{compiled:[click,{storeText:{css:'#name'}}]},/read requires/],
+  ]){
+    const step={ai:{instruction:'Renew',...fields}};
+    await put(step);
+    assert.throws(()=>planJourney(file),error);
+    await assert.rejects(compileSteps([step],options),error);
+  }
 });

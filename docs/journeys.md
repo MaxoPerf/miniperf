@@ -2098,7 +2098,7 @@ The resolver appends guidance in order. Workspace settings come from the portabl
 
 The most specific explicit mode wins in the same scope order. The default is auto. Workspace, project and scenario settings use `ai.mode`. Flows, calls and steps use `mode`. An explicit mode inside a step's AI object takes precedence over its outer step.
 
-For a generated step like `- ai: Open Eco Handbook`, omit both `mode` and `action`. Add `action` if you want to constrain the generated actions. Runtime steps require one explicit action (`assert`, `act`, `read` or `type`), even when they inherit runtime mode. When you write `compiled` actions yourself, set the matching `action` too. A generated lock needs no change to the original step.
+For a generated step like `- ai: Open Eco Handbook`, omit both `mode` and `action`. Add `action` if you want to constrain the generated actions. Runtime steps require one explicit action (`assert`, `act`, `read` or `type`), even when they inherit runtime mode. When you write a `compiled` list, you can omit `action` too. MiniPerf runs each entry in order. An explicit `action` adds a constraint, such as allowing only assertions. A generated lock needs no change to the original step.
 
 Run `miniperf plan project.yaml --explain` before compiling. If a flow inherits runtime mode, expand its short AI step to give it an action. Use `assert` for a visual check, `act` for a browser interaction, `read` to extract a value or `type` to fill a field. Supply a string `input` for `type`. If you meant to compile the step, override the inherited mode with `auto`. The planner checks these choices before the compiler can send an earlier instruction to a provider.
 
@@ -2202,8 +2202,6 @@ A button can have a reliable selector on one deployment and change on another. K
             - {by: css, value: "button#reserve"}
 - id: check-reservation
   ai:
-    mode: compiled
-    action: assert
     instruction: Verify the status and the Reserve book button label
     compiled:
       - id: status
@@ -2347,6 +2345,10 @@ In the [compiled example](../examples/journey/twins.yaml), change the first `mod
 | `assert` | `assertText`, `assertValue`, `assertTitle`, `assertPageContains` | The expected value belongs to the compiled assertion |
 | `type` | `type` | Use the same input or variable reference in both forms |
 | `read` | `storeText`, `storeValue` | Set a single `save` on the enclosing step |
+
+The `check-reservation` step in `twins.yaml` omits both fields. The two `assertText` entries check separate elements. Each locator list gives fallback selectors for one element. To switch this step to a live AI check, add both `mode: runtime` and `action: assert`. Older engines that require an action for pins can use `action: assert` in the compiled step too.
+
+A pinned `type` already contains its value. If you also set `action: type`, supply the same value in `input`. A pinned `storeText` or `storeValue` still needs a single `save` on the step.
 
 Use up to 40 actions per compiled list. Give children unique IDs starting with a letter, or let MiniPerf number them from 1. Run `miniperf compile examples/journey/twins.yaml --live --until check-reservation.status` to replay the prerequisites through the first check. Use `--step check-reservation.button` to select the second check. Recompile the complete file before frozen replay. An authored list is a pin, so selection never asks a model to rewrite it.
 
@@ -2620,14 +2622,14 @@ miniperf run examples/journey/named-twins.yaml --frozen --json
 
 Check `pageUses` for all three references to the two targets and compare the click stamp with the selector you reviewed. Expect two pinned decisions and one completed iteration with no model calls. If the stamp changes, inspect the new selector before running. [Pin the scenario](#pin-a-scenario-to-a-reviewed-flow-version) to keep the reviewed files available when upstream changes or disappears.
 
-| Intent | Example inside `compiled` | On the enclosing step |
+| Intent | Example inside `compiled` | To also support runtime mode |
 | --- | --- | --- |
 | Act | `- click: library.reserve-book` | Set `ai.action: act` |
 | Read | `- storeText: library.status` or `- storeValue: form.name` | Set `ai.action: read` and `save` |
 | Assert | `- assertText: {target: library.status, expected: Reserved}` | Set `ai.action: assert`. Use `assertValue` for an input. |
 | Type | `- type: {target: form.name, value: Ada}` | Set `ai.action: type` and `ai.input: Ada` |
 
-The form examples assume your project declares a form map with a name field. A map supplies the selector only. Keep values and assertions in the test. Even in runtime mode the compiler validates and tracks the inactive alternative. The evaluator receives the runtime instruction without the compiled selector. Changing the mode or a dependency requires a fresh compilation.
+For deterministic replay alone, omit the action and input. Reads still require `save`. The form examples assume your project declares a form map with a name field. A map supplies the selector only. Keep values and assertions in the test. Even in runtime mode the compiler validates and tracks the inactive alternative. The evaluator receives the runtime instruction without the compiled selector. Changing the mode or a dependency requires a fresh compilation.
 
 ### Repair one named page element
 

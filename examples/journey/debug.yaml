@@ -12,8 +12,6 @@ scenarios:
         save: displayed
       - id: profile
         ai:
-          mode: compiled
-          action: assert
           instruction: Check the profile heading and reader name
           compiled:
             - id: heading

@@ -112,8 +112,11 @@ export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown
     const kind='click' in action||'go' in action||'press' in action||'wait' in action?'act':'type' in action?'type':
       'storeValue' in action||'storeText' in action?'read':'assert';
     const mixed=ai.action==='act'&&list.length>1&&kind!=='read';
-    if(kind!==ai.action&&!mixed)throw Error(at+': does not match the runtime action');
-    if(ai.action==='type'&&'type' in action){
+    if(ai.action!==undefined&&kind!==ai.action&&!mixed)throw Error(at+': does not match the runtime action');
+    // A pinned type already contains its value. An explicit type intent
+    // still requires a matching input for switching back to runtime.
+    const inferredType=ai.action===undefined&&list.length===1&&ai.input!==undefined;
+    if((ai.action==='type'||inferredType)&&'type' in action){
       const value='text' in action.type?action.type.text:action.type.value;
       if(ai.input!==value)throw Error(at+': must type the same input');
     }else if(ai.input!==undefined)throw Error(at+': only a type action accepts input');

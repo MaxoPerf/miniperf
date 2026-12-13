@@ -44,7 +44,7 @@ const step=z.union([
 ]);
 const pinned=z.strictObject({
   id:z.string().min(1).max(128).optional(),
-  ai:z.strictObject({mode:z.literal('compiled'),instruction,action:z.enum(['act','assert','read']),compiled:z.unknown()}),
+  ai:z.strictObject({mode:z.enum(['compiled','auto']).optional(),instruction,action:z.enum(['act','assert','read']).optional(),compiled:z.unknown()}),
   save:variable.optional()
 });
 
@@ -64,7 +64,7 @@ function expand(steps:unknown[]){
     }
     const {ai,id='steps['+index+']',save}=parsed.data;
     const children=compiledTwin(ai,save,ai.mode,id);
-    if(!children||ids.has(id)||(save!==undefined&&ai.action!=='read')||reviewed.length+children.length>20)throw Error();
+    if(!children||ids.has(id)||reviewed.length+children.length>20)throw Error();
     ids.add(id);
     for(const [i,child] of children.entries()){
       reviewed.push(step.parse(save===undefined?child.action:{...child.action,save}));

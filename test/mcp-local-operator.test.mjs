@@ -307,7 +307,7 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
     assert.match(await denied(start,{path}),/Expected one/);
   }
   assert.equal(prompts.length,beforeApproval);
-  await save([go,pinned(checks)]);
+  await save([go,{id:'confirmed',ai:{instruction:'Check both labels',compiled:checks}}]);
   current=await ok(start,{path});
   assert.equal(current.total,3);
   assert.match(prompts.at(-1),/heading/);

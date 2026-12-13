@@ -15,8 +15,6 @@ scenarios:
                   - {by: css, value: "button#reserve"}
       - id: check-reservation
         ai:
-          mode: compiled
-          action: assert
           instruction: Verify the status and the Reserve book button label
           compiled:
             - id: status
