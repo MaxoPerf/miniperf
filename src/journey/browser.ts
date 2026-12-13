@@ -272,6 +272,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   const har=dir && recording?.har ? join(dir,randomUUID()+'.har') : config.har;
   const video=dir && recording?.video ? dir : config.video;
   let browser: Browser;
+  const launchTimeout=fixture ? Math.max(15000,timeout) : timeout;
   try {
     browser = config.cdp ? await chromium.connectOverCDP(config.cdp,{timeout}) :
       config.wsEndpoint ? await engine.connect(config.wsEndpoint,{timeout}) :
@@ -279,10 +280,14 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         await engine.launch({channel,executablePath:config.executablePath,headless:config.headless ?? true,
           // A cold debug process can take longer than a single fixture operation.
           // Keep the action timeout below on the context and all network reads.
-          handleSIGINT:false,handleSIGTERM:false,timeout:fixture ? Math.max(15000,timeout) : timeout});
-  } catch {
+          handleSIGINT:false,handleSIGTERM:false,timeout:launchTimeout});
+  } catch (error) {
     if(dir) await discardRecording(dir);
     signal.throwIfAborted();
+    if (error instanceof errors.TimeoutError) {
+      const remote=config.cdp || config.wsEndpoint;
+      throw new Error(`${normalized} ${remote?'connection':'launch'} timed out after ${remote?timeout:launchTimeout} ms. Check browser availability and browser.timeout.`);
+    }
     throw new Error('Cannot start ' + normalized + (config.cdp || config.wsEndpoint ?
       ' session. Check the browser endpoint and transport.' : '. Check the installed browser and executable path.'));
   }

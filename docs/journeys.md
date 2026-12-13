@@ -855,6 +855,8 @@ Expect one completed iteration in the first run and two in the second. Each brow
 
 Choose `chrome`, `chromium`, `firefox`, `webkit`, or `msedge`. The name `edge` selects `msedge`. Duplicate channels, Firefox mobile emulation, and CDP on non-Chromium engines fail during planning, before any steps run. For a remote Playwright session, use a `ws://` or `wss://` endpoint and omit local launch options. The plan checks compatibility offline. The runner verifies the browser version after connecting. WebKit does not certify Safari.
 
+When a browser times out during startup, check whether the message names a local launch or a remote connection. Verify the installed browser or the remote endpoint first. Set `browser.timeout` to a duration such as `30s` for a slow environment. This also changes the default action timeout.
+
 ## Capture a browser session
 
 Add this top-level setting to the project and run with `--trust-tools --output out` after reviewing the project.

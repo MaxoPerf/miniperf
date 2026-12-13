@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
+import { chromium, errors } from 'playwright-core';
 import { isBrowserStep, launchBrowser } from '../dist/journey/browser.js';
 
 const executablePath = process.env.MINIPERF_TEST_CHROME;
@@ -156,4 +156,18 @@ test('a short debug action timeout does not prevent Chrome starting', native, as
     new AbortController().signal, undefined, async () => {});
   t.after(() => session.close());
   await assert.rejects(session.page.locator('#missing').waitFor(), /Timeout 50ms exceeded/);
+});
+
+test('browser startup timeouts identify the phase without disclosing launch or endpoint data',async t=>{
+  const timeout=async()=>{throw new errors.TimeoutError('private-sentinel');};
+  t.mock.method(chromium,'launch',timeout);
+  t.mock.method(chromium,'connectOverCDP',timeout);
+  const signal=new AbortController().signal;
+  for(const [options,phase] of [[{},'launch'],[{cdp:'https://example.test/?token=private-sentinel'},'connection']]){
+    await assert.rejects(launchBrowser('chrome',{...options,timeout:'2s'},signal),error=>{
+      assert.match(error.message,new RegExp('chrome '+phase+' timed out after 2000 ms'));
+      assert.doesNotMatch(error.message,/private-sentinel|example.test/);
+      return true;
+    });
+  }
 });

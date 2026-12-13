@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
-import {copyFile,mkdtemp,rm,writeFile,unlink} from 'node:fs/promises';
+import {readFile,mkdtemp,rm,writeFile,unlink} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {createServer as httpServer} from 'node:http';
 import {promisify} from 'node:util';
@@ -104,7 +104,7 @@ test('bounded observations share one invocation and a lost acknowledgment never 
 
 test('broker checks the resolved origin of a managed public URL before receiving evidence', {
   skip: process.platform !== 'linux' || !process.env.MINIPERF_TEST_CHROME,
-  timeout: 60000,
+  timeout: 105000,
 }, async t => {
   const {root,broker,state,frames}=await fixture(t);
   const calls=[];
@@ -121,7 +121,11 @@ test('broker checks the resolved origin of a managed public URL before receiving
   await writeFile(manifest,JSON.stringify({version:1,scenarios:[{
     executor:'journey',scenarioRef:'reserve',scenarioId:'scn-0000000001',executionIndex:0,artifactStem:'00-scn-0000000001',
   }]}));
-  await copyFile('examples/journey/managed-reservation.yaml',join(root,'shop.yaml'));
+  // Keep the managed default browser and budget for cold startup
+  // before checking both denied and approved evidence delivery.
+  const source=await readFile('examples/journey/managed-reservation.yaml','utf8');
+  const browser={timeout:'30s'};
+  await writeFile(join(root,'shop.yaml'),source+'\nbrowser: '+JSON.stringify(browser)+'\n');
   await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile','shop.yaml'],{cwd:root});
   let approved=origin;
   state.reply=frame=>{
@@ -133,7 +137,7 @@ test('broker checks the resolved origin of a managed public URL before receiving
   };
   const run=out=>promisify(execFile)(process.execPath,[
     resolve('dist/cli.js'),'run','shop.yaml','--frozen','--json','--output',out,
-  ],{cwd:root,timeout:25000,env:{
+  ],{cwd:root,timeout:45000,signal:t.signal,env:{
     ...process.env, MAXOPERF_RUN_ID:'run', MAXOPERF_RUNNER_ID:'worker', MAXOPERF_SCENARIO_MANIFEST:manifest,
     MAXOPERF_RUNTIME_AI_SOCKET:resolve(broker.path), MAXOPERF_RUNTIME_AI_HANDSHAKE:broker.handshake,
     MAXOPERF_PUBLIC_ENV:JSON.stringify({READER:'private-sentinel',SITE:target}),
