@@ -101,3 +101,7 @@ article figure figcaption a{margin-left:auto}
 .syn-variable{color:#d8b8ff}
 .syn-symbol{color:#abc8cd}
 .syn-plain{color:#edf3f1}
+
+#rail nav[aria-label="Reference"]{margin-bottom:20px;overflow-wrap:anywhere}
+.related-guide::before{content:"Guide · ";color:var(--lime);font-size:11px}
+@media(max-width:360px){.top{gap:6px}.searchOpen svg{display:none}}

@@ -47,7 +47,7 @@ try{
     await page.getByLabel('Search all docs').fill('journey internals');
     await page.locator('dialog').getByText('How a native journey runs').click();
     assert.match(page.url(),/docs-journey-internals.html$/);
-    if(width<800)await page.getByText('Topics',{exact:true}).click();
+    if(width<=850)await page.locator('.navToggle').click();
     await page.locator('#rail summary').filter({hasText:'Monitoring'}).click();
     await page.getByText('Monitor a slowdown',{exact:true}).click();
     assert.match(page.url(),/guide-monitoring.html$/);
@@ -56,6 +56,27 @@ try{
       assert.ok(await page.locator('pre[data-language="'+lang+'"] .syn-'+(lang==='yaml'?'name':'keyword')).count());
       assert.equal(await page.locator('.code figure').count(),0);
     }
+    await visit('/library/reference.html');
+    const openReference=async()=>{
+      if(width<=850)await page.locator('.navToggle').click();
+      assert.ok(await menu.isVisible());
+    };
+    const menu=page.locator('#rail nav[aria-label="Reference"]');
+    await openReference();
+    const links=await menu.locator('a').evaluateAll(nodes=>nodes.map(a=>a.href));
+    const entries=await page.locator('[data-source]').evaluateAll(nodes=>nodes.map(a=>a.href));
+    assert.ok(entries.length>0&&entries.every(href=>links.includes(href)));
+    assert.equal(new Set(links).size,links.length);
+    await menu.locator('summary').filter({hasText:'Executor directory'}).click();
+    await menu.locator('a[href$="ref-executor-external-results-loader.html"]').click();
+    await page.waitForURL(/ref-executor-external-results-loader.html$/);
+    await openReference();
+    const current=menu.locator('details[open] [aria-current="page"]');
+    assert.equal(await current.count(),1);
+    assert.ok(await current.evaluate(link=>{
+      const rect=link.getBoundingClientRect(),rail=document.querySelector('#rail');
+      return rect.top>=rail.getBoundingClientRect().top&&rect.bottom<=innerHeight&&rail.scrollWidth<=rail.clientWidth;
+    }));
     await visit('/library/reference.html');
     await page.getByRole('searchbox').fill('--authorize-load');
     assert.equal(await page.locator('[data-source="reference/cli-cloud"]:visible').count(),1);

@@ -226,10 +226,19 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         flags=' '.join(sorted(set(re.findall(r'--[a-z][a-z0-9-]*',source))))
         add('reference/'+key,'ref-'+key+'.html',title,group,kind,body,source)
         catalog[-1]['terms']=keywords+' '+flags
+    lookups=[row for row in catalog if row['kind'] in ('CLI','Lookup','Reference','Executor')]
+    sections={'commands':'Commands and flags','executors':'Executor directory',**groups}
+    reference_menu={key:[] for key in sections}
+    reference_pages={'library/'+key+'.html':key for key in ('reference','commands','executors')}
+    for row in lookups:
+        key={'CLI':'commands','Executor':'executors'}.get(row['kind'],row['group'])
+        reference_menu[key].append(row)
+        reference_pages[row['href']]=key
     def publish(path,title,group,kind,body='',lead='',markdown='',raw='',entries=()):
         download=next((Path(row['source']).name for row in catalog if row['href']==path),'')
         desc=lead or f'{title} in MiniPerf. Browse the related guides, examples and reference files.'
         page=template.render(download=download,root='../' if '/' in path else '',groups=groups,catalog=catalog,path=path,
+            reference_section=reference_pages.get(path),sections=sections,reference_menu=reference_menu,
             title=title,group=group,kind=kind,body=highlight(body),desc=desc,lead=lead,
             markdown=markdown,raw=raw,entries=entries)
         (out/path).write_text(page)
@@ -237,7 +246,6 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         publish(row['href'],row['title'],row['group'],row['kind'],**content[Path(row['href']).name])
     def tiles(items):
         return '<div class="tiles">'+''.join(f'<a class="crate" href="{href}"><i>↗</i><b>{esc(title)}</b><small>{esc(text)}</small></a>' for href,title,text in items)+'</div>'
-    lookups=[row for row in catalog if row['kind'] in ('CLI','Lookup','Reference','Executor')]
     publish('library/commands.html','Command line reference','setup','Reference',
         lead='Choose an operation or filter by flag. Each command lists its own options, short forms and value types.',
         entries=[r for r in lookups if r['kind']=='CLI' or r['source'] in ('reference/operator','reference/utilities')])

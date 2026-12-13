@@ -2,9 +2,17 @@ if(location.pathname.endsWith("/docs.html")&&/^#[a-z-]+$/.test(location.hash)){c
 const root=document.body.dataset.root;
 const select=s=>document.querySelector(s);
 const toggle=select('.navToggle'),rail=select('#rail');
+function revealReference(){
+  const link=rail.querySelector('nav[aria-label="Reference"] [aria-current]');
+  if(!link||!rail.clientHeight)return;
+  const offset=link.getBoundingClientRect().top-rail.getBoundingClientRect().top;
+  if(offset<0||offset+link.offsetHeight>rail.clientHeight)rail.scrollTop+=offset-rail.clientHeight/2;
+}
+revealReference();
 function showRail(open){
   rail.classList.toggle('show',open);
   toggle.setAttribute('aria-expanded',String(open));
+  if(open)revealReference();
 }
 toggle.onclick=()=>showRail(!rail.classList.contains('show'));
 document.addEventListener('click',e=>{if(!rail.contains(e.target)&&e.target!==toggle)showRail(false)});

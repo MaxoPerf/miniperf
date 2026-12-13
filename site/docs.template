@@ -11,13 +11,34 @@
 <a class="skip" href="#content">Skip to article</a>
 <header><div class="top">
 <a class="brand" href="{{ root }}index.html"><svg width="29" height="27" viewBox="0 0 29 27" aria-hidden="true"><path stroke="currentColor" fill="none" stroke-width="3.5" d="M1 15h5l4-11 6 19 4-11 3 3h5"/></svg>MiniPerf <span>Docs</span></a>
-<button class="navToggle" aria-expanded="false" aria-controls="rail">Topics</button>
+<button class="navToggle" aria-expanded="false" aria-controls="rail">{{ 'Reference' if reference_section else 'Topics' }}</button>
 <button class="searchOpen"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M13 13l5 5"/></svg> Search <span>all docs</span> <kbd>/</kbd></button>
 <nav aria-label="Resources"><a href="{{ root }}library/">Library</a><a href="{{ root }}library/examples.html">Examples</a><a href="{{ root }}index.html#lab">Lab ↗</a><a href="{{ root }}llms.txt">llms.txt</a></nav>
 </div></header>
 <div class="layout">
 <aside id="rail"><a class="overview" href="{{ root }}docs.html">Getting started</a>
-<a class="overview" href="{{ root }}library/reference.html">Reference library</a>
+<a class="overview" {% if reference_section=='reference' %}aria-current="page"{% endif %} href="{{ root }}library/reference.html">Reference library</a>
+{% if reference_section %}
+<nav aria-label="Reference">
+{% for key,label in sections.items() if reference_menu[key] %}
+<details {% if reference_section==key or (reference_section=='reference' and key=='commands') %}open{% endif %}>
+<summary>{{ label }}</summary>
+{% if key in ('commands','executors') %}
+<a {% if path=='library/'+key+'.html' %}aria-current="page"{% endif %} href="{{ root }}library/{{ key }}.html">Overview</a>
+{% endif %}
+{% for entry in reference_menu[key] %}
+<a {% if entry.href==path %}aria-current="page"{% endif %} href="{{ root }}{{ entry.href }}">{{ entry.short }}</a>
+{% endfor %}
+{% if key in groups %}
+{% for entry in catalog if entry.group==key and entry.kind=='Guide' %}
+<a class="related-guide" href="{{ root }}{{ entry.href }}">{{ entry.short }}</a>
+{% endfor %}
+{% endif %}
+</details>
+{% endfor %}
+</nav>
+<a class="overview" href="{{ root }}library/">All guides and examples →</a>
+{% else %}
 <a href="{{ root }}library/commands.html">Commands and flags</a>
 <a href="{{ root }}library/executors.html">Executor directory</a>
 {% for topic,label in groups.items() %}
@@ -29,10 +50,11 @@
 {% endfor %}
 </details>
 {% endfor %}
+{% endif %}
 <div class="downloads"><a href="{{ root }}library/examples.html">YAML cookbook</a><a href="{{ root }}assets/miniperf-examples.zip" download>Example projects ↓</a><a href="{{ root }}llms-full.txt">Agent handbook ↗</a></div>
 </aside>
 <main id="content">
-<div class="crumb"><a href="{{ root }}library/">Library</a> <span>/</span> {% if group in groups %}<a href="{{ root }}library/topic-{{ group }}.html">{{ groups[group] }}</a> <span>/</span>{% endif %} {{ kind }}</div>
+<div class="crumb"><a href="{{ root }}library/">Library</a> <span>/</span> {% if reference_section and reference_section!='reference' %}<a href="{{ root }}library/reference.html">Reference library</a> <span>/</span> {% elif group in groups %}<a href="{{ root }}library/topic-{{ group }}.html">{{ groups[group] }}</a> <span>/</span>{% endif %} {{ kind }}</div>
 <h1>{{ title }}</h1>
 {% if lead %}<p class="lead">{{ lead }}</p>{% endif %}
 {% if markdown %}<div class="actions"><a href="{{ markdown }}">Markdown ↗</a><button data-md="{{ markdown }}">Copy for agent</button>{% if raw %}<a download="{{ download }}" href="{{ raw }}">Download source ↓</a>{% endif %}</div>{% endif %}
