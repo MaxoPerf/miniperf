@@ -22,6 +22,7 @@ test('recorded checkout expands one intent into the reviewed lock without contac
   assert.equal(intent[4].ai.data,'synthetic');
   await writeFile(expanded,lab.compiled);
   const steps=parse(lab.compiled).scenarios.guest.steps;
+  assert.deepEqual(parse(lab.compiled).scenarios.guest.directives,[{file:'maxomart.md'}]);
   assert.equal(steps[3].ai.mode,'runtime');
   assert.equal(steps[4].ai.instruction,'Perform checkout');
   assert.deepEqual(steps[4].ai.compiled,actions);
