@@ -84,6 +84,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.0.0 | miniperf-sdk | `sha256:33cd1397c7f6ae53a862fabd4b9190adb894dcb32dc6bbf11f054445bae1e605` | Initial reviewed inference request. SDK version 1.0 uses a combined 64 KiB UTF-8 prompt and context budget. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.6.0 | miniperf | `sha256:073d912ce88581a34a6fcd5ed050379428dcb89ebee75c81942a65959ab90f70` | Bind approved public fixture data to generated form fields by CSS ID. |
 | journey-project | 1.5.0 | miniperf | `sha256:dc811742d0a629085c7c28014d51899240bb778a8ef1005a5c0d78bbb468e709` | Replay reviewed navigation, key presses and waits alongside other compiled AI actions. |
 | journey-project | 1.4.0 | miniperf | `sha256:7bf83e4c6be0c7eebe5045ae60b856e3c354b90e3a5c36f5074e48978135a770` | Require an ordered action list for a generated AI instruction when ai.action is an array. |
 | journey-project | 1.3.0 | miniperf | `sha256:9c34f949812d26826fb56412efb090fe46a86e8362e28ae792e6d5647587f9b7` | Accept camelCase and kebab-case for native YAML keys. Use each option once per mapping. |

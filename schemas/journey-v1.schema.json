@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.5.0",
+  "$id": "urn:miniperf:journey-project:1.6.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -2903,8 +2903,95 @@
             "pattern": "^[\\w-]+(?:\\.[\\w-]+)+$",
             "description": "A declared namespace.method. Execution requires explicit trust."
           }
+        },
+        "formInputs": {
+          "description": "Public fixture inputs for a generated form. Enter each value once at the corresponding simple CSS ID.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 40,
+          "propertyNames": {
+            "pattern": "^#[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "pattern": "^(?!.*\\$\\{)[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]+$"
+          }
+        },
+        "form-inputs": {
+          "description": "Public fixture inputs for a generated form. Enter each value once at the corresponding simple CSS ID.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 40,
+          "propertyNames": {
+            "pattern": "^#[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "pattern": "^(?!.*\\$\\{)[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]+$"
+          }
         }
-      }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "formInputs",
+              "form-inputs"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "formInputs"
+                ]
+              },
+              {
+                "required": [
+                  "form-inputs"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "compiled"
+                  ]
+                },
+                {
+                  "required": [
+                    "input"
+                  ]
+                },
+                {
+                  "required": [
+                    "tools"
+                  ]
+                },
+                {
+                  "required": [
+                    "mode"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "const": "runtime"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
     },
     "server": {
       "anyOf": [

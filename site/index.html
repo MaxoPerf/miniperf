@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiniPerf.io — AI-powered performance and functional testing</title>
+<meta name="description" content="Turn intent into repeatable browser and API tests. Compile AI steps, inspect the plan and replay locally with MiniPerf.">
+<style>
+:root{color-scheme:dark;--bg:#060807;--ink:#f4f6ef;--quiet:#adb2ad;--acid:#d4fc46;--line:#272b28;--panel:#101312;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Helvetica Neue",Arial,sans-serif}
+a,button{color:inherit;text-decoration:none;transition:color .18s,background-color .18s,border-color .18s}
+button{border:none;background:none;cursor:pointer;font:inherit;padding:0}
+a:hover,button:hover{color:var(--acid)}
+:focus-visible{outline:2px solid var(--acid);outline-offset:4px}
+svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.skip{position:absolute;top:-150px;background:var(--panel);padding:10px;z-index:5}
+.skip:focus{top:0}
+header{border-bottom:1px solid var(--line)}
+.bar,footer,.index{width:min(1200px,90%);margin:auto}
+.bar,nav,.repo,.brand,.repo a,.actions,.start,.install,.top,.control,footer,.row{display:flex;align-items:center}
+.bar,footer,.top{justify-content:space-between}
+.bar{min-height:80px;gap:20px}
+.brand{font-size:24px;letter-spacing:-1.3px;font-weight:700}
+.brand svg{height:36px;width:40px;color:var(--acid);margin-right:8px;stroke-width:3.3}
+.brand small{color:var(--quiet);font:inherit}
+nav{gap:34px;color:#c5c9c4;font-size:14px}
+nav a,.repo a{padding:9px 0}
+.repo{gap:6px}
+.repo a{gap:7px;border:1px solid #393d39;background:#101210;border-radius:7px;padding:7px 11px;font-size:13px;font-weight:500}
+.repo a:hover{border-color:var(--acid)}
+.repo span{font:12px var(--mono);color:var(--quiet);margin-left:2px}
+.repo svg{width:15px;height:15px}
+.hero{text-align:center;position:relative;isolation:isolate;padding:clamp(62px,6.3vw,110px) 0 0}
+.scope{position:absolute;top:clamp(125px,11vw,195px);left:0;width:100%;height:clamp(520px,46vw,830px);z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 50% 65%,#8dbe0c21,transparent 58%)}
+.scope:before{content:"";position:absolute;inset:0;background-image:radial-gradient(#bed48b42 .8px,transparent 1px);background-size:18px 18px;mask-image:linear-gradient(transparent,#000 38%,#000 60%,transparent)}
+.scope svg{height:100%;width:100%;position:relative;overflow:visible}
+.eyebrow,.label{font:12px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.11em;color:var(--acid)}
+.eyebrow{margin:0 auto 22px;display:flex;align-items:center;justify-content:center;gap:14px}
+.eyebrow:before,.eyebrow:after{content:"";width:31px;height:10px;background:repeating-linear-gradient(110deg,currentColor 0 1px,transparent 1px 5px);opacity:.7}
+h1{font-size:clamp(62px,8.35vw,144px);line-height:1;font-weight:600;letter-spacing:-.067em;margin:0 auto;padding-right:.07em}
+h1 span{color:var(--acid);display:inline-block}
+.lede{font-size:clamp(18px,1.52vw,24px);color:#bec2bd;line-height:1.48;letter-spacing:-.018em;max-width:34em;margin:25px auto 30px;text-wrap:balance}
+.actions{justify-content:center;gap:12px}
+.install,.start{min-height:52px;padding:0 20px;gap:15px;border-radius:8px;font-size:15px}
+.install{border:1px solid #40453d;background:var(--panel);font:14px var(--mono)}
+.install:before{content:'$';color:var(--acid)}
+.install:hover{border-color:var(--acid)}
+.install svg{color:var(--quiet);margin-left:6px}
+.start{background:var(--acid);color:var(--bg);font-weight:600}
+.start:hover{color:var(--bg);background:#e2ff86}
+.terminal{width:min(820px,67%);margin:clamp(60px,5.4vw,85px) auto 0;background:#0b0e11;border:1px solid #53594a;border-radius:15px;box-shadow:0 0 0 5px #1a1e18bf,0 30px 65px #000b,0 0 100px #abdd1810;overflow:hidden;text-align:left}
+.top{height:48px;display:grid;grid-template-columns:1fr auto 1fr;padding:0 14px 0 18px;background:linear-gradient(#1b1e1c,#121513);border-bottom:1px solid #303431;color:#c4c9c3;font:12px var(--mono)}
+.dots{display:flex;gap:7px}
+.dots i{width:10px;height:10px;border-radius:50%;background:#ff705f}
+.dots i:nth-child(2){background:#ffc563}
+.dots i:last-child{background:#75d882}
+.filename,.controls{display:flex;align-items:center;gap:8px}
+.filename svg{color:var(--acid);width:15px}
+.controls{justify-self:end;gap:6px}
+.control{justify-content:center;gap:5px;min-height:32px;min-width:32px;padding:0 6px;border-radius:5px}
+.control:hover{background:#272c26}
+.control svg{width:15px;height:15px}
+.stage{aspect-ratio:900/402;overflow:hidden;position:relative;display:grid;place-items:center}
+.stage img{position:absolute;bottom:0;width:100%;height:auto;display:block}
+.stage [hidden], [hidden]{display:none}
+.fallback{padding:25px;margin:0;color:var(--quiet)}
+.fallback a,.caption a{color:var(--acid)}
+.caption{font-size:14px;margin:24px auto;color:var(--quiet);width:90%}
+.caption a{display:inline-flex;gap:5px;align-items:center;padding:5px}
+.caption svg{width:14px}
+dialog{background:var(--panel);color:var(--ink);padding:18px;border:1px solid #464a41;border-radius:12px;max-width:min(96vw,1220px)}
+dialog::backdrop{background:#000d}
+dialog button{margin:0 0 10px auto}
+dialog img{display:block;max-height:76vh;width:min(87vw,1150px);height:auto;object-fit:contain}
+dialog .controls{justify-self:auto;margin-right:auto}dialog #zoom{display:none}dialog .tools{display:flex;justify-content:space-between}dialog .viewer{overflow:auto}
+.index{display:grid;grid-template-columns:2fr 3fr;gap:7%;padding:80px 0 110px}
+h2{font-size:clamp(36px,4.2vw,65px);font-weight:500;line-height:1.03;letter-spacing:-.065em;margin:16px 0}
+.row{border-top:1px solid var(--line);padding:22px 0;gap:20px}
+.row:last-child{border-bottom:1px solid var(--line)}
+.row span{display:grid;gap:4px}
+.row strong{font-weight:500;font-size:21px;letter-spacing:-.035em}
+.row small{font-size:15px;color:var(--quiet)}
+.row svg{margin-left:auto;width:23px;height:23px}
+footer{border-top:1px solid var(--line);gap:22px;flex-wrap:wrap;font-size:14px;color:var(--quiet);padding:28px 0 38px}
+footer .brand{margin-right:auto;font-size:19px;color:var(--ink)}
+footer .brand svg{width:28px}
+@media(max-width:980px){
+nav{gap:18px}.bar{width:94%}.scope{height:470px}.terminal{width:78%}
+}
+@media(max-width:800px){
+.bar{flex-wrap:wrap;gap:2px;padding:12px 0 3px;width:90%}
+nav{order:3;justify-content:space-between;width:100%}
+h1{font-size:clamp(60px,12.5vw,86px);line-height:.96}h1 span{display:block}
+.lede{max-width:82%;font-size:18px}
+.scope{top:240px;height:460px}
+.terminal{width:87%}.index{display:block;padding:55px 0 75px}h2{margin-bottom:35px}
+}
+@media(max-width:600px){
+.hero{padding-top:46px}.brand{font-size:20px}.brand svg{width:30px;margin-right:5px}
+.repo a{font-size:12px;padding:7px 8px;gap:4px}
+.eyebrow{font-size:10px;letter-spacing:.07em;max-width:92%;gap:8px}.eyebrow:before,.eyebrow:after{width:16px}
+h1{font-size:15.5vw}.lede{font-size:17px;margin:21px auto 25px;max-width:90%}
+.actions{flex-direction:column;gap:10px}.install,.start{width:min(90%,350px);min-height:48px;justify-content:center;gap:9px;font-size:clamp(11px,3.55vw,14px);padding:0 8px}
+.start{font-size:15px}.scope{top:auto;bottom:32vw;height:290px}.terminal{margin-top:83px;width:92%;border-radius:11px}
+.top{height:42px;font-size:11px;padding:0 8px 0 12px}.dots{gap:5px}.dots i{height:7px;width:7px}.control span{display:none}.controls{gap:1px}
+.caption{margin-top:17px}.index{padding-top:40px}.row{gap:10px}footer{gap:15px}footer .brand{width:100%}
+dialog{padding:10px}dialog img{min-width:800px}dialog .viewer{overflow:auto}dialog button{position:sticky;right:0}
+}
+@media(max-width:360px){.repo .word{display:none}.eyebrow:before,.eyebrow:after{display:none}.filename svg{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.hero{padding-top:clamp(44px,4.2vw,80px)}
+h1{font-size:clamp(42px,7vw,114px);font-weight:750;line-height:.98;letter-spacing:-.069em}
+.scope{top:clamp(118px,10.6vw,164px);height:min(45vw,670px)}
+.lede{margin:22px auto 26px;max-width:36em}
+.play{max-width:1160px;width:92%;margin:clamp(45px,5vw,85px) auto 0;scroll-margin-top:20px}
+iframe{width:100%;border:0;display:block;color-scheme:dark}
+.lab-links{display:flex;justify-content:center;flex-wrap:wrap;gap:12px 30px;margin:17px auto 0;font:14px/1.5 var(--mono);color:var(--acid)}
+.lab-links a:hover{text-decoration:underline}
+.movie-head{margin:95px auto 0}.movie-head h2{margin:12px 12px 32px}.terminal{margin-top:0}
+@media(max-width:800px){h1{font-size:9.55vw}h1 span{display:inline}.scope{height:390px;top:137px}.play{width:96%}.movie-head{margin-top:65px}}
+@media(max-width:600px){.hero{padding-top:38px}.scope{height:295px;top:175px}.eyebrow{font-size:clamp(8px,2.1vw,10px);margin-bottom:18px}.lede{font-size:16px}.lab-links{font-size:12px;gap:6px 16px}.play{margin-top:38px}nav{gap:4px}}
+</style>
+<script src="assets/common.js" defer></script>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0">
+<symbol id="mark" viewBox="0 0 42 36"><path d="M2 23h6l6-17 1 24 11-25 1 23 6-14h7"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+</svg>
+<a href="#main" class="skip">Skip to content</a>
+<header><div class="bar">
+<a class="brand" href="./" aria-label="MiniPerf.io home"><svg aria-hidden="true"><use href="#mark"/></svg>MiniPerf<small>.io</small></a>
+<nav aria-label="Resources">
+<a href="#lab">Lab</a>
+<a href="docs.html?theme=signal#start">Docs</a>
+<a href="docs.html?theme=signal#examples">Examples</a>
+<a href="docs.html?theme=signal#local-agent">Agents</a>
+<a href="docs.html?theme=signal#sdk">SDK</a>
+</nav>
+<div class="repo">
+<a href="https://github.com/MaxoPerf/miniperf" title="Star MiniPerf on GitHub"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 3 6.5 7 1-5 5 .9 7-5.9-3.3-6.1 3.3 1-7-5-5 7-1z"/></svg>Star <span data-stars>0</span></a>
+<a href="https://github.com/MaxoPerf/miniperf/fork" title="Fork MiniPerf on GitHub"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="12" cy="19" r="3"/><path d="M6 8v2q0 2 2 2h8q2 0 2-2V8M12 12v4"/></svg>Fork <span data-forks>0</span></a>
+</div></div></header>
+<main id="main">
+<section class="hero" aria-labelledby="headline">
+<div class="scope" aria-hidden="true">
+<svg viewBox="0 0 1600 650" preserveAspectRatio="none">
+<defs>
+<linearGradient id="glow"><stop stop-color="#6a980c"/><stop offset=".13" stop-color="#d7ff32"/><stop offset=".27" stop-color="#eaff91"/><stop offset=".5" stop-color="#749213"/><stop offset=".8" stop-color="#ecff84"/><stop offset=".94" stop-color="#c5fb20"/><stop offset="1" stop-color="#81a61a"/></linearGradient>
+<filter id="aura" x="-10%" y="-70%" width="120%" height="240%"><feGaussianBlur stdDeviation="11"/></filter>
+</defs>
+<g id="traces" stroke="url(#glow)" stroke-width="1" fill="none"></g>
+</svg>
+</div>
+<p class="eyebrow">AI-powered performance and functional testing</p>
+<h1 id="headline">Intent-driven tests.<br><span>Deterministic replay.</span></h1>
+<p class="lede">Describe a browser or API test in plain English. Compile it once with your AI agent, review the steps and replay them under load.</p>
+<div class="actions">
+<a class="start" href="#lab">Try the Lab <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+<button class="install" data-copy="npm install -g @maxoperf/miniperf" aria-label="Copy npm install -g @maxoperf/miniperf">npm install -g @maxoperf/miniperf<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg></button>
+</div>
+<section class="play" id="lab" aria-label="MiniPerf Lab">
+<iframe id="playground" title="MiniPerf Lab — try visual, browser and API tests" src="signal/playground.html" height="630"></iframe>
+<p class="lab-links"><a href="docs.html?theme=signal#checkout">Run the checkout ↗</a><a href="docs.html?theme=signal#local-agent">Use your local agent ↗</a></p>
+</section>
+<div class="movie-head"><p class="label">Terminal walkthrough</p><h2>Compile once. Replay locally.</h2></div>
+<figure class="terminal" aria-label="MiniPerf terminal recording">
+<div class="top">
+<div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="filename"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m8 0h8"/></svg>miniperf compile</div>
+<div class="controls">
+<button class="control" id="toggle" aria-label="Pause demo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path id="state" d="M8 5v14m8-14v14" stroke-width="3"/></svg><span>Pause</span></button>
+<button class="control" id="zoom" aria-label="Expand demo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/></svg></button>
+</div></div>
+<div class="stage">
+<img src="assets/compile.gif" alt="MiniPerf compiling a YAML journey in the terminal" width="900" height="468" id="movie">
+<img width="900" height="468" id="still" src="assets/compile.png" alt="Static preview of the MiniPerf compile command" hidden>
+<p class="fallback" hidden>The recording couldn’t load. <a href="docs.html?theme=signal#ai">Read the compile guide</a></p>
+</div>
+</figure>
+<p class="caption">Follow along in your terminal. <a href="docs.html?theme=signal#ai">Open the guide <svg aria-hidden="true"><use href="#arrow"/></svg></a></p>
+</section>
+<section class="index" aria-labelledby="workflow">
+<div><span class="label">Workflow</span><h2 id="workflow">From intent<br>to a test run.</h2></div>
+<div>
+<a class="row" href="docs.html?theme=signal#ai"><span><strong>Compile a browser journey</strong><small>Review the steps and keep the lockfile with your YAML for frozen replay.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
+<a class="row" href="docs.html?theme=signal#runtime"><span><strong>Check the page with AI</strong><small>Use a runtime assertion when a screenshot needs a visual judgment.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
+<a class="row" href="docs.html?theme=signal#local-agent"><span><strong>Compile and evaluate with your agent</strong><small>Connect Codex, Claude Code, Cursor or agy.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
+<a class="row" href="docs.html?theme=signal#agents"><span><strong>Connect your coding agent</strong><small>Use local MCP tools to author tests and inspect results.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
+<a class="row" href="docs.html?theme=signal#cloud"><span><strong>Run with MaxoPerf</strong><small>Upload a project and review the revision before a managed run.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
+</div></section>
+</main>
+<footer><a class="brand" href="./"><svg aria-hidden="true"><use href="#mark"/></svg>MiniPerf<small>.io</small></a><a href="https://github.com/MaxoPerf/miniperf/blob/main/LICENSE">Apache 2.0</a><a href="https://github.com/MaxoPerf/miniperf">GitHub</a><a href="docs.html?theme=signal#start">Get started</a></footer>
+<dialog aria-label="Expanded terminal recording"><div class="tools"><button class="control" id="close" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg>Close</button></div><div class="viewer" tabindex="0" role="region" aria-label="Terminal recording"></div></dialog>
+<script>
+const playground=document.getElementById('playground')
+function fitLab(){
+ const body=playground.contentDocument.body
+ if(!body)return
+ function resize(){playground.style.height=Math.ceil(body.getBoundingClientRect().height+2)+'px'}
+ new ResizeObserver(resize).observe(body);resize()
+}
+playground.addEventListener('load',fitLab)
+if(playground.contentDocument.readyState==='complete')fitLab()
+const traces=document.querySelector('#traces')
+function stroke(d,width,opacity,blur=false){
+  const path=document.createElementNS('http://www.w3.org/2000/svg','path')
+  path.setAttribute('d',d)
+  path.setAttribute('opacity',opacity)
+  path.setAttribute('stroke-width',width)
+  if(blur)path.setAttribute('filter','url(#aura)')
+  traces.append(path)
+}
+for(let i=0;i<64;i++){
+  const t=i/63
+  const d='M -40 '+(236+158*t)+' C 50 '+(258+214*t)+' 108 '+(40+165*t)+' 175 '+(144+135*t)+
+  ' S '+(260+28*t)+' '+(566-244*t)+' 400 '+(350-25*t)+
+  ' S 598 260 780 320 S 1002 428 1110 355 S '+(1230+20*t)+' '+(354+192*t)+' 1332 '+(228+162*t)+
+  ' S '+(1464+30*t)+' '+(118-114*t)+' 1528 '+(229-82*t)+' S 1622 '+(316+184*t)+' 1670 245'
+  if(i%12===0) stroke(d,14,.18,true)
+  stroke(d,i===0||i===63?1.7:.95,.12+.53*Math.pow(Math.cos(t*Math.PI),2))
+}
+const movie=document.querySelector('#movie'),still=document.querySelector('#still'),toggle=document.querySelector('#toggle'),zoom=document.querySelector('#zoom'),dialog=document.querySelector('dialog')
+function setPlaying(play){
+  if(play && !movie.src.endsWith('.gif')){
+    movie.onload=null
+    movie.src='assets/compile.gif'
+  }
+  still.hidden=play
+  movie.hidden=!play
+  const label=play?'Pause':'Play'
+  toggle.querySelector('span').textContent=label
+  toggle.setAttribute('aria-label',label+' demo')
+  document.querySelector('#state').setAttribute('d',play?'M8 5v14m8-14v14':'M6 4v16l13-8z')
+}
+function ready(){
+  if(!movie.naturalWidth){
+    toggle.hidden=zoom.hidden=still.hidden=true
+    movie.hidden=true
+    document.querySelector('.fallback').hidden=false
+    return
+  }
+  setPlaying(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+  toggle.hidden=zoom.hidden=false
+}
+movie.onerror=ready
+if(movie.complete)ready()
+else movie.onload=ready
+toggle.onclick=()=>setPlaying(movie.hidden)
+zoom.onclick=()=>{
+  const viewer=dialog.querySelector('.viewer')
+  const controls=document.querySelector('.controls')
+  dialog.querySelector('.tools').prepend(controls)
+  viewer.append(movie,still)
+  dialog.onclose=()=>{
+    document.querySelector('.stage').prepend(movie,still)
+    document.querySelector('.top').append(controls)
+    zoom.focus()
+  }
+  dialog.showModal()
+}
+document.querySelector('#close').onclick=()=>dialog.close()
+</script>
+</body>
+</html>

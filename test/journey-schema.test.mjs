@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { catalog, validate, inferVersion } from '../dist/schemas/index.js';
 
 const id = 'journey-project';
-const errors = (value) => validate(id, '1.5.0', value);
+const errors = (value) => validate(id, '1.6.0', value);
 test('editor and CLI expose the registered schema offline and all standalone project examples conform', async () => {
   const schema = catalog.find((e) => e.id === id)?.schema;
   assert.ok(schema);
@@ -33,7 +33,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
       [],
       name + ': ' + errors(project).slice(0, 4).join(', '),
     );
-    assert.equal(inferVersion(id, project), name==='reviewed-form.yaml'?'1.5.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0');
+    assert.equal(inferVersion(id, project), name==='checkout.yaml'?'1.6.0':name==='reviewed-form.yaml'?'1.5.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['debug.yaml','twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0',name);
   }
   assert.ok(count >= 20);
 });
@@ -210,4 +210,27 @@ test('form pins select a compatible reader without inspecting request data',asyn
     const literal=project({request:{url:'https://example.test/',body:{ai:{compiled:pin}}}});
     assert.equal(inferVersion(id,literal),'1.0.0');
   }
+});
+
+test('checkout fixture inputs bind CSS IDs with either YAML spelling',()=>{
+  const project=fields=>({scenarios:{guest:{steps:[{ai:{instruction:'Perform checkout',...fields}}]}}});
+  for(const name of ['formInputs','form-inputs']){
+    const fields={[name]:{'#city':'Portland'}};
+    assert.equal(inferVersion(id,project(fields)),'1.6.0');
+    assert.deepEqual(errors(project(fields)),[]);
+    for(const bad of [{[name]:{}},{[name]:{'#city':'${secret.a}'}},{[name]:{city:'Portland'}},
+      {...fields,mode:'runtime',action:'act'},{...fields,tools:['shop']},{...fields,compiled:[{click:{css:'button'}}]}])
+      assert.ok(errors(project(bad)).length);
+  }
+  assert.ok(errors(project({formInputs:{'#city':'a'},'form-inputs':{'#city':'b'}})).length);
+});
+
+test('new field guards cannot restrict existing AI fields',async()=>{
+  const {checkCompatibility}=await import('../dist/schemas/index.js');
+  const schema=v=>structuredClone(catalog.find(e=>e.id===id&&e.version===v).schema);
+  const after=schema('1.6.0');
+  const check=()=>checkCompatibility(schema('1.5.0'),after,'1.5.0','1.6.0','Add form inputs');
+  assert.deepEqual(check(),[]);
+  after.$defs.ai.allOf.push({not:{required:['instruction']}});
+  assert.ok(check().some(error=>error.includes('allOf')));
 });

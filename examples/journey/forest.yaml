@@ -1,0 +1,12 @@
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/forest
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: >-
+            Ensure page shows a picture of a
+            book with a forest cover

@@ -1,5 +1,7 @@
 # Local assistant and MCP
 
+[Use your installed agent to compile actions and evaluate screenshots](local-agents.md).
+
 [Choose between MiniPerf and the MaxoPerf CLI](cli-boundaries.md)
 
 These examples assume an installed `miniperf` command. Install it with `npm install -g @maxoperf/miniperf`. For a one-off check, use `npx @maxoperf/miniperf --help`.

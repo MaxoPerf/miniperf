@@ -31,6 +31,7 @@ const actionOptions=['ignoreCase','fullPage','queryParam',...selectors];
 const targets={target:choices,source:choices,selector:choices,locators:choices};
 const action:Rule={aliases:aliases(...actionOptions),fields:targets,items:selector};
 const actions=Object.fromEntries(browserActions.map(name=>[name,action]));
+const formInputs:Rule={};
 const compiled:Rule={aliases:aliases(...browserActions),fields:actions};
 const steps:Rule={};
 steps.items={
@@ -39,7 +40,7 @@ steps.items={
     ...actions,...targets,steps,then:steps,else:steps,do:steps,hooks,request,
     if:condition,assert:condition,await:timeout,pop:timeout,barrier:timeout,
     'for-each':{fields:{elements:choices}},
-    ai:{fields:{compiled:{...compiled,items:compiled}}},
+    ai:{aliases:aliases('formInputs'),fields:{formInputs,compiled:{...compiled,items:compiled}}},
   },
 };
 const scenario:Rule={
@@ -61,6 +62,11 @@ function normalize(value:unknown,root:Rule):unknown {
   const active=new Set<object>();
   const cache=new WeakMap<object,Map<Rule,unknown>>();
   function visit(node:unknown,rule:Rule):unknown {
+    // Flow parameters are bound before compilation. Reject substitutions in
+    // the authored mapping before a parameter can become a literal fixture.
+    if(rule===formInputs && (typeof node==='string'||node&&typeof node==='object'&&
+        Object.values(node).some(value=>typeof value==='string'&&value.includes('${'))))
+      throw Error('ai.formInputs requires literal public values');
     if(node===null||typeof node!=='object') return node;
     if(active.has(node)) throw Error('YAML alias cycle');
     const copies=cache.get(node)??new Map<Rule,unknown>();

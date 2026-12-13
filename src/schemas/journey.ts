@@ -288,7 +288,33 @@ const formProject={...sequenceProject,$id:'urn:miniperf:journey-project:1.5.0',
       description:'Pin reviewed actions in order, including go, press and wait. Use locators for alternatives within one action.'},
   }}}
 };
+const inputProject={...formProject,$id:'urn:miniperf:journey-project:1.6.0',
+  $defs:{...formProject.$defs,ai:{...formProject.$defs.ai,properties:{
+    ...formProject.$defs.ai.properties,
+    formInputs:{
+      description:'Public fixture inputs for a generated form. Enter each value once at the corresponding simple CSS ID.',
+      type:'object',minProperties:1,maxProperties:40,
+      propertyNames:{pattern:'^#[A-Za-z][A-Za-z0-9_-]{0,63}$'},
+      additionalProperties:{type:'string',minLength:1,maxLength:8192,pattern:'^(?!.*\\$\\{)[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]+$'},
+    },
+  }}}
+};
+function formInputSchema(){
+  const schema=withYamlAliases(inputProject);
+  const defs=schema.$defs as Record<string,{allOf:unknown[]}>;
+  defs.ai.allOf.push({
+    if:{anyOf:[{required:['formInputs']},{required:['form-inputs']}]},
+    then:{not:{anyOf:[{required:['compiled']},{required:['input']},{required:['tools']},
+      {required:['mode'],properties:{mode:{const:'runtime'}}}]}}
+  });
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.6.0' as const,
+    changes:'Bind approved public fixture data to generated form fields by CSS ID.',
+    schema:formInputSchema(),
+  },
   {
     kind:'project', version:'1.5.0' as const,
     changes:'Replay reviewed navigation, key presses and waits alongside other compiled AI actions.',

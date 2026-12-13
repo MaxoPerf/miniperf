@@ -1,7 +1,30 @@
+import {readFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
 
 export function libraryRequest(req,res){
+  if(req.url==='/forest.svg'){
+    res.writeHead(200,{'content-type':'image/svg+xml'}).end(readFileSync(new URL('./forest.svg',import.meta.url)));
+    return;
+  }
+  if(req.url==='/forest'){
+    res.writeHead(200,{'content-type':'text/html; charset=utf-8'}).end(`
+      <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Pacific Trails · Library</title>
+      <style>
+        body{background:#f6f7ee;color:#153e32;font:17px/1.5 system-ui;margin:0}
+        main{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:40px;padding:7vh 20px}
+        img{width:min(72vw,260px);box-shadow:0 12px 25px #1235;border-radius:4px}
+        h1{font:700 40px Georgia,serif;margin:12px 0}
+        button{display:block;color:white;background:#154c39;border:none;border-radius:7px;padding:14px 26px;font:inherit;cursor:pointer;margin-top:24px}
+      </style>
+      <main><img src="/forest.svg" alt="Pacific Trails book cover">
+        <section>Field guide / Vol. 1<h1>Pacific Trails</h1>
+          <output id="status">Available</output>
+          <button id="reserve" onclick="document.querySelector('#status').textContent='Reserved'">Reserve book</button>
+        </section></main>`);
+    return;
+  }
   if(req.url==='/covers'||req.url==='/covers-reversed'){
     const colors=req.url==='/covers'?['blue','red']:['red','blue'];
     res.writeHead(200,{'content-type':'text/html'}).end('<body style="margin:0">'+colors.map(color=>

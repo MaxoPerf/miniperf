@@ -1443,7 +1443,7 @@ Changing the destination, revision, test, output, budget or key invalidates the 
 
 ### Register and launch a managed revision
 
-These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with a single managed AWS region. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools. For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with one managed region. A matching development platform can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools. For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
 
 | Managed workload | [Public values](#register-public-environment-values) | [Workspace tunnels](#register-workspace-tunnels) | [Workspace secrets](#register-workspace-secrets) |
 | --- | --- | --- | --- |
@@ -2218,6 +2218,20 @@ miniperf run examples/journey/twins.yaml --frozen --json
 
 Expect two active AI steps, two `pinned` decisions and one completed iteration. The results group `check-reservation.status` and `check-reservation.button` under `check-reservation`. The compiler preserves locator order and makes no inference call for this action. The same applies in `auto` mode. Remove the pin before choosing `compile-on-run`.
 
+## Compile a guest checkout
+
+The [MaxoMart project](../examples/journey/checkout.yaml) opens Eco Handbook and asks a visual evaluator to inspect its photo. Then the instruction `Perform checkout` uses store directives and eight public demo values. [Connect your agent](local-agents.md) and run these commands with the preview CLI and Chrome.
+
+```sh
+miniperf compile examples/journey/checkout.yaml --compile-provider codex
+# Inspect checkout.lock.yaml before submitting a synthetic order.
+miniperf run examples/journey/checkout.yaml --frozen --runtime-provider codex --json
+```
+
+The [recorded lock](../site/assets/checkout.lock.yaml) contains 21 ordered actions. Fresh compilation can differ. Check the subtotal, all eight field bindings and the single order submission. The photo assertion still calls your visual provider on every run. If confirmation fails after submission, check the order before retrying.
+
+Use `ai.formInputs` or `ai.form-inputs` for offline generation with public fixtures. Map each simple CSS ID to a literal string. Quote values with leading zeros. Each field must be typed once with its matching value. The compiler sees these values and the lock contains them. Keep credentials and real payment data out of both. Omit the mapping for inline compiled actions, live compilation, tools and runtime AI.
+
 ### Compile an instruction on every run
 
 Choose `mode: compile-on-run` for fresh resolution on each run. When one instruction must generate several actions, set `ai.action` to an ordered list. This [example](../examples/journey/compile-on-run.yaml) requires one click followed by two text checks.
@@ -2386,6 +2400,7 @@ For a child process, add `--json` to the live command. Read newline-delimited qu
 Questions are opt-in. The local handler sees element IDs and roles, which can contain application-specific information. Use trusted handlers and fixture data. The compiler requires two to ten eligible controls with distinct simple HTML IDs. Supply an explicit selector for other cases. This path handles ambiguous click names. It does not forward the question to the model.
 
 ## Choose separate models for compilation and runtime
+[Connect Codex, Claude Code, Cursor or agy and try the forest example](local-agents.md).
 
 Try the [reservation test](../examples/journey/providers.yaml) with the library server running. The compiler receives the instruction to press a button. A browser assertion checks the result before the runtime evaluator receives a screenshot and observation metadata. Choose an evaluator that accepts images. To use [Cursor or agy](#evaluate-a-screenshot-with-cursor-or-agy) after reviewing the lock, run `miniperf run providers.yaml --frozen --runtime-provider cursor` or replace `cursor` with `agy` from the example directory.
 

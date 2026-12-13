@@ -1,0 +1,63 @@
+{
+  "source": "version: 1\nname: MaxoMart guest checkout\nbrowser: {name: chrome, timeout: 15s, viewport: {width: 1280, height: 800}}\nscenarios:\n  guest:\n    steps:\n      - go: https://demo.maxoperf.com/catalog?category=Books\n      - click: {css: '[data-testid=\"product-card-eco-handbook\"] a:not([aria-hidden])'}\n      - assertText: {css: h1, expected: Eco Handbook}\n      - wait: {css: 'img[alt=\"Eco Handbook\"]', condition: visible, timeout: 15s}\n      - id: photo\n        ai:\n          mode: runtime\n          action: assert\n          instruction: Verify the Eco Handbook product photo shows a person facing a mountain lake.\n      - id: checkout\n        ai:\n          instruction: Perform checkout\n          directives:\n            - Add one book using add-to-cart. Wait for nav-cart labelled Cart, 1 items. Check cart-subtotal is $73.42.\n            - Follow the checkout link. Use checkout-next for shipping and payment. Verify Review your order before checkout-place-order.\n            - Wait for order-id and assert Order Confirmed! in the order-confirmation heading. These names are data-testid values.\n          formInputs:\n            \"#checkout-full-name\": Demo Reader\n            \"#checkout-address\": 123 Test Street\n            \"#checkout-city\": Portland\n            \"#checkout-postal\": \"97201\"\n            \"#checkout-country\": US\n            \"#checkout-card\": DEMO-4242\n            \"#checkout-expiry\": \"12/35\"\n            \"#checkout-cvv\": \"000\"\n      - storeText: {css: '[data-testid=\"order-id\"]'}\n        save: orderId\n",
+  "compiled": "version: 1\nname: MaxoMart guest checkout\nbrowser:\n  name: chrome\n  timeout: 15s\n  viewport:\n    width: 1280\n    height: 800\nscenarios:\n  guest:\n    steps:\n    - go: https://demo.maxoperf.com/catalog?category=Books\n    - click:\n        css: '[data-testid=\"product-card-eco-handbook\"] a:not([aria-hidden])'\n    - assertText:\n        css: h1\n        expected: Eco Handbook\n    - wait:\n        css: img[alt=\"Eco Handbook\"]\n        condition: visible\n        timeout: 15s\n    - id: photo\n      ai:\n        mode: runtime\n        action: assert\n        instruction: Verify the Eco Handbook product photo shows a person facing a mountain lake.\n    - id: checkout\n      ai:\n        mode: compiled\n        action: act\n        instruction: Perform checkout\n        compiled:\n        - click:\n            css: '[data-testid=\"add-to-cart\"]'\n        - wait:\n            css: '[data-testid=\"nav-cart\"][aria-label=\"Cart, 1 items\"]'\n            condition: visible\n            timeout: 30s\n        - click:\n            css: '[data-testid=\"nav-cart\"]'\n        - assertText:\n            css: '[data-testid=\"cart-subtotal\"]'\n            expected: $73.42\n        - click:\n            css: a[href=\"/checkout\"]\n        - wait:\n            css: '#checkout-full-name'\n            condition: visible\n            timeout: 30s\n        - type:\n            css: '#checkout-full-name'\n            value: Demo Reader\n        - type:\n            css: '#checkout-address'\n            value: 123 Test Street\n        - type:\n            css: '#checkout-city'\n            value: Portland\n        - type:\n            css: '#checkout-postal'\n            value: '97201'\n        - type:\n            css: '#checkout-country'\n            value: US\n        - click:\n            css: '[data-testid=\"checkout-next\"]'\n        - wait:\n            css: '#checkout-card'\n            condition: visible\n            timeout: 30s\n        - type:\n            css: '#checkout-card'\n            value: DEMO-4242\n        - type:\n            css: '#checkout-expiry'\n            value: 12/35\n        - type:\n            css: '#checkout-cvv'\n            value: '000'\n        - click:\n            css: '[data-testid=\"checkout-next\"]'\n        - assertText:\n            css: h2\n            expected: Review your order\n        - click:\n            css: '[data-testid=\"checkout-place-order\"]'\n        - wait:\n            css: '[data-testid=\"order-id\"]'\n            condition: visible\n            timeout: 30s\n        - assertText:\n            css: '[data-testid=\"order-confirmation\"] h1'\n            expected: Order Confirmed!\n    - storeText:\n        css: '[data-testid=\"order-id\"]'\n      save: orderId\n",
+  "scenes": [
+    {
+      "title": "Browse books",
+      "image": "../assets/shop/catalog.jpg",
+      "line": 12,
+      "detail": "Open the Books catalog on demo.maxoperf.com.",
+      "ai": false
+    },
+    {
+      "title": "Select Eco Handbook",
+      "image": "../assets/shop/product.jpg",
+      "line": 14,
+      "detail": "Open the product and check its title.",
+      "ai": false
+    },
+    {
+      "title": "Check the product photo",
+      "image": "../assets/shop/photo.jpg",
+      "line": 24,
+      "detail": "A live visual check looks for a person facing a mountain lake.",
+      "ai": true
+    },
+    {
+      "title": "Check the cart",
+      "image": "../assets/shop/cart.jpg",
+      "line": 42,
+      "detail": "Add one book and check the $73.42 subtotal.",
+      "ai": false
+    },
+    {
+      "title": "Enter shipping details",
+      "image": "../assets/shop/address.jpg",
+      "line": 52,
+      "detail": "Fill the guest address from the supplied demo data.",
+      "ai": false
+    },
+    {
+      "title": "Use demo payment",
+      "image": "../assets/shop/payment.jpg",
+      "line": 73,
+      "detail": "Fill the synthetic payment form. No real card is used.",
+      "ai": false
+    },
+    {
+      "title": "Review the order",
+      "image": "../assets/shop/review.jpg",
+      "line": 84,
+      "detail": "Verify the review page before placing one demo order.",
+      "ai": false
+    },
+    {
+      "title": "Order confirmed",
+      "image": "../assets/shop/confirmed.jpg",
+      "line": 93,
+      "detail": "Verify the confirmation and capture the order ID.",
+      "ai": false
+    }
+  ],
+  "commands": "miniperf compile checkout.yaml --compile-provider codex\n# Review checkout.lock.yaml before submitting a demo order.\nminiperf run checkout.yaml --frozen --runtime-provider codex --json"
+}

@@ -341,13 +341,14 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 // Earlier structural schemas accepted any single mapping for a pin. Check
 // only step containers so a payload that resembles a pin stays literal.
-function hasSingleFormPin(project:unknown):boolean {
+function hasJourneyFormField(project:unknown,inputs=false):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
   function visit(steps:unknown):boolean {
     return Array.isArray(steps)&&steps.some(step=>{
       if(!record(step))return false;
       const pin=record(step.ai)?step.ai.compiled:undefined;
-      return (record(pin)&&['go','press','wait'].some(k=>Object.hasOwn(pin,k)))||
+      return (inputs ? record(step.ai) && ('formInputs' in step.ai || 'form-inputs' in step.ai) :
+        record(pin)&&['go','press','wait'].some(k=>Object.hasOwn(pin,k)))||
         ['steps','do','then','else'].some(k=>visit(step[k]));
     });
   }
@@ -359,7 +360,8 @@ export function inferVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
-  if(id==='journey-project'&&hasSingleFormPin(value))return '1.5.0';
+  if(id==='journey-project'&&hasJourneyFormField(value,true))return '1.6.0';
+  if(id==='journey-project'&&hasJourneyFormField(value))return '1.5.0';
   if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
@@ -400,7 +402,8 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
-  if(id==='journey-project'&&hasSingleFormPin(value))return '1.5.0';
+  if(id==='journey-project'&&hasJourneyFormField(value,true))return '1.6.0';
+  if(id==='journey-project'&&hasJourneyFormField(value))return '1.5.0';
   if((id==='journey-project'||id==='journey-lock')&&validate(id,'1.0.0',value).length){
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
@@ -470,6 +473,19 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
         if (key === 'default') { errors.push(`${path} default changed`); breaking = true; }
         else metadata = true;
       } else if (key === 'items' && a[key] && b[key] && typeof a[key] === 'object' && typeof b[key] === 'object') walk(a[key] as Schema, b[key] as Schema, `${path}/*`);
+      // A new YAML field may introduce conflict and mode checks. Only accept
+      // appended guards that are vacuous when all newly declared keys are absent.
+      else if (key === 'allOf' && source?.id==='journey-project' && path==='$/$defs/ai' &&
+          Array.isArray(b.allOf) && (a.allOf===undefined || Array.isArray(a.allOf)) &&
+          ((a.allOf??[]) as unknown[]).every((item,i)=>same(item,(b.allOf as unknown[])[i])) &&
+          b.allOf.slice((a.allOf as unknown[]|undefined)?.length??0).every(guard=>{
+            const newKey=(name:unknown)=>typeof name==='string' && Object.hasOwn(newProps,name) && !Object.hasOwn(oldProps,name);
+            if(Array.isArray(guard?.not?.required) && guard.not.required.some(newKey))
+              return same(guard,{not:{required:guard.not.required}});
+            return Array.isArray(guard?.if?.anyOf) && guard.if.anyOf.every((test:Schema)=>
+              Array.isArray(test?.required) && test.required.some(newKey)) &&
+              same(guard,{if:guard.if,then:guard.then});
+          })) additive=true;
       else if (key === 'anyOf' && Array.isArray(a[key]) && Array.isArray(b[key]) &&
         (a[key] as unknown[]).every((v,i)=>same(v,(b[key] as unknown[])[i]))) additive = true;
       else if (key === 'enum' && Array.isArray(a[key]) && Array.isArray(b[key]) && (a[key] as unknown[]).every(v => (b[key] as unknown[]).includes(v))) additive = true;

@@ -1,0 +1,16 @@
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/forest
+      - id: reserve
+        ai: Find and press the button named "Reserve book"
+      - assertText:
+          locators: [{by: id, value: status}, {by: css, value: output}]
+          expected: Reserved
+      - id: cover
+        ai:
+          mode: runtime
+          action: assert
+          instruction: Ensure page shows a picture of a book with a forest cover

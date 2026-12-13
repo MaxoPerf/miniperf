@@ -28,6 +28,7 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>){
       delete ai.instructions;
       const compiled=pins.get(row);
       if(!compiled)continue;
+      delete ai.formInputs;
       if(compiled.some(action=>'call' in action))
         throw Error('A scheduled tool call cannot become a reviewed browser action.');
       const first=compiled[0];
