@@ -89,23 +89,35 @@ For changes to managed execution, include version compatibility, migration order
 
 Publish `@maxoperf/miniperf` with its bundled SDK. Keep the SDK workspace for internal builds, offline distribution and compatibility checks. Consumers use the `@maxoperf/miniperf/sdk` export.
 
-From a clean checkout run
+Use Node 22.22.0 and npm 10.9.4 for both independent clean builds. Compare the archive digest and CLI and SDK content hashes. Stop if either build differs.
 
 ```sh
-npm ci
+npm ci --ignore-scripts --no-audit --no-fund
 npm run pack:cli
+node scripts/ci/qualify-npm.mjs --scoped --candidate
 node scripts/ci/qualify-npm.mjs --scoped
+sha256sum release/maxoperf-miniperf-*.tgz
 ```
+
+These two checks simulate the candidate and default tags on a loopback registry. Only a receipt with `source: public` verifies an actual registry installation.
 
 The check uses an isolated npm cache and global prefix. It verifies the executable, library, schemas, extension scaffolding and native HTTP execution against loopback.
 
 The scoped check also builds the offline worker installation from the checkout lock. It compares all first-party files in the installed CLI and SDK, including schemas, native helpers and runtime manifest fields. It accounts for the bundled SDK location and packaging metadata. Record the archive integrity and both content hashes printed by the check. Third-party dependencies and image identities need separate verification against the managed lock and image receipts.
 
-For [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), configure GitHub Actions for `MaxoPerf/miniperf` with workflow filename `cli-publish.yml`. Leave the environment field empty. Grant stage-only access. The workflow must exist on the default branch. Dispatch **Stage MiniPerf for npm approval** on main with the reviewed package version. The job that builds and tests the archive has no publishing token. The staging job verifies the archive checksum and uses GitHub OIDC.
+For [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), configure GitHub Actions for `MaxoPerf/miniperf` with workflow filename `cli-publish.yml`. Leave the environment field empty. Grant stage-only access. The workflow must exist on the default branch. Dispatch **Stage MiniPerf for npm approval** on main with the reviewed package version and independent SHA-256. The build job has no publishing token. Both jobs compare the archive with that digest before staging through GitHub OIDC.
 
-Open **Staged Packages** on npmjs.com, check the package, version and checksum against the reviewed artifact, then approve with 2FA. Verify the public release from an empty directory.
+Open **Staged Packages** on npmjs.com. Check the package, version, checksum and `candidate` tag against the reviewed artifact before approving with 2FA. The staging workflow never promotes a default release.
+
+### Verify each public installation
+
+After approval, dispatch **Verify public MiniPerf installation** on main with `candidate` and the same SHA-256. Preserve the workflow artifact and its run ID. This read-only check rejects a missing or incorrect tag, an early default promotion, a different tarball and a mismatch between the installed CLI and the worker. Complete the other release checks before authorizing any promotion.
+
+Once the approved promotion has made the same bytes the default, repeat with `latest`. This phase uses bare package names for both npx and global installation. Both phases check registry metadata and bytes before and after the consumer run. They exercise an external TypeScript plugin and a native HTTP journey.
+
+To reproduce locally, use the same clean build as above. Set `REVIEWED_SHA256` to the independently reviewed digest. Run each command only in its corresponding phase.
 
 ```sh
-npm view @maxoperf/miniperf version dist.integrity
-npx --yes @maxoperf/miniperf@latest --version
+node scripts/ci/qualify-npm.mjs --scoped --public-tag=candidate --sha256="$REVIEWED_SHA256"
+node scripts/ci/qualify-npm.mjs --scoped --public-tag=latest --sha256="$REVIEWED_SHA256"
 ```

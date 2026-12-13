@@ -1,4 +1,6 @@
 // Exercise normal npm package resolution before staging a public release.
+import {parseArgs} from 'node:util';
+import {checkRegistryRelease} from './registry-release.mjs';
 import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {execFile,execFileSync} from 'node:child_process';
@@ -10,13 +12,28 @@ import assert from 'node:assert/strict';
 import {verifyRuntimeParity} from './runtime-parity.mjs';
 
 const {version}=JSON.parse(readFileSync('package.json'));
-const scoped=process.argv.includes('--scoped');
+const {values:flags}=parseArgs({options:{
+  scoped:{type:'boolean'},candidate:{type:'boolean'},'public-tag':{type:'string'},sha256:{type:'string'},
+}});
+const scoped=flags.scoped;
+const publicTag=flags['public-tag'];
+if(publicTag!==undefined){
+  assert.ok(scoped&&!flags.candidate&&['candidate','latest'].includes(publicTag),'Use --scoped --public-tag=candidate or latest');
+  assert.match(flags.sha256??'',/^[a-f0-9]{64}$/,'Supply the independently reviewed --sha256');
+}else{
+  assert.ok(flags.sha256===undefined&&(!flags.candidate||scoped),'Expected a scoped candidate or an ordinary local check');
+}
+const tag=publicTag??(flags.candidate?'candidate':'latest');
 const name=scoped?'@maxoperf/miniperf':'miniperf';
 const tarball=readFileSync('release/'+(scoped?'maxoperf-':'')+'miniperf-'+version+'.tgz');
+const sha256=createHash('sha256').update(tarball).digest('hex');
+if(publicTag)assert.equal(sha256,flags.sha256,'Local package differs from the reviewed archive');
 const manifest=JSON.parse(execFileSync('tar',['-xzOf','-','package/package.json'],{input:tarball}));
 assert.equal(manifest.name,name);
 assert.equal(manifest.version,version);
 const integrity='sha512-'+createHash('sha512').update(tarball).digest('base64');
+const spec=tag==='latest'?name:name+'@candidate';
+const archivePath='/'+name+'/-/'+name.split('/').at(-1)+'-'+version+'.tgz';
 const example=resolve('examples/journey/miniperf.yaml');
 const cwd=mkdtempSync(join(tmpdir(),'mini-npm-'));
 let registry;
@@ -29,25 +46,40 @@ const target=createServer((req,res)=>{
 const server=createServer((req,res)=>{
   if(decodeURIComponent(req.url)==='/'+name){
     res.setHeader('content-type','application/json');
-    res.end(JSON.stringify({name,'dist-tags':{latest:version},versions:{
-      [version]:{...manifest,dist:{tarball:registry+'/cli.tgz',integrity}},
+    res.end(JSON.stringify({name,'dist-tags':{[tag]:version},versions:{
+      [version]:{...manifest,dist:{tarball:registry+archivePath,integrity}},
     }}));
-  } else if(req.url==='/cli.tgz') res.end(tarball);
+  } else if(decodeURIComponent(req.url)===archivePath) res.end(tarball);
   else if(req.url.toLowerCase().includes('miniperf-sdk')) res.writeHead(404).end();
   else res.writeHead(302,{location:'https://registry.npmjs.org'+req.url}).end();
 });
 try{
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  registry='http://127.0.0.1:'+server.address().port;
+  if(publicTag) registry='https://registry.npmjs.org';
+  else{
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    registry='http://127.0.0.1:'+server.address().port;
+  }
+  async function verifyTag(){
+    const read=async path=>{
+      const response=await fetch(path,{redirect:'error',signal:AbortSignal.timeout(30000)});
+      assert.equal(response.status,200,'Expected anonymous registry access');
+      return response;
+    };
+    const metadata=await (await read(registry+'/'+name.replace('/','%2f'))).json();
+    const url=checkRegistryRelease(metadata,{tag,name,version,integrity,registry});
+    const bytes=await (await read(url)).arrayBuffer();
+    assert.equal(createHash('sha256').update(Buffer.from(bytes)).digest('hex'),sha256,'Downloaded bytes differ from review');
+  }
+  await verifyTag();
   // Consumer installs get no publisher credentials, workspace links or user npm settings.
   const env={PATH:process.env.PATH,HOME:cwd,TMPDIR:cwd,npm_config_userconfig:join(cwd,'empty.npmrc'),
-    npm_config_registry:registry,npm_config_cache:join(cwd,'cache'),
+    npm_config_registry:registry,npm_config_globalconfig:join(cwd,'empty-global.npmrc'),npm_config_cache:join(cwd,'cache'),
     npm_config_audit:'false',npm_config_fund:'false',npm_config_fetch_retries:'1',npm_config_yes:'true'};
   const run=async(cmd,...args)=>(await promisify(execFile)(cmd,args,{cwd,env,timeout:120000})).stdout.trim();
-  assert.equal(await run('npx',name,'--version'),'miniperf '+version);
-  assert.match(await run('npx',name,'plan',example,'--json'),/reserve/);
+  assert.equal(await run('npx',spec,'--version'),'miniperf '+version);
+  assert.match(await run('npx',spec,'plan',example,'--json'),/reserve/);
   const prefix=join(cwd,'prefix');
-  await run('npm','install','-g','--prefix',prefix,name);
+  await run('npm','install','-g','--prefix',prefix,spec);
   if(scoped){
     const worker=join(cwd,'worker');
     // Build offline from npm ci's cache, outside the consumer registry and cache.
@@ -77,7 +109,11 @@ scenarios:
   await run('miniperf','run','consumer.yaml','--output','results','--json');
   assert.deepEqual(hits,[['GET','/list','installed'],['GET','/item/42','installed']]);
   if(scoped){
-    await run('npm','install','--prefix',cwd,name);
+    await run('npm','install','--prefix',cwd,spec);
+    const installed=JSON.parse(readFileSync(join(cwd,'package-lock.json'))).packages['node_modules/'+name];
+    assert.equal(installed.version,version,'Consumer resolved another version');
+    assert.equal(installed.integrity,integrity,'Consumer resolved different package bytes');
+    assert.equal(installed.resolved,registry+archivePath,'Consumer resolved a different registry archive');
     await run(process.execPath,'--input-type=module','-e',`
       import '@maxoperf/miniperf';
       import '@maxoperf/miniperf/schemas';
@@ -106,6 +142,8 @@ scenarios:
       console.log('Passed single-package SDK scaffold and check for '+plugin);
     }
   }
+  await verifyTag();
+  console.log(JSON.stringify({source:publicTag?'public':'loopback',name,tag,version,sha256,integrity}));
   console.log('Passed npx, global install, offline plan and native HTTP replay for '+name+' '+version);
 }finally{
   target.close();

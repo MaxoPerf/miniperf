@@ -6,6 +6,10 @@ on:
         description: Exact package version from the reviewed main commit
         required: true
         type: string
+      sha256:
+        description: SHA-256 of the independently reviewed scoped tarball
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency: publish-miniperf-cli
@@ -21,18 +25,26 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22.22.0
           cache: npm
       - name: Require the reviewed version
         run: test "$VERSION" = "$(node -p 'require("./package.json").version')"
-      - run: npm ci
+      - run: test "$(npm --version)" = 10.9.4
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run pack:cli
       - run: npm run check:parity
       - run: node scripts/ci/qualify-npm.mjs
       - run: node scripts/ci/qualify-npm.mjs --scoped
-      - name: Record reviewed archive
+      - run: node scripts/ci/qualify-npm.mjs --scoped --candidate
+      - name: Match the build to the independent review
+        env:
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+        shell: bash
         run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
           cd release
+          printf '%s  %s\n' "$EXPECTED_SHA256" "maxoperf-miniperf-$VERSION.tgz" | sha256sum --check
           sha256sum "maxoperf-miniperf-$VERSION.tgz" > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@v4
@@ -60,6 +72,11 @@ jobs:
       - name: Stage the verified CLI and embedded SDK through npm trusted publishing
         env:
           VERSION: ${{ inputs.version }}
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+        shell: bash
         run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$EXPECTED_SHA256" "maxoperf-miniperf-$VERSION.tgz" | sha256sum --check
           sha256sum --check SHA256SUMS
-          npm stage publish "./maxoperf-miniperf-$VERSION.tgz" --access public --provenance --ignore-scripts
+          npm stage publish "./maxoperf-miniperf-$VERSION.tgz" --access public --tag candidate --provenance --ignore-scripts
