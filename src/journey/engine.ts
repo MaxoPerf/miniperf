@@ -1,3 +1,4 @@
+import {connectShared} from './coordinator.js';
 import {traceSession} from './trace.js';
 import {brokerStep} from './broker.js';
 import type {RuntimeOptions} from './runtime.js';
@@ -5,10 +6,10 @@ import {checkLoop,createLoop} from './loops.js';
 import {decisionsPerRun} from './decision-budget.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
-import {uploadFiles,localFile} from './dependencies.js';
+import {uploadFiles,localFile,dependencyHashes} from './dependencies.js';
 import {journeyPool} from './pool.js';
 import {createPacer} from './pacing.js';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {LdjsonWriter} from '../ldjson.js';
@@ -87,7 +88,7 @@ function checkShared(action:string,spec:Fields) {
 // Shared by the executor and the offline package inspector. Only examine
 // compiled actions here. Never resolve credentials, import tools or launch a driver.
 export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
-  options:{trustTools?:boolean;evaluator:boolean;workers:number}) {
+  options:{trustTools?:boolean;evaluator:boolean;workers:number;coordinated?:boolean}) {
   const predicates=new Map<Fields,ReturnType<typeof condition>>();
   const sharedSteps=new Map<Fields,string>();
   const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
@@ -140,7 +141,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
             if(typeof s.assert.css!=='string'||!Object.hasOwn(s.assert,'text')) throw Error('Expected CSS selector and text');
           } else predicates.set(s,condition(s.assert));
         } else if(sharedAction) {
-          if(options.workers>1) throw Error('Shared actions require a single worker');
+          if(options.workers>1&&!options.coordinated) throw Error('Shared actions require a single worker or a shared coordinator');
           only(s,['id','label','hooks','save',sharedAction],sharedAction);
           const spec=fields(s[sharedAction],sharedAction);
           const isTemplate=(value:unknown)=>typeof value==='string' && value.includes('${');
@@ -160,12 +161,17 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
     }
     check(plan.steps);
   }
+  if(options.coordinated&&(permissions.has('hooks')||permissions.has('tools')))
+    throw Error('Shared coordinator requires a project without hooks or tools');
   return {predicates,sharedSteps,total,permissions:[...permissions].sort(),browserUsers};
 }
 
-export async function executeProject({project,plans,root}:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>,
-  datasets=prepareDatasets(project,root,plans,assignment?.partition)) {
-  const {signal,provider}=options;
+export async function executeProject(bundle:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>,
+  datasets=prepareDatasets(bundle.project,bundle.root,bundle.plans,assignment?.partition)) {
+  const {project,plans,root}=bundle;
+  const {provider}=options;
+  let signal=options.signal;
+  let coordinator:Awaited<ReturnType<typeof connectShared>>|undefined;
   const managedSecrets=assignment&&Object.keys(options.secrets??{}).length>0;
   const trace=assignment?.trace?traceSession(assignment.trace):undefined;
   const budget={remaining:decisionsPerRun};
@@ -174,7 +180,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   const partition=assignment?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const {predicates,sharedSteps,total}=checkProject({project,plans},{
-    trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',workers:partition.count
+    trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',workers:partition.count,coordinated:!!assignment?.shared
   });
   await mkdir(options.directory,{recursive:true});
   const writer=await LdjsonWriter.create({directory:options.directory,
@@ -184,6 +190,12 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   async function user(plan:Journey,id:number,browserName:string,pacer:ReturnType<typeof createPacer>,index:number,retire?:AbortSignal,started?:()=>void) {
     const {name,scenario}=plan;
     const iteration=vars.user(id,scenario,plan);
+    async function refresh(){
+      if(!coordinator)return;
+      const snapshot=await coordinator.apply({action:'snapshot'}) as Fields;
+      // Preserve the shared object captured by variable defaults.
+      Object.assign(vars.shared.values,snapshot);
+    }
     const cookies=new Map<string,string>();
     let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
     const tools=options.trustTools?createTools(project,root,signal):undefined;
@@ -232,6 +244,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     async function walk(steps:unknown[],transaction:string,headers:unknown[]) {
       for(const [index,raw] of steps.entries()) {
         signal.throwIfAborted();
+        if(coordinator)await refresh();
         scope.step={};
         const s=fields(raw,'step');
         if(s.transaction!==undefined) {
@@ -295,7 +308,13 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
               const action=sharedSteps.get(s)!;
               const spec=fields(resolve(s[action]),action);
               const name=checkShared(action,spec);
-              switch(action) {
+              if(coordinator){
+                const input=action==='publish'||action==='push'?{value:spec.value}:
+                  action==='increment'?{by:spec.by??1}:
+                  {timeoutMs:sharedTimeout(spec),...(action==='barrier'?{count:spec.count}:{})};
+                const value=await coordinator.apply({action,name,...input});
+                if(action==='increment'||action==='await'||action==='pop')result=value;
+              } else switch(action) {
                 case 'publish': vars.shared.publish(name,spec.value); break;
                 case 'await': result=await vars.shared.wait(name,sharedTimeout(spec),signal); break;
                 case 'increment': result=vars.shared.increment(name,spec.by as number|undefined); break;
@@ -330,6 +349,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     }
     try {
       if(!await pacer.admit(index,1,retire)) return;
+      if(coordinator)await refresh();
       scope=iteration(1);
       await hooks.phase('User',async()=>{
         // A reserved slot is active only once its data and setup hooks succeeded.
@@ -339,6 +359,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           if(i>1){
             if(!await pacer.admit(index,i,retire)) break;
             iterationNumber=i;
+            if(coordinator)await refresh();
             scope=iteration(i);
           }
           try {
@@ -354,6 +375,11 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
           }
         }
       });
+    } catch(error) {
+      // A failed participant may have siblings waiting for it on the same
+      // worker. Release them before waiting for every user to settle.
+      coordinator?.disconnect();
+      throw error;
     } finally {await Promise.all([browser?.close(),tools?.close()]);}
   }
   let id=0,localUsers=0;
@@ -363,7 +389,15 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
   const state={run,tunnel:options.tunnel??{},config:vars.config,shared:vars.shared.values,env:options.env??{},secret:options.secrets??{}};
   const hooks=lifecycle(project,root,signal,runTools,()=>state,()=>({run}));
   try {
-    return await hooks.phase('Run',async()=>{
+    if(assignment?.shared){
+      if(!assignment.partition)throw Error('Missing shared worker partition');
+      const hash=createHash('sha256').update(JSON.stringify([project,plans.map(plan=>[
+        plan.scenarioId,plan.steps,dependencyHashes(bundle,plan)
+      ])])).digest('hex');
+      coordinator=await connectShared(assignment.shared,{...assignment,partition},hash,vars.shared.values,signal);
+      signal=AbortSignal.any([signal,coordinator.signal]);
+    }
+    const report=await hooks.phase('Run',async()=>{
       const release=assignment?.releasedAtUnixMs;
       const start=release!==undefined&&partition.count>1?performance.now()+(release-Date.now()):undefined;
       if(start!==undefined&&plans.some(plan=>plan.pacing.durationMs!==null&&start+plan.pacing.durationMs<=performance.now()))
@@ -418,6 +452,8 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
       if(rejected) throw rejected.reason;
       return {users:localUsers,completed,failed,directory:options.directory,...(options.drainSignal?.aborted?{drained:true}:{})};
     });
+    await coordinator?.finish();
+    return report;
   } catch(error) {
     // A server can echo transformed credentials in arbitrary fields, including
     // object keys and queue names. Never forward dynamic diagnostics to a worker log.
@@ -427,6 +463,7 @@ export async function executeProject({project,plans,root}:Project,options:RunOpt
     }
     throw Error(vars.redact(error instanceof Error?error.message:'Journey failed'));
   } finally {
+    coordinator?.disconnect();
     try {await runTools?.close();} finally {await writer.finalize();}
     if(trace) await writeFile(join(options.directory,'apm-trace-applied.jsonl'),trace.confirmation(),{flag:'wx',mode:0o600})
       .catch(()=>process.emitWarning('Could not write managed trace confirmation'));

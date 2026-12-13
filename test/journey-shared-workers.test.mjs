@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {join,resolve} from 'node:path';
+import {promisify} from 'node:util';
+import {stringify} from 'yaml';
+import {startJourneyCoordinator} from '@maxoperf/miniperf';
+
+const exec=promisify(execFile);
+const cli=resolve('dist/cli.js');
+const unix={timeout:65000,skip:process.platform==='win32'};
+const runId='demo',runnerIds=['worker-0','worker-1'];
+
+async function fixture(t,failure=false){
+  const root=await mkdtemp(resolve('.shared-'));
+  const traffic=[];
+  const server=createServer((req,res)=>{traffic.push(req.url);res.end('ok');});
+  let hub;
+  t.after(async()=>{
+    server.closeAllConnections();
+    server.close();
+    try { await hub?.close(); }
+    finally { await rm(root,{recursive:true,force:true}); }
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const target='http://127.0.0.1:'+server.address().port;
+  const request=path=>({request:{url:target+path}});
+  const meet=()=>({barrier:{name:'handoff',count:2,timeout:'10s'}});
+  const steps=[
+    // An invalid credential must fail even before the first explicit shared action.
+    request('/start/${shared.seed}/${user.id}'),
+    {increment:{name:'shared.total'},save:'ticket'},
+    meet(),
+    request('/counter/${ticket}/${shared.total}'),
+    {if:'user.id == 1',then:[
+      {push:{queue:'orders',value:{owner:'${user.id}',quantity:'${shared.total}'}}},
+      {await:{variable:'shared.receipt',timeout:'10s'},save:'reply'},
+      request('/received/${reply}'),
+      {publish:{name:'shared.confirmed',value:'yes'}},
+    ],else:[
+      {pop:{queue:'orders',timeout:'10s'},save:'order'},
+      {assert:'order.owner == 1 && order.quantity == 42'},
+      {publish:{name:'shared.receipt',value:'${order.owner}-to-${user.id}'}},
+    ]},
+    meet(),
+    request('/done/${user.id}/${shared.receipt}/${shared.total}/${shared.confirmed}'),
+  ];
+  const manifestPath=join(root,'assignment.json');
+  await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[{
+    executor:'http',executionIndex:0,scenarioRef:'shop',scenarioId:'scn-0000000001',artifactStem:'00-scn-0000000001',
+  }]}));
+  await writeFile(join(root,'shop.yaml'),stringify({
+    variables:{shared:{seed:'open',total:40}},
+    execution:[{scenario:'shop',executor:'http',concurrency:failure?4:2,iterations:1}],
+    scenarios:{shop:{steps:failure?[
+      {barrier:{name:'begin',count:4,timeout:'20s'}},
+      {if:'user.id == 1',then:[{assert:'user.id == 2'}],else:[
+        {pop:{queue:'unfilled',timeout:'60s'}},request('/unexpected'),
+      ]},
+    ]:steps}},
+  }));
+  const options={cwd:root,timeout:30000,killSignal:'SIGKILL',signal:t.signal};
+  await exec(process.execPath,[cli,'compile','shop.yaml'],options);
+  hub=await startJourneyCoordinator({runId,runnerIds,directory:root});
+  const worker=(index,token=hub.tokens[index])=>exec(process.execPath,[
+    cli,'run','shop.yaml','--json','--frozen','--worker-partition',index+'/2','--output','out-'+index,
+  ],{...options,env:{
+    ...process.env,MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerIds[index],
+    MAXOPERF_SCENARIO_MANIFEST:manifestPath,MAXOPERF_SHARED_SOCKET:hub.path,MAXOPERF_SHARED_TOKEN:token,
+  }});
+  return {worker,traffic,hub};
+}
+
+test('two frozen CLI partitions share counters, barrier generations and a queue handoff',unix,async t=>{
+  const {worker,traffic}=await fixture(t);
+  const runs=await Promise.allSettled([worker(0),worker(1)]);
+  for(const run of runs){
+    if(run.status==='rejected')throw run.reason;
+    const report=JSON.parse(run.value.stdout);
+    assert.equal(report.users,1);
+    assert.equal(report.completed,1);
+  }
+  assert.deepEqual(traffic.slice(0,2).sort(),['/start/open/1','/start/open/2']);
+  assert.deepEqual(traffic.slice(2,5).sort(),['/counter/41/42','/counter/42/42','/received/1-to-2']);
+  assert.deepEqual(traffic.slice(5).sort(),['/done/1/1-to-2/42/yes','/done/2/1-to-2/42/yes']);
+});
+
+test('reusing another worker token fails before any target traffic',unix,async t=>{
+  const {worker,traffic,hub}=await fixture(t);
+  await assert.rejects(worker(0,hub.tokens[1]),error=>{
+    assert.equal(error.code,1);
+    assert.match(error.stderr,/Shared coordinator unavailable or assignment rejected/i);
+    for(const token of hub.tokens)assert.ok(!(error.stdout+error.stderr).includes(token));
+    return true;
+  });
+  assert.deepEqual(traffic,[]);
+});
+
+test('one failed user interrupts its sibling and remote queue readers',unix,async t=>{
+  const {worker,traffic}=await fixture(t,true);
+  const runs=await Promise.allSettled([worker(0),worker(1)]);
+  for(const run of runs){
+    assert.equal(run.status,'rejected');
+    assert.equal(run.reason.code,1,run.reason.stderr);
+    assert.match(run.reason.stderr,/Assertion failed|Shared coordinator/);
+  }
+  assert.deepEqual(traffic,[]);
+});
+
+test('shared plans keep a single-worker fleet ceiling without a managed coordinator',async t=>{
+  const {inspectFrozenPlan}=await import('../dist/journey/api.js');
+  const plan=await inspectFrozenPlan(resolve('examples/journey/shared-workers.yaml'),t.signal);
+  assert.equal(plan.users,2);
+  assert.equal(plan.maxWorkers,1);
+});

@@ -1,0 +1,210 @@
+import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {addAbortListener,once} from 'node:events';
+import {chmod,mkdtemp,rmdir} from 'node:fs/promises';
+import {createConnection,createServer,Socket} from 'node:net';
+import {isAbsolute,join,resolve} from 'node:path';
+import {SharedOperations} from './shared-operations.js';
+
+export type SharedBinding={path:string;token:string};
+type Identity={runId:string;runnerId:string;partition:{index:number;count:number}};
+type Frame=Record<string,unknown>;
+const maxBytes=1024*1024;
+const failure=()=>Error('Shared coordinator unavailable or assignment rejected');
+const object=(value:unknown):value is Frame=>!!value&&typeof value==='object'&&!Array.isArray(value);
+const validToken=(token:unknown):token is string=>typeof token==='string'&&/^[a-f0-9]{64}$/.test(token);
+const validPath=(path:unknown):path is string=>typeof path==='string'&&isAbsolute(path)&&!path.includes('\0')&&Buffer.byteLength(path)<=103;
+
+export function validateShared(binding:SharedBinding){
+  if(!binding||!validPath(binding.path)||!validToken(binding.token))throw failure();
+}
+
+// One ordered duplex stream per worker. No reconnect or replay of uncertain
+// increments or dequeues. Limit both individual frames and buffered writes.
+function send(socket:Socket,frame:Frame){
+  const line=JSON.stringify(frame,(_,value)=>{
+    if(value===undefined||typeof value==='number'&&!Number.isFinite(value))throw failure();
+    return value;
+  })+'\n';
+  if(!socket.writable||Buffer.byteLength(line)>maxBytes||socket.writableLength>4*maxBytes)throw failure();
+  socket.write(line);
+}
+
+function receive(socket:Socket,accept:(frame:Frame)=>void){
+  let pending='';
+  socket.on('error',()=>socket.destroy());
+  socket.setEncoding('utf8');
+  socket.on('data',(chunk:string)=>{
+    try{
+      pending+=chunk;
+      for(let end;(end=pending.indexOf('\n'))!==-1;){
+        const line=pending.slice(0,end);
+        if(Buffer.byteLength(line)>=maxBytes)throw failure();
+        pending=pending.slice(end+1);
+        const frame:unknown=JSON.parse(line);
+        if(!object(frame))throw failure();
+        accept(frame);
+        if(socket.destroyed)return;
+      }
+      if(Buffer.byteLength(pending)>=maxBytes)throw failure();
+    }catch{socket.destroy();}
+  });
+}
+
+export async function startJourneyCoordinator(options:{runId:string;runnerIds:readonly string[];directory:string}){
+  const {runId,directory}=options;
+  const runnerIds=[...options.runnerIds];
+  if(process.platform==='win32'||runnerIds.length<2||runnerIds.length>10000||
+    new Set(runnerIds).size!==runnerIds.length||
+    [runId,...runnerIds].some(id=>typeof id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(id)))
+    throw Error('Expected a unique Unix worker roster for shared state');
+  const tokens=runnerIds.map(()=>randomBytes(32).toString('hex'));
+  const root=await mkdtemp(join(resolve(directory),'mp-'));
+  const path=join(root,'s');
+  const sockets=new Set<Socket>();
+  const workers=new Map<number,Socket>();
+  const timers=new Map<Socket,NodeJS.Timeout>();
+  const stop=new AbortController();
+  let state:SharedOperations|undefined;
+  let revision:string|undefined;
+  let ready=false;
+  function abort(){
+    stop.abort();
+    for(const socket of sockets)socket.destroy();
+    revision=undefined;
+    workers.clear();
+    state=undefined;
+  }
+  const server=createServer(socket=>{
+    if(stop.signal.aborted||sockets.size>=runnerIds.length+16){socket.destroy();return;}
+    sockets.add(socket);
+    let joined=false,finished=false,last=0,inflight=0,seen=-1;
+    const timer=setTimeout(()=>socket.destroy(),30000);
+    timers.set(socket,timer);
+    socket.once('close',()=>{
+      timers.delete(socket);
+      clearTimeout(timer);
+      sockets.delete(socket);
+      if(joined&&!finished)abort();
+    });
+    receive(socket,frame=>{
+      if(!joined){
+        const {index,token,initial}=frame;
+        if(typeof index!=='number'||!Number.isSafeInteger(index)||index<0||index>=runnerIds.length||
+          frame.runId!==runId||frame.runnerId!==runnerIds[index]||frame.count!==runnerIds.length||
+          workers.has(index)||!validToken(token)||!timingSafeEqual(Buffer.from(token),Buffer.from(tokens[index])))throw failure();
+        joined=true;
+        if(!object(initial)||!validToken(frame.digest))throw failure();
+        const key=JSON.stringify([frame.digest,initial]);
+        if(revision!==undefined&&revision!==key)throw failure();
+        revision=key;
+        state??=new SharedOperations(initial);
+        workers.set(index,socket);
+        if(workers.size===runnerIds.length){
+          ready=true;
+          for(const peer of workers.values()){
+            clearTimeout(timers.get(peer));
+            send(peer,{id:0,result:null});
+          }
+        }
+        return;
+      }
+      if(!ready||finished||!state||frame.id!==++last||inflight>=10000)throw failure();
+      const id=last;
+      if(frame.done===true){
+        if(inflight)throw failure();
+        send(socket,{id,result:null});
+        finished=true;
+        socket.end();
+        return;
+      }
+      // Service reads synchronously so a coalesced batch of requests never
+      // queues a full snapshot per user. Writes advance the revision before
+      // apply returns. Each socket receives each revision at most once.
+      if(object(frame.operation)&&frame.operation.action==='snapshot'&&Object.keys(frame.operation).length===1){
+        send(socket,{id,result:seen===state.revision?null:state.snapshot()});
+        seen=state.revision;
+        return;
+      }
+      inflight++;
+      state.apply(frame.operation,stop.signal).then(
+        result=>send(socket,{id,result}),
+        ()=>send(socket,{id,error:true}),
+      ).catch(()=>socket.destroy()).finally(()=>inflight--);
+    });
+  });
+  let closing:Promise<void>|undefined;
+  function close(){
+    return closing??=(async()=>{
+      abort();
+      if(server.listening)await new Promise<void>(done=>server.close(()=>done()));
+      await rmdir(root);
+    })();
+  }
+  try{
+    if(!validPath(path))throw Error('Use a shorter coordinator directory for Unix sockets');
+    server.listen(path);
+    await once(server,'listening');
+    await chmod(path,0o600);
+    server.on('error',abort);
+    return {path,tokens:[...tokens],close};
+  }catch(error){await close();throw error;}
+}
+
+export async function connectShared(binding:SharedBinding,identity:Identity,digest:string,initial:Frame,signal:AbortSignal){
+  validateShared(binding);
+  signal.throwIfAborted();
+  const socket=createConnection(binding.path);
+  const lost=new AbortController();
+  const pending=new Map<number,{snapshot:boolean;resolve:(value:unknown)=>void;reject:(reason:Error)=>void}>();
+  let seq=0,done=false;
+  let snapshot:Frame|undefined;
+  const cancel=addAbortListener(signal,()=>socket.destroy());
+  function disconnect(){
+    cancel[Symbol.dispose]();
+    if(!done)lost.abort(failure());
+    for(const waiter of pending.values())waiter.reject(failure());
+    pending.clear();
+    socket.destroy();
+  }
+  socket.once('close',disconnect);
+  receive(socket,frame=>{
+    const id=frame.id;
+    if(typeof id!=='number')throw failure();
+    const waiter=pending.get(id);
+    if(!waiter)throw failure();
+    if(frame.error!==true&&(!Object.hasOwn(frame,'result')||
+      (waiter.snapshot&&!object(frame.result)&&!(frame.result===null&&snapshot))))throw failure();
+    pending.delete(id);
+    if(frame.error===true)waiter.reject(Error('Shared operation rejected or timed out'));
+    else if(waiter.snapshot){
+      if(object(frame.result))snapshot=frame.result;
+      waiter.resolve(snapshot);
+    }else waiter.resolve(frame.result);
+  });
+  async function request(frame:Frame,timeout:number){
+    const id=seq++;
+    const timer=setTimeout(()=>socket.destroy(),timeout);
+    try{
+      return await new Promise<unknown>((resolve,reject)=>{
+        send(socket,{...frame,id});
+        pending.set(id,{resolve,reject,snapshot:object(frame.operation)&&frame.operation.action==='snapshot'});
+      });
+    }finally{clearTimeout(timer);}
+  }
+  try{
+    await request({runId:identity.runId,runnerId:identity.runnerId,...identity.partition,token:binding.token,digest,initial},30000);
+  }catch(error){disconnect();throw error;}
+  return {
+    signal:lost.signal,
+    async apply(operation:Frame){
+      const timeout=Math.min(2147483647,Number(operation.timeoutMs??0)+10000);
+      return request({operation},timeout);
+    },
+    async finish(){
+      await request({done:true},10000);
+      done=true;
+      socket.end();
+    },
+    disconnect,
+  };
+}

@@ -58,6 +58,20 @@ Run `doctor` before launch. A short dataset needs more rows or a smaller plan.
 Only enable `exhaustion: reuse` when sharing records is intentional. Timed runs
 draw from worker-local stripes and may exhaust a stripe during execution.
 
+## Coordinate local users
+
+Keep shared state on one worker by default. From a built checkout, try
+`node dist/cli.js run examples/journey/shared-workers.yaml --frozen --json`.
+Expect two completed iterations and zero failures. For two local partitions on Unix,
+review and run `node examples/journey/shared-workers.mjs` with permission. Expect
+`completedByWorker` to be `[1,1]`. This SDK supervisor starts no cloud workers.
+
+Use the same frozen project and identical initial JSON values on every partition.
+Omit tools and hooks. Keep the coordinator socket in a private directory, give each
+worker its own single-use token and never log it. Close the coordinator in `finally`.
+After a disconnect, inspect the outcome before retrying. A queue item may already
+have been consumed. Respect the managed plan's worker limit.
+
 ## Compile and replay a journey
 
 ```sh

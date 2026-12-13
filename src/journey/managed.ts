@@ -1,3 +1,4 @@
+import {validateShared,type SharedBinding} from './coordinator.js';
 import {parseTunnelOrigins} from './tunnels.js';
 import {parsePublicEnv} from './public-env.js';
 import {parseTraceConfig,type TraceConfig} from './trace.js';
@@ -7,9 +8,10 @@ import {Socket} from 'node:net';
 import {parseScenarioManifest} from '../scenario-manifest.js';
 import type {Project} from './project.js';
 
-export interface Assignment {trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
+export interface Assignment {shared?:SharedBinding;trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
 
 function validate(assignment:Assignment) {
+  if(assignment.shared!==undefined)validateShared(assignment.shared);
   const epoch=assignment.releasedAtUnixMs;
   if(epoch!==undefined&&(!Number.isSafeInteger(epoch)||epoch<=0||epoch>Date.now()+60000))
     throw Error('Invalid managed release time');
@@ -91,8 +93,12 @@ export async function readManagedSecrets(signal:AbortSignal):Promise<Record<stri
 
 export function assignmentFromEnv():Assignment|undefined {
   const {MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerId,MAXOPERF_SCENARIO_MANIFEST:manifestPath}=process.env;
-  if(runId===undefined&&runnerId===undefined&&manifestPath===undefined) return;
+  const path=process.env.MAXOPERF_SHARED_SOCKET,token=process.env.MAXOPERF_SHARED_TOKEN;
+  delete process.env.MAXOPERF_SHARED_SOCKET;
+  delete process.env.MAXOPERF_SHARED_TOKEN;
+  if(runId===undefined&&runnerId===undefined&&manifestPath===undefined&&path===undefined&&token===undefined) return;
   const assignment={runId:runId??'',runnerId:runnerId??'',manifestPath:manifestPath??''};
+  if(path!==undefined||token!==undefined)Object.assign(assignment,{shared:{path,token}});
   const raw=process.env.MAXOPERF_TRACE_HEADERS;
   if(raw!==undefined){
     delete process.env.MAXOPERF_TRACE_HEADERS;
@@ -117,8 +123,10 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
   const trace=input.trace===undefined?undefined:parseTraceConfig(input.trace);
   if(trace&&trace.tracestate!=='maxoperf='+runId) throw Error('Managed trace identity mismatch');
   const partition=input.partition&&{...input.partition};
+  const shared=input.shared&&{...input.shared};
+  if(shared&&!partition)throw Error('Shared coordinator requires a managed worker partition');
   if(partition){
-    if(project.hooks||project.tools||project.mcp||Object.hasOwn(project.variables??{},'shared'))
+    if(project.hooks||project.tools||project.mcp||(!shared&&Object.hasOwn(project.variables??{},'shared')))
       throw Error('Worker partitions cannot isolate shared state, project hooks or tools');
     for(const plan of plans){
       if(plan.concurrency*plan.browsers.length<partition.count)
@@ -146,5 +154,5 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
       throw Error('Managed manifest does not match journey execution '+executionIndex);
     plan.scenarioId=scenarioId;
   }
-  return {runId,runnerId,partition,releasedAtUnixMs,broker:input.broker,trace};
+  return {runId,runnerId,partition,shared,releasedAtUnixMs,broker:input.broker,trace};
 }

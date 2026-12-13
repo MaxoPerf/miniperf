@@ -384,7 +384,42 @@ scenarios:
 
 For Streamable HTTP, replace the command and arguments with `url`. Scope access to trusted servers. Tool calls can have external effects. Verify the outcome before retrying a failed call.
 
-Within one run, users can publish and await values, increment counters, push and pop queue items, and meet at a barrier. Set timeouts so a missing participant does not stall the run. A canceled or expired queue reader leaves the item for another user. If a participant leaves a barrier early, waiting peers fail together and the next group can reuse the name. These groups are local to one runner.
+Within one run, users can publish and await values, increment counters, push and pop queue items, and meet at a barrier. Set timeouts so a missing participant does not stall the run. A canceled or expired queue reader leaves the item for another user. If a participant leaves a barrier early, waiting peers fail together and the next group can reuse the name. By default, these groups are local to one runner.
+
+## Share a queue across two local workers
+
+The [handoff journey](../examples/journey/shared-workers.yaml) needs no browser, provider or external service. User 1 pushes order 17 onto a queue. User 2 removes it and checks the ID. Both increment the same counter and wait at a barrier before checking that the counter reached two. The queue and barrier each have a five-second timeout.
+
+From a built checkout, run both users on one worker first.
+
+```sh
+node dist/cli.js run examples/journey/shared-workers.yaml --frozen --json
+```
+
+Expect `completed: 2` and `failed: 0`. On a Unix host, try the [Node SDK supervisor](../examples/journey/shared-workers.mjs) with the same file.
+
+```sh
+node examples/journey/shared-workers.mjs
+```
+
+The supervisor checks the single-worker result, then starts two concurrent SDK assignments in the same Node process. Each assignment runs one partition. The two partitions coordinate over a local Unix socket. On success the script prints the completed iteration counts and removes its private temporary directory.
+
+```json
+{"localCompleted":2,"completedByWorker":[1,1]}
+```
+
+To adapt the supervisor, keep these constraints in mind.
+
+- Create a private directory with a short path. Call `startJourneyCoordinator` once with a run ID, the ordered list of unique runner IDs and that directory. Use a fresh output directory per worker.
+- Start every partition concurrently with the same frozen project, scenario manifest and identical initial `variables.shared` values. Use JSON values only. Keep project tools, MCP servers and hooks out of coordinated runs.
+- Assign worker `i` the runner ID at index `i`, `partition: {index: i, count: runnerIds.length}` and `shared: {path: hub.path, token: hub.tokens[i]}`. Give each worker only its own single-use token. Keep tokens out of YAML, logs and archives.
+- Bound the run with an abort signal and call `await hub.close()` in `finally`. If a connection drops during a queue read or increment, the operation may already have taken effect. Check the results before starting a fresh run with a new coordinator. Never replay an uncertain operation.
+
+A supervisor can also spawn CLI processes. Give each child its own `MAXOPERF_RUN_ID`, `MAXOPERF_RUNNER_ID` and `MAXOPERF_SCENARIO_MANIFEST` assignment, plus `MAXOPERF_SHARED_SOCKET` and `MAXOPERF_SHARED_TOKEN` from the hub. Pass `--frozen --worker-partition I/N` and a separate output directory. All workers use the same run ID. The supervisor must remain alive until they finish.
+
+The coordinator waits up to 30 seconds for the roster. A worker failure interrupts active peers, including blocked readers. Each step reads the latest shared values at its start. Use `await` or a barrier to order dependent operations. One JSON value can occupy up to 64 KiB. Shared variables allow 1,024 names and 512 KiB combined. All queues together allow 1,024 pending items and 4 MiB.
+
+Coordination requires an explicit local SDK supervisor. It does not enroll workers in MaxoPerf or share state between hosts. For cloud projects, check the [frozen plan](#check-a-packed-run-before-allocating-workers) for the worker limit.
 
 ## Connect an editor agent
 
@@ -620,7 +655,7 @@ Run [state.yaml](../examples/journey/state.yaml) with the library fixture runnin
 - The default `variablesLifetime: iteration` initializes plain variables on every visit. Use `virtualUser` to retain writes made by steps, extractions and hooks within one virtual user. Set it at the project level or override it in a scenario. Recompile a reviewed project after changing the lifetime.
 - A declaration can depend on the current dataset row. Unless a step overwrote it, it still gets its current value on each iteration. A new dataset row never inherits an earlier user's state.
 - Use `resetVariables: [bookId, coupon]` to restore declared defaults for the current iteration. A value created only by extraction or `save` becomes unset. Reading it before another write fails. Specify plain names. Nested paths and reserved scopes are rejected.
-- Use `user.cart` to retain one value independently of the plain variable policy. Neither a reset nor a new iteration clears this explicit user scope. Use shared operations for deliberate coordination across users in one process. A variable reset leaves cookies and browser storage intact.
+- Use `user.cart` to retain one value independently of the plain variable policy. Neither a reset nor a new iteration clears this explicit user scope. Use [shared operations](#share-a-queue-across-two-local-workers) for deliberate coordination across users. A variable reset leaves cookies and browser storage intact.
 
 
 ## Assign data to users and visits
@@ -1028,7 +1063,7 @@ node dist/cli.js project inspect library.json --frozen --revision REVISION --jso
 
 The check restores the archive into a private temporary directory and runs the same frozen compiler and structural checks as replay. It removes the temporary checkout on exit. A changed flow with an old lock fails even when the archive digest is valid. Recompile from reviewed source and pack again.
 
-Read `plan.executions` in order. A concurrency of three on two browsers contributes six users. `plan.users` totals the matrix across executions. `plan.maxWorkers` limits partitioning. Capacity still needs separate approval. A project with shared actions, shared variables, hooks or project tools needs a single worker. Inspect the browser flag even when an execution is labeled HTTP. A cookie transfer can require a browser.
+Read `plan.executions` in order. A concurrency of three on two browsers contributes six users. `plan.users` totals the matrix across executions. `plan.maxWorkers` limits partitioning. Capacity still needs separate approval. For cloud execution, a project with shared actions, shared variables, hooks or project tools needs a single worker. The [local SDK supervisor](#share-a-queue-across-two-local-workers) does not change this limit. Inspect the browser flag even when an execution is labeled HTTP. A cookie transfer can require a browser.
 
 ```js
 import {inspectFrozenJourneyBundle} from '@maxoperf/miniperf';
