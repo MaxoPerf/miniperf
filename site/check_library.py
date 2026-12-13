@@ -36,6 +36,9 @@ with zipfile.ZipFile(site/'assets/miniperf-examples.zip') as archive:
         if name.endswith(('.yaml','.yml')):
             assert archive.read(name)==Path(name).read_bytes()==path.with_suffix('.txt').read_bytes(),name
             assert 'data-motion=' in path.read_text(),name
+terminal=(site/'library/docs-terminal.md').read_text()
+for name in ('terminal-explain.png','terminal-applied.png','terminal-results.gif','terminal-control.gif'):
+    assert f'](../assets/tours/{name})' in terminal and (site/'assets/tours'/name).is_file()
 errors=set()
 for path,page in pages.items():
     for href in page.links:

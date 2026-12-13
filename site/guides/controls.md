@@ -2,6 +2,8 @@
 
 Run a single lookup before increasing traffic. The same Books fixture supports six executors. Each guide includes the native prerequisites, CSV mapping, run command and evidence to check.
 
+See the [terminal recordings and screenshots](../../docs/terminal.md) for a complete k6 control change.
+
 ## Start the lab once
 
 Unpack the [projects](assets/miniperf-examples.zip). Install the [preview](#preview). Run the following in a terminal and keep it open. It serves only loopback traffic. If you see an address-in-use error, check which process already owns port 8787.

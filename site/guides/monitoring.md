@@ -59,3 +59,36 @@ Local CPU, memory and disk usage are percentages. Engine loop is a ratio. Connec
 - If latency looks good but failures increase, compare the error population and the [failure criteria](../../docs/results.md). Fast rejections can lower a mean.
 
 Use the [local control guide](../../docs/live-control.md) for supported changes. A monitoring sample alone does not stop a test. Set workload criteria explicitly and check the final verdict. See [MaxoPerf monitoring](cloud-monitoring.md) for cloud evidence and notifications.
+
+## Collect all three sources on Linux
+
+Stop the original server first. From `examples/monitoring`, start [peer.mjs](../../examples/monitoring/peer.mjs) with `node peer.mjs`. It serves the bookstore and Graphite on port 8789 and a small ServerAgent protocol fixture on port 8790. Both bind to loopback. Run the [three-source example](../../examples/monitoring/three-sources.yaml) from the same directory in another terminal.
+
+```sh
+miniperf -n three-sources.yaml
+node timeline.mjs three-results
+head -n 4 three-results/SAlogs_127.0.0.1_8790.csv
+head -n 4 three-results/local_monitoring_logs.csv
+```
+
+The timeline shows the application delay and generator load alongside the Books transactions. Match the first column of the peer CSV to the same epoch second. Divide `process.rss_bytes` by 1,048,576 to get the bookstore process's resident memory in MiB. This metric belongs to the fixture. When you connect an actual ServerAgent, replace the address and metric with a supported subscription and confirm its units.
+
+### Read all nine local counters
+
+| Counter | Unit | Scope |
+| --- | --- | --- |
+| cpu | Percent | Non-idle CPU time across visible cores since the last reading |
+| mem | Percent | Memory used relative to a smaller readable cgroup v2 limit, otherwise system memory |
+| disk-space | Percent | Space unavailable on the filesystem holding the artifacts |
+| engine-loop | Ratio | Node event loop utilization since the last measurement |
+| bytes-recv, bytes-sent | Bytes per second | All visible Linux network interfaces, including loopback |
+| disk-read, disk-write | Bytes per second | Linux block devices listed under /sys/block |
+| conn-all | Count | TCP, UDP and Unix socket entries, including listeners |
+
+Local values include unrelated machine activity. Use one local entry with the metrics you need. Multiple local entries merge their settings and later fields win. Keep a positive interval and allow time for engine checks between samples. Rate counters require readable Linux system files. Remove the last three rows of metrics on other platforms. CSV headers use sorted metric names and timestamps round to the nearest second.
+
+### Rehearse a missing signal
+
+Stop the fixture with Ctrl+C. Start `node peer.mjs --disconnect`, then repeat the command in a fresh directory with the example files. The peer sends one reading and closes. Expect exit code 1 and **ServerAgent disconnected during monitoring**, even when every HTTP request passed. Stop the fixture when finished.
+
+A failed Graphite poll instead clears cached measurements, emits a warning and retries at the next interval. A quiet TCP subscription can remain open without new samples. Check the last observation time for each source before comparing values. For external health reporting, see the [service and reporter settings](../../docs/services.md).

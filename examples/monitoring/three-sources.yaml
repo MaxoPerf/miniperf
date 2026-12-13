@@ -1,0 +1,39 @@
+# Start peer.mjs first. It serves the bookstore, Graphite and a TCP test peer.
+# Compare machine load, application delay and process memory in one 12-second run.
+settings:
+  artifactsDir: three-results
+  checkInterval: 250ms
+execution:
+  - executor: k6
+    scenario: browse
+    concurrency: 2
+    holdFor: 12s
+scenarios:
+  browse:
+    requests:
+      - url: http://127.0.0.1:8789/books
+        label: Books
+services:
+  - module: monitoring
+    local:
+      - label: generator
+        # Linux only. Disk and network rates include activity from other processes.
+        metrics: [cpu, mem, disk-space, engine-loop, bytes-recv, bytes-sent, disk-read, disk-write, conn-all]
+        interval: 1s
+        logging: true  # Write the local CSV even with no remote reporter.
+    graphite:
+      - label: application
+        address: http://127.0.0.1:8789
+        metrics: [books.delay_ms, books.active]  # Values come from the target.
+        interval: 1s
+        logging: true
+    # The fixture subscribes over TCP and measures the bookstore process.
+    server-agent:
+      - address: 127.0.0.1:8790
+        label: bookstore
+        metrics: [process.rss_bytes]  # Custom fixture metric in bytes.
+        interval: 1s
+        timeout: 3s
+        logging: true
+reporting:
+  - module: final-stats

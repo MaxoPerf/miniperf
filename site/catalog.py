@@ -87,6 +87,7 @@ def render(out,mp,tracked,pages,revision):
         if dest.startswith('#'):
             if src.startswith('site/') and dest[1:] in short:return 'guide-'+dest[1:]+'.html'
             return dest
+        if dest.startswith('../assets/'):return dest
         if dest.startswith(('assets/','index.html')):return '../'+dest
         if dest.startswith('library/'):return dest[8:]
         raw,_,fragment=dest.partition('#')
@@ -106,6 +107,7 @@ def render(out,mp,tracked,pages,revision):
             path=Path('guides/'+key+'.md')
             file='guide-'+key+'.html'
             tour=key if Path('assets/tours/'+key+'.gif').exists() else tours.get(group,group)
+            if key=='controls':tour='terminal-control'
             if path.exists():
                 source=path.read_text()
                 title,body=source.split('\n',1)
@@ -186,7 +188,17 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
             heading=re.search(r'^# (.+)$',text,re.M)
             title=heading[1] if heading else name
             if name=='packages/sdk/README.md':title='MiniPerf extension SDK'
+            if name=='docs/terminal.md':
+                intro,rest=text.split('\n\n',1)
+                text=intro+'\n\n'+Path('terminal.md').read_text()+'\n'+rest
             body=convert(text,name)
+            if name=='docs/terminal.md':
+                for clip,caption in [('results','Dashboard and keyboard help'),('control','Resize from one to two users')]:
+                    base='../assets/tours/terminal-'+clip
+                    figure=f'<figure><img alt="{caption}" width="1010" height="468" data-motion="{base}" src="{base}.png"><figcaption>{caption} <button class="toggle">Play</button></figcaption></figure>'
+                    marker=f'<p><a href="{base}.gif">'
+                    assert marker in body
+                    body=body.replace(marker,figure+marker)
             body=re.sub('<h1[^>]*>.*?</h1>','',body,count=1)
             plain=re.sub(r'\]\(([^)]+)\)',lambda m:']('+target(m[1],name)+')',text)
             add(name,file,title,group,'Reference',body,plain)
@@ -221,6 +233,7 @@ Read [{short[guide]}](guide-{guide}.html) for setup and permissions. [Download t
         ('library/guide-checkout.html','Perform checkout','Turn one instruction into 21 actions and verify the photo.'),
         ('library/guide-local-agents.html','Bring your agent','Connect Claude, Codex, agy or Cursor for compile and runtime.'),
         ('library/guide-performance.html','Design a load test','Choose a rate, feed CSV rows and set a pass criterion.'),
+        ('library/docs-terminal.html','Read the live terminal','Watch a k6 run, inspect p95 and confirm a load change.'),
         ('library/guide-monitoring.html','Investigate a slowdown','Match local counters with measured application latency.'),
         ('library/guide-extension.html','Write an extension','Pass parameters into your own executor, service and hooks.'),
         ('library/guide-cloud-scale.html','Move to MaxoPerf','Check portability and the worker split before launching.')])

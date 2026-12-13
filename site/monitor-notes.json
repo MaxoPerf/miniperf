@@ -5,5 +5,12 @@
     "read": "Two k6 users request Books for twelve seconds. Local samples describe the generator. Graphite reports delay and active requests at the application.",
     "verify": "Start the monitoring fixture first. Compare the 450 ms delay window with the Books transaction series, then check for recovery to about 80 ms.",
     "command": "cd examples/monitoring\nminiperf -n books.yaml\nnode timeline.mjs books-results"
+  },
+  "examples/monitoring/three-sources.yaml": {
+    "title": "Compare three monitoring sources",
+    "why": "Measure generator load, target delay and process memory in one Linux run. Start node peer.mjs in examples/monitoring first. This opens two loopback ports and the test writes three-results.",
+    "read": "Two k6 users request Books. The local collector reads all nine counters. Graphite polls the bookstore over HTTP. A ServerAgent protocol fixture streams the bookstore process memory over TCP.",
+    "verify": "Check all three CSVs for samples and compare the Books timeline. Restart the fixture with --disconnect to see how a broken subscription fails the run.",
+    "command": "cd examples/monitoring\nminiperf -n three-sources.yaml\nnode timeline.mjs three-results"
   }
 }

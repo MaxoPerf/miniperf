@@ -42,6 +42,20 @@ try{
     await page.locator('#rail summary').filter({hasText:'Monitoring'}).click();
     await page.getByText('Monitor a slowdown',{exact:true}).click();
     assert.match(page.url(),/guide-monitoring.html$/);
+    await visit('/library/docs-terminal.html');
+    const clips=page.locator('figure img[data-motion]');
+    assert.equal(await clips.count(),2);
+    for(let i=0;i<2;i++){
+      const clip=clips.nth(i);
+      await clip.evaluate(img=>img.decode());
+      assert.equal((await clip.getAttribute('src')).endsWith('.gif'),width!==320);
+      await page.locator('.toggle').nth(i).click();
+      await clip.evaluate(img=>img.decode());
+      assert.equal((await clip.getAttribute('src')).endsWith('.gif'),width===320);
+    }
+    const stills=page.locator('article a > img');
+    assert.equal(await stills.count(),2);
+    assert.ok(await stills.evaluateAll(images=>images.every(img=>img.naturalWidth===1010 && img.src===img.parentElement.href)));
     await page.goto(new URL('/docs.html?theme=signal#checkout',base).href);
     await page.waitForURL(/guide-checkout.html$/);
     assert.deepEqual(errors,[]);
