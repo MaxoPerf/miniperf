@@ -332,6 +332,10 @@ and potentially spend quota. After interruption use `cloud_compile_status` with
 `--allow-cloud` and the same selection and key. Never retry automatically.
 Pull and inspect the ready copy before registering it. Generation never starts load.
 
+Use `cloud_review` with `--allow-cloud` and the registered `testId` to recheck a saved test.
+The summary omits values, resource IDs, full origins and the launch proof. Recover the private
+review with `miniperf cloud review` before launch. Never infer approval from a saved review.
+
 For an authorized CLI launch, register the uploaded revision with `miniperf cloud register`.
 Preview `miniperf cloud run` with its review file, destination and fresh request key.
 Only after explicit approval of billable load repeat with `--apply --authorize-load --confirm DIGEST`.

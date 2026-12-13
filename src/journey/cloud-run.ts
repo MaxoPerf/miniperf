@@ -13,7 +13,7 @@ import {publish} from './starter.js';
 
 type Cloud=ReturnType<typeof cloudTarget>;
 type Options={
-  mode?:string; key?:string; revision?:string; workers?:string; seconds?:string; region?:string;
+  test?:string; mode?:string; key?:string; revision?:string; workers?:string; seconds?:string; region?:string;
   'public-env'?:string; 'secret-refs'?:string; 'tunnel-refs'?:string;
   'runtime-origin'?:string[]; 'runtime-mode'?:string[]; 'max-decisions'?:string; 'share-evidence'?:boolean;
   output?:string; json?:boolean; apply?:boolean; confirm?:string; 'authorize-load'?:boolean;
@@ -170,7 +170,7 @@ export function managedJourneys(scope:ManagedScope,signal?:AbortSignal) {
   return {...operations,sources,previewCompilation,compile,compilationStatus};
 }
 
-function client({destination,submit,cancelRun}:Cloud) {
+function client({destination,submit,cancelRun,readReview}:Cloud) {
   const {name}=destination;
   async function register(input:ManagedRegistration):Promise<ManagedReview> {
     const parsed=registration.safeParse(input);
@@ -184,6 +184,14 @@ function client({destination,submit,cancelRun}:Cloud) {
        !isDeepStrictEqual(result.data.secretRefs,secretRefs)||!isDeepStrictEqual(result.data.tunnelRefs,tunnelRefs)||
        !isDeepStrictEqual({...result.data.placement,runnerSize:'s'},requested))
       throw Error('Registration receipt mismatch. Verify the destination before retrying with the same key.');
+    return {schemaVersion:'1.0.0',destination:{...destination},test:result.data};
+  }
+
+  /** Recover the current registration for a separate, explicitly approved launch. */
+  async function review(testId:string):Promise<ManagedReview>{
+    const result=test.safeParse(await readReview(testId));
+    if(!result.success||result.data.testId!==testId||result.data.name!==name)
+      throw Error('Invalid MiniPerf review response. Check the destination, name and test ID.');
     return {schemaVersion:'1.0.0',destination:{...destination},test:result.data};
   }
 
@@ -246,7 +254,15 @@ function client({destination,submit,cancelRun}:Cloud) {
     return {...result.data,mode:plan.mode,startsTest:false as const};
   }
 
-  return {register,preview,launch,status,previewCancel,cancel};
+  return {register,review,preview,launch,status,previewCancel,cancel};
+}
+
+function testSummary(test:ManagedReview['test'],key?:string){
+  const {revision,testId,placement:target,users,browsers,estimatedVuHours}=test;
+  return ['Test '+testId+' · '+revision,...(key?['Request key '+key]:[]),
+    users+' users · '+target.count+' '+target.runnerSize+' workers in '+target.region+' · up to '+target.maxDurationMs/1000+'s',
+    (browsers.join(', ')||'HTTP')+' · '+estimatedVuHours.toFixed(4)+' VU-hours estimated',
+    ...optionSummary(test)];
 }
 
 function placementFor(region:string,workers:number,seconds:number) {
@@ -286,17 +302,28 @@ function number(input:string|undefined,max:number,option:string) {
   return Number(input);
 }
 
-export async function managedCommand(action:'register'|'run'|'status'|'cancel',path:string|undefined,v:Options,cloud:Cloud) {
+export async function managedCommand(action:'register'|'review'|'run'|'status'|'cancel',path:string|undefined,v:Options,cloud:Cloud) {
   const {destination}=cloud;
   const sdk=client(cloud);
   const {name,origin,account,project}=destination;
   const key=v.key;
-  requestKey(key);
   const show=(fields:Record<string,unknown>,lines:string[])=>{
     if(v.json)console.log(JSON.stringify({schemaVersion:'1.0.0',action,destination,key,...fields}));
     else console.log([origin+' · '+account+'/'+project+'/'+name,...lines].join('\n'));
     return 0;
   };
+  if(action==='review'){
+    const review=await sdk.review(v.test!);
+    const saved=review.test;
+    if(saved.publicEnv&&v.json)console.error(publicWarning);
+    if(v.apply)await publish(v.output!,JSON.stringify(review,null,2)+'\n');
+    return show({startsTest:false,apply:!!v.apply,test:saved,output:v.output},[
+      ...testSummary(saved),
+      v.apply?'Saved '+JSON.stringify(v.output)+'. Preview cloud run with a new --key.':
+        'Repeat with --output NEW_REVIEW.json --apply to save a local review. No load will start.'
+    ]);
+  }
+  requestKey(key);
   if(action==='register'){
     if(path!==undefined||!v.revision||!hash.safeParse(v.revision).success||!v.region||!region.safeParse(v.region).success||!v.output?.trim())
       throw Error('Supply --revision SHA256, --region, --workers, --seconds and --output REVIEW.json.');
@@ -356,14 +383,10 @@ export async function managedCommand(action:'register'|'run'|'status'|'cancel',p
       ...(capture?['Error body capture: '+descriptions[capture]]:[])]);
   }
   const {confirm}=sdk.preview(review,key);
-  const {revision,testId,placement:target,users,browsers,estimatedVuHours}=review.test;
   if(!v.apply){
     if(v.confirm!==undefined||v['authorize-load'])throw Error('Preview first without approval options.');
     return show({apply:false,startsTest:false,test:review.test,confirm},[
-      'Test '+testId+' · '+revision,'Request key '+key,
-      users+' users · '+target.count+' '+target.runnerSize+' workers in '+target.region+' · up to '+target.maxDurationMs/1000+'s',
-      (browsers.join(', ')||'HTTP')+' · '+estimatedVuHours.toFixed(4)+' VU-hours estimated',
-      ...optionSummary(review.test),
+      ...testSummary(review.test,key),
       'Verify every target, permission and the billable load. To approve, repeat with --apply --confirm '+confirm+' --authorize-load'
     ]);
   }

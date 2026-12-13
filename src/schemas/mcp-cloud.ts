@@ -52,7 +52,28 @@ export const cloudSourceList=z.strictObject({
   })).max(1000)
 });
 
+const reviewNames=z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)).max(32);
+const reviewCount=z.int().min(1).max(10000);
 export const cloudSchemas={
+  cloud_review:{
+    input:z.strictObject({...version,testId:cloudCompileSelection.shape.testId}),
+    output:z.strictObject({
+      ...version,startsTest:z.literal(false),testId:cloudCompileSelection.shape.testId,
+      name:cloudCompileSelection.shape.output,revision:hash,users:reviewCount,estimatedVuHours:z.number().nonnegative(),
+      browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5),
+      placement:z.strictObject({
+        region:z.string().regex(/^[a-z][a-z0-9-]{1,61}[a-z0-9]$/),count:reviewCount,runnerSize:z.enum(['s','m','l']),
+        maxDurationMs:z.int().min(1000).max(86400000),syncStartSeconds:z.int().min(1).max(86400).optional()
+      }),
+      bindingNames:z.strictObject({
+        publicEnv:reviewNames,secretRefs:reviewNames,tunnelRefs:z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,62}$/)).max(32)
+      }),
+      runtime:z.strictObject({
+        originCount:z.int().min(1).max(32),modes:z.array(z.enum(['act','assert'])).min(1).max(2),
+        maxDecisions:z.int().min(1).max(30),shareEvidence:z.literal(true)
+      }).optional()
+    })
+  },
   cloud_sources:{
     input:z.strictObject({...version}),
     output:cloudSourceList.extend({...version,startsTest:z.literal(false)})

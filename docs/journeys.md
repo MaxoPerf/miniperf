@@ -1679,6 +1679,20 @@ const { tunnelRefs, publicEnv, secretRefs } = preview.test;
 
 Show the reviewer all resolved destinations, public inputs and secret IDs together. If a request carries a credential, verify the service at the other end of the tunnel before approving. The launch digest covers the complete mapping.
 
+### Recover a lost review file
+
+Use the original account, project, name and origin in `target` and the registered MaxoPerf test ID. You need editor access to both the project and test. Preview the review before saving a new private file outside your source directory.
+
+```bash
+recover=(cloud review "${target[@]}" --test "$TEST_ID" --output ../cart.recovered.json)
+node dist/cli.js "${recover[@]}"
+node dist/cli.js "${recover[@]}" --apply
+```
+
+MaxoPerf checks the frozen source, placement, bindings and any runtime AI permission again. Neither command starts traffic. Use the recovered file with `cloud run` and review the targets before authorizing a launch. If a launch might already have succeeded, [check its receipt](#check-a-launch-without-starting-work) with the original request key first.
+
+In a trusted process, `await managedJourneys(scope).review(testId)` returns the full review. The file and JSON output include the proof and any public environment values. Keep them out of logs. For agents, the local MCP tool `cloud_review` requires `--allow-cloud` and returns a summary without proof, binding values or runtime origins. Older registrations may require the original file.
+
 ### Check a launch without starting work
 
 Use the original launch key and registration review. You can check the current status even if you lost the response before saving the run ID.

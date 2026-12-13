@@ -277,7 +277,7 @@ test('MCP cloud access requires a startup destination and independent write perm
   const names=async client=>(await client.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('cloud_'));
   assert.deepEqual(await names((await agent(t,setup,{cloud:false})).client),[]);
   const {client,preview,call}=await agent(t,setup,{write:false});
-  assert.deepEqual(await names(client),['cloud_preview','cloud_status','cloud_compile_status','cloud_sources']);
+  assert.deepEqual(await names(client),['cloud_preview','cloud_status','cloud_compile_status','cloud_sources','cloud_review']);
   assert.equal((await preview()).previewId,undefined);
   await call('cloud_preview',{action:'push',path:'miniperf.yaml',origin:'http://elsewhere.test'},true);
   assert.deepEqual(setup.state.calls.map(c=>c.method),['GET']);
@@ -308,6 +308,48 @@ test('MCP cloud_sources returns only the configured name, newest first and witho
   for(const request of state.calls){
     assert.equal(request.method,'GET');
     assert.equal(request.path,'/v1/projects/proj-1/miniperf/sources/revisions');
+    assert.equal(request.headers.authorization,'Bearer '+token);
+    assert.equal(request.headers['x-account-id'],'account-1');
+    assert.equal(request.body,undefined);
+  }
+});
+
+test('MCP cloud_review exposes only saved launch metadata and binding names without write permission',async t=>{
+  const setup=await fixture(t);
+  const {state}=setup;
+  const {client,call,prompts}=await agent(t,setup,{write:false});
+  const tool=(await client.listTools()).tools.find(tool=>tool.name==='cloud_review');
+  assert.equal(tool.annotations.readOnlyHint,true);
+  const testId='tst-0123456789',revision='a'.repeat(64),proof='b'.repeat(64);
+  const placement={region:'us-east-1',count:2,maxDurationMs:600000,runnerSize:'s',syncStartSeconds:30};
+  const metadata={testId,name:'e2e',revision,users:12,estimatedVuHours:2,placement,browsers:['chrome','webkit']};
+  const saved={...metadata,count:2,proof,publicEnv:{URL:'https://private-response.example',ENV:'private-response'},
+    tunnelRefs:{'web-cart':{id:'tun-abcdef1234',origin:'https://private-response.example'}}};
+  const secretRefs={PASS:'sec-0123456789'};
+  const runtime={origins:['https://private-response.example'],modes:['assert'],maxDecisions:3,shareEvidence:true};
+  for(const args of [{},{testId:'x'},{testId,project:'other'},{testId,name:'other'},{testId,apply:true},{testId,path:'save.json'}])
+    await call('cloud_review',args,true);
+  assert.equal(state.calls.length,0);
+  const summary={schemaVersion:'1.0.0',startsTest:false,...metadata};
+  const bindingNames={publicEnv:['ENV','URL'],secretRefs:['PASS'],tunnelRefs:['web-cart']};
+  state.override=(req,res,send)=>send(200,{...saved,secretRefs});
+  assert.deepEqual(await call('cloud_review',{testId}),{...summary,bindingNames});
+  state.override=(req,res,send)=>send(200,{...saved,runtime});
+  assert.deepEqual(await call('cloud_review',{testId}),{
+    ...summary,bindingNames:{...bindingNames,secretRefs:[]},
+    runtime:{originCount:1,modes:['assert'],maxDecisions:3,shareEvidence:true}
+  });
+  for(const change of [{name:'other'},{testId:'tst-abcdef1234'},{proof:'invalid'},{provider:'private-model-response'}]){
+    state.override=(req,res,send)=>send(200,{...saved,...change});
+    await call('cloud_review',{testId},true);
+  }
+  state.override=(req,res,send)=>send(403,{detail:'private-response'});
+  await call('cloud_review',{testId},true);
+  assert.equal(prompts.length,0);
+  assert.equal(state.calls.length,7);
+  for(const request of state.calls){
+    assert.equal(request.method,'GET');
+    assert.equal(request.path,'/v1/projects/proj-1/miniperf/tests/'+testId+'/review');
     assert.equal(request.headers.authorization,'Bearer '+token);
     assert.equal(request.headers['x-account-id'],'account-1');
     assert.equal(request.body,undefined);

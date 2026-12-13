@@ -266,6 +266,13 @@ Compare with the configured project without writing. Use push or diff with a wor
 Inputs · `schemaVersion*`, `action*`, `path*`, `at`
 <!-- contract 76d22d2d74ee8f1523f7c8f1f1bc94bbf03c55238c844d5478414f49f7b96e90 -->
 
+### `cloud_review`
+
+Inspect a saved managed test for the configured name. Returns launch metadata and binding names only. Omits environment values, secret and tunnel IDs, tunnel and AI origins, provider data and launch proof. Cannot authorize a launch, write files or start a test.
+
+Inputs · `schemaVersion*`, `testId*`
+<!-- contract 74df3ec76c5711a0f32d4f58b9586653eb9e94da18dc71ce79eab37ce7893836 -->
+
 ### `cloud_sources`
 
 List uploaded and restored source revisions for the configured name only, newest first. Returns metadata from the latest 1000 project entries. Never downloads source, generates actions or starts a test.

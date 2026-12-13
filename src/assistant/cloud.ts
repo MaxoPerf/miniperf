@@ -145,6 +145,35 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
       throw new ReviewError('Source lookup failed. Check the configured project and access.');
     }
   }));
+  server.registerTool('cloud_review',{
+    description:'Inspect a saved managed test for the configured name. Returns launch metadata and binding names only. Omits environment values, secret and tunnel IDs, tunnel and AI origins, provider data and launch proof. Cannot authorize a launch, write files or start a test.',
+    annotations:{readOnlyHint:true},
+    inputSchema:cloudSchemas.cloud_review.input,outputSchema:cloudSchemas.cloud_review.output
+  },async ({testId},extra)=>exclusive(async()=>{
+    const signal=AbortSignal.any([session.signal,extra.signal]);
+    try {
+      const {managedJourneys}=await import('../journey/cloud-run.js');
+      const client=managedJourneys({...destination,tokenEnv:scope['token-env']},signal);
+      const {test}=await client.review(testId);
+      signal.throwIfAborted();
+      // Project only the summary. A full launch review contains private bindings and a proof.
+      const {name,revision,users,estimatedVuHours,browsers,placement,runtime}=test;
+      const {region,count,runnerSize,maxDurationMs,syncStartSeconds}=placement;
+      return {
+        testId,name,revision,users,estimatedVuHours,browsers,
+        placement:{region,count,runnerSize,maxDurationMs,...(syncStartSeconds&&{syncStartSeconds})},
+        bindingNames:{
+          publicEnv:Object.keys(test.publicEnv??{}),secretRefs:Object.keys(test.secretRefs??{}),
+          tunnelRefs:Object.keys(test.tunnelRefs??{})
+        },
+        ...(runtime&&{runtime:{
+          originCount:runtime.origins.length,modes:runtime.modes,maxDecisions:runtime.maxDecisions,shareEvidence:runtime.shareEvidence
+        }})
+      };
+    } catch {
+      throw new ReviewError('Review lookup failed. Check the saved test, configured destination and access.');
+    }
+  }));
   if(allowCancel)server.registerTool('cloud_cancel',{
     description:'Ask for human approval to cancel a managed run. Use the original review JSON and launch key. Kill may lose in-flight results.',
     annotations:{destructiveHint:true,readOnlyHint:false},
