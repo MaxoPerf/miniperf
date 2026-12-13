@@ -109,6 +109,19 @@ For [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), config
 
 Open **Staged Packages** on npmjs.com. Check the package, version, checksum and `candidate` tag against the reviewed artifact before approving with 2FA. The staging workflow never promotes a default release.
 
+### Compare the standalone image with the npm package
+
+After packing the CLI above, use Node 22.22.0 and npm 10.9.4 on Linux with Docker.
+
+```sh
+docker build --tag miniperf-ci:standalone .
+python3 scripts/ci/qualify-standalone.py miniperf-ci:standalone
+```
+
+The check resolves the local image ID once. Before starting it, the check compares its runtime receipt with an independent offline build and compares the installed CLI and SDK files with the scoped archive. CI changes one SDK file in a second image and requires the check to identify it even though the lockfiles still match.
+
+Compare the successful receipt's `identity.archiveSha256` and `identity.firstPartySha256` with the npm check. The image ID identifies the local Docker build. Registry signatures and hosted worker qualification need separate evidence.
+
 ### Verify each public installation
 
 After approval, dispatch **Verify public MiniPerf installation** on main with `candidate` and the same SHA-256. Preserve the workflow artifact and its run ID. This read-only check rejects a missing or incorrect tag, an early default promotion, a different tarball and a mismatch between the installed CLI and the worker. Complete the other release checks before authorizing any promotion.

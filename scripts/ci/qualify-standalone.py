@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import uuid
+from tempfile import TemporaryDirectory
 
 
 def docker(*args, expected=0):
@@ -15,7 +16,36 @@ def docker(*args, expected=0):
     return result.stdout.strip()
 
 
+def compare_packages(image):
+    """Compare the image on disk before starting any process inside it."""
+    version = json.loads(Path("package.json").read_text())["version"]
+    archive = Path("release", f"maxoperf-miniperf-{version}.tgz")
+    with TemporaryDirectory(prefix="miniperf-image-") as work:
+        root = Path(work)
+        locked = root / "locked"
+        subprocess.run(["node", "scripts/locked-runtime.mjs", locked], check=True, timeout=180)
+        subprocess.run(["tar", "-xzf", archive, "-C", root], check=True, timeout=60)
+        container = docker("create", "--network", "none", "--read-only", image)
+        try:
+            docker("cp", container + ":/opt/runtime/runtime.json", str(root))
+            docker("cp", container + ":/opt/runtime/node_modules/@maxoperf", str(root))
+        finally:
+            docker("rm", "-v", container)
+        if (root / "runtime.json").read_bytes() != (locked / "runtime.json").read_bytes():
+            raise ValueError("Image receipt differs from independent offline build")
+        hashes = subprocess.check_output([
+            "node", "--input-type=module", "-e", """
+            import {verifyRuntimeParity} from './scripts/ci/runtime-parity.mjs';
+            console.log(JSON.stringify(verifyRuntimeParity(process.argv[1], process.argv[2])));
+            """, root / "package", root / "@maxoperf/miniperf"
+        ], timeout=60)
+        return {"imageId": image, "archiveSha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+                "firstPartySha256": json.loads(hashes)}
+
+
 def qualify(image):
+    image = docker("image", "inspect", "--format", "{{.Id}}", image)
+    identity = compare_packages(image)
     volume = "miniperf-checkout-" + uuid.uuid4().hex
     docker("volume", "create", volume)
     try:
@@ -66,7 +96,7 @@ def qualify(image):
             if (observed["filter"], summary["count"], summary["p95Ms"]) != (outcome, count, p95):
                 raise ValueError(f"{outcome} inspection returned {observed}")
             views[outcome] = {"count": count, "p95Ms": p95}
-        return {"runtime": receipt, "configuration": {"uid": uid, "network": "none", "rootfs": "read-only"},
+        return {"identity": identity, "runtime": receipt, "configuration": {"uid": uid, "network": "none", "rootfs": "read-only"},
                 "criteria_exit": 3, "views": views}
     finally:
         docker("volume", "rm", volume)
