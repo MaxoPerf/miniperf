@@ -1,3 +1,4 @@
+import type {Readable} from 'node:stream';
 import {pytestArgs} from './functional/pytest-options.js';
 import {playwrightOptions} from './functional/playwright-options.js';
 import { newmanOptions } from './functional/newman-options.js';
@@ -10,7 +11,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, resolve } from 'node:path';
 import { newmanExchange, newmanReporter, prepareNewmanReporter } from './functional/newman-evidence.js';
-import { prepareDotnetLoad, standaloneAssembly, usesDotnetLoad } from './functional/dotnet-load.js';
+import { dotnetEnvironment, prepareDotnetLoad, standaloneAssembly, usesDotnetLoad } from './functional/dotnet-load.js';
 import {prepareTestng} from './functional/testng-source.js';
 import { prepareRobotIterations, robotLoad } from './functional/robot-iterations.js';
 import { readNewmanCase, readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
@@ -38,6 +39,28 @@ function asExecution(config: unknown, executor: string): Execution {
   if (!value.scenario || typeof value.scenario !== 'object' || (!(typeof value.scenario.script === 'string' && value.scenario.script) && !(['apiritif', 'selenium'].includes(executor) && Array.isArray(value.scenario.requests) && value.scenario.requests.length))) throw new Error('Functional execution requires scenario.script or supported generated requests');
   return value;
 }
+// Keep independent, bounded streams so a verbose test cannot crowd out its
+// error output. Decode chunks across UTF-8 boundaries and drain after the cap.
+function diagnostics(stream:Readable|null) {
+  let text='';
+  stream?.setEncoding('utf8').on('data',(chunk:string)=>{
+    if(text.length<=8192) text+=chunk.slice(0,8193-text.length);
+  });
+  return ()=>text;
+}
+
+function formatDiagnostics(stdout:string,stderr:string){
+  const excerpt=(label:string,text:string,other:string)=>{
+    const limit=8192-Math.min(other.trim().length,4096);
+    const value=text.trim();
+    if(!value) return '';
+    if(value.length<=limit) return label+':\n'+value;
+    const end=/[\uD800-\uDBFF]/.test(value[limit-1])?limit-1:limit;
+    return label+':\n'+value.slice(0,end)+' [truncated]';
+  };
+  return [excerpt('STDOUT',stdout,stderr),excerpt('STDERR',stderr,stdout)].filter(Boolean).join('\n');
+}
+
 function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newman' | 'robot' | 'junit' | 'testng' | 'nunit' | 'xunit' | 'selenium' | 'apiritif' | 'wdio', selectedCase?: PlaywrightCase, pytestCase?: PytestCase, mochaCase?: MochaCase): LifecycleModule {
   return { create(config): LifecycleInstance | Promise<LifecycleInstance> {
     const execution = asExecution(config, requestedExecutor);
@@ -111,7 +134,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     let publishEnvironment:Record<string,string>|undefined;
     let seleniumTransactions: {path: string; labels: string[]} | undefined;
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
-    let failure = '', processed = false, done = false;
+    let stdout=()=>'', stderr=()=>'', processed = false, done = false;
     let launchError: Error | undefined;
     let playwrightFailure=false, filteredPlaywright=false;
     let completedNewmanFailures = false, completedMochaFailure = false, completedPytestFailures = 0;
@@ -194,7 +217,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         const args = testng ? testng.args : dotnet ? dotnet.args : python ? [...pytestOptions, pytestCase?.selector ?? script, ...(apiritifCapture ? ['-p',apiritifPlugin] : []), ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : executor === 'junit' ? ['-jar', resolve(cwd, settings.consoleJar as string), 'execute', '--class-path', script, '--scan-class-path', '--reports-dir', dir, '--disable-banner'] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter', 'json,' + metricsReporter + ',' + isolationReporter] : [script,...playwright!.args,'--reporter', 'json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json'), ...newmanArgs];
         const base = python || robot ? await pythonChildEnvironment(command,cwd,process.env,context.signal) : process.env;
         context.signal.throwIfAborted();
-        const nativeEnv = recordingEnvironment(context,base);
+        const childEnv = recordingEnvironment(context,base);
+        const nativeEnv = executor==='nunit' || executor==='xunit' ? dotnetEnvironment(childEnv) : childEnv;
         const invocation = functionalCommand(executor, command, args);
         child = spawn(invocation.file, invocation.args, { cwd, env: { ...nativeEnv, ...(playwright && {MINIPERF_PLAYWRIGHT_STEPS:playwright.explicit?'1':'0'}), ...publishEnvironment, ...robotIterations?.env, ...(apiritifCapture && {PYTHONPATH:[dir,nativeEnv.PYTHONPATH].filter(Boolean).join(delimiter)}), ...(executor === 'newman' && {NODE_PATH:[dir,nativeEnv.NODE_PATH].filter(Boolean).join(delimiter)}), ...(pytestCase && pytestSelectionEnv(dir,executor as PytestFramework,pytestCase.id,nativeEnv)), ...(executor === 'playwright' && playwrightMetricsEnv(nativeEnv.NODE_OPTIONS)), ...(selectedCase && {MINIPERF_PLAYWRIGHT_CASE_ID:selectedCase.id, MINIPERF_PLAYWRIGHT_DISCOVERY:''}), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: apiritifCapture ? ['ignore','pipe','pipe','pipe'] : [dotnet ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
         if (apiritifCapture) {
@@ -204,8 +228,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             .catch(error=>{ captureError=error; });
         }
         if (dotnet) { dotnet.bind(child); context.registerControl?.(dotnet.control); }
-        else child.stdout?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
-        child.stderr?.on('data', data => { if (failure.length < 8192) failure += String(data).slice(0, 8192 - failure.length); });
+        else stdout=diagnostics(child.stdout);
+        stderr=diagnostics(child.stderr);
         close = new Promise((resolveClose) => { child!.once('error', error => { launchError = error; done = true; resolveClose({ code: null, signal: null }); }); child!.once('close', (code, signal) => { done = true; resolveClose({ code, signal }); }); });
         void close.catch(() => {});
       },
@@ -216,6 +240,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         if (robotIterations) await robotIterations.drain(context);
         if (!finished) return false;
         const result = await close;
+        const failure = formatDiagnostics(stdout(),stderr());
         await captureDone;
         if (captureError) throw captureError;
         if (launchError) throw new Error(`Unable to launch ${executor}: ${launchError.message}`);

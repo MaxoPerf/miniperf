@@ -48,21 +48,37 @@ function natural(value:unknown, key:string) {
   return count;
 }
 
-export async function prepareDotnetLoad(dir:string, assembly:string, command:string, load:Settings,
-  identity:FunctionalIdentity, signal:AbortSignal, artifactsDir?:string) {
-  if (!assembly.toLowerCase().endsWith('.dll')) throw new Error('Scheduled .NET workloads require a compiled test assembly (.dll)');
-  if (!(await stat(assembly)).isFile()) throw new Error('Scheduled .NET workload requires a test assembly file');
+// Keep the build retry policy local to the .NET subprocess tree. On Windows
+// differently cased copies of an environment key compete at spawn time.
+export function dotnetEnvironment(base:NodeJS.ProcessEnv):NodeJS.ProcessEnv {
+  const env={...base};
+  if(process.platform==='win32'){
+    for(const key of Object.keys(env))if(key.toLowerCase()==='copyretrycount')delete env[key];
+  }
+  env.CopyRetryCount='100';
+  return env;
+}
+
+export function dotnetLimits(load:Settings) {
   const hold=durationMs(load['hold-for'])/1000, ramp=durationMs(load['ramp-up'])/1000;
   const duration=natural(Math.floor(hold),'duration'), rampSeconds=natural(Math.floor(ramp),'ramp');
   const workers=natural(load.concurrency ?? 1,'concurrency') || 1;
   const iterations=natural(load.iterations ?? 0,'iterations') || (hold || ramp ? 0 : 1);
+  return {iterations,duration,workers,rampSeconds};
+}
+
+export async function prepareDotnetLoad(dir:string, assembly:string, command:string, load:Settings,
+  identity:FunctionalIdentity, signal:AbortSignal, artifactsDir?:string) {
+  if (!assembly.toLowerCase().endsWith('.dll')) throw new Error('Scheduled .NET workloads require a compiled test assembly (.dll)');
+  if (!(await stat(assembly)).isFile()) throw new Error('Scheduled .NET workload requires a test assembly file');
+  const limits=dotnetLimits(load);
   const host=join(dir,'host');
   await mkdir(host);
   for(const name of ['FunctionalHost.csproj','packages.lock.json','Program.cs','NUnitSuite.cs','XunitSuite.cs']) {
     await copyFile(new URL('../../../native/dotnet/'+name,import.meta.url),join(host,name));
   }
   try { await promisify(execFile)(command,['build','FunctionalHost.csproj','--disable-build-servers','-p:RestoreLockedMode=true','-p:NuGetAudit=false','--verbosity','quiet'],{
-    cwd:host, signal,maxBuffer:2*1024*1024,
+    cwd:host, env:dotnetEnvironment(process.env), signal,maxBuffer:2*1024*1024,
   }); } catch (error) {
     if (signal.aborted) throw error;
     const failure=error as Error & {stdout?:string};
@@ -74,7 +90,7 @@ export async function prepareDotnetLoad(dir:string, assembly:string, command:str
   const decoder=new StringDecoder('utf8');
   let offset=0, pending='', count=0;
   const channel=randomUUID();
-  const schedule=dotnetSchedule({iterations,duration,workers,rampSeconds},channel);
+  const schedule=dotnetSchedule(limits,channel);
   return {
     args:[join(host,'bin','Debug','net8.0','FunctionalHost.dll'),identity.executor,assembly,callbacks,channel],
     bind:schedule.bind, stop:schedule.stop, control:schedule.control,

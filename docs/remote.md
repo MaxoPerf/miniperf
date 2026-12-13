@@ -2,6 +2,8 @@
 
 Select a Linux worker with `modules.<executor>.bridgeUrl`, an execution’s `bridgeUrl`, global `settings.bridgeUrl`, or `BRIDGE_URL`, in that order. A module’s optional `bridgeToken` supplies its bearer token. The bridge must use HTTPS outside loopback and provide `/info`, `/command`, `/upload` and offset-based `/file` reads. Its advertised OS and root directory must identify a Linux worker. An explicit `modules.<executor>.remoteOs` or `REMOTE_OS` must select Linux.
 
+If the runner reports `requires explicit bridge-url`, configure one of those URL sources. If discovery returns an error, inspect the selected endpoint and its `/info` response first. MiniPerf stops before staging files or executing commands. A lower-priority URL will not take over a failed connection. Setting `remoteOs: linux` still requires the worker to return `os: linux` and an absolute Linux `rootPath`.
+
 | Executor | Native inputs on the worker | Result delivery |
 | --- | --- | --- |
 | `remote-jmeter` | Prepared JMX with JMeter installed | Reads flushed JTL bytes as the test runs. Complete CSV rows or XML samples enter the replay reader immediately. |

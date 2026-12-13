@@ -66,6 +66,10 @@ Generated Apiritif requests reuse connections per virtual user. Set
 the default HTTP success check unless the scenario deliberately handles
 error responses. Use a positive `http-code` check for an expected 404.
 
+## Diagnose native process failures
+
+Check the native exit status, both output channels and the finalized test report. Treat missing reports as incomplete execution. Do not retry a test automatically after a process failure. Review excerpts for secrets before sharing. For NUnit and xUnit, check whole-second timing and use an iteration bound when fractional durations round down to zero. A remote bridge must report a valid Linux root before any upload. Keep the selected endpoint when troubleshooting discovery.
+
 ## Inspect and repair YAML
 
 Check the effective mode of each AI step. A `compile-on-run` instruction resolves afresh before each run. Inspect prompts and directives before sharing them with a provider. Preserve one instruction even when it generates several actions. Never infer approval for new actions from an earlier lock. For frozen execution, pin the reviewed list in compiled mode and recompile.

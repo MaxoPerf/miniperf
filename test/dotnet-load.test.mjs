@@ -21,7 +21,7 @@ for (const framework of ['nunit','xunit']) test('native scheduled '+framework+' 
   await writeFile(join(dir,'Fixture.cs'),`using System; using System.Net.Http; using System.Threading; using ${framework==='nunit'?'NUnit.Framework':'Xunit'};
 public class Fixture {
   static int count; static HttpClient http = new HttpClient();
-  [${attr}] public void Witness() { using var stdout = new System.IO.StreamWriter(Console.OpenStandardOutput()); stdout.Write("DONE 1 1"); stdout.Flush(); var n=Interlocked.Increment(ref count); http.GetStringAsync(Environment.GetEnvironmentVariable("DOTNET_WITNESS") + "?seq=" + n + "&pid=" + Environment.ProcessId).GetAwaiter().GetResult(); }
+  [${attr}] public void Witness() { using var stdout = new System.IO.StreamWriter(Console.OpenStandardOutput()); stdout.Write("DONE 1 1"); stdout.Flush(); var n=Interlocked.Increment(ref count); http.GetStringAsync(Environment.GetEnvironmentVariable("DOTNET_WITNESS") + "?seq=" + n + "&pid=" + Environment.ProcessId + "&retry=" + Environment.GetEnvironmentVariable("CopyRetryCount")).GetAwaiter().GetResult(); }
   [${attr}] public void Failure() { ${framework==='nunit'?'Assert.That(1,Is.EqualTo(2));':'Assert.Equal(2,1);'} }
   [${framework==='nunit'?'Test, Ignore("intentional")':'Fact(Skip="intentional")'}] public void Skips() {}
 }`);
@@ -31,7 +31,7 @@ public class Fixture {
   let hits=[], waiting=[], barrier=false, active=0, peak=0;
   const server=createServer((req,res)=>{
     const query=new URL(req.url,'http://localhost').searchParams;
-    hits.push({seq:Number(query.get('seq')),pid:Number(query.get('pid')),at:Date.now()});
+    hits.push({seq:Number(query.get('seq')),pid:Number(query.get('pid')),retry:query.get('retry'),at:Date.now()});
     peak=Math.max(peak,++active);
     res.on('close',()=>active--);
     if(barrier && hits.length<=2) {
@@ -63,8 +63,9 @@ public class Fixture {
     assert.ok(rows.filter(r=>r.status==='failed').every(r=>r.failureKind==='assertion' && r.message));
     assert.ok(rows.every(r=>framework==='xunit'?r.startTimeMs===null:r.startTimeMs>0));
     assert.equal(new Set(hits.map(h=>h.pid)).size,1);
+    assert.deepEqual([...new Set(hits.map(h=>h.retry))],['100']);
     assert.deepEqual(hits.map(h=>h.seq).sort((a,b)=>a-b),Array.from({length:hits.length},(_,i)=>i+1));
-    receipts.push({name,exit,counts,workers:[...new Set(rows.map(r=>r.workerId))],witnessCalls:hits.length,peak});
+    receipts.push({name,exit,counts,copyRetryCount:hits[0].retry,workers:[...new Set(rows.map(r=>r.workerId))],witnessCalls:hits.length,peak});
     return {rows,counts};
   }
   const ramp=await run('ramp',{concurrency:2,iterations:2,'ramp-up':'3s'});
@@ -80,6 +81,9 @@ public class Fixture {
   const single=await run('single',framework==='nunit'?{}:{iterations:1});
   assert.deepEqual(single.counts,{passed:1,failed:1,skipped:1});
   assert.equal(hits.length,1);
+  const fractional=await run('fractional',{holdFor:'1.9s',rampUp:'0.5s',iterations:1,concurrency:2});
+  assert.deepEqual(fractional.counts,{passed:2,failed:2,skipped:2});
+  assert.equal(new Set(fractional.rows.map(r=>r.workerId)).size,2);
   const duration=await run('duration',{'hold-for':'1.9s'});
   assert.ok(duration.counts.passed>=1);assert.equal(duration.counts.failed,duration.counts.passed);
   assert.equal(duration.counts.skipped,duration.counts.passed);
@@ -126,5 +130,17 @@ test('single assembly selection preserves VSTest and requires matching framework
   for(const adapter of ['Microsoft.NET.Test.Sdk/17.12.0','Microsoft.TestPlatform.TestHost/17.12.0','NUnit3TestAdapter/4.5.0','xunit.runner.visualstudio/3.0.2']){
     await manifest('NUnit/4.1.0',adapter);
     assert.equal(await choose(),false,adapter);
+  }
+});
+
+test('both adapters keep whole seconds and isolate their MSBuild environment',async()=>{
+  const {dotnetEnvironment,dotnetLimits}=await import('../dist/executors/functional/dotnet-load.js');
+  const {workloadKeys}=await import('../dist/workload-keys.js');
+  const env={CopyRetryCount:'3',OTHER:'keep'};
+  assert.deepEqual(dotnetEnvironment(env),{CopyRetryCount:'100',OTHER:'keep'});
+  assert.equal(env.CopyRetryCount,'3');
+  for(const timing of [{holdFor:'1.9s',rampUp:'0.5s'},{'hold-for':'1.9s','ramp-up':'0.5s'}]){
+    const {execution}=workloadKeys({execution:[{iterations:1,concurrency:2,...timing}]});
+    assert.deepEqual(dotnetLimits(execution[0]),{iterations:1,duration:1,workers:2,rampSeconds:0});
   }
 });

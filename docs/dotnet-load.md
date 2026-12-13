@@ -7,7 +7,7 @@ execution:
   - executor: nunit
     scenario: checkout
     concurrency: 2
-    ramp-up: 3s
+    rampUp: 3s
     iterations: 3
 scenarios:
   checkout:
@@ -21,6 +21,25 @@ The TypeScript executor admits each worker, sends one suite invocation at a time
 The saved `case-events.ndjson` records each native terminal verdict, worker admission time, worker ID, measured duration and callback receipt time. The CLI uses the callback time for live statistics. NUnit also supplies the native start time. xUnit supplies no wall-clock start in its terminal callback, and skipped xUnit tests have no reported duration. Skips appear in functional reports. Executed tests contribute once to transaction counts.
 
 A completed scheduled assembly with failed assertions exits 0 unless a configured criterion fails. A failed criterion exits 3. An empty, interrupted or failed native host cannot claim successful completion. A stop request closes worker admission, allows an active iteration up to three seconds to finish, and preserves completed callbacks.
+
+## Check fractional schedules and file copies
+
+The host schedules in whole seconds. A `holdFor` of `1.9s` sets a one-second deadline. A `rampUp` of `0.5s` adds zero seconds between admissions. Use an iteration limit when you need a predictable upper bound. The same schedule accepts `hold-for` and `ramp-up`.
+
+```yaml
+execution:
+  - executor: xunit
+    scenario: checkout
+    concurrency: 2
+    iterations: 1
+    holdFor: 1.9s
+    rampUp: 0.5s
+scenarios:
+  checkout:
+    script: build/CheckoutTests.dll
+```
+
+With this schedule two workers can start immediately. Each runs the suite once. MiniPerf sets `CopyRetryCount=100` for the .NET host build, the test process and the VSTest path so MSBuild can retry file copies during concurrent builds. The parent environment and other executors keep their own settings. The retry count applies to file copies only. It never requests another test iteration.
 
 ## Run a standalone assembly once
 

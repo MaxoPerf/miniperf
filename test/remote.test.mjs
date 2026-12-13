@@ -121,3 +121,39 @@ test('remote Playwright accepts exit 1 only for completed, explicitly scoped fai
   const filtered=await check(report('passed'),'0',{...scenario,reportExcludePrefix:'cart'});
   assert.deepEqual(filtered,[]);
 });
+
+test('CLI resolves bridge scope in order and refuses missing or failed discovery before staging',async t=>{
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const {resolve}=await import('node:path');
+  const root=await mkdtemp(join(tmpdir(),'bridge-discovery-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const calls=[];
+  const server=createServer((req,res)=>{
+    calls.push(req.url);
+    res.writeHead(503,{'content-type':'application/json'}).end('{}');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const levels=['module','execution','settings','env'];
+  await writeFile(join(root,'case.jmx'),'<jmeterTestPlan/>');
+  for(let offset=0;offset<=levels.length;offset++){
+    const endpoint=level=>levels.indexOf(level)>=offset?base+'/'+level:undefined;
+    const project={
+      settings:{bridgeUrl:endpoint('settings'),artifactsDir:'out-'+offset},
+      execution:[{executor:'remote-jmeter',scenario:'shop','bridge-url':endpoint('execution')}],
+      modules:{'remote-jmeter':{bridgeUrl:endpoint('module'),remoteOs:'LINUX'}},
+      scenarios:{shop:{script:'case.jmx'}}
+    };
+    await writeFile(join(root,'project.json'),JSON.stringify(project));
+    const env={...process.env,HOME:root,REMOTE_OS:'windows',BRIDGE_URL:endpoint('env')};
+    await assert.rejects(promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'-n','project.json'],
+      {cwd:root,env,timeout:15000}),error=>{
+        assert.equal(error.code,1,error.stdout+error.stderr);
+        assert.match(error.stdout+error.stderr,offset===levels.length?/requires explicit bridge-url/:/Bridge \/info failed with HTTP 503/);
+        return true;
+      });
+    assert.deepEqual(calls,levels.slice(0,offset+1).map(level=>'/'+level+'/info'));
+  }
+});

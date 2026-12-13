@@ -555,3 +555,9 @@ If a source has a header and zero data records, the run opens no browser. An ini
 Generated Chrome journeys can read a reserved `${MAXOPERF_RUNTIME__NAME}` from the worker environment in action text or a scenario variable. A missing name fails execution. The worker withholds failed HTTP exchange details for journeys that reference these values.
 
 In structured browser actions, `scriptEval`, `assertEval` and `storeEval` preserve an authored expression and encode its substituted data. `editContent` preserves literal markup and inserts substituted values as text. `openWindow` opens an HTTP(S) URL and selects the new window. These actions require a locally trusted journey and are unavailable with a managed assertion host. The `maxoperfVar` operations `storeUrl` and `reset` read the current URL (or a named query parameter) and restore iteration-start variables named in `maxoperf-start-variable-names`. A reset removes newly assigned variables and preserves dataset variables.
+
+## Diagnose a failed functional test process
+
+Check the native exit status and the test report together. A lost test process can exit before it writes a report. MiniPerf keeps separate `STDOUT` and `STDERR` excerpts in the process error so verbose progress logs cannot hide the error channel. Nonempty channels share an 8,192-character budget. Each can use up to 4,096 characters plus any unused space from the other. The runner marks shortened excerpts with `[truncated]`.
+
+Scheduled .NET runs reserve stdout for native worker acknowledgements. Inspect stderr and the [case event file](dotnet-load.md) for those runs. Sensitive adapters can suppress output entirely. Review diagnostic text before sharing it with an agent or including it in a ticket.
