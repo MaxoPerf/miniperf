@@ -116,3 +116,23 @@ test('assistant freeze requires explicit approval and a pinned revision, with no
   assert.equal(JSON.parse(saved.text).applied.frozenRevision,frozenRevision);
   assert.equal((await invoke(...args,'--confirm')).code,1);
 });
+
+test('freeze approval identifies compiler-only exclusions without disclosing tool configuration',async t=>{
+  const {workspace,file}=await fixture(t);
+  const doc=JSON.parse(source);
+  doc.tools={private:{module:'private-locator.mjs',functions:{lookup:{ai:true}}}};
+  doc.scenarios.shop.steps[0].ai={instruction:'Choose private-product',tools:['private.lookup']};
+  await writeFile(join(workspace,'private-locator.mjs'),'throw Error("offline")');
+  await writeFile(file,JSON.stringify(doc));
+  await compileJourney(file,{signal:t.signal,trustTools:true,compileProvider:{compile:async()=>[{click:{css:'#private-locator'}}]}});
+  const messages=[];
+  const client=await connect(t,workspace,async message=>{messages.push(message);return true;});
+  const review=await client.callTool({name:'project_freeze_preview',arguments:{path}});
+  const {revision,compilerToolsOmitted}=JSON.parse(review.content[0].text);
+  assert.equal(compilerToolsOmitted,true);
+  const result=await client.callTool({name:'project_freeze',arguments:{path,revision,output:'release'}});
+  assert.equal(JSON.parse(result.content[0].text).compilerToolsOmitted,true);
+  assert.match(messages[0],/compilerToolsOmitted/);
+  assert.doesNotMatch(JSON.stringify({messages,result,review}),privateText);
+  await assert.rejects(readFile(join(workspace,'release','private-locator.mjs')),{code:'ENOENT'});
+});

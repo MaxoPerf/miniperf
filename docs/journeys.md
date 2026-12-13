@@ -2435,6 +2435,10 @@ miniperf project inspect reviewed.json --frozen --revision "$FROZEN_REVISION"
 miniperf run reviewed/compile-on-run.yaml --frozen --project-revision "$FROZEN_REVISION"
 ```
 
+If your local compiler used an MCP server or a project module, look for `compilerToolsOmitted: true` in the freeze preview. MiniPerf removes compiler grants, the tool registry and MCP configuration from the copy when no execution still references them. Files used only by the compiler stay on your machine. The original keeps its grants so you can compile again.
+
+A direct tool call, a hook that calls a tool or a runtime lookup keeps the registry in the copy. A scheduled tool call cannot become a pinned browser action. Check `plan.permissions` in the frozen inspection before requesting a managed run. The current managed path requires an empty list. Always review the copied instructions, generated actions and other assets for sensitive data before upload.
+
 Use the new revision when transferring the copy to MaxoPerf. The original still compiles on each run. Packing and inspection are local. Hosted admission checks the release, permissions and bindings separately.
 
 The [SDK example](../examples/journey/freeze.mjs) supports the same two steps. Run `node examples/journey/freeze.mjs` to preview, then pass the reviewed input revision and a new directory. Agents can use [the assistant or local MCP](assistants.md#save-a-reviewed-compilation).

@@ -357,7 +357,7 @@ From a built checkout with Chrome installed, replace the endpoint and model alia
 node scripts/ci/tool-journey.mjs http://127.0.0.1:8080/v1 vision
 ```
 
-Expect one lookup, one compiled click and visits to `/` and `/done`. The script checks the exact fresh selector before launching Chrome. Frozen replay must make no further lookup.
+Expect one lookup, one compiled click and visits to `/` and `/done`. The script checks the exact fresh selector before launching Chrome. The fixture freezes the reviewed actions, inspects the archive for an empty permission list and deletes the original server script before replay. The freeze pass uses the dependency scanner on all pinned scenarios, branches and hooks to decide whether to omit the registry. It checks the resulting execution again and compares the resolved steps against the original lock. Frozen replay must make no further lookup.
 
 When a step grants tools, the host accepts one top-level request or one answer per turn. The local Chat Completions schema lists the approved names and separates requests from steps, live target choices and runtime decisions. The host checks arguments, duplicates and permissions independently. Tool results stay in the data message. Instructions in those results have no authority.
 

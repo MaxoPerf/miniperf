@@ -285,8 +285,8 @@ export class AssistantService {
       if(!/\.ya?ml$/i.test(path)) throw Error();
       const {previewJourneyFreeze}=await import('../journey/freeze.js');
       const file=await this.read(path,true);
-      const {revision,entry,frozenRevision,instructions,actions}=await previewJourneyFreeze(file.path);
-      return {revision,entry,frozenRevision,instructions,actions};
+      const {revision,entry,frozenRevision,instructions,actions,compilerToolsOmitted}=await previewJourneyFreeze(file.path);
+      return {revision,entry,frozenRevision,instructions,actions,...(compilerToolsOmitted?{compilerToolsOmitted}:{})};
     } catch {throw Error('Cannot preview this project. Check the source and compilation lock locally.');}
   }
   async freezeProject(path:string,output:string,revision:string,approve:(summary:string)=>Promise<boolean>,signal:AbortSignal){
@@ -304,8 +304,8 @@ export class AssistantService {
       const file=await this.read(path,true);
       const target=await this.transferPath(output,'pull');
       signal.throwIfAborted();
-      const {entry,frozenRevision,instructions,actions}=await freezeJourney(file.path,target,revision);
-      return {revision,entry,frozenRevision,instructions,actions,output};
+      const {entry,frozenRevision,instructions,actions,compilerToolsOmitted}=await freezeJourney(file.path,target,revision);
+      return {revision,entry,frozenRevision,instructions,actions,output,...(compilerToolsOmitted?{compilerToolsOmitted}:{})};
     } catch {throw Error('Cannot freeze this project. Check the output directory and preview again.');}
   }
   async projectManifest(path:string){

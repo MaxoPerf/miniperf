@@ -65,10 +65,10 @@ Inputs · `path*`, `content*`
 
 ### `project_freeze_preview`
 
-Check a compiled journey offline. Return source and frozen revisions and counts without exposing source or running AI.
+Check a compiled journey offline. Return source and frozen revisions, counts and any omission of compiler-only tools without exposing source or running AI.
 
 Inputs · `path*`
-<!-- contract 43424a93c613242ba03899da991b468e6eaf96e4b3730d8f59b5d271c1c09ef7 -->
+<!-- contract 490f42a83605dc95bba62516fadb424547f1738c6cbc302a4f93781d7a5cc680 -->
 
 ### `project_manifest`
 

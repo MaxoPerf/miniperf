@@ -134,6 +134,8 @@ values or third-party configuration. Repeat actions as separate list entries.
 
 5. To preserve generated browser actions, review the complete lock against its
    source, then use `project_freeze_preview`. Verify the input revision and counts.
+   If `compilerToolsOmitted` is true, the copy drops the compiler registry. Inspect
+   the actual frozen permissions and assets before transferring the project.
    Use `project_freeze` only with write access, the same revision, a new workspace
    directory and client confirmation. Inspect the resulting frozen revision.
    Runtime AI remains active and still needs approval. Neither tool runs a test.

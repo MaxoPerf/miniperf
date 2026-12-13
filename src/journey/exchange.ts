@@ -281,8 +281,8 @@ export async function exchangeCommand(args:string[]){
     const {previewJourneyFreeze,freezeJourney}=await import('./freeze.js');
     const result=output&&revision?await freezeJourney(path??entry,output,revision):
       await previewJourneyFreeze(path??entry);
-    const {revision:input,entry:file,instructions,actions,frozenRevision}=result;
-    console.log(JSON.stringify({revision:input,entry:file,instructions,actions,frozenRevision},null,values.json?0:2));
+    const {revision:input,entry:file,instructions,actions,frozenRevision,compilerToolsOmitted}=result;
+    console.log(JSON.stringify({revision:input,entry:file,instructions,actions,frozenRevision,compilerToolsOmitted},null,values.json?0:2));
     return 0;
   }
   if(action==='diff'&&path&&!output){

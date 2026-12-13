@@ -119,7 +119,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   server.registerTool('journey_compile',{description:'Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock.',inputSchema:{path:z.string().min(1),scenario:z.string().optional(),frozen:z.boolean().default(false)}},async ({path,scenario,frozen})=>wrap(()=>service.previewCompilation(path,frozen,scenario)));
   const freezeInput={path:z.string().min(1).max(512).regex(/\.ya?ml$/i)};
   server.registerTool('project_freeze_preview',{
-    description:'Check a compiled journey offline. Return source and frozen revisions and counts without exposing source or running AI.',
+    description:'Check a compiled journey offline. Return source and frozen revisions, counts and any omission of compiler-only tools without exposing source or running AI.',
     inputSchema:freezeInput
   },async ({path})=>wrap(()=>service.previewFreeze(path)));
   if(options.allowWrites)server.registerTool('project_freeze',{

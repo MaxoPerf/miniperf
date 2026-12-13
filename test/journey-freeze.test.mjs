@@ -132,3 +132,69 @@ test('rejects partial compilation and out-of-order lock entries even with matchi
   await compileJourney(file,{signal,compileProvider,until:'one.line'});
   await assert.rejects(previewJourneyFreeze(file),/stale|missing/);
 });
+
+test('freeze leaves compiler-only MCP grants and server code on the author machine',async t=>{
+  const {file,output,signal,flow}=await fixture(t);
+  const {packJourney,inspectFrozenJourneyBundle}=await import('@maxoperf/miniperf');
+  const root=join(file,'..');
+  const doc=parse(await readFile(file,'utf8'));
+  doc.mcp={servers:{warehouse:{command:'node',args:['warehouse.mjs']}}};
+  doc.tools={stock:{mcp:'warehouse',functions:{policy:{ai:true,resource:'warehouse://books/policy'}}}};
+  const shared=parse(await readFile(flow,'utf8'));
+  shared.steps[0].ai.tools=['stock.policy'];
+  await writeFile(flow,stringify(shared));
+  await writeFile(join(root,'warehouse.mjs'),await readFile('examples/journey/warehouse.mjs'));
+  await writeFile(file,stringify(doc));
+  let calls=0;
+  const compiler={async compile(_,access){
+    assert.equal(await access.call('stock.policy',{}),'Reserve only books in stock.');
+    calls++;
+    return [{assertText:{css:'h1',expected:'Books'}},{assertText:{css:'h2',expected:'Available'}}];
+  }};
+  await compileJourney(file,{signal,trustTools:true,compileProvider:compiler});
+  const original=previewJourneyBundle(file);
+  assert.ok(original.assets.some(entry=>entry.path==='warehouse.mjs'));
+  const preview=await previewJourneyFreeze(file);
+  assert.equal(preview.compilerToolsOmitted,true);
+  assert.deepEqual(await freezeJourney(file,output,preview.revision),preview);
+  const copy=join(output,preview.entry);
+  assert.doesNotMatch(await readFile(copy,'utf8'),/warehouse|stock\.policy|tools:|mcp:/);
+  await assert.rejects(access(join(output,'warehouse.mjs')),{code:'ENOENT'});
+  const archive=join(root,'frozen.json');
+  await packJourney(copy,archive,preview.frozenRevision);
+  const {plan}=await inspectFrozenJourneyBundle(archive,preview.frozenRevision);
+  assert.deepEqual(plan.permissions,[]);
+  assert.equal(calls,2);
+  assert.deepEqual(previewJourneyBundle(file),original);
+  await writeFile(join(root,'warehouse.mjs'),'throw Error("changed")');
+  await assert.rejects(freezeJourney(file,join(root,'stale'),preview.revision),/revision/i);
+});
+
+for(const dependency of ['nested runtime lookup','project hook','another scenario']){
+  test('freeze retains the registry required by '+dependency,async t=>{
+    const {file,flow,signal,output,compileProvider}=await fixture(t);
+    const doc=parse(await readFile(file,'utf8'));
+    doc.tools={shop:{module:'local.mjs',functions:{policy:{ai:true}}}};
+    await writeFile(join(file,'..','local.mjs'),'throw Error("must stay offline")');
+    const shared=parse(await readFile(flow,'utf8'));
+    shared.steps[0].ai.tools=['shop.policy'];
+    await writeFile(flow,stringify(shared));
+    if(dependency==='nested runtime lookup')
+      doc.scenarios.shop.steps.push({if:true,then:[{ai:{mode:'runtime',instruction:'Check stock',tools:[{call:'shop.policy'}]}}]});
+    else if(dependency==='project hook')doc.hooks={beforeRun:[{call:'shop.policy'}]};
+    else doc.scenarios.other={steps:[{call:'shop.policy'}]};
+    await writeFile(file,stringify(doc));
+    await compileJourney(file,{signal,trustTools:true,compileProvider});
+    const preview=await previewJourneyFreeze(file);
+    assert.equal(preview.compilerToolsOmitted,undefined);
+    await freezeJourney(file,output,preview.revision);
+    const copy=parse(await readFile(join(output,preview.entry),'utf8'));
+    assert.deepEqual(copy.tools,doc.tools);
+    assert.deepEqual(copy.scenarios.shop.steps[0].ai.tools,['shop.policy']);
+    if(dependency==='nested runtime lookup')
+      assert.deepEqual(copy.scenarios.shop.steps.at(-1).then[0].ai.tools,[{call:'shop.policy'}]);
+    else if(dependency==='project hook')assert.deepEqual(copy.hooks,doc.hooks);
+    else assert.deepEqual(copy.scenarios.other.steps,[{call:'shop.policy'}]);
+    await access(join(output,'local.mjs'));
+  });
+}

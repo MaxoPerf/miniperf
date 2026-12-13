@@ -7,6 +7,7 @@ import {compileJourney,inspectFrozenPlan} from './api.js';
 import {compileSteps,lockPath,reviewedActions} from './compile.js';
 import {compilationInputs} from './dependencies.js';
 import {journeyBundle,restoreJourney} from './exchange.js';
+import {referencedToolNamespaces} from './tool-pins.js';
 import {fields,readProject} from './project.js';
 
 type Row=Record<string,unknown>;
@@ -14,7 +15,7 @@ type Row=Record<string,unknown>;
 // Inherited instructions have already been joined in execution order by
 // resolveFlows. Flatten each invocation separately because two calls can
 // have different bindings, provider decisions and selected elements.
-function pinSteps(steps:unknown[],pins:Map<object,Row[]>){
+function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,unknown>){
   const visit=(list:unknown[])=>{
     for(const step of list){
       if(!step||typeof step!=='object')continue;
@@ -35,8 +36,13 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>){
       const first=compiled[0];
       const action=compiled.every(item=>'assertText' in item)?'assert':
         compiled.length===1&&'type' in first?'type':'act';
-      row.ai={...ai,mode:'compiled',action,compiled,
+      const pinned:Row={...ai,mode:'compiled',action,compiled,
         ...(action==='type'?{input:fields(first.type,'type').value}:{})};
+      if(Array.isArray(pinned.tools)&&pinned.tools.length){
+        compilerGrants.set(pinned,pinned.tools);
+        delete pinned.tools;
+      }
+      row.ai=pinned;
     }
   };
   visit(steps);
@@ -76,6 +82,7 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     const scenarios=fields(project.scenarios,'scenarios');
     if(Object.keys(scenarios).some(name=>!plans.some(plan=>plan.name===name)))
       throw Error('Include every scenario in execution before freezing the project.');
+    const compilerGrants=new Map<Row,unknown>();
     let instructions=0,actions=0;
     const expected=new Map<string,unknown[]>();
     for(const plan of plans){
@@ -86,13 +93,23 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
       expected.set(plan.name,comparable(resolved));
       instructions+=pins.size;
       for(const list of pins.values())actions+=list.length;
-      pinSteps(plan.steps,pins);
+      pinSteps(plan.steps,pins,compilerGrants);
       plan.scenario.steps=plan.steps;
       delete plan.scenario.flowSnapshot;
       delete plan.scenario.directives;
       delete plan.scenario.instructions;
     }
     if(!instructions)throw Error('No generated browser actions to pin. Compile the full project first.');
+    // Evaluate the pinned copy across every scenario, including nested branches
+    // and hooks. Keep the complete registry if any execution still needs it.
+    const compilerToolsOmitted=compilerGrants.size>0&&!plans.some(({scenario})=>
+      referencedToolNamespaces(project,scenario,scenario.steps as unknown[]).size>0);
+    if(compilerToolsOmitted){
+      delete project.tools;
+      delete project.mcp;
+    }else{
+      for(const [ai,grants] of compilerGrants)ai.tools=grants;
+    }
     delete project.directives;
     delete project.instructions;
     if(project.workspace){
@@ -103,7 +120,9 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     await writeFile(file,stringify(project,{lineWidth:0,aliasDuplicateObjects:false}));
     await rm(lockPath(file));
     await compileJourney(file,{signal});
-    await inspectFrozenPlan(file,signal);
+    const inspection=await inspectFrozenPlan(file,signal);
+    if(compilerToolsOmitted&&inspection.permissions.includes('tools'))
+      throw Error('Frozen execution still requires tool access. Keep the original project.');
     const rebuilt=readProject(file);
     for(const plan of rebuilt.plans){
       const replay=await compileSteps(plan.steps,{...compilationInputs(rebuilt,plan),file,signal,
@@ -115,7 +134,7 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     const frozenRevision=frozen.summary.revision;
     if(journeyBundle(input).summary.revision!==revision)throw Error('Project revision changed during freeze.');
     if(write)await restoreJourney(frozen,resolve(write.output),frozenRevision);
-    return {entry,revision,instructions,actions,frozenRevision};
+    return {entry,revision,instructions,actions,frozenRevision,...(compilerToolsOmitted?{compilerToolsOmitted:true}:{})};
   }finally{await rm(dir,{recursive:true,force:true});}
 }
 

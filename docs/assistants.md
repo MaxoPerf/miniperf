@@ -14,7 +14,7 @@ After reviewing the actions in a full compilation lock, use `project_freeze_prev
 `path`. Compare the input `revision`, instruction count, action count and proposed
 `frozenRevision`. To save the copy, enable `--allow-writes` and call `project_freeze`
 with the same path, input revision and a new directory name under the workspace root.
-The MCP client must confirm the write. A changed input requires another preview.
+A preview with `compilerToolsOmitted: true` drops compiler-only tool grants and declarations in the copy. Inspect the resulting archive for remaining permissions and sensitive data before upload. The MCP client must confirm the write. A changed input requires another preview.
 
 The local assistant accepts the same operation. Use the first command's
 `preview.revision` for `REVISION` after inspecting the project and lock.

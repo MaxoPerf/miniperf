@@ -58,10 +58,21 @@ scenarios:
   const lock=parse(await readFile(join(dir,'shop.lock.yaml'),'utf8'));
   assert.deepEqual(lock.scenarios.guest.steps.map(step=>step.actions),[[{click:{css:'#'+id}}]]);
   assert.deepEqual(visits,[]);
-  await cli('run','shop.yaml','--trust-tools','--frozen');
+  const preview=JSON.parse((await cli('project','freeze','shop.yaml')).stdout);
+  assert.equal(preview.compilerToolsOmitted,true);
+  await cli('project','freeze','shop.yaml','--output','release','--revision',preview.revision);
+  const copy='release/shop.yaml';
+  const revision=preview.frozenRevision;
+  await cli('project','pack',copy,'--output','release.json','--revision',revision);
+  const inspection=JSON.parse((await cli('project','inspect','release.json','--frozen','--revision',revision)).stdout);
+  assert.deepEqual(inspection.plan.permissions,[]);
+  const archive=JSON.parse(await readFile(join(dir,'release.json'),'utf8'));
+  assert.ok(!Object.hasOwn(archive.files,'lookup.mjs'));
+  await rm(join(dir,'lookup.mjs'));
+  await cli('run',copy,'--project-revision',revision,'--frozen');
   assert.deepEqual(visits,['/','/done']);
   assert.equal(await readFile(join(dir,'calls'),'utf8'),'lookup\n');
-  console.log(JSON.stringify({model,lookups:1,actions:['click'],visits}));
+  console.log(JSON.stringify({model,lookups:1,permissions:inspection.plan.permissions,compilerToolsOmitted:true,actions:['click'],visits}));
 }finally{
   server.close();
   server.closeAllConnections();

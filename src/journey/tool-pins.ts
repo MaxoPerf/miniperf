@@ -78,7 +78,7 @@ function localImports(file:string,text:string) {
   return imports;
 }
 
-function references(project:Fields,scenario:Fields,steps:unknown[]) {
+export function referencedToolNamespaces(project:Fields,scenario:Fields,steps:unknown[]) {
   const names=new Set<string>();
   const visited=new WeakSet<object>();
   function add(name:unknown) {
@@ -186,7 +186,7 @@ export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknow
       if(!isAbsolute(arg)||inside(arg)) pin(arg,script&&node?'module':'auto');
     }
   }
-  for(const name of references(project,scenario,steps)) {
+  for(const name of referencedToolNamespaces(project,scenario,steps)) {
     const raw=own(project.tools,name);
     const tool=typeof raw==='string'?{module:raw}:raw;
     if(!record(tool)) throw Error('Missing tool declaration for '+name);
