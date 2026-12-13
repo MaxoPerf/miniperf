@@ -39,6 +39,10 @@ jobs:
       - run: npm run build
       - name: Install release tarballs and exercise the native workloads
         shell: bash
+        env:
+          MINIPERF_DESKTOP_K6_ARCHIVE: ${{ runner.temp }}/desktop-k6.zip
         run: bash scripts/ci/qualify-desktop.sh "${{ matrix.platform }}" "${{ matrix.arch }}"
       - name: Restore and verify an offline package bundle
+        env:
+          MINIPERF_NATIVE_K6_ARCHIVE: ${{ runner.temp }}/desktop-k6.zip
         run: node --test --test-name-pattern="creates verified offline package bundle" test/offline-bundle.test.mjs

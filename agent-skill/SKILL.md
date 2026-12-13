@@ -58,6 +58,15 @@ Run `doctor` before launch. A short dataset needs more rows or a smaller plan.
 Only enable `exhaustion: reuse` when sharing records is intentional. Timed runs
 draw from worker-local stripes and may exhaust a stripe during execution.
 
+## Verify an offline installation
+
+Use `miniperf -install-tools prewarm.yaml` with an explicit
+`modules.install-checker.include` list. Verify the reported source. A configured
+executable or one on PATH can mask a missing cache. For an offline check, set
+`modules.install-checker.offline: true`, point the executor's `cacheDir` at the
+restored cache and set `downloadsDisabled: true`. Check the managed version
+before running any workload. Never enable downloads to bypass a failed check.
+
 ## Coordinate local users
 
 Keep shared state on one worker by default. From a built checkout, try

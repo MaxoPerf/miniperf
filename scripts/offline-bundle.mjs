@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -78,13 +78,23 @@ async function install(bundle,project,toolCache) {
   if(toolCache && !manifest.hasTools)throw new Error('Bundle has no tool cache');
   if(toolCache) {
     try {await lstat(toolCache);throw new Error('Tool cache destination already exists');}catch(error){if(error.code!=='ENOENT')throw error;}
-    await cp(join(dir,'tools'),toolCache,{recursive:true,errorOnExist:true});
+    await mkdir(dirname(toolCache),{recursive:true});
   }
   const scratch=await mkdtemp(join(tmpdir(),'miniperf-offline-install-'));
+  let staging;
   try {
+    // Publish only after npm succeeds. Keep the staging directory on the target
+    // filesystem so moving the complete cache does not require another copy.
+    if(toolCache) {
+      staging=await mkdtemp(join(dirname(toolCache),'.miniperf-tools-'));
+      await cp(join(dir,'tools'),join(staging,'tools'),{recursive:true,errorOnExist:true,force:false});
+    }
     await cp(join(dir,'npm-cache'),join(scratch,'npm-cache'),{recursive:true});
     runNpm(['install','--offline','--ignore-scripts','--no-audit','--no-fund','--cache',join(scratch,'npm-cache'),join(dir,manifest.sdk),join(dir,manifest.cli)],destination,{...process.env,npm_config_registry:'https://registry.npmjs.org/'});
-  } finally {await rm(scratch,{recursive:true,force:true});}
+    if(staging) await rename(join(staging,'tools'),toolCache);
+  } finally {
+    await Promise.all([scratch,staging].filter(Boolean).map(path=>rm(path,{recursive:true,force:true})));
+  }
   console.log(`Installed offline packages in ${destination}`);
 }
 try {

@@ -90,3 +90,32 @@ test('replay, bridge and scenario aliases resolve at their actual grammar positi
     }
   }
 });
+
+test('built-in tool settings accept either spelling while plugin options and JVM properties stay literal',async()=>{
+  const tools=['k6','jmeter','mocha','newman','pytest','robot','locust','molotov'];
+  const literal={cacheDir:'one','cache-dir':'two'};
+  const modules=Object.fromEntries(tools.map(tool=>[tool,{cacheDir:'warm',downloadsDisabled:true}]));
+  Object.assign(modules.jmeter,{javaPath:'/bin/java',protocolHandlers:['http'],properties:literal});
+  Object.assign(modules.locust,{pythonPath:'/bin/python',autoInstall:true});
+  modules.custom=literal;
+  modules.nunit={'test-filter':'Name=Demo'};
+  modules.xunit={'test-filter':'Name=Demo'};
+  const {config:result}=await config({modules});
+  for(const tool of tools){
+    assert.equal(result.modules[tool]['cache-dir'],'warm',tool);
+    assert.equal(result.modules[tool]['downloads-disabled'],true,tool);
+    for(const entry of [{cacheDir:'same','cache-dir':'same'},{'cache-dir':'first',cacheDir:'second'}])
+      await assert.rejects(config({modules:{[tool]:entry}}),/cache-dir.*cacheDir/);
+  }
+  assert.equal(result.modules.jmeter['java-path'],'/bin/java');
+  assert.deepEqual(result.modules.jmeter['protocol-handlers'],['http']);
+  assert.equal(result.modules.locust['python-path'],'/bin/python');
+  assert.equal(result.modules.locust['auto-install'],true);
+  assert.deepEqual(result.modules.custom,literal);
+  assert.equal(result.modules.nunit.testFilter,'Name=Demo');
+  assert.equal(result.modules.xunit.testFilter,'Name=Demo');
+  assert.deepEqual(result.modules.jmeter.properties,literal);
+  const load=(key,override)=>compileConfig(['case.yaml'],{readSource:async()=>({path:'case.yaml',
+    content:`modules:\n  k6:\n    ${key}: cold\n`}),overrides:[`modules.k6.${override}=warm`]});
+  assert.deepEqual((await load('cache-dir','cacheDir')).config,(await load('cacheDir','cache-dir')).config);
+});

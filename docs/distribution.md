@@ -13,7 +13,7 @@ node scripts/offline-bundle.mjs create "$PWD/offline-bundle" --tool-cache "$HOME
 sha256sum "$PWD/offline-bundle/manifest.json"
 ```
 
-The optional `--tool-cache` copies a previously warmed native tool cache. Omit it if the target already has the tools it needs. Populate the cache by running the desired local engine once while downloads are enabled; see [native tool discovery](native-tools.md). Java is a system prerequisite for JMeter and is not included automatically. The cache and npm packages must be suitable for the target machine. The bundle directory must not already exist. Creation packs the CLI and SDK, resolves their npm dependencies into a dedicated npm cache, and records the SHA-256 and mode of each bundle file. It removes npm cache logs before packaging.
+The optional `--tool-cache` copies a previously warmed native tool cache. Omit it if the target already has the tools it needs. Use [the prewarm check](#prewarm-and-verify-k6) before packaging. Java is a system prerequisite for JMeter and is not included automatically. The cache and npm packages must be suitable for the target machine. The bundle directory must not already exist. Creation packs the CLI and SDK, resolves their npm dependencies into a dedicated npm cache, and records the SHA-256 and mode of each bundle file. It removes npm cache logs before packaging.
 
 Transfer the bundle and the manifest checksum through a trusted channel. On the disconnected machine, verify the manifest checksum using the trusted value and from an existing npm project run:
 
@@ -24,7 +24,35 @@ node /path/to/offline-bundle/install.mjs install /path/to/offline-bundle "$PWD" 
 
 Omit `--tool-cache` on install if the bundle has no tools or no tool cache is needed. The destination for a copied tool cache must not already exist. The installer checks the manifest and every listed file before invoking npm with `--offline`; it makes a temporary copy of the npm cache so the bundle stays unchanged. The manifest detects accidental changes but is not a signature. A maliciously replaced bundle and manifest are not authenticated by this mechanism; obtain the expected manifest checksum independently. Run the installer from a trusted source, since the installer itself is executable code.
 
-Bundle creation and installation currently support Linux x64 and arm64 only. The bundle records its creator's OS and architecture and rejects a different pair. The runtime resolver also has managed archive entries for k6 0.54.0 and JMeter 5.6.3 on macOS x64, macOS arm64 and Windows x64. The packaged CLI and SDK passed native qualification on all three desktop targets. An installed executable can be configured where no managed archive exists. JMeter needs a compatible Java installation. The selected native CI profile uses Java 17 and a separate Java 25 fixture to verify incompatible-runtime diagnostics; other Java versions and other platforms are not certified by that lane.
+Bundle creation and installation support Linux and macOS on x64 and arm64, plus Windows on x64. The bundle records its creator's OS and architecture and rejects a different pair. The runtime resolver also has managed archive entries for k6 0.54.0 and JMeter 5.6.3 on macOS x64, macOS arm64 and Windows x64. The packaged CLI and SDK passed native qualification on all three desktop targets. An installed executable can be configured where no managed archive exists. JMeter needs a compatible Java installation. The selected native CI profile uses Java 17 and a separate Java 25 fixture to verify incompatible-runtime diagnostics; other Java versions and other platforms are not certified by that lane.
+
+## Prewarm and verify k6
+
+Before creating the bundle, save this as `prewarm.yaml` on the connected machine. Run `node dist/cli.js -install-tools prewarm.yaml` from the built checkout. The command checks only k6 and exits before sending workload requests.
+
+```yaml
+modules:
+  install-checker:
+    include: [k6]
+  k6:
+    cacheDir: ./native-cache
+```
+
+Look for `k6: 0.54.0 (managed)`. An executable from `PATH` or `MINIPERF_K6_PATH` takes precedence and does not populate this cache. Use a clean build environment for this example. Pass `--tool-cache "$PWD/native-cache"` to the bundle creation command. Transfer the bundle and trusted checksum, then follow the installation steps above.
+
+On the destination, save the following as `offline.yaml` next to the restored `native-cache` directory. From that directory's parent run `node node_modules/@maxoperf/miniperf/dist/cli.js -install-tools offline.yaml`. Check for the same managed version. Keep the k6 settings in the workload YAML.
+
+```yaml
+modules:
+  install-checker:
+    include: [k6]
+    offline: true
+  k6:
+    cacheDir: ./native-cache
+    downloadsDisabled: true
+```
+
+If npm reports `ENOTCACHED`, check the project's own dependencies. The bundle includes dependencies for MiniPerf and the SDK. Try a clean project with a minimal `package.json` or prepare the project's additional dependencies separately. The installer publishes the native cache after npm succeeds, so a failed npm install leaves that destination available for a retry. If the tool check reports a corrupt cache, restore a verified copy to a new directory. Offline installation does not prevent workload requests to network targets.
 
 ## Replay the bundled checkout in a container
 

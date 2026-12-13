@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -108,6 +108,9 @@ try {
     const hash = createHash('sha256');
     for await (const chunk of createReadStream(join(versionDir, entries[0], 'archive'))) hash.update(chunk);
     assert.equal(hash.digest('hex'), entries[0], 'Native archive must match the installed cache digest');
+    if (engine === 'k6' && process.env.MINIPERF_DESKTOP_K6_ARCHIVE) {
+      await copyFile(join(versionDir, entries[0], 'archive'), process.env.MINIPERF_DESKTOP_K6_ARCHIVE);
+    }
     await workload(engine, 'warm');
     console.log(JSON.stringify({ platform: process.platform, arch: process.arch, engine, version, archiveSha256: entries[0] }));
   }

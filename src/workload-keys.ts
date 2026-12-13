@@ -25,9 +25,21 @@ const execution:Rule={
 };
 const settings:Rule={keys:['default-executor','artifacts-dir','check-interval','captureErrorBodies',
   'ramp-up-exclude','sample-listeners','bridge-url']};
+// Module names are registry IDs. Only built-in modules own these options.
+// Never descend into plugin configuration or JMeter's properties mapping.
+const cacheKeys=['cache-dir','downloads-disabled'];
+const cachedTool:Rule={keys:cacheKeys};
+const pythonLoad:Rule={keys:[...cacheKeys,'python-path','auto-install']};
+const modules:Rule={fields:{
+  k6:{keys:[...cacheKeys,'disable-native-api']},
+  jmeter:{keys:[...cacheKeys,'java-path','protocol-handlers']},
+  locust:pythonLoad,molotov:pythonLoad,
+  mocha:cachedTool,newman:cachedTool,pytest:cachedTool,robot:cachedTool,
+  nunit:{keys:['testFilter']},xunit:{keys:['testFilter']},
+}};
 const root:Rule={
   keys:['cli-aliases','included-configs','locations-weighted','install-id'],
-  fields:{settings,cli:{fields:{linter:{keys:['ignored-warnings','lint-and-exit']}}},execution:{...execution,items:execution},scenarios:{values:scenario}},
+  fields:{settings,modules,cli:{fields:{linter:{keys:['ignored-warnings','lint-and-exit']}}},execution:{...execution,items:execution},scenarios:{values:scenario}},
 };
 
 function field(rule:Rule,name:string) {
