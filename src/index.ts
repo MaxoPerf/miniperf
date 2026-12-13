@@ -58,5 +58,5 @@ export {locustCorrelationPlugin} from './executors/load/locust-correlation-plugi
 export {gatlingCorrelationPlugin} from './executors/load/gatling-correlation-plugin.js';
 export {nativeReportFormats,replayFormats,readNativeReport,type NativeReportFormat} from './executors/import-snapshot.js';
 export {compilePortableK6} from './journey/api-portable-k6.js';
-export {materializeApiIntent} from './journey/api-intent.js';
+export {materializeApiIntent,previewApiIntent} from './journey/api-intent.js';
 export {expandNativeApi} from './journey/api-native-flows.js';

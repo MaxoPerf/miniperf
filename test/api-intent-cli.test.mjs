@@ -27,6 +27,14 @@ test('documented HTTP intent compiles once and travels to all four exports offli
   await once(server,'listening');
   t.after(()=>{server.closeAllConnections();server.close();});
   const run=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd:dir,timeout:15000});
+  const {stdout}=await run('plan','intent.yaml','--executor','k6','--json');
+  const budget=JSON.parse(stdout);
+  assert.equal(budget.compileCalls,1);
+  assert.equal(budget.requests,1);
+  assert.equal(budget.runtimeCalls,0);
+  assert.ok(budget.files.includes('reviewed.yaml'));
+  assert.doesNotMatch(stdout,/example\.org/);
+  assert.equal(calls,0);
   await run('compile','intent.yaml','--executor','k6','--output','generated','--compile-provider','local',
     '--compile-model','local-model','--compile-endpoint','http://127.0.0.1:'+server.address().port+'/v1');
   assert.equal(calls,1);
@@ -45,4 +53,16 @@ test('documented HTTP intent compiles once and travels to all four exports offli
   }
   await assert.rejects(run('plan',file,'--executor','locust','--portable'),/portable/);
   assert.equal(calls,1);
+});
+
+test('reference counts separate provider work from repeated HTTP traffic without launching an engine',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'intent-reference-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const guide=await readFile('site/ref/intent.md','utf8');
+  const yaml=guide.split('## HTTP intent and cost estimates')[1].split('```yaml\n')[1].split('```')[0];
+  await writeFile(join(dir,'books.yaml'),yaml);
+  const {stdout}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'plan','books.yaml','--executor','k6','--json'],{cwd:dir,timeout:15000});
+  const {compileCalls,requests,runtimeCalls}=JSON.parse(stdout);
+  assert.deepEqual({compileCalls,requests,runtimeCalls},{compileCalls:1,requests:6,runtimeCalls:6});
+  assert.doesNotMatch(stdout,/example\.org|catalog available/);
 });

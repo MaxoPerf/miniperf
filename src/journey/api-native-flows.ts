@@ -49,7 +49,7 @@ export function expandNativeApi(yaml:string, root:string, options:NativeFlowOpti
     const entry=resolutions.get('steps['+i+']');
     remaining-=Buffer.byteLength(JSON.stringify(step));
     if(remaining<0)throw Error('Expanded native API project exceeds 16 MiB');
-    if(!entry)return step;
+    if(!entry||typeof step.ai==='string'&&!entry.guidance.length)return step;
     const ai=typeof step.ai==='string'?{instruction:step.ai}:fields(step.ai,'ai');
     if(entry.guidance.length){
       if(ai.action==='request')throw Error('Use directives on response assertions only for native HTTP compilation');

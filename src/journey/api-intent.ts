@@ -46,8 +46,7 @@ function rename(map: YAMLMap, from: string, to: string) {
   pair.key.value = to;
 }
 
-export async function materializeApiIntent(yaml: string, provider: Provider, signal?: AbortSignal, options?: {portable?: boolean}): Promise<string> {
-  signal?.throwIfAborted();
+function prepareApiIntent(yaml: string) {
   const doc = parseDocument(yaml, { prettyErrors: false });
   if (doc.errors.length || doc.warnings.length) throw Error('Invalid API intent YAML');
   visit(doc, {
@@ -63,8 +62,23 @@ export async function materializeApiIntent(yaml: string, provider: Provider, sig
   const intents: { index: number; instruction: string; request: Request }[] = [];
   for (const [index, step] of steps.items.entries()) {
     if (!isMap(step)) continue;
-    const ai = step.get('ai', true);
-    if (!isMap(ai) || ai.get('action') !== 'request') continue;
+    let ai: unknown = step.get('ai', true);
+    // Only the literal verb + URL + status grammar can imply a request.
+    // A runtime question must never become an extra HTTP operation.
+    if (isScalar(ai) && typeof ai.value === 'string' && step.get('mode') !== 'runtime' &&
+        /^(GET|POST|PUT|DELETE) +https?:\/\//i.test(ai.value.trim())) {
+      if (ai.anchor) throw Error('Expand anchored values in request intents before compilation');
+      const map = doc.createNode({action:'request', instruction:ai.value});
+      map.comment = ai.comment;
+      map.commentBefore = ai.commentBefore;
+      step.set('ai',map);
+      ai = map;
+    }
+    if (!isMap(ai)) continue;
+    // A shared flow can supply compile mode to a one-line instruction.
+    if (!ai.has('action') && (ai.get('mode') ?? step.get('mode')) === 'compile')
+      ai.add(doc.createPair('action','request'));
+    if (ai.get('action') !== 'request') continue;
     if (
       step.has('request') ||
       step.anchor ||
@@ -87,13 +101,29 @@ export async function materializeApiIntent(yaml: string, provider: Provider, sig
     rename(ai, 'instruction', 'url');
     for (const [key, value] of Object.entries(request)) ai.set(key, value);
   }
-  if (!intents.length)
-    throw Error('No action: request intents to compile. Omit --compile-provider for deterministic requests.');
+  if (!intents.length) {
+    apiNativePlan(yaml);
+    return {output:yaml,intents};
+  }
   // Validate all sibling requests, correlations and runtime checks before
   // sending even the first approved instruction to the provider.
   const plan = apiNativePlan(JSON.stringify(doc.toJS({ maxAliasCount: 50 })));
   const output = doc.toString({ lineWidth: 0 });
   if (!isDeepStrictEqual(apiNativePlan(output), plan)) throw Error('API intent changed during compilation');
+  return {output,intents};
+}
+
+/** Predict the only allowed result offline, without consulting a provider or the target. */
+export function previewApiIntent(yaml:string) {
+  const {output,intents}=prepareApiIntent(yaml);
+  return {yaml:output,compileCalls:intents.length};
+}
+
+export async function materializeApiIntent(yaml: string, provider: Provider, signal?: AbortSignal, options?: {portable?: boolean}): Promise<string> {
+  signal?.throwIfAborted();
+  const {output,intents}=prepareApiIntent(yaml);
+  if (!intents.length)
+    throw Error('No action: request intents to compile. Omit --compile-provider for deterministic requests.');
   if (options?.portable) {
     const {compilePortableK6} = await import('./api-portable-k6.js');
     compilePortableK6(output);

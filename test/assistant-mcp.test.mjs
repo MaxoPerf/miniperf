@@ -451,6 +451,14 @@ test('native HTTP export through stdio exposes counts and filenames without disc
   await writeFile(join(dir,path),yaml.split('      - id: available')[0]);
   assert.deepEqual(body(await preview('k6',{portable:true})).files,['load.yaml','main.js']);
   assert.equal((await preview('jmeter',{portable:true})).isError,true);
+  await writeFile(join(dir,path),JSON.stringify({version:1,execution:[{executor:'http',scenario:'books',iterations:5}],
+    scenarios:{books:{steps:[{ai:'GET https://example.org/items and expect 200'}]}}}));
+  const planned=body(await preview('k6'));
+  assert.equal(planned.compileCalls,1);
+  assert.equal(planned.requests,5);
+  assert.equal(planned.runtimeCalls,0);
+  assert.ok(planned.files.includes('reviewed.yaml'));
+  assert.doesNotMatch(JSON.stringify(planned),/example\.org|items|books/);
   await writeFile(join(dir,path),yaml.replace('status: 200','privateInput: 200'));
   const failed=await preview('jmeter');
   assert.equal(failed.isError,true);

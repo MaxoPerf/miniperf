@@ -274,3 +274,31 @@ scenarios:
 AI tool arguments are limited to 8 KiB and results to 16 KiB. Review even read-only results before permitting disclosure. Failed calls may already have taken effect. Inspect the destination before trying again.
 
 Managed runtime AI uses an approved broker, static instructions, allowed actions, reviewed origins, a decision limit, and evidence-sharing consent. Managed runtime excludes project AI tools and workspace secret bindings. A tunnel binding does not grant AI access to its origin. Local executable paths, CLI logins, and model keys stay local. Check the server and worker capabilities before registering a managed revision.
+
+## HTTP intent and cost estimates
+
+For a native HTTP export, use a literal method, URL and expected status. MiniPerf accepts GET, POST, PUT and DELETE. Exclude credentials, query strings and fragments from the instruction. A question marked `mode: runtime` remains a response check. Keep URLs out of runtime questions so they pass disclosure checks.
+
+```yaml
+version: 1
+execution:
+  - {executor: http, scenario: books, concurrency: 2, iterations: 3}
+scenarios:
+  books:
+    steps:
+      # One compile call fixes the request before any load starts.
+      - ai: GET https://example.org/books and expect 200
+      # Each response needs its own evaluation during execution.
+      - mode: runtime
+        ai: Is the catalog available?
+```
+
+Save as `books.yaml`. Run `miniperf plan books.yaml --executor k6 --json` or call `journey_compile` with `{"path":"books.yaml","executor":"k6"}`. Both calculate the following offline.
+
+| Field | Count | Meaning |
+| --- | ---: | --- |
+| `compileCalls` | 1 | One call per request intent during compilation. Omitted for deterministic requests. |
+| `requests` | 6 | Two users each send one request three times. |
+| `runtimeCalls` | 6 | Up to six decisions across the responses. |
+
+To use the SDK, pass the expanded YAML to `previewApiIntent`. It returns the expected YAML and the compile call count. For provider verification, use `materializeApiIntent` with an approved provider, then review the resulting HTTP steps. The [native API guide](guide-native-api.html) covers all four executors, shared flows and runtime budgets.

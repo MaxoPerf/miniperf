@@ -105,3 +105,13 @@ test('native request intent retains explicit compile mode when a flow is present
   }}]});
   assert.equal(apiNativePlan(compiled).steps.length,2);
 });
+
+test('one-line request intents inherit compile mode across shared flows',async t=>{
+  const {root,save}=setup(t);
+  save('flows/order.yaml','mode: compile\nsteps:\n  - ai: POST https://example.org/books and expect 201');
+  const source=JSON.stringify({version:1,execution:[{executor:'http',scenario:'x'}],scenarios:{x:{steps:[{use:'order'}]}}});
+  const {previewApiIntent}=await import('@maxoperf/miniperf');
+  const {yaml,compileCalls}=previewApiIntent(expandNativeApi(source,root).yaml);
+  assert.equal(compileCalls,1);
+  assert.equal(apiNativePlan(yaml).steps[0].method,'POST');
+});

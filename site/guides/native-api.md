@@ -171,10 +171,11 @@ execution:
 scenarios:
   catalog:
     steps:
-      - ai:
-          action: request   # Compile one HTTP request. Never send it during compilation.
-          instruction: GET https://example.org/items and expect 200
+      # The verb, URL and expected status pin the only allowed request.
+      - ai: GET https://example.org/items and expect 200
 ```
+
+First run `miniperf plan intent.yaml --executor k6`. Expect one compile call, one planned HTTP request and zero runtime decisions. Planning contacts neither the model nor the target. Each intent compiles once, even when many users replay the result. For explicit control, the equivalent long form is `ai: {action: request, instruction: GET https://example.org/items and expect 200}`. A question marked `mode: runtime` always stays a response check.
 
 With a local Chat Completions server running, substitute its model and endpoint. The provider receives the instruction, including the URL. Keep credentials and private data out of it. The example address illustrates compilation only.
 

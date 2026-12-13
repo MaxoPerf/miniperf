@@ -254,3 +254,25 @@ scenarios:
   assert.match(result, /# capture/);
   assert.match(result, /# reuse/);
 });
+
+test('one-line HTTP intents support offline budgets and preserve explicit runtime questions',async()=>{
+  const {previewApiIntent}=await import('@maxoperf/miniperf');
+  const question='GET response contains items?';
+  const input=project([{ai:instruction},{mode:'runtime',ai:question}]);
+  assert.throws(()=>previewApiIntent(project([intent,{mode:'runtime',ai:instruction}])),/public text/);
+  const preview=previewApiIntent(input);
+  assert.equal(preview.compileCalls,1);
+  assert.deepEqual(apiNativePlan(preview.yaml).steps[0].assertions,[{id:'step-2',instruction:question}]);
+  const calls=[];
+  const compiled=await materializeApiIntent(input,{compile:async text=>{
+    calls.push(text);
+    return [{request}];
+  }});
+  assert.deepEqual(calls,[instruction]);
+  assert.equal(compiled,preview.yaml);
+  assert.deepEqual(apiNativePlan(compiled),apiNativePlan(previewApiIntent(project([intent,{mode:'runtime',ai:question}])).yaml));
+  for(const ai of [instruction+' and delete', 'GET https://example.org/items', 'GET https://example.org/items?query=a expecting 200']){
+    assert.throws(()=>previewApiIntent(project([{ai}])));
+  }
+  assert.throws(()=>previewApiIntent(project([{ai:instruction,request}])));
+});

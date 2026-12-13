@@ -262,11 +262,12 @@ export class AssistantService {
       if(frozen||scenario!==undefined)throw Error('Native API export requires a single scenario without lock selection.');
       const {compileNativeApi}=await import('../journey/api-native-export.js');
       try{
-        const {yaml}=expandNativeApi(file.text,dirname(file.path));
+        const {previewApiIntent}=await import('../journey/api-intent.js');
+        const {yaml,compileCalls}=previewApiIntent(expandNativeApi(file.text,dirname(file.path)).yaml);
         const {summary}=portable?(await import('../journey/api-portable-k6.js')).compilePortableK6(yaml):compileNativeApi(yaml,executor);
         if(yaml!==file.text)summary.files.push('reviewed.yaml');
         const {users,iterations,requests,runtimeCalls,files}=summary;
-        return {preview:true,executor,users,iterations,requests,runtimeCalls,files};
+        return {preview:true,executor,users,iterations,requests,runtimeCalls,files,...(compileCalls?{compileCalls}:{})};
       }catch{throw Error('Cannot export HTTP plan. Check literal request URLs, explicit status codes and runtime assertions locally.');}
     }
     try {

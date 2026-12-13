@@ -188,6 +188,11 @@ export async function journeyCommand(command:string,args:string[]) {
     const config=role('compile-');
     const source=await readApiFile(file,16*1024*1024);
     let {yaml}=expandNativeApi(source,dirname(file));
+    let compileCalls=0;
+    if(command==='plan'){
+      const {previewApiIntent}=await import('./api-intent.js');
+      ({yaml,compileCalls}=previewApiIntent(yaml));
+    }
     if(config){
       const controller=new AbortController();
       const stop=()=>controller.abort();
@@ -213,7 +218,8 @@ export async function journeyCommand(command:string,args:string[]) {
       for(const [name,source] of Object.entries(files))
         writeFileSync(join(directory,name),source,{mode:0o600,flag:'wx'});
     }
-    console.log(v.json?JSON.stringify(summary):[
+    console.log(v.json?JSON.stringify(compileCalls?{...summary,compileCalls}:summary):[
+      ...(compileCalls?[compileCalls+' planned compile calls · no provider contacted']:[]),
       summary.executor+' · '+summary.scenario+' · '+summary.users+' users × '+summary.iterations+' iterations',
       summary.requests+' planned requests · up to '+summary.runtimeCalls+' runtime decisions',
       (v.output?'Wrote ':'Would write ')+summary.files.join(', ')
