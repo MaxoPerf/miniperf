@@ -32,7 +32,7 @@ export interface CompileOptions {
   step?: string;
   until?: string;
   changed?: boolean;
-  provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence) => Promise<unknown[]>;
+  provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence,sequence?:readonly string[]) => Promise<unknown[]>;
   projectTools?: unknown;
   trustTools?: boolean;
   toolAccess?: (names:string[])=>JourneyToolAccess;
@@ -576,7 +576,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             progress('inferring');
             session.checkSource();
             try {
-              output = await infer(text=>provider(text,access,page),prompt,signal);
+              output = await infer(text=>provider(text,access,page,sequence?.slice()),prompt,signal);
             } catch {
               signal.throwIfAborted();
               throw Error(where+': compile provider failed');

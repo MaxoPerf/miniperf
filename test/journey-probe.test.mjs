@@ -172,3 +172,43 @@ test('a valid-looking answer without host tool use never qualifies the model',as
   assert.equal(result.toolCalled,false);
   assert.equal(requests.length,1);
 });
+
+test('runtime tool probe requires a fresh host call for both visual decisions',async t=>{
+  const {options,requests,run}=await fixture(t,content=>{
+    const {evidence,toolResults}=JSON.parse(content[0].text);
+    if(!toolResults.length)return {tool:{name:'probe.expected',args:{}}};
+    return {decision:{schemaVersion:2,kind:'assertion',observationId:evidence.observationId,
+      outcome:toolResults[0].result.color==='red'?'pass':'fail'}};
+  });
+  const preview=await probeJourneyProvider(options,'runtime-tools');
+  assert.equal(preview.status,'preview');
+  assert.equal(preview.maxTurns,4);
+  assert.equal(requests.length,0);
+  assert.equal(JSON.parse((await run('--check','runtime-tools','--send')).stdout).status,'passed');
+  assert.equal(requests.length,4);
+  const values=requests.map(r=>JSON.parse(r.messages[1].content[0].text));
+  assert.deepEqual(values.map(v=>v.toolResults.length),[0,1,0,1]);
+  assert.deepEqual(values.flatMap(v=>v.toolResults.map(t=>t.result.color)).sort(),['blue','red']);
+  assert.notEqual(values[0].evidence.observationId,values[2].evidence.observationId);
+});
+
+test('a visual pass without the required reference lookup fails the runtime tool probe',async t=>{
+  const {options,requests}=await fixture(t,content=>({decision:{schemaVersion:2,kind:'assertion',
+    observationId:JSON.parse(content[0].text).evidence.observationId,outcome:'pass'}}));
+  const result=await probeJourneyProvider(options,'runtime-tools',true);
+  assert.equal(result.status,'invalid_response');
+  assert.equal(result.toolCalled,false);
+  assert.equal(requests.length,1);
+});
+
+test('asking the runtime tool but ignoring its answer cannot qualify a provider',async t=>{
+  const {options,requests}=await fixture(t,content=>{
+    const {evidence,toolResults}=JSON.parse(content[0].text);
+    if(!toolResults.length)return {tool:{name:'probe.expected',args:{}}};
+    return {decision:{schemaVersion:2,kind:'assertion',observationId:evidence.observationId,outcome:'pass'}};
+  });
+  const result=await probeJourneyProvider(options,'runtime-tools',true);
+  assert.equal(result.status,'invalid_response');
+  assert.equal(result.toolCalled,true);
+  assert.ok([2,4].includes(requests.length));
+});

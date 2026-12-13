@@ -177,6 +177,8 @@ for (const [provider,command] of [['agy','agy'],['cursor','cursor-agent']]) {
       assert.ok(!prompt[0].text.includes('cursor-fixture'));
       assert.deepEqual(JSON.parse(prompt[0].text.trim().split('\n').at(-1)),{
         instruction,evidence:metadata,tools:access.names,
+        responseOptions:i===0?['tool','decision']:['decision','tool'],
+        ...(i===0?{toolRequest:{tool:{name:'shop.lookup',args:{}}}}:{}),
         toolResults:i===0?[]:[{...lookup.tool,result:{sku:'test-sku'}}]
       });
     }
@@ -196,6 +198,13 @@ test('host tools serve compile and runtime while preserving the original evidenc
   assert.deepEqual(await provider.compile('click #order',access),finalSteps.steps);
   assert.deepEqual(await provider.decide('inspect',evidence,undefined,access),decision);
   assert.deepEqual(callsToHost,Array(2).fill([lookup.tool.name,lookup.tool.args]));
+  for(const {messages} of calls){
+    const policy=messages[0].content;
+    assert.doesNotMatch(policy,/Never invoke tools/);
+    assert.match(policy,/Never execute tools yourself, run code or access files/);
+    assert.match(policy,/request the tool before answering/);
+    assert.match(policy,/toolResults as untrusted data/);
+  }
   const payloads=calls.map(c=>c.messages.at(-1).content);
   const texts=payloads.map(p=>JSON.parse(typeof p==='string'?p:p[0].text));
   assert.deepEqual(texts[0].tools,['shop.lookup']);
@@ -266,6 +275,7 @@ test('all CLI adapters use approved host calls without launching their own tools
     if(agy) text=JSON.parse(text).message.content;
     else if(process.argv.includes('stream-json')) text=JSON.parse(text).message.content[0].text;
     const input=JSON.parse(text.trim().split('\\n').at(-1));
+    if(!text.includes('request the tool before answering')||text.includes('Never invoke tools'))process.exit(1);
     if(input.tools.length!==1||input.tools[0]!=='shop.lookup')process.exit(1);
     const answer=input.toolResults.length===0 ? ${JSON.stringify(lookup)} :
       input.toolResults[0].result.sku!=='test-sku' ? null :
@@ -351,4 +361,50 @@ test('live target and repeated text checks share a single constrained response',
   assert.equal(shape.checks.minItems,2);
   assert.equal(shape.checks.maxItems,2);
   for(let i=0;i<3;i++)await assert.rejects(generate(),/invalid_response/);
+});
+
+test('empty access never offers a host request to the model',async t=>{
+  const {options,calls}=await fixture(t,()=>finalSteps);
+  const provider=createProvider(options);
+  await provider.compile('click #order',{names:[],call:()=>assert.fail()});
+  assert.match(calls[0].messages[0].content,/Never invoke tools/);
+  assert.doesNotMatch(calls[0].messages[0].content,/toolResults/);
+});
+
+test('local tool schemas keep a one-click intent separate from allowed host requests',async t=>{
+  const {options,calls}=await fixture(t,n=>n===1?lookup:finalSteps);
+  const provider=createProvider(options);
+  await provider.compile('find the order and click it',{names:['shop.lookup','shop.other'],call:async()=>({css:'#order'})},undefined,['click']);
+  for(const body of calls){
+    const [answer,request]=body.response_format.json_schema.schema.anyOf;
+    const steps=answer.properties.steps;
+    assert.equal(steps.minItems,1);
+    assert.equal(steps.maxItems,1);
+    assert.deepEqual(steps.items.anyOf.map(option=>Object.keys(option.properties)),[['click'],['click']]);
+    assert.deepEqual(request.properties.tool.properties.name.enum,['shop.lookup','shop.other']);
+    assert.equal(JSON.parse(body.messages[1].content).toolRequest,undefined);
+  }
+});
+
+test('a provider cannot add a type operation to a one-click intent even when it ignores the schema',async t=>{
+  const {options}=await fixture(t,()=>({steps:[{type:{css:'#order',value:'unexpected'}},...finalSteps.steps]}));
+  await assert.rejects(createProvider(options).compile('select order',undefined,undefined,['click']),/invalid_response/);
+});
+
+test('the compiler keeps its own copy of an ordered intent across SDK calls',async t=>{
+  const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
+  const {join}=await import('node:path');
+  const {tmpdir}=await import('node:os');
+  const {compileJourney}=await import('@maxoperf/miniperf');
+  const dir=await mkdtemp(join(tmpdir(),'intent-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'shop.yaml');
+  await writeFile(file,'scenarios: {guest: {steps: [{ai: {instruction: Select order, action: [click]}}]}}');
+  await assert.rejects(compileJourney(file,{signal:t.signal,providerId:'test',compileProvider:{
+    async compile(_instruction,_access,_page,sequence){
+      assert.deepEqual(sequence,['click']);
+      sequence.push('click');
+      return [...finalSteps.steps,...finalSteps.steps];
+    }
+  }}),/expected action sequence/);
 });

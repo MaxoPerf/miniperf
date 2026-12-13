@@ -26,14 +26,26 @@ const server = createServer(async (req, res) => {
     for await (const chunk of req) parts.push(chunk);
     const body = JSON.parse(Buffer.concat(parts));
     assert.equal(body.model, model);
-    for (const entry of body.tools ?? []) tools.add(entry.name ?? entry.type);
+    for (const entry of body.tools ?? []) {
+      // Codex 0.177 groups the existing plan-mode question under message_user.
+      // Inspect every child so an extra operation cannot hide in this namespace.
+      if (!claude && entry.type === 'namespace' && entry.name === 'message_user') {
+        assert.deepEqual(entry.tools.map(({ type, name }) => [type, name]), [
+          ['function', 'request_user_input'],
+        ]);
+        tools.add('request_user_input');
+      } else tools.add(entry.name ?? entry.type);
+    }
     const content = (body.input ?? body.messages).filter((x) => x.role === 'user').at(-1).content;
     const prompt = content.find(
       (c) => ['text', 'input_text'].includes(c.type) && c.text.includes('"instruction"'),
     ).text;
     const data = JSON.parse(prompt.trim().split('\n').at(-1));
     let answer;
-    if (data.evidence) {
+    if (data.evidence && data.tools && !data.toolResults.length) {
+      assert.deepEqual(data.tools, ['probe.expected']);
+      answer = { tool: { name: 'probe.expected', args: {} } };
+    } else if (data.evidence) {
       const image = content.find((c) => ['image', 'input_image'].includes(c.type));
       const pixel = PNG.sync.read(
         Buffer.from(claude ? image.source.data : image.image_url.split(',')[1], 'base64'),
@@ -42,8 +54,9 @@ const server = createServer(async (req, res) => {
         schemaVersion: 2,
         kind: 'assertion',
         observationId: data.evidence.observationId,
-        outcome: pixel[0] > pixel[2] ? 'pass' : 'fail',
+        outcome: (pixel[0] > pixel[2] ? 'red' : 'blue') === (data.toolResults?.[0].result.color ?? 'red') ? 'pass' : 'fail',
       };
+      if (data.tools) answer = { decision: answer };
     } else if (data.tools && !data.toolResults.length) {
       answer = { tool: { name: 'probe.button', args: {} } };
     } else {
@@ -128,7 +141,7 @@ exec "${binary}" -c 'model_provider="fixture"' -c 'model_providers.fixture={name
 `,
     { mode: 0o700 },
   );
-  for (const check of ['compile', 'tools', 'vision', 'parallel']) {
+  for (const check of ['compile', 'tools', 'vision', 'runtime-tools', 'parallel']) {
     const { stdout } = await exec(
       process.execPath,
       [
@@ -150,7 +163,7 @@ exec "${binary}" -c 'model_provider="fixture"' -c 'model_providers.fixture={name
     assert.equal(JSON.parse(stdout).status, 'passed');
     console.log(check, 'passed');
   }
-  assert.equal(turns, 7);
+  assert.equal(turns, 11);
   assert.deepEqual(await readdir(join(root, '.cache/miniperf/agents')), []);
   assert.deepEqual(
     [...tools].filter((name) => name !== 'request_user_input'),

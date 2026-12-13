@@ -339,6 +339,20 @@ Check the receipt status and observed state. For an ambiguous response, retry th
 
 The `admitted` counter counts iterations that started. Use result files to check completed work. Timed journeys with `initialConcurrency` additionally expose [concurrency](#resize-a-journey-from-the-sdk). Query capabilities before displaying controls for other workloads.
 
+## Verify a local model with an MCP server
+
+From a built checkout with Chrome installed, replace the endpoint and model alias below. The integration check starts a temporary local site and writes a disposable stdio server. It submits a synthetic instruction and tool data to the loopback model.
+
+```sh
+node scripts/ci/tool-journey.mjs http://127.0.0.1:8080/v1 vision
+```
+
+Expect one lookup, one compiled click and visits to `/` and `/done`. The script checks the exact fresh selector before launching Chrome. Frozen replay must make no further lookup.
+
+When a step grants tools, the host accepts one top-level request or one answer per turn. The local Chat Completions schema lists the approved names and separates requests from steps, live target choices and runtime decisions. The host checks arguments, duplicates and permissions independently. Tool results stay in the data message. Instructions in those results have no authority.
+
+A generated action sequence narrows the local decoder to the requested length and kinds. MiniPerf checks the order again before accepting the actions. A custom SDK compiler receives a separate copy of the sequence as its optional fourth argument. Mutating it cannot change the project's constraints.
+
 ## Qualify a local vision model
 
 From a built checkout, run `node scripts/ci/vision-journey.mjs http://127.0.0.1:8080/v1 vision` against a loopback server with structured multimodal chat completions. Set `MINIPERF_TEST_CHROME` to an executable path or install Chrome. The script starts two concurrent browser contexts for each check. It requires the same element metadata, different screenshot bytes and distinct observation IDs.

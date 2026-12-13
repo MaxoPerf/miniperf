@@ -25,6 +25,7 @@ const checks={
   streaming:{maxTurns:1,data:'Synthetic button selector over a Chat Completions event stream'},
   compile:{maxTurns:1,data:'Synthetic button selector'},
   vision:{maxTurns:2,data:'Two generated red and blue tiles and synthetic observation IDs'},
+  'runtime-tools':{maxTurns:4,data:'Two generated red tiles and two reference colors returned by a synthetic host tool'},
   tools:{maxTurns:2,data:'Synthetic tool name and a generated selector returned by the host'},
   parallel:{maxTurns:2,data:'Two simultaneous synthetic button selector requests'}
 };
@@ -40,7 +41,7 @@ export async function probeJourneyProvider(options:JourneyProviderOptions,check:
   const signal=AbortSignal.any([options.signal,stop.signal]);
   const provider=createProvider({...options,signal,stream:check==='streaming'||options.stream});
   const scope={provider:options.provider,check,...checks[check]};
-  if((check==='vision'&&!provider.supportsVision)||((check==='streaming'||options.stream)&&!provider.supportsStreaming))
+  if(((check==='vision'||check==='runtime-tools')&&!provider.supportsVision)||((check==='streaming'||options.stream)&&!provider.supportsStreaming))
     return {...scope,status:'unsupported_operation' as const};
   if(send!==true)return {...scope,status:'preview' as const};
   const started=performance.now();
@@ -58,6 +59,24 @@ export async function probeJourneyProvider(options:JourneyProviderOptions,check:
           observationId:randomBytes(4).toString('hex'),action:'assert',pngBase64:tile(red)
         }) as {kind:string;outcome?:string};
         if(reply.kind!=='assertion'||reply.outcome!==(red?'pass':'fail'))throw new InferenceFailure('invalid_response');
+      }
+    }else if(check==='runtime-tools'){
+      // Identical pixels must produce opposite decisions based on the fresh lookup.
+      const first=Boolean(randomInt(2));
+      for(const match of [first,!first]){
+        toolCalled=false;
+        const reply=await provider.decide('Ask probe.expected with empty arguments for the expected color. Pass if the background matches the returned color. Otherwise fail.',{
+          observationId:randomBytes(4).toString('hex'),mode:'assert',pngBase64:tile(true)
+        },undefined,{
+          names:['probe.expected'],
+          async call(name,args){
+            if(toolCalled||name!=='probe.expected'||Object.keys(args).length)throw new InferenceFailure('invalid_request');
+            toolCalled=true;
+            return {color:match?'red':'blue'};
+          }
+        }) as {kind:string;outcome?:string};
+        if(!toolCalled||reply.kind!=='assertion'||reply.outcome!==(match?'pass':'fail'))
+          throw new InferenceFailure('invalid_response');
       }
     }else if(check==='tools'){
       const css=selector();
@@ -80,7 +99,7 @@ export async function probeJourneyProvider(options:JourneyProviderOptions,check:
     return {...scope,status:'passed' as const,elapsedMs:Math.round(performance.now()-started)};
   }catch(error){
     const status=signal.aborted?'cancelled':error instanceof InferenceFailure?error.code:'unavailable';
-    return {...scope,status,...(check==='tools'?{toolCalled}:{}),elapsedMs:Math.round(performance.now()-started)};
+    return {...scope,status,...(check==='tools'||check==='runtime-tools'?{toolCalled}:{}),elapsedMs:Math.round(performance.now()-started)};
   }finally{stop.abort();}
 }
 

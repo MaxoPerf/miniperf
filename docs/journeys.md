@@ -227,6 +227,7 @@ miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model M
 | `streaming` | 1 | Return the same click over a complete Chat Completions event stream. |
 | `vision` | 2 | Distinguish two generated red and blue tiles in random order and return each decision with its observation ID. |
 | `tools` | 2 | Ask the host for a synthetic selector and use the exact returned value. No MCP connection is required. |
+| `runtime-tools` | 4 | Request a fresh reference color for each of two identical images. Pass one and fail the other based on the returned color. |
 | `parallel` | 2 | Answer two simultaneous compile requests with their own selectors. A provider may queue them internally. |
 
 For HTTP models, preview a streaming probe and then run it against your local server.
@@ -239,13 +240,13 @@ miniperf compile miniperf.yaml --provider local --endpoint http://127.0.0.1:8080
 
 With a shared HTTP provider use `--stream`. With separate providers add `--compile-stream` or `--runtime-stream` to the corresponding settings. The SDK option is `stream: true` on the provider. MiniPerf collects the response until it receives both a successful stop and `[DONE]` before using any actions or tool requests. A truncated stream fails without a second request. Installed agents and free MaxoPerf evaluation use their own transports. Use `--progress` to follow the test itself.
 
-For an installed CLI, try `miniperf ai probe --provider codex --check compile`. For a compatible HTTPS gateway, use `--provider byo --endpoint URL --model MODEL --api-key-env MY_KEY`. Supply the variable name only. The output omits the credential, endpoint and raw reply. A failed check exits with code 1. Check the account and credential for `unauthorized`, capacity for `rate_limited` and the selected role for `unsupported_operation`. If `tools` returns `invalid_response` and `toolCalled: false`, the model failed to request a usable host tool. Test a different model before relying on its tool use. The CLI never switches providers automatically.
+For an installed CLI, try `miniperf ai probe --provider codex --check compile`. For a compatible HTTPS gateway, use `--provider byo --endpoint URL --model MODEL --api-key-env MY_KEY`. Supply the variable name only. The output omits the credential, endpoint and raw reply. A failed check exits with code 1. Check the account and credential for `unauthorized`, capacity for `rate_limited` and the selected role for `unsupported_operation`. If `tools` or `runtime-tools` returns `invalid_response` and `toolCalled: false`, the model failed to request a usable host tool. Test a different model before relying on its tool use. The CLI never switches providers automatically.
 
 For Codex, MiniPerf starts a fresh read-only session for each turn and asks the CLI to disable shell execution, file image lookup, web search, additional agents and goal updates. The visual evaluator attaches the masked image directly. Tool requests travel through MiniPerf so the same project grants apply during compilation and runtime. Use a trusted CLI installation. Your installed version controls which built-in tools are available.
 
 For Claude Code, MiniPerf requests restricted mode, disables built-in tools and slash commands, and uses strict MCP configuration. With an API key the CLI runs in bare mode. Without one, the CLI handles sign-in. Visual requests use streaming JSON in both directions. MiniPerf accepts a single successful result and ignores intermediate assistant messages.
 
-To check these adapters on Linux, run the following commands from the built source checkout with Codex CLI 0.174.0 and Claude Code 2.1.346 installed.
+To check these adapters on Linux, run the following commands from the built source checkout with Codex CLI 0.177.3 and Claude Code 2.1.346 installed.
 
 ```sh
 node scripts/ci/agent-provider.mjs dist/cli.js codex
@@ -713,6 +714,15 @@ When the compiler needs a tool's answer to decide what action to generate, follo
 
 ## Let AI consult a tool
 
+Check compile-time lookups with `--check tools` and runtime lookups with `--check runtime-tools`. A model can pass vision and compilation while skipping a lookup during a visual assertion. A method grant lets the model ask for a result. It does not guarantee a call. When the test must consult inventory, use an explicit `call` step and assert its saved result.
+
+```sh
+miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check runtime-tools --json
+miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check runtime-tools --json --send
+```
+
+For the SDK, use `probeJourneyProvider(config, 'runtime-tools')` to preview. After approval, pass `true` as the third argument. On failure, `toolCalled` describes the failed observation. Earlier observations may already have completed a lookup.
+
 Grant only the methods a step needs. This example lets a compiler and a runtime evaluator consult the same inventory server. Supply the actual server file and a provider with visual support for the second step.
 
 ```yaml
@@ -739,6 +749,28 @@ scenarios:
 ```
 
 Choose `--provider` and add `--trust-tools` during compilation and runtime only after reviewing the project. Each method needs both a function grant and a per-step request. The provider can request up to four calls during one inference. Repeated requests with identical arguments are refused by the provider adapter. Review any side effects before retrying a failed step. Tool results can reach the selected model. Keep private data out of results even with credential filtering. Frozen replay reuses compiled actions and still allows explicitly configured runtime decisions. Preview never calls a tool.
+
+### Ask a local model for exactly one click
+
+Use this step when your approved MCP method `shop.locate` takes no arguments and returns a CSS selector. The model can ask MiniPerf for the selector. The lookup runs during compilation. The only browser action you authorize in this step is a click.
+
+```yaml
+- ai:
+    instruction: Ask shop.locate with empty arguments for the reservation button CSS selector, then click it.
+    tools: [shop.locate]
+    action: [click]
+```
+
+Omit `action` for an open-ended task such as checkout. Keep `action: [click]` here so an unexpected typing step fails compilation. Review the selected target in the lock before replay. A list constrains the kinds and order of actions. It cannot prove the selector is correct.
+
+First check the model with generated data.
+
+```sh
+miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check tools --json
+miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check tools --json --send
+```
+
+A passing probe requires a host request followed by an exact match to the returned selector. When `toolCalled` is true on failure, check the tool's effects before retrying. To exercise a real stdio server with a fresh selector and Chrome, use the [local model integration check](journey-internals.md#verify-a-local-model-with-an-mcp-server).
 
 ## Schedule local load
 
