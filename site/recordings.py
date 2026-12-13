@@ -6,6 +6,7 @@ import re
 
 # Search the rendered command blocks first. Some guides contain only prose.
 guides = {
+    'correlation': ('correlation','miniperf plan shop.yaml', 'Discover a changing ID from two visits'),
     'monitor-extension': ('monitor-extension', 'Verify the grant and the limit', 'Test a custom queue reader on both sides of the limit'),
     'import-results': ('import-results', 'miniperf -n -q import.yaml', 'Replay two saved JMeter samples offline'),
     'native-api': ('native-api', 'miniperf plan api.yaml', 'Export a single plan to all four native engines'),
@@ -91,6 +92,8 @@ def clip(key,caption):
             f'<figcaption>{caption} <a href="{base}.gif">GIF</a> <button class="toggle">Play</button></figcaption>{transcript}</figure>')
 
 def inline(body,key):
+    if key=='correlation':
+        body=insert(body,'correlation-run','miniperf run reviewed/api.yaml',captures['correlation-run']['caption'])
     if key=='mcp':
         body=insert(body,'mcp-api','rpc.jsonl | jq',captures['mcp-api']['caption'])
     if key=='monitoring':

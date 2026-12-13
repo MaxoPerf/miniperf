@@ -1,5 +1,6 @@
-import type { apiNativePlan } from '../../journey/api-native-plan.js';
+import { apiCorrelationKey, apiCorrelationVariable, type apiNativePlan } from '../../journey/api-native-plan.js';
 import { bool, element, prop } from './jmeter-elements.js';
+import { jmeterCorrelationPlugin } from './jmeter-correlation-plugin.js';
 import { jmeterRuntimePlugin } from './jmeter-runtime-plugin.js';
 
 type Plan = ReturnType<typeof apiNativePlan>;
@@ -24,7 +25,7 @@ function group(users: number, iterations: number, onError: string) {
 
 // Resolve the sibling file from the JMX directory. A relative filename would
 // execute a different script if the caller launched JMeter from another cwd.
-const pluginPath = '${__groovy(org.apache.jmeter.services.FileServer.getFileServer().getBaseDir())}/runtime.groovy';
+const pluginDir = '${__groovy(org.apache.jmeter.services.FileServer.getFileServer().getBaseDir())}/';
 function preflight() {
   const script = `def port = System.getenv('MINIPERF_RUNTIME_PORT')
 def token = System.getenv('MINIPERF_RUNTIME_TOKEN')
@@ -46,7 +47,7 @@ if ((port ==~ /[1-9][0-9]{0,4}/) && port.toInteger() <= 65535 &&
   ]);
 }
 
-function sampler({ id, method, url, status, assertions }: Plan['steps'][number]) {
+function sampler({ id, method, url, status, assertions, query, extract }: Plan['steps'][number], origins: Map<string, string>) {
   if (
     typeof id !== 'string' ||
     !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(id) ||
@@ -69,6 +70,37 @@ function sampler({ id, method, url, status, assertions }: Plan['steps'][number])
   const target = new URL(url);
   // WHATWG URL parsing percent-decodes the host before JMX serialization.
   if (target.href.includes('${')) throw Error('JMeter URL cannot contain expressions');
+  let path = target.href.slice(target.origin.length);
+  if (query !== undefined) {
+    const used = new Set([...target.searchParams.keys()].map(name => name.toLowerCase()));
+    const pairs = Object.entries(query).map(([name, variable]) => {
+      if (!apiCorrelationKey(name) || used.has(name.toLowerCase()) || origins.get(variable) !== target.origin)
+        throw Error('Invalid JMeter query binding');
+      used.add(name.toLowerCase());
+      // The assertion supplies an already percent-encoded value. Do not
+      // reserialize literal query parameters through URLSearchParams.
+      return name + '=${mp_query_value_' + variable + '}';
+    });
+    if (!pairs.length) throw Error('Empty JMeter query');
+    path += (target.search ? '&' : path.endsWith('?') ? '' : '?') + pairs.join('&');
+  }
+  const correlation: string[] = [];
+  if (extract !== undefined) {
+    const entries = Object.entries(extract);
+    if (!entries.length) throw Error('Empty JMeter extraction');
+    for (const [name, keys] of entries) {
+      if (!apiCorrelationVariable(name) || origins.has(name) || !Array.isArray(keys) ||
+          keys.length < 1 || keys.length > 16 || Array.from(keys).some(key => typeof key !== 'string' || !apiCorrelationKey(key)))
+        throw Error('Invalid JMeter extraction');
+      origins.set(name, target.origin);
+    }
+    correlation.push(tree('JSR223Assertion', 'TestBeanGUI', 'Extract JSON values', [
+      prop('scriptLanguage', 'groovy'),
+      prop('parameters', JSON.stringify(Object.fromEntries(entries))),
+      prop('filename', pluginDir + 'correlation.groovy'),
+      prop('cacheKey', 'true'),
+    ]));
+  }
   const check = tree('ResponseAssertion', 'AssertionGui', 'Expected HTTP ' + status, [
     // The historical misspelling is part of the JMX format.
     '<collectionProp name="Asserion.test_strings">' + prop('0', status) + '</collectionProp>',
@@ -80,7 +112,7 @@ function sampler({ id, method, url, status, assertions }: Plan['steps'][number])
     tree('JSR223Assertion', 'TestBeanGUI', assertion.id, [
       prop('scriptLanguage', 'groovy'),
       prop('parameters', assertion.id),
-      prop('filename', pluginPath),
+      prop('filename', pluginDir + 'runtime.groovy'),
       prop('cacheKey', 'true'),
     ]),
   );
@@ -93,7 +125,7 @@ function sampler({ id, method, url, status, assertions }: Plan['steps'][number])
       prop('HTTPSampler.domain', target.hostname),
       prop('HTTPSampler.port', target.port),
       prop('HTTPSampler.protocol', target.protocol.slice(0, -1)),
-      prop('HTTPSampler.path', target.href.slice(target.origin.length)),
+      prop('HTTPSampler.path', path),
       prop('HTTPSampler.method', method),
       bool('HTTPSampler.follow_redirects', false),
       bool('HTTPSampler.auto_redirects', false),
@@ -101,7 +133,7 @@ function sampler({ id, method, url, status, assertions }: Plan['steps'][number])
       prop('HTTPSampler.connect_timeout', 30000),
       prop('HTTPSampler.response_timeout', 30000),
     ],
-    [check, ...live],
+    [check, ...correlation, ...live],
   );
 }
 
@@ -129,6 +161,7 @@ export function jmeterApiExport(plan: Plan, timeoutMs: number): Record<string, s
     throw Error('Invalid JMeter API execution budget');
   const ids = steps.flatMap((step) => step.assertions.map((check) => check.id));
   const plugin = ids.length ? jmeterRuntimePlugin(ids, timeoutMs) : undefined;
+  const origins = new Map<string, string>();
   const test = tree(
     'TestPlan',
     'TestPlanGui',
@@ -140,7 +173,7 @@ export function jmeterApiExport(plan: Plan, timeoutMs: number): Record<string, s
     ],
     [
       ...(plugin ? [preflight()] : []),
-      tree('ThreadGroup', 'ThreadGroupGui', scenario, group(users, iterations, 'startnextloop'), steps.map(sampler)),
+      tree('ThreadGroup', 'ThreadGroupGui', scenario, group(users, iterations, 'startnextloop'), steps.map(step => sampler(step, origins))),
     ],
   );
   const xml =
@@ -148,5 +181,9 @@ export function jmeterApiExport(plan: Plan, timeoutMs: number): Record<string, s
     '<hashTree>' +
     indent([test]) +
     '</hashTree>\n</jmeterTestPlan>\n';
-  return { 'main.jmx': xml, ...(plugin ? { 'runtime.groovy': plugin } : {}) };
+  return {
+    'main.jmx': xml,
+    ...(plugin ? { 'runtime.groovy': plugin } : {}),
+    ...(origins.size ? { 'correlation.groovy': jmeterCorrelationPlugin() } : {}),
+  };
 }

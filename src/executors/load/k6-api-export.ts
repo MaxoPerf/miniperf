@@ -1,4 +1,5 @@
 import type {apiNativePlan} from '../../journey/api-native-plan.js';
+import {k6CorrelationPlugin} from './k6-correlation-plugin.js';
 import {k6RuntimePlugin} from './k6-runtime-plugin.js';
 
 export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:number):Record<string,string>{
@@ -8,11 +9,17 @@ export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:numb
     throw Error('Invalid k6 execution budget');
 
   // The host retains all instructions. Keep user-supplied literals in data positions.
-  const steps=plan.steps.map(({id,method,url,status,assertions})=>({
-    id,method,url,status,checks:assertions.map(check=>check.id),
+  const steps=plan.steps.map(({id,method,url,status,extract,query,assertions})=>({
+    id,method,url,status,extract,query,checks:assertions.map(check=>check.id),
   }));
   const ids=steps.flatMap(step=>step.checks);
   const bridge=ids.length>0;
+  const correlate=steps.some(step=>step.extract||step.query);
+  const send=correlate?'bindings.request(step.method, step.url, step.query':'http.request(step.method, step.url, null';
+  const afterStatus=[
+    ...(correlate?['if (step.extract) bindings.extract(response, step.extract);']:[]),
+    ...(bridge?['for (const id of step.checks) evaluate(id, response, exec.vu.iterationInScenario, scenario);']:[]),
+  ].map(line=>'\n    '+line).join('');
   const guard=bridge?`
   const port = __ENV.MINIPERF_RUNTIME_PORT;
   if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535 ||
@@ -23,7 +30,7 @@ export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:numb
 import http from 'k6/http';
 import exec from 'k6/execution';
 import { check, fail } from 'k6';
-${bridge?"import { evaluate, runtimeThresholds } from './runtime.js';\n":''}
+${bridge?"import { evaluate, runtimeThresholds } from './runtime.js';\n":''}${correlate?"import { createCorrelation } from './correlation.js';\n":''}
 const scenario = ${JSON.stringify(scenario)};
 // k6 restricts scenario names to ASCII letters, digits, underscores and dashes.
 const nativeName = /^[A-Za-z0-9_-]+$/.test(scenario) ? scenario : 'miniperf';
@@ -49,18 +56,18 @@ function verifySettings() {
 }
 
 export default function () {
-  if (exec.vu.iterationInScenario === 0) verifySettings();
+  if (exec.vu.iterationInScenario === 0) verifySettings();${correlate?'\n  const bindings = createCorrelation();':''}
   for (const step of steps) {
-    const response = http.request(step.method, step.url, null, {
+    const response = ${send}, {
       redirects: 0,
       tags: { name: step.id, miniperf_scenario: scenario },
       responseCallback: http.expectedStatuses(step.status),
-      responseType: step.checks.length ? 'text' : 'none',
+      responseType: step.checks.length || step.extract ? 'text' : 'none',
     });
     if (!check(response, { [step.id + ' HTTP ' + step.status]: r => r.status === step.status }))
-      fail('Unexpected HTTP status for ' + step.id);${bridge?'\n    for (const id of step.checks) evaluate(id, response, exec.vu.iterationInScenario, scenario);':''}
+      fail('Unexpected HTTP status for ' + step.id);${afterStatus}
   }
 }
 `;
-  return {'main.js':main,...(bridge?{'runtime.js':k6RuntimePlugin(ids,timeoutMs)}:{})};
+  return {'main.js':main,...(correlate?{'correlation.js':k6CorrelationPlugin()}:{}),...(bridge?{'runtime.js':k6RuntimePlugin(ids,timeoutMs)}:{})};
 }

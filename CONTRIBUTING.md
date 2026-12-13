@@ -154,3 +154,9 @@ Use the [documentation rules](AGENTS.md#keep-documentation-readable-and-executab
 Maintain each native runtime generator in the public [MaxoPerf load-testing plugins repository](https://github.com/MaxoPerf/load-testing-plugins), under `<engine>/ai-runtime/plugin.ts`. Keep the application-specific launch policy, provider grants and budgets in MiniPerf. Give each new engine a public example, contract tests, Docker build and real native integration test. Never include private endpoints, credentials or customer data.
 
 After reviewing the public commit, check it out in a sibling clone and run `node scripts/runtime-plugins.mjs ../load-testing-plugins --sync`. Review the revision pin and generated diff. Run the same command without `--sync` to verify every byte. CI checks the pinned public commit. CLI users need no extra download at runtime.
+
+## Adversarial simplicity review
+
+For every change, independently challenge the syntax, YAML, examples and agent instructions. Ask a reviewer to complete the common task from a clean directory using only the public guide. Identify fields that repeat defaults, avoidable commands, opaque identifiers, hidden prerequisites and needless shell or JSON processing. Try removing each one. Show the shortest working form first and put advanced controls beside the case that needs them.
+
+Compare the concise form to the explicit form on the same fixture. Verify equivalent plans, requests, checks, isolation, output and failure behavior. Preserve existing syntax, advanced controls, permissions and cost limits. Try a counterexample such as conflicting keys, a stale review, ambiguous matches or missing evidence. Record the before and after, execution evidence, and why any remaining complexity is necessary. A shorter example that changes behavior or omits a required safety decision fails review.

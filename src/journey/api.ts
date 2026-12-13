@@ -26,7 +26,7 @@ type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compilePro
 type CompileSettings=Settings & {evaluateRuntime?:boolean;runtimeProvider?:Runtime['provider'];freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'>;
 
-type PlanOptions=Selection & {profile?:string;explain?:boolean;showGuidance?:boolean};
+type PlanOptions=Selection & {onPlan?:(executor:string,estimate:ReturnType<typeof estimateRuntime>)=>void;profile?:string;explain?:boolean;showGuidance?:boolean};
 export function planJourney(path:string,options:PlanOptions & {explain:true}):ReturnType<typeof explainProject>;
 export function planJourney(path:string,options?:PlanOptions):Array<ReturnType<typeof summarizeProject>[number] & Partial<Pick<ReturnType<typeof explainProject>[number],'resolution'|'runtimeAI'|'tunnels'|'pageUses'>>>;
 export function planJourney(path:string,options:PlanOptions={}) {
@@ -34,6 +34,7 @@ export function planJourney(path:string,options:PlanOptions={}) {
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives);
   prepareDatasets(bundle.project,bundle.root,bundle.plans);
   if(options.explain)explainDeferred(bundle);
+  if(options.onPlan)for(const plan of bundle.plans)options.onPlan(plan.executor,estimateRuntime(plan));
   return options.explain?explainProject(bundle,options.showGuidance,options.profile):summarizeProject(bundle);
 }
 

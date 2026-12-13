@@ -1,4 +1,5 @@
 import type {apiNativePlan} from '../../journey/api-native-plan.js';
+import {locustCorrelationPlugin} from './locust-correlation-plugin.js';
 import {locustRuntimePlugin} from './locust-runtime-plugin.js';
 
 // Keep authorization and instructions on the host. A deterministic plan imports
@@ -18,9 +19,13 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
   if (!Number.isSafeInteger(users) || users<1 || !Number.isSafeInteger(iterations) || iterations<1 ||
       !Number.isSafeInteger(users*iterations) || !plan.steps.length)
     throw Error('Invalid Locust execution budget');
-  const steps=plan.steps.map(({id,url,method,status,assertions})=>({
-    id,url,method,status,checks:assertions.map(check=>check.id),
+  const steps=plan.steps.map(({id,url,method,status,assertions,extract,query})=>({
+    id,url,method,status,extract,query,checks:assertions.map(check=>check.id),
   }));
+  const correlated=steps.some(step=>step.extract||step.query);
+  const extract=correlated ? `
+                if "extract" in step:
+                    extract(response, step["extract"], variables)` : '';
   const ids=steps.flatMap(step=>step.checks);
   const evaluate=ids.length ? `
                 for check in step["checks"]:
@@ -34,7 +39,7 @@ from locust import HttpUser, LoadTestShape, constant, events, task
 from locust.exception import StopUser
 from locust.runners import LocalRunner
 
-${ids.length ? bridge : ''}
+${correlated ? 'from miniperf_correlation import extract, query\n' : ''}${ids.length ? bridge : ''}
 plan = json.loads(Path(__file__).with_name("requests.json").read_text(encoding="utf-8"))
 users = plan["users"]
 iterations = plan["iterations"]
@@ -85,21 +90,23 @@ class Journey(HttpUser):
             # A failed check ends this iteration without reissuing its requests.
             completed += 1
 
-    def run_steps(self, iteration):
+    def run_steps(self, iteration):${correlated ? '\n        variables = {}' : ''}
         for step in plan["steps"]:
-            with self.client.request(step["method"], step["url"], name=step["id"],
+            with self.client.request(step["method"], step["url"], name=step["id"],${correlated ? `
+                                     params=query(step.get("query", {}), variables),` : ''}
                                      allow_redirects=False, catch_response=True, timeout=30) as response:
                 if response.error:
                     response.failure(RuntimeError("HTTP request failed"))
                     return
                 if response.status_code != step["status"]:
                     response.failure("Unexpected HTTP status %d, expected %d" % (response.status_code, step["status"]))
-                    return${evaluate}
+                    return${extract}${evaluate}
                 response.success()
 `;
   return {
     'locustfile.py':script,
     'requests.json':JSON.stringify({scenario,users,iterations,steps},null,2)+'\n',
+    ...(correlated ? {'miniperf_correlation.py':locustCorrelationPlugin()} : {}),
     ...(ids.length ? {'miniperf_runtime.py':locustRuntimePlugin(ids,timeoutMs)} : {}),
   };
 }

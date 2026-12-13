@@ -1,0 +1,97 @@
+import { isDeepStrictEqual, types } from 'node:util';
+import { isScalar, parseDocument, visit } from 'yaml';
+import { discoverApiCorrelation } from './api-correlation.js';
+import { apiCorrelationVariable, apiNativePlan, type ApiNativePlan } from './api-native-plan.js';
+
+function approvalIds(ids: string[], limit: number) {
+  const selected = new Set<string>();
+  if (
+    types.isProxy(ids) ||
+    !Array.isArray(ids) ||
+    Object.getPrototypeOf(ids) !== Array.prototype ||
+    !ids.length ||
+    ids.length > limit ||
+    Reflect.ownKeys(ids).length !== ids.length + 1
+  )
+    throw Error('Select one or more distinct API correlation candidates');
+  for (let i = 0; i < ids.length; i++) {
+    const id = Object.getOwnPropertyDescriptor(ids, i)?.value;
+    if (typeof id !== 'string' || selected.has(id)) throw Error('Invalid or duplicate API correlation candidate');
+    selected.add(id);
+  }
+  return selected;
+}
+
+function variableName(parts: string[], used: Set<string>) {
+  const last = parts[parts.length - 1];
+  const hint = last.toLowerCase() === 'id' && parts.length > 1 ? parts[parts.length - 2] : last;
+  const stem = apiCorrelationVariable(hint) ? hint : 'correlated';
+  if (!used.has(stem)) return stem;
+  for (let i = 2; ; i++) {
+    const suffix = String(i);
+    const name = stem.slice(0, 64 - suffix.length) + suffix;
+    if (!used.has(name) && apiCorrelationVariable(name)) return name;
+  }
+}
+
+/** Recompute the review from its inputs. Never accept caller-supplied paths,
+ * query names or captured values as edits. */
+export function approveApiCorrelation(
+  yaml: string,
+  recordings: unknown,
+  digest: string,
+  ids: string[],
+): { version: 1; digest: string; ids: string[]; yaml: string } {
+  const review = discoverApiCorrelation(yaml, recordings);
+  if (digest !== review.digest)
+    throw Error('Stale API correlation digest. Review the current source and recordings again.');
+  const selected = approvalIds(ids, review.candidates.length);
+  const matches = review.candidates.filter((c) => selected.has(c.id));
+  if (matches.length !== selected.size) throw Error('Unknown API correlation candidate');
+
+  const plan = apiNativePlan(yaml);
+  const doc = parseDocument(yaml, { prettyErrors: false });
+  visit(doc, {
+    Alias(_, alias) {
+      if (!isScalar(alias.resolve(doc)))
+        throw Error('Expand shared YAML collections before approving API correlations');
+    },
+  });
+  const byId = new Map<string, { step: ApiNativePlan['steps'][number]; index: number }>();
+  const used = new Set<string>();
+  let index = 0;
+  for (const step of plan.steps) {
+    byId.set(step.id, { step, index });
+    index += 1 + step.assertions.length;
+    for (const name of Object.keys(step.extract ?? {})) used.add(name);
+  }
+  function append(i: number, field: 'extract' | 'query', key: string, value: string) {
+    doc.setIn(['scenarios', plan.scenario, 'steps', i, 'request', field, key], doc.createNode(value));
+  }
+
+  // Use discovery order for stable names and YAML regardless of click order.
+  for (const match of matches) {
+    const from = byId.get(match.producer);
+    const to = byId.get(match.consumer);
+    if (!from || !to || from.index >= to.index || new URL(from.step.url).origin !== new URL(to.step.url).origin)
+      throw Error('API correlation requires an earlier same-origin request');
+    const query = (to.step.query ??= {});
+    if (Object.keys(query).some((key) => key.toLowerCase() === match.parameter.toLowerCase()))
+      throw Error('Conflicting API correlations. Select one source per query parameter.');
+    const extract = (from.step.extract ??= {});
+    let variable = Object.keys(extract).find((name) => '$.' + extract[name].join('.') === match.path);
+    if (!variable) {
+      const parts = match.path.slice(2).split('.');
+      variable = variableName(parts, used);
+      used.add(variable);
+      extract[variable] = parts;
+      append(from.index, 'extract', variable, match.path);
+    }
+    query[match.parameter] = variable;
+    append(to.index, 'query', match.parameter, '${' + variable + '}');
+  }
+  const output = doc.toString({ lineWidth: 0 });
+  if (!isDeepStrictEqual(apiNativePlan(output), plan))
+    throw Error('API correlation edits did not preserve the reviewed plan');
+  return { version: 1, digest, ids: matches.map((c) => c.id), yaml: output };
+}

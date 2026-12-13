@@ -208,3 +208,84 @@ test('Gatling truncates numeric rates but rejects fractional text and zero targe
   assert.equal(await generate('1'),source);
   for(const rate of ['1.75',0.5,-1,Infinity]) await assert.rejects(generate(rate),/throughput/);
 });
+
+test('native API export adds a standalone correlation helper only for correlated steps',async()=>{
+  const {gatlingApiExport}=await import('../dist/executors/load/gatling-api-export.js');
+  const step={id:'read',method:'GET',url:'http://127.0.0.1/read',status:200,assertions:[]};
+  const plan={scenario:'Orders',users:2,iterations:2,steps:[step]};
+  assert.deepEqual(Object.keys(gatlingApiExport(plan,5000)),['MiniPerfSimulation.java']);
+  const correlated={...plan,steps:[{...step,extract:{item:['book','id']}},{...step,id:'find',query:{id:'item'}}]};
+  const files=gatlingApiExport(correlated,5000);
+  assert.deepEqual(Object.keys(files).sort(),['MiniPerfCorrelation.java','MiniPerfSimulation.java','logback.xml']);
+  assert.deepEqual(gatlingApiExport(correlated,5000),files);
+  assert.doesNotMatch(JSON.stringify(files),/MINIPERF_RUNTIME|MiniPerfRuntime/);
+});
+
+test('native API export isolates rotating values, encodes query data and skips consumers on extraction errors',live,async t=>{
+  const {createServer}=await import('node:http');
+  const {once}=await import('node:events');
+  const {gatlingApiLaunch}=await import('../dist/executors/load/gatling-api-launch.js');
+  const {compileNativeApi}=await import('../dist/journey/api-native-export.js');
+  const {startApiRuntimeBridge}=await import('../dist/journey/api-runtime-bridge.js');
+  const cwd=await mkdtemp(join(tmpdir(),'gatling-native-correlation-'));
+  t.after(()=>rm(cwd,{recursive:true,force:true}));
+  const users=new Map(),received=[],expected=[],receipts=[];
+  const server=createServer((req,res)=>{
+    const url=new URL(req.url,'http://fixture');
+    const user=req.headers.cookie?.split('=')[1]??'user-'+(users.size+1);
+    res.setHeader('content-type','application/json; charset=utf-8');
+    if(url.pathname==='/issue'){
+      const turn=(users.get(user)??0)+1;
+      users.set(user,turn);
+      res.setHeader('set-cookie','worker='+user+'; Path=/');
+      const id='rotated-private-'+user+'-'+turn+' +/%2F?&extra=x#🦉';
+      if(turn===6)return res.end('{"order":{"id":"duplicate","id":"second"}}');
+      if(turn===7)return res.end('{"order":{"id":"extra"}} []');
+      if(turn===8)return res.end('{"order":{"id":"large"}}'.padEnd(32769,' '));
+      if(turn===9)return res.end(Buffer.concat([Buffer.from('{"order":{"id":"'),Buffer.from([255]),Buffer.from('"}}')]));
+      const value=turn===10?user.padEnd(4096,'x'):[id,undefined,123,'','é'.repeat(2049)][turn-1];
+      if(turn===1||turn===10)expected.push([user,value]);
+      return res.end(JSON.stringify({order:{id:value}}).padEnd(turn===10?32768:0,' '));
+    }
+    received.push([user,url.pathname,[...url.searchParams]]);
+    res.end('{"ok":true}');
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const base='http://127.0.0.1:'+server.address().port;
+  const scenario='Orders';
+  const yaml=stringify({
+    version:1,execution:[{executor:'http',scenario,concurrency:2,iterations:10}],
+    scenarios:{Orders:{steps:[
+      {id:'issue',request:{url:base+'/issue',status:200,extract:{ticket:'$.order.id'}}},
+      {id:'check',request:{url:base+'/check?fixed=1',status:200,query:{orderId:'${ticket}'}}},
+      {id:'review',mode:'runtime',ai:'Was the order accepted?'},
+    ]}},
+  });
+  const {files,summary,steps}=compileNativeApi(yaml,'gatling',5000);
+  for(const [name,source] of Object.entries(files))await writeFile(join(cwd,name),source);
+  const bridge=await startApiRuntimeBridge({signal:t.signal,allowRuntime:true,maxCalls:4,maxCallsPerUser:2,parallelism:4,
+    steps,
+    provider:{async decideApi(_,evidence){return {kind:'assertion',schemaVersion:2,observationId:evidence.observationId,outcome:'pass'};}},
+    onReceipt:r=>receipts.push(r),
+  });
+  t.after(()=>bridge.close());
+  const outputs=[];
+  const observed=await gatlingApiLaunch({cwd,summary,signal:t.signal,async run(binary,args,options={}){
+    const env={PATH:process.env.PATH,JAVA_HOME:process.env.JAVA_HOME,HOME:cwd,TMPDIR:cwd,...options.env,
+      ...(options.grant?bridge.environment:{})};
+    const out=await run(binary,args,{cwd:options.cwd??cwd,env,signal:t.signal,timeout:30000})
+      .then(result=>({...result,code:0}),err=>err);
+    outputs.push(out.stdout+out.stderr);
+    return out.code;
+  }});
+  assert.deepEqual(observed,{requests:24,failed:16});
+  assert.deepEqual([...users.values()],[10,10]);
+  assert.deepEqual(received.sort(),expected.map(([user,id])=>[user,'/check',[['fixed','1'],['orderId',id]]]).sort());
+  assert.deepEqual(receipts.map(r=>[r.vu,r.iteration]).sort(),[[1,0],[1,9],[2,0],[2,9]]);
+  const [results]=await readdir(join(cwd,'results'));
+  const log=await readFile(join(cwd,'results',results,'simulation.log'));
+  assert.ok(!log.includes('rotated-private-'));
+  assert.ok(!outputs.some(text=>text.includes('rotated-private-')));
+});

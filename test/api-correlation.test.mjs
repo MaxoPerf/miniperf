@@ -1,0 +1,129 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {stringify} from 'yaml';
+import {discoverApiCorrelation} from '../dist/journey/api-correlation.js';
+
+const base='https://books.test';
+const plan=(steps)=>stringify({version:1,execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps}}});
+const read={id:'read',request:{url:base+'/books',status:200}};
+const add={id:'add',request:{url:base+'/cart?quantity=2',status:201,method:'POST'}};
+const yaml=plan([read,add]);
+const row=(step,body='',query='')=>({id:step.id,url:step.request.url+query,status:step.request.status,body});
+const recording=(value,body={book:{id:value}},parameter='item')=>[
+  row(read,JSON.stringify(body)),row(add,'{}','&'+parameter+'='+encodeURIComponent(value))
+];
+const recordings=[recording('red & +'),recording('blue 🦉')];
+
+test('discovery binds source and all ordered observations without disclosing any values',()=>{
+  const discovery=discoverApiCorrelation(yaml,recordings);
+  assert.equal(discovery.version,1);
+  assert.match(discovery.digest,/^[0-9a-f]{64}$/);
+  assert.equal(discovery.candidates.length,1);
+  const [{id}]=discovery.candidates;
+  assert.match(id,/^c-[0-9a-f]{64}$/);
+  assert.deepEqual(discovery.candidates,[{id,producer:'read',path:'$.book.id',consumer:'add',parameter:'item',ambiguous:false}]);
+  assert.doesNotMatch(JSON.stringify(discovery),/red |blue|quantity|books\.test/);
+  const reordered=recordings.map(rows=>rows.map(({body,url,id,status})=>({status,id,body,url})));
+  assert.deepEqual(discoverApiCorrelation(yaml,reordered),discovery);
+  assert.notEqual(discoverApiCorrelation(yaml+'# edited\n',recordings).digest,discovery.digest);
+  const changed=structuredClone(recordings);
+  changed[1][1].body='{"unrelated":true}';
+  assert.notEqual(discoverApiCorrelation(yaml,changed).digest,discovery.digest);
+  assert.deepEqual(discoverApiCorrelation(yaml,changed).candidates,discovery.candidates);
+  assert.notEqual(discoverApiCorrelation(yaml,[...recordings].reverse()).digest,discovery.digest);
+});
+
+test('only earlier same-origin matches that rotate and agree in every recording qualify',()=>{
+  const wrong=recording('one',{book:{id:'two'}});
+  for(const rows of [[recordings[0],recordings[0]],[...recordings,wrong],[...recordings,recording('three',{})],
+    [...recordings,recording('three',undefined,'other')],['a','b'].map(x=>recording(x,{book:[{id:x}]}))]){
+    assert.deepEqual(discoverApiCorrelation(yaml,rows).candidates,[]);
+  }
+  const other={...add,request:{...add.request,url:'https://other.test/cart?quantity=2'}};
+  const foreign=recordings.map(([r,a])=>[r,{...a,url:a.url.replace(base,'https://other.test')}]);
+  assert.deepEqual(discoverApiCorrelation(plan([read,other]),foreign).candidates,[]);
+  assert.deepEqual(discoverApiCorrelation(plan([add,read]),recordings.map(([r,a])=>[a,r])).candidates,[]);
+});
+
+test('all plausible paths to one parameter stay ambiguous while other parameters stay independent',()=>{
+  const lookup={id:'lookup',request:{url:base+'/lookup',status:200}};
+  const runs=['one','two'].map(value=>[
+    row(read,JSON.stringify({id:value,other:value,sku:value+'-sku'})),
+    row(lookup,JSON.stringify({id:value})),
+    row(add,'','&item='+value+'&sku='+value+'-sku')
+  ]);
+  const {candidates}=discoverApiCorrelation(plan([read,lookup,add]),runs);
+  assert.equal(new Set(candidates.map(c=>c.id)).size,4);
+  assert.deepEqual(candidates.filter(c=>c.ambiguous).map(c=>[c.producer,c.path]).sort(),
+    [['lookup','$.id'],['read','$.id'],['read','$.other']]);
+  assert.deepEqual(candidates.filter(c=>!c.ambiguous).map(c=>c.parameter),['sku']);
+});
+
+test('skip sensitive keys, echoed secrets, variables, unsafe paths and credential-shaped values',()=>{
+  for(const rows of [
+    ['one','two'].map(v=>recording(v,{nested:{password:v},copy:v})),
+    ['one','two'].map(v=>recording(v,{accessToken:{id:v},copy:v})),
+    ['one','two'].map(v=>recording(v,{constructor:{id:v},'a.b':v})),
+    ['one','two'].map(v=>recording(v,{id:v},'password')),
+    ['${env.FIRST}','${env.SECOND}'].map(v=>recording(v)),
+    ['alice@example.org','bob@example.org'].map(v=>recording(v)),
+    ['Bearer abc','Bearer xyz'].map(v=>recording(v)),
+  ])assert.deepEqual(discoverApiCorrelation(yaml,rows).candidates,[]);
+});
+
+test('reject malformed or mismatched recordings without printing private inputs or invoking getters',()=>{
+  const [first,second]=recordings;
+  const fail=rows=>assert.throws(()=>discoverApiCorrelation(yaml,rows),e=>!e.message.includes('PRIVATE'));
+  for(const rows of [null,[],[first],[first,[]],[first,[...second].reverse()],Array(2),Array(100).fill(first)])fail(rows);
+  for(const changes of [{id:'PRIVATE'},{status:500},{body:null},{extra:'PRIVATE'},{body:'{"x":"PRIVATE"'},
+    {body:'{"x":"PRIVATE","\\u0078":"duplicate"}'},{body:'x'.repeat(65537)},
+    {url:base+'/books?x=%ZZ'},{url:base+'/books#PRIVATE'},{url:base+'/books?x=1&x=2'},
+    {url:'https://u:PRIVATE@books.test/books'},{url:base+'/other'},{url:'https://other.test/books'}]){
+    fail([first,[{...second[0],...changes},second[1]]]);
+  }
+  fail([first,[second[0],{...second[1],url:base+'/cart?quantity=3'}]]);
+  let invoked=false;
+  fail([first,[{...second[0],get body(){invoked=true;return '{}';}},second[1]]]);
+  assert.equal(invoked,false);
+  assert.throws(()=>discoverApiCorrelation('version: 1\nPRIVATE: 1',recordings),e=>!e.message.includes('PRIVATE'));
+});
+
+test('honors explicit extract/query, implicit IDs and original URL parameters',()=>{
+  const steps=[
+    {request:{...read.request,extract:{known:'$.book.id'}}},
+    {mode:'runtime',ai:'Check the book is available'},
+    {request:{...add.request,query:{item:'${known}'}}}
+  ];
+  const rows=recordings.map(([r,a],i)=>[
+    {...r,id:'step-1',body:JSON.stringify({...JSON.parse(r.body),sku:'prod'+i})},
+    {...a,id:'step-3',url:a.url+'&extra=prod'+i}
+  ]);
+  const {candidates}=discoverApiCorrelation(plan(steps),rows);
+  assert.equal(candidates.length,1);
+  assert.deepEqual(candidates[0],{id:candidates[0].id,producer:'step-1',path:'$.sku',consumer:'step-3',parameter:'extra',ambiguous:false});
+});
+
+test('reject candidate explosion, malformed arrays and deep JSON without truncation',()=>{
+  const fanout=['a','b'].map(value=>recording(value,Object.fromEntries(
+    Array.from({length:129},(_,i)=>['book'+i,value])
+  )));
+  assert.throws(()=>discoverApiCorrelation(yaml,fanout),/Too many API correlation candidates/);
+  const deep=structuredClone(recordings);
+  deep[1][0].body='['.repeat(17)+'0'+']'.repeat(17);
+  assert.throws(()=>discoverApiCorrelation(yaml,deep),/inspection limits/);
+  let called=false;
+  const proxy=new Proxy(recordings,{get(){called=true;}});
+  assert.throws(()=>discoverApiCorrelation(yaml,proxy));
+  assert.equal(called,false);
+});
+
+test('reject credential fragments hidden in public metadata or echoed as part of a value',()=>{
+  const sensitive='privateIdentity987';
+  const runs=['red','blue'].map(v=>recording(v,{nested:{password:sensitive},['id_'+sensitive]:v}));
+  const copies=['red','blue'].map(v=>recording(v+sensitive,{key:sensitive,id:v+sensitive}));
+  for(const rows of [runs,copies]){
+    const result=discoverApiCorrelation(yaml,rows);
+    assert.ok(!JSON.stringify(result).includes(sensitive));
+    assert.deepEqual(result.candidates,[]);
+  }
+});

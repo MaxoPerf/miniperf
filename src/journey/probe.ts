@@ -40,9 +40,17 @@ export async function probeJourneyProvider(options:JourneyProviderOptions,check:
   if(!Object.hasOwn(checks,check))throw Error('Choose a check from '+Object.keys(checks).join(', '));
   const stop=new AbortController();
   const signal=AbortSignal.any([options.signal,stop.signal]);
-  const provider=createProvider({...options,signal,stream:check==='streaming'||options.stream});
   const scope={provider:options.provider,check,...checks[check]};
-  if(((check==='vision'||check==='runtime-tools')&&!provider.supportsVision)||((check==='streaming'||options.stream)&&!provider.supportsStreaming))
+  const stream=check==='streaming'||options.stream;
+  let provider:ReturnType<typeof createProvider>;
+  try{
+    provider=createProvider({...options,signal,stream});
+  }catch(error){
+    if(stream&&error instanceof InferenceFailure&&error.code==='unsupported_operation')
+      return {...scope,status:error.code};
+    throw error;
+  }
+  if((check==='vision'||check==='runtime-tools')&&!provider.supportsVision)
     return {...scope,status:'unsupported_operation' as const};
   if(send!==true)return {...scope,status:'preview' as const};
   const started=performance.now();

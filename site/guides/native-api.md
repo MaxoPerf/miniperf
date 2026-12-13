@@ -1,6 +1,6 @@
 # Compile one API test for four load engines
 
-Plan a two-user test, inspect the files for k6, JMeter, Locust and Gatling, then run k6 against a local bookstore. You’ll see how six successful HTTP requests can still fail a business assertion. The walkthrough uses a local decision fixture, so there’s no provider bill.
+Plan a two-user test, inspect the files for k6, JMeter, Locust and Gatling, then run k6 against a local bookstore. You’ll see how six successful HTTP requests can still fail a business assertion. Choose your own model or use a local decision fixture for a free, repeatable exercise.
 
 ## Describe the response you need
 
@@ -18,14 +18,12 @@ scenarios:
     steps:
       - id: lookup
         request:
-          method: GET
+          followRedirects: false
           url: 'http://127.0.0.1:8787/?item=atlas'
           status: 200    # Check the direct response before asking AI.
       - id: available
-        ai:
-          mode: runtime
-          action: assert
-          instruction: Is this book available for immediate delivery?
+        mode: runtime
+        ai: Is this book available for immediate delivery?
 ```
 
 A runtime assertion reads the preceding response. Append a second `ai` step with a different ID to ask another question about the same body. That doubles the maximum decision count to 12 while the request count stays at six. Use exact comparisons for stable fields. Reserve model calls for cases that need interpretation.
@@ -48,9 +46,34 @@ Planning and export work offline. Each output directory must be new. Use `--json
 | Locust | `locustfile.py` and `requests.json` | `miniperf_runtime.py` | Use `locust -f locustfile.py --headless --only-summary` locally. |
 | Gatling | `MiniPerfSimulation.java` | `MiniPerfRuntime.java` | Copy both files into your Gatling project's test source directory and run the simulation there. |
 
-**Start the bridge first** for any export with a runtime companion. The engine's process needs the two temporary environment values from the host below. Never paste them into the script. Keep the generated schedule intact. To run without a bridge, remove the entire AI step and compile again to a fresh directory. Only the HTTP status check remains.
+**Start the bridge first** when launching a native script directly with a runtime companion. The MiniPerf CLI handles this for you with `run --executor`. The engine's process needs the two temporary environment values from the host below. Never paste them into the script. Keep the generated schedule intact. To run without a bridge, remove the entire AI step and compile again to a fresh directory. Only the HTTP status check remains.
 
-## Run an isolated k6 check
+## Run directly with your own model
+
+If you already have k6 and a local Chat Completions server, the CLI can host the bridge. Start the example bookstore in a separate terminal with this command. Stop it with Ctrl+C before starting the SDK exercise.
+
+```sh
+node --input-type=module <<'JS'
+import {createServer} from 'node:http';
+createServer((req, res) => {
+  res.setHeader('content-type', 'application/json');
+  res.end(JSON.stringify({state: 'ships today'}));
+}).listen(8787, '127.0.0.1');
+JS
+```
+
+Check the server URL and model first. This command authorizes up to six decisions and sends response evidence to your configured provider.
+
+```sh
+miniperf run api.yaml --executor k6 --allow-generated --runtime-budget 6 \
+  --runtime-provider local --runtime-model local --runtime-endpoint http://127.0.0.1:8080/v1
+```
+
+The same command works with `jmeter`, `locust` and `gatling` in place of `k6`. Use a POSIX host. For k6, JMeter and Locust, install the executable on your PATH or supply its absolute path through `MINIPERF_K6_PATH`, `MINIPERF_JMETER_PATH` or `MINIPERF_LOCUST_PATH`. Gatling needs a JDK and a prepared offline bundle. Set `MINIPERF_GATLING_PROJECT` to the project containing `mvnw` and `.m2/repository`, or specify `MINIPERF_GATLING_PATH` and `MINIPERF_GATLING_MAVEN_REPOSITORY` as absolute paths. Use `MINIPERF_GATLING_JAVA_HOME` to select the JDK.
+
+Keep `--executor` on both plan and run to select the same engine. A plain journey plan uses the journey runtime, which budgets follow-up decisions. Native exports check direct responses once per assertion. The CLI launches a fresh export and cleans up its temporary files. Export separately to inspect and extend the source.
+
+## Build a custom host or test offline
 
 Install k6 on your path. In the same project, run `npm init -y` and `npm install @maxoperf/miniperf` so your script can import the SDK. Save the following as `check.mjs`. It compiles from the same YAML in memory, writes a fresh copy of the exact scripts it reviewed and removes that copy after the run. The server listens only on loopback.
 
@@ -130,7 +153,7 @@ const provider = createJourneyProvider({
 
 The bridge matches the scenario and step to a reviewed instruction, then records the user, iteration and outcome. The 5-second provider deadline leaves time for the 10-second plugin deadline. A busy bridge rejects excess work. Use a separate budget per worker and keep the total within your approved limit. Exclude k6 samples tagged `miniperf_internal` when measuring application latency.
 
-Native export supports one fixed HTTP scenario, literal URLs, explicit status codes and bodyless GET, POST, PUT or DELETE requests. Redirects are disabled. Keep response bodies to 32 KiB of UTF-8 text or JSON. Use a separate journey for browser actions, flows or variable extraction. Compiling these files does not upload them or start a cloud run.
+Native export supports one fixed HTTP scenario, literal URLs, explicit status codes and bodyless GET, POST, PUT or DELETE requests. Redirects are disabled. Keep response bodies to 32 KiB of UTF-8 text or JSON. For JSON extraction and query reuse, see [automatic correlation](#correlation). Use a separate journey for browser actions and flows. Compiling these files does not upload them or start a cloud run.
 
 ## Use a plugin in an existing script
 

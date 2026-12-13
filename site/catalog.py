@@ -17,13 +17,13 @@ groups={
 routes={
  'setup':'start install installation','ai':'checkout compilation ai runtime native-api',
  'browser':'forest selectors playwright selenium','agents':'local-agents mcp agents',
- 'data':'api-data flows','load':'performance resize','engines':'controls k6 jmeter gatling locust',
+ 'data':'api-data correlation flows','load':'performance resize','engines':'controls k6 jmeter gatling locust',
  'monitoring':'monitoring monitor-extension cloud-monitoring','results':'results import-results',
  'cloud':'cloud-scale tunnels cloud','tools':'extension services sdk'
 }
 short={
  'native-api':'Export API tests','monitor-extension':'Build a monitor','import-results':'Import saved results',
- 'api-data':'API requests and variables','controls':'CSV and live controls',
+ 'correlation':'Automatic correlation','api-data':'API requests and variables','controls':'CSV and live controls',
  'start':'First local run','install':'Install MiniPerf','installation':'Automatic installs',
  'checkout':'Visual checkout','compilation':'Compilation patterns','ai':'Inspect a lock','runtime':'Runtime evaluation',
  'forest':'Check a cover image','selectors':'Selectors and assertions','local-agents':'Bring your own agent',

@@ -20,6 +20,7 @@
 | AI providers and installed agents, compile and runtime | | |
 | Agent skill and examples | | |
 | Documentation, help and runnable examples | | |
+| Adversarial simplicity review of syntax, YAML and examples | | |
 | Regression and integration tests | | |
 | Managed workers and MaxoPerf integration | | |
 

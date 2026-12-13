@@ -96,6 +96,7 @@ test('review requires per-interface evidence and flags unverified, omitted or du
   const labels=incomplete(template,'');
   const yamlRow='MiniPerf YAML keys (camelCase and kebab-case)';
   assert.ok(labels.includes(yamlRow));
+  assert.ok(labels.includes('Adversarial simplicity review of syntax, YAML and examples'));
   assert.ok(labels.includes('Local MCP and assistant'));
   assert.ok(labels.includes('Regression and integration tests'));
   assert.deepEqual(incomplete(template,template),labels);

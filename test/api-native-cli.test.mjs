@@ -37,5 +37,21 @@ test('documented native API project exports offline with identical SDK and CLI o
     assert.equal(rejected.status,1,rejected.stderr);
     assert.match(rejected.stderr,/--executor|--output/);
   }
+  const plain=run('plan','api.yaml');
+  assert.match(plain.stdout,/HTTP journey/);
+  assert.match(plain.stdout,/6 initial decisions/);
+  assert.doesNotMatch(plain.stdout,/per browser/);
+  assert.match(run('compile','api.yaml','--output','ignored').stderr,/--executor k6/);
+  assert.match(run('run','api.yaml','--executor','k6','--provider','local','--plain').stderr,/--runtime-provider/);
   assert.throws(()=>compileNativeApi(yaml,'constructor'),/executor/);
+});
+
+test('native planning fails promptly on a FIFO without a writer',{skip:process.platform==='win32'},t=>{
+  const cwd=mkdtempSync(join(tmpdir(),'native-fifo-'));
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  assert.equal(spawnSync('mkfifo',['api.yaml'],{cwd}).status,0);
+  const result=spawnSync(process.execPath,[resolve('dist/cli.js'),'plan','api.yaml','--executor','k6'],{cwd,encoding:'utf8',timeout:5000});
+  assert.equal(result.error,undefined);
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/regular API file/i);
 });

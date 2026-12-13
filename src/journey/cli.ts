@@ -1,4 +1,7 @@
-import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import {correlationCommand,readApiFile} from './api-correlation-cli.js';
+import {sharedBudget,type estimateRuntime} from './decision-budget.js';
+import {runNativeApi} from './api-native-run.js';
 import {compileNativeApi} from './api-native-export.js';
 import {cliTunnels} from './tunnels.js';
 import {terminalQuestions} from './questions.js';
@@ -16,7 +19,11 @@ import {planJourney,compileJourney,runJourney} from './api.js';
 import {createProvider} from './provider.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
-  --executor NAME       Plan or compile native API files for k6, jmeter, locust or gatling
+  --executor NAME       Plan, compile or run native API tests for k6, jmeter, locust or gatling
+  --correlate FILE      Compare API recordings with plan or compile reviewed correlations
+  --approve-correlation REVIEW  Use a saved review.json or input digest
+  --accept-correlation ID  Choose a review number or candidate ID (repeatable)
+  --runtime-budget N    Authorize up to N live API decisions for run --executor
   --explain             Show modes, guidance sources and estimated runtime decisions
   --show-guidance       Include raw guidance text with --explain
   --directive TEXT      Append a temporary AI directive (repeatable)
@@ -77,7 +84,7 @@ export async function journeyCommand(command:string,args:string[]) {
   const publicEnv=takePublicEnv();
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
-    executor:str,explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
+    correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'runtime-budget':str,executor:str,explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
     'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
@@ -105,12 +112,69 @@ export async function journeyCommand(command:string,args:string[]) {
     }
     if(broker)assignment.broker=broker;
   }
+  if(v.correlate!==undefined||v['approve-correlation']!==undefined||v['accept-correlation']){
+    const plan=command==='plan';
+    const allowed=['json','correlate','output',...(plan?['compile-provider','compile-model','compile-endpoint',
+      'compile-api-key-env','compile-stream']:['approve-correlation','accept-correlation'])];
+    const digest=v['approve-correlation'],ids=v['accept-correlation'];
+    if(plan&&v.output!==undefined&&!v.output.endsWith('.json'))throw Error('Save the correlation review to a new .json file');
+    if(assignmentFromEnv()||!v.correlate?.trim()||Object.keys(v).some(k=>!allowed.includes(k))||
+       !plan&&(command!=='compile'||!digest||!ids?.length||!v.output?.trim()))
+      throw Error('Use plan --correlate FILE or compile --correlate FILE --approve-correlation HASH --accept-correlation ID --output DIR');
+    const controller=new AbortController();
+    const stop=()=>controller.abort();
+    process.on('SIGINT',stop);
+    process.on('SIGTERM',stop);
+    try{
+      const {signal}=controller;
+      const config=plan?role('compile-'):undefined;
+      const key=config?.key;
+      const apiKey=key?bindings([key])[key]:undefined;
+      if(key&&!apiKey)throw Error('Empty provider key binding');
+      return await correlationCommand({file,recordings:v.correlate,json:v.json,signal,reviewFile:plan?v.output:undefined,
+        provider:config?createProvider({...config,apiKey,signal,inheritAgentKey:false}):undefined,
+        approval:plan?undefined:{digest:digest!,ids:ids!,output:v.output!}});
+    }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
+  }
+  if(v['runtime-budget']!==undefined&&(command!=='run'||v.executor===undefined))
+    throw Error('Use --runtime-budget with run --executor');
+  if(v.executor!==undefined&&command==='run'){
+    const allowed=['executor','allow-generated','runtime-budget','runtime-provider','runtime-model',
+      'runtime-endpoint','runtime-api-key-env','runtime-stream','json'];
+    const unsupported=Object.keys(v).find(k=>k!=='plain'&&!allowed.includes(k));
+    if(unsupported)throw Error('Unsupported --'+unsupported+' with run --executor.'+
+      (unsupported==='provider'?' Use --runtime-provider and --runtime-budget after reviewing the plan.':''));
+    if(assignmentFromEnv()||!v['allow-generated'])
+      throw Error('Use local run --executor with --allow-generated after reviewing the plan');
+    const config=role('runtime-');
+    const budget=v['runtime-budget'];
+    if(config?!budget||!/^([1-9]\d{0,4}|100000)$/.test(budget):budget!==undefined)
+      throw Error('Set --runtime-provider and --runtime-budget (1–100000) together');
+    const controller=new AbortController();
+    const stop=()=>controller.abort();
+    process.on('SIGINT',stop);
+    process.on('SIGTERM',stop);
+    try{
+      const {signal}=controller;
+      const key=config?.key;
+      const apiKey=key?bindings([key])[key]:undefined;
+      if(key&&!apiKey)throw Error('Empty provider key binding');
+      const runtime=config?{allowRuntime:true,maxCalls:Number(budget),secrets:apiKey?[apiKey]:[],
+        provider:createProvider({...config,apiKey,signal,inheritAgentKey:false})}:undefined;
+      const result=await runNativeApi(await readApiFile(file,16*1024*1024),v.executor,{signal,allowGenerated:true,runtime});
+      console.log(v.json?JSON.stringify(result):[
+        result.ok?'PASS':'FAIL',v.executor,result.observed.requests+' requests',
+        result.observed.failed+' failed samples',result.runtime.passed+'/'+result.summary.runtimeCalls+' runtime checks passed'
+      ].join(' · '));
+      return result.ok?0:3;
+    }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
+  }
   if(v.executor!==undefined){
     if(!['plan','compile'].includes(command)||assignmentFromEnv()||
        Object.keys(v).some(k=>!['executor','json',...(command==='compile'?['output']:[])].includes(k)))
       throw Error('Use --executor with local plan or compile, optional --json and compile --output DIR');
     if(command==='compile'&&!v.output?.trim())throw Error('Use --output DIR for a new native project directory');
-    const {summary,files}=compileNativeApi(readFileSync(file,'utf8'),v.executor);
+    const {summary,files}=compileNativeApi(await readApiFile(file,16*1024*1024),v.executor);
     if(v.output){
       const directory=resolve(v.output);
       mkdirSync(directory,{mode:0o700});
@@ -124,6 +188,8 @@ export async function journeyCommand(command:string,args:string[]) {
     ].join('\n'));
     return 0;
   }
+  if(v.output!==undefined&&command!=='run')
+    throw Error('To export native files use compile --executor k6 --output scripts. Journey compilation writes its lock beside the project.');
   if(v['worker-partition']!==undefined){
     const match=/^(0|[1-9]\d*)\/([1-9]\d*)$/.exec(v['worker-partition']);
     if(!assignment||!match) throw Error('Expected managed worker partition INDEX/COUNT');
@@ -143,7 +209,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const fields=[provider,model,endpoint,key];
     const stream=v[`${prefix}stream`];
     if(!stream&&fields.every(value=>value===undefined)) return;
-    if(command==='plan'||(prefix==='runtime-'&&command!=='run'&&!v['evaluate-runtime'])) throw Error('Provider options do not apply to '+command);
+    if((command==='plan'&&!(v.correlate&&prefix==='compile-'))||(prefix==='runtime-'&&command!=='run'&&!v['evaluate-runtime'])) throw Error('Provider options do not apply to '+command);
     if(!provider||fields.some(value=>value!==undefined&&!value.trim())) throw Error('Supply --'+prefix+'provider and nonempty settings');
     if(key&&!/^[a-zA-Z_]\w*$/.test(key)) throw Error('Invalid provider key binding');
     return {provider,model,endpoint,key,stream};
@@ -151,21 +217,24 @@ export async function journeyCommand(command:string,args:string[]) {
   const shared=role(''),compiler=role('compile-'),runtime=role('runtime-');
   if(shared&&(compiler||runtime)) throw Error('Choose a shared provider or separate providers');
   if(command==='plan'){
-    const summary=v.explain?planJourney(file,{...selection,explain:true,showGuidance:v['show-guidance']}):
-      planJourney(file,{...selection,showGuidance:v['show-guidance']});
+    const engines:string[]=[],estimates:ReturnType<typeof estimateRuntime>[]=[];
+    const summary=planJourney(file,{...selection,explain:v.explain,showGuidance:v['show-guidance'],
+      onPlan:v.json?undefined:(executor,estimate)=>{engines.push(executor);estimates.push(estimate);}});
     if(v.json) console.log(JSON.stringify({scenarios:summary}));
-    else for(const s of summary) {
+    else for(const [index,s] of summary.entries()) {
+      const http=engines[index]==='http';
       const quantity=(n:number|null,noun:string)=>(n??'unknown')+' '+noun+(n===1?'':'s');
-      console.log(s.name+' · '+quantity(s.steps,'step')+' · '+quantity(s.concurrency,'user')+' per browser'+
+      console.log(s.name+' · '+quantity(s.steps,'step')+' · '+quantity(s.concurrency,'user')+(http?'':' per browser')+
       (s.initialConcurrency===undefined?'':' · starting '+s.initialConcurrency+' per browser')+
       (s.iterations===null?'':' × '+quantity(s.iterations,'iteration'))+
       (s.rampMs?' · ramp '+s.rampMs+' ms':'')+
       (s.durationMs?' · duration '+s.durationMs+' ms':'')+
-      (s.arrivalRate?' · '+s.arrivalRate+' starts/s':'')+' · '+s.browsers.join(', '));
+      (s.arrivalRate?' · '+s.arrivalRate+' starts/s':'')+' · '+(http?'HTTP journey':s.browsers.join(', ')));
       if(s.coordination) console.log('  Shared state · use one managed worker or an explicit SDK coordinator across partitions');
       if(s.tunnels?.length) console.log('  Required tunnels · '+s.tunnels.join(', '));
-      if(s.runtimeAI){
-        const {initialDecisions,peakDemand,perIteration}=s.runtimeAI;
+      const estimate=s.runtimeAI??estimates[index];
+      if(s.runtimeAI||estimate.perIteration!==0){
+        const {initialDecisions,peakDemand,perIteration}=estimate;
         console.log('  Runtime AI · '+quantity(perIteration,'step')+' per user iteration · '+
           quantity(initialDecisions,'initial decision')+' · '+quantity(peakDemand,'decision')+' at peak demand');
       }
@@ -181,7 +250,7 @@ export async function journeyCommand(command:string,args:string[]) {
         }
       }
     }
-    const budget=summary[0]?.runtimeAI?.runBudget;
+    const budget=summary[0]?.runtimeAI?.runBudget??(estimates.some(e=>e.perIteration!==0)?sharedBudget(estimates):undefined);
     if(!v.json&&budget) console.log('Shared runtime AI limit · '+budget.decisionsPerRun+' decisions per run · '+budget.status);
     return 0;
   }

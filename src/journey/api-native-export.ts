@@ -14,5 +14,5 @@ export function compileNativeApi(yaml:string,executor:string,timeoutMs=10000){
   const steps=plan.steps.flatMap(request=>request.assertions.map(({id,instruction})=>({scenario,stepId:id,instruction})));
   const summary={executor,scenario,users,iterations,requests:plan.steps.length*users*iterations,
     runtimeCalls:steps.length*users*iterations,files:Object.keys(files)};
-  return {files,steps,summary};
+  return {files,steps,summary,plan};
 }

@@ -1,4 +1,4 @@
-import {LineCounter,parseDocument} from 'yaml';
+import {isScalar,LineCounter,parseDocument,visit} from 'yaml';
 import {redactProviderText} from '../assistant/provider.js';
 import {redactEvidenceText} from '../evidence.js';
 import {startURL} from './starter.js';
@@ -7,6 +7,7 @@ import {parsePacing} from './pacing.js';
 import {fields,list,only,positive,type Fields} from './project.js';
 import {checkSourceActions} from './source-actions.js';
 import {runtimeAction} from './twin.js';
+import {resetNames} from './variables.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
 
 export interface ApiNativePlan {
@@ -18,13 +19,83 @@ export interface ApiNativePlan {
     method:string;
     url:string;
     status:number;
+    extract?:Record<string,string[]>;
+    query?:Record<string,string>;
     assertions:Array<{id:string;instruction:string}>;
   }>;
 }
 
-function request(value:unknown,where:string) {
+const privateName=/password|passwd|passcode|secret|token|authorization|cookie|credential|(?:api|private|access)_?key|session|signature|email|phone|^(?:auth|pwd|key|code)$/i;
+
+export function apiCorrelationKey(value:string):boolean {
+  return typeof value==='string'&&/^[A-Za-z_]\w{0,63}$/.test(value)&&!Object.hasOwn(Object.prototype,value)&&
+    value!=='prototype'&&value!=='toJSON'&&!privateName.test(value);
+}
+
+export function apiCorrelationVariable(value:string):boolean {
+  if(!apiCorrelationKey(value))return false;
+  try {resetNames([value]);return true;}
+  catch {return false;}
+}
+
+function entries(value:unknown,where:string) {
+  const pairs=Object.entries(fields(value,where));
+  if(!pairs.length)throw Error(where+' must be a non-empty mapping');
+  return pairs;
+}
+
+function correlation(spec:Fields,url:string,where:string,origins:Map<string,string>){
+  const result:Pick<ApiNativePlan['steps'][number],'extract'|'query'>={};
+  if(spec.query===undefined&&spec.extract===undefined)return result;
+  const target=new URL(url);
+  // Different engines can resolve shorthand IPv4, escaped hosts or Unicode
+  // differently. Compare canonical HTTP origins only for correlated requests.
+  const authority=url.split(/[/?]/,3)[2].toLowerCase();
+  const defaultPort=target.protocol==='http:'?'80':'443';
+  if(authority!==target.host&&authority!==target.hostname+':'+defaultPort)
+    throw Error(where+'.url must use a canonical origin for correlation');
+
+  try {decodeURIComponent(target.search);}
+  catch {throw Error(where+'.url contains an invalid query encoding');}
+  const used=new Set<string>();
+  for(const key of target.searchParams.keys()){
+    if(privateName.test(key))throw Error(where+'.url must not contain sensitive query parameters');
+    if(used.has(key.toLowerCase()))throw Error(where+'.query has a duplicate URL parameter');
+    used.add(key.toLowerCase());
+  }
+
+  // A request can both read a prior result and produce the next one. Bind its
+  // inputs first so neither a self-reference nor a previous iteration can win.
+  if(spec.query!==undefined){
+    result.query=Object.fromEntries(entries(spec.query,where+'.query').map(([key,value])=>{
+      if(!apiCorrelationKey(key))throw Error(where+'.query requires public identifier keys');
+      if(used.has(key.toLowerCase()))throw Error(where+'.query has a duplicate URL parameter');
+      used.add(key.toLowerCase());
+      const name=typeof value==='string'&&/^\$\{([A-Za-z_]\w*)\}$/.exec(value)?.[1];
+      if(!name)throw Error(where+'.query requires whole variable references such as ${order}');
+      const origin=origins.get(name);
+      if(!origin)throw Error(where+'.query requires a variable from an earlier request');
+      if(origin!==target.origin)throw Error(where+'.query cannot reuse values across origins');
+      return [key,name];
+    }));
+  }
+  if(spec.extract!==undefined){
+    result.extract=Object.fromEntries(entries(spec.extract,where+'.extract').map(([name,value])=>{
+      if(!apiCorrelationVariable(name))throw Error(where+'.extract requires public, non-reserved variable names');
+      if(origins.has(name))throw Error(where+'.extract has a duplicate variable definition');
+      const path=typeof value==='string'&&value.startsWith('$.')?value.slice(2).split('.'):[];
+      if(!path.length||path.length>16||!path.every(apiCorrelationKey))
+        throw Error(where+'.extract requires a JSON path with 1–16 public identifier keys, e.g. $.order.id');
+      origins.set(name,target.origin);
+      return [name,path];
+    }));
+  }
+  return result;
+}
+
+function request(value:unknown,where:string,origins:Map<string,string>) {
   const spec=fields(value,where);
-  only(spec,['method','url','status','followRedirects'],where);
+  only(spec,['method','url','status','followRedirects','extract','query'],where);
   if(spec.followRedirects!==undefined&&spec.followRedirects!==false)
     throw Error(where+'.followRedirects must be false. Native API exports check the direct response.');
   const {method='GET',url,status}=spec;
@@ -39,7 +110,7 @@ function request(value:unknown,where:string) {
   // emitter enforcing a single code must never silently narrow that to 200.
   if(typeof status!=='number'||!Number.isInteger(status)||status<100||status>599)
     throw Error(where+'.status must be an explicit integer from 100 to 599');
-  return {method:method.toUpperCase(),url,status};
+  return {method:method.toUpperCase(),url,status,...correlation(spec,url,where,origins)};
 }
 
 function assertion(step:Fields,where:string) {
@@ -74,6 +145,11 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
     const {line,col}=lines.linePos(issue.pos[0]);
     throw Error('API plan:'+line+':'+col+' '+issue.code);
   }
+  // toJS stringifies mapping keys. Reject a boolean next to the same quoted
+  // name before the conversion can silently discard a producer or consumer.
+  visit(doc,{Pair(_,pair){
+    if(!isScalar(pair.key)||typeof pair.key.value!=='string')throw Error('API plan requires string mapping keys');
+  }});
   const project=fields(normalizeProjectKeys(doc.toJS({maxAliasCount:50})),'project');
   only(project,['version','execution','scenarios'],'project');
   if(project.version!==1)throw Error('API plan requires version: 1');
@@ -98,6 +174,7 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
     throw Error('Total step count must be a safe integer');
   const steps:ApiNativePlan['steps']=[];
   const ids=new Set<string>();
+  const origins=new Map<string,string>();
   for(const [index,item] of actions.entries()){
     const where='steps['+index+']';
     const step=fields(item,where);
@@ -111,7 +188,7 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
       latest.assertions.push({id,instruction:assertion(step,where)});
     }else{
       only(step,['id','request'],where);
-      steps.push({id,...request(step.request,where+'.request'),assertions:[]});
+      steps.push({id,...request(step.request,where+'.request',origins),assertions:[]});
     }
   }
   return {scenario,users,iterations,steps};

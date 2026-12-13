@@ -104,6 +104,22 @@
     "output": "scenarios:\n  Reader:\n    requests:\n      - url: http://127.0.0.1:8787/?item=${item}\n        method: GET\n        label: Find book\n        follow-redirects: true\n    store-cookie: false\n    store-cache: false\n    use-dns-cache-mgr: false",
     "png": "b59bee2e5b31a17d0b81ef985e9e6890138ea5f10480795ad82f8e4e233d4dc1"
   },
+  "correlation": {
+    "caption": "Compare two visits and identify the reservation ID used by lookup.",
+    "command": "node record.mjs\nminiperf plan shop.yaml --correlate visits.json --output review.json",
+    "exit": 0,
+    "gif": "d301779d87c75718d1940a077a95c4232256026f3c9aee690285946906c46f74",
+    "output": "1 candidate · 1 recommended by rules · saved review\n1. reserve $.reservation.id → lookup query.ref · recommended",
+    "png": "a210aee7212b7a57fa0d07f47b0fe8c312511db767c3954cf6aec62bf680ba53"
+  },
+  "correlation-run": {
+    "caption": "Replay six reservations in k6 with fresh IDs and zero model calls.",
+    "command": "miniperf plan reviewed/api.yaml --executor k6\nminiperf run reviewed/api.yaml --executor k6 --allow-generated",
+    "exit": 0,
+    "gif": "4c8229b7e9268245fca6d222383f35307b6cb68f122b545ba12f40c52f35b55a",
+    "output": "k6 · shop · 2 users × 3 iterations\n12 planned requests · up to 0 runtime decisions\nWould write main.js, correlation.js\nPASS · k6 · 12 requests · 0 failed samples · 0/0 runtime checks passed",
+    "png": "da575f866cc313985d841c87a606e369909c68d72d5a0aa6ababef6bbb5c8314"
+  },
   "example-checkout-run-yml": {
     "caption": "See the checkout criterion fail with exit 3",
     "command": "miniperf -n examples/checkout/run.yml 2>&1 | tail -2",

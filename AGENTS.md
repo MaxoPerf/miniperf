@@ -48,3 +48,5 @@ All MiniPerf long CLI options and built-in workload aliases accept both single a
 Keep [the reference library](site/README.md#keep-the-reference-complete) synchronized with commands, option declarations, YAML, modules, executor registrations and platform support. Write user installation examples with npm or npx and use the installed `miniperf` command. Document minimum versions without directing users to development archives.
 
 Maintain shared native runtime plugins in the public MaxoPerf/load-testing-plugins repository first. Follow the [plugin sync procedure](CONTRIBUTING.md#share-native-assertion-plugins) and verify the pinned copies, public examples and real engine tests before delivery.
+
+Always run an adversarial simplicity review of syntax, YAML and examples. Compare the shortest working path with full explicit behavior, including failure cases. Keep compatibility, advanced controls, approvals and budgets intact. Require before/after evidence under “Adversarial simplicity review” in CONTRIBUTING.md.

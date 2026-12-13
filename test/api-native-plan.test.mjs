@@ -111,3 +111,97 @@ test('reject non-runtime, dynamic and ambiguous steps without resolving files, t
     [{ai:{...check.ai,instruction:'token=private'}},/instruction/],
   ])assert.throws(()=>apiNativePlan(project([get,step])),error);
 });
+
+const correlated=options=>({request:{...get.request,...options}});
+const producer=correlated({extract:{order:'$.order.id'}});
+const consume={orderId:'${order}'};
+
+test('portable extract and query preserve object key case, reuse variables and chain requests',()=>{
+  const yaml=fixture.replace('status: 200}',"status: 200, extract: {order: '$.order.id', skuId: '$.SKU._id2'}}")+`
+      - request:
+          url: 'http://127.0.0.1:8787/details?format=json'
+          status: 200
+          query: {orderId: '\${order}', sku: '\${skuId}'}
+          extract: {lineId: '$.line.id'}
+      - request:
+          url: 'http://127.0.0.1:8787/line'
+          status: 200
+          query: {order: '\${order}', line: '\${lineId}'}
+`;
+  const plan=apiNativePlan(yaml);
+  const journey=parseProject(yaml,'books.yaml').plans[0];
+  assert.deepEqual(journey.steps[2].request.query,{orderId:'${order}',sku:'${skuId}'});
+  assert.deepEqual(plan.steps.map(({extract,query})=>[extract,query]),[
+    [{order:['order','id'],skuId:['SKU','_id2']},undefined],
+    [{lineId:['line','id']},{orderId:'order',sku:'skuId'}],
+    [undefined,{order:'order',line:'lineId'}],
+  ]);
+  assert.equal(plan.steps[0].assertions[0].id,'accepted');
+  assert.equal(Object.hasOwn(plan.steps[0],'query'),false);
+  assert.equal(Object.hasOwn(plan.steps[2],'extract'),false);
+});
+
+test('references require an earlier producer in the same iteration, with exact case and one definition',()=>{
+  for(const steps of [
+    [correlated({query:consume}),producer],
+    [correlated({query:consume,extract:{order:'$.id'}})],
+    [producer,correlated({query:{id:'${Order}'}})],
+    [producer,producer],
+    [producer,correlated({query:consume,extract:{order:'$.next'}})],
+  ])assert.throws(()=>apiNativePlan(project(steps,{iterations:2})),/earlier|duplicate/);
+  assert.throws(()=>apiNativePlan(project([correlated({query:consume})])),/earlier/);
+});
+
+test('reject cross-origin reuse, URL query collisions and partial substitutions',()=>{
+  for(const other of ['https://127.0.0.1:8787/','http://127.0.0.1:8788/','http://localhost:8787/']){
+    assert.throws(()=>apiNativePlan(project([producer,correlated({url:other,query:consume})])),/origin/);
+  }
+  for(const suffix of ['orderId=x','%6FrderId=x','ORDERID=x','orderId','item=duplicate']){
+    const step=correlated({url:url+'&'+suffix,query:consume});
+    assert.throws(()=>apiNativePlan(project([producer,step])),/query.*duplicate/);
+  }
+  for(const value of [null,false,3,{},[],'','order','${order.id}',' ${order}','${order}/','${order}${order}','${env.order}']){
+    assert.throws(()=>apiNativePlan(project([producer,correlated({query:{id:value}})])),/query/);
+  }
+});
+
+test('reject unsafe names, invalid selectors, ambiguous input and reserved journey variables',()=>{
+  for(const field of ['extract','query']){
+    for(const invalid of [{},null,[],true,'order']){
+      assert.throws(()=>apiNativePlan(project([producer,correlated({[field]:invalid})])),new RegExp(field));
+    }
+  }
+  for(const key of ['__proto__','prototype','constructor','toString','9id','a-b','é','apiKey','SessionId','authToken','passWord','email','cookie']){
+    for(const options of [{extract:{[key]:'$.id'}},{extract:{next:'$.order.'+key}},{query:{[key]:'${order}'}}]){
+      assert.throws(()=>apiNativePlan(project([producer,correlated(options)])),/extract|query/);
+    }
+  }
+  for(const name of ['run','data','iteration','step','shared','loop','env','config','user','tunnel','scenario','flow']){
+    assert.throws(()=>apiNativePlan(project([correlated({extract:{[name]:'$.id'}})])),/extract/);
+  }
+  for(const selector of [null,2,{header:'Location'},{jsonpath:'$.id'},'$','id','$.','$.a..b','$.id[0]','$.0','$.a.*',"$['id']",'${id}']){
+    assert.throws(()=>apiNativePlan(project([correlated({extract:{order:selector}})])),/extract/);
+  }
+  for(const names of ["order: '$.a', order: '$.b'","true: '$.a', 'true': '$.b'"]){
+    assert.throws(()=>apiNativePlan(fixture.replace('status: 200}', 'status: 200, extract: {'+names+'}}')),/DUPLICATE_KEY|mapping key/);
+  }
+});
+
+test('correlation respects canonical default ports and rejects ambiguous origins and keys',()=>{
+  const origin=correlated({url:'https://EXAMPLE.org:443/',extract:{order:'$.id'}});
+  const read=(target,query=consume)=>correlated({url:target,query});
+  const yaml=project([origin,read('https://example.org/details')]);
+  assert.deepEqual(apiNativePlan(yaml).steps[1].query,{orderId:'order'});
+  for(const target of ['https://%65xample.org/', 'https://example.org/?signature=private','https://example.org/?x=%ZZ']){
+    assert.throws(()=>apiNativePlan(project([origin,read(target)])),/url/);
+  }
+  assert.throws(()=>apiNativePlan(project([origin,read('https://example.org/',{
+    ...consume,ORDERID:consume.orderId,
+  })])),/duplicate/);
+  const name='a'.repeat(64);
+  const path='$'+'.a'.repeat(16);
+  const produce=(name,path)=>project([correlated({extract:{[name]:path}})]);
+  assert.equal(apiNativePlan(produce(name,path)).steps[0].extract[name].length,16);
+  assert.throws(()=>apiNativePlan(produce(name+'b',path)),/extract/);
+  assert.throws(()=>apiNativePlan(produce(name,path+'.b')),/extract/);
+});

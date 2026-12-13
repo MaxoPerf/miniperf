@@ -452,3 +452,28 @@ test('native HTTP export through stdio exposes counts and filenames without disc
   assert.equal(failed.isError,true);
   assert.doesNotMatch(JSON.stringify(failed),/privateInput/);
 });
+
+test('agent compares local correlation metadata without exposing recordings or following links',async t=>{
+  const {client,dir}=await setup(t);
+  const path='lookup.yaml',correlate='visits.json';
+  await writeFile(join(dir,path),`version: 1
+execution: [{executor: http, scenario: books}]
+scenarios:
+  books:
+    steps:
+      - {id: first, request: {url: 'https://books.test/new', status: 201}}
+      - {id: second, request: {url: 'https://books.test/lookup', status: 200}}
+`);
+  const visits=['captureOne','captureTwo'].map(book=>[
+    {id:'first',url:'https://books.test/new',status:201,body:JSON.stringify({book})},
+    {id:'second',url:'https://books.test/lookup?item='+book,status:200,body:'{}'}
+  ]);
+  await writeFile(join(dir,correlate),JSON.stringify(visits));
+  const call=extra=>client.callTool({name:'journey_compile',arguments:{path,correlate,...extra}});
+  const report=body(await call({}));
+  assert.equal(report.candidates.length,1);
+  assert.equal(report.candidates[0].path,'$.book');
+  assert.doesNotMatch(JSON.stringify(report),/books\.test|captureOne|captureTwo/);
+  for(const extra of [{executor:'k6'},{correlate:'escape/secret.yml'},{frozen:true}])
+    assert.equal((await call(extra)).isError,true);
+});

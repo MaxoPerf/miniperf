@@ -48,8 +48,9 @@ test('streaming CLI check previews offline and requires exact generated steps ov
   process.env.PATH='';
   for(const provider of ['codex','claude','cursor','agy']){
     const client={provider,signal:options.signal};
+    assert.equal((await probeJourneyProvider(client,'streaming')).status,'unsupported_operation');
     assert.equal((await probeJourneyProvider(client,'streaming',true)).status,'unsupported_operation');
-    await assert.rejects(createJourneyProvider({...client,stream:true}).compile('test'),/unsupported_operation/);
+    assert.throws(()=>createJourneyProvider({...client,stream:true}),/unsupported_operation/);
   }
 });
 

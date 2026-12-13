@@ -245,8 +245,17 @@ export class AssistantService {
     } catch {throw Error('Cannot resolve this journey. Check the project and its dependencies locally.');}
     throw Error('Resolution exceeds the response limit. Select one scenario or inspect locally.');
   }
-  async previewCompilation(path:string,frozen:boolean,scenario?:string,executor?:string) {
+  async previewCompilation(path:string,frozen:boolean,scenario?:string,executor?:string,correlate?:string) {
     const file=await this.read(path,true);
+    if(correlate!==undefined){
+      if(frozen||scenario!==undefined||executor!==undefined)throw Error('Use correlate alone with a native HTTP project.');
+      const recordings=await this.read(correlate,true);
+      const {discoverApiCorrelation}=await import('../journey/api-correlation.js');
+      try{
+        const result=discoverApiCorrelation(file.text,JSON.parse(recordings.text));
+        return {preview:true,...result};
+      }catch{throw Error('Cannot compare recordings. Check file types, request order, origins and statuses.');}
+    }
     if(executor!==undefined){
       if(frozen||scenario!==undefined)throw Error('Native API export requires a single scenario without lock selection.');
       const {compileNativeApi}=await import('../journey/api-native-export.js');
