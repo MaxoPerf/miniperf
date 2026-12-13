@@ -267,3 +267,35 @@ test('compile-on-run review explains fresh approval and never recommends replayi
   await assert.rejects(runJourney(file,{signal,compileProvider,frozen:true}),/compile-on-run.*frozen/);
   assert.equal(calls,1);
 });
+
+test('one AI line enforces ordered generated kinds and repeated assertions before publishing a lock',async t=>{
+  const {file,put,options,lock}=await setup(t);
+  const action=['click','assertText','assertText'];
+  const ai={instruction:'Reserve a copy and check both labels',mode:'compile-on-run',action};
+  const step={id:'reserve',ai};
+  await put(step);
+  const output=[{click:{css:'#reserve'}},...['status','label'].map(value=>
+    ({assertText:{locators:[{by:'id',value},{by:'css',value:'.'+value}],expected:'Reserved'}}))];
+  const compile=actions=>compileJourney(file,{signal:options.signal,compileProvider:{compile:async()=>actions}});
+  for(const actions of [output.slice(0,2),output.slice(1),[output[1],output[0],output[2]],[...output,output[0]]])
+    await assert.rejects(compile(actions),/action sequence/);
+  await assert.rejects(lock(),{code:'ENOENT'});
+  let prompt;
+  await compileJourney(file,{signal:options.signal,compileProvider:{compile:async text=>{prompt=text;return output;}}});
+  assert.match(prompt,/click, assertText, assertText/);
+  const first=await lock();
+  assert.deepEqual(first.scenarios.shop.steps[0].actions,output);
+  await assert.rejects(compile(output.slice(0,2)),/action sequence/);
+  assert.deepEqual(await lock(),first);
+  await put({...step,ai:{...ai,mode:'compiled',action:['click','assert-text','assertText']}});
+  await compile(output);
+  await compileJourney(file,{signal:options.signal,frozen:true});
+  for(const action of [[],['call'],['assertText',null],Array(41).fill('click')]){
+    await put({...step,ai:{...ai,action}});
+    assert.throws(()=>planJourney(file),/action sequence/);
+  }
+  for(const patch of [{mode:'runtime'},{mode:'compiled',compiled:output}]){
+    await put({...step,ai:{...ai,...patch}});
+    assert.throws(()=>planJourney(file),/action sequence/);
+  }
+});

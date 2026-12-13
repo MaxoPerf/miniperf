@@ -1,3 +1,4 @@
+import {InvalidActionSequence} from '../journey/twin.js';
 import {DatasetExhausted,prepareDatasets} from '../journey/variables.js';
 import {YamlKeyConflict} from '../journey/yaml-keys.js';
 import {ActionConflict} from '../journey/source-actions.js';
@@ -134,7 +135,7 @@ export class AssistantService {
       const baseDigest = digest(JSON.stringify([file.path, digest(file.text), digest(proposed), [...inputs]]));
       return {baseDigest, validation:{valid:true, diagnostics:[], plan:redact(plan)}};
     } catch (error) {
-      if (error instanceof ActionConflict || error instanceof YamlKeyConflict || error instanceof DatasetExhausted) {
+      if (error instanceof InvalidActionSequence || error instanceof ActionConflict || error instanceof YamlKeyConflict || error instanceof DatasetExhausted) {
         return {validation:{valid:false, diagnostics:[error.diagnostic]}};
       }
       const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined;

@@ -3,10 +3,9 @@ scenarios:
   reserve:
     steps:
       - go: http://127.0.0.1:41417/record
-      - click: {css: "#reserve"}
       - id: receipt
         ai:
           mode: compile-on-run
-          action: assert
-          instruction: Check the reservation status and button label
+          action: [click, assertText, assertText]
+          instruction: Reserve a book and check the reservation status and button label
           directives: [Use both reservation controls]

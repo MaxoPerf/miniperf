@@ -8,8 +8,10 @@ let calls=0;
 const compileProvider={
   async compile(prompt){
     calls++;
-    assert.match(prompt,/Use both reservation controls\nCheck the reservation status and button label/);
+    assert.match(prompt,/Use both reservation controls\nReserve a book and check the reservation status and button label/);
+    assert.match(prompt,/click, assertText, assertText/);
     return [
+      {click:{css:"#reserve"}},
       {assertText:{locators:[{by:'id',value:'previous-status'},{by:'css',value:'output#status'}],expected:'Reserved'}},
       {assertText:{css:'button#reserve',expected:'Reserve book'}}
     ];
@@ -19,7 +21,7 @@ for(const run of [1,2]){
   const result=await runJourney(file,{
     signal:AbortSignal.timeout(30000),compileProvider,providerId:'fixture',
     directory:'.miniperf/results/'+randomUUID(),
-    // This local compiler returns only the two fixed checks above.
+    // This local compiler returns only the fixed click and two checks above.
     allowGenerated:true
   });
   assert.equal(result.completed,1);

@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { catalog, validate, inferVersion } from '../dist/schemas/index.js';
 
 const id = 'journey-project';
-const errors = (value) => validate(id, '1.3.0', value);
+const errors = (value) => validate(id, '1.4.0', value);
 test('editor and CLI expose the registered schema offline and all standalone project examples conform', async () => {
   const schema = catalog.find((e) => e.id === id)?.schema;
   assert.ok(schema);
@@ -33,7 +33,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
       [],
       name + ': ' + errors(project).slice(0, 4).join(', '),
     );
-    assert.equal(inferVersion(id, project), ['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0');
+    assert.equal(inferVersion(id, project), name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0');
   }
   assert.ok(count >= 20);
 });
@@ -180,4 +180,18 @@ test('editor and runtime accept either spelling and reject both together', async
     assert.throws(()=>parseProject(JSON.stringify(input),'example.yaml'),/Choose either|conflicts/);
     delete where[key];
   }
+});
+
+test('ordered compiler intent requires the new reader and preserves older spelling guards',async()=>{
+  const {minimumVersion,checkCompatibility}=await import('../dist/schemas/index.js');
+  const project=action=>({scenarios:{shop:{steps:[{ai:{action,instruction:'Check both'}}]}}});
+  const valid=project(['click','assert-text','assertText']);
+  assert.equal(minimumVersion(id,valid),'1.4.0');
+  assert.equal(inferVersion(id,valid),'1.4.0');
+  assert.ok(validate(id,'1.3.0',valid).length);
+  for(const action of [[],['call'],Array(41).fill('click')]) assert.ok(errors(project(action)).length);
+  const schema=version=>structuredClone(catalog.find(e=>e.id===id&&e.version===version).schema);
+  const changed=schema('1.4.0');
+  delete changed.$defs.execution.properties['hold-for'];
+  assert.ok(checkCompatibility(schema('1.2.0'),changed,'1.2.0','1.4.0','Changed').length);
 });

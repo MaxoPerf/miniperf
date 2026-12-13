@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.3.0",
+  "$id": "urn:miniperf:journey-project:1.4.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -2266,13 +2266,35 @@
           "description": "An instruction to compile, a named flow or a live evaluation."
         },
         "action": {
-          "type": "string",
-          "enum": [
-            "act",
-            "assert",
-            "type",
-            "read"
-          ]
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "act",
+                "assert",
+                "type",
+                "read"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "click",
+                  "assertText",
+                  "assert-text",
+                  "go",
+                  "wait",
+                  "press",
+                  "type"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 40
+            }
+          ],
+          "description": "Use an ordered list to constrain generated actions. Repeat a kind for each required check."
         },
         "compiled": {
           "anyOf": [

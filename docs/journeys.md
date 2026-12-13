@@ -2065,11 +2065,26 @@ Expect two active AI steps, two `pinned` decisions and one completed iteration. 
 
 ### Compile an instruction on every run
 
-Choose `mode: compile-on-run` when you want a fresh resolution for each run. One instruction can produce several ordered actions. The [YAML example](../examples/journey/compile-on-run.yaml) checks the reservation and the button label together. Its [SDK example](../examples/journey/compile-on-run.mjs) uses a local compiler callback with two fixed text checks. The first tries an ID and then a CSS selector. The second uses CSS directly.
+Choose `mode: compile-on-run` for fresh resolution on each run. When one instruction must generate several actions, set `ai.action` to an ordered list. This [example](../examples/journey/compile-on-run.yaml) requires one click followed by two text checks.
+
+```yaml
+- id: receipt
+  ai:
+    mode: compile-on-run
+    action: [click, assertText, assertText]
+    instruction: Reserve a book and check the reservation status and button label
+    directives: [Use both reservation controls]
+```
+
+MiniPerf asks the compiler once for the list. It checks the number, order and kind of actions before executing that group or replacing the lock. A single check with two fallback locators still counts as **one** check. The [SDK example](../examples/journey/compile-on-run.mjs) tries an ID and then CSS for the first check. The second uses CSS directly.
+
+The list accepts 1–40 entries from `click`, `type`, `assertText` (also `assert-text`), `press`, `wait` and `go`. Use a reader supporting journey project schema 1.4.0. Generated values and targets can still change. Review them separately, especially when two checks share a kind. For exact targets and text, use a reviewed `compiled` list. Keep the scalar `action: assert` when the compiler may decide how many text checks to generate.
+
+Use the action list in auto, compiled or compile-on-run mode without `ai.input` or `ai.compiled`. Runtime decisions use a single action. During live compilation, one click or a list of text checks can be resolved together. For mixed sequences, compile without `--live` or split the instruction at the page change.
 
 Start `node examples/journey/server.mjs` and run `node examples/journey/compile-on-run.mjs` in another terminal. Look for two successful runs with `calls` increasing from 1 to 2. No model key is required. The callback runs during compilation, before the virtual users start. To decide from a live observation during each iteration, use runtime mode.
 
-Inspect the instruction and directives before sending them to any provider. A previous lock cannot authorize the next generated actions. Only use `--allow-generated` or SDK `allowGenerated: true` when you trust the compiler to produce actions for immediate execution. For frozen replay, switch to compiled mode, put the reviewed actions in the ordered `compiled` list, and compile again.
+Inspect the instruction and directives before sending them to any provider. A previous lock cannot authorize the next generated actions. Only use `--allow-generated` or SDK `allowGenerated: true` when you trust the compiler to produce actions for immediate execution. For frozen replay, switch to compiled mode, replace the action list with the appropriate scalar intent (for example `action: act` for a mixed group), put the reviewed actions in the ordered `compiled` list and compile again.
 
 ### Switch a reviewed step to runtime
 

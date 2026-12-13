@@ -1,5 +1,5 @@
 import {withYamlAliases} from './yaml-aliases.js';
-import {maxCompiledActions} from '../journey/twin.js';
+import {generatedKinds,maxCompiledActions} from '../journey/twin.js';
 import { archiveSchema, lockSchema, originalLockSchema } from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
@@ -268,7 +268,19 @@ const resizableProject = {...orderedProject,$id:'urn:miniperf:journey-project:1.
           description:'Starting users per browser for timed journeys. Must not exceed concurrency.'}},
       }}
     };
+const sequenceProject={...resizableProject,$id:'urn:miniperf:journey-project:1.4.0',
+  $defs:{...resizableProject.$defs,ai:{...orderedProject.$defs.ai,properties:{
+    ...orderedProject.$defs.ai.properties,
+    action:{anyOf:[ai.properties.action,{...list(values(...generatedKinds)),minItems:1,maxItems:maxCompiledActions}],
+      description:'Use an ordered list to constrain generated actions. Repeat a kind for each required check.'},
+  }}}
+};
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.4.0' as const,
+    changes:'Require an ordered action list for a generated AI instruction when ai.action is an array.',
+    schema:withYamlAliases(sequenceProject),
+  },
   {
     kind:'project', version:'1.3.0' as const,
     changes:'Accept camelCase and kebab-case for native YAML keys. Use each option once per mapping.',

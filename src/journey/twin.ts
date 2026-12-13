@@ -27,6 +27,29 @@ const twin=z.union([
 ]);
 
 export const maxCompiledActions=40;
+export const generatedKinds=['click','assertText','assert-text','go','wait','press','type'] as const;
+
+export class InvalidActionSequence extends Error {
+  readonly diagnostic = {
+    code:'invalid_action_sequence',
+    message:'Use an action sequence of 1–40 generated browser actions. Remove runtime mode, input and compiled pins.',
+  };
+  constructor(where:string) {
+    super(where+': invalid action sequence for generated browser actions');
+  }
+}
+
+// An ordered intent constrains generated actions. It never authorizes tools,
+// pinned alternatives or a runtime decision instead of compilation.
+export function actionSequence(ai:Record<string,unknown>,mode:unknown,where:string) {
+  const sequence=ai.action;
+  if(!Array.isArray(sequence))return;
+  if(mode==='runtime'||ai.compiled!==undefined||ai.input!==undefined||
+      !sequence.length||sequence.length>maxCompiledActions||sequence.some(kind=>!generatedKinds.includes(kind)))
+    throw new InvalidActionSequence(where);
+  return sequence.map(kind=>kind==='assert-text'?'assertText':kind);
+}
+
 const childId=z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 
 /** Validate every alternative before visiting any browser, including inactive pins. */

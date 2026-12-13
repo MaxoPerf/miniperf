@@ -349,6 +349,7 @@ export function inferVersion(id: string, value: unknown): Version {
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
     if(id==='journey-project'&&!validate(id,'1.3.0',value).length)return '1.3.0';
+    if(id==='journey-project'&&!validate(id,'1.4.0',value).length)return '1.4.0';
   }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
@@ -387,6 +388,7 @@ export function minimumVersion(id: string, value: unknown): Version {
     if(!validate(id,'1.1.0',value).length)return '1.1.0';
     if(id==='journey-project'&&!validate(id,'1.2.0',value).length)return '1.2.0';
     if(id==='journey-project'&&!validate(id,'1.3.0',value).length)return '1.3.0';
+    if(id==='journey-project'&&!validate(id,'1.4.0',value).length)return '1.4.0';
   }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
@@ -408,6 +410,15 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
   // Any other change to a property, guard, or constraint takes the ordinary diff.
   const source = catalog.find(entry => entry.schema.$id === before.$id && (entry.id==='journey-project' || controlSchemas.some(item=>item.id===entry.id)));
   if (source && before.$id !== after.$id && after.$id === 'urn:miniperf:'+source.id+':'+newVersion) {
+    // Compare across the published alias expansion in two verified steps.
+    // Later additions must still preserve every spelling and conflict guard.
+    if(source.id==='journey-project'&&old[0]===1&&old[1]<3&&next[0]===1&&next[1]>3){
+      const bridge=entryFor('journey-project','1.3.0');
+      return [
+        ...checkCompatibility(before,bridge.schema,oldVersion,bridge.version,bridge.changes),
+        ...checkCompatibility(bridge.schema,after,bridge.version,newVersion,change)
+      ];
+    }
     const base = catalog.find(entry => entry.id === source.id && entry.version !== newVersion &&
       same(after, withYamlAliases({...entry.schema,$id:after.$id})));
     if (base) {

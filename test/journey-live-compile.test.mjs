@@ -350,3 +350,24 @@ live('text-only compilation can return repeated checks without observing or clic
   assert.deepEqual(samples.filter(row=>row.label==='confirmed'&&row.sampleKind==='step').map(row=>row.stepLabel),['confirmed.1','confirmed.2']);
   assert.ok(!traffic.some(([p])=>p==='/cart'));
 });
+
+live('ordered text checks keep page evidence private and mixed live sequences fail before traffic',async t=>{
+  const {file,options,traffic}=await fixture(t,{id:'confirmed',ai:{
+    action:['assertText','assert-text'],instruction:'Check the two Duplicate labels'
+  }});
+  let calls=0;
+  const provider={compile:async(_,tools,page)=>{
+    calls++;
+    assert.equal(page,undefined);
+    return ['first','second'].map(id=>({assertText:{css:'#'+id,expected:'Duplicate'}}));
+  }};
+  const settings={...options,allowGenerated:true,compileProvider:provider};
+  const source=await readFile(file,'utf8');
+  await writeFile(file,source.replace('assertText','click'));
+  await assert.rejects(compileJourney(file,settings),/without --live/);
+  assert.equal(traffic.length,0);
+  assert.equal(calls,0);
+  await writeFile(file,source);
+  await compileJourney(file,settings);
+  assert.equal(calls,1);
+});

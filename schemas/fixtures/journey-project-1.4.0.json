@@ -1,0 +1,33 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.4.0",
+    "value": {
+      "version": 1,
+      "scenarios": {
+        "reserve": {
+          "steps": [
+            {
+              "go": "http://127.0.0.1:41417/record"
+            },
+            {
+              "id": "receipt",
+              "ai": {
+                "mode": "compile-on-run",
+                "action": [
+                  "click",
+                  "assertText",
+                  "assertText"
+                ],
+                "instruction": "Reserve a book and check the reservation status and button label",
+                "directives": [
+                  "Use both reservation controls"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

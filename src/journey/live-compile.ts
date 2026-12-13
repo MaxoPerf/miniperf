@@ -1,3 +1,4 @@
+import {actionSequence} from './twin.js';
 import {scriptAccess} from './script-vars.js';
 import {reviewMaps} from './flows.js';
 import {runtimeNode,checkRuntimeStep,runRuntimeStep,type Evaluator,type LiveReceipt} from './runtime-step.js';
@@ -96,6 +97,10 @@ export function liveDriver(bundle:Project,options:Settings){
             if(options.evaluator.supportsVision===false)throw Error('Runtime AI requires a visual provider');
           }
           runtimeSteps.push(step);
+        }else if(Array.isArray(ai.action)){
+          const sequence=actionSequence(ai,ai.mode??step.mode,key)!;
+          if(!sequence.every(kind=>kind==='assertText')&&!(sequence.length===1&&sequence[0]==='click'))
+            throw Error('Live compilation accepts one click or text checks. Compile mixed action sequences without --live.');
         }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act'&&ai.action!=='assert')throw unsupported();
       }
       if(['scriptEval','storeEval','assertEval'].some(k=>step.action===k||Object.hasOwn(step,k))) {

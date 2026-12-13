@@ -1,7 +1,7 @@
 import {actions,lockedActions,entry,hashes,lockSchema,scheduled} from './artifacts.js';
 import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
-import {compiledTwin} from './twin.js';
+import {actionSequence,compiledTwin} from './twin.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -381,9 +381,12 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       ids.add(id);
       let inputHash:string|undefined;
       chain.push(()=>{inputHash=prefix=hash([prefix,step]);return true;});
+      const sequence=actionSequence(ai,mode,where);
       const pinnedAction=compiledTwin(ai,step.save,mode,where);
       const cached=prior.get(id);
       const checkIntent=(output:Entry['actions'])=>{
+        if(sequence&&(sequence.length!==output.length||sequence.some((kind,i)=>!Object.hasOwn(output[i],kind))))
+          throw Error(where+': expected action sequence ['+sequence.join(', ')+']');
         if(ai.action==='assert'&&output.some(action=>!('assertText' in action)))
           throw Error(where+': expected only text assertions for this generated AI check');
       }
@@ -428,7 +431,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
       const scheduledActions=scheduledCall(instruction,ai.tools,options.projectTools,where);
       if(scheduledActions&&options.live&&!options.trustTools)
         throw Error(where+': review live tool calls before enabling --trust-tools');
-      const native=scheduledActions?[...scheduledActions]:deterministic(instruction);
+      const native=scheduledActions?[...scheduledActions]:sequence&&sequence.length>1?undefined:deterministic(instruction);
       const selected=stopped;
       const activeSteps:Action[]=[];
       let resolvedEntry:Entry|undefined;
@@ -464,7 +467,7 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
           let answer:SelectionAnswer|undefined;
           if(!output&&options.live&&!execute)
             throw Error(where+': live compilation did not visit this AI step. Supply a pinned action or exercise this path.');
-          if(!output&&options.live){
+          if(!output&&options.live&&(!sequence||sequence.length===1&&sequence[0]==='click')){
             const clicked=await options.live.resolveClick(instruction,pathId);
             output=clicked?.actions;
             answer=clicked?.answer;
@@ -475,14 +478,15 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
             if (!provider || options.preview) throw Error(where+': ambiguous instruction requires a compile provider or an explicit action');
             const directives = ai.directives ?? [];
             if (!Array.isArray(directives) || directives.some(d=>typeof d!=='string')) throw Error(where+': invalid directives');
-            const prompt = [...directives,instruction].join('\n');
+            const required=sequence?['Return exactly this action sequence in order: '+sequence.join(', ')]:[];
+            const prompt = [...required,...directives,instruction].join('\n');
             assertSafePrompt(prompt,where);
             const names=ai.tools??[];
             if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
             const access=names.length?options.toolAccess!(names):undefined;
             // Text checks need no live page or click authority.
-            const page=await options.live?.evidence(instruction,ai.action);
+            const page=await options.live?.evidence(instruction,sequence?.every(k=>k==='assertText')?'assert':ai.action);
             shared=!!page;
             progress('inferring');
             session.checkSource();
