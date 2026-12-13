@@ -284,5 +284,6 @@ test('CLI examples use the installed command and CI qualifies the public package
     const workflow=parse(await read('.github/workflows/'+path));
     const steps=Object.values(workflow.jobs).flatMap(job=>job.steps.map(step=>step.run));
     assert.ok(steps.includes('node scripts/ci/qualify-npm.mjs'),path);
+    assert.ok(steps.includes('node scripts/ci/qualify-npm.mjs --scoped'),path);
   }
 });

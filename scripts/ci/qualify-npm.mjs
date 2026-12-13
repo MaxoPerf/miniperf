@@ -9,18 +9,20 @@ import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 
 const {version}=JSON.parse(readFileSync('package.json'));
-const tarball=readFileSync('release/miniperf-'+version+'.tgz');
+const scoped=process.argv.includes('--scoped');
+const name=scoped?'@maxoperf/miniperf':'miniperf';
+const tarball=readFileSync('release/'+(scoped?'maxoperf-':'')+'miniperf-'+version+'.tgz');
 const manifest=JSON.parse(execFileSync('tar',['-xzOf','-','package/package.json'],{input:tarball}));
-assert.equal(manifest.name,'miniperf');
+assert.equal(manifest.name,name);
 assert.equal(manifest.version,version);
 const integrity='sha512-'+createHash('sha512').update(tarball).digest('base64');
 const example=resolve('examples/journey/miniperf.yaml');
 const cwd=mkdtempSync(join(tmpdir(),'mini-npm-'));
 let registry;
 const server=createServer((req,res)=>{
-  if(req.url==='/miniperf'){
+  if(decodeURIComponent(req.url)==='/'+name){
     res.setHeader('content-type','application/json');
-    res.end(JSON.stringify({name:'miniperf','dist-tags':{latest:version},versions:{
+    res.end(JSON.stringify({name,'dist-tags':{latest:version},versions:{
       [version]:{...manifest,dist:{tarball:registry+'/cli.tgz',integrity}},
     }}));
   } else if(req.url==='/cli.tgz') res.end(tarball);
@@ -33,14 +35,18 @@ try{
   const env={...process.env,npm_config_registry:registry,npm_config_cache:join(cwd,'cache'),
     npm_config_audit:'false',npm_config_fund:'false',npm_config_fetch_retries:'1',npm_config_yes:'true'};
   const run=async(cmd,...args)=>(await promisify(execFile)(cmd,args,{cwd,env,timeout:120000})).stdout.trim();
-  assert.equal(await run('npx','miniperf','--version'),'miniperf '+version);
-  assert.match(await run('npx','miniperf','plan',example,'--json'),/reserve/);
+  assert.equal(await run('npx',name,'--version'),'miniperf '+version);
+  assert.match(await run('npx',name,'plan',example,'--json'),/reserve/);
   const prefix=join(cwd,'prefix');
-  await run('npm','install','-g','--prefix',prefix,'miniperf');
+  await run('npm','install','-g','--prefix',prefix,name);
   env.PATH=join(prefix,'bin')+':'+env.PATH;
   assert.equal(await run('miniperf','--version'),'miniperf '+version);
   assert.match(await run('miniperf','plan',example,'--json'),/reserve/);
-  console.log('Passed npx, global install and offline plan for miniperf '+version);
+  if(scoped){
+    await run('npm','install','--prefix',cwd,name);
+    await run(process.execPath,'--input-type=module','-e',"import '@maxoperf/miniperf';import '@maxoperf/miniperf/schemas'");
+  }
+  console.log('Passed npx, global install and offline plan for '+name+' '+version);
 }finally{
   server.close();
   server.closeAllConnections();

@@ -7,10 +7,10 @@ Use Node.js 22.12 or later and Google Chrome. The [library project](../examples/
 ```sh
 npm ci
 npm run pack:cli
-npm install -g ./release/miniperf-0.1.0.tgz
+npm install -g ./release/maxoperf-miniperf-0.1.0.tgz
 ```
 
-**After publication**, use `npm install -g miniperf` to install the CLI or `npx miniperf plan miniperf.yaml` for a single command. The Node.js examples use the separate `@maxoperf/miniperf` library.
+**After publication**, use `npm install -g @maxoperf/miniperf` to install the CLI or `npx @maxoperf/miniperf plan miniperf.yaml` for a single command. For JavaScript imports install `@maxoperf/miniperf` locally. Once the separate short package is published, `npm install -g miniperf` and `npx miniperf plan miniperf.yaml` are also available. Choose one global install.
 
 The examples below use paths relative to the repository root unless a section specifies another directory. Start the library fixture in one terminal.
 

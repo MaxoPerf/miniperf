@@ -1,7 +1,7 @@
 {
   "name": "@maxoperf/miniperf",
   "version": "0.1.0",
-  "description": "Compose and run performance tests locally.",
+  "description": "Write and run API, browser, and load tests in YAML with AI-assisted authoring, a live terminal UI, and optional MaxoPerf cloud execution.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

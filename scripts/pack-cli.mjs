@@ -38,12 +38,14 @@ try {
     }
   }
   includeDependencies(sdk);
-  pkg.name='miniperf';
+  if(pkg.name!=='@maxoperf/miniperf') throw Error('Unexpected package scope');
   pkg.bundleDependencies=[local.name];
   pkg.publishConfig={access:'public',registry:'https://registry.npmjs.org/'};
   for(const field of ['workspaces','scripts','devDependencies']) delete pkg[field];
-  writeFileSync(join(stage,'package.json'),JSON.stringify(pkg,null,2)+'\n');
-  console.log(pack(stage,out));
+  for(const name of [pkg.name,'miniperf']){
+    writeFileSync(join(stage,'package.json'),JSON.stringify({...pkg,name},null,2)+'\n');
+    console.log(pack(stage,out));
+  }
 } finally {
   rmSync(tmp,{recursive:true,force:true});
 }
