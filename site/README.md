@@ -24,3 +24,14 @@ MINIPERF_TEST_CHROME=/usr/bin/google-chrome node --test test/journey-forest.test
 Publish only the generated directory. The preview archive must match the checkout. The build intentionally fails if the archive or an example is missing. Refresh the quickstart lock excerpt after changing the example. Update the developer guide, agent guide, Lab and browser tests together whenever the execution contract changes.
 
 The Checkout tab replays recorded MaxoMart screens without contacting the store. Its two-word checkout instruction uses the store context in maxomart.md. The example uses synthetic generation to reproduce the recorded demo values. The recorded screens predate the change from supplied to generated data. The lock records the reviewed SDK compiler response. The run used one guest, one iteration and an extra screenshot after confirmation. The visual evaluator checked the masked product image before submission. Run the offline consistency check with `node --test test/journey-checkout.test.mjs` after building. Never refresh the order by running the public site from CI.
+
+## Verify the library
+
+The static library groups every tracked guide, SDK and agent reference, example and fixture. Docs search includes their titles, topics and source paths. Mobile readers can use **Library** in the header. Each entry also has a direct link in `llms.txt`.
+
+After building, run these checks with the local server above running.
+
+```sh
+python3 site/check_library.py ../miniperf-public
+MINIPERF_TEST_CHROME=/usr/bin/google-chrome node site/check-library.mjs http://127.0.0.1:8090
+```

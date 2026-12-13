@@ -19,7 +19,7 @@ revision=hashlib.sha256(lab.read_bytes()+Path('assets/checkout.json').read_bytes
 lab.write_text(lab.read_text().replace('../assets/checkout.json',f'../assets/checkout.json?v={revision}'))
 home=Path('index.html').read_text().replace('signal/playground.html',f'signal/playground.html?v={revision}')
 (out/'index.html').write_text(home)
-signal=home.replace('signal/playground.html','playground.html').replace('assets/','../assets/').replace('docs.html?','../docs.html?')
+signal=home.replace('href="library/"','href="../library/"').replace('signal/playground.html','playground.html').replace('assets/','../assets/').replace('docs.html?','../docs.html?')
 (out/'signal/index.html').write_text(signal)
 archive='maxoperf-miniperf-'+json.loads((mp/'package.json').read_text())['version']+'.tgz'
 package=mp/'release'/archive
@@ -132,12 +132,6 @@ add('checkout','Intent and execution','From “Perform checkout” to 21 actions
 <h2>Compile your own version</h2><p>Copy <code>checkout.yaml</code> and <code>maxomart.md</code> into a fresh folder so the compiler cannot reuse the lock. A new model response may differ. Review the selectors, values and single submit action before replay.</p>'''+code(checkout['commands']))
 
 pages={k:pages[k] for k in ['start','preview','ai','runtime','checkout','forest','selectors','performance','local-agent','agents','sdk','cloud','examples','internals']}
-out.joinpath('docs.html').write_text(Path('docs.template').read_text().replace('___PAGES___',json.dumps(pages).replace('</','<\\/')))
-out.joinpath('llms.txt').write_text('# MiniPerf\n\n> Local performance and functional tests. Compile intent, inspect actions, replay the frozen plan. Live AI evaluation can vary.\n\nInstall with npm install -g @maxoperf/miniperf. Check miniperf --version and miniperf --help before using preview commands. Review external tools, costs, targets and data access with the user before execution. Never include secret values in YAML.\n\n'+''.join('- ['+v['title']+'](docs.html#'+k+'): '+v['desc']+'\n' for k,v in pages.items())+'\n## Static references\n\n- [MCP tools](library/agent-skill-references-tools.html)\n- [Local assistants](library/docs-assistants.html)\n- [Journey syntax](library/docs-journeys.html)\n- [Source projects](library/examples.html)\n- [Runner internals](library/docs-journey-internals.html)\n')
-
-with (out/'llms.txt').open('a') as f:f.write('\n- [Use installed agents for compilation and runtime](local-agents.md)\n- [Checkout source](assets/checkout.yaml) · [Store context](assets/maxomart.md) · [Reviewed lock](assets/checkout.lock.yaml)\n- [Forest test](assets/forest.yaml)\n- [Compiled reservation and live cover check](assets/forest-agent.yaml)\n')
-
-# Keep long-form references readable without client-side JavaScript.
 library=out/'library'
 library.mkdir()
 revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=mp,text=True).strip()
@@ -152,8 +146,20 @@ a{{color:#d4fc46;text-underline-offset:4px}}header{{padding:22px 0;border-bottom
 h1,h2,h3{{letter-spacing:-.03em;line-height:1.15;margin:1.5em 0 .6em}}pre,table{{display:block;overflow:auto;background:#181e18;padding:1em;border-radius:12px;font-size:14px}}code{{color:#daeac4}}td,th{{text-align:left;padding:.6em;border-bottom:1px solid #454841}}img{{max-width:100%}}
 </style><header><a href="../">MiniPerf.io</a><a href="../docs.html">Guides</a><a href="./">Reference</a></header>
 <main>{body}</main></html>''')
-def anchor(name):
-    return '<li><a href="'+links[name]+'">'+esc(name)+'</a></li>'
+groups={
+    'AI and browser journeys':'journeys runtime-assertion local-agents inference-providers',
+    'CLI and MaxoPerf':'distribution terminal cli-boundaries maxoperf live-control',
+    'SDK and agents':'README SKILL assistants tools',
+    'Engine and schemas':'journey-internals schemas functional-capabilities executors native-tools remote',
+    'Load tests and converters':'converters url-shorthand jmeter-csv jmeter-grpc gatling-generated dotnet-load testng-source apiritif-expressions',
+    'Results and monitoring':'results replay-jmeter-evidence phantom-phout vegeta monitoring-graphite monitoring-server-agent',
+    'Services':'services services-pip-install services-proxy-recorder services-unpacker',
+}
+catalog=[]
+def category(name):
+    if name.startswith('examples/'):
+        return 'Example projects and flows' if name.endswith(('.yaml','.yml')) else 'Example code and fixtures'
+    return next((label for label,keys in groups.items() if Path(name).stem in keys.split()),'More references')
 for name,file in links.items():
     text=(mp/name).read_text()
     if name.endswith('.md'):
@@ -168,6 +174,41 @@ for name,file in links.items():
         body=re.sub('href="([^"]+)"',rewrite,body)
     else:
         body='<h1>'+esc(name)+'</h1><pre>'+esc(text)+'</pre>'
-    reference(library/file,name,body)
-for key,title,items in [('examples','Example sources',tracked('examples')),('index','MiniPerf reference',sources)]:
-    reference(library/(key+'.html'),title,'<h1>'+title+'</h1><ul>'+''.join(map(anchor,items))+'</ul>')
+    heading=re.search(r'^# (.+)$',text,re.M) if name.endswith('.md') else None
+    title=heading[1].strip() if heading else name.removeprefix('examples/')
+    if name=='docs/functional-capabilities.json':title='Functional executor capabilities'
+    if name=='packages/sdk/README.md':title='MiniPerf extension SDK'
+    catalog.append(dict(title=title,source=name,group=category(name),href='library/'+file))
+    reference(library/file,title,body)
+
+def collection(examples):
+    title='Example sources' if examples else 'Developer library'
+    entries=[row for row in catalog if not examples or row['source'].startswith('examples/')]
+    intro='Download the complete projects to keep fixtures beside each test.' if examples else 'Find a guide, inspect the engine or open an example. Start with the quickstart for your first run.'
+    body=f'''<h1>{title}</h1><p>{intro}</p>
+    <p><a href="../docs.html#start">Quickstart</a> · <a href="../assets/miniperf-examples.zip" download>Download examples</a> · <a href="../llms.txt">Agent index</a></p>
+    <input type="search" aria-label="Search library" placeholder="Search by topic, title or filename" hidden>
+    <p role="status">{len(entries)} entries</p>'''
+    for label in [*groups,'More references','Example projects and flows','Example code and fixtures']:
+        rows=[row for row in entries if row['group']==label]
+        if not rows:continue
+        body+='<section><h2>'+esc(label)+'</h2>'
+        for row in sorted(rows,key=lambda r:r['title'].casefold()):
+            name=row['source']
+            body+=f'''<a data-source="{esc(name)}" href="{links[name]}">{esc(row['title'])}<small>{esc(name)}</small></a>'''
+        body+='</section>'
+    body+=Path('library.template').read_text()
+    reference(library/('examples.html' if examples else 'index.html'),title,body)
+collection(False)
+collection(True)
+out.joinpath('docs.html').write_text(Path('docs.template').read_text().replace('___CATALOG___',json.dumps(catalog).replace('<','\\u003c')).replace('___PAGES___',json.dumps(pages).replace('</','<\\/')))
+out.joinpath('llms.txt').write_text('# MiniPerf\n\n> Local performance and functional tests. Compile intent, inspect actions, replay the frozen plan. Live AI evaluation can vary.\n\nInstall with npm install -g @maxoperf/miniperf. Check miniperf --version and miniperf --help before using preview commands. Review external tools, costs, targets and data access with the user before execution. Never include secret values in YAML.\n\n'+''.join('- ['+v['title']+'](docs.html#'+k+'): '+v['desc']+'\n' for k,v in pages.items())+'\n## Static references\n\n- [MCP tools](library/agent-skill-references-tools.html)\n- [Local assistants](library/docs-assistants.html)\n- [Journey syntax](library/docs-journeys.html)\n- [Source projects](library/examples.html)\n- [Runner internals](library/docs-journey-internals.html)\n')
+
+with (out/'llms.txt').open('a') as f:f.write('\n- [Use installed agents for compilation and runtime](local-agents.md)\n- [Checkout source](assets/checkout.yaml) · [Store context](assets/maxomart.md) · [Reviewed lock](assets/checkout.lock.yaml)\n- [Forest test](assets/forest.yaml)\n- [Compiled reservation and live cover check](assets/forest-agent.yaml)\n')
+
+# Keep long-form references readable without client-side JavaScript.
+
+with (out/'llms.txt').open('a') as index:
+    index.write('\n## Complete library\n')
+    for row in catalog:
+        index.write(f"- [{row['title']}]({row['href']}) ({row['group']})\n")
