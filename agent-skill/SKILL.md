@@ -321,6 +321,9 @@ with the reviewed hash from `project_manifest`. Keep the whole results directory
 If the remote project changes, preview `upload-results` with `at` set to the original
 revision. Never remove the pin to bypass a mismatch. Results remain external.
 
+Use `cloud_sources` with `--allow-cloud` to find revisions of the configured name.
+A restore creates a new sequence with the original revision. Choose the exact hash for review.
+
 Use `cloud_compile` with `--allow-cloud --allow-writes` to preview generation
 for an uploaded source revision. Supply `revision`, `testId`, a new `output` name,
 `maxCalls` and a fresh `key`. Show the destination and call limit to the user.

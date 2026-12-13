@@ -1,4 +1,6 @@
-import {managedReceipt,captureStatus} from '../schemas/mcp-cloud.js';
+import {cloudCompile} from './cloud-compile.js';
+import {cloudSources} from './cloud-sources.js';
+import {managedReceipt,captureStatus,cloudCompileSelection} from '../schemas/mcp-cloud.js';
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
@@ -137,10 +139,35 @@ function requestKey(key:unknown):asserts key is string {
     throw Error('Supply --key with 8 to 128 letters, digits, underscores or dashes. Reuse it for retries.');
 }
 
+export type ManagedCompilation=z.infer<typeof cloudCompileSelection>;
+export type ManagedGenerationApproval={confirm:string;authorizeGeneration:true};
+
 /** Scope a session to a trusted MaxoPerf destination, independent of review file contents. */
 export function managedJourneys(scope:ManagedScope,signal?:AbortSignal) {
   const {origin,account,project,name,tokenEnv}=scope;
-  return client(cloudTarget({origin,account,project,name,'token-env':tokenEnv},signal));
+  const destination={origin,account,project,name,'token-env':tokenEnv};
+  const operations=client(cloudTarget(destination,signal));
+  async function sources(){
+    const history=await cloudSources(destination,signal);
+    return history.sources.filter(source=>source.name===name);
+  }
+  async function previewCompilation(input:ManagedCompilation){
+    const plan=await cloudCompile(destination,input,'preview',signal);
+    const confirm=createHash('sha256').update(JSON.stringify(['miniperf-compile-v1',plan])).digest('hex');
+    return {...plan,confirm};
+  }
+  async function compile(input:ManagedCompilation,approval:ManagedGenerationApproval){
+    // Use the parsed copy on both sides of the await. Never submit mutable caller data after review.
+    const selection=cloudCompileSelection.parse(input);
+    const plan=await previewCompilation(selection);
+    if(approval?.authorizeGeneration!==true||approval.confirm!==plan.confirm)
+      throw Error('Approve the exact source revision, destination, test, request key and compiler call limit.');
+    return cloudCompile(destination,selection,'apply',signal);
+  }
+  function compilationStatus(input:ManagedCompilation){
+    return cloudCompile(destination,input,'status',signal);
+  }
+  return {...operations,sources,previewCompilation,compile,compilationStatus};
 }
 
 function client({destination,submit,cancelRun}:Cloud) {

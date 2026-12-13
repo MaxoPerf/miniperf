@@ -250,6 +250,7 @@ async function agent(t,setup,settings={}){
   const transport=new StdioClientTransport({command:process.execPath,args,cwd:root,env:{PATH:process.env.PATH,CLOUD_TOKEN:token,PASS:secret},stderr:'pipe'});
   await client.connect(transport);
   t.after(()=>client.close());
+  await client.listTools();
   const call=async (name,args,denied=false)=>{
     const result=await client.callTool({name,arguments:{schemaVersion:'1.0.0',...args}});
     assert.doesNotMatch(JSON.stringify(result),/only-authenticated|not-for-the-cloud|private-response|shop\.yaml|X-Auth|private-model-response/);
@@ -276,10 +277,41 @@ test('MCP cloud access requires a startup destination and independent write perm
   const names=async client=>(await client.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('cloud_'));
   assert.deepEqual(await names((await agent(t,setup,{cloud:false})).client),[]);
   const {client,preview,call}=await agent(t,setup,{write:false});
-  assert.deepEqual(await names(client),['cloud_preview','cloud_status','cloud_compile_status']);
+  assert.deepEqual(await names(client),['cloud_preview','cloud_status','cloud_compile_status','cloud_sources']);
   assert.equal((await preview()).previewId,undefined);
   await call('cloud_preview',{action:'push',path:'miniperf.yaml',origin:'http://elsewhere.test'},true);
   assert.deepEqual(setup.state.calls.map(c=>c.method),['GET']);
+});
+
+test('MCP cloud_sources returns only the configured name, newest first and without source contents',async t=>{
+  const setup=await fixture(t);
+  const {state}=setup;
+  const {client,call,prompts}=await agent(t,setup,{write:false});
+  const tool=(await client.listTools()).tools.find(tool=>tool.name==='cloud_sources');
+  assert.equal(tool.annotations.readOnlyHint,true);
+  for(const args of [{name:'other'},{project:'other'},{apply:true},{schemaVersion:'1.1.0'}])
+    await call('cloud_sources',args,true);
+  assert.equal(state.calls.length,0);
+  const newest={name:'e2e',revision:'a'.repeat(64),sequence:3,createdAt:'2026-12-13T10:00:00.000Z'};
+  const other={name:'E2E',revision:'b'.repeat(64),sequence:2,createdAt:'2026-12-12T10:00:00.000Z'};
+  const old={name:'e2e',revision:'c'.repeat(64),sequence:1,createdAt:'2026-12-11T10:00:00.000Z'};
+  state.override=(req,res,send)=>send(200,{sources:[newest,other,old]});
+  assert.deepEqual(await call('cloud_sources',{}),{schemaVersion:'1.0.0',startsTest:false,sources:[newest,old]});
+  state.override=(req,res,send)=>send(200,{sources:[other]});
+  assert.deepEqual((await call('cloud_sources',{})).sources,[]);
+  state.override=(req,res,send)=>send(200,{sources:[{...newest,payload:'private-response'}]});
+  await call('cloud_sources',{},true);
+  state.override=(req,res,send)=>send(403,{detail:'private-response'});
+  await call('cloud_sources',{},true);
+  assert.equal(prompts.length,0);
+  assert.equal(state.calls.length,4);
+  for(const request of state.calls){
+    assert.equal(request.method,'GET');
+    assert.equal(request.path,'/v1/projects/proj-1/miniperf/sources/revisions');
+    assert.equal(request.headers.authorization,'Bearer '+token);
+    assert.equal(request.headers['x-account-id'],'account-1');
+    assert.equal(request.body,undefined);
+  }
 });
 
 test('MCP cloud compilation previews offline and requires exact human approval for each generation',async t=>{

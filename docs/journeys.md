@@ -1346,6 +1346,12 @@ Open **Local results** on the MaxoPerf project page to inspect totals, failures 
 
 ### Compile an uploaded source into a separate copy
 
+Project editors can list uploads and restores without downloading files. Unlike the name-scoped local MCP tool `cloud_sources`, the CLI lists the whole project. Results are newest first. Restoring an older revision creates a new sequence and preserves its hash.
+
+```bash
+node dist/cli.js cloud sources --origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" --token-env MAXOPERF_TOKEN --json
+```
+
 Use the Bash target above with a project containing [compile-on-run instructions](#compile-an-instruction-on-every-run). Supply its uploaded SHA256 revision and an existing test ID in the same project. Choose an unused output name and a fresh request key. Preview works offline.
 
 ```bash
@@ -1367,6 +1373,43 @@ node dist/cli.js cloud compile-status "${selection[@]}"
 ```
 
 For `pending` or `missing`, check again before taking action. For `failed`, investigate the reason before approving a new attempt with a fresh key. For `ready`, pull the returned name and revision into a new directory. Inspect the generated actions and locator order before registration. The source remains intact. Generation grants no runtime AI permission and starts no load.
+
+#### Review and compile with the Node SDK
+
+The named client lists only the configured project file. Select a reviewed revision by its full hash. Keep the selection and request key if the connection drops. This example separates preview, approval and recovery so a restart never implicitly repeats a generation request.
+
+```js
+import { managedJourneys } from '@maxoperf/miniperf';
+
+const client = managedJourneys({
+  origin: process.env.MAXOPERF_ORIGIN,
+  account: process.env.ACCOUNT_ID,
+  project: process.env.PROJECT_ID,
+  name: 'library',
+  tokenEnv: 'MAXOPERF_TOKEN'
+});
+const selection = {
+  revision: process.env.SOURCE_SHA,
+  testId: process.env.TEST_ID,
+  output: 'library-frozen',
+  maxCalls: 2,
+  key: 'library-compile-001'
+};
+if (process.env.ACTION === 'status') {
+  console.log(await client.compilationStatus(selection));
+} else if (process.env.ACTION === 'generate') {
+  // Obtain the digest from the person who approved the preview.
+  console.log(await client.compile(selection, {
+    confirm: process.env.APPROVED_DIGEST,
+    authorizeGeneration: true
+  }));
+} else {
+  console.table(await client.sources());
+  console.log(await client.previewCompilation(selection));
+}
+```
+
+Changing the destination, revision, test, output, budget or key invalidates the approval digest. A successful response names a frozen copy. Pull and inspect it before you authorize any load.
 
 ### Register and launch a managed revision
 
@@ -1898,7 +1941,22 @@ node dist/cli.js mcp --workspace "$PWD" --allow-cloud \
   --name library --token-env MAXOPERF_TOKEN
 ```
 
-This enables read-only comparisons. Add `--allow-writes` to enable `cloud_apply` and the local editing tools. Use a client that supports MCP form elicitation and shows the confirmation to a human. Access to cloud transfers and permission to run local HTTP tests are independent.
+This enables read-only comparisons. Add `--allow-writes` to enable `cloud_apply`, `cloud_compile` and the local editing tools. Use a client that supports MCP form elicitation and shows the confirmation to a human. Access to cloud transfers and permission to run local HTTP tests are independent.
+
+For [managed compilation](#compile-an-uploaded-source-into-a-separate-copy), call `cloud_sources` with `{"schemaVersion":"1.0.0"}` to see uploads and restores of the configured name. Preview with `cloud_compile`. Replace the revision and test ID below with values from the same project.
+
+```json
+{
+  "schemaVersion": "1.0.0",
+  "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "testId": "tst-0123456789",
+  "output": "library-frozen",
+  "maxCalls": 2,
+  "key": "library-compile-001"
+}
+```
+
+Adding `"apply": true` requests human approval for metered generation. After an interruption, send the original preview fields to `cloud_compile_status` without `apply`. Read-only sessions can check receipts. To review a ready copy, start a separate named session for the returned output or pull it with the CLI. These tools never launch a test.
 
 To [check a launch](#check-a-launch-without-starting-work), call `cloud_status` with `{"schemaVersion":"1.0.0","path":"library.review.json","key":"run-library-001"}`. Use the original private review file inside the workspace for the configured project. The tool returns `receipt.found` and, when available, `receipt.runId` and `receipt.status`. It needs only `--allow-cloud`. Request `schemaVersion` `1.1.0` to receive the optional `miniPerfCaptureStatus` alongside `receipt`. Version `1.0.0` omits this field.
 

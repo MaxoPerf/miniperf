@@ -3,7 +3,9 @@ import {z} from 'zod';
 import {checked,journeyBundle,restoreJourney} from './exchange.js';
 import {type externalReport,localReportSource} from './local-report.js';
 
-const help=`miniperf cloud push [project.yaml] [--apply --revision SHA256 --base new|PREVIOUS_SHA256 [--base-sequence N]]
+const help=`miniperf cloud sources --origin URL --account ID --project ID --token-env VARIABLE [--json]
+  List up to 1000 uploads and restores, newest first. Only revision metadata is returned.
+miniperf cloud push [project.yaml] [--apply --revision SHA256 --base new|PREVIOUS_SHA256 [--base-sequence N]]
 miniperf cloud pull [--at REVISION] [--apply --revision SHA256 --output NEW_DIRECTORY]
 miniperf cloud diff [project.yaml] [--at REVISION]
 miniperf cloud sync [project.yaml] [--direction push|pull] [same options as push or pull]
@@ -24,7 +26,7 @@ miniperf cloud run REVIEW.json --key REQUEST_ID [--apply --confirm SHA256 --auth
 miniperf cloud status REVIEW.json --key ORIGINAL_LAUNCH_KEY
 miniperf cloud cancel REVIEW.json --key ORIGINAL_LAUNCH_KEY [--mode graceful|kill] [--apply --confirm SHA256]
 
-Required for all commands
+Required for all commands except sources
   --origin URL --account ID --project ID --name NAME --token-env VARIABLE
 
 Journeys can combine public values, tunnels and runtime AI in one review.
@@ -57,11 +59,11 @@ class CloudError extends Error {}
 export type CloudScope=Required<Pick<Options,'origin'|'account'|'project'|'name'|'token-env'>>;
 type Submission='tests'|'runs'|'receipts'|'compilations'|'compilation-receipts';
 
-export function cloudDestination(v:Partial<CloudScope>) {
-  const {account,project,name,origin}=v;
+export function cloudProjectDestination(v:Partial<CloudScope>) {
+  const {account,project,origin}=v;
   const id=/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$/;
-  if(!account||!project||!name||!id.test(account)||!id.test(project)||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(name))
-    throw Error('Supply --account, --project and --name using valid identifiers.');
+  if(!account||!project||!id.test(account)||!id.test(project))
+    throw Error('Supply --account and --project using valid identifiers.');
   const url=origin && URL.canParse(origin)?new URL(origin):undefined;
   const loopback=url&&(['localhost','[::1]'].includes(url.hostname)||/^127\.\d+\.\d+\.\d+$/.test(url.hostname));
   if(!origin||!url||!/^https?:\/\/[^/\\?#@\s]+\/?$/i.test(origin)||
@@ -69,26 +71,37 @@ export function cloudDestination(v:Partial<CloudScope>) {
     throw Error('Provide --origin as an HTTPS origin or a loopback HTTP origin without credentials or paths.');
   const variable=v['token-env'];
   if(!variable||!/^[a-zA-Z_]\w*$/.test(variable)) throw Error('Supply --token-env with a valid environment variable name.');
-  return {origin:url.origin,account,project,name};
+  return {origin:url.origin,account,project};
 }
 
-export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSignal) {
-  if(v.at!==undefined&&!sha.safeParse(v.at).success) throw Error('Invalid selected revision.');
-  const destination=cloudDestination(v);
-  const {origin,project,name}=destination;
+export function cloudDestination(v:Partial<CloudScope>) {
+  const {name}=v;
+  if(!name||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(name))
+    throw Error('Supply --name using a valid identifier.');
+  return {...cloudProjectDestination(v),name};
+}
+
+type ProjectScope=Omit<CloudScope,'name'>;
+export function readSourceRevisions(scope:ProjectScope,signal?:AbortSignal) {
+  return projectRequest(scope,cloudProjectDestination(scope),signal)();
+}
+
+function projectRequest(v:Partial<CloudScope> & {at?:string},destination:ReturnType<typeof cloudProjectDestination> & {name?:string},signal?:AbortSignal) {
+  const {origin,project}=destination;
+  const history=destination.name===undefined;
   const token=process.env[v['token-env']!];
   if(!token||!/^[\x21-\x7e]+$/.test(token)) throw Error('Set the bearer token in the environment variable named by --token-env.');
-  const endpoint=origin+'/v1/projects/'+project+'/miniperf/'+name;
-  async function request(body?:unknown,report=false,post?:{action:Submission;key:string}|{action:'cancel';runId:string}) {
+  const endpoint=origin+'/v1/projects/'+project+'/miniperf/'+(destination.name??'sources/revisions');
+  return async function request(body?:unknown,report=false,post?:{action:Submission;key:string}|{action:'cancel';runId:string}) {
     const write=body!==undefined;
-    const max=write?65536:24*1024*1024;
+    const max=write?65536:history?512*1024:24*1024*1024;
     const compilation=post?.action==='compilations'||post?.action==='compilation-receipts';
     const timeout=compilation?175000:post?90000:30000;
     try {
       const target=post?.action==='cancel'?destination.origin+'/v1/runs/'+post.runId+'/cancel':
         post?.action==='runs'?destination.origin+'/v1/runs':
         post?destination.origin+'/v1/projects/'+project+'/miniperf/'+post.action:
-        endpoint+(report?'/reports':!write&&v.at?'?revision='+v.at:'');
+        endpoint+(report?'/reports':!history&&!write&&v.at?'?revision='+v.at:'');
       const response=await fetch(target,{
         method:post?'POST':write?'PUT':'GET',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(timeout),...(signal?[signal]:[])]),
         headers:{Authorization:'Bearer '+token,'X-Account-Id':destination.account,Accept:'application/json',
@@ -99,7 +112,7 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
       if(!response.ok) {
         await response.body?.cancel();
         if(post?.action==='cancel')throw new CloudError('Cancellation returned HTTP '+response.status+'. Check cloud status before retrying.');
-        if(!write&&response.status===404) return null;
+        if(!write&&!history&&response.status===404) return null;
         if(compilation&&response.status===409)throw new CloudError('Compilation conflict. Check the original key, source revision and output name with cloud compile-status.');
         if(compilation&&response.status>=500)throw Error();
         if(post?.action==='receipts'&&response.status===409)throw new CloudError('Receipt conflict. Use the original launch key and unchanged review.');
@@ -123,7 +136,7 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
       }
       const result:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
       if(!result || typeof result!=='object') throw Error();
-      if(compilation&&response.status!==200)throw Error();
+      if((compilation||history)&&response.status!==200)throw Error();
       if(post?.action==='cancel'&&response.status!==202)throw Error();
       if(post?.action==='receipts'){
         if(response.status!==200)throw Error();
@@ -146,7 +159,13 @@ export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSi
       throw new CloudError(write?'Cloud write unconfirmed. Verify the destination before retrying.':
         'Could not read the cloud response. Check the origin and server. Redirects are disabled.');
     }
-  }
+  };
+}
+
+export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSignal) {
+  if(v.at!==undefined&&!sha.safeParse(v.at).success) throw Error('Invalid selected revision.');
+  const destination=cloudDestination(v);
+  const request=projectRequest(v,destination,signal);
   async function read() {
     const result=await request();
     if(result===null){
@@ -205,6 +224,13 @@ export function manifest(bundle:Bundle) {
 export async function cloudCommand(args:string[]):Promise<number> {
   const {positionals:[action,path,...extra],values:v}=parse(args);
   if(!action||v.help){console.log(help);return 0;}
+  if(action==='sources'){
+    const allowed=['origin','account','project','token-env','json'];
+    const {origin,account,project,'token-env':variable}=v;
+    if(path!==undefined||!origin||!account||!project||!variable||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);
+    const {showSources}=await import('./cloud-sources.js');
+    return showSources({origin,account,project,'token-env':variable},!!v.json);
+  }
   const generation=['test','max-calls','authorize-generation'];
   if(action==='compile'||action==='compile-status'){
     const allowed=['origin','account','project','name','token-env','revision','test','output','max-calls','key','json',

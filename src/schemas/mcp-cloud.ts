@@ -45,7 +45,18 @@ const compileResult={
   revision:hash.optional(),reason:z.enum(['compile_failed','compile_timeout']).optional()
 };
 
+export const cloudSourceList=z.strictObject({
+  sources:z.array(z.strictObject({
+    name:cloudCompileSelection.shape.output,revision:hash,sequence:z.int().positive().max(1000),
+    createdAt:z.string().regex(z.regexes.datetime({}))
+  })).max(1000)
+});
+
 export const cloudSchemas={
+  cloud_sources:{
+    input:z.strictObject({...version}),
+    output:cloudSourceList.extend({...version,startsTest:z.literal(false)})
+  },
   cloud_compile:{
     input:compileInput.extend({apply:z.boolean().optional()}),
     output:z.strictObject({...compileResult,apply:z.boolean(),state:z.enum(['preview','pending','ready','failed'])})

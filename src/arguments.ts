@@ -28,6 +28,7 @@ export const helpText = `Usage: miniperf [options] [configs] [-aliases]
 Run performance tests from configuration files, URLs, scripts, or result files.
 
   miniperf cloud push|pull|diff|sync|upload-results  Exchange projects and external reports
+  miniperf cloud sources                   List uploaded and restored project revisions
   miniperf cloud compile|compile-status    Generate a separate frozen copy or check its receipt
   miniperf cloud cancel                    Preview and confirm cancellation of a reviewed run
   miniperf cloud status                    Check a reviewed run without starting work

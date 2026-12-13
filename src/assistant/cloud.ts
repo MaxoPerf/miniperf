@@ -71,13 +71,18 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
   let pending:{id:string;input:Request;key:string;expires:number}|undefined;
   let busy=false;
   server.server.onclose=()=>{session.abort();pending=undefined;previous?.();};
+  // A client that has discovered the tools validates any structuredContent against
+  // the success schema, even on an error. Preserve the safe error text separately.
+  function failure(error:string){
+    return {isError:true,content:response({error}).content};
+  }
   async function exclusive(operation:()=>Promise<object>){
-    if(busy)return {isError:true,...response({error:'A cloud operation is already pending.'})};
+    if(busy)return failure('A cloud operation is already pending.');
     busy=true;
     try{return response(await operation());}
     catch(error){
-      return {isError:true,...response({error:error instanceof ReviewError?error.message:
-        'Transfer unconfirmed. Verify the destination, permissions and workspace files before previewing again.'})};
+      return failure(error instanceof ReviewError?error.message:
+        'Transfer unconfirmed. Verify the destination, permissions and workspace files before previewing again.');
     }finally{busy=false;}
   }
   server.registerTool('cloud_preview',{
@@ -121,6 +126,23 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
       return receipt;
     } catch {
       throw new ReviewError('Compilation lookup failed. Check the original selection, key and access. No generation was requested.');
+    }
+  }));
+  server.registerTool('cloud_sources',{
+    description:'List uploaded and restored source revisions for the configured name only, newest first. Returns metadata from the latest 1000 project entries. Never downloads source, generates actions or starts a test.',
+    annotations:{readOnlyHint:true},
+    inputSchema:cloudSchemas.cloud_sources.input,outputSchema:cloudSchemas.cloud_sources.output
+  },async (_,extra)=>exclusive(async()=>{
+    const signal=AbortSignal.any([session.signal,extra.signal]);
+    try {
+      const {cloudSources}=await import('../journey/cloud-sources.js');
+      const {name,...project}=scope;
+      const {sources}=await cloudSources(project,signal);
+      signal.throwIfAborted();
+      // Project-wide discovery must not widen the MCP session's named destination.
+      return {sources:sources.filter(source=>source.name===name)};
+    } catch {
+      throw new ReviewError('Source lookup failed. Check the configured project and access.');
     }
   }));
   if(allowCancel)server.registerTool('cloud_cancel',{

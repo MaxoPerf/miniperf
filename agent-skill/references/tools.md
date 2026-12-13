@@ -266,6 +266,13 @@ Compare with the configured project without writing. Use push or diff with a wor
 Inputs · `schemaVersion*`, `action*`, `path*`, `at`
 <!-- contract 76d22d2d74ee8f1523f7c8f1f1bc94bbf03c55238c844d5478414f49f7b96e90 -->
 
+### `cloud_sources`
+
+List uploaded and restored source revisions for the configured name only, newest first. Returns metadata from the latest 1000 project entries. Never downloads source, generates actions or starts a test.
+
+Inputs · `schemaVersion*`
+<!-- contract a7c025186c29a88fb33f7031d477f8cc59cbaa285260c5acea2ce7a770bb65ff -->
+
 ### `cloud_status`
 
 Look up an existing managed run with its workspace review JSON and original launch key. Use schemaVersion 1.1.0 to include the saved capture decision when available. A missing receipt may still be pending. Never starts a test.

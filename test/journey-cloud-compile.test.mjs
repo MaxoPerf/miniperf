@@ -17,7 +17,7 @@ async function fixture(t){
   const server=createServer(async(req,res)=>{
     let bytes='';
     for await(const chunk of req) bytes+=chunk;
-    calls.push({path:req.url,headers:req.headers,method:req.method,body:JSON.parse(bytes)});
+    calls.push({path:req.url,headers:req.headers,method:req.method,body:bytes?JSON.parse(bytes):undefined});
     if(state.drop)return res.destroy();
     res.writeHead(state.status,{'content-type':'application/json'}).end(JSON.stringify(state.response));
   });
@@ -161,4 +161,34 @@ test('failed compilation returns a structured reason and a nonzero exit code',as
       return true;
     });
   }
+});
+
+test('managed SDK binds generation approval to the reviewed selection and destination and looks up receipts without a retry',async t=>{
+  const {managedJourneys}=await import('../dist/index.js');
+  const {state,scope}=await fixture(t);
+  const old=process.env[env];
+  process.env[env]=token;
+  t.after(()=>{if(old===undefined)delete process.env[env];else process.env[env]=old;});
+  const client=managedJourneys({...scope,tokenEnv:env});
+  const plan=await client.previewCompilation(selection);
+  assert.equal(plan.startsTest,false);
+  assert.match(plan.confirm,/^[a-f0-9]{64}$/);
+  const approval={confirm:plan.confirm,authorizeGeneration:true};
+  for(const change of [{revision:frozen},{output:'elsewhere'},{key:'new-key-123'},{maxCalls:4},{testId:'tst-0123456780'}])
+    await assert.rejects(client.compile({...selection,...change},approval),/Approve the exact/);
+  await assert.rejects(client.compile(selection,{confirm:plan.confirm}),/Approve the exact/);
+  await assert.rejects(managedJourneys({...scope,tokenEnv:env,name:'different'}).compile(selection,approval),/Approve the exact/);
+  assert.equal(state.calls.length,0);
+  const editable={...selection};
+  const generation=client.compile(editable,approval);
+  editable.maxCalls=99;
+  assert.equal((await generation).revision,frozen);
+  assert.equal((await client.compilationStatus(selection)).state,'ready');
+  assert.equal(state.calls[0].body.maxCalls,2);
+  assert.equal(state.calls[0].body.authorizeGeneration,true);
+  assert.equal(state.calls[1].body.authorizeGeneration,undefined);
+  const row={name:scope.name,revision,sequence:1,createdAt:'2026-12-01T10:00:00Z'};
+  state.response={sources:[row,{...row,name:'different'}]};
+  assert.deepEqual(await client.sources(),[row]);
+  assert.equal(state.calls.length,3);
 });
