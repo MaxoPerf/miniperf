@@ -198,3 +198,76 @@ for(const dependency of ['nested runtime lookup','project hook','another scenari
     await access(join(output,'local.mjs'));
   });
 }
+
+test('mixed freeze removes compiler-only declarations and keeps a shared MCP server and scheduled call',async t=>{
+  const {file,output,flow,signal,compileProvider}=await fixture(t);
+  const root=join(file,'..');
+  const doc=parse(await readFile(file,'utf8'));
+  const stock=parse(await readFile('examples/journey/mcp-tunnel.yaml','utf8'));
+  doc.tools={...stock.tools,local:{module:'private.mjs',functions:{find:{ai:true}}},
+    author:{mcp:'warehouse',functions:{select:{ai:true}}},
+    helper:{mcp:'private',functions:{pick:{ai:true}}}};
+  doc.mcp=stock.mcp;
+  doc.mcp.servers.private={command:'node',args:['author.mjs']};
+  for(const name of ['private.mjs','author.mjs'])await writeFile(join(root,name),'throw Error("offline")');
+  const shared=parse(await readFile(flow,'utf8'));
+  shared.steps[0].ai.tools=['local.find','author.select','helper.pick'];
+  await writeFile(flow,stringify(shared));
+  doc.scenarios.policy=stock.scenarios.policy;
+  await writeFile(file,stringify(doc));
+  await compileJourney(file,{signal,compileProvider,trustTools:true});
+  const original=previewJourneyBundle(file);
+  const preview=await previewJourneyFreeze(file);
+  assert.equal(preview.scheduledCalls,1);
+  assert.equal(preview.compilerNamespacesOmitted,3);
+  assert.equal(preview.compilerToolsOmitted,undefined);
+  assert.doesNotMatch(JSON.stringify(preview),/private|author|helper|warehouse/);
+  assert.deepEqual(await freezeJourney(file,output,preview.revision),preview);
+  const copy=parse(await readFile(join(output,preview.entry),'utf8'));
+  assert.deepEqual(copy.tools,stock.tools);
+  assert.deepEqual(Object.keys(copy.mcp.servers),['warehouse']);
+  assert.equal(copy.scenarios.shop.steps[0].ai.tools,undefined);
+  assert.deepEqual(copy.scenarios.policy.steps[2].ai.tools,['inventory.policy']);
+  assert.deepEqual(planJourney(join(output,preview.entry),{explain:true}).map(s=>s.tunnels),[[],['stock']]);
+  for(const name of ['private.mjs','author.mjs'])await assert.rejects(access(join(output,name)),{code:'ENOENT'});
+  assert.deepEqual(previewJourneyBundle(file),original);
+});
+
+test('frozen review binds exact MCP reads and separates provider evidence from worker reads',async t=>{
+  const {inspectFrozenPlan}=await import('../dist/journey/api.js');
+  const {file,signal}=await fixture(t);
+  const doc=parse(await readFile('examples/journey/mcp-tunnel.yaml','utf8'));
+  const inspect=async input=>{
+    await writeFile(file,stringify(input));
+    await compileJourney(file,{signal});
+    return inspectFrozenPlan(file,signal);
+  };
+  const initial=await inspect(doc);
+  assert.deepEqual(initial.permissions,['tools']);
+  assert.deepEqual(initial.mcpResources.reads,[{name:'inventory.policy',tunnel:'stock',version:'1.0.0',worker:2,evidence:0}]);
+  assert.match(initial.mcpResources.sha256,/^[a-f0-9]{64}$/);
+  assert.doesNotMatch(JSON.stringify(initial.mcpResources),/warehouse|books|\/mcp/);
+  const change=async mutate=>{
+    const alt=structuredClone(doc);
+    mutate(alt);
+    return (await inspect(alt)).mcpResources;
+  };
+  const evidence=await change(d=>d.scenarios.policy.steps.push({if:true,then:[
+    {ai:{instruction:'Check stock',mode:'runtime',tools:[{call:'inventory.policy'}]}}
+  ]}));
+  assert.equal(evidence.reads[0].evidence,1);
+  assert.notEqual(evidence.sha256,initial.mcpResources.sha256);
+  for(const alter of [
+    d=>d.mcp.servers.warehouse.path='/changed',
+    d=>d.tools.inventory.functions.policy.resource='warehouse://books/updated',
+    d=>d.mcp.servers.warehouse.expectedVersion='1.0.1'
+  ])assert.notEqual((await change(alter)).sha256,initial.mcpResources.sha256);
+  for(const alter of [
+    d=>delete d.mcp.servers.warehouse.expectedVersion,
+    d=>d.tools.inventory.functions.write={ai:true},
+    d=>d.mcp.servers.unused={command:'node'},
+    d=>d.scenarios.policy.steps[0].with={uri:'alternate'},
+    d=>d.scenarios.policy.steps.push({ai:{instruction:'Check',mode:'runtime',tools:['inventory.policy']}}),
+    d=>d.hooks={beforeRun:[{call:'inventory.policy'}]}
+  ])assert.equal(await change(alter),undefined);
+});

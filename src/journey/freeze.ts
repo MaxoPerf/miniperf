@@ -15,7 +15,8 @@ type Row=Record<string,unknown>;
 // Inherited instructions have already been joined in execution order by
 // resolveFlows. Flatten each invocation separately because two calls can
 // have different bindings, provider decisions and selected elements.
-function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,unknown>){
+function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,string[]>){
+  let scheduledCalls=0;
   const visit=(list:unknown[])=>{
     for(const step of list){
       if(!step||typeof step!=='object')continue;
@@ -31,8 +32,13 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
       if(!compiled)continue;
       delete ai.formInputs;
       delete ai.data;
-      if(compiled.some(action=>'call' in action))
-        throw Error('A scheduled tool call cannot become a reviewed browser action.');
+      if(compiled.length===1&&'call' in compiled[0]){
+        // Keep the exact grant and rebuild the native lock. A plain call
+        // would lose the scheduled argument check during frozen replay.
+        row.ai={...ai,mode:'auto'};
+        scheduledCalls++;
+        continue;
+      }
       const first=compiled[0];
       const action=compiled.every(item=>'assertText' in item)?'assert':
         compiled.length===1&&'type' in first?'type':'act';
@@ -46,6 +52,7 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
     }
   };
   visit(steps);
+  return scheduledCalls;
 }
 
 // Ignore source-only guidance references. The runtime sees their effective
@@ -82,8 +89,8 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     const scenarios=fields(project.scenarios,'scenarios');
     if(Object.keys(scenarios).some(name=>!plans.some(plan=>plan.name===name)))
       throw Error('Include every scenario in execution before freezing the project.');
-    const compilerGrants=new Map<Row,unknown>();
-    let instructions=0,actions=0;
+    const compilerGrants=new Map<Row,string[]>();
+    let instructions=0,actions=0,scheduledCalls=0;
     const expected=new Map<string,unknown[]>();
     for(const plan of plans){
       if(expected.has(plan.name))continue;
@@ -93,22 +100,46 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
       expected.set(plan.name,comparable(resolved));
       instructions+=pins.size;
       for(const list of pins.values())actions+=list.length;
-      pinSteps(plan.steps,pins,compilerGrants);
+      scheduledCalls+=pinSteps(plan.steps,pins,compilerGrants);
       plan.scenario.steps=plan.steps;
       delete plan.scenario.flowSnapshot;
       delete plan.scenario.directives;
       delete plan.scenario.instructions;
     }
-    if(!instructions)throw Error('No generated browser actions to pin. Compile the full project first.');
-    // Evaluate the pinned copy across every scenario, including nested branches
-    // and hooks. Keep the complete registry if any execution still needs it.
-    const compilerToolsOmitted=compilerGrants.size>0&&!plans.some(({scenario})=>
-      referencedToolNamespaces(project,scenario,scenario.steps as unknown[]).size>0);
+    if(!instructions)throw Error('No generated browser actions or scheduled calls to freeze. Compile the full project first.');
+    // Resolve every invocation before pruning. Hooks, other scenarios and
+    // scheduled calls can share a namespace or server with the compiler.
+    const retained=new Set(plans.flatMap(({scenario})=>
+      [...referencedToolNamespaces(project,scenario,scenario.steps as unknown[])]));
+    const compilerToolsOmitted=compilerGrants.size>0&&!retained.size;
+    let compilerNamespacesOmitted=0;
     if(compilerToolsOmitted){
       delete project.tools;
       delete project.mcp;
-    }else{
-      for(const [ai,grants] of compilerGrants)ai.tools=grants;
+    }else if(compilerGrants.size){
+      const declarations=fields(project.tools,'tools');
+      const removedServers=new Set<string>();
+      for(const [ai,grants] of compilerGrants){
+        const shared=grants.filter(name=>retained.has(name.split('.')[0]));
+        if(shared.length)ai.tools=shared;
+        for(const grant of grants){
+          const name=grant.split('.')[0];
+          if(retained.has(name)||!Object.hasOwn(declarations,name))continue;
+          const tool=declarations[name];
+          if(tool&&typeof tool==='object'&&'mcp' in tool&&typeof tool.mcp==='string')
+            removedServers.add(tool.mcp);
+          delete declarations[name];
+          compilerNamespacesOmitted++;
+        }
+      }
+      for(const tool of Object.values(declarations))
+        if(tool&&typeof tool==='object'&&'mcp' in tool&&typeof tool.mcp==='string')
+          removedServers.delete(tool.mcp);
+      if(removedServers.size){
+        const servers=fields(fields(project.mcp,'mcp').servers,'mcp.servers');
+        for(const name of removedServers)delete servers[name];
+        if(!Object.keys(servers).length)delete project.mcp;
+      }
     }
     delete project.directives;
     delete project.instructions;
@@ -134,9 +165,29 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     const frozenRevision=frozen.summary.revision;
     if(journeyBundle(input).summary.revision!==revision)throw Error('Project revision changed during freeze.');
     if(write)await restoreJourney(frozen,resolve(write.output),frozenRevision);
-    return {entry,revision,instructions,actions,frozenRevision,...(compilerToolsOmitted?{compilerToolsOmitted:true}:{})};
+    const resources=inspection.mcpResources;
+    return {entry,revision,instructions,actions,frozenRevision,
+      ...(resources?{resourceReview:{
+        sha256:resources.sha256,
+        worker:resources.reads.reduce((sum,read)=>sum+read.worker,0),
+        evidence:resources.reads.reduce((sum,read)=>sum+read.evidence,0)
+      }}:{}),
+      ...(scheduledCalls?{scheduledCalls}:{}),
+      ...(compilerNamespacesOmitted?{compilerNamespacesOmitted}:{}),
+      ...(compilerToolsOmitted?{compilerToolsOmitted:true}:{})};
   }finally{await rm(dir,{recursive:true,force:true});}
 }
 
 export function previewJourneyFreeze(file:string){return snapshot(file);}
 export function freezeJourney(file:string,output:string,revision:string){return snapshot(file,{output,revision});}
+
+// Keep agent confirmations and CLI previews on the same bounded allowlist.
+export function freezeReceipt(result:Awaited<ReturnType<typeof snapshot>>){
+  const {revision,entry,frozenRevision,instructions,actions,compilerToolsOmitted,
+    compilerNamespacesOmitted,scheduledCalls,resourceReview}=result;
+  return {revision,entry,frozenRevision,instructions,actions,
+    ...(compilerToolsOmitted?{compilerToolsOmitted}:{}),
+    ...(compilerNamespacesOmitted?{compilerNamespacesOmitted}:{}),
+    ...(scheduledCalls?{scheduledCalls}:{}),
+    ...(resourceReview?{resourceReview}:{})};
+}

@@ -278,11 +278,10 @@ export async function exchangeCommand(args:string[]){
     for(const token of tokens)
       if(token.kind==='option'&&!allowed.delete(token.rawName)) throw Error(help);
     if(path?.trim()===''||output?.trim()===''||revision&&!/^[a-f0-9]{64}$/.test(revision)) throw Error(help);
-    const {previewJourneyFreeze,freezeJourney}=await import('./freeze.js');
+    const {previewJourneyFreeze,freezeJourney,freezeReceipt}=await import('./freeze.js');
     const result=output&&revision?await freezeJourney(path??entry,output,revision):
       await previewJourneyFreeze(path??entry);
-    const {revision:input,entry:file,instructions,actions,frozenRevision,compilerToolsOmitted}=result;
-    console.log(JSON.stringify({revision:input,entry:file,instructions,actions,frozenRevision,compilerToolsOmitted},null,values.json?0:2));
+    console.log(JSON.stringify(freezeReceipt(result),null,values.json?0:2));
     return 0;
   }
   if(action==='diff'&&path&&!output){

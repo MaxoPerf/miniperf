@@ -86,7 +86,7 @@ function checkShared(action:string,spec:Fields) {
 // Shared by the executor and the offline package inspector. Only examine
 // compiled actions here. Never resolve credentials, import tools or launch a driver.
 export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
-  options:{trustTools?:boolean;evaluator:boolean;workers:number;coordinated?:boolean}) {
+  options:{trustTools?:boolean;evaluator:boolean;workers:number;coordinated?:boolean;inspectToolStep?:(step:Fields)=>void}) {
   const predicates=new Map<Fields,ReturnType<typeof condition>>();
   const sharedSteps=new Map<Fields,string>();
   const total=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
@@ -115,6 +115,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
           requireTrust('browser-actions','Review browser files and scripts before enabling --trust-tools');
         scriptAccess(s);
         if(s.hooks) permissions.add('hooks');
+        if(s.ai!==undefined||s.call!==undefined)options.inspectToolStep?.(s);
         if(requiresBrowser(s)) browserUsers.add(plan);
         validateHooks(s.hooks,s.transaction!==undefined?'transaction':
           s.repeat!==undefined||s['for-each']!==undefined?'loop':s.if!==undefined?'branch':'step');

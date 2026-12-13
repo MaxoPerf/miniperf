@@ -1,3 +1,4 @@
+import {resourceReview} from './resource-review.js';
 import {prepareDatasets} from './variables.js';
 import {runtimeInstruction,runtimeNode} from './runtime-step.js';
 import type {LiveReceipt} from './runtime-step.js';
@@ -102,7 +103,11 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
   const estimates=plans.map(estimateRuntime);
   await prepare(bundle,{signal,frozen:true});
   // Record the permissions an actual run would need. No providers or tools are created.
-  const {total,sharedSteps,permissions,browserUsers}=checkProject(bundle,{workers:1,trustTools:true,evaluator:true});
+  const review=resourceReview();
+  const {total,sharedSteps,permissions,browserUsers}=checkProject(bundle,{
+    workers:1,trustTools:true,evaluator:true,inspectToolStep:review.visit
+  });
+  const mcpResources=review.inspect(project,permissions);
   prepareDatasets(project,bundle.root,plans);
   // The broker receives reviewed instructions only. Type values and read
   // destinations are resolved by the worker from the same frozen revision.
@@ -132,7 +137,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
   // Keep the independent limit for older callers. Only a certified shared
   // supervisor may use the additional capacity, never an unbound partition.
   const coordinated=requirement.coordination&&!localOnly&&ceiling>1&&!executions.some(e=>e.runtime);
-  return {version:1 as const,...requirement,executions,users:total,permissions,decisionBudget:sharedBudget(estimates),
+  return {version:1 as const,...requirement,executions,users:total,permissions,...(mcpResources?{mcpResources}:{}),decisionBudget:sharedBudget(estimates),
     maxWorkers:localOnly||requirement.coordination?1:ceiling,
     ...(coordinated?{coordinatedMaxWorkers:ceiling}:{})};
 }

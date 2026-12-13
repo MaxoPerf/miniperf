@@ -136,3 +136,35 @@ test('freeze approval identifies compiler-only exclusions without disclosing too
   assert.doesNotMatch(JSON.stringify({messages,result,review}),privateText);
   await assert.rejects(readFile(join(workspace,'release','private-locator.mjs')),{code:'ENOENT'});
 });
+
+test('CLI and local MCP report scheduled calls and partial exclusions without exposing tool configuration',async t=>{
+  const {workspace,file}=await fixture(t);
+  const doc=JSON.parse(source);
+  const stock=parse(await readFile('examples/journey/mcp-tunnel.yaml','utf8'));
+  doc.tools={...stock.tools,private:{module:'private-locator.mjs',functions:{lookup:{ai:true}}}};
+  doc.mcp=stock.mcp;
+  doc.scenarios.policy=stock.scenarios.policy;
+  doc.scenarios.shop.steps[0].ai={instruction:'Choose private-product',tools:['private.lookup']};
+  await writeFile(join(workspace,'private-locator.mjs'),'throw Error("offline")');
+  await writeFile(file,JSON.stringify(doc));
+  await compileJourney(file,{signal:t.signal,trustTools:true,compileProvider:{compile:async()=>[{click:{css:'#private-locator'}}]}});
+  const messages=[];
+  const client=await connect(t,workspace,async message=>{messages.push(message);return true;});
+  const review=await client.callTool({name:'project_freeze_preview',arguments:{path}});
+  assert.equal(review.isError,undefined);
+  const preview=JSON.parse(review.content[0].text);
+  assert.equal(preview.compilerNamespacesOmitted,1);
+  assert.equal(preview.scheduledCalls,1);
+  assert.match(preview.resourceReview.sha256,/^[a-f0-9]{64}$/);
+  assert.equal(preview.resourceReview.worker,2);
+  assert.equal(preview.resourceReview.evidence,0);
+  const {execFileSync}=await import('node:child_process');
+  const cli=JSON.parse(execFileSync(process.execPath,['dist/cli.js','project','freeze',file,'--json']));
+  assert.deepEqual(cli,preview);
+  const result=await client.callTool({name:'project_freeze',arguments:{path,revision:preview.revision,output:'release'}});
+  assert.deepEqual(JSON.parse(result.content[0].text),{...preview,output:'release'});
+  assert.match(messages[0],/scheduledCalls/);
+  assert.match(messages[0],/compilerNamespacesOmitted/);
+  assert.doesNotMatch(JSON.stringify({messages,result,review}),/private-|warehouse|inventory/);
+  await assert.rejects(readFile(join(workspace,'release','private-locator.mjs')),{code:'ENOENT'});
+});

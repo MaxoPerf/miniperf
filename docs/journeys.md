@@ -2484,7 +2484,28 @@ miniperf run reviewed/compile-on-run.yaml --frozen --project-revision "$FROZEN_R
 
 If your local compiler used an MCP server or a project module, look for `compilerToolsOmitted: true` in the freeze preview. MiniPerf removes compiler grants, the tool registry and MCP configuration from the copy when no execution still references them. Files used only by the compiler stay on your machine. The original keeps its grants so you can compile again.
 
-A direct tool call, a hook that calls a tool or a runtime lookup keeps the registry in the copy. A scheduled tool call cannot become a pinned browser action. Check `plan.permissions` in the frozen inspection before requesting a managed run. The current managed path requires an empty list. Always review the copied instructions, generated actions and other assets for sensitive data before upload.
+If replay still needs tools, `compilerNamespacesOmitted` counts the compiler-only namespaces removed. MiniPerf keeps declarations needed by direct calls, scheduled calls, hooks and runtime lookups, including servers shared by multiple namespaces. Review the copied instructions, generated actions and other assets for sensitive data before upload.
+
+#### Review a scheduled MCP call
+
+Try the [tunnel project](../examples/journey/mcp-tunnel.yaml) from the repository root. You can perform the entire review with the warehouse server stopped.
+
+```sh
+miniperf compile examples/journey/mcp-tunnel.yaml
+miniperf project freeze examples/journey/mcp-tunnel.yaml --json
+```
+
+Expect `scheduledCalls: 1`. The `Call inventory.policy` instruction stays in the copy with its exact grant and a new native lock. The server will run at execution time. Check the preview and set `INPUT_REVISION` and `FROZEN_REVISION` from its two revision fields.
+
+```sh
+miniperf project freeze examples/journey/mcp-tunnel.yaml --output stock-copy --revision "$INPUT_REVISION"
+miniperf project pack stock-copy/mcp-tunnel.yaml --output stock.json --revision "$FROZEN_REVISION"
+miniperf project inspect stock.json --frozen --revision "$FROZEN_REVISION" --json
+```
+
+The preview's `resourceReview.sha256` should match `plan.mcpResources.sha256`. Inspect the names and aliases in `plan.mcpResources.reads`. For this example, `worker` is 2 because one direct step and one scheduled step read the same policy. `evidence` is 0 because neither sends the result to an AI evaluator. These counts describe the expanded steps. Loops, branches and virtual users can change how often they run.
+
+MiniPerf only produces this summary for a closed set of fixed, versioned tunnel resources. Optional model calls, hooks, other tool types or unused declarations can prevent it. An absent summary tells you nothing about whether the project needs tools. Always check `plan.permissions`. This example still requires `tools` and a trusted local binding. Managed admission currently requires an empty permission list. Follow the [local replay guide](#bind-an-mcp-server-through-a-tunnel) using the copy to execute the two reads.
 
 Use the new revision when transferring the copy to MaxoPerf. The original still compiles on each run. Packing and inspection are local. Hosted admission checks the release, permissions and bindings separately.
 
@@ -2501,7 +2522,7 @@ console.log(copy.frozenRevision);
 
 MiniPerf validates the complete lock, expands each flow call separately and writes ordered `ai.compiled` arrays. Effective guidance stays with each instruction. The copy has a new lock and standalone steps. Keep the original to edit shared flows, preserve comments or recompile later. Runtime AI remains active with its inactive alternatives and still needs an evaluator. Freezing never runs a test, sends a prompt or grants tool access.
 
-Use a new directory and include every scenario in the execution list. Recompile the full project after a partial compile or a change to the source, dataset or flow. The export stops on a damaged lock, a scheduled AI tool call or any difference between reviewed and replayed actions. Keep files private because they can contain instructions and literal values.
+Use a new directory and include every scenario in the execution list. Recompile the full project after a partial compile or a change to the source, dataset or flow. The export stops on a damaged lock or any difference between reviewed and replayed actions. Keep files private because they can contain instructions and literal values.
 
 ### Switch a reviewed step to runtime
 

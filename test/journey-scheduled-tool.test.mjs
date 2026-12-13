@@ -146,3 +146,25 @@ test('a pinned stdio resource can be read directly and scheduled with no argumen
   await writeFile(file,example.replace('Call inventory.policy','Call inventory.policy with {"uri":"other"}'));
   await assert.rejects(compileJourney(file,settings),/declared scalar/);
 });
+
+test('freeze preserves an exact scheduled call offline and verifies its lock before replay',async t=>{
+  const {previewJourneyFreeze,freezeJourney}=await import('../dist/index.js');
+  const {file,log,ai,write,settings}=await fixture(t);
+  ai.mode='compile-on-run';
+  await write();
+  await compileJourney(file,{signal:t.signal});
+  const preview=await previewJourneyFreeze(file);
+  const dir=join(file,'..','reviewed');
+  assert.equal(preview.scheduledCalls,1);
+  assert.deepEqual(await freezeJourney(file,dir,preview.revision),preview);
+  await assert.rejects(readFile(log),{code:'ENOENT'});
+  const copy=join(dir,preview.entry);
+  const saved=join(dir,'calls');
+  await assert.rejects(runJourney(copy,{...settings,frozen:true}),/trust-tools/);
+  await assert.rejects(readFile(saved),{code:'ENOENT'});
+  await runJourney(copy,{...settings,trustTools:true,frozen:true});
+  assert.equal(await readFile(saved,'utf8'),'other\nbook\n');
+  await writeFile(copy,(await readFile(copy,'utf8')).replace('book','other'));
+  await assert.rejects(runJourney(copy,{...settings,trustTools:true,frozen:true}),/stale|frozen|lock/i);
+  assert.equal(await readFile(saved,'utf8'),'other\nbook\n');
+});

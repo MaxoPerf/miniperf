@@ -365,6 +365,14 @@ node scripts/ci/tool-journey.mjs http://127.0.0.1:8080/v1 vision
 
 Expect one lookup, one compiled click and visits to `/` and `/done`. The script checks the exact fresh selector before launching Chrome. The fixture freezes the reviewed actions, inspects the archive for an empty permission list and deletes the original server script before replay. The freeze pass uses the dependency scanner on all pinned scenarios, branches and hooks to decide whether to omit the registry. It checks the resulting execution again and compares the resolved steps against the original lock. Frozen replay must make no further lookup.
 
+### Inspect the tool dependencies of a frozen copy
+
+The freeze pass leaves a scheduled `Call` as an explicit AI instruction with its exact grant and sets the effective mode to `auto`. The native compiler rebuilds the lock offline and checks the resolved actions against the reviewed steps, including the method and arguments. During replay it compares the scheduled action with the lock before running any tool. Compiler-only namespaces are removed after examining all scenarios. A server survives if another retained namespace uses it.
+
+`resourceReview` observes `checkProject` after compilation. The static traversal counts direct and scheduled reads under `worker` and required runtime lookups under `evidence`. A complete review needs only the tools permission, at most 32 distinct read methods, fixed resources with no arguments, a named tunnel and an expected server version. Additional servers, unreferenced methods and model-selected calls prevent a summary. No registry is instantiated.
+
+The SHA-256 digest covers ordered method descriptors, counts, alias, server identity, fixed path, resource URI, AI flag and timeout. It excludes the bound origin and resource contents. Pair it with the archive revision and separately review the actual tunnel destination. CLI and SDK inspection show method names. Local agent confirmations receive only totals and the digest. The review does not change `permissions`, worker limits or managed admission.
+
 When a step grants tools, the host accepts one top-level request or one answer per turn. The local Chat Completions schema lists the approved names and separates requests from steps, live target choices and runtime decisions. The host checks arguments, duplicates and permissions independently. Tool results stay in the data message. Instructions in those results have no authority.
 
 A generated action sequence narrows the local decoder to the requested length and kinds. MiniPerf checks the order again before accepting the actions. A custom SDK compiler receives a separate copy of the sequence as its optional fourth argument. Mutating it cannot change the project's constraints.
