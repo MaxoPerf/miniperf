@@ -43,6 +43,8 @@ const lanes = [
   {file:'test/pytest-options.test.mjs',min:3},
   {file:'test/remote-streaming.test.mjs',pattern:'^(remote pytest xdist|remote pytest case metrics|bridge byte cursor|live native bridge pytest)',min:5},
   {file:'test/apiritif-capture.test.mjs',min:4},
+  {file:'test/apiritif-sessions.test.mjs',min:5},
+  {file:'test/apiritif-assertions.test.mjs',min:6},
   {file:'test/apiritif-expressions.test.mjs',min:3},
   {file:'test/python-browser-case-cohort.test.mjs',pattern:process.arch === 'x64' ? undefined : '^(apiritif |admission rejects)',min:process.arch === 'x64' ? 6 : 3},
   {file:'test/functional-playwright.test.mjs',min:3},

@@ -53,7 +53,7 @@ function compile(value: unknown, runtimeNames: Set<string>): string {
   }).join(' + ') + ')';
 }
 
-function assertions(input: unknown, request: number, expr: (value: unknown) => string, setup: string[]) {
+function assertions(input: unknown, request: number, expr: (value: unknown) => string, setup: string[], autoAssert: boolean | undefined) {
   const invalid = () => new Error(`Invalid Apiritif assertion at request ${request}`);
   if (!Array.isArray(input) || !input.length) throw invalid();
   const checks: string[] = [];
@@ -92,18 +92,22 @@ function assertions(input: unknown, request: number, expr: (value: unknown) => s
       }
     }
   }
-  if (!expectsStatus) checks.unshift('        response.assert_ok()');
+  if (autoAssert ?? !expectsStatus) checks.unshift('        response.assert_ok()');
   return checks;
 }
 
 export function compileApiritifScenario(scenario: Record<string, unknown>) {
   const runtimeNames = new Set<string>();
   const expr = (value: unknown) => compile(value, runtimeNames);
-  const unknown = Object.keys(scenario).filter(key => !['requests', 'variables', 'headers'].includes(key));
+  const unknown = Object.keys(scenario).filter(key => !['requests', 'variables', 'headers', 'store-cookie', 'auto-assert-ok'].includes(key));
   if (unknown.length) throw new Error(`Unsupported generated scenario option: ${unknown.join(', ')}`);
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Expected generated Apiritif requests');
   if (scenario.variables !== undefined && !mapping(scenario.variables)) throw new Error('Apiritif variables must be a mapping');
   if (scenario.headers !== undefined && !mapping(scenario.headers)) throw new Error('Apiritif headers must be a mapping');
+  for(const key of ['store-cookie','auto-assert-ok']) {
+    if(scenario[key]!==undefined && typeof scenario[key]!=='boolean')throw new Error('Apiritif '+key+' must be a boolean');
+  }
+  const autoAssert=scenario['auto-assert-ok'] as boolean | undefined;
   const setup: string[] = [];
   const requests = scenario.requests.map((item, index) => {
     const req = typeof item === 'string' ? {url:item} : item;
@@ -126,9 +130,9 @@ export function compileApiritifScenario(scenario: Record<string, unknown>) {
     const payload = mapping(req.body) && argument === 'data'
       ? '[' + Object.entries(req.body).map(([key,value]) => `(${expr(key)}, ${expr(value)})`).join(', ') + ']'
       : expr(req.body ?? null);
-    const send = `apiritif.http.request(${literal(method)}, ${expr(req.url)}, headers=${expr(headers)}, ${argument}=${payload})`;
-    if (req.assert === undefined) return `        ${send}.assert_ok()`;
-    const checks = assertions(req.assert, index, expr, setup);
+    const send = `apiritif.http.request(${literal(method)}, ${expr(req.url)}, session=vu_session(), headers=${expr(headers)}, ${argument}=${payload})`;
+    if (req.assert === undefined) return `        ${send}${autoAssert===false?'':'.assert_ok()'}`;
+    const checks = assertions(req.assert, index, expr, setup, autoAssert);
     return [`        response = ${send}`, ...checks].join('\n');
   });
   const body = [`        variables = ${expr(scenario.variables ?? {})}`, ...setup, ...requests].join('\n');
@@ -144,6 +148,12 @@ def runtime_value(name):
     if name not in os.environ:
         raise MissingRuntimeValue(name)
     return os.environ[name]
+
+def vu_session():
+    session = apiritif.get_from_thread_store("miniperf_session")
+    if session is not None and not ${scenario['store-cookie']===true?'True':'False'}:
+        session.cookies.clear()
+    return session
 
 class Journey(unittest.TestCase):
     def test_requests(self):

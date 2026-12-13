@@ -17,6 +17,28 @@ A whole expression keeps its native type in JSON. An expression embedded in text
 
 The generated subset accepts absolute HTTP(S) URLs, scenario and request headers, string bodies, JSON objects or arrays with `Content-Type: application/json`, GET query mappings and form mappings. The native worker reports one timed case for each executed iteration. Nested function expressions, response extractors, scriptless ramps and duration-based scheduling are outside this subset.
 
+## Reuse connections per virtual user
+
+Generated scenarios use one HTTP session per virtual user. The connection pool lasts across requests and iterations and closes when the user stops. Cookies clear before every request by default. To keep a login cookie across requests and iterations for the same user, set `storeCookie: true`.
+
+```yaml
+execution:
+  - executor: apiritif
+    scenario: account
+    concurrency: 2
+    iterations: 3
+scenarios:
+  account:
+    storeCookie: true
+    requests:
+      - https://example.test/login
+      - https://example.test/account
+```
+
+Replace the example endpoints with your own. This sends twelve requests across six iterations if every check succeeds. Each user has a separate cookie jar. A server may close a connection at any time.
+
+Set `MAXOPERF_APIRITIF_SESSION_REUSE=0` to diagnose implicit connection reuse. Explicit cookie storage still needs a session. The generated worker queues case status, timing, name and error message without the request and response trees. The separate evidence channel can still retain failed exchanges. Authored Python scripts manage their own sessions.
+
 ## Check a response
 
 Each generated request can include an assertion list. A string is a Python regular expression applied to the body. For literal text or a negated check, use a mapping.
@@ -30,7 +52,9 @@ requests:
       - {contains: "debug dump", not: true}
 ```
 
-A positive status expectation can accept an expected error response. With only body or negated checks, HTTP errors still fail. The worker validates patterns before sending requests. A mismatch stops the rest of the iteration.
+A positive status expectation can accept an expected error response. With only body or negated checks, HTTP errors still fail. To require an HTTP success even when checking a status, set `autoAssertOk: true` on the scenario. Set `autoAssertOk: false` to rely on your own checks for every request. With that setting a 500 response can pass if no check rejects it. The spellings `auto-assert-ok` and `store-cookie` also work. Choose one spelling per option.
+
+The worker validates patterns before sending requests. A mismatch stops the rest of the iteration.
 
 ## Failed HTTP exchanges
 

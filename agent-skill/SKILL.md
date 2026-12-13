@@ -59,6 +59,11 @@ Use `reportGranularity: test` to count one transaction per test even when the
 recording includes many named steps. An HTTP response code and a test verdict
 can differ. Never infer a successful request from a passing assertion.
 
+Generated Apiritif requests reuse connections per virtual user. Set
+`storeCookie: true` when the test requires a cookie across requests. Keep
+the default HTTP success check unless the scenario deliberately handles
+error responses. Use a positive `http-code` check for an expected 404.
+
 ## Inspect and repair YAML
 
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's

@@ -14,17 +14,37 @@ export async function prepareApiritif(dir: string, scenario: Record<string, unkn
   // threads, iteration loop and native timing. Persist only top-level case observations.
   await writeFile(script, `import json
 import os
+import requests
 from apiritif import loadgen, thread
 
-def write_case(writer, sample, test_count, success_count):
+def run_user(worker, params):
+    if os.environ.get("MAXOPERF_APIRITIF_SESSION_REUSE") == "0" and not ${scenario['store-cookie']===true?'True':'False'}:
+        return original_user(worker, params)
+    with requests.Session() as session:
+        thread.put_into_thread_store(miniperf_session=session)
+        try:
+            return original_user(worker, params)
+        finally:
+            thread.put_into_thread_store(miniperf_session=None)
+
+original_user = loadgen.Worker.run_nose
+original_add = loadgen.LDJSONSampleWriter.add
+
+def enqueue_case(writer, sample, test_count, success_count):
+    # Drop request and response trees before multiprocessing serializes the sample.
     fields = {key: getattr(sample, key) for key in ("test_case", "status", "start_time", "duration", "error_msg")}
     if ${sensitive ? 'True' : 'False'} and fields["error_msg"]:
         missing = [key for key in ${JSON.stringify(generated.runtimeNames)} if key not in os.environ and key in fields["error_msg"]]
         fields["error_msg"] = "Missing runtime variable " + missing[0] if missing else "Apiritif iteration failed"
+    original_add(writer, fields, test_count, success_count)
+
+def write_case(writer, fields, test_count, success_count):
     writer.out_stream.write((json.dumps(fields) + "\\n").encode())
     writer.out_stream.flush()
 
 def test_requests(monkeypatch):
+    monkeypatch.setattr(loadgen.Worker, "run_nose", run_user)
+    monkeypatch.setattr(loadgen.LDJSONSampleWriter, "add", enqueue_case)
     monkeypatch.setattr(loadgen.LDJSONSampleWriter, "_write_sample", write_case)
     params = loadgen.Params()
     params.concurrency = ${users}
