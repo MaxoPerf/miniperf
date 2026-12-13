@@ -54,8 +54,7 @@ export const cloudSourceList=z.strictObject({
 
 const reviewNames=z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/)).max(32);
 const reviewCount=z.int().min(1).max(10000);
-export const cloudSchemas={
-  cloud_review:{
+export const legacyCloudReview={
     input:z.strictObject({...version,testId:cloudCompileSelection.shape.testId}),
     output:z.strictObject({
       ...version,startsTest:z.literal(false),testId:cloudCompileSelection.shape.testId,
@@ -73,6 +72,11 @@ export const cloudSchemas={
         maxDecisions:z.int().min(1).max(30),shareEvidence:z.literal(true)
       }).optional()
     })
+  };
+export const cloudSchemas={
+  cloud_review:{
+    input:legacyCloudReview.input.extend({schemaVersion:statusVersion}),
+    output:legacyCloudReview.output.extend({schemaVersion:statusVersion,resourceSha256:hash.optional()})
   },
   cloud_sources:{
     input:z.strictObject({...version}),

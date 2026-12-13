@@ -9,7 +9,7 @@ import type { SampleKind } from '../results.js';
 import {readGauges, type GaugeRow} from '../kpi-gauges.js';
 import { outcomeSegmentErrors } from '../outcome-segments.js';
 import { mcpReadToolSchema } from '@maxoperf/miniperf-sdk';
-import {cloudSchemas,legacyCloudStatus} from './mcp-cloud.js';
+import {cloudSchemas,legacyCloudReview,legacyCloudStatus} from './mcp-cloud.js';
 import {operatorSchemas} from './mcp-operator.js';
 import {z} from 'zod';
 import { controlSchemas } from './control-config.js';
@@ -231,17 +231,17 @@ for (const version of ['1.0.0', '1.1.0'] as const) {
 for (const [tool, shapes] of Object.entries({...operatorSchemas,...cloudSchemas,...debugSchemas,...aiDebugSchemas})) {
   for (const [direction, shape] of Object.entries(shapes)) {
     const id = 'mcp-'+tool.replaceAll('_','-')+'-'+direction;
-    const original=tool==='cloud_status'?legacyCloudStatus[direction as 'input'|'output']:shape;
+    const original=tool==='cloud_review'?legacyCloudReview[direction as 'input'|'output']:tool==='cloud_status'?legacyCloudStatus[direction as 'input'|'output']:shape;
     const schema = {...z.toJSONSchema(original), $id:'urn:miniperf:'+id+':1.0.0'};
     entries.push({id,version:'1.0.0',owner:'miniperf',producers:[direction==='input'?'MCP client':'local MCP server'],
       consumers:[direction==='input'?'local MCP server':'MCP client'],schema,
       digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
       changes:'Initial version of the opt-in '+(tool.startsWith('cloud_')?'cloud transfer':tool.startsWith('journey_debug_')?'browser debug':'local operator')+' tool '+direction+'.'});
-    if(tool==='cloud_status'){
+    if(tool==='cloud_status'||tool==='cloud_review'){
       const updated={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':1.1.0'};
       entries.push({...entries.at(-1)!,version:'1.1.0',schema:updated,
         digest:'sha256:'+createHash('sha256').update(JSON.stringify(updated)).digest('hex'),
-        changes:'Opt in to the managed load capture decision with schemaVersion 1.1.0.'});
+        changes:tool==='cloud_review'?'Review fixed MCP resource approval with schemaVersion 1.1.0.':'Opt in to the managed load capture decision with schemaVersion 1.1.0.'});
     }
   }
 }

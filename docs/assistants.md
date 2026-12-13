@@ -16,7 +16,7 @@ After reviewing the actions in a full compilation lock, use `project_freeze_prev
 with the same path, input revision and a new directory name under the workspace root.
 A preview with `compilerToolsOmitted: true` drops compiler-only tool grants and declarations in the copy. For mixed projects, `compilerNamespacesOmitted` counts removed namespaces and `scheduledCalls` counts calls that will execute later. When `resourceReview` is present, compare its digest with the [frozen inspection](journeys.md#review-a-scheduled-mcp-call). Check `worker` and `evidence` separately before agreeing to any data sharing. Inspect the resulting archive for remaining permissions and sensitive data before upload. The MCP client must confirm the write. A changed input requires another preview.
 
-A fixed resource summary supports [worker verification](journey-internals.md#verify-a-worker-resource-grant). Do not synthesize a worker assignment from the summary. Use reviewed local bindings for local execution. Hosted registration still excludes project tools.
+A fixed resource summary supports [worker verification](journey-internals.md#verify-a-worker-resource-grant). Do not synthesize a worker assignment from the summary. Use reviewed local bindings for local execution. Matching development releases allow [separately approved fixed resource reads](journeys.md#approve-fixed-mcp-resource-reads) on one deterministic worker.
 
 The local assistant accepts the same operation. Use the first command's
 `preview.revision` for `REVISION` after inspecting the project and lock.

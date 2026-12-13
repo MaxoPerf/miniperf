@@ -20,6 +20,7 @@ miniperf cloud register --revision SHA256 --region REGION --workers N --seconds 
   [--public-env FILE]  JSON map of nonsecret values, visible in plaintext in the cloud and review
   [--secret-refs FILE]  JSON map of names to MaxoPerf secret IDs only, unavailable with runtime AI
   [--tunnel-refs FILE]  JSON map of aliases to {id, origin} for HTTPS tunnels
+  [--resource-sha256 HEX]  Pin a resource with --tunnel-refs and --workers 1, without runtime AI or --secret-refs
   [--runtime-origin ORIGIN ... --runtime-mode act|assert ... --max-decisions N --share-evidence]
 miniperf cloud review --test ID [--output NEW_REVIEW.json --apply]
   Read the current registered test. Applying saves a new local review file without starting load.
@@ -41,7 +42,7 @@ const str={type:'string'} as const, flag={type:'boolean'} as const;
 function parse(args:string[]) {
   try {
     const parsed=parseArgs({args,tokens:true,allowPositionals:true,options:{
-      'public-env':str,'secret-refs':str,'tunnel-refs':str,'runtime-origin':{...str,multiple:true},'runtime-mode':{...str,multiple:true},'max-decisions':str,'share-evidence':flag,
+      'public-env':str,'secret-refs':str,'tunnel-refs':str,'resource-sha256':str,'runtime-origin':{...str,multiple:true},'runtime-mode':{...str,multiple:true},'max-decisions':str,'share-evidence':flag,
       test:str,'max-calls':str,'authorize-generation':flag,
       mode:str,workers:str,seconds:str,key:str,region:str,confirm:str,'authorize-load':flag,
       at:str,origin:str,account:str,project:str,name:str,'token-env':str,revision:str,digest:str,
@@ -264,10 +265,10 @@ export async function cloudCommand(args:string[]):Promise<number> {
   }
   if(Object.keys(v).some(k=>generation.includes(k)))throw Error(help);
   const runtime=['runtime-origin','runtime-mode','max-decisions','share-evidence'];
-  const managed=[...runtime,'public-env','secret-refs','tunnel-refs','mode','workers','seconds','region','key','confirm','authorize-load'];
+  const managed=[...runtime,'public-env','secret-refs','tunnel-refs','resource-sha256','mode','workers','seconds','region','key','confirm','authorize-load'];
   if(action==='register'||action==='run'||action==='cancel'||action==='status'){
     const allowed=['origin','account','project','name','token-env','json','key',...(action==='status'?[]:['apply']),
-      ...(action==='status'?[]:action==='cancel'?['mode','confirm']:action==='run'?['confirm','authorize-load']:[...runtime,'public-env','secret-refs','tunnel-refs','revision','region','workers','seconds','output'])];
+      ...(action==='status'?[]:action==='cancel'?['mode','confirm']:action==='run'?['confirm','authorize-load']:[...runtime,'public-env','secret-refs','tunnel-refs','resource-sha256','revision','region','workers','seconds','output'])];
     if(extra.length||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);
     const {managedCommand}=await import('./cloud-run.js');
     return managedCommand(action,path,v,cloudTarget(v));

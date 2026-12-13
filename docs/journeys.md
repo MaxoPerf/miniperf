@@ -713,7 +713,7 @@ await runJourney('mcp-tunnel.yaml', {
 
 To let a compiler consult the resource, declare `ai: true` on the method and include `tools: [inventory.policy]` on the AI step. Pass the same tunnel and trust options to `compileJourney` with your compiler, or use `--tunnel stock=STOCK --trust-tools` with a CLI compiler provider. For a required runtime lookup, use `tools: [{call: inventory.policy}]`. Review what the provider will receive. Frozen replay can still contact the server and read fresh data.
 
-Use an HTTPS origin or loopback HTTP. The fixed path accepts letters, digits, underscores, dots, tildes, hyphens and slash separators. Redirects, traversal, query strings, custom headers and credentials are rejected. Only use a server you trust. Binding a ready origin opens no public port. The hosted API still rejects project tools. The [worker qualification path](journey-internals.md#verify-a-worker-resource-grant) covers fixed reads with a separate supervisor grant. For compiler-only tools, review a separate frozen copy before cloud transfer.
+Use an HTTPS origin or loopback HTTP. The fixed path accepts letters, digits, underscores, dots, tildes, hyphens and slash separators. Redirects, traversal, query strings, custom headers and credentials are rejected. Only use a server you trust. Binding a ready origin opens no public port. Matching development releases allow [separately approved fixed resource reads](journeys.md#approve-fixed-mcp-resource-reads) on one deterministic worker. The [worker qualification path](journey-internals.md#verify-a-worker-resource-grant) covers fixed reads with a separate supervisor grant. For compiler-only tools, review a separate frozen copy before cloud transfer.
 
 ## Read an MCP resource
 
@@ -819,7 +819,7 @@ miniperf compile examples/journey/runtime-lookup.yaml --live --evaluate-runtime 
 miniperf run examples/journey/runtime-lookup.yaml --frozen --trust-tools --runtime-provider local --runtime-model MODEL --runtime-endpoint http://127.0.0.1:8080/v1
 ```
 
-Both live evaluation and frozen execution invoke the tool. Use read-only methods with `ai: true` and literal, public JSON arguments. Omit `with` for a method without parameters. Each step visit can fetch up to four distinct methods in order. A wait reuses the same results. Missing grants, tool failures and unsafe results stop the decision. Required calls give the model no permission to change arguments or call the method again. Add a different method as a string to allow discretionary use. Free evaluation and managed replay exclude project tools.
+Both live evaluation and frozen execution invoke the tool. Use read-only methods with `ai: true` and literal, public JSON arguments. Omit `with` for a method without parameters. Each step visit can fetch up to four distinct methods in order. A wait reuses the same results. Missing grants, tool failures and unsafe results stop the decision. Required calls give the model no permission to change arguments or call the method again. Add a different method as a string to allow discretionary use. Free evaluation and managed runtime AI exclude project tools.
 
 ## Let AI consult a tool
 
@@ -1608,7 +1608,7 @@ Changing the destination, revision, test, output, budget or key invalidates the 
 
 ### Register and launch a managed revision
 
-These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with one managed region. A matching development platform can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys without tools. For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require the development MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with one managed region. A matching development platform can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys. The only supported project tools are [approved fixed resource reads](#approve-fixed-mcp-resource-reads). For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
 
 | Managed workload | [Public values](#register-public-environment-values) | [Workspace tunnels](#register-workspace-tunnels) | [Workspace secrets](#register-workspace-secrets) |
 | --- | --- | --- | --- |
@@ -1797,6 +1797,22 @@ const { secretRefs, publicEnv } = preview.test;
 ```
 
 Present the IDs and public destinations together for approval. Retain the private review file and approved digest for the launch job. The SDK needs no access to the catalog token value.
+
+### Approve fixed MCP resource reads
+
+Review the frozen revision, tunnel destinations and each entry in `plan.mcpResources.reads`. Compare the digest against `resourceReview.sha256`. Only approve known, versioned resources with positive worker counts and zero evidence reads. The digest covers the declarations. It cannot guarantee what a server will return.
+
+Use one worker without shared state, secrets, hooks or runtime AI. Supply the reviewed digest separately from the [tunnel mapping](#register-workspace-tunnels). A tunnel alone never authorizes tools.
+
+```bash
+save=(cloud register "${target[@]}" --revision REVISION --region us-east-1
+      --workers 1 --seconds 600 --key save-stock-001 --output stock.review.json
+      --tunnel-refs ../stock.tunnels.json --resource-sha256 "$APPROVED_SHA256")
+miniperf "${save[@]}"
+miniperf "${save[@]}" --apply
+```
+
+With the SDK, use `await managedJourneys(scope).register({key, region, revision, workers: 1, seconds: 600, tunnelRefs, resourceSha256: approvedSha256})`. Verify `test.resourceSha256` in the saved review before authorizing a launch. Local MCP clients should request `cloud_review` with `schemaVersion: "1.1.0"`. Older clients cannot review tests with resource grants. Register again after any change.
 
 ### Register workspace tunnels
 
@@ -2505,7 +2521,7 @@ miniperf project inspect stock.json --frozen --revision "$FROZEN_REVISION" --jso
 
 The preview's `resourceReview.sha256` should match `plan.mcpResources.sha256`. Inspect the names and aliases in `plan.mcpResources.reads`. For this example, `worker` is 2 because one direct step and one scheduled step read the same policy. `evidence` is 0 because neither sends the result to an AI evaluator. These counts describe the expanded steps. Loops, branches and virtual users can change how often they run.
 
-MiniPerf only produces this summary for a closed set of fixed, versioned tunnel resources. Optional model calls, hooks, other tool types or unused declarations can prevent it. An absent summary tells you nothing about whether the project needs tools. Always check `plan.permissions`. This example still requires `tools` and a trusted local binding. Managed admission currently requires an empty permission list. Follow the [local replay guide](#bind-an-mcp-server-through-a-tunnel) using the copy to execute the two reads.
+MiniPerf only produces this summary for a closed set of fixed, versioned tunnel resources. Optional model calls, hooks, other tool types or unused declarations can prevent it. An absent summary tells you nothing about whether the project needs tools. Always check `plan.permissions`. This example still requires `tools` and a trusted local binding. Matching development releases allow [separately approved fixed resource reads](journeys.md#approve-fixed-mcp-resource-reads) on one deterministic worker. Follow the [local replay guide](#bind-an-mcp-server-through-a-tunnel) using the copy to execute the two reads.
 
 Use the new revision when transferring the copy to MaxoPerf. The original still compiles on each run. Packing and inspection are local. Hosted admission checks the release, permissions and bindings separately.
 

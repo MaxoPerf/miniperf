@@ -146,21 +146,23 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
     }
   }));
   server.registerTool('cloud_review',{
-    description:'Inspect a saved managed test for the configured name. Returns launch metadata and binding names only. Omits environment values, secret and tunnel IDs, tunnel and AI origins, provider data and launch proof. Cannot authorize a launch, write files or start a test.',
+    description:'Inspect a saved managed test for the configured name. Returns launch metadata and binding names. Use schemaVersion 1.1.0 for tests with a fixed MCP resource digest. Omits environment values, secret and tunnel IDs, tunnel and AI origins, provider data and launch proof. Cannot authorize a launch, write files or start a test.',
     annotations:{readOnlyHint:true},
     inputSchema:cloudSchemas.cloud_review.input,outputSchema:cloudSchemas.cloud_review.output
-  },async ({testId},extra)=>exclusive(async()=>{
+  },async ({testId,schemaVersion},extra)=>exclusive(async()=>{
     const signal=AbortSignal.any([session.signal,extra.signal]);
     try {
       const {managedJourneys}=await import('../journey/cloud-run.js');
       const client=managedJourneys({...destination,tokenEnv:scope['token-env']},signal);
       const {test}=await client.review(testId);
       signal.throwIfAborted();
+      if(test.resourceSha256&&schemaVersion==='1.0.0')throw new ReviewError('Use schemaVersion 1.1.0 for resource review.');
       // Project only the summary. A full launch review contains private bindings and a proof.
       const {name,revision,users,estimatedVuHours,browsers,placement,runtime}=test;
       const {region,count,runnerSize,maxDurationMs,syncStartSeconds}=placement;
       return {
-        testId,name,revision,users,estimatedVuHours,browsers,
+        schemaVersion,testId,name,revision,users,estimatedVuHours,browsers,
+        ...(test.resourceSha256&&{resourceSha256:test.resourceSha256}),
         placement:{region,count,runnerSize,maxDurationMs,...(syncStartSeconds&&{syncStartSeconds})},
         bindingNames:{
           publicEnv:Object.keys(test.publicEnv??{}),secretRefs:Object.keys(test.secretRefs??{}),
@@ -171,7 +173,7 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
         }})
       };
     } catch {
-      throw new ReviewError('Review lookup failed. Check the saved test, configured destination and access.');
+      throw new ReviewError('Use schemaVersion 1.1.0 for fixed resources. Review lookup failed. Check the saved test, configured destination and access.');
     }
   }));
   if(allowCancel)server.registerTool('cloud_cancel',{

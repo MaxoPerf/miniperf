@@ -14,7 +14,7 @@ import {publish} from './starter.js';
 type Cloud=ReturnType<typeof cloudTarget>;
 type Options={
   test?:string; mode?:string; key?:string; revision?:string; workers?:string; seconds?:string; region?:string;
-  'public-env'?:string; 'secret-refs'?:string; 'tunnel-refs'?:string;
+  'public-env'?:string; 'secret-refs'?:string; 'tunnel-refs'?:string; 'resource-sha256'?:string;
   'runtime-origin'?:string[]; 'runtime-mode'?:string[]; 'max-decisions'?:string; 'share-evidence'?:boolean;
   output?:string; json?:boolean; apply?:boolean; confirm?:string; 'authorize-load'?:boolean;
 };
@@ -97,13 +97,19 @@ const publicWarning='Public environment values are visible in plaintext in the c
 function publicSummary(values?:Record<string,string>){
   return values?[publicWarning,JSON.stringify(values)]:[];
 }
+function validResource(options:{resourceSha256?:string;tunnelRefs?:unknown;runtime?:unknown;secretRefs?:unknown},workers:number){
+  return options.resourceSha256===undefined||(
+    workers===1&&!!options.tunnelRefs&&!options.runtime&&!options.secretRefs
+  );
+}
 const test=z.strictObject({
   runtime:runtimePolicy.optional(),publicEnv:publicBindings.optional(),secretRefs:secretReferences.optional(),tunnelRefs:tunnelReferences.optional(),
-  revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
+  resourceSha256:hash.optional(),revision:hash,proof:hash,testId:z.string().regex(/^tst-[a-f0-9]{10}$/),
   name:z.string(),users:count,count,placement,estimatedVuHours:z.number().nonnegative(),
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
 }).refine(r=>(!r.runtime||(!r.secretRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&r.browsers.length>0))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
-  &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8);
+  &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8)
+  .refine(r=>validResource(r,r.count));
 const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strictObject({
   origin:z.string(),account:z.string(),project:z.string(),name:z.string()
 }),test});
@@ -116,8 +122,11 @@ const registration=z.strictObject({
   /** Map journey secret names to MaxoPerf secret IDs only. Unavailable with runtime AI. */
   secretRefs:secretReferences.optional(),
   /** Map tunnel aliases to MaxoPerf tunnel IDs and exact HTTPS origins. Approve AI origins separately in runtime.origins. */
-  tunnelRefs:tunnelReferences.optional()
-}).refine(r=>!r.runtime||(!r.secretRefs&&r.workers<=r.runtime.maxDecisions&&r.seconds<=86398));
+  tunnelRefs:tunnelReferences.optional(),
+  /** Pin a reviewed tunnel resource by SHA-256 for a single worker without runtime AI or secret references. */
+  resourceSha256:hash.optional()
+}).refine(r=>!r.runtime||(!r.secretRefs&&r.workers<=r.runtime.maxDecisions&&r.seconds<=86398))
+  .refine(r=>validResource(r,r.workers));
 export type ManagedRegistration=z.infer<typeof registration>;
 export type ManagedReview=z.infer<typeof file>;
 export type ManagedCancelMode='graceful'|'kill';
@@ -125,13 +134,15 @@ export type ManagedCancelApproval={key:string;mode:ManagedCancelMode;confirm:str
 export type ManagedApproval={key:string;confirm:string;authorizeLoad:true};
 export type ManagedScope=Omit<CloudScope,'token-env'> & {tokenEnv:string};
 
-type ReviewedOptions=Pick<ManagedRegistration,'runtime'|'publicEnv'|'secretRefs'|'tunnelRefs'>;
-function optionSummary({runtime,publicEnv,secretRefs,tunnelRefs}:ReviewedOptions){
+type ReviewedOptions=Pick<ManagedRegistration,'runtime'|'publicEnv'|'secretRefs'|'tunnelRefs'|'resourceSha256'>;
+function optionSummary({runtime,publicEnv,secretRefs,tunnelRefs,resourceSha256}:ReviewedOptions){
   return [...runtimeSummary(runtime),...publicSummary(publicEnv),...secretSummary(secretRefs),...tunnelSummary(tunnelRefs),
+    ...(resourceSha256?['Resource SHA-256 · '+resourceSha256]:[]),
     ...(runtime&&tunnelRefs?['Tunnel bindings grant no additional runtime AI origins or evidence permissions.']:[])];
 }
-function reviewedOptions({runtime,publicEnv,secretRefs,tunnelRefs}:ReviewedOptions){
-  return {...(runtime&&{runtime}),...(publicEnv&&{publicEnv}),...(secretRefs&&{secretRefs}),...(tunnelRefs&&{tunnelRefs})};
+function reviewedOptions({runtime,publicEnv,secretRefs,tunnelRefs,resourceSha256}:ReviewedOptions){
+  return {...(runtime&&{runtime}),...(publicEnv&&{publicEnv}),...(secretRefs&&{secretRefs}),...(tunnelRefs&&{tunnelRefs}),
+    ...(resourceSha256!==undefined&&{resourceSha256})};
 }
 
 function requestKey(key:unknown):asserts key is string {
@@ -174,7 +185,7 @@ function client({destination,submit,cancelRun,readReview}:Cloud) {
   const {name}=destination;
   async function register(input:ManagedRegistration):Promise<ManagedReview> {
     const parsed=registration.safeParse(input);
-    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds, key, runtime policy, public environment, secret and tunnel references. Secret references cannot be combined with runtime AI.');
+    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds, key, runtime policy, public environment, secret and tunnel references. Secret references cannot be combined with runtime AI. A resourceSha256 requires 64 lowercase hex characters, tunnel references, one worker and no runtime AI or secret references.');
     const {workers,seconds,key,region,revision,runtime,publicEnv,secretRefs,tunnelRefs}=parsed.data;
     requestKey(key);
     const requested=placementFor(region,workers,seconds);
@@ -182,6 +193,7 @@ function client({destination,submit,cancelRun,readReview}:Cloud) {
     if(!result.success||result.data.name!==name||result.data.revision!==revision||
        !isDeepStrictEqual(result.data.runtime,runtime)||!isDeepStrictEqual(result.data.publicEnv,publicEnv)||
        !isDeepStrictEqual(result.data.secretRefs,secretRefs)||!isDeepStrictEqual(result.data.tunnelRefs,tunnelRefs)||
+       result.data.resourceSha256!==parsed.data.resourceSha256||
        !isDeepStrictEqual({...result.data.placement,runnerSize:'s'},requested))
       throw Error('Registration receipt mismatch. Verify the destination before retrying with the same key.');
     return {schemaVersion:'1.0.0',destination:{...destination},test:result.data};
@@ -335,7 +347,10 @@ export async function managedCommand(action:'register'|'review'|'run'|'status'|'
     const secretRefs=v['secret-refs']===undefined?undefined:await loadSecretRefs(v['secret-refs']);
     const publicEnv=v['public-env']===undefined?undefined:await loadPublicEnv(v['public-env']);
     if(publicEnv&&(v.apply||v.json))console.error(publicWarning);
-    const options=reviewedOptions({runtime,publicEnv,secretRefs,tunnelRefs});
+    const resourceSha256=v['resource-sha256'];
+    const options=reviewedOptions({runtime,publicEnv,secretRefs,tunnelRefs,resourceSha256});
+    if(resourceSha256!==undefined&&(!hash.safeParse(resourceSha256).success||!validResource(options,workers)))
+      throw Error('Supply --resource-sha256 as 64 lowercase hex characters with --tunnel-refs, --workers 1 and no runtime AI or --secret-refs.');
     const body={name,revision:v.revision,placement:requested,...options};
     if(!v.apply)return show({startsTest:false,apply:false,...body},[
       'Register '+v.revision+' · '+workers+' workers in '+v.region+' · '+seconds+'s',

@@ -177,7 +177,7 @@ The compiler can use an existing binding without launching a browser. Live compi
 
 ### Verify a worker resource grant
 
-The development supervisor can exercise a separately reviewed, fixed MCP resource read on one worker. The hosted registration API still rejects project tools. The worker contract is internal. Keep it out of YAML, user CLI arguments, agent prompts and saved project configuration.
+The development supervisor can exercise a separately reviewed, fixed MCP resource read on one worker. Matching development releases allow [separately approved fixed resource reads](journeys.md#approve-fixed-mcp-resource-reads) on one deterministic worker. The worker contract is internal. Keep it out of YAML, user CLI arguments, agent prompts and saved project configuration.
 
 1. Inspect the frozen bytes and check `plan.permissions`, `plan.mcpResources` and the selected tunnel destinations. A complete review identifies every method, server version, worker use and required evaluation lookup. Only worker reads are eligible here.
 2. The trusted supervisor supplies the reviewed resource digest alongside the project revision, canonical HTTPS origins, run ID, worker ID and expiry. MiniPerf consumes the private envelope once, checks the identity against the assignment and compares the bound origins and source revision before preparation.
