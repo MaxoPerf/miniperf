@@ -137,3 +137,48 @@ test('debug byte limit counts the complete response before returning content',as
   assert.equal((await request({url},{...context(),maxResponseBytes:5})).body,'123é');
   await assert.rejects(request({url},{...context(),maxResponseBytes:4}),/byte limit/);
 });
+
+test('quoted JSONPath keys retain punctuation, escapes and array boundaries', async t => {
+  let calls=0;
+  const url=await fixture(t,(_,res)=>{
+    calls++;
+    res.end(JSON.stringify({'order.id':[{"a'b":{'key "value"':17},'x]y':false}], '':{'a\\b':'yes'}}));
+  });
+  const result=await request({
+    url,
+    'assert-jsonpath':[
+      {jsonpath:"$['order.id'][0]['x]y']", 'expected-value':false},
+      {jsonpath:'$["constructor"]',validate:false},
+    ],
+    extract:{
+      item:String.raw`$["order.id"][0]['a\'b']["key \"value\""]`,
+      empty:String.raw`$['']['a\\b']`,
+      fallback:{jsonpath:"$['order.id'][0]['absent']",default:0},
+    },
+  },context());
+  assert.deepEqual(result.extracted,{item:17,empty:'yes',fallback:0});
+  for(const path of ["$['bad']", "$['missing']"]) {
+    await assert.rejects(request({url,'assert-jsonpath':[{jsonpath:path}]},context()),/JSONPath did not match/);
+  }
+  for(const path of ["$['bad]", "$['a','b']", '$["a"]tail', "$['a']..b", "$['a'][*]", String.raw`$['a\q']`, "$['a\nb']"]) {
+    await assert.rejects(request({url,extract:{id:path}},context()),/JSONPath/);
+  }
+  assert.equal(calls,3);
+});
+
+test('catalog example runs quoted selectors through the CLI and reuses the result', async t=>{
+  const {libraryRequest}=await import('../examples/journey/server.mjs');
+  const {mkdtemp,readFile,writeFile,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join,resolve}=await import('node:path');
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const calls=[];
+  const origin=await fixture(t,(req,res)=>{calls.push(req.url);libraryRequest(req,res);});
+  const cwd=await mkdtemp(join(tmpdir(),'mp-catalog-'));
+  t.after(()=>rm(cwd,{force:true,recursive:true}));
+  const yaml=await readFile('examples/journey/quoted-fields.yaml','utf8');
+  await writeFile(join(cwd,'catalog.yaml'),yaml.replace('http://127.0.0.1:41417',origin));
+  await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run','catalog.yaml','--output','results','--json'],{cwd,timeout:20000});
+  assert.deepEqual(calls,['/api/catalog','/books/17']);
+});

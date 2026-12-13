@@ -92,6 +92,12 @@ Check the native exit status, both output channels and the finalized test report
 
 ## Inspect and repair YAML
 
+For native HTTP response assertions and extracts, preserve literal field names.
+Use `$["book.list"][0]["catalog number"]` for a key containing a dot followed
+by an array and a key containing a space. Escape literal template openers as
+`$${`. A wildcard or filter needs an explicit alternative. Never pick the first
+record silently. See `examples/journey/quoted-fields.yaml`.
+
 Check the effective mode of each AI step. A `compile-on-run` instruction resolves afresh before each run. Inspect prompts and directives before sharing them with a provider. Preserve one instruction even when it generates several actions. For a required click and two checks use `action: [click, assertText, assertText]` in the AI mapping with a journey 1.4.0 reader. Verify the generated selectors and text separately. On a sequence mismatch preserve the required actions and correct the instruction or provider. Use a scalar intent for pinned or runtime actions. Never infer approval for new actions from an earlier lock. For frozen execution, pin the reviewed list in compiled mode and recompile. For pinned `go`, `press` or `wait`, use a journey 1.5.0 reader. Verify destinations, inputs and keys before replay. See `examples/journey/reviewed-form.yaml`.
 
 When combining workload files, MiniPerf merges repeated instances of `install-checker`, `monitoring`, `virtual-display`, `jmx-rampup`, `proxy2jmx`, `console`, `influxdb-reporter` and `blazemeter` by configured alias before applying `runAt`. Keep separate aliases and ordinary shell steps distinct.

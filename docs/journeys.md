@@ -818,6 +818,26 @@ Run `miniperf plan`, `miniperf doctor` or the local MCP tool `project_validate` 
 
 If any execution has a time limit, the total demand depends on runtime. Each worker draws from its own stripe of rows as sessions or visits start. Size each stripe for peak demand, including replacement users after resizing. A stripe can run out while another worker still has spare rows.
 
+## Read response keys containing dots or spaces
+
+Start the [library server](../examples/journey/server.mjs) with `node examples/journey/server.mjs`. In another terminal run the [catalog example](../examples/journey/quoted-fields.yaml).
+
+```sh
+miniperf run examples/journey/quoted-fields.yaml --output catalog-results --json
+```
+
+The response contains a field named `book.list`. The selector `$.book.list` would look for two nested fields. Brackets preserve the whole name. Both quote styles work in assertions and extracts.
+
+```yaml
+assertJsonpath:
+  - jsonpath: '$["book.list"][0]["in stock"]'
+    expectedValue: true
+extract:
+  bookId: "$['book.list'][0]['catalog number']"
+```
+
+The next request uses `${bookId}` in its URL. Use a backslash before a matching quote or another backslash within a selector. Use YAML single quotes or a block scalar to preserve backslashes. For a literal template opener in a key, write `$${`. A path selects one value. Wildcards, filters, unions and recursive descent are unsupported.
+
 ## Carry a login between API and browser steps
 
 To suppress automatic API cookies, set `headers: {Cookie: null}` at project, scenario, transaction or request scope, or remove the header in a hook. Removal covers redirects and browser cookie imports for this request. A more specific explicit value can override it. The jar still records response cookies for later requests. This applies to live compilation and replay.

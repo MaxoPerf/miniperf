@@ -9,7 +9,22 @@ import type {TraceSession} from './trace.js';
 type Context = {trace?:TraceSession; headerOverrides?:unknown; maxResponseBytes?:number; headers: Record<string,string|null>; signal: AbortSignal; cookies: Map<string,string>};
 const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
-const path = z.string().regex(/^\$(?:\.[\w-]+|\[\d+\])*$/, 'Expected JSONPath using fields and array indices');
+// Consume one complete selector at a time. Never skip malformed segments or
+// treat dots and brackets inside a quoted field as another traversal.
+function pathFields(expr:string):string[] | undefined {
+  if (!expr.startsWith('$')) return;
+  const segment=/\.([\w-]+)|\[(\d+)\]|\['((?:[^'\\\p{Cc}]|\\['\\])*)'\]|\["((?:[^"\\\p{Cc}]|\\["\\])*)"\]/uy;
+  const keys:string[]=[];
+  segment.lastIndex=1;
+  while (segment.lastIndex<expr.length) {
+    const match=segment.exec(expr);
+    if (!match) return;
+    keys.push(match[1] ?? match[2] ?? (match[3] ?? match[4]!).replace(/\\(.)/g,'$1'));
+  }
+  return keys;
+}
+const path = z.string().refine(expr=>pathFields(expr)!==undefined,
+  'Expected JSONPath using fields, quoted keys or array indices');
 const extraction = z.union([
   path.transform(jsonpath => ({jsonpath})),
   z.strictObject({jsonpath:path, default:z.unknown().optional()}),
@@ -133,8 +148,7 @@ function inspect(spec:Spec, status:number, headers:Headers, body:string) {
       try { parsed = JSON.parse(body); } catch { fail('expected a JSON response'); }
     }
     let item:unknown = parsed;
-    for (const [,key,index] of expr.matchAll(/\.([\w-]+)|\[(\d+)\]/g)) {
-      const field = key ?? index;
+    for (const field of pathFields(expr)!) {
       if (item === null || typeof item !== 'object' || !Object.hasOwn(item,field)) return undefined;
       item = (item as Record<string,unknown>)[field];
     }

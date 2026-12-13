@@ -17,7 +17,11 @@ export function libraryRequest(req,res){
     return;
   }
   if(req.url!=='/record' && !req.headers['x-reader']) {res.writeHead(401).end();return;}
-  if(req.url==='/api/books') {
+  if(req.url==='/api/catalog') {
+    res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({
+      'book.list':[{'catalog number':17,'in stock':true}]
+    }));
+  } else if(req.url==='/api/books') {
     res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({books:[{id:17}]}));
   } else if(req.url==='/books/17'||req.url==='/record') {
     res.writeHead(200,{'content-type':'text/html'}).end(`

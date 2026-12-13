@@ -51,6 +51,8 @@ test('default MCP serves trusted installed guidance and validates the documented
   await inspectServer(root,[],async client=>{
     const validate=path=>client.callTool({name:'project_validate',arguments:{path}});
     const example=await validate('examples/journey/miniperf.yaml');
+    const quoted=await validate('examples/journey/quoted-fields.yaml');
+    assert.equal(JSON.parse(quoted.content[0].text).valid,true,quoted.content[0].text);
     assert.equal(JSON.parse(example.content[0].text).valid,true,example.content[0].text);
     const shared=JSON.parse((await validate('examples/journey/shared-workers.yaml')).content[0].text);
     assert.equal(shared.valid,true);
