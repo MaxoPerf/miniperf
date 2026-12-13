@@ -235,30 +235,35 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       }
     }
     const loop=createLoop(plan,signal,session);
-    async function walk(steps:unknown[],transaction:string,headers:unknown[]) {
+    // A branch or loop starts a new list. Preserve its structural position so
+    // unrelated steps never merge merely because each was first in its list.
+    async function walk(steps:unknown[],transaction:string,headers:unknown[],prefix='') {
       for(const [index,raw] of steps.entries()) {
         signal.throwIfAborted();
         if(coordinator)await refresh();
         scope.step={};
         const s=fields(raw,'step');
+        const position=prefix+(index+1);
         if(s.transaction!==undefined) {
           const label=String(s.transaction);
           await measure('transaction',label,undefined,()=>hooks.phase('Transaction',()=>
-            hooks.local(s.hooks,'transaction',()=>walk(list(s.steps,label),label,[...headers,s.headers]))));
+            hooks.local(s.hooks,'transaction',()=>walk(list(s.steps,label),label,[...headers,s.headers],position+'.'))));
           continue;
         }
         if(s.repeat!==undefined||s['for-each']!==undefined) {
           await hooks.phase('Loop',()=>hooks.local(s.hooks,'loop',()=>
             loop(s,scope,body=>hooks.phase('LoopItem',()=>
-              hooks.item(s.hooks,()=>walk(body,transaction,headers))))));
+              hooks.item(s.hooks,()=>walk(body,transaction,headers,position+'.'))))));
           continue;
         }
         if(s.if!==undefined) {
-          await hooks.phase('Branch',()=>hooks.local(s.hooks,'branch',()=>
-            walk(list(predicates.get(s)!(scope)?s.then:s.else??[],'branch'),transaction,headers)));
+          await hooks.phase('Branch',()=>hooks.local(s.hooks,'branch',()=>{
+            const branch=predicates.get(s)!(scope)?'then':'else';
+            return walk(list(s[branch]??[],'branch'),transaction,headers,position+'.'+branch+'.');
+          }));
           continue;
         }
-        const label=String(s.label??s.id??('Step '+(index+1)));
+        const label=String(s.label??s.id??('Step '+position));
         if(options.debug?.scripts) await browser?.settle();
         if(options.debug) await options.debug.beforeStep(index,browser?.page);
         await measure('step',transaction,label,()=>hooks.phase('Step',()=>

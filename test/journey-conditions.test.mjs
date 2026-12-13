@@ -123,3 +123,17 @@ test('misspelled or conflicting control options fail before traffic',async t=>{
     assert.deepEqual(samples,[]);
   }
 });
+
+test('automatic labels separate nested steps but group repetitions of the same step',async t=>{
+  const {run,samples}=await fixture(t,[
+    {assert:true},
+    {if:'user.id == 1',then:[{assert:true}],else:[{assert:true},{id:'named',assert:true}]},
+    {repeat:2,steps:[{assert:true},{assert:true,label:'custom'}]},
+    {transaction:'checkout',steps:[{assert:true},{if:true,then:[{assert:true}]}]}
+  ],{},2);
+  assert.equal((await run()).completed,2);
+  const counts={};
+  for(const sample of samples.filter(row=>row.sampleKind==='step'))
+    counts[sample.stepLabel]=(counts[sample.stepLabel]??0)+1;
+  assert.deepEqual(counts,{'Step 1':2,'Step 2.then.1':1,'Step 2.else.1':1,named:1,'Step 3.1':4,custom:4,'Step 4.1':2,'Step 4.2.then.1':2});
+});

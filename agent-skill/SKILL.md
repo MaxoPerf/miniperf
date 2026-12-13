@@ -158,6 +158,10 @@ Review every target and action in the start form.
 
 ## Explain results and consult an assistant
 
+Keep the exact step label from the run when filtering results. Generated labels
+such as `Step 2.then.1` and `Step 2.else.1` distinguish branches. Repetitions
+of the same action share a label. Prefer stable step IDs across source edits.
+
 Use `results_explain` on KPI LDJSON. State the scenario, sample kind, outcome, count
 and p95 in milliseconds. Preserve unavailable values as unknown. Use `evidence_list`
 and `evidence_detail` on a saved evidence JSON file. Omit both filters to list all

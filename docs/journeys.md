@@ -141,6 +141,8 @@ node dist/cli.js run smoke.yaml
 
 Choose `--type browser` to start with a navigation. Open the YAML and add assertions before using it as a regression test.
 
+Use a step's `label` to choose its display name. Otherwise MiniPerf uses its `id`, then its position in the expanded journey. For example, `Step 2.then.1` and `Step 2.else.1` report the first action in each branch of the second step separately. A loop at position three reports the first action as `Step 3.1` on every iteration. Give important steps stable IDs so comparisons remain meaningful after reordering the file.
+
 In an interactive terminal, `run` opens the live dashboard. Use the arrow keys to select a scenario, `t` to switch between transactions, steps and requests, `f` to filter by outcome and `w` to change the time window. Press `a` to explain the current selection, `?` for searchable help or `q` then `y` to stop. The dashboard closes automatically on completion. Use `--json` for agents and CI.
 
 
