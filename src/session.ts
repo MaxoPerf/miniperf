@@ -3,6 +3,7 @@ import {runProviderLifecycle, type Participant} from './provider-lifecycle.js';
 import {jtlDelivery,type JtlEvent} from './executors/jtl-label-order.js';
 import {consolidatedLabels,orderedJtlLabels,rampDuration} from './consolidator-filter.js';
 import {nativeModulePrefix} from './display-names.js';
+import {workloadReporter} from './workload-keys.js';
 import {consolidatorPercentiles} from './consolidator-percentiles.js';
 import {builtinClasses} from './builtin-modules.js';
 import { usesDotnetLoad } from './executors/functional/dotnet-load.js';
@@ -56,7 +57,7 @@ export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>):R
     return {...item,module:resolveId(source),__sourceModule:source};
   };
   const shouldRun=(item:RunPlan['services'][number])=>item['run-at']==null || item['run-at']===sourceProvisioning;
-  const configuredReporting=plan.reporting.map(resolveModule);
+  const configuredReporting=plan.reporting.map(resolveModule).map(workloadReporter);
   const reporting=configuredReporting.filter(shouldRun);
   const consoleExcluded=configuredReporting.some(item=>item.module==='console') && !reporting.some(item=>item.module==='console');
   const result:RunPlan={...plan, provisioning:resolveId(sourceProvisioning),

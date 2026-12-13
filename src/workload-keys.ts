@@ -33,7 +33,7 @@ const cachedTool:Rule={keys:cacheKeys};
 const pythonLoad:Rule={keys:[...cacheKeys,'python-path','auto-install']};
 const bridge:Rule={keys:['bridge-url','bridge-token','remote-os']};
 const providerReport:Rule={keys:['send-data','session-id','test-id','upload-artifacts','public-report','master-id','calibration-id','calibration-step-id']};
-const reporter:Rule={reporters:{blazemeter:providerReport}};
+const reporter:Rule={reporters:{blazemeter:providerReport,'influxdb-reporter':{keys:['send-data']}}};
 function reporterOptions(rule:Rule,input:unknown){
   const module=(input as Row | undefined)?.module;
   return rule.reporters && typeof module==='string' && Object.hasOwn(rule.reporters,module)
@@ -82,6 +82,11 @@ function normalize(input:unknown,rule?:Rule):unknown {
 
 /** Internal snapshot for exhaustive spelling checks. */
 export function workloadGrammar():Rule {return structuredClone(root);}
+// Aliases can be declared in a separate config file. Only resolve their
+// reporter options once the merged module class is known.
+export function workloadReporter<T extends {module:string}>(input:T):T {
+  return normalize(input,reporter) as T;
+}
 export function workloadExecution(input:unknown):unknown {return normalize(input,execution);}
 export function workloadKeys(input:Row):Row {return normalize(input,root) as Row;}
 

@@ -137,7 +137,7 @@ async function writeReport(path:string|undefined, directory:string, contents:str
 }
 /** Built-in reporter consumers share the canonical aggregator with the session. */
 export function createBuiltinReporter(name:string, spec:Record<string,unknown>, options:BuiltinOptions):Reporter|undefined {
-  if (name==='influxdb-reporter') return createInfluxReporter(spec,options.moduleSettings ?? {},options.results);
+  if (name==='influxdb-reporter') return createInfluxReporter(spec,options.moduleSettings ?? {},options.results,fetch,options.percentiles);
   if (name === 'final-stats' || name === 'final_stats') return createFinalStats(spec,options);
   if (name === 'junit-xml') {
     const source=spec['data-source'] ?? 'sample-labels';

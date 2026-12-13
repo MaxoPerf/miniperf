@@ -49,6 +49,11 @@ scenario `skipOnFailure` together to report remaining cases as skipped to Apirit
 handlers. Count only executed transactions in KPI totals. Use `dataSources` and
 `variableNames` for headerless CSV input and preserve the original column names.
 
+For `influxdb-reporter`, use `sendData: false` for offline runs. An enabled
+reporter pings before execution, writes closed seconds periodically and drains
+remaining results at shutdown. Inspect the first connection or write error
+before retrying a run with external side effects.
+
 ## Inspect and repair YAML
 
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's

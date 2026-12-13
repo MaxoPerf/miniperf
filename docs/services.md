@@ -43,6 +43,37 @@ With `settings.aggregator: functional-consolidator`, FinalStatus counts function
 
 An attached `cloud` run reads named label summaries and the `ALL` row from the completed provider aggregate report. An unavailable failure count or timing stays unavailable. XML includes the master report URL. The provider aggregate lacks the observed first and last interval timestamps, so the cloud XML omits that span. A cloud `dump-csv` uses the selected master’s table export, sends the output filename stem and writes the returned tables under the requested local path. Shared artifact redaction applies to exported text and sensitive CSV columns. A detached run has no final report to export.
 
+## Send transaction metrics to InfluxDB
+
+This example replays a local JMeter CSV named `data.jtl` into an existing InfluxDB 1.x database. Replace the host, port and database with your own settings. Run `miniperf run.yaml`.
+
+```yaml
+settings:
+  aggregator: consolidator
+modules:
+  consolidator:
+    percentiles: [50, 99.9]
+  influxdb-reporter:
+    host: 127.0.0.1
+    port: 8086
+    database: results
+    measurement: perf
+execution:
+  - executor: external-results-loader
+    dataFile: data.jtl
+    scenario: {}
+reporting:
+  - module: influxdb-reporter
+    application: shop
+    sendData: true
+```
+
+MiniPerf pings the server before starting the workload. It checks for closed seconds on the first reporting tick and every 30 seconds afterward, then flushes remaining points at shutdown. Late arrivals replace the affected series at the original second with updated totals. Connection and write failures fail the run. Each request has a 30-second timeout.
+
+Filter on `application=shop` and the transaction label. `status=all` includes the count, mean response time in seconds and configured percentiles. Use `status=ok` for successes and `status=ko` for failures grouped by response code and message. The latest second in each batch carries nonzero cumulative received bytes (`rb`) and active users (`meanAT`) under `transaction=all`.
+
+Set `percentiles: false` on the reporting entry if the source lacks a histogram. Set `sendData: false` or `send-data: false` to skip both ping and writes. Keep credentials outside version control and use `https: true` for remote servers.
+
 ## Virtual display
 
 The default screen is 1024 × 768 with 24-bit color. Xvfb chooses an available display number and reports it over its readiness pipe. Local workloads inherit that number in `DISPLAY`. TCP listening is disabled. Shutdown restores the previous value. One display service can own `DISPLAY` in a miniperf process at a time. Windows emits a warning and continues without creating a display.
