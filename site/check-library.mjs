@@ -13,6 +13,12 @@ try{
     await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
     const visit=async path=>{
       await page.goto(new URL(path,base).href);
+      if(path!=='/signal/'){
+        const section=/^\/library\/(reference|commands|executors|ref-.*|docs-.*)\.html$/.test(path)?'Reference':'Docs';
+        assert.equal(await page.locator('.brand span').textContent(),section);
+        assert.equal(await page.locator('.navToggle').textContent(),section);
+        assert.ok((await page.title()).endsWith('MiniPerf '+section));
+      }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' '+path);
     };
     await visit('/signal/');

@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ title }} · MiniPerf Docs</title>
+{% set section_title = 'Reference' if reference_section else 'Docs' %}
+<title>{{ title }} · MiniPerf {{ section_title }}</title>
 <meta name="description" content="{{ desc }}">
 <link rel="stylesheet" href="{{ root }}assets/docs.css">
 <script defer src="{{ root }}assets/docs.js"></script>
@@ -10,8 +11,8 @@
 <body data-root="{{ root }}">
 <a class="skip" href="#content">Skip to article</a>
 <header><div class="top">
-<a class="brand" href="{{ root }}index.html"><svg width="29" height="27" viewBox="0 0 29 27" aria-hidden="true"><path stroke="currentColor" fill="none" stroke-width="3.5" d="M1 15h5l4-11 6 19 4-11 3 3h5"/></svg>MiniPerf <span>Docs</span></a>
-<button class="navToggle" aria-expanded="false" aria-controls="rail">{{ 'Reference' if reference_section else 'Topics' }}</button>
+<a class="brand" href="{{ root }}index.html"><svg width="29" height="27" viewBox="0 0 29 27" aria-hidden="true"><path stroke="currentColor" fill="none" stroke-width="3.5" d="M1 15h5l4-11 6 19 4-11 3 3h5"/></svg>MiniPerf <span>{{ section_title }}</span></a>
+<button class="navToggle" aria-expanded="false" aria-controls="rail">{{ section_title }}</button>
 <button class="searchOpen"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M13 13l5 5"/></svg> Search <span>all docs</span> <kbd>/</kbd></button>
 <nav aria-label="Resources"><a href="{{ root }}library/">Library</a><a href="{{ root }}library/examples.html">Examples</a><a href="{{ root }}index.html#lab">Lab ↗</a><a href="{{ root }}llms.txt">llms.txt</a></nav>
 </div></header>
