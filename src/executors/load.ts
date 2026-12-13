@@ -1,3 +1,4 @@
+import {LocustWorkers} from './load/locust-workers.js';
 import {K6Exit} from './load/k6-exit.js';
 import {locustPlan,locustTask,locustHook} from './load/locust.js';
 import {jmeterServers,remoteGauge} from './load/jmeter-distributed.js';
@@ -174,6 +175,7 @@ class NativeLoad implements LifecycleInstance {
   private maxControlVUs?: number;
   private locustArgs:string[]=[];
   private locustLimit=0;
+  private workers?:LocustWorkers;
   private managedLocust=false;
   private readonly locustPartition=randomUUID();
   private locustControl?: Awaited<ReturnType<typeof prepareLocustControl>>;
@@ -187,6 +189,7 @@ class NativeLoad implements LifecycleInstance {
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','scenario-ref','scenarioRef','artifactStem','env','runId','sessionId','runnerId','live-control','delay','start-at','concurrency','iterations','hold-for','ramp-up','throughput'];
     if (this.id === 'jmeter') accepted.push('scenarioCatalog','fileSearchPaths','functionalMode','distributed');
     if (this.id === 'k6') accepted.push('steps','load-source');
+    if (this.id === 'locust') accepted.push('master','workers');
     if (this.id === 'molotov') accepted.push('processes','fail-on-error');
     const unknown=Object.keys(this.config).filter(key => !accepted.includes(key));
     if (unknown.length) throw new Error(`Unsupported execution options: ${unknown.join(', ')}`);
@@ -280,6 +283,11 @@ class NativeLoad implements LifecycleInstance {
     if (this.id==='locust') {
       const project=typeof this.config.projectDir==='string'?this.config.projectDir:this.owner.provenance?.source??process.cwd();
       const plan=await locustPlan(this.config,scenario,project);
+      if(this.config.master){
+        this.workers=new LocustWorkers(this.locustPartition);
+        if(this.config.captureErrorBodies===true)await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:'locust',
+          message:'Locust worker statistics do not include HTTP bodies. Failed-exchange capture is unavailable.'});
+      }
       this.locustArgs=plan.args;
       this.locustLimit=plan.limit;
       this.managedLocust=Boolean(process.env.MAXOPERF_RUN_ID);
@@ -428,6 +436,8 @@ class NativeLoad implements LifecycleInstance {
       if (this.id === 'molotov' || this.id === 'locust') {
         const base=await pythonChildEnvironment(this.binary,cwd,{...process.env,...this.executionEnv},context.signal);
         env={...recordingEnvironment(context,base), ...this.locustControl?.env, MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0',
+          MINIPERF_LOCUST_MASTER:this.workers?'1':'0',
+          ...(this.workers&&{LOCUST_MASTER_BIND_HOST:base.LOCUST_MASTER_BIND_HOST??'127.0.0.1',LOCUST_EXPECT_WORKERS_MAX_WAIT:base.LOCUST_EXPECT_WORKERS_MAX_WAIT??'60'}),
           MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_LIMIT:String(this.locustLimit), MINIPERF_LOCUST_SCRIPT:this.script,
           PYTHONPATH:[this.dir,base.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')};
       }
@@ -577,6 +587,10 @@ class NativeLoad implements LifecycleInstance {
         await this.consume(context,false);
       }
       if (final) { this.pending += this.decoder.end(); await this.consume(context,true); }
+      if (this.workers && final) {
+        const id=String(this.config.scenarioId);
+        for(const event of this.workers.finish(id,this.scenarioRef??id))await context.emit({...event,executor:'locust'});
+      }
       if (this.id==='k6') await this.flushK6(context,final,true);
     } finally { await file.close(); }
   }
@@ -612,6 +626,7 @@ class NativeLoad implements LifecycleInstance {
       for (const line of input.split('\n').filter(line => line.trim())) {
         let event: any; try { event=JSON.parse(line); } catch { throw new Error(`Invalid ${this.id} JSON result`); }
         if (this.id === 'molotov' || this.id === 'locust') {
+          if(this.workers){this.observationCount+=this.workers.add(event);continue;}
           if (event.kind === 'exchange') {
             if (this.config.captureErrorBodies === true) {
               const decode = (body: {prefix:string; length:number} | null) => body === null ? null : Buffer.from(body.prefix,'base64');

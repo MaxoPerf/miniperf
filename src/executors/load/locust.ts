@@ -64,12 +64,17 @@ export async function locustPlan(config:Fields,scenario:Fields,project:string){
   };
   if(config.throughput!==undefined)throw Error('Locust throughput control is unsupported');
   const concurrency=isObject(config.concurrency)?config.concurrency.local:config.concurrency;
-  const users=count(concurrency??1,'concurrency');
+  const master=flag(config.master,false,'master');
+  if(!master&&config.workers!==undefined)throw Error('Locust workers require master mode');
+  if(master&&config['live-control']!==undefined)throw Error('Locust master cannot use local live control');
+  const workers=master?count(config.workers,'workers'):1;
+  // Imported master plans divide the user target before invoking Locust.
+  const users=Math.ceil(count(concurrency??1,'concurrency')/workers);
   const ramp=durationMs(config['ramp-up'])/1000;
   const hold=durationMs(config['hold-for'])/1000;
   const seconds=Math.floor(ramp+hold)||10;
   if(!Number.isSafeInteger(seconds)||((ramp+hold)>0&&ramp+hold<1))throw Error('Locust duration requires at least one whole second');
-  const iterations=config.iterations===undefined||config.iterations===0?(ramp+hold?0:1):count(config.iterations,'iterations');
+  const iterations=config.iterations===undefined||config.iterations===0?(master||ramp+hold?0:1):count(config.iterations,'iterations');
   const limit=iterations*users;
   if(!Number.isSafeInteger(limit))throw Error('Locust request count exceeds the safe integer range');
   const rate=ramp?users/ramp:users;
@@ -77,6 +82,7 @@ export async function locustPlan(config:Fields,scenario:Fields,project:string){
   const host=scenario['default-address']===undefined?undefined:address(scenario['default-address']);
   const args=['--headless','--only-summary','--users',String(users),'--spawn-rate',String(rate),
     '--run-time',seconds+'s','--exit-code-on-error','1',...(host?['--host',host]:[])];
+  if(master)args.push('--master','--expect-workers',String(workers),'--stop-timeout','10');
   if(scenario.script!==undefined){
     only(scenario,['script','default-address'],'native scenario');
     return {args,limit};
@@ -172,6 +178,11 @@ _observed = 0
 def _initialize(runner, **kw):
     global _runner
     _runner = runner
+    if os.environ['MINIPERF_LOCUST_MASTER'] == '1':
+        from locust.runners import MasterRunner
+        if not isinstance(runner, MasterRunner):
+            raise SystemExit('Expected Locust master')
+        return
     if not _limit:
         return
     from locust.clients import HttpSession
@@ -199,6 +210,21 @@ def _write(record):
     fd = os.open(_report, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
     try: os.write(fd, data)
     finally: os.close(fd)
+@events.worker_report.add_listener
+def _worker_report(client_id, data, **kw):
+    global _observed
+    if os.environ['MINIPERF_LOCUST_MASTER'] != '1' or not (data['stats'] or data['errors']):
+        return
+    fields = ('name', 'method', 'num_requests', 'num_none_requests', 'num_failures',
+              'num_reqs_per_sec', 'num_fail_per_sec', 'total_content_length', 'total_response_time')
+    stats = [{key: item[key] for key in fields} for item in data['stats']]
+    _write(dict(kind='worker', worker=client_id, users=data['user_count'], stats=stats, errors=data['errors']))
+    before = _observed
+    _observed += sum(item['num_requests'] for item in data['stats'])
+    if before < _limit <= _observed:
+        from gevent import spawn
+        spawn(_runner.quit)
+
 @events.request.add_listener
 def _observe(request_type, name, response_time, response_length, exception, **kw):
     response = kw.get('response')

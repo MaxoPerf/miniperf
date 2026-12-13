@@ -157,7 +157,8 @@ export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: His
   const unavailableSelection = !!requested && !segmentation;
   const count = unavailableSelection ? null : selected.reduce((n,r)=>n+r.count,0);
   const moments = count !== null && count > 0 && selected.every(r => r.sum_rt_ms !== undefined && r.sumsq_rt_ms !== undefined && r.min_rt_ms !== undefined && r.max_rt_ms !== undefined);
-  const sum = moments ? selected.reduce((n,r) => n+r.sum_rt_ms!,0) : null;
+  // Native worker reports can supply totals without a variance or extremes.
+  const sum = count && selected.every(r=>r.sum_rt_ms!==undefined) ? selected.reduce((n,r) => n+r.sum_rt_ms!,0) : null;
   const sumsq = moments ? selected.reduce((n,r) => n+r.sumsq_rt_ms!,0) : null;
   const histogramAvailable = count !== null && count > 0 && selected.every(hasFullHistogram);
   const hist: Record<string,number> = {};

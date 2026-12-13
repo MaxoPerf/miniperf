@@ -19,6 +19,7 @@ const profiles = {
     ['load', '^(molotov native scenario|molotov honors two processes|locust native script)', 3],
     ['locust-header-assertions', '^Locust generated ', 1],
     ['locust-schedule', '^Locust ', 4],
+    ['locust-master', '^Locust master ', 5],
     ['locust-live-control', '^native Locust control', 2],
     ['locust-managed-limit', '^', 4],
     ['load-python-evidence', '^native (Locust|Molotov)', 2],

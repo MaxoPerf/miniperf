@@ -224,6 +224,51 @@ A string assertion searches the response body as a Python regular expression. Us
 
 For local Python tasks replace the scenario with `script: work.py` and an optional `default-address`. [Live resizing](live-control.md#authored-locust-http-sessions) requires a timed Python scenario without a request cap.
 
+## Coordinate Locust workers
+
+Use `master: true` to run a Locust controller and connect workers you start yourself. Install the same Locust version on each machine. For a loopback check, start an HTTP service on port 8080 that returns 200 for `/health`. Save this file as `work.py` next to `load.yaml`.
+
+```python
+from locust import HttpUser, constant, task
+
+class Shop(HttpUser):
+    wait_time = constant(1)
+
+    @task
+    def health(self):
+        self.client.get("/health")
+```
+
+```yaml
+execution:
+  - executor: locust
+    scenario: shop
+    master: true
+    workers: 2
+    concurrency: 4
+    holdFor: 30s
+    env:
+      LOCUST_MASTER_BIND_HOST: "127.0.0.1"
+      LOCUST_MASTER_BIND_PORT: "5557"
+      LOCUST_EXPECT_WORKERS_MAX_WAIT: "60"
+scenarios:
+  shop:
+    defaultAddress: http://127.0.0.1:8080
+    script: work.py
+```
+
+Run `miniperf -n load.yaml`. In two more terminals, run the following command once per terminal.
+
+```sh
+locust -f work.py --worker --master-host 127.0.0.1 --master-port 5557
+```
+
+MiniPerf defaults to a loopback controller with a 60-second wait for workers. For separate hosts, choose a reachable private bind address on a trusted network and use a target URL reachable from each worker. Distribute the same script and dependencies to all workers. For generated scenarios, copy `generated_locust.py` and its adjacent `requests.json` from the execution artifact directory and use that Python file on the workers.
+
+**Check the load before starting.** The imported master schedule divides concurrency by the expected worker count and rounds up. The example asks Locust for two total users across two workers. Five configured users with two workers yield three total users. Ramp rate and the optional iteration limit use that adjusted count. Workers report in batches, so stopping at a request limit can overshoot. Use a timed run for predictable duration. Local live resizing requires a local runner.
+
+Inspect the completed run with `miniperf inspect ARTIFACT_DIRECTORY --tier=request`. MiniPerf merges repeated worker reports at shutdown, including late arrivals for earlier seconds. Counts and failure totals come from Locust. The reader apportions elapsed time and bytes across seconds by request count, preserving report totals. Concurrency reflects the worker's user count at reporting time and can reach zero on shutdown. Locust supplies error text per batch. Per-request status codes, bodies, variance and percentiles are unavailable. The reader limits worker reports to 64 MiB per execution.
+
 ## Choose the k6 schedule
 
 For a native k6 project, decide where to define the workload. Use `load-source: script` to keep scenarios, arrival rates and stages in JavaScript. This works even if the script imports its options. Save this project as `load.yaml` beside `work.js` and run `miniperf load.yaml` with k6 on your path.

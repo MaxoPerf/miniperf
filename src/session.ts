@@ -28,7 +28,8 @@ import { remoteExecutors } from './executors/remote.js';
 import { replayExecutors } from './executors/replay.js';
 import type { ResultSource } from './result-watermarks.js';
 import { CriteriaExit, localScenarioId } from './run-criteria.js';
-import { ResultAggregator, type SampleObservation } from './results.js';
+import type {HistoricalKpiRow} from './kpi-rows.js';
+import { ResultAggregator, type HistoricalErrorRow, type SampleObservation } from './results.js';
 import { loadExecutors } from './executors/load.js';
 import { functionalExecutors } from './executors/functional.js';
 import { loadPlugins, runtimePluginCapabilities } from './plugins.js';
@@ -79,6 +80,7 @@ function startDelay(startAt: string | undefined, now: Date): number {
 }
 
 function resultPolicy(executor: string, settings:Record<string,unknown>): ResultSource['policy'] {
+  if (executor==='locust' && settings.master===true) return 'final';
   if (executor==='external-results-loader' && settings.tail===true) return 'reader';
   if (Object.hasOwn(loadExecutors, executor)) return 'stream';
   if (Object.hasOwn(remoteExecutors,executor)) return 'event-time';
@@ -159,6 +161,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   const reporters: Reporter[] = [];
   const monitoringListeners: Array<(sample:MonitoringSample)=>void>=[];
   const metricsChecks: LifecycleInstance[]=[];
+  const workerRows:HistoricalKpiRow[]=[], workerErrors:HistoricalErrorRow[]=[];
   let samples = 0, pending = 0, hasTransaction = false;
   const monitoring:MonitoringSample[]=[];
   let loop=performance.eventLoopUtilization();
@@ -175,6 +178,13 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
         const phase=(event as JtlEvent)[jtlDelivery];
         const projected=phase==='raw' ? undefined : projectSample(event);
         if (event.sampleKind==='transaction' && (event.kind==='observation' || event.kind==='replay-unclassified')) hasTransaction=true;
+        if (projected?.executor==='locust' && projected.kind==='replay-aggregate') {
+          const row=projected.row as HistoricalKpiRow;
+          samples+=row.count;
+          if (!options.onSample) workerRows.push(row);
+        }
+        if (!options.onSample && projected?.executor==='locust' && projected.kind==='replay-error')
+          workerErrors.push(projected.row as HistoricalErrorRow);
         if (projected) {
           if (options.onSample) await options.onSample(projected);
           else if (projected.kind==='observation') sharedResults.add(projected as unknown as SampleObservation);
@@ -426,6 +436,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
     // Extensions can emit final observations. Drain them before sealing the output and evaluating criteria.
     await postProcess(started.filter(service => !builtinServices.has(service)));
     try { await delivery; } catch (error) { remember(error); }
+    try { if(workerRows.length)sharedResults.addHistoricalRows(workerRows,workerErrors); } catch (error) { remember(error); }
     try { await options.beforeReportFlush?.(); } catch (error) { remember(error); }
     for (const reporter of reporters) try { await reporter.flush?.(context); } catch (error) { remember(error); }
     // Built-in service finalizers (including shell commands) observe the first verdict from these phases.

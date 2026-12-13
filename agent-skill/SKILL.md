@@ -30,6 +30,10 @@ For distributed JMeter, check the authorized registry list, TLS and target load 
 Each server runs the entire plan. Verify per-worker traffic and stop on connection failure.
 See [distributed execution](../docs/executors.md#run-a-plan-on-jmeter-servers).
 
+For [Locust master mode](../docs/executors.md#coordinate-locust-workers), confirm the worker count
+and the total user target `ceil(concurrency / workers)` before starting. Operators start the workers.
+Inspect request totals after shutdown and report missing timing distributions as unavailable.
+
 ## Inspect and repair YAML
 
 Use camelCase for every new MiniPerf-owned YAML key, including nested fields and workload options. Accept kebab-case too. Keep the author's
