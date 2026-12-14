@@ -17,6 +17,8 @@ Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf
 | Integrate agents | `assistant`, `assistant hosted`, `mcp` |
 | Extend MiniPerf | `sdk scaffold`, `sdk check`, `tool` |
 
+For `cloud register`, choose `--region REGION --workers N` for one managed region or `--regions JSON` for [ordered AWS placements](guide-cloud-scale.html#upload-and-register-without-sending-traffic) on a version 2 load plan. Registration only saves a test with `--apply`. Review the exact load with `cloud run` before authorizing a launch.
+
 ## Workload options
 
 ```sh

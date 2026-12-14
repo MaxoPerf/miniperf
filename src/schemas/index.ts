@@ -11,7 +11,7 @@ import type { SampleKind } from '../results.js';
 import {readGauges, type GaugeRow} from '../kpi-gauges.js';
 import { outcomeSegmentErrors } from '../outcome-segments.js';
 import { mcpReadToolSchema } from '@maxoperf/miniperf-sdk';
-import {cloudSchemas,cloudReviewV11,legacyCloudReview,legacyCloudStatus} from './mcp-cloud.js';
+import {cloudSchemas,cloudReviewV12,cloudReviewV11,legacyCloudReview,legacyCloudStatus} from './mcp-cloud.js';
 import {operatorSchemas} from './mcp-operator.js';
 import {z} from 'zod';
 import { controlSchemas } from './control-config.js';
@@ -247,10 +247,14 @@ for (const [tool, shapes] of Object.entries({...operatorSchemas,...cloudSchemas,
         changes:tool==='cloud_review'?'Review fixed MCP resource approval with schemaVersion 1.1.0.':'Opt in to the managed load capture decision with schemaVersion 1.1.0.'});
     }
     if(tool==='cloud_review'){
-      const updated={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':1.2.0'};
+      const updated={...z.toJSONSchema(cloudReviewV12[direction as 'input'|'output']),$id:'urn:miniperf:'+id+':1.2.0'};
       entries.push({...entries.at(-1)!,version:'1.2.0',schema:updated,
         digest:'sha256:'+createHash('sha256').update(JSON.stringify(updated)).digest('hex'),
         changes:'Include inspected resource names, versions, tunnel aliases and call sites with schemaVersion 1.2.0.'});
+      const regional={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':1.3.0'};
+      entries.push({...entries.at(-1)!,version:'1.3.0',schema:regional,
+        digest:'sha256:'+createHash('sha256').update(JSON.stringify(regional)).digest('hex'),
+        changes:'Inspect ordered load regions, worker counts and weights with schemaVersion 1.3.0.'});
     }
   }
 }

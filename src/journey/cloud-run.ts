@@ -1,3 +1,5 @@
+import {cloudRegions} from '../schemas/cloud-regions.js';
+import {parseStrictJson} from './strict-json.js';
 import {cloudCompile} from './cloud-compile.js';
 import {cloudSources} from './cloud-sources.js';
 import {managedReceipt,captureStatus,cloudCompileSelection,resourceReads} from '../schemas/mcp-cloud.js';
@@ -13,7 +15,7 @@ import {publish} from './starter.js';
 
 type Cloud=ReturnType<typeof cloudTarget>;
 type Options={
-  test?:string; mode?:string; key?:string; revision?:string; workers?:string; seconds?:string; region?:string;
+  test?:string; mode?:string; key?:string; revision?:string; workers?:string; seconds?:string; region?:string; regions?:string;
   'public-env'?:string; 'secret-refs'?:string; 'tunnel-refs'?:string; 'resource-sha256'?:string;
   'runtime-origin'?:string[]; 'runtime-mode'?:string[]; 'max-decisions'?:string; 'share-evidence'?:boolean;
   output?:string; json?:boolean; apply?:boolean; confirm?:string; 'authorize-load'?:boolean;
@@ -21,10 +23,17 @@ type Options={
 const hash=z.string().regex(/^[a-f0-9]{64}$/);
 const region=z.string().regex(/^[a-z][a-z0-9-]{1,61}[a-z0-9]$/);
 const count=z.int().min(1).max(10000);
+type Regions=z.infer<typeof cloudRegions>;
+function matchesRegions(regions:Regions,first:string,workers:number) {
+  return regions[0]?.region===first&&regions.reduce((sum,row)=>sum+row.count,0)===workers;
+}
+function noJourneyOptions(input:{runtime?:unknown;publicEnv?:unknown;secretRefs?:unknown;tunnelRefs?:unknown;resourceSha256?:unknown}){
+  return !input.runtime&&!input.publicEnv&&!input.secretRefs&&!input.tunnelRefs&&!input.resourceSha256;
+}
 const placement=z.strictObject({
   region,count,runnerSize:z.enum(['s','m','l']),maxDurationMs:z.int().min(1000).max(86400000),
-  syncStartSeconds:z.int().min(1).max(86400).optional()
-});
+  syncStartSeconds:z.int().min(1).max(86400).optional(),regions:cloudRegions.optional()
+}).refine(p=>!p.regions||!!p.syncStartSeconds&&matchesRegions(p.regions,p.region,p.count));
 const unique=(values:string[])=>new Set(values).size===values.length;
 const runtimePolicy=z.strictObject({
   origins:z.array(z.string().max(2048).refine(value=>{
@@ -110,6 +119,7 @@ const test=z.strictObject({
   browsers:z.array(z.enum(['chrome','chromium','firefox','webkit','edge'])).max(5)
 }).refine(r=>(!r.runtime||(!r.secretRefs&&r.count<=r.runtime.maxDecisions&&(r.count>1)===!!r.placement.syncStartSeconds&&r.placement.maxDurationMs<=86398000&&(r.browsers.length>0||r.runtime.modes.every(mode=>mode==='assert'))))&&r.count===r.placement.count&&r.users>=r.count&&(r.count===1||!!r.placement.syncStartSeconds)
   &&Math.abs(r.estimatedVuHours-r.users*r.placement.maxDurationMs/3600000)<1e-8)
+  .refine(r=>!r.placement.regions||!r.browsers.length&&noJourneyOptions(r))
   .refine(r=>validResource(r,r.count))
   .refine(r=>!r.resourceReads||(
     !!r.resourceSha256&&unique(r.resourceReads.map(read=>read.name))&&
@@ -121,6 +131,8 @@ const file=z.strictObject({schemaVersion:z.literal('1.0.0'),destination:z.strict
 const receipt=z.strictObject({replayed:z.boolean(),runId:z.string().regex(/^run-[a-f0-9]{10}$/),status:z.string().regex(/^[a-z_]{1,48}$/)});
 
 const registration=z.strictObject({
+  /** Ordered AWS placement for portable load plans. The first region and total worker count must match region and workers. */
+  regions:cloudRegions.optional(),
   revision:hash,region,workers:count,seconds:z.int().min(1).max(86400),key:z.string(),runtime:runtimePolicy.optional(),
   /** Public values are visible in plaintext. Never pass secrets. Review together with the evidence policy when using runtime AI. */
   publicEnv:publicBindings.optional(),
@@ -131,6 +143,7 @@ const registration=z.strictObject({
   /** Pin a reviewed tunnel resource by SHA-256 for a single worker without runtime AI or secret references. */
   resourceSha256:hash.optional()
 }).refine(r=>!r.runtime||(!r.secretRefs&&r.workers<=r.runtime.maxDecisions&&r.seconds<=86398))
+  .refine(r=>!r.regions||matchesRegions(r.regions,r.region,r.workers)&&noJourneyOptions(r))
   .refine(r=>validResource(r,r.workers));
 export type ManagedRegistration=z.infer<typeof registration>;
 export type ManagedReview=z.infer<typeof file>;
@@ -192,10 +205,10 @@ function client({destination,submit,cancelRun,readReview}:Cloud) {
   const {name}=destination;
   async function register(input:ManagedRegistration):Promise<ManagedReview> {
     const parsed=registration.safeParse(input);
-    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds, key, runtime policy, public environment, secret and tunnel references. Secret references cannot be combined with runtime AI. A resourceSha256 requires 64 lowercase hex characters, tunnel references, one worker and no runtime AI or secret references.');
+    if(!parsed.success)throw Error('Invalid MiniPerf registration. Check revision, region, workers, seconds, key, runtime policy, public environment, secret and tunnel references. Ordered regions require a load plan without journey options, a matching first region and total worker count. Secret references cannot be combined with runtime AI. A resourceSha256 requires 64 lowercase hex characters, tunnel references, one worker and no runtime AI or secret references.');
     const {workers,seconds,key,region,revision,runtime,publicEnv,secretRefs,tunnelRefs}=parsed.data;
     requestKey(key);
-    const requested=placementFor(region,workers,seconds);
+    const requested=placementFor(region,workers,seconds,parsed.data.regions);
     const result=test.safeParse(await submit('tests',key,{name,revision,placement:requested,...reviewedOptions(parsed.data)}));
     if(!result.success||result.data.name!==name||result.data.revision!==revision||
        !isDeepStrictEqual(result.data.runtime,runtime)||!isDeepStrictEqual(result.data.publicEnv,publicEnv)||
@@ -279,13 +292,41 @@ function client({destination,submit,cancelRun,readReview}:Cloud) {
 function testSummary(test:ManagedReview['test'],key?:string){
   const {revision,testId,placement:target,users,browsers,estimatedVuHours}=test;
   return ['Test '+testId+' · '+revision,...(key?['Request key '+key]:[]),
-    users+' users · '+target.count+' '+target.runnerSize+' workers in '+target.region+' · up to '+target.maxDurationMs/1000+'s',
+    users+' users · '+target.count+' '+target.runnerSize+' workers in '+placementLabel(target)+' · up to '+target.maxDurationMs/1000+'s',
+    ...regionSummary(target),
     (browsers.join(', ')||'HTTP')+' · '+estimatedVuHours.toFixed(4)+' VU-hours estimated',
     ...optionSummary(test)];
 }
 
-function placementFor(region:string,workers:number,seconds:number) {
-  return {region,count:workers,maxDurationMs:seconds*1000,runnerSize:'s',...(workers>1?{syncStartSeconds:30}:{})};
+function placementLabel(target:{region:string;regions?:Regions}) {
+  return target.regions?target.regions.length+' AWS regions':target.region;
+}
+function regionSummary(target:{regions?:Regions;syncStartSeconds?:number}){
+  if(!target.regions)return [];
+  return [
+    ...target.regions.map(({region,count,weight})=>region+' · '+count+' worker'+(count===1?'':'s')+' · weight '+weight),
+    'Synchronized start · '+target.syncStartSeconds+'s'
+  ];
+}
+
+function placementFor(region:string,workers:number,seconds:number,regions?:Regions) {
+  return {region,count:workers,maxDurationMs:seconds*1000,runnerSize:'s',...(workers>1?{syncStartSeconds:30}:{}),
+    ...(regions&&{regions})};
+}
+
+function registrationTarget(v:Options) {
+  if(v.regions===undefined){
+    if(!v.region||!region.safeParse(v.region).success)throw Error('Supply --region and --workers or --regions JSON.');
+    return {region:v.region,workers:number(v.workers,10000,'workers')};
+  }
+  if(v.region!==undefined||v.workers!==undefined)
+    throw Error('Use --regions instead of --region and --workers.');
+  try {
+    const regions=cloudRegions.parse(parseStrictJson(v.regions));
+    return {region:regions[0]!.region,workers:regions.reduce((sum,row)=>sum+row.count,0),regions};
+  } catch {
+    throw Error('Supply --regions as 2–100 unique AWS regions in a JSON array with positive integer count and positive weight up to 1000000. Use at most 10000 workers in total.');
+  }
 }
 
 async function readJson(path:string):Promise<unknown> {
@@ -296,7 +337,7 @@ async function readJson(path:string):Promise<unknown> {
     const bytes=Buffer.alloc(info.size+1);
     const {bytesRead}=await fd.read(bytes,0,bytes.length,0);
     if(bytesRead!==info.size)throw Error();
-    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,bytesRead)));
+    return parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,bytesRead)));
   } finally {await fd.close();}
 }
 export async function loadManagedReview(path:string) {
@@ -344,10 +385,11 @@ export async function managedCommand(action:'register'|'review'|'run'|'status'|'
   }
   requestKey(key);
   if(action==='register'){
-    if(path!==undefined||!v.revision||!hash.safeParse(v.revision).success||!v.region||!region.safeParse(v.region).success||!v.output?.trim())
-      throw Error('Supply --revision SHA256, --region, --workers, --seconds and --output REVIEW.json.');
-    const workers=number(v.workers,10000,'workers'), seconds=number(v.seconds,86400,'seconds');
-    const requested=placementFor(v.region,workers,seconds);
+    if(path!==undefined||!v.revision||!hash.safeParse(v.revision).success||!v.output?.trim())
+      throw Error('Supply --revision SHA256, --region and --workers or --regions JSON, --seconds and --output REVIEW.json.');
+    const target=registrationTarget(v);
+    const {workers}=target,seconds=number(v.seconds,86400,'seconds');
+    const requested=placementFor(target.region,workers,seconds,target.regions);
     const runtime=readRuntime(v,workers,seconds);
     if(runtime&&v['secret-refs']!==undefined)throw Error('Cannot combine --secret-refs with runtime AI.');
     const tunnelRefs=v['tunnel-refs']===undefined?undefined:await loadTunnelRefs(v['tunnel-refs']);
@@ -360,17 +402,18 @@ export async function managedCommand(action:'register'|'review'|'run'|'status'|'
       throw Error('Supply --resource-sha256 as 64 lowercase hex characters with --tunnel-refs, --workers 1 and no runtime AI or --secret-refs.');
     const body={name,revision:v.revision,placement:requested,...options};
     if(!v.apply)return show({startsTest:false,apply:false,...body},[
-      'Register '+v.revision+' · '+workers+' workers in '+v.region+' · '+seconds+'s',
+      'Register '+v.revision+' · '+workers+' workers in '+placementLabel(requested)+' · '+seconds+'s',
+      ...regionSummary(requested),
       ...optionSummary(options),
       'Repeat with --apply to save the test and review file. No load will start.'
     ]);
-    const review=await sdk.register({key,region:v.region,revision:v.revision,workers,seconds,...options});
+    const review=await sdk.register({key,...target,revision:v.revision,seconds,...options});
     const saved=review.test;
     try {await publish(v.output,JSON.stringify(review,null,2)+'\n');}
     catch {throw Error('Registered '+saved.testId+' but could not save the review. Repeat with the same key and a new --output path.');}
     return show({startsTest:false,apply:true,test:saved,output:v.output},[
       'Registered '+saved.testId+' · '+saved.users+' users · '+saved.estimatedVuHours.toFixed(4)+' VU-hours estimated',
-      ...optionSummary(saved),
+      ...regionSummary(saved.placement),...optionSummary(saved),
       'No load started. Preview cloud run with '+JSON.stringify(v.output)+' and a new --key.'
     ]);
   }

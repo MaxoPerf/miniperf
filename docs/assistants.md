@@ -8,6 +8,18 @@ These examples assume an installed `miniperf` command. Install it with `npm inst
 
 The local assistant can inspect a workspace configuration, preview a proposed YAML change, and summarize an existing KPI LDJSON artifact. The built-in inspection tools operate on local files. Validation uses the shared YAML compiler and linter. A project may use nested `included-configs` entries for regular files inside the workspace. The compiler searches the workspace root first and then the primary file’s directory, including for nested references. Configuration paths through symlinks, paths leaving the workspace, home-directory shortcuts and URLs are refused. Inspection reads up to 128 included files, with a 1 MiB per-file limit and 8 MiB total. It reads configuration and builds the plan without launching executors or making HTTP requests.
 
+## Check a regional load before launch
+
+Start the local MCP server with cloud reads enabled for the intended account, project and saved name. Ask your agent to call `cloud_review` with the test ID returned by registration.
+
+```json
+{"schemaVersion":"1.3.0","testId":"tst-0123456789"}
+```
+
+Compare `placement.regions` with your approved list in order. Each weight applies to a whole region. With one worker in each of two regions, weights of 1 and 2 split six users into two and four. Reversing the rows also changes which workers consume the first CSV records. Older review versions reject a regional test to prevent accidental omission of the second region.
+
+This tool only reads the summary. Use `miniperf cloud review` for the private launch file. Keep that file out of chat and confirm the exact load and destination before launch.
+
 ## Save a reviewed compilation
 
 After reviewing the actions in a full compilation lock, use `project_freeze_preview` with

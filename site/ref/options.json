@@ -28,6 +28,7 @@
 "revision":"Pin the reviewed SHA-256 revision.",
 "test":"Select an existing registered test ID.",
 "region":"Choose a reachable managed runner region.",
+"regions":"Register a load plan with ordered AWS regions. Pass a JSON array with region, count and weight per group. Omit --region and --workers.",
 "worker-groups":"Preview ordered groups for frozen load inspection. Supply a JSON array of count and weight objects. Omit --workers.",
 "workerGroups":"Alias for --worker-groups. Use one spelling per inspection.",
 "workers":"Set the worker count for placement or inspection.",

@@ -1939,7 +1939,7 @@ console.table(workers.map(({ index, groupIndex, users, executions }) => ({
 })));
 ```
 
-Both previews run offline. They leave the package unchanged. MaxoPerf registration still accepts a single `--region` and `--workers N`. Review that placement separately before approving a run.
+Both previews run offline. They leave the package unchanged. For a managed load, [register the ordered AWS regions](#register-load-across-aws-regions) explicitly. Review that placement separately before approving a run.
 
 ## Package generated Gatling requests
 
@@ -2191,7 +2191,7 @@ Changing the destination, revision, test, output, budget or key invalidates the 
 
 ### Register and launch a managed revision
 
-These commands require a MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with one managed region. A matching deployment can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys. The only supported project tools are [approved fixed resource reads](#approve-fixed-mcp-resource-reads). For [generated Locust requests](#package-a-generated-locust-request-list), [generated Gatling requests](#package-generated-gatling-requests) and [JMeter terminal sessions](#package-a-jmeter-terminal-session), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require a MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. For one region, supply `--region` and `--workers`. Portable load projects can also [use multiple AWS regions](#register-load-across-aws-regions). A matching deployment can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys. The only supported project tools are [approved fixed resource reads](#approve-fixed-mcp-resource-reads). For [generated Locust requests](#package-a-generated-locust-request-list), [generated Gatling requests](#package-generated-gatling-requests) and [JMeter terminal sessions](#package-a-jmeter-terminal-session), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
 
 | Managed workload | [Public values](#register-public-environment-values) | [Workspace tunnels](#register-workspace-tunnels) | [Workspace secrets](#register-workspace-secrets) |
 | --- | --- | --- | --- |
@@ -2227,6 +2227,43 @@ miniperf "${launch[@]}" --apply --authorize-load --confirm CONFIRM --json
 The CLI and SDK submit approved runs to `POST /v1/runs` with `engineKind: miniperf`. Registration remains project-scoped. Use an API version that supports reviewed MiniPerf launches on the standard endpoint. The client sends one launch request per invocation and never switches endpoints after an error.
 
 An accepted request returns a run ID and initial status. Monitor that run in MaxoPerf. If the connection drops, [check the receipt first](#check-a-launch-without-starting-work). If you still intend to start work, retry with the **same key, destination, credentials, review and confirmation**. A recovered receipt has `replayed: true` and `startsTest: false`, even when the original run was cancelled. A new key can create a second billable run. For a changed release, placement or project, register and review again. If registration succeeded but the local file could not be saved, repeat the registration with its original key and a new output path.
+
+### Register load across AWS regions
+
+Use `--regions` for a frozen **version 2 load plan** on a matching MaxoPerf deployment. Journeys, browser tests, runtime AI, public bindings, secrets and tunnels require the single-region workflow. The server verifies each AWS region against the current catalog, release and capacity policy. A local preview cannot establish availability.
+
+First [inspect the worker groups](#preview-weighted-worker-groups). Keep their order, counts and weights. Add an approved AWS region to each group. This example gives two workers in `us-east-1` twice the **combined** share of one worker in `eu-west-1`. With 11 users the worker counts are 4, 3 and 4. Every scenario must give each worker at least one user. Reordering groups can change rounding, worker indices and CSV offsets.
+
+Use the same Bash `target` array as for upload. Set `REVISION` to the reviewed digest of an uploaded project with a reachable, authorized destination. The first command previews offline. The second saves a registration and private review file without starting load.
+
+```bash
+regions='[{"region":"us-east-1","count":2,"weight":2},{"region":"eu-west-1","count":1,"weight":1}]'
+save=(cloud register "${target[@]}" --revision "$REVISION" --regions "$regions"
+      --seconds 600 --key save-weighted-001 --output weighted.review.json)
+miniperf "${save[@]}" --json
+miniperf "${save[@]}" --apply
+```
+
+Supply 2–100 unique AWS region entries. Each count is a positive integer and the total is at most 10,000. Each weight is a positive number up to 1,000,000. Decimal weights work. Omit `--region` and `--workers`. The CLI derives the first region and total worker count and requests a 30-second synchronized start window.
+
+In the SDK, supply the matching first region and total explicitly. This alternative registers the same placement with a trusted [SDK scope](#register-and-launch-from-typescript).
+
+```js
+import { managedJourneys } from '@maxoperf/miniperf';
+
+const regions = [
+  { region: 'us-east-1', count: 2, weight: 2 },
+  { region: 'eu-west-1', count: 1, weight: 1 }
+];
+const client = managedJourneys(scope);
+const review = await client.register({
+  revision: process.env.REVISION, seconds: 600, key: 'save-weighted-001',
+  regions, region: regions[0].region, workers: regions.reduce((n, r) => n + r.count, 0)
+});
+console.table(review.test.placement.regions);
+```
+
+Compare every row in `test.placement.regions` with the approved split. Follow the [launch preview](#register-and-launch-a-managed-revision) with `weighted.review.json` and a fresh launch key. The confirmation covers the ordered placement. Register and review again after any change. An offline group preview or a migrated project never grants launch permission.
 
 ### Register public environment values
 

@@ -246,7 +246,7 @@ miniperf project inspect weighted.json --revision REVISION --frozen --worker-gro
 
 Supply 1–100 groups with only `count` and `weight`. For each execution, MiniPerf rounds group shares down, then assigns leftover users in order of largest fractional remainder. Ties go to earlier groups. Within a group, workers split users evenly and earlier workers take the extras. Inspection fails if any worker would get zero users for any execution. Reduce that group’s worker count or increase its weight.
 
-Use `previewLoadWorkers(plan, groups)` in the SDK with the same array of objects. The [11-reader example](guide-k6.html#compare-weighted-worker-groups-offline) shows how grouping changes rounding. Inspection is local and offline. Register managed load with a single region and a worker count.
+Use `previewLoadWorkers(plan, groups)` in the SDK with the same array of objects. The [11-reader example](guide-k6.html#compare-weighted-worker-groups-offline) shows how grouping changes rounding. Inspection is local and offline. To register the same distribution, [add an AWS region](guide-cloud-scale.html#upload-and-register-without-sending-traffic) to each group and pass the ordered array to `cloud register --regions`.
 
 ## Timed native k6 packages
 

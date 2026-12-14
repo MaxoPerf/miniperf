@@ -349,6 +349,14 @@ test('MCP cloud_review exposes only saved launch metadata and binding names with
   assert.deepEqual(await call('cloud_review',{testId,schemaVersion:'1.2.0'}),{
     ...summary,schemaVersion:'1.2.0',placement:single,resourceSha256,resourceReads,bindingNames:{...bindingNames,secretRefs:[]}
   });
+  const regions=[{region:'us-east-1',count:1,weight:0.5},{region:'eu-west-1',count:1,weight:1}];
+  const regional={...metadata,browsers:[],placement:{...placement,regions}};
+  state.override=(req,res,send)=>send(200,{...regional,count:2,proof});
+  for(const schemaVersion of ['1.0.0','1.1.0','1.2.0'])
+    await call('cloud_review',{testId,schemaVersion},true);
+  assert.deepEqual(await call('cloud_review',{testId,schemaVersion:'1.3.0'}),{
+    ...summary,...regional,schemaVersion:'1.3.0',bindingNames:{publicEnv:[],secretRefs:[],tunnelRefs:[]}
+  });
   for(const change of [{name:'other'},{testId:'tst-abcdef1234'},{proof:'invalid'},{provider:'private-model-response'}]){
     state.override=(req,res,send)=>send(200,{...saved,...change});
     await call('cloud_review',{testId},true);
@@ -356,7 +364,7 @@ test('MCP cloud_review exposes only saved launch metadata and binding names with
   state.override=(req,res,send)=>send(403,{detail:'private-response'});
   await call('cloud_review',{testId},true);
   assert.equal(prompts.length,0);
-  assert.equal(state.calls.length,10);
+  assert.equal(state.calls.length,14);
   for(const request of state.calls){
     assert.equal(request.method,'GET');
     assert.equal(request.path,'/v1/projects/proj-1/miniperf/tests/'+testId+'/review');
@@ -1243,4 +1251,93 @@ test('frozen run pins the full project for CLI and agent uploads after a workspa
   assert.equal(historic.digest,digest);
   await writeFile(join(root,'results','project.revision'),'invalid');
   await assert.rejects(cli('upload-results','results'),/invalid project revision/i);
+});
+
+test('cloud register, review, launch and receipt bind ordered weighted AWS regions',async t=>{
+  const {root,origin,state,cli,human}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const scope={origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_REGIONS_TOKEN'};
+  process.env[scope.tokenEnv]=token;
+  t.after(()=>{delete process.env[scope.tokenEnv];});
+  const sdk=managedJourneys(scope);
+  const revision='2'.repeat(64),proof='a'.repeat(64),key='launch-001',testId='tst-0000000001';
+  const regions=[{region:'us-east-1',count:2,weight:0.5},{region:'eu-west-1',count:1,weight:0.25}];
+  const placement={region:'us-east-1',count:3,runnerSize:'s',maxDurationMs:600000,syncStartSeconds:30,regions};
+  const source={name:'e2e',revision,placement};
+  const saved={...source,proof,testId,users:11,count:3,estimatedVuHours:11/6,browsers:[]};
+  const save=['register','--revision',revision,'--seconds','600','--key','save-001','--output','review.json'];
+  const flag=['--regions',JSON.stringify(regions)];
+  const run=['run','review.json','--key',key];
+  let response=saved;
+  state.override=(req,res,send)=>{
+    if(req.url.endsWith('/tests')||req.url.endsWith('/review'))return send(200,response);
+    if(req.url.endsWith('/receipts'))return send(200,{found:false});
+    if(req.url==='/v1/runs')return send(201,{status:'allocating',runId:'run-0000000001'});
+    send(400,{});
+  };
+  const draft=await cli(...save,...flag);
+  assert.deepEqual(draft.placement,placement);
+  assert.equal(draft.startsTest,false);
+  assert.match(await human(...save,'-regions',flag[1]),/us-east-1.*0\.5[\s\S]*eu-west-1.*0\.25/);
+  assert.equal(state.calls.length,0);
+  const registration={key:'save-001',revision,region:'us-east-1',workers:3,seconds:600,regions};
+  for(const changed of [undefined,[...regions].reverse(),[regions[0],{...regions[1],weight:1}]]){
+    response={...saved,placement:{...placement,regions:changed}};
+    await assert.rejects(sdk.register(registration),/receipt/);
+  }
+  response=saved;
+  const applied=await cli(...save,...flag,'--apply');
+  assert.deepEqual(applied.test,saved);
+  assert.deepEqual(state.calls.at(-1).body,source);
+  const review=JSON.parse(await readFile(join(root,'review.json'),'utf8'));
+  assert.deepEqual(await sdk.review(testId),review);
+  assert.deepEqual(await sdk.register(registration),review);
+  const before=state.calls.length;
+  const {confirm}=await cli(...run);
+  assert.equal(sdk.preview(review,key).confirm,confirm);
+  assert.match(await human(...run),/us-east-1.*0\.5[\s\S]*eu-west-1.*0\.25/);
+  for(const patch of [
+    {regions:undefined},
+    {regions:[regions[0],{...regions[1],weight:1}]},
+    {regions:[{...regions[0],count:1},{...regions[1],count:2}]},
+    {region:regions[1].region,regions:[...regions].reverse()},
+  ]) {
+    const changed={...review,test:{...saved,placement:{...placement,...patch}}};
+    await assert.rejects(sdk.launch(changed,{confirm,key,authorizeLoad:true}),/confirm/);
+  }
+  assert.equal(state.calls.length,before);
+  await cli(...run,'--apply','--authorize-load','--confirm',confirm);
+  assert.deepEqual(state.calls.at(-1).body,{testId,engineKind:'miniperf',
+    miniPerf:{projectId:'proj-1',...source,users:11,proof,authorized:true}});
+  await sdk.status(review,key);
+  assert.deepEqual(state.calls.at(-1).body,{testId,...source,users:11,proof});
+});
+
+test('rejects invalid AWS groups and incompatible registration settings offline',async t=>{
+  const {origin,state,target}=await fixture(t);
+  const {managedJourneys}=await import('../dist/index.js');
+  const {cloudCommand}=await import('../dist/journey/cloud.js');
+  const previous=process.env.CLOUD_TOKEN;
+  process.env.CLOUD_TOKEN=token;
+  t.after(()=>{if(previous===undefined)delete process.env.CLOUD_TOKEN;else process.env.CLOUD_TOKEN=previous;});
+  const sdk=managedJourneys({origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'CLOUD_TOKEN'});
+  const first={region:'us-east-1',weight:0.25,count:2},last={region:'eu-west-1',weight:1,count:1};
+  const input={revision:'b'.repeat(64),region:first.region,workers:3,seconds:30,key:'save-001',regions:[first,last]};
+  const save=['register','--origin',origin,...target,'--revision',input.revision,'--key',input.key,'--seconds','30','--output','review.json'];
+  const register=(...extra)=>cloudCommand([...save,...extra]);
+  for(const value of [null,{},[],[first],[first,first],[first,{...last,extra:'private-response'}],
+    ...['us-central1','eastus','US-EAST-1','eu-west-0','eu-west-1 '].map(region=>[first,{...last,region}]),
+    ...[null,0,-1,'1',1000001].map(weight=>[first,{...last,weight}]),
+    ...[0,0.5,9999].map(count=>[first,{...last,count}])]){
+    await assert.rejects(register('--regions',JSON.stringify(value)),/regions/i);
+    await assert.rejects(sdk.register({...input,regions:value}),/registration/i);
+  }
+  const raw=JSON.stringify(input.regions);
+  await assert.rejects(register('--regions',raw.replace('"weight":1','"weight":2,"weight":1')),/regions/i);
+  for(const flags of [['--region',first.region],['--workers','3'],['--regions',raw],['--secret-refs','missing.json'],
+    ['--public-env','missing.json'],['--runtime-mode','act'],['--tunnel-refs','missing.json']])
+    await assert.rejects(register('--regions',raw,...flags));
+  for(const patch of [{region:last.region},{workers:4},{publicEnv:{NAME:'value'}},{secretRefs:{NAME:'sec-0000000001'}}])
+    await assert.rejects(sdk.register({...input,...patch}),/registration/i);
+  assert.equal(state.calls.length,0);
 });

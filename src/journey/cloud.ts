@@ -16,7 +16,9 @@ miniperf cloud compile-status --revision SHA256 --test ID --output NEW_NAME --ma
   Preview offline. Applying can send instructions to AI and saves a separate project without starting a test.
   Use 0 to 100 compiler calls. Check an uncertain result with compile-status and the same inputs.
 
-miniperf cloud register --revision SHA256 --region REGION --workers N --seconds N --key REQUEST_ID --output REVIEW.json [--apply]
+miniperf cloud register --revision SHA256 (--region REGION --workers N | --regions JSON) --seconds N --key REQUEST_ID --output REVIEW.json [--apply]
+  --regions accepts ordered AWS groups for load plans only, e.g.
+    '[{"region":"us-east-1","count":2,"weight":2},{"region":"eu-west-1","count":1,"weight":1}]'
   [--public-env FILE]  JSON map of nonsecret values, visible in plaintext in the cloud and review
   [--secret-refs FILE]  JSON map of names to MaxoPerf secret IDs only, unavailable with runtime AI
   [--tunnel-refs FILE]  JSON map of aliases to {id, origin} for HTTPS tunnels
@@ -44,7 +46,7 @@ function parse(args:string[]) {
     const parsed=parseArgs({args,tokens:true,allowPositionals:true,options:{
       'public-env':str,'secret-refs':str,'tunnel-refs':str,'resource-sha256':str,'runtime-origin':{...str,multiple:true},'runtime-mode':{...str,multiple:true},'max-decisions':str,'share-evidence':flag,
       test:str,'max-calls':str,'authorize-generation':flag,
-      mode:str,workers:str,seconds:str,key:str,region:str,confirm:str,'authorize-load':flag,
+      mode:str,workers:str,seconds:str,key:str,region:str,regions:str,confirm:str,'authorize-load':flag,
       at:str,origin:str,account:str,project:str,name:str,'token-env':str,revision:str,digest:str,
       base:str,'base-sequence':str,direction:str,output:{...str,short:'o'},apply:flag,json:flag,help:{...flag,short:'h'}
     }});
@@ -265,10 +267,13 @@ export async function cloudCommand(args:string[]):Promise<number> {
   }
   if(Object.keys(v).some(k=>generation.includes(k)))throw Error(help);
   const runtime=['runtime-origin','runtime-mode','max-decisions','share-evidence'];
-  const managed=[...runtime,'public-env','secret-refs','tunnel-refs','resource-sha256','mode','workers','seconds','region','key','confirm','authorize-load'];
+  const journeyOptions=[...runtime,'public-env','secret-refs','tunnel-refs','resource-sha256'];
+  const managed=[...journeyOptions,'mode','workers','seconds','region','regions','key','confirm','authorize-load'];
   if(action==='register'||action==='run'||action==='cancel'||action==='status'){
+    if(v.regions!==undefined&&Object.keys(v).some(k=>journeyOptions.includes(k)))
+      throw Error('Use --regions only for load plans without runtime AI, bindings or resources.');
     const allowed=['origin','account','project','name','token-env','json','key',...(action==='status'?[]:['apply']),
-      ...(action==='status'?[]:action==='cancel'?['mode','confirm']:action==='run'?['confirm','authorize-load']:[...runtime,'public-env','secret-refs','tunnel-refs','resource-sha256','revision','region','workers','seconds','output'])];
+      ...(action==='status'?[]:action==='cancel'?['mode','confirm']:action==='run'?['confirm','authorize-load']:[...journeyOptions,'revision','region','regions','workers','seconds','output'])];
     if(extra.length||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);
     const {managedCommand}=await import('./cloud-run.js');
     return managedCommand(action,path,v,cloudTarget(v));

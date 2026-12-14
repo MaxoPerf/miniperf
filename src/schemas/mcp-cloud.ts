@@ -1,3 +1,4 @@
+import {cloudRegions} from './cloud-regions.js';
 import {z} from 'zod';
 
 const version={schemaVersion:z.literal('1.0.0')};
@@ -84,10 +85,18 @@ export const resourceReads=z.array(z.strictObject({
   worker:z.int().positive().max(10000),evidence:z.literal(0)
 })).min(1).max(32);
 const reviewVersion=z.enum(['1.0.0','1.1.0','1.2.0']);
+export const cloudReviewV12={
+  input:cloudReviewV11.input.extend({schemaVersion:reviewVersion}),
+  output:cloudReviewV11.output.extend({schemaVersion:reviewVersion,resourceReads:resourceReads.optional()})
+};
+const regionalVersion=z.enum([...reviewVersion.options,'1.3.0']);
 export const cloudSchemas={
   cloud_review:{
-    input:cloudReviewV11.input.extend({schemaVersion:reviewVersion}),
-    output:cloudReviewV11.output.extend({schemaVersion:reviewVersion,resourceReads:resourceReads.optional()})
+    input:cloudReviewV12.input.extend({schemaVersion:regionalVersion}),
+    output:cloudReviewV12.output.extend({
+      schemaVersion:regionalVersion,
+      placement:legacyCloudReview.output.shape.placement.extend({regions:cloudRegions.optional()})
+    })
   },
   cloud_sources:{
     input:z.strictObject({...version}),

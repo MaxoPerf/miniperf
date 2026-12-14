@@ -101,6 +101,8 @@ Check the region, two workers, 30-second synchronized start window and 600-secon
 miniperf "${save[@]}" --apply
 ```
 
+**For a weighted load**, use `--regions` in place of `--region` and `--workers`. Match the group order in [the frozen preview](k6.md#compare-weighted-worker-groups-offline). For example, an 11-user workload can use `--regions '[{"region":"us-east-1","count":2,"weight":2},{"region":"eu-west-1","count":1,"weight":1}]'` to allocate four, three and four users. Check every region, worker count and weight. A matching deployment must support all selected AWS regions. See [registration and SDK examples](../../docs/journeys.md#register-load-across-aws-regions).
+
 The MaxoPerf CLI can independently check the stored revision. Set `TEST_ID` to the registered test ID. Configure `MAXOPERF_API_KEY` for that CLI and use the same account and project.
 
 ```bash
@@ -137,7 +139,7 @@ miniperf "${stop[@]}" --apply --confirm "$STOP_CONFIRM" --json
 
 No. The current managed path cannot launch 10 million simultaneous virtual users. The example below estimates total request volume.
 
-Distinguish total requests, requests per second and concurrent users. **A portable load plan accepts up to 100 execution rows and 10,000 concurrent users in total.** Each row requires positive integer concurrency. Use an iteration count except for [timed native k6 scripts](#budget-time-for-a-native-k6-script). A managed load registration uses one region and a 1 to 86,400 second execution limit. Worker count cannot exceed the smallest scenario’s concurrency. Plan quotas, active runs, per-worker limits and available capacity can lower these ceilings.
+Distinguish total requests, requests per second and concurrent users. **A portable load plan accepts up to 100 execution rows and 10,000 concurrent users in total.** Each row requires positive integer concurrency. Use an iteration count except for [timed native k6 scripts](#budget-time-for-a-native-k6-script). Managed load registration supports one region or an ordered set of AWS regions and a 1 to 86,400 second execution limit. Worker count cannot exceed the smallest scenario’s concurrency. Plan quotas, active runs, per-worker limits and available capacity can lower these ceilings.
 
 For one request per iteration, 600 JMeter users and 400 k6 users with 10,000 iterations each budget 10 million requests. That arithmetic gives no throughput guarantee. At a sustained 1,000 requests per second the workload would need about 2 hours 47 minutes, well beyond the example's ten-minute cap. Redirects, script branches, failures and time limits change the actual counts.
 
