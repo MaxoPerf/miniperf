@@ -33,7 +33,7 @@ def _exchange(record, request, method, url, request_body, response, status):
                 requestHeaders=_headers(getattr(request, "headers", None)),
                 responseHeaders=_headers(getattr(response, "headers", None)), requestBody=_body(request_body))
 
-def locust_exchange(write, record, response, fallback_method, fallback_url):
+def locust_exchange(write, record, response, fallback_method, fallback_url, *, omit_query=False):
     from requests.models import Response
     from locust.contrib.fasthttp import FastResponse
     if not isinstance(response, (Response, FastResponse)):
@@ -43,6 +43,9 @@ def locust_exchange(write, record, response, fallback_method, fallback_url):
     url = getattr(request, "url", None) or fallback_url
     if not method or not url:
         return
+    # Portable query values may be identifiers extracted from an earlier response.
+    if omit_query:
+        url = str(url).partition("?")[0]
     body = getattr(request, "body", None)
     if request is not None and body is None:
         body = b""

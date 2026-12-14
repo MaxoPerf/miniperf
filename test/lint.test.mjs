@@ -65,12 +65,14 @@ test('external validates its command without requiring a scenario',()=>{
   assert.equal(lint({cmdline:'node --version',scenario:'x'}).exitCode,1);
 });
 
-test('portable JMeter steps count as a scenario only for JMeter and cannot mix with scripts',()=>{
+test('portable API steps count as a scenario for JMeter and Locust and cannot mix with scripts',()=>{
   const lint=(executor,scenario)=>ids(lintConfig({execution:[{executor,scenario:'shop'}],scenarios:{shop:scenario}}));
   const steps=[{id:'one',request:{method:'GET',url:'https://example.test',status:200}}];
   assert.deepEqual(lint('jmeter',{steps}),[]);
+  assert.deepEqual(lint('locust',{steps}),[]);
   assert.deepEqual(lint('k6',{steps}),[['no-script-or-requests',['scenarios','shop']]]);
   for(const scenario of [{steps:[]},{steps,script:'custom.jmx'},{steps,requests:[]}]){
+    assert.deepEqual(lint('locust',scenario),[['invalid-locust-steps',['scenarios','shop']]]);
     assert.deepEqual(lint('jmeter',scenario),[['invalid-jmeter-steps',['scenarios','shop']]]);
   }
 });

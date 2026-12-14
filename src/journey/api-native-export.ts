@@ -21,5 +21,6 @@ export function compileNativeApi(yaml:string,executor:string,timeoutMs=10000){
 export async function compilePortableApi(yaml:string,executor:string){
   if(executor==='k6')return (await import('./api-portable-k6.js')).compilePortableK6(yaml);
   if(executor==='jmeter')return (await import('./api-portable-jmeter.js')).compilePortableJmeter(yaml);
-  throw Error('Use portable with executor k6 or jmeter.');
+  if(executor==='locust')return (await import('./api-portable-jmeter.js')).compilePortableLocust(yaml);
+  throw Error('Use portable with executor k6, jmeter or locust.');
 }

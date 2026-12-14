@@ -245,6 +245,37 @@ For a local run with JMeter and Java installed, start the modified store from th
 
 For MaxoPerf, replace the loopback URLs in the source with an authorized service reachable by every worker. Recompile to a fresh directory and check the new revision. Follow the [managed project handoff](#cloud-scale) with the new `load.yaml` as the entry point. Push the reviewed revision, register it, then preview and authorize the run separately. Confirm that your deployment and worker release support portable JMeter API plans before launch. Local packaging alone cannot establish that support.
 
+## Package the same test for Locust
+
+Reuse `reviewed.yaml` from the JMeter example. Keep `executor: http` in the source and choose Locust at export. The fixed schedule gives each user three full visits. With two users and two requests per visit, the plan budgets 12 requests. Ordinary Locust `requests` lists count individual request slots instead.
+
+```sh
+miniperf plan reviewed.yaml --executor locust --portable
+miniperf compile reviewed.yaml --executor locust --portable --output load-locust
+cat load-locust/load.yaml
+miniperf project pack load-locust/load.yaml --json
+```
+
+The SDK produces the same single file. Run this from the directory containing `reviewed.yaml` with the package installed locally.
+
+```sh
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {compilePortableLocust} from '@maxoperf/miniperf';
+
+const yaml = await readFile('reviewed.yaml', 'utf8');
+const {files, summary} = compilePortableLocust(yaml);
+assert.deepEqual(Object.keys(files), ['load.yaml']);
+assert.equal(files['load.yaml'], await readFile('load-locust/load.yaml', 'utf8'));
+console.log(summary.requests, 'planned requests');
+JS
+```
+
+With Locust installed and the same modified store running, use `miniperf -n load-locust/load.yaml`. The worker generates the Python script, request data and correlation helper locally. Each lookup uses the first order ID from its own visit. Keep the fixed schedule free of overrides. To change it, edit the source and compile to a fresh directory.
+
+For MaxoPerf, repeat the target and revision checks above with `load-locust/load.yaml`. Verify that the deployment supports portable Locust steps before registration. For a direct Python export or runtime AI assertions, omit `--portable` and follow the native instructions above.
+
 ## Package a deterministic k6 test
 
 Use `generated/reviewed.yaml` from the HTTP instruction example. The portable export puts the load schedule in `load.yaml` and embeds the correlation helper in `main.js` when needed. Keep both files together.

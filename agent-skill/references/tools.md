@@ -44,10 +44,10 @@ Inputs · `path*`, `scenario`
 
 ### `journey_compile`
 
-Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock or executor to expand HTTP flows and estimate compile calls, requests and runtime decisions. Set portable with k6 or jmeter to check a standalone load project. Use correlate with a recordings file to compare metadata locally.
+Preview native compilation offline without writing, running tools or making provider calls. Use frozen to check a reviewed lock or executor to expand HTTP flows and estimate compile calls, requests and runtime decisions. Set portable with k6, jmeter or locust to check a standalone load project. Use correlate with a recordings file to compare metadata locally.
 
 Inputs · `path*`, `scenario`, `frozen`, `executor`, `correlate`, `portable`
-<!-- contract dc0037c54accdccad0410eccade84fffc616b9966db0813819cb933728045dfd -->
+<!-- contract bb2ec5cce6b966e2e2a9ab32a41f9db4539610804580b281775e222f33a90c0a -->
 
 ### `project_apply`
 

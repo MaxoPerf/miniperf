@@ -1,3 +1,4 @@
+import {hasPortableSteps} from '../portable-executors.js';
 import {generatedTimer} from './load/jmeter-throughput.js';
 import {LocustWorkers} from './load/locust-workers.js';
 import {K6Exit} from './load/k6-exit.js';
@@ -170,7 +171,7 @@ class NativeLoad implements LifecycleInstance {
   private native = false;
   private readonly k6Results = new K6Results();
   private portableK6 = false;
-  private portableJmeter?: {expected:number; failed:number};
+  private portableLoad?: {name:string; expected:number; failed:number};
   private k6Args: string[] = [];
   private binary = '';
   private pythonWorkDir?: string;
@@ -212,26 +213,31 @@ class NativeLoad implements LifecycleInstance {
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('scenarioId is required');
     const settings = mapping(this.config.moduleSettings, 'moduleSettings');
     let portableFiles:Record<string,string>|undefined;
-    if (this.id === 'jmeter' && Object.hasOwn(scenario,'steps')) {
+    if (hasPortableSteps(this.id) && Object.hasOwn(scenario,'steps')) {
+      const name = this.id === 'jmeter' ? 'JMeter' : 'Locust';
       const {concurrency,iterations} = this.config;
-      const conflicts = ['env','distributed','live-control','delay','start-at','hold-for','ramp-up','throughput'];
+      const conflicts = ['env','distributed','master','workers','live-control','delay','start-at','hold-for','ramp-up','throughput'];
       if (conflicts.some(key=>this.config[key] !== undefined) || this.config.functionalMode === true ||
-          (this.config.executor !== undefined && this.config.executor !== 'jmeter') ||
+          (this.config.executor !== undefined && this.config.executor !== this.id) ||
           typeof concurrency !== 'number' || !Number.isSafeInteger(concurrency) || concurrency < 1 ||
           typeof iterations !== 'number' || !Number.isSafeInteger(iterations) || iterations < 1)
-        throw Error('Portable JMeter requires fixed positive integer concurrency and iterations without scheduling or environment overrides');
+        throw Error(`Portable ${name} requires fixed positive integer concurrency and iterations without scheduling or environment overrides`);
       // These settings are injected by MiniPerf defaults. A portable plan
       // cannot use custom plugins, handlers or JMeter property overrides.
-      for (const [key,value] of Object.entries(defaults.modules.jmeter)) {
+      for (const [key,value] of Object.entries(defaults.modules[this.id])) {
         if (settings[key] !== undefined && !isDeepStrictEqual(settings[key],value))
-          throw Error('Portable JMeter requires the default JMeter module options');
+          throw Error(`Portable ${name} requires the default ${name} module options`);
       }
-      if (!Array.isArray(scenario.steps) || !scenario.steps.length) throw Error('Portable JMeter requires request steps');
-      const {portableJmeterFiles} = await import('../journey/api-portable-jmeter.js');
-      portableFiles = portableJmeterFiles(scenario,this.scenarioRef ?? this.config.scenarioId,concurrency,iterations);
-      if (!portableFiles['main.jmx'] || Object.keys(portableFiles).some(key=>key!=='main.jmx' && key!=='correlation.groovy'))
-        throw Error('Unexpected portable JMeter files');
-      this.portableJmeter = {expected:concurrency*iterations*scenario.steps.length,failed:0};
+      if (!Array.isArray(scenario.steps) || !scenario.steps.length) throw Error(`Portable ${name} requires request steps`);
+      const {portableJmeterFiles,portableLocustFiles} = await import('../journey/api-portable-jmeter.js');
+      const generate = this.id === 'jmeter' ? portableJmeterFiles : portableLocustFiles;
+      const files = generate(scenario,this.scenarioRef ?? this.config.scenarioId,concurrency,iterations);
+      const required = this.id === 'jmeter' ? ['main.jmx'] : ['locustfile.py','requests.json'];
+      const plugin = this.id === 'jmeter' ? 'correlation.groovy' : 'miniperf_correlation.py';
+      if (required.some(key=>!files[key]) || Object.keys(files).some(key=>key!==plugin && !required.includes(key)))
+        throw Error(`Unexpected portable ${name} files`);
+      portableFiles = files;
+      this.portableLoad = {name,expected:concurrency*iterations*scenario.steps.length,failed:0};
     }
     const urlProfile=this.id==='jmeter' ? urlWorkload(scenario,this.config,settings) : undefined;
     const allowedSettings = ['path','java-path','cache-dir','mirror','proxy','downloads-disabled'];
@@ -320,7 +326,13 @@ class NativeLoad implements LifecycleInstance {
       if (this.rampBinding) throw Error('Portable JMeter does not support a jmx-rampup controller');
       for (const [name,text] of Object.entries(portableFiles))
         await writeFile(join(this.dir,name),text,{mode:0o600,flag:'wx'});
-      this.script = join(this.dir,'main.jmx');
+      if (this.id === 'locust') {
+        // The exported LoadTestShape owns per-user iterations. Keep the
+        // normal request listener without its shared request cap or timer.
+        this.locustArgs = ['--headless','--only-summary','--exit-code-on-error','1'];
+        this.script = join(this.dir,'locustfile.py');
+        await this.prepareLocustHook();
+      } else this.script = join(this.dir,'main.jmx');
       return;
     }
     if (this.config.captureErrorBodies === true && (this.id === 'k6' && script !== undefined)) await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:this.id,message:'Failed-exchange body capture is unavailable for this native script; observations remain enabled'});
@@ -334,7 +346,6 @@ class NativeLoad implements LifecycleInstance {
       }
       this.locustArgs=plan.args;
       this.locustLimit=plan.limit;
-      this.managedLocust=Boolean(process.env.MAXOPERF_RUN_ID);
       if(plan.requests) {
         this.script=join(this.dir,'generated_locust.py');
         await writeFile(this.script,locustTask,{mode:0o600});
@@ -345,8 +356,7 @@ class NativeLoad implements LifecycleInstance {
         this.native=true;
         await readFile(this.script);
       }
-      if(this.config.captureErrorBodies===true)await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
-      await writeFile(join(this.dir,'miniperf_locust.py'),(this.locustControl?.preamble??'')+locustHook,{mode:0o600});
+      await this.prepareLocustHook();
       return;
     }
     if (script !== undefined) {
@@ -449,6 +459,11 @@ class NativeLoad implements LifecycleInstance {
       await writeFile(this.script,plan);
     }
   }
+  private async prepareLocustHook() {
+    this.managedLocust=Boolean(process.env.MAXOPERF_RUN_ID);
+    if(this.config.captureErrorBodies===true)await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
+    await writeFile(join(this.dir,'miniperf_locust.py'),(this.locustControl?.preamble??'')+locustHook,{mode:0o600});
+  }
   private async prepareJmeterPlugins(generatedTree:string, settings:Obj, required:readonly JmeterPluginFile[]=[], plan=generatedTree) {
     const destination = this.jmeterControl?.plugins ?? join(this.dir,'protocol-plugins');
     const needed=this.jmeterControl ? [jmeterConcurrencyPlugin,jmeterCommonPlugin,...required] : required;
@@ -505,7 +520,7 @@ class NativeLoad implements LifecycleInstance {
       if (this.id === 'molotov' || this.id === 'locust') {
         const base=await pythonChildEnvironment(this.binary,cwd,{...process.env,...this.executionEnv},context.signal);
         env={...recordingEnvironment(context,base), ...this.locustControl?.env, MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0',
-          MINIPERF_LOCUST_MASTER:this.workers?'1':'0',
+          MINIPERF_LOCUST_PORTABLE:this.portableLoad?'1':'0', MINIPERF_LOCUST_MASTER:this.workers?'1':'0',
           ...(this.workers&&{LOCUST_MASTER_BIND_HOST:base.LOCUST_MASTER_BIND_HOST??'127.0.0.1',LOCUST_EXPECT_WORKERS_MAX_WAIT:base.LOCUST_EXPECT_WORKERS_MAX_WAIT??'60'}),
           MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_LIMIT:String(this.locustLimit), MINIPERF_LOCUST_SCRIPT:this.script,
           PYTHONPATH:[this.dir,base.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')};
@@ -597,17 +612,17 @@ class NativeLoad implements LifecycleInstance {
     if (this.id === 'k6' && this.code !== null && this.code !== 0)
       throw new K6Exit(this.code, String(this.config.scenarioId), this.dir, this.portableK6 && this.k6Results.portableFailure);
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
-    // JMeter exits zero even on failed assertions. Check the fully drained
-    // JTL, including failures that skipped the remainder of an iteration.
-    if (this.portableJmeter && !context.signal.aborted) {
-      const {failed,expected} = this.portableJmeter;
-      if (failed) throw Error(`Portable JMeter failed ${failed} of ${this.observationCount} observed requests`);
+    // A native zero exit alone cannot establish that the portable budget
+    // completed. Check all observed results after the final drain.
+    if (this.portableLoad && !context.signal.aborted) {
+      const {name,failed,expected} = this.portableLoad;
+      if (failed) throw Error(`Portable ${name} failed ${failed} of ${this.observationCount} observed requests`);
       if (this.observationCount !== expected)
-        throw Error(`Portable JMeter observed ${this.observationCount} of ${expected} expected requests`);
+        throw Error(`Portable ${name} observed ${this.observationCount} of ${expected} expected requests`);
     }
     // Explicit managed iterations are an assignment. The native time limit can
     // end the child successfully before that assignment has been fulfilled.
-    if (this.managedLocust && this.config.iterations && !context.signal.aborted && this.observationCount !== this.locustLimit)
+    if (this.managedLocust && !this.portableLoad && this.config.iterations && !context.signal.aborted && this.observationCount !== this.locustLimit)
       throw Error(`Managed Locust completed ${this.observationCount} of ${this.locustLimit} requests; check the time limit or early script exit`);
     if (this.id === 'locust' && this.observationCount === 0) throw new Error('Locust completed without request observations');
     if (this.id === 'k6' && this.observationCount === 0) throw new Error('k6 completed without request observations');
@@ -680,7 +695,7 @@ class NativeLoad implements LifecycleInstance {
   private jmeterAssertion(message:string|undefined, status:number):boolean {
     // The portable assertion runs extraction only after matching the expected
     // status, which may itself be a 4xx or 5xx. Keep normal HTTP errors intact.
-    if (this.portableJmeter && message === 'MiniPerf JSON correlation failed') return true;
+    if (this.portableLoad && message === 'MiniPerf JSON correlation failed') return true;
     return !!message && !(Number.isFinite(status) && status >= 400);
   }
   private async consume(context: LifecycleContext, final: boolean): Promise<void> {
@@ -720,7 +735,8 @@ class NativeLoad implements LifecycleInstance {
             }
             continue;
           }
-          if (this.managedLocust && event.kind !== 'request') throw Error('Expected a managed Locust request observation');
+          if ((this.managedLocust || this.portableLoad) && event.kind !== 'request') throw Error('Expected a managed Locust request observation');
+          if (this.portableLoad && event.outcome !== 'passed') this.portableLoad.failed++;
           if (!['request','transaction'].includes(event.kind) || !['passed','failed_assertion','failed_error_code'].includes(event.outcome) || !Number.isFinite(event.timestampMs) || !Number.isFinite(event.elapsedMs)) throw new Error(`Invalid ${this.id} event`);
           const metrics=this.id==='locust'?{
             ...(Number.isSafeInteger(event.size)&&event.size>=0&&{bytes:event.size}),
@@ -745,7 +761,7 @@ class NativeLoad implements LifecycleInstance {
         const timestampMs=Number(row.timeStamp), elapsedMs=Number(row.elapsed);
         if (!Number.isFinite(timestampMs) || !Number.isFinite(elapsedMs) || !['true','false'].includes(row.success)) throw new Error('Invalid JMeter timing or outcome');
         const failed = row.success === 'false'; const status=Number(row.responseCode);
-        if (failed && this.portableJmeter) this.portableJmeter.failed++;
+        if (failed && this.portableLoad) this.portableLoad.failed++;
         const assertion = this.mqttChecks.failed(row.label ?? '',row.responseCode,row.responseMessage)
           || this.jmeterAssertion(row.failureMessage,status);
         const gauge=this.servers.length ? remoteGauge(this.jmeterPartitionId,row.Hostname,row.threadName,row.grpThreads) : undefined;
@@ -774,7 +790,7 @@ class NativeLoad implements LifecycleInstance {
     this.rampBinding?.observe(sample.groupThreads);
     const gauge=this.servers.length ? remoteGauge(this.jmeterPartitionId,sample.hostname,sample.threadName,sample.groupThreads) : undefined;
     const status=Number(sample.code), failed=!sample.success;
-    if (failed && this.portableJmeter) this.portableJmeter.failed++;
+    if (failed && this.portableLoad) this.portableLoad.failed++;
     const message=sample.assertion || sample.message || '';
     const assertion = !sample.httpSample && this.mqttChecks.failed(sample.label,sample.code,sample.message)
       || this.jmeterAssertion(sample.assertion,status);

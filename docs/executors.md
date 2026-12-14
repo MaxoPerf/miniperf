@@ -270,7 +270,7 @@ The time limit includes ramp-up and hold time, rounded down to whole seconds. A 
 
 Use absolute HTTP(S) URLs or paths beginning with a single slash under `default-address`. Request headers override scenario headers case-insensitively. Set `timeout` (default 30 seconds), `follow-redirects` (default true) or `think-time` on a scenario or request. Set `keepalive: false` on the scenario to send Connection close. A mapping body sends form data. A text body overrides a project-relative UTF-8 `body-file`. Protect the generated `requests.json` in the artifacts directory because it contains resolved headers and bodies.
 
-A string assertion searches the response body as a Python regular expression. Use `regexp: false` for literals, `not: true` to exclude matches or `subject: http-code` to inspect the status. To check a response header, use `assert: [{subject: headers, contains: "X-State: ready", regexp: false}]`. Locust joins the response header pairs with line breaks. Matching preserves case. Use `(?i)` in a regex to ignore it. Failed assertions produce a failing exit and retain the HTTP status in response code counts. Request extractors are unsupported here.
+A string assertion searches the response body as a Python regular expression. Use `regexp: false` for literals, `not: true` to exclude matches or `subject: http-code` to inspect the status. To check a response header, use `assert: [{subject: headers, contains: "X-State: ready", regexp: false}]`. Locust joins the response header pairs with line breaks. Matching preserves case. Use `(?i)` in a regex to ignore it. Failed assertions produce a failing exit and retain the HTTP status in response code counts. For extraction, use [portable Locust API steps](#export-a-portable-locust-api-project).
 
 For local Python tasks replace the scenario with `script: work.py` and an optional `default-address`. [Live resizing](live-control.md#authored-locust-http-sessions) requires a timed Python scenario without a request cap.
 
@@ -510,6 +510,21 @@ miniperf project pack load-jmeter/load.yaml --json
 The SDK equivalent is `compilePortableJmeter(yaml)` from `@maxoperf/miniperf`. Its `files` mapping contains only `load.yaml`. Each assigned worker generates its JMX locally and stages the pinned correlation helper when needed. For example, `extract: {order: '$.orders[0].id'}` saves the first order ID for a later same-origin `query: {ref: '${order}'}`. See [indexed extraction and approval](journeys.md#correlate-a-string-inside-a-json-array).
 
 For direct JMeter use, omit `--portable` to generate `main.jmx` and any required companions. For managed execution, use the portable `load.yaml` in [project exchange](journeys.md#exchange-projects-with-maxoperf). Confirm the target is reachable and authorized, verify deployment and worker compatibility, then [register and review the exact revision](journeys.md#register-and-launch-a-managed-revision) before launching. Compilation and local package review start no cloud work.
+
+## Export a portable Locust API project
+
+Reuse the same deterministic `reviewed.yaml` as for JMeter. The SDK equivalent is `compilePortableLocust(yaml)` from `@maxoperf/miniperf`.
+
+```sh
+miniperf compile reviewed.yaml --executor locust --portable --output load-locust
+miniperf project pack load-locust/load.yaml --json
+```
+
+The only file to transfer is `load.yaml`. A compatible worker generates the Python script, request data and correlation helper locally. Use `miniperf -n load-locust/load.yaml` for local execution after reviewing the target. For a direct `locustfile.py` export, omit `--portable`.
+
+Each user repeats the entire sequence, including indexed extraction and same-origin query reuse. Two users × three iterations × two requests budgets 12 requests. A standard Locust `requests` list with the same counts budgets six individual requests. Keep the portable schedule fixed without overrides. Edit the reviewed source and recompile to change the load. Check worker compatibility before [project exchange](journeys.md#exchange-projects-with-maxoperf).
+
+Check the request counts with `miniperf inspect ARTIFACT_DIRECTORY --tier=request`. A status mismatch or failed extraction ends the current visit. The failed assertion retains the HTTP response code. With failed-exchange capture enabled, portable Locust omits the query string from the recorded URL to keep extracted IDs out of that field. Response bodies may still contain IDs. Review the evidence before sharing it.
 
 ## Run a plan on JMeter servers
 

@@ -72,7 +72,7 @@ jobs:
           "$bin/locust" --version
           "$bin/molotov" --version
           printf 'MINIPERF_LOCUST_PATH=%s/locust\nMINIPERF_MOLOTOV_PATH=%s/molotov\n' "$bin" "$bin" >> "$GITHUB_ENV"
-      - run: node --test test/locust-{runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-native-run,api-correlation-cli}.test.mjs
+      - run: node --test test/locust-{portable-load,runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-native-run,api-correlation-cli}.test.mjs
       - run: node scripts/ci/qualify-load.mjs python
       - run: node --test test/load-python-install.test.mjs
 

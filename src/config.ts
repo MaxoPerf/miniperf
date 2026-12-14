@@ -1,3 +1,4 @@
+import {hasPortableSteps} from './portable-executors.js';
 import {workloadKeys,workloadOverride} from './workload-keys.js';
 import { readFile, access, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -164,12 +165,12 @@ function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv, artif
     for (let i = 0; i < 2; i++) expanded = expanded.replace(/\$(?:\{([^}]+)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (match, a: string, b: string) => processEnv[a ?? b] ?? match);
     env[key] = expanded;
   }
-  // A generated JMeter API scenario carries reviewed literals. Its query
+  // A portable API scenario carries reviewed literals. Its query
   // references belong to the previous response, even if an env key matches.
   const literals = new WeakSet<object>();
   if (Array.isArray(config.execution) && isMapping(config.scenarios)) {
     for (const row of config.execution) {
-      if (!isMapping(row) || row.executor !== 'jmeter' || typeof row.scenario !== 'string') continue;
+      if (!isMapping(row) || !hasPortableSteps(row.executor) || typeof row.scenario !== 'string') continue;
       const scenario = config.scenarios[row.scenario];
       if (isMapping(scenario) && Array.isArray(scenario.steps)) literals.add(scenario.steps);
     }

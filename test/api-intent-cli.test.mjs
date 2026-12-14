@@ -34,16 +34,20 @@ test('documented HTTP intent compiles once and travels to all four exports offli
   assert.equal(budget.runtimeCalls,0);
   assert.ok(budget.files.includes('reviewed.yaml'));
   assert.doesNotMatch(stdout,/example\.org/);
-  const offline=await run('plan','intent.yaml','--executor','jmeter','--portable','--json');
-  assert.equal(JSON.parse(offline.stdout).compileCalls,1);
-  assert.deepEqual(JSON.parse(offline.stdout).files,['load.yaml','reviewed.yaml']);
-  assert.doesNotMatch(offline.stdout,/example\.org/);
+  for(const executor of ['jmeter','locust']){
+    const offline=await run('plan','intent.yaml','--executor',executor,'--portable','--json');
+    const summary=JSON.parse(offline.stdout);
+    assert.equal(summary.executor,executor);
+    assert.equal(summary.compileCalls,1);
+    assert.deepEqual(summary.files,['load.yaml','reviewed.yaml']);
+    assert.doesNotMatch(offline.stdout,/example\.org/);
+  }
   assert.equal(calls,0);
   await run('compile','intent.yaml','--executor','k6','--output','generated','--compile-provider','local',
     '--compile-model','local-model','--compile-endpoint','http://127.0.0.1:'+server.address().port+'/v1');
   assert.equal(calls,1);
   await writeFile(join(dir,'mixed.yaml'),yaml.trimEnd()+'\n      - id: check\n        mode: runtime\n        ai: Is it available?\n');
-  for(const engine of ['k6','jmeter']){
+  for(const engine of ['k6','jmeter','locust']){
     const output='invalid-'+engine;
     await assert.rejects(run('compile','mixed.yaml','--executor',engine,'--portable','--output',output,'--compile-provider','local',
       '--compile-model','local-model','--compile-endpoint','http://127.0.0.1:'+server.address().port+'/v1'),engine==='k6'?/runtime AI/:/runtime/i);
@@ -59,18 +63,21 @@ test('documented HTTP intent compiles once and travels to all four exports offli
     assert.equal(summary.runtimeCalls,0);
     if(engine==='k6')assert.deepEqual(summary.files,['load.yaml','main.js']);
   }
-  const portable=[file,'--executor','jmeter','--portable','--json'];
-  const plan=JSON.parse((await run('plan',...portable)).stdout);
-  assert.deepEqual(plan,{executor:'jmeter',scenario:'catalog',users:1,iterations:1,requests:1,runtimeCalls:0,files:['load.yaml']});
-  const exported=JSON.parse((await run('compile',...portable,'--output','portable-jmeter')).stdout);
-  assert.deepEqual(exported,plan);
-  const target=join(dir,'portable-jmeter');
-  assert.deepEqual(await readdir(target),['load.yaml']);
-  const load=parse(await readFile(join(target,'load.yaml'),'utf8'));
-  assert.equal(load.execution[0].executor,'jmeter');
-  assert.equal(load.scenarios.catalog.script,undefined);
-  assert.equal(load.scenarios.catalog.steps[0].request.url,request.url);
-  await assert.rejects(run('plan',file,'--executor','locust','--portable'),/portable/);
+  for(const executor of ['jmeter','locust']){
+    const portable=[file,'--executor',executor,'--portable','--json'];
+    const plan=JSON.parse((await run('plan',...portable)).stdout);
+    assert.deepEqual(plan,{executor,scenario:'catalog',users:1,iterations:1,requests:1,runtimeCalls:0,files:['load.yaml']});
+    const output='portable-'+executor;
+    const exported=JSON.parse((await run('compile',...portable,'--output',output)).stdout);
+    assert.deepEqual(exported,plan);
+    const target=join(dir,output);
+    assert.deepEqual(await readdir(target),['load.yaml']);
+    const load=parse(await readFile(join(target,'load.yaml'),'utf8'));
+    assert.equal(load.execution[0].executor,executor);
+    assert.equal(load.scenarios.catalog.script,undefined);
+    assert.equal(load.scenarios.catalog.steps[0].request.url,request.url);
+  }
+  await assert.rejects(run('plan',file,'--executor','gatling','--portable'),/portable/);
   assert.equal(calls,1);
 });
 

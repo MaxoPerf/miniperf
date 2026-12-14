@@ -157,6 +157,7 @@ from locust.exception import CatchResponseError, ResponseError
 from requests.exceptions import HTTPError
 _report = os.environ['MINIPERF_LOCUST_REPORT']
 _limit = int(os.environ['MINIPERF_LOCUST_LIMIT'])
+_portable = os.environ.get('MINIPERF_LOCUST_PORTABLE') == '1'
 _runner = None
 _observed = 0
 
@@ -222,14 +223,14 @@ def _observe(request_type, name, response_time, response_length, exception, **kw
         _, separator, detail = message.partition(': ')
         if separator:
             message = detail
-    elif manual or (exception is not None and not status):
+    elif (manual and not _portable) or (exception is not None and not status):
         code = '500'
     record = dict(kind='request', label=name, timestampMs=int(kw.get('start_time', time.time())*1000), elapsedMs=response_time, outcome='passed' if exception is None else ('failed_assertion' if manual else 'failed_error_code'), code=code, message=message)
     record.update(size=response_length, users=getattr(_runner, 'user_count', None), status=status)
     _write(record)
     if exception is not None and os.environ['MINIPERF_NATIVE_CAPTURE'] == '1':
         from miniperf_python_evidence import locust_exchange
-        locust_exchange(_write, record, response, request_type, kw.get('url'))
+        locust_exchange(_write, record, response, request_type, kw.get('url'), omit_query=_portable)
     if _limit:
         global _observed
         _observed += 1

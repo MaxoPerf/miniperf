@@ -1,3 +1,4 @@
+import {hasPortableSteps} from './portable-executors.js';
 export type LintPath = readonly (string | number)[];
 export interface LintProblem {
   severity: 'Error' | 'Warning';
@@ -52,11 +53,11 @@ export function lintConfig(config: unknown): LintResult {
   };
   const replayNames=new Set<string>();
   const otherNames=new Set<string>();
-  const portable = new Set<Mapping>();
+  const portable = new Map<Mapping,'locust'|'jmeter'>();
   const checkScenario = (path: LintPath, scenario: Mapping) => {
     if (portable.has(scenario)) {
       if (Object.keys(scenario).length!==1 || !Array.isArray(scenario.steps) || !scenario.steps.length)
-        report('Error','invalid-jmeter-steps',path,'A portable JMeter scenario requires only a nonempty steps list');
+        report('Error','invalid-'+portable.get(scenario)+'-steps',path,'A portable API scenario requires only a nonempty steps list');
       return;
     }
     if (!('script' in scenario) && !('requests' in scenario)) report('Error', 'no-script-or-requests', path, "scenario doesn't define neither 'script' nor 'requests'");
@@ -85,7 +86,7 @@ export function lintConfig(config: unknown): LintResult {
       const scenario = value.scenario;
       const scenarioPath: LintPath = typeof scenario === 'string' ? ['scenarios', scenario] : ['execution', i, 'scenario'];
       const resolved = typeof scenario === 'string' ? scenarios[scenario] : scenario;
-      if(value.executor==='jmeter' && mapping(resolved) && 'steps' in resolved)portable.add(resolved);
+      if(hasPortableSteps(value.executor) && mapping(resolved) && 'steps' in resolved)portable.set(resolved,value.executor);
       if ((!('executor' in value) || value.executor === 'jmeter') && nonempty(scenario) && mapping(resolved)) {
         for (const key of Object.keys(resolved)) if (!scenarioFields.includes(key)) typo(scenarioPath, key, scenarioFields);
       }

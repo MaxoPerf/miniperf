@@ -1,3 +1,4 @@
+import {canPackageApi} from '../portable-executors.js';
 import {expandNativeApi} from '../journey/api-native-flows.js';
 import {InvalidActionSequence,InvalidRuntimeAction} from '../journey/twin.js';
 import {DatasetExhausted,prepareDatasets} from '../journey/variables.js';
@@ -247,7 +248,7 @@ export class AssistantService {
     throw Error('Resolution exceeds the response limit. Select one scenario or inspect locally.');
   }
   async previewCompilation(path:string,frozen:boolean,scenario?:string,executor?:string,correlate?:string,portable=false) {
-    if(portable&&executor!=='k6'&&executor!=='jmeter')throw Error('Use portable with executor k6 or jmeter.');
+    if(portable&&!canPackageApi(executor))throw Error('Use portable with executor k6, jmeter or locust.');
     const file=await this.read(path,true).catch(()=>{throw Error('Cannot read the project. Check its workspace path and file type.');});
     if(correlate!==undefined){
       if(frozen||scenario!==undefined||executor!==undefined)throw Error('Use correlate alone with a native HTTP project.');
