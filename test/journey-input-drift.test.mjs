@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {copyFileSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {compileJourney,inspectFrozenPlan,runJourney} from '../dist/journey/api.js';
@@ -159,4 +159,13 @@ test('a runtime assertion cannot switch from HTTP to visual evidence unnoticed',
   project.execution[0].executor='browser';
   save();
   await assert.rejects(compile({frozen:true}),stale);
+});
+
+test('the published quickstart lock replays the current project and lookup flow',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'quickstart-lock-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  for(const name of ['miniperf.yaml','lookup.yaml','catalog.mjs'])
+    copyFileSync(new URL('../examples/journey/'+name,import.meta.url),join(root,name));
+  copyFileSync(new URL('../site/quickstart-lock.yaml',import.meta.url),join(root,'miniperf.lock.yaml'));
+  await compileJourney(join(root,'miniperf.yaml'),{signal:t.signal,frozen:true});
 });
