@@ -146,8 +146,21 @@ cat bad/miniperf-verdict.json
 
 Look for `1001,milliseconds` in the CSV and `criterion_failed` in the verdict. Use fresh artifact directories when repeating the exercise.
 
+## Check the boundary and missing data
+
+The rule uses `above`, so the value exactly at the limit passes. To try the other cases, change the contents of `orders.txt` and repeat the authorized orders command with a fresh artifacts directory.
+
+| Contents of `orders.txt` | Expected result | Why |
+| --- | --- | --- |
+| `999` | Pass | Below the one-second limit |
+| `1000` | Pass | Exactly one second |
+| `1001` | Fail | One millisecond over the limit |
+| Empty file | Fail | The required measurement is missing |
+
+For a missing value, check the CSV for the absence of a numeric observation. Returning zero from the reader would incorrectly report a healthy queue.
+
 ## Adapt the reader to a live queue
 
 Keep the source name, label, unit and criterion. Replace the file read with a bounded read from your queue client. MiniPerf calls `create(config, { timeoutMs })` once per configured source. Return an asynchronous function that accepts an `AbortSignal` and resolves to one finite number. Pass the signal to the client and honor the deadline. If the client holds a connection, attach an asynchronous `close` method to the returned function to release it during shutdown.
 
-MiniPerf takes an initial sample before the short replay finishes. Longer workloads repeat the poll after each interval without overlapping calls. Throw on a missing or invalid measurement. Returning zero would record a healthy queue. To test that distinction, empty `orders.txt` and repeat the authorized orders run with a fresh output directory. The required check fails for missing evidence and the CSV has no numeric observation.
+MiniPerf takes an initial sample before the short replay finishes. Longer workloads repeat the poll after each interval without overlapping calls. Throw on a missing or invalid measurement.
