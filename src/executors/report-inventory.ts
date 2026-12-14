@@ -11,7 +11,7 @@ export function reportInventory():Record<string,Producer>{
   }
   add('k6',['samples.jsonl','<worker>.jsonl','k6 CSV'],['k6-json','k6-csv'],'Use one worker per point stream. CSV needs the native header and Unix seconds.');
   add('jmeter',['samples.jtl'],['jmeter-csv','jmeter-xml'],'Check the content. Missing assertion evidence can leave CSV failures unclassified.');
-  add('locust',['samples.jsonl'],['locust-requests'],'Request records only. Master worker deltas are aggregates.');
+  add('locust',['samples.jsonl'],['locust-requests','locust-workers'],'Choose request records or completed master deltas. Master statistics have no individual latency distribution.');
   add('molotov',['samples.jsonl'],['molotov-json'],'Request and transaction records. Exchange evidence stays local.');
   add('ab',['samples.tsv'],['ab-tsv'],'GNUplot timings omit HTTP outcomes.');
   add('gatling',['simulation.log'],['gatling-text','gatling-binary'],'Use text for 3.9.5 and binary for 3.13. Group summaries are not additional requests.');

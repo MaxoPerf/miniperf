@@ -1,3 +1,4 @@
+import {readLocustWorkers,workerLimits} from './import-locust-workers.js';
 import {reportInventory} from './report-inventory.js';
 import {importTestng} from './import-testng.js';
 import {readShards,maxWorkers,maxParts,maxDirectoryEntries,sources,maxManifestBytes,maxShardBytes} from './import-shards.js';
@@ -64,7 +65,8 @@ export function replayFormats(){
     detected:Object.keys(detectedReaders),
     producers:reportInventory(),
     manifest:{format:'manifest-v1',maxWorkers,maxParts,maxDirectoryEntries,sources:[...sources],maxManifestBytes,maxBytes,maxEvents,formats:[...manifestFormats]},
-    explicit:['manifest-v1','functional-ldjson','phantom-phout',...nativeReportFormats],
+    workerStatistics:{format:'locust-workers',...workerLimits},
+    explicit:['locust-workers','manifest-v1','functional-ldjson','phantom-phout',...nativeReportFormats],
     snapshots:{formats:[...nativeReportFormats],maxBytes,maxEvents},
   };
 }
@@ -75,13 +77,13 @@ export function readNativeReport(format:NativeReportFormat,data:Buffer,scenarioI
   return readers[format](data,scenarioId,scenarioRef);
 }
 
-async function snapshot(path:string,signal:AbortSignal){
+async function snapshot(path:string,signal:AbortSignal,limit=maxBytes){
   signal.throwIfAborted();
   const fd=await open(path,constants.O_RDONLY|constants.O_NONBLOCK|(constants.O_NOFOLLOW??0));
   try{
     const before=await fd.stat();
-    if(!before.isFile()||!before.size||before.size>maxBytes)
-      throw Error('Native replay needs a nonempty regular file of at most 16 MiB');
+    if(!before.isFile()||!before.size||before.size>limit)
+      throw Error('Native replay needs a nonempty regular file of at most '+limit/1024/1024+' MiB');
     const data=Buffer.alloc(before.size);
     for(let offset=0;offset<data.length;){
       signal.throwIfAborted();
@@ -152,7 +154,7 @@ async function mergedSnapshots(project:string,file:string,id:string,ref:string|u
 }
 
 type Config=Record<string,unknown>;
-export function createNativeImport(format:NativeReportFormat|'manifest-v1',config:Config,scenario:Config,readCompleted:CompletedReader){
+export function createNativeImport(format:NativeReportFormat|'manifest-v1'|'locust-workers',config:Config,scenario:Config,readCompleted:CompletedReader){
   const option=(key:string)=>config[key]??scenario[key];
   const file=option('data-file');
   if(typeof file!=='string'||!file.trim()||option('data-file-pattern')!==undefined||
@@ -165,6 +167,10 @@ export function createNativeImport(format:NativeReportFormat|'manifest-v1',confi
   let rows:Iterator<SampleEvent>|undefined,paused=false,pace=0;
   const load=async(ctx:LifecycleContext)=>{
     if(format==='manifest-v1')return mergedSnapshots(project,file,id,ref,ctx,readCompleted);
+    if(format==='locust-workers'){
+      const input=await snapshot(resolve(project,file),ctx.signal,workerLimits.maxBytes);
+      return (await readLocustWorkers(input,id,ref,ctx.signal)).values();
+    }
     const data=await snapshot(resolve(project,file),ctx.signal);
     const read=()=>readNativeReport(format,data,id,ref);
     // Preflight the same immutable bytes before publishing any partial success.

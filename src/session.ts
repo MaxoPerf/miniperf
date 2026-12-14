@@ -217,12 +217,14 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
         const phase=(event as JtlEvent)[jtlDelivery];
         const projected=phase==='raw' ? undefined : projectSample(event);
         if (event.sampleKind==='transaction' && (event.kind==='observation' || event.kind==='replay-unclassified')) hasTransaction=true;
-        if (projected?.executor==='locust' && projected.kind==='replay-aggregate') {
+        const locustStats=projected?.executor==='locust' ||
+          (projected?.executor==='external-results-loader' && projected.sourceExecutor==='locust');
+        if (locustStats && projected.kind==='replay-aggregate') {
           const row=projected.row as HistoricalKpiRow;
           samples+=row.count;
           if (!options.onSample) workerRows.push(row);
         }
-        if (!options.onSample && projected?.executor==='locust' && projected.kind==='replay-error')
+        if (!options.onSample && locustStats && projected.kind==='replay-error')
           workerErrors.push(projected.row as HistoricalErrorRow);
         if (projected) {
           if (options.onSample) await options.onSample(projected);

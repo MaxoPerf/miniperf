@@ -156,11 +156,15 @@ Built-in aliases accept one or two dashes. Common choices are `-local`, `-sequen
 | `distributed` | JMeter server selection for a distributed plan. |
 | `master`, `workers` | Locust master mode and expected worker count. Master mode requires workers and excludes local live control. |
 | `processes`, `failOnError` | Molotov process settings. Supply a native script and iterations or a hold duration. |
-| `dataFile`, `dataFilePattern`, `dataFormat` | Select retained results for `external-results-loader`. Single-file readers may support `errorsFile`, `phantomFullLog`, `tail`, `waitForFile` and `resultsTimeout`. For completed worker files, use `manifest-v1` as described below. |
+| `dataFile`, `dataFilePattern`, `dataFormat` | Select retained results for `external-results-loader`. Single-file readers may support `errorsFile`, `phantomFullLog`, `tail`, `waitForFile` and `resultsTimeout`. For individual samples across workers, use `manifest-v1`. A Locust master file uses `locust-workers`. |
 
 Executions can overlap. Set `modules.local.sequential: true` for one active execution or `modules.local.capacity` for a positive whole-number limit. Zero or omitted capacity leaves the count uncapped. Capacity limits executions, while concurrency controls work inside each execution.
 
 For a saved MiniPerf TestNG listener report, set `dataFormat: testng-tsv` and `dataFile: testng-results.tsv`. Use a completed copy with the final `complete` line. Look in `testng-*/` under the original run’s separate artifacts directory. The retained file omits exception messages and traces. The snapshot limit is 16 MiB and 100,000 events. Each case counts once, plus one transaction for each non-skipped case. See [Replay a saved TestNG report](guide-import-results.html#replay-a-saved-testng-report).
+
+For a completed MiniPerf Locust master `samples.jsonl`, set `dataFormat: locust-workers` with one `dataFile`. Limits are 64 MiB per file, 8 MiB per line and 100,000 emitted KPI and error rows totaling up to 64 MiB. Omit `tail`, `dataFilePattern` and sidecars. This aggregate format cannot be a manifest entry.
+
+Inspect the request tier. Counts use worker-reported epoch seconds without clock correction. Response time and byte totals are apportioned by count across those seconds. Individual timings and percentiles are unavailable. See [Replay Locust master reports](guide-import-results.html#replay-locust-master-reports).
 
 ## Replay completed worker reports
 

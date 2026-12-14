@@ -320,6 +320,21 @@ MiniPerf defaults to a loopback controller with a 60-second wait for workers. Fo
 
 Inspect the completed run with `miniperf inspect ARTIFACT_DIRECTORY --tier=request`. MiniPerf merges repeated worker reports at shutdown, including late arrivals for earlier seconds. Counts and failure totals come from Locust. The reader apportions elapsed time and bytes across seconds by request count, preserving report totals. Concurrency reflects the worker's user count at reporting time and can reach zero on shutdown. Locust supplies error text per batch. Per-request status codes, bodies, variance and percentiles are unavailable. The reader limits worker reports to 64 MiB per execution.
 
+### Replay completed master deltas
+
+Save the master's `samples.jsonl` after the last worker exits. The live runner and offline reader both use `LocustWorkers` to accumulate late counts and replace the concurrency gauge for each reporting worker. A repeated input line adds work again. Keep each delta once. The request listener and master write different records to the same filename.
+
+```yaml
+execution:
+  - executor: external-results-loader
+    dataFormat: locust-workers  # Only completed master deltas
+    dataFile: samples.jsonl     # No connection to the original workers
+```
+
+Run `miniperf -n -q -o settings.artifactsDir=replayed master.yaml` after saving the YAML as `master.yaml`. Compare `miniperf inspect replayed --tier=request` with the original. Use counts and averages for criteria when timing is available. The file lacks individual durations, so a p95 threshold cannot be evaluated.
+
+For the SDK, call `await readLocustWorkers(buffer, scenarioId, scenarioRef, signal)` from `@maxoperf/miniperf`. The reader returns validated KPI and error events. A malformed record rejects the whole batch. A master file can contain up to 64 MiB with 8 MiB per line. The aggregate output limit is 100,000 rows and 64 MiB. Do not mix master deltas into individual-sample manifests or supply additional error files. For a single local runner, choose `locust-requests`.
+
 ## Choose the k6 schedule
 
 For a native k6 project, decide where to define the workload. Use `load-source: script` to keep scenarios, arrival rates and stages in JavaScript. This works even if the script imports its options. Save this project as `load.yaml` beside `work.js` and run `miniperf load.yaml` with k6 on your path.
@@ -509,7 +524,7 @@ Run `miniperf inspect --formats --json` and look under `producers` for the same 
 | `journey` | `maxoperf-kpis.ldjson`, `maxoperf-errors.ldjson` | `miniperf-ldjson` | Host aggregates only. Use errorsFile for the error stream. Raw SDK events and AI traces are separate. |
 | `junit` | `*.xml` | `junit-xml` | Use a nonempty engine report with zoned timestamps. |
 | `k6` | `samples.jsonl`, `<worker>.jsonl`, `k6 CSV` | `k6-json`, `k6-csv` | Use one worker per point stream. CSV needs the native header and Unix seconds. |
-| `locust` | `samples.jsonl` | `locust-requests` | Request records only. Master worker deltas are aggregates. |
+| `locust` | `samples.jsonl` | `locust-requests`, `locust-workers` | Choose request records or completed master deltas. Master statistics have no individual latency distribution. |
 | `mocha` | `native.json` | `mocha-json`, `mocha-isolated-json` | Select suite or isolated case output. The schemas differ. |
 | `molotov` | `samples.jsonl` | `molotov-json` | Request and transaction records. Exchange evidence stays local. |
 | `monitoring` | `monitor signals` | No direct reader | Monitoring observations are separate from request samples. |

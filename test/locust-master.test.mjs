@@ -35,7 +35,7 @@ for(const failing of [true,false])test('Locust master merges two independent wor
   });
   const reserve=createServer();
   for(const server of [target,reserve]){server.listen(0,'127.0.0.1');await once(server,'listening');}
-  t.after(()=>target.close());
+  t.after(()=>{if(target.listening)target.close();});
   const port=String(reserve.address().port);
   await new Promise(resolve=>reserve.close(resolve));
   const env={...process.env,HOME:dir,LOCUST_MASTER_BIND_HOST:'127.0.0.1',LOCUST_MASTER_BIND_PORT:port,LOCUST_EXPECT_WORKERS_MAX_WAIT:'12'};
@@ -59,6 +59,7 @@ class Shop(HttpUser):
   const result=await controller;
   if(!hits.length)for(const job of jobs)job.child?.kill();
   const logs=await Promise.all(workers);
+  await new Promise((resolve,reject)=>target.close(error=>error?reject(error):resolve()));
   const native=(await readdir(out)).find(name=>name.startsWith('locust-'));
   const detail=[result,...logs].map(x=>x.stdout+x.stderr).join('\n')+(native?await readFile(join(out,native,'stderr.log'),'utf8').catch(()=>''):'');
   assert.equal(result.code,failing?1:undefined,detail);
@@ -70,7 +71,7 @@ class Shop(HttpUser):
   assert.ok(summary.avgRtSeconds>0,JSON.stringify(summary));
   assert.equal(summary.p95Ms,null);
   if(!failing)assert.match(detail,new RegExp('Completed · '+hits.length+' samples'));
-  const read=async name=>(await readFile(join(out,'maxoperf-'+name+'.ldjson'),'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
+  const read=async (name,root=out)=>(await readFile(join(root,'maxoperf-'+name+'.ldjson'),'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
   const kpis=(await read('kpis')).filter(row=>row.label==='order'&&row.outcome==='all');
   const sum=field=>kpis.reduce((n,row)=>n+row[field],0);
   assert.equal(sum('count'),hits.length,detail);
@@ -79,6 +80,33 @@ class Shop(HttpUser):
   assert.ok(kpis.some(row=>row.concurrency===2),detail);
   assert.ok(kpis.every(row=>row.sample_kind==='request' && row.sum_rt_ms>0 && !row.rt_hist));
   assert.equal((await read('errors')).filter(row=>row.label==='order').reduce((n,r)=>n+r.sample_count,0),sum('fail'));
+
+  // Both workers have exited and the target has closed. Only the master's
+  // raw deltas are input to this second run, including the final failure report.
+  assert.ok(native,detail);
+  const replay=join(dir,'replayed');
+  await writeFile(join(dir,'replay.json'),JSON.stringify({
+    settings:{artifactsDir:replay},
+    execution:[{executor:'external-results-loader',scenario:'shop'}],
+    scenarios:{shop:{dataFormat:'locust-workers',dataFile:join('out',native,'samples.jsonl')}},
+  }));
+  const offline={cwd:dir,env:{HOME:dir,PATH:'',MINIPERF_LOCUST_PATH:join(dir,'absent-locust')},
+    signal:t.signal,timeout:10000};
+  await exec(process.execPath,[cli,'-n','-q','replay.json'],offline);
+  const report=await exec(process.execPath,[cli,'inspect',replay,'--tier=request'],offline);
+  const restored=JSON.parse(report.stdout).summary;
+  for(const field of ['count','knownFailures','sumRtMs','avgRtSeconds','bytes','concurrency','errors'])
+    assert.deepEqual(restored[field],summary[field],field);
+  assert.equal(restored.bytes,2*hits.length);
+  assert.equal(restored.p95Ms,null);
+  assert.equal(restored.errors.reduce((total,row)=>total+row.count,0),sum('fail'));
+
+  // The final gauge may be zero after shutdown. Compare each measured second
+  // to prove simultaneous workers are still counted together during the run.
+  const metrics=rows=>rows.map(({timestamp,count,fail,sum_rt_ms,bytes,concurrency,rt_hist})=>
+    [timestamp,count,fail,sum_rt_ms,bytes,concurrency,rt_hist]);
+  const replayed=(await read('kpis',replay)).filter(row=>row.label==='order'&&row.outcome==='all');
+  assert.deepEqual(metrics(replayed),metrics(kpis));
 });
 
 test('Locust master retains late worker deltas, distinct producers and missing timings',async()=>{

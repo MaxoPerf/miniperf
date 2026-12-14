@@ -145,11 +145,12 @@ Detection uses file contents. Omit `dataFormat` for detected inputs. The explici
 | ApacheBench timing TSV | Detected | The native `-g` header and timing rows. Per-request outcomes are unavailable. |
 | MiniPerf aggregate LDJSON | Detected | Saved KPI and error records. Preserve the matching `miniperf-untimed.ldjson` beside the KPI file if it contains untimed markers. |
 | Functional case LDJSON | `functional-ldjson` required | Each case includes `test_suite`, `test_case`, `status`, `start_time` (epoch seconds) and `duration` (seconds). Choose `settings.aggregator: functional-consolidator` to retain skipped cases. |
+| MiniPerf Locust master `samples.jsonl` | `locust-workers` required | Completed worker reports only. Inspect request counts and averages. Percentiles are unavailable. |
 | Phantom phout | `phantom-phout` required | Completed 12-column tab-separated snapshot only, up to 100,000 samples and 16 MiB. Use `phantomFullLog` for matching HTTP evidence. |
 
 ## Import a finished native report
 
-For each format below, set `dataFormat` explicitly and point `dataFile` at **one complete local file up to 16 MiB**. The loader accepts up to 100,000 events per file. One test case can produce several events. Omit `tail`, globs, `dataFilePattern` and sidecars such as `errorsFile` or `phantomFullLog`. Wait for the writer to finish before importing. The report supplies measurements. Your MiniPerf criteria determine the new verdict.
+For each format in this table, set `dataFormat` explicitly and point `dataFile` at **one complete local file up to 16 MiB**. The loader accepts up to 100,000 events per file. One test case can produce several events. Omit `tail`, globs, `dataFilePattern` and sidecars such as `errorsFile` or `phantomFullLog`. Wait for the writer to finish before importing. The report supplies measurements. Your MiniPerf criteria determine the new verdict.
 
 | Required `dataFormat` | File to use | What to check |
 | --- | --- | --- |
@@ -196,7 +197,34 @@ miniperf -n -q -o settings.artifactsDir=locust-results locust.yaml &&
 miniperf inspect locust-results --tier=request --plain
 ```
 
-Expect one request, zero failures and p95 of 40 ms. If you have only summary statistics, look for the original MiniPerf KPI and error streams instead.
+Expect one request, zero failures and p95 of 40 ms. If `samples.jsonl` contains `"kind":"worker"` rows, use the master reader below.
+
+## Replay Locust master reports
+
+MiniPerf’s Locust master writes a single `samples.jsonl` with batches of worker statistics. Wait for the run to finish. Each batch adds new counts, so copying a line twice counts the same work twice. Use `locust-workers` for this file and `locust-requests` for individual requests recorded by a local runner.
+
+Try this synthetic example in a fresh directory. East reports two requests and west reports one in the same second.
+
+```bash
+cat > samples.jsonl <<'DATA'
+{"kind":"worker","worker":"east","users":1,"stats":[{"name":"Checkout","method":"GET","num_requests":2,"num_none_requests":0,"num_failures":0,"num_reqs_per_sec":{"1710000000":2},"num_fail_per_sec":{},"total_content_length":200,"total_response_time":80}],"errors":{}}
+{"kind":"worker","worker":"west","users":1,"stats":[{"name":"Checkout","method":"GET","num_requests":1,"num_none_requests":0,"num_failures":0,"num_reqs_per_sec":{"1710000000":1},"num_fail_per_sec":{},"total_content_length":100,"total_response_time":70}],"errors":{}}
+DATA
+cat > master.yaml <<'YAML'
+execution:
+  - executor: external-results-loader
+    dataFormat: locust-workers
+    dataFile: samples.jsonl  # One completed master file
+YAML
+miniperf -n -q -o settings.artifactsDir=master-results master.yaml &&
+miniperf inspect master-results --tier=request
+```
+
+Check `summary.count` (3), `knownFailures` (0) and `avgRtSeconds` (0.05, or 50 ms). The reports contain no individual durations or histogram, so p95 and p99 remain unavailable.
+
+MiniPerf adds each batch to the counts for its label and worker-reported epoch second, including late updates. It cannot correct clock skew between workers. For batches spanning multiple seconds, MiniPerf divides total response time and bytes across seconds in proportion to the request counts. If the batch includes requests without timing, affected seconds have no average. The user count reflects the reporting instant and may reach zero at shutdown.
+
+Use one file up to 64 MiB with lines up to 8 MiB. After aggregation, the emitted KPI and error rows together must fit within 100,000 rows and 64 MiB. Omit `tail`, patterns and sidecars. Keep the master file out of `manifest-v1`.
 
 ## Replay a saved TestNG report
 
