@@ -51,7 +51,8 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `playwright` | Playwright Test project running Chromium | The JSON report carries final attempt status and measured steps. With Playwright Test 1.59.1, a single browser context can supply the first main-navigation HTTP status, connect time, latency and total response bytes. A browserless case supplies only its verdict code (200 or 500) to response-code criteria. Unavailable measurements stay absent. A case, a step and an HTTP exchange describe different populations. |
 | `apiritif` | Python test or [generated HTTP scenario](apiritif-expressions.md) | Authored tests use pytest JUnit XML. Generated requests use Apiritif’s iteration verdicts and timers. |
 | `pytest` | Python test file with pass, assertion failure, skip and setup failure | JUnit XML describes each case. Missing duration remains unavailable. |
-| `junit`, `testng` | JVM test classes | Native XML reports. The reader distinguishes recognizable assertion evidence from generic runtime errors. |
+| `junit` | JVM test classes | Native JUnit XML reports. |
+| `testng` | Java sources or prepared test classes | MiniPerf’s TestNG listener saves a TSV under `testng-*/` in a separate artifacts directory. The direct TestNG command for prepared classes uses JUnit XML. |
 | `mocha` | Node test suite, including a delayed final report | Mocha JSON records the native verdict and case duration. A runtime exception can remain unclassified. |
 | `nunit`, `xunit` | .NET project or compiled test assembly | VSTest writes TRX. [Standalone and scheduled assemblies](dotnet-load.md) emit native case records. |
 | `robot` | Robot suite with variables, tags and repeated iterations | Native output XML supplies case verdicts and nested keyword timings. The transaction view counts cases. Select the step tier to inspect executed keywords. |
@@ -471,6 +472,7 @@ Expect one passed request taking 40 ms and zero transactions. Check the count on
 | `vegeta-json` | One result per line from `vegeta encode -to=json`. MiniPerf converts latency from nanoseconds to milliseconds. | `request` |
 | `junit-xml` | JUnit XML with `timestamp` on each case or its enclosing suite. Case `time` is in seconds. | `transaction` |
 | `playwright-json` | Playwright Test JSON reporter output. Only the last result of each test supplies `startTime`, status and any recorded steps. | `transaction`, also `step` when present |
+| `testng-tsv` | A saved `testng-results.tsv` from MiniPerf’s TestNG listener, including Selenium with `runner: testng`. Preserve the final `complete` line. | `transaction` |
 | `trx` | .NET TRX XML with flat `UnitTestResult` entries under `TestRun/Results`, including `testName`, `outcome` and `startTime`. | `transaction` |
 | `apiritif-ldjson` | Generated Apiritif `iterations.ldjson` | `transaction` |
 | `dotnet-ndjson` | NUnit or xUnit `case-events.ndjson`. The file omits framework identity. | `transaction` |
@@ -484,7 +486,54 @@ Expect one passed request taking 40 ms and zero transactions. Check the count on
 
 Discover installed formats using `miniperf inspect --formats --json`, the SDK function `replayFormats()` or the `replayFormats` field of `miniperf://capabilities`. Use `--plain` for terminal output. Choose `dataFormat` from the exact list for your installed version. An explicit format must match the input.
 
+When the artifacts directory differs from the project directory, each completed listener run saves `testng-*/testng-results.tsv` with empty message and trace fields. The original diagnostic file is temporary. Each row has eight tab-separated fields in order — status, start time in epoch milliseconds, elapsed milliseconds, method, fully qualified method, assertion flag, message and stack trace. Method names, message and trace use Base64-encoded UTF-8. Preserve empty trailing fields. See [Replay a saved TestNG report](../site/guides/import-results.md#replay-a-saved-testng-report).
+
 JUnit, Playwright and TRX require ISO 8601 timestamps with a time zone. Skipped cases contribute no transaction. A case, its transaction and each step count separately toward the file limit.
+
+<!-- report inventory -->
+### Find the report for your executor
+
+Check the report content as well as the filename. Functional and remote adapters often use temporary files. Save a copy at the producer before cleanup or generate an independent report. A listed reader can recover only what the file records.
+
+Run `miniperf inspect --formats --json` and look under `producers` for the same mapping and compatible module class names. SDK and MCP clients can read `replayFormats().producers` and `miniperf://capabilities` respectively.
+
+| Executor or source | Report or input | Choose a matching `dataFormat` | What to check |
+| --- | --- | --- | --- |
+| `ab` | `samples.tsv` | `ab-tsv` | GNUplot timings omit HTTP outcomes. |
+| `apiritif` | `iterations.ldjson`, `junit.xml` | `apiritif-ldjson`, `junit-xml` | Use the iteration stream for generated tests. Wrapper XML loses iteration detail. |
+| `external` | `stdout.log`, `stderr.log` | No direct reader | Use a report in a known format. Exit status cannot establish per-request outcomes. |
+| `external-results-loader` | `manifest JSON`, `functional LDJSON` | `manifest-v1`, `functional-ldjson` | Input formats. A manifest combines completed worker reports. |
+| `gatling` | `simulation.log` | `gatling-text`, `gatling-binary` | Use text for 3.9.5 and binary for 3.13. Group summaries are not additional requests. |
+| `grinder` | `*-data.log` | `grinder-log` | Without sibling label logs, names fall back to Test N. |
+| `jmeter` | `samples.jtl` | `jmeter-csv`, `jmeter-xml` | Check the content. Missing assertion evidence can leave CSV failures unclassified. |
+| `journey` | `maxoperf-kpis.ldjson`, `maxoperf-errors.ldjson` | `miniperf-ldjson` | Host aggregates only. Use errorsFile for the error stream. Raw SDK events and AI traces are separate. |
+| `junit` | `*.xml` | `junit-xml` | Use a nonempty engine report with zoned timestamps. |
+| `k6` | `samples.jsonl`, `<worker>.jsonl`, `k6 CSV` | `k6-json`, `k6-csv` | Use one worker per point stream. CSV needs the native header and Unix seconds. |
+| `locust` | `samples.jsonl` | `locust-requests` | Request records only. Master worker deltas are aggregates. |
+| `mocha` | `native.json` | `mocha-json`, `mocha-isolated-json` | Select suite or isolated case output. The schemas differ. |
+| `molotov` | `samples.jsonl` | `molotov-json` | Request and transaction records. Exchange evidence stays local. |
+| `monitoring` | `monitor signals` | No direct reader | Monitoring observations are separate from request samples. |
+| `newman` | `native.json` | `newman-json` | Stock reports use the run epoch when per-request receipts are absent. |
+| `nunit` | `results.trx`, `case-events.ndjson` | `trx`, `dotnet-ndjson` | Use flat TRX or native host events. Framework-specific XML is unsupported. |
+| `phantom` | `phout` | `phantom-phout` | Replay only. Supply phantomFullLog for matching HTTP evidence. |
+| `playwright` | `playwright.json` | `playwright-json` | Final attempt per test. Attachments are not reopened. |
+| `pytest` | `junit.xml` | `junit-xml` | Cases or enclosing suites need timestamps with a time zone. |
+| `remote-jmeter` | `kpi.jtl` | `jmeter-csv`, `jmeter-xml` | Save a copy before bridge cleanup. Select by content. |
+| `remote-junit` | `TEST-junit-jupiter.xml` | `junit-xml` | The live bridge selects Jupiter only. |
+| `remote-playwright` | `report.json` | `playwright-json` | Step filtering can differ from live runs. The bridge cases.ndjson stream has no direct reader. |
+| `remote-pytest` | `report.xml` | `junit-xml` | Use the pytest delegate report. The bridge cases.ndjson stream has no direct reader. |
+| `remote-selenium` | `report.xml` | `junit-xml` | Use the pytest delegate report. The bridge cases.ndjson stream has no direct reader. |
+| `robot` | `output.xml`, `iteration-N.xml` | `robot-xml` | Set TZ for unzoned times. Reused output paths can retain only the last iteration. |
+| `sdk` | `maxoperf-kpis.ldjson`, `maxoperf-errors.ldjson` | `miniperf-ldjson` | Host aggregates only. Use errorsFile for the error stream. Raw SDK events and AI traces are separate. |
+| `selenium` | `transactions.ldjson`, `junit.xml`, `testng-results.tsv` | `selenium-ldjson`, `junit-xml`, `testng-tsv` | Choose the generated journey, Python or TestNG report respectively. |
+| `siege` | `stdout.log` | `siege-csv` | Timestamped verbose CSV. Times without a zone use UTC. |
+| `testng` | `testng/junitreports/*.xml`, `testng-results.tsv` | `junit-xml`, `testng-tsv` | The MiniPerf listener writes eight tab-separated fields and a final complete marker. |
+| `tsung` | `*.dump` | `tsung-log` | Use a nonempty 13-field HTTP protocol dump. |
+| `vegeta` | `results.gob`, `<index>.gob` | `vegeta-json` | Convert retained Gob with vegeta encode -to=json before replay. |
+| `wdio` | `*.xml` | `junit-xml` | Replay each JUnit reporter file separately. Cross-file assertion attempts are unavailable. |
+| `xunit` | `results.trx`, `case-events.ndjson` | `trx`, `dotnet-ndjson` | Use flat TRX or native host events. Framework-specific XML is unsupported. |
+
+<!-- end report inventory -->
 
 ### How snapshot replay works
 
@@ -506,7 +555,7 @@ MiniPerf joins each worker’s raw bytes before parsing, even if a split falls i
 
 Use `*` only in the filename. Patterns match visible names containing only `[A-Za-z0-9._-]`. MiniPerf scans at most 4,096 entries per directory. The index may be up to 256 KiB. Across all workers, use at most 256 segments, 16 MiB and 100,000 events.
 
-Choose `format` from `replayFormats().manifest.formats`. All 17 snapshot formats above work alongside `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. See [how to combine JMeter and k6](../site/guides/import-results.md#combine-jmeter-csv-and-k6-json). Use only completed files with individual timestamped samples. Omit scenario-level `dataFilePattern`, sidecars, `tail` and nested manifests. Import MiniPerf aggregate LDJSON and Phantom files separately.
+Choose `format` from `replayFormats().manifest.formats`. The snapshot formats above, including `testng-tsv`, work alongside `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. See [how to combine JMeter and k6](../site/guides/import-results.md#combine-jmeter-csv-and-k6-json). Use only completed files with individual timestamped samples. Omit scenario-level `dataFilePattern`, sidecars, `tail` and nested manifests. Import MiniPerf aggregate LDJSON and Phantom files separately.
 
 MiniPerf adds each optional `offsetMs` to the recorded clock before merging. Ties follow manifest order and then file order. Each event carries `workerId` and retains any original reader ID as `nativeWorkerId`. Saved totals combine workers by scenario, label and sample tier. Inspect requests and transactions separately when mixing formats. A copied file under a different worker counts again.
 

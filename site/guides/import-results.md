@@ -141,7 +141,7 @@ Detection uses file contents. Omit `dataFormat` for detected inputs. The explici
 | JMeter XML JTL | Detected | XML test results, including saved assertions. Use `errorsFile` for a separate JMeter error listener file. Captured HTTP details depend on the listener settings. |
 | k6 JSON points | Detected or `k6-json` | One native `Metric` or `Point` object per line. HTTP duration points provide transaction timings, labels and available status and verdict tags. |
 | k6 CSV | Detected | Native header beginning with `metric_name` and Unix-second timestamps. Counts come from `http_reqs`. Durations must match the second and tags. |
-| Gatling text log | Detected | A versioned `RUN` record and tab-separated, ungrouped `REQUEST` records. For binary logs use `gatling-binary` below. |
+| Gatling text log | Detected | A versioned `RUN` record and tab-separated `REQUEST` records with or without groups. `GROUP` summaries add no extra samples. For binary logs use `gatling-binary` below. |
 | ApacheBench timing TSV | Detected | The native `-g` header and timing rows. Per-request outcomes are unavailable. |
 | MiniPerf aggregate LDJSON | Detected | Saved KPI and error records. Preserve the matching `miniperf-untimed.ldjson` beside the KPI file if it contains untimed markers. |
 | Functional case LDJSON | `functional-ldjson` required | Each case includes `test_suite`, `test_case`, `status`, `start_time` (epoch seconds) and `duration` (seconds). Choose `settings.aggregator: functional-consolidator` to retain skipped cases. |
@@ -158,6 +158,7 @@ For each format below, set `dataFormat` explicitly and point `dataFile` at **one
 | `grinder-log` | One worker’s CSV `-data.log` | Keep the `Test`, `Start time (ms since Epoch)`, `Test time` and `Errors` columns. Transactions use the test number as their label. |
 | `tsung-log` | Tsung HTTP protocol `.dump` | Use newline-terminated records with 13 semicolon-separated fields. The interval statistics in `tsung.log` lack individual requests. |
 | `locust-requests` | MiniPerf’s local Locust listener file `samples.jsonl` | Each request counts once. Exchange records add no samples. Locust statistics CSV and worker summaries lack request timings. |
+| `testng-tsv` | MiniPerf TestNG listener’s `testng-results.tsv` | Keep all eight tab-separated fields per case, including empty trailing fields, and the final `complete` line. |
 | `trx` | .NET TRX XML | Use flat `UnitTestResult` entries under `TestRun/Results` with `testName`, `outcome` and `startTime`. |
 | `playwright-json` | Playwright Test JSON reporter output | The reader uses the last result of each test, including its `startTime` and status. It does not open trace attachments. |
 | `junit-xml` | JUnit XML rooted at `testsuite` or `testsuites` | Supply `timestamp` on each named `testcase` or its enclosing suite. Case `time` is in seconds. |
@@ -196,6 +197,27 @@ miniperf inspect locust-results --tier=request --plain
 ```
 
 Expect one request, zero failures and p95 of 40 ms. If you have only summary statistics, look for the original MiniPerf KPI and error streams instead.
+
+## Replay a saved TestNG report
+
+Start with a saved copy of `testng-results.tsv` from MiniPerf’s TestNG listener. Selenium runs with `runner: testng` also use this listener. Use a separate artifacts directory for the original run. Each completed listener run saves `testng-*/testng-results.tsv` there. It keeps case names, timestamps, durations and assertion outcomes and omits exception messages and traces. Run the example in that file’s directory. TestNG suite XML and HTML reports use different formats.
+
+Run these commands beside your saved file. Replay reads the recorded case times without launching Java or a browser.
+
+```bash
+cat > replay-testng.yaml <<'YAML'
+execution:
+  - executor: external-results-loader
+    dataFile: testng-results.tsv  # Completed listener output
+    dataFormat: testng-tsv
+YAML
+miniperf -n -q -o settings.artifactsDir=testng-replay replay-testng.yaml &&
+miniperf inspect testng-replay --tier=transaction --plain
+```
+
+Check one transaction per passed or failed case. Skipped cases produce no transaction. A missing `complete` line means the snapshot is incomplete. Retrieve the finished file instead of adding the marker yourself.
+
+For several independent suites, use one entry per worker in the manifest below, such as `{"worker":"east","file":"east.tsv","format":"testng-tsv"}`.
 
 ## Replay two worker snapshots together
 
@@ -240,7 +262,7 @@ miniperf inspect merged-results --tier=request --plain
 Expect two requests and zero failures. MiniPerf adds each clock offset before sorting events by timestamp. West comes first at `1710000000100`, then east at `1710000000200`. Durations stay unchanged. Both events share a scenario and carry their worker name in `event.workerId`.
 
 - List 1–64 unique workers. Each shard needs a `format`, either its own or the top-level default. MiniPerf never guesses a shard’s format.
-- Choose one of the 17 snapshot formats above, `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` or `functional-ldjson`. Check `manifest.formats` in `miniperf inspect --formats --json` for the installed list.
+- Choose a snapshot format from the table above or use `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` or `functional-ldjson`. Check `manifest.formats` in `miniperf inspect --formats --json` for the installed list.
 - Use finished files with individual timestamped samples. Import MiniPerf aggregate LDJSON and Phantom files separately. Omit nested manifests, sidecars, `tail` and execution-level `dataFilePattern`. A worker can use `pattern` inside the index.
 - Set `offsetMs` or `offset-ms` to an integer from −86,400,000 to 86,400,000. Omit it for a synchronized clock.
 - Use regular files that stay unchanged during replay. Keep the manifest inside the project and shards inside the manifest directory. Symlinks, path escapes, repeated paths and hard links to the same file are rejected. Distinct workers may submit identical bytes in separate files.

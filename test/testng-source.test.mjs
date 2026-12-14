@@ -100,3 +100,27 @@ public class BrowserCase {
     assert.deepEqual(r.labels,['pageTitle']); assert.equal(r.count,iterations); assert.equal(r.failed,name==='passing' ? 0 : iterations);
   }
 });
+
+test('completed TestNG suites keep a replayable private artifact without exception details',
+  {skip:(!java || !testng) && 'Set MINIPERF_TEST_JAVA and MINIPERF_TEST_TESTNG_CP', timeout:60000},async t=>{
+  const {cwd,run}=await fixture(t);
+  await writeFile(join(cwd,'Shop.java'),`import org.testng.annotations.Test;
+public class Shop {
+  @Test public void visits() {}
+  @Test public void purchase() { throw new AssertionError("private diagnostic"); }
+}`);
+  const result=await run('retain','Shop.java',{iterations:2});
+  assert.equal(result.count,4,result.output);
+  const dirs=(await readdir(join(cwd,'retain'))).filter(x=>x.startsWith('testng-'));
+  assert.equal(dirs.length,1);
+  const file=join(cwd,'retain',dirs[0],'testng-results.tsv');
+  const bytes=await readFile(file);
+  const {readTestngCases}=await import('../dist/executors/functional/testng-source.js');
+  const cases=readTestngCases(bytes);
+  assert.equal(cases.length,4);
+  assert.ok(cases.every(c=>!c.message&&!c.stacktrace));
+  const {readNativeReport}=await import('@maxoperf/miniperf');
+  const transactions=[...readNativeReport('testng-tsv',bytes,'checkout')].filter(e=>e.kind==='observation');
+  assert.equal(transactions.length,4);
+  assert.equal(transactions.filter(e=>e.outcome==='failed_assertion').length,2);
+});

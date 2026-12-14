@@ -4,6 +4,7 @@ import {JtlLabelOrder,jtlDelivery,omittedReplayConnect} from './jtl-label-order.
 import {JtlConsolidation,jtlReportSecond} from './jtl-consolidation.js';
 import { replayGauge } from '../replay-concurrency.js';
 import { redactEvidenceText } from '../evidence.js';
+import { redactResultText } from '../ldjson.js';
 import { K6Results } from './load/k6-results.js';
 import { createPhantomReplay } from './phantom-replay.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -26,6 +27,9 @@ function numeric(value: string | undefined, field: string, clampNegative = false
   const number=Number(value);
   if (value === undefined || value.trim() === '' || !Number.isFinite(number) || (!clampNegative && number < 0)) throw new Error(`Invalid replay ${field}`);
   return clampNegative ? Math.max(number,0) : number;
+}
+function gatlingText(value:string) {
+  return redactResultText(redactEvidenceText(value)).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 }
 function splitCsv(s:string):string[] {
   const fields:string[]=[]; let value='',quoted=false;
@@ -202,18 +206,24 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
         countOmittedConnect = externalReplayCriteria && /^3\.\d+(?:\.\d+)?$/.test(version) && minor >= 1 && minor !== 10;
         return;
       }
+      // GROUP records summarize their child requests. Only REQUEST rows count.
       if (fields[0] !== 'REQUEST') return;
       const request = gatlingLegacy ? fields.slice(2) : fields.slice(1);
       if (request.length < 5) throw new Error('Invalid Gatling request');
       const [group, label, from, to, status, message = 'request failed'] = request;
-      if (group) return;
+      if (!label || (status !== 'OK' && status !== 'KO')) throw new Error('Invalid Gatling request');
+      const groups = group ? group.split(',', 100001) : [];
+      if (groups.length > 100000) throw new Error('Invalid Gatling group count');
       const start = numeric(from,'start'), end = numeric(to,'end');
       if (end < start) throw new Error('Invalid Gatling request duration');
       const failed = status !== 'OK';
       const code = /\b(?:found|actually)\s+(\d{3})\b/i.exec(message)?.[1];
-      const sample = event(end,label,end-start,failed ? 'unknown' : 'passed',failed ? {
-        failureObserved:true, error:{code:code ?? 'N/A',message}, ...(code ? {responseCode:code} : {}),
-      } : {});
+      const sample = event(end,gatlingText(label),end-start,failed ? 'unknown' : 'passed',{
+        groups: groups.map(gatlingText),
+        ...(failed && {
+          failureObserved:true, error:{code:code ?? 'N/A',message:gatlingText(message)}, ...(code ? {responseCode:code} : {}),
+        }),
+      });
       if (countOmittedConnect && /^\d+$/.test(from) && /^\d+$/.test(to) && (status === 'OK' || status === 'KO')) {
         omittedReplayConnect.add(sample);
       }

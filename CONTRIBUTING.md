@@ -12,6 +12,8 @@ Compare exported execution on the native engine, the local CLI and managed worke
 
 Require a tested native runtime plugin per executor for live API decisions. Route decisions through the configured MiniPerf runtime. Keep model credentials, tool permissions and budgets in the runtime. Never charge business KPIs for bridge requests. Exercise real plugins under concurrency, explicit denial, timeout, cancellation, provider failure and worker loss. Prove frozen replay needs no inference.
 
+For executor or report changes update `src/executors/report-inventory.ts` with the actual files, matching reader keys and missing data. Build and run `node scripts/report-inventory.mjs` to refresh the reference. Run `node --test test/report-inventory.test.mjs` to check the session registry, compatibility classes and available readers. Also compare the native producer with offline replay. The inventory test checks coverage of names only.
+
 ## Start with a reproducible test
 
 Use Node.js 22.12 or newer and npm. From the repository root, install the locked dependencies and build both the SDK and CLI.

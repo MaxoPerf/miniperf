@@ -464,9 +464,11 @@ For `application/x-www-form-urlencoded`, use `extract: {order: {form: orderId}}`
 
 ### Import native results
 
-Read `replayFormats` in `miniperf://capabilities` or run `miniperf inspect --formats --json`. Choose a matching reader for the original file. Provide `dataFormat` for explicit readers and check the snapshot limits. Run the loader offline, inspect the correct sample tier and retain the original verdict. Inspect the external report and project revision before requesting upload. Missing measurements stay unavailable.
+Read `replayFormats` in `miniperf://capabilities` or run `miniperf inspect --formats --json`. Check `producers` for filenames, reader choices, module classes and limitations. Choose a matching reader for the original file. Provide `dataFormat` for explicit readers and check the snapshot limits. Run the loader offline, inspect the correct sample tier and retain the original verdict. Inspect the external report and project revision before requesting upload. Missing measurements stay unavailable.
 
-For multiple completed worker files from one scenario, choose `dataFormat: manifest-v1` with a project-relative JSON `dataFile`. Check `replayFormats.manifest.formats` for the installed readers. The 17 snapshot formats can mix with `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. Require individual timestamped samples. Import aggregate LDJSON and Phantom separately. Omit scenario-level `dataFilePattern`, sidecars, `tail` and nested manifests.
+For `testng-tsv`, require a saved MiniPerf TestNG listener file ending in `complete`. Selenium with `runner: testng` uses the same listener. Look for `testng-*/testng-results.tsv` in the separate artifacts directory. The retained copy omits messages and traces. If absent, require a completed listener file. Never reconstruct the marker or substitute suite XML. Limit the snapshot to 16 MiB and 100,000 events. Inspect transactions and exclude skipped cases from the expected transaction count.
+
+For multiple completed worker files from one scenario, choose `dataFormat: manifest-v1` with a project-relative JSON `dataFile`. Check `replayFormats.manifest.formats` for the installed readers. Snapshot formats including `testng-tsv` can mix with `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. Require individual timestamped samples. Import aggregate LDJSON and Phantom separately. Omit scenario-level `dataFilePattern`, sidecars, `tail` and nested manifests.
 
 Set `version: 1` and a `shards` array with 1–64 unique `worker` IDs. Set `format` per worker or inherit the index default. Choose exactly one index-relative source per worker.
 

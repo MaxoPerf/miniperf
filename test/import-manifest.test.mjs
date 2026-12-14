@@ -119,7 +119,7 @@ test('identical independent reports are retained and offsets include both one-da
 
 test('manifest discovery separates complete per-event reports from streaming and aggregate inputs',()=>{
   const {manifest,snapshots}=replayFormats();
-  assert.equal(nativeReportFormats.length,17);
+  assert.equal(nativeReportFormats.length,18);
   assert.deepEqual(snapshots.formats,nativeReportFormats);
   const added=['jmeter-csv','jmeter-xml','k6-json','k6-csv','ab-tsv','gatling-text','functional-ldjson'];
   assert.deepEqual([...manifest.formats].sort(),[...nativeReportFormats,...added].sort());
@@ -269,4 +269,25 @@ test('manifest preserves JTL criteria semantics for omitted vs blank connect mea
   const rows=await replay();
   assert.deepEqual(rows.map(countsUnmeasuredReplayConnect),[true,false]);
   assert.ok(rows.every(row=>row.connectMs===undefined));
+});
+
+test('mixed TestNG and grouped Gatling replay counts each invocation once across rotation boundaries',async t=>{
+  const {save,manifest,replay}=await fixture(t);
+  const encode=text=>Buffer.from(text).toString('base64');
+  const row=['failed',epoch,17,encode('confirm'),encode('Shop.confirm'),'true','',''].join('\t');
+  await save('testng-start',row+'\ncom');
+  await save('testng-end','plete\n');
+  await save('native/gatling-01','RUN\tfixture\t3.9.5\nREQUEST\tshop,cart\tpay\t'+epoch+'\t');
+  await save('native/gatling-02',(epoch+55)+'\tOK\nGROUP\tshop,cart\t'+epoch+'\t'+(epoch+55)+'\t55\tOK\n');
+  await manifest([
+    {worker:'java',format:'testng-tsv',files:['testng-start','testng-end']},
+    {worker:'load',format:'gatling-text',pattern:'native/gatling-*'},
+  ]);
+  const events=await replay();
+  assert.equal(events.filter(e=>e.kind==='functional-case').length,1);
+  const samples=events.filter(e=>e.kind==='observation');
+  assert.deepEqual(samples.map(e=>[e.workerId,e.label,e.elapsedMs,e.outcome]),[
+    ['java','confirm',17,'failed_assertion'],['load','pay',55,'passed'],
+  ]);
+  assert.deepEqual(samples[1].groups,['shop','cart']);
 });

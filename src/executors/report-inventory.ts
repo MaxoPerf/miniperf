@@ -1,0 +1,46 @@
+import {builtinClasses} from '../builtin-modules.js';
+
+type Producer={files:string[];formats:string[];note:string;classes:string[]};
+
+// Keep the discovery result independent for each SDK caller. A file name alone
+// cannot identify a parser (for example Mocha and JMeter each have two modes).
+export function reportInventory():Record<string,Producer>{
+  const entries:Record<string,Producer>={};
+  function add(id:string,files:string[],formats:string[],note:string){
+    entries[id]={files,formats,note,classes:Object.keys(builtinClasses).filter(key=>builtinClasses[key]===id)};
+  }
+  add('k6',['samples.jsonl','<worker>.jsonl','k6 CSV'],['k6-json','k6-csv'],'Use one worker per point stream. CSV needs the native header and Unix seconds.');
+  add('jmeter',['samples.jtl'],['jmeter-csv','jmeter-xml'],'Check the content. Missing assertion evidence can leave CSV failures unclassified.');
+  add('locust',['samples.jsonl'],['locust-requests'],'Request records only. Master worker deltas are aggregates.');
+  add('molotov',['samples.jsonl'],['molotov-json'],'Request and transaction records. Exchange evidence stays local.');
+  add('ab',['samples.tsv'],['ab-tsv'],'GNUplot timings omit HTTP outcomes.');
+  add('gatling',['simulation.log'],['gatling-text','gatling-binary'],'Use text for 3.9.5 and binary for 3.13. Group summaries are not additional requests.');
+  add('grinder',['*-data.log'],['grinder-log'],'Without sibling label logs, names fall back to Test N.');
+  add('siege',['stdout.log'],['siege-csv'],'Timestamped verbose CSV. Times without a zone use UTC.');
+  add('tsung',['*.dump'],['tsung-log'],'Use a nonempty 13-field HTTP protocol dump.');
+  add('vegeta',['results.gob','<index>.gob'],['vegeta-json'],'Convert retained Gob with vegeta encode -to=json before replay.');
+  add('playwright',['playwright.json'],['playwright-json'],'Final attempt per test. Attachments are not reopened.');
+  add('selenium',['transactions.ldjson','junit.xml','testng-results.tsv'],['selenium-ldjson','junit-xml','testng-tsv'],'Choose the generated journey, Python or TestNG report respectively.');
+  add('wdio',['*.xml'],['junit-xml'],'Replay each JUnit reporter file separately. Cross-file assertion attempts are unavailable.');
+  add('pytest',['junit.xml'],['junit-xml'],'Cases or enclosing suites need timestamps with a time zone.');
+  add('apiritif',['iterations.ldjson','junit.xml'],['apiritif-ldjson','junit-xml'],'Use the iteration stream for generated tests. Wrapper XML loses iteration detail.');
+  add('mocha',['native.json'],['mocha-json','mocha-isolated-json'],'Select suite or isolated case output. The schemas differ.');
+  add('robot',['output.xml','iteration-N.xml'],['robot-xml'],'Set TZ for unzoned times. Reused output paths can retain only the last iteration.');
+  add('newman',['native.json'],['newman-json'],'Stock reports use the run epoch when per-request receipts are absent.');
+  add('junit',['*.xml'],['junit-xml'],'Use a nonempty engine report with zoned timestamps.');
+  add('testng',['testng/junitreports/*.xml','testng-results.tsv'],['junit-xml','testng-tsv'],'The MiniPerf listener writes eight tab-separated fields and a final complete marker.');
+  for(const id of ['nunit','xunit'])
+    add(id,['results.trx','case-events.ndjson'],['trx','dotnet-ndjson'],'Use flat TRX or native host events. Framework-specific XML is unsupported.');
+  add('remote-jmeter',['kpi.jtl'],['jmeter-csv','jmeter-xml'],'Save a copy before bridge cleanup. Select by content.');
+  for(const id of ['remote-pytest','remote-selenium'])
+    add(id,['report.xml'],['junit-xml'],'Use the pytest delegate report. The bridge cases.ndjson stream has no direct reader.');
+  add('remote-playwright',['report.json'],['playwright-json'],'Step filtering can differ from live runs. The bridge cases.ndjson stream has no direct reader.');
+  add('remote-junit',['TEST-junit-jupiter.xml'],['junit-xml'],'The live bridge selects Jupiter only.');
+  add('external',['stdout.log','stderr.log'],[],'Use a report in a known format. Exit status cannot establish per-request outcomes.');
+  add('external-results-loader',['manifest JSON','functional LDJSON'],['manifest-v1','functional-ldjson'],'Input formats. A manifest combines completed worker reports.');
+  add('phantom',['phout'],['phantom-phout'],'Replay only. Supply phantomFullLog for matching HTTP evidence.');
+  for(const id of ['journey','sdk'])
+    add(id,['maxoperf-kpis.ldjson','maxoperf-errors.ldjson'],['miniperf-ldjson'],'Host aggregates only. Use errorsFile for the error stream. Raw SDK events and AI traces are separate.');
+  add('monitoring',['monitor signals'],[],'Monitoring observations are separate from request samples.');
+  return entries;
+}

@@ -1,3 +1,5 @@
+import {reportInventory} from './report-inventory.js';
+import {importTestng} from './import-testng.js';
 import {readShards,maxWorkers,maxParts,maxDirectoryEntries,sources,maxManifestBytes,maxShardBytes} from './import-shards.js';
 import {importSiege} from './import-siege.js';
 import {importSelenium} from './import-selenium.js';
@@ -23,6 +25,7 @@ import {importVegeta} from './import-vegeta.js';
 type Reader=(data:Buffer,scenarioId:string,scenarioRef?:string)=>Iterable<SampleEvent>;
 const functional=(name:Parameters<typeof importFunctional>[3]):Reader=>(data,id,ref)=>importFunctional(data,id,ref,name);
 const readers={
+  'testng-tsv':importTestng,
   'siege-csv':importSiege,
   'selenium-ldjson':importSelenium,
   'robot-xml':importRobot,
@@ -59,6 +62,7 @@ type CompletedReader=(format:string,data:Buffer,ctx:LifecycleContext)=>Promise<v
 export function replayFormats(){
   return {
     detected:Object.keys(detectedReaders),
+    producers:reportInventory(),
     manifest:{format:'manifest-v1',maxWorkers,maxParts,maxDirectoryEntries,sources:[...sources],maxManifestBytes,maxBytes,maxEvents,formats:[...manifestFormats]},
     explicit:['manifest-v1','functional-ldjson','phantom-phout',...nativeReportFormats],
     snapshots:{formats:[...nativeReportFormats],maxBytes,maxEvents},

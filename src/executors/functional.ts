@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, relative, resolve } from 'node:path';
 import { newmanExchange, newmanReporter, prepareNewmanReporter } from './functional/newman-evidence.js';
 import { dotnetEnvironment, prepareDotnetLoad, standaloneAssembly, usesDotnetLoad } from './functional/dotnet-load.js';
-import {prepareTestng} from './functional/testng-source.js';
+import {prepareTestng,saveTestngReport} from './functional/testng-source.js';
 import { prepareRobotIterations, robotLoad } from './functional/robot-iterations.js';
 import { readNewmanCase, readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
 import { preparePytestSelection, pytestSelectionEnv, selectionPluginArgs, type PytestCase, type PytestFramework } from './functional/pytest-discovery.js';
@@ -260,7 +260,10 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
           let seleniumResults: SeleniumResult[] = [];
           if (testng) {
             if (result.code !== 0) throw new Error(`TestNG exited ${result.code ?? result.signal}: ${failure.trim()}`);
-            cases.push(...await testng.readCases());
+            const completed=await testng.readCases();
+            if(execution.artifactsDir && resolve(execution.artifactsDir)!==cwd)
+              await saveTestngReport(execution.artifactsDir,completed);
+            cases.push(...completed);
           } else if (apiritifRun) {
             if (result.code !== 0) throw new Error(`Apiritif worker exited ${result.code ?? result.signal}${apiritifRun.sensitive ? '' : ': ' + failure.trim()}`);
             cases.push(...await apiritifCases(apiritifRun.report, apiritifRun.count));

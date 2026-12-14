@@ -39,6 +39,8 @@ import { durationMs, mapping, type RunPlan } from './plan.js';
 import { runSchedule, type ScheduleEntry } from './scheduler.js';
 
 const resolvedPlans = new WeakSet<RunPlan>();
+export const builtinExecutors=Object.freeze({...loadExecutors, ...functionalExecutors, ...classicExecutors, ...replayExecutors, ...remoteExecutors});
+
 /** Resolve configured class aliases before every plan consumer. Safe to call again with the same plan. */
 export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>,warning?:(message:string)=>void):RunPlan {
   if(resolvedPlans.has(plan)) return plan;
@@ -181,7 +183,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       moduleSettings[id] = settings;
     }
   }
-  for (const [id, adapter] of Object.entries({...loadExecutors, ...functionalExecutors, ...classicExecutors, ...replayExecutors, ...remoteExecutors})) registry.executors.set(id, adapter);
+  for (const [id, adapter] of Object.entries(builtinExecutors)) registry.executors.set(id, adapter);
   const controller = new AbortController();
   // The CLI's output writer feeds request criteria. Standalone sessions also check
   // monitoring even when the caller supplied no writer or sample callbacks.

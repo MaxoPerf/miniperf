@@ -160,6 +160,8 @@ Built-in aliases accept one or two dashes. Common choices are `-local`, `-sequen
 
 Executions can overlap. Set `modules.local.sequential: true` for one active execution or `modules.local.capacity` for a positive whole-number limit. Zero or omitted capacity leaves the count uncapped. Capacity limits executions, while concurrency controls work inside each execution.
 
+For a saved MiniPerf TestNG listener report, set `dataFormat: testng-tsv` and `dataFile: testng-results.tsv`. Use a completed copy with the final `complete` line. Look in `testng-*/` under the original run’s separate artifacts directory. The retained file omits exception messages and traces. The snapshot limit is 16 MiB and 100,000 events. Each case counts once, plus one transaction for each non-skipped case. See [Replay a saved TestNG report](guide-import-results.html#replay-a-saved-testng-report).
+
 ## Replay completed worker reports
 
 Set `dataFormat: manifest-v1` and `dataFile` to a project-relative JSON index. Use `version: 1` and a `shards` array of 1–64 unique workers. Each entry requires a `worker` ID. Set `format` on each entry or provide a default on the index. Optional `offsetMs` adds an integer clock correction of up to one day in either direction.
@@ -174,7 +176,7 @@ Each worker needs exactly one input relative to the index directory.
 
 Segments form one byte stream per worker and may split a record. MiniPerf neither inserts separators nor removes duplicate rows or headers. Include only one header per CSV stream. See [Replay a split report](guide-import-results.html#replay-a-split-report).
 
-Choose a format from `manifest.formats` in `miniperf inspect --formats --json`. These include all 17 native snapshot formats plus `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. See the [mixed JMeter and k6 example](guide-import-results.html#combine-jmeter-csv-and-k6-json).
+Choose a format from `manifest.formats` in `miniperf inspect --formats --json`. These include native snapshot formats such as `testng-tsv` plus `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. See the [mixed JMeter and k6 example](guide-import-results.html#combine-jmeter-csv-and-k6-json).
 
 Use individual timestamped samples. Omit `tail`, `dataFilePattern`, sidecars and nested manifests. MiniPerf aggregate LDJSON and Phantom reports require separate imports. The index limit is 256 KiB. All workers share limits of 256 segments, 16 MiB and 100,000 events. Each file counts as one segment, including every pattern match.
 

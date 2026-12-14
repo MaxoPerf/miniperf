@@ -1,5 +1,5 @@
 import {execFile} from 'node:child_process';
-import {mkdir, readFile, readdir, stat, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
 import {promisify} from 'node:util';
 import {durationMs} from '../../plan.js';
@@ -81,22 +81,79 @@ function additionalClasspath(value:unknown):string[] {
   return value;
 }
 
+const maxReportBytes = 16 * 1024 * 1024;
+const invalid = () => new Error('Invalid native TestNG result');
+const utf8 = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
+
+// Buffer accepts truncated, URL-safe and unpadded encodings. Java's listener
+// writes only the canonical padded representation, including empty fields.
+function field(value:string) {
+  const bytes = Buffer.from(value,'base64');
+  if (bytes.toString('base64') !== value) throw invalid();
+  try { return utf8.decode(bytes); } catch { throw invalid(); }
+}
+
+function millis(text:string) {
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value < 0 || String(value) !== text) throw invalid();
+  return value;
+}
+
+function readCase(line:string):FunctionalCase {
+  const fields = line.split('\t',9);
+  const [status,start,elapsed,method,fullName,assertion,error,trace] = fields;
+  if (fields.length !== 8 || (status !== 'passed' && status !== 'failed' && status !== 'skipped') ||
+      (assertion !== 'true' && assertion !== 'false')) throw invalid();
+  const timestampMs = millis(start), elapsedMs = millis(elapsed);
+  const label = field(method), caseName = field(fullName);
+  const message = field(error), stacktrace = field(trace);
+  if (timestampMs > 8640000000000000 || !label.trim() || !caseName.endsWith('.'+label) ||
+      !caseName.slice(0,-label.length-1).trim()) throw invalid();
+  return {status,timestampMs,elapsedMs,label,caseName,...(status === 'failed' && {
+    failureKind:assertion === 'true' ? 'assertion' as const : 'unknown' as const,
+    message,stacktrace})};
+}
+
+/** Decode the complete listener output before publishing any invocation. */
+export function readTestngCases(data:Buffer):FunctionalCase[] {
+  if (data.length > maxReportBytes) throw new Error('TestNG report exceeds 16 MiB processing budget');
+  const cases:FunctionalCase[] = [];
+  for (let offset=0; offset<data.length;) {
+    const end = data.indexOf(10,offset);
+    if (end < 0) break;
+    const bytes = data.subarray(offset, data[end-1] === 13 ? end-1 : end);
+    let line:string;
+    try { line = utf8.decode(bytes); } catch { throw invalid(); }
+    offset = end+1;
+    if (offset === data.length && line === 'complete') return cases;
+    cases.push(readCase(line));
+  }
+  throw new Error('Incomplete native TestNG suite');
+}
+
+// Keep timings and assertion classification for offline replay. Original exception
+// text and traces belong to the temporary listener output only.
+export async function saveTestngReport(root:string,cases:readonly FunctionalCase[]){
+  if(!cases.length)return;
+  const encode=(text:string)=>Buffer.from(text).toString('base64');
+  const rows=cases.map(item=>[
+    item.status,item.timestampMs,item.elapsedMs,encode(item.label),encode(item.caseName!),
+    item.failureKind==='assertion','','',
+  ].join('\t'));
+  const dir=await mkdtemp(join(root,'testng-'));
+  const temporary=join(dir,'.writing');
+  try{
+    await writeFile(temporary,rows.join('\n')+'\ncomplete\n',{flag:'wx',mode:0o600});
+    await rename(temporary,join(dir,'testng-results.tsv'));
+  }catch(error){
+    await rm(dir,{recursive:true,force:true});
+    throw error;
+  }
+}
+
 async function nativeCases(report:string):Promise<FunctionalCase[]> {
-  if ((await stat(report)).size > 16 * 1024 * 1024) throw new Error('TestNG report exceeds 16 MiB processing budget');
-  const lines = (await readFile(report,'utf8')).trimEnd().split(/\r?\n/);
-  if (lines.pop() !== 'complete') throw new Error('Incomplete native TestNG suite');
-  const decode = (value:string) => Buffer.from(value,'base64').toString('utf8');
-  return lines.map(line => {
-    const [status,start,elapsed,method,fullName,assertion,error,trace] = line.split('\t');
-    if (!['passed','failed','skipped'].includes(status) || trace === undefined || !method ||
-      !Number.isSafeInteger(Number(start)) || !Number.isSafeInteger(Number(elapsed)) || Number(elapsed) < 0) {
-      throw new Error('Invalid native TestNG result');
-    }
-    return {status:status as FunctionalCase['status'],timestampMs:Number(start),elapsedMs:Number(elapsed),
-      label:decode(method),caseName:decode(fullName),...(status === 'failed' && {
-        failureKind:assertion === 'true' ? 'assertion' as const : 'unknown' as const,
-        message:decode(error),stacktrace:decode(trace)})};
-  });
+  if ((await stat(report)).size > maxReportBytes) throw new Error('TestNG report exceeds 16 MiB processing budget');
+  return readTestngCases(await readFile(report));
 }
 
 export async function prepareTestng(dir:string, script:string, cwd:string, java:string,
