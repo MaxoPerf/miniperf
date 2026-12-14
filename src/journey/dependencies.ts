@@ -125,7 +125,7 @@ function locations(plan:Journey,file:string,project:string,paths:Set<string>){
 export function compilationInputs(bundle:Project,plan:Journey){
   const lifetime=plan.scenario.variablesLifetime??bundle.project.variablesLifetime;
   const variables=lifetime==='virtualUser'?{variablesLifetime:lifetime}:undefined;
-  const {global,stepInputs}=authoredInputs(bundle.project,plan);
+  const {global,stepInputs}=authoredInputs(bundle,plan);
   const base=plan.driver?{
     ...variables,driver:plan.driver,users:plan.concurrency,iterations:plan.pacing.iterations,
     headers:bundle.project.headers,scenarioHeaders:plan.scenario.headers,

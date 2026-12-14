@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {exactTemplate} from './header-template.js';
 import {profileValues} from './variables.js';
 import {condition} from './conditions.js';
-import {browserConfiguration,countSteps,fields,type Fields,type Journey} from './project.js';
+import {browserConfiguration,countSteps,fields,readProject,type Fields,type Journey,type Project} from './project.js';
 import {scriptAccess} from './script-vars.js';
 import {deterministic} from './deterministic.js';
 
@@ -20,28 +20,68 @@ function needsExecutor(plan:Journey){
   return ambiguous;
 }
 
-// A later write can replace an authored scenario map and expose defaults.
-function mutableHeaders(project:Fields,plan:Journey,ref:string){
-  const root=ref.split('.')[0];
-  if(root==='config')return false;
-  if(root==='shared')return true;
-  const targets=(name:unknown)=>typeof name==='string'&&name.split('.')[0]===root;
-  const hooksWrite=(hooks:unknown)=>Object.values(fields(hooks??{},'hooks')).some(calls=>
-    Array.isArray(calls)&&calls.some(call=>targets(call?.save)));
-  if(hooksWrite(project.hooks)||hooksWrite(plan.scenario.hooks))return true;
-  function writes(steps:unknown[]):boolean{
-    return steps.some(raw=>{
-      const row=fields(raw,'step');
-      if(typeof row.request==='string')return true;
-      const request=row.request as Fields|undefined;
-      const extracts=[request?.extract,request?.['extract-jsonpath']];
-      return hooksWrite(row.hooks)||targets(row.save)||scriptAccess(row)?.write.includes(root)||
-        extracts.some(value=>typeof value==='string'||value&&Object.hasOwn(value,root))||
-        row['for-each']!==undefined&&(row.as??'item')===root||
-        ['steps','then','else','otherwise','do'].some(key=>Array.isArray(row[key])&&writes(row[key]));
-    });
+// A replacement at any hop can uncover project defaults. Compare complete
+// path segments: assigning a sibling or adding a field cannot remove a key.
+function headerWrites({file,project,plans}:Project,plan:Journey){
+  const paths=new Set<string>();
+  let dynamicExtract=false;
+  function add(name:unknown){
+    if(typeof name==='string')paths.add(name);
   }
-  return writes(plan.steps);
+  function hooks(value:unknown){
+    for(const calls of Object.values(fields(value??{},'hooks')))
+      if(Array.isArray(calls))for(const call of calls)add(call?.save);
+  }
+  function local(steps:unknown[]){
+    for(const raw of steps){
+      const row=fields(raw,'step');
+      hooks(row.hooks);
+      add(row.save);
+      scriptAccess(row)?.write.forEach(add);
+      if(row['for-each']!==undefined)add(row.as??'item');
+      if(row.repeat!==undefined||row['for-each']!==undefined)add(row.index);
+      if(row.repeat!==undefined)add((row.counter as Fields|undefined)?.name);
+      const request=row.request as Fields|undefined;
+      if(typeof row.request==='string')dynamicExtract=true;
+      for(const value of [request?.extract,request?.['extract-jsonpath']]){
+        if(typeof value==='string')dynamicExtract=true;
+        else if(value)Object.keys(value).forEach(add);
+      }
+      for(const key of ['steps','then','else','otherwise','do'])if(Array.isArray(row[key]))local(row[key]);
+    }
+  }
+  hooks(project.hooks);
+  hooks(plan.scenario.hooks);
+  local(plan.steps);
+
+  // Shared state survives iterations and can be published by another user.
+  // A selected scenario must still agree with its project-wide lock.
+  function shared(){
+    const count=Array.isArray(project.execution)?project.execution.length:Object.keys(fields(project.scenarios,'scenarios')).length;
+    // Expand other flows only for a shared reader compiled with --scenario.
+    const all=plans.length===count?plans:readProject(file).plans;
+    for(const {steps} of all){
+      countSteps(steps,row=>{
+        const action=row.publish??row.increment;
+        if(action===undefined)return;
+        const key=(action as Fields).name;
+        paths.add(typeof key==='string'&&!key.includes('${')?'shared.'+key.replace(/^shared\./,''):'shared');
+      });
+    }
+  }
+  let checkedShared=false;
+  return (ref:string)=>{
+    const root=ref.split('.')[0];
+    if(root==='config')return false;
+    if(root==='shared'&&!checkedShared){
+      shared();
+      checkedShared=true;
+    }
+    if(dynamicExtract&&root!=='shared'&&root!=='user')return true;
+    for(let path=ref;path;path=path.substring(0,path.lastIndexOf('.')))
+      if(paths.has(path))return true;
+    return false;
+  };
 }
 
 // Follow only exact references in authored declarations. Preserve the alias
@@ -73,7 +113,8 @@ function mergeHeaders(layers:Fields[]){
 
 // Fingerprint authored declarations, never interpolated values, environment or
 // credentials. A declaration enters the prefix at its first expanded consumer.
-export function authoredInputs(project:Fields,plan:Journey){
+export function authoredInputs(bundle:Project,plan:Journey){
+  const {project}=bundle;
   const {scenario}=plan;
   const defaults=fields(project.variables??{},'variables');
   const local=fields(scenario.variables??{},'scenario variables');
@@ -130,35 +171,35 @@ export function authoredInputs(project:Fields,plan:Journey){
       const merged=mergeHeaders(layers as Fields[]);
       return Object.keys(merged).length?merged:undefined;
     }
-    if(layers.some(layer=>typeof layer==='string'&&mutableHeaders(project,plan,exactTemplate.exec(layer)![1])))
-      return layers;
-
-    // Project the two maps independently for each replay profile. Scan only
-    // surviving values in that same profile, without resolving any bindings.
+    const replaces=headerWrites(bundle,plan);
+    // Project the two maps independently for each replay profile. Only the
+    // scenario layer can hide a default, even if the default itself is mutable.
     function projectHeaders(raw:Fields){
       const scope={...variables,config:raw};
       const refs=new Set<string>();
-      const maps:Fields[]=[];
-      const aliases:string[][]=[];
-      for(const layer of layers){
-        const result=headerMap(layer,scope);
-        if(!result)return;
-        maps.push(result.map);
-        aliases.push(result.chain);
+      const [base,override]=layers.map(layer=>headerMap(layer,scope));
+      const aliases=[base?.chain,override?.chain];
+      // Retain both possible sources for a replaceable override. Unknown
+      // maps remain late-bound without disabling projection in other profiles.
+      let merged;
+      if(!base||!override||override.chain.some(replaces)){
+        merged=[base?mergeHeaders([base.map]):layers[0],override?mergeHeaders([override.map]):layers[1]];
+      }else{
+        merged=mergeHeaders([base.map,override.map]);
+        // An equal override still pins that key if a later request can
+        // replace the inherited map. Only its provenance matters here.
+        if(base.chain.some(replaces))merged=[merged,Object.keys(mergeHeaders([override.map]))];
       }
-      const merged=mergeHeaders(maps);
       scan(merged,refs);
       const dependencies:Fields=Object.create(null);
       for(const ref of refs)dependencies[ref]=selectPath(scope,ref.split('.'),refs);
       return createHash('sha256').update(JSON.stringify([aliases,merged,dependencies])).digest('hex');
     }
     const base=projectHeaders(config);
-    if(!base)return layers;
     overrides??=profiles.map(name=>profileValues(project,name));
     const variants:Fields=Object.create(null);
     for(const [index,{raw}] of overrides.entries()){
       const digest=projectHeaders(raw);
-      if(!digest)return layers;
       if(digest!==base)variants[profiles[index]]=digest;
     }
     return [base,variants];

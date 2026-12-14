@@ -425,3 +425,115 @@ for(const save of ['local','other']){
     assert.equal(calls.length,save==='local'?2:1);
   });
 }
+
+// A write can expose a default only by replacing the scenario map or an
+// ancestor. Exercise both layers independently, including alias suffixes.
+for(const override of ['fixed',null]){
+  for(const [save,exposed] of Object.entries({
+    'ctx.response':false,'ctx.headersExtra':false,'ctx.headers.other':false,
+    'ctx.headers':true,ctx:true,'source.headers':true,'source.response':false,
+    defaults:false
+  })){
+    test('header override '+override+' with a write to '+save,async t=>{
+      const defaults={'X-Team':'${config.team}','X-Base':'a'};
+      const project={config:{team:'a'},profiles:{test:{team:'p'}},
+        variables:{defaults,ctx:'${source}',source:{headers:{'x-team':override}}},
+        headers:'${defaults}',scenarios:{shop:{headers:save==='defaults'?{'x-team':override}:'${ctx.headers}',
+          steps:[{ai:'Shop'},{request:{url:'https://example.test'},save}]}}};
+      const {compile,save:write,calls,lock}=setup(t,project);
+      await compile();
+      async function change(edit,staleExpected){
+        const original=lock();
+        calls.length=0;
+        edit();
+        write();
+        if(staleExpected)await assert.rejects(compile({frozen:true}),stale);
+        else await compile({frozen:true});
+        assert.equal(lock(),original);
+        await compile({changed:true});
+        assert.deepEqual(calls,staleExpected?['Shop']:[]);
+      }
+      await change(()=>project.profiles.test.team='q',exposed);
+      await change(()=>defaults['X-Team']='b',exposed);
+      await change(()=>delete defaults['X-Team'],exposed);
+      await change(()=>defaults['X-Base']='b',true);
+      await change(()=>defaults['X-Base']='b',false);
+    });
+  }
+}
+
+// A published map is read again when ordinary defaults are initialized for
+// the next iteration. A stale lock previously let the second request change.
+for(const override of ['fixed',null]){
+  test('a shared alias can expose an inherited header after '+override,async t=>{
+    const traffic=[];
+    const server=createServer((req,res)=>{traffic.push(req.headers['x-team']);res.end('ok');});
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    t.after(()=>server.close());
+    const project={execution:[{scenario:'shop',iterations:2}],
+      headers:{'X-Team':'one'},variables:{local:'${via}',via:'${shared.defaults}',shared:{defaults:{'x-team':override}}},
+      scenarios:{shop:{headers:'${local}',steps:[
+        {request:{url:'http://127.0.0.1:'+server.address().port}},{publish:{name:'defaults',value:{}}}
+      ]}}};
+    const {save,compile,file,root,lock}=setup(t,project);
+    const run=name=>runJourney(file,{frozen:true,signal:t.signal,directory:join(root,name)});
+    await compile();
+    const original=lock();
+    await run('before');
+    assert.deepEqual(traffic,[override??undefined,'one']);
+    project.headers['X-Team']='two';
+    save();
+    await assert.rejects(inspectFrozenPlan(file,t.signal),stale);
+    await assert.rejects(run('stale'),stale);
+    assert.deepEqual(traffic,[override??undefined,'one']);
+    assert.equal(lock(),original);
+    await compile({changed:true});
+    await run('after');
+    assert.deepEqual(traffic,[override??undefined,'one',override??undefined,'two']);
+  });
+}
+
+for(const name of ['shared.defaults','other','${key}']){
+  test('a separate scenario publishing '+name+' affects only potential header readers',async t=>{
+    const project={headers:{'X-Team':'one'},variables:{key:'defaults',shared:{defaults:{'x-team':'fixed'}},local:'${shared}'},
+      scenarios:{shop:{headers:'${local.defaults}',steps:[{ai:'Shop'}]},writer:{steps:[{publish:{name,value:{}}}]}}};
+    const {compile,save,calls}=setup(t,project);
+    await compile();
+    await compile({scenario:'shop',frozen:true});
+    project.headers['X-Team']='two';
+    save();
+    const check=compile({scenario:'shop',frozen:true});
+    if(name==='other')await check;
+    else await assert.rejects(check,stale);
+    await compile({changed:true});
+    assert.deepEqual(calls,name==='other'?['Shop']:['Shop','Shop']);
+  });
+}
+
+for(const name of ['defaults','other']){
+  test('selected replay accounts for shared writes inside another flow to '+name,async t=>{
+    const project={headers:{'X-Team':'one'},variables:{shared:{defaults:{'x-team':'fixed'}}},
+      scenarios:{shop:{headers:'${shared.defaults}',steps:[{ai:'Shop'}]},writer:{steps:[{use:'./writer.yaml'}]}}};
+    const {root,compile,save}=setup(t,project);
+    writeFileSync(join(root,'writer.yaml'),JSON.stringify({steps:[{publish:{name,value:{}}}]}));
+    await compile();
+    await compile({scenario:'shop',frozen:true});
+    project.headers['X-Team']='two';
+    save();
+    const check=compile({scenario:'shop',frozen:true});
+    if(name==='other')await check;
+    else await assert.rejects(check,stale);
+  });
+}
+
+test('removing an equal override exposes a replaceable inherited map',async t=>{
+  const project={headers:'${defaults}',variables:{defaults:{'X-Team':'fixed'}},
+    scenarios:{shop:{headers:{'x-team':'fixed'},steps:[
+      {request:{url:'https://example.test'},save:'defaults'},{ai:'Shop'}
+    ]}}};
+  const {compile,save}=setup(t,project);
+  await compile();
+  delete project.scenarios.shop.headers['x-team'];
+  save();
+  await assert.rejects(compile({frozen:true}),stale);
+});
