@@ -261,7 +261,16 @@ for(const mode of ['auto','compiled','compile-on-run','runtime']){
       'API Key: DUMMY_ONLY',
       'Authorization: Basic DUMMY_ONLY',
       'Bearer DUMMY_ONLY',
-      named+' and DUMMY_ONLY for #pin',
+      'Header: Bearer DUMMY_ONLY',
+      named+' Click Submit DUMMY_ONLY #pin',
+      'PIN: ${secret.LOGIN} Click Submit and DUMMY_ONLY for #otp',
+      'OTP: Basic ${secret.LOGIN}',
+      ...['and','plus','or','/','&','alternatively',';',''].map(joiner=>named+' '+joiner+' DUMMY_ONLY for #pin'),
+      'Fill #password with ${secret.LOGIN} plus DUMMY_ONLY',
+      'Fill #password with ${secret.LOGIN} Click Submit and DUMMY_ONLY for #pin',
+      ...['PIN: DUMMY_ONLY','OTP=DUMMY_ONLY','passphrase : DUMMY_ONLY','session id = DUMMY_ONLY',
+        'PIN: ${secret.LOGIN}DUMMY_ONLY','OTP: "${secret.LOGIN}" plus DUMMY_ONLY']
+        .flatMap(assignment=>[assignment,named+' '+assignment,assignment+' '+named]),
       named+' and enter DUMMY_ONLY in your session id field',
       'Type Reader into #name then fill CSS #password using DUMMY_ONLY and '+named,
       'Type "${secret.LOGIN}" into #name and DUMMY_ONLY into #password'
@@ -293,6 +302,27 @@ for(const mode of ['auto','compiled','compile-on-run','runtime']){
       const directives=['Prefer accessible names',named,'Click the password reset link',...parts];
       await compileSteps([{ai:{mode,instruction,directives}}],{...options,provider,onRuntimeStep});
       assert.deepEqual(seen.splice(0),[[...directives,instruction].join('\n')]);
+    }
+  });
+
+  test(mode+' consumes sensitive clauses independently and sends the original guidance',async t=>{
+    const {options}=setup(t);
+    const seen=[];
+    const provider=async prompt=>{seen.push(prompt);return [{click:{css:'#ok'}}];};
+    const onRuntimeStep=({ai})=>seen.push([...ai.directives,ai.instruction].join('\n'));
+    for(const [first,last] of [
+      ['Fill #password with ${secret.LOGIN}','Click Submit'],
+      [named,'Click Sign in to proceed'],
+      [named,'PIN: ${secret.PIN}'],
+      ['OTP="${secret.CODE}"','Click Sign in'],
+      ['Authorization: Bearer ${secret.LOGIN}','Click Submit']
+    ]){
+      for(const parts of [[first,last],[first+' then '+last],[first+'\r\n'+last]]){
+        const prompt=parts.join('\n');
+        const ai={mode,instruction:parts.pop(),directives:parts};
+        await compileSteps([{ai}],{...options,provider,onRuntimeStep});
+        assert.deepEqual(seen.splice(0),[prompt]);
+      }
     }
   });
 }

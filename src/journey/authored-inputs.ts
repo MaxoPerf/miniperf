@@ -20,11 +20,11 @@ function needsExecutor(plan:Journey){
   return ambiguous;
 }
 
-// A replacement at any hop can uncover project defaults. Compare complete
-// path segments: assigning a sibling or adding a field cannot remove a key.
+// A replacement can uncover defaults. Writes to individual fields can
+// change values, but cannot remove the other keys in the map.
 function headerWrites({file,project,plans}:Project,plan:Journey){
   const paths=new Set<string>();
-  let dynamicExtract=false;
+  const requests:unknown[]=[];
   function add(name:unknown){
     if(typeof name==='string')paths.add(name);
   }
@@ -41,12 +41,7 @@ function headerWrites({file,project,plans}:Project,plan:Journey){
       if(row['for-each']!==undefined)add(row.as??'item');
       if(row.repeat!==undefined||row['for-each']!==undefined)add(row.index);
       if(row.repeat!==undefined)add((row.counter as Fields|undefined)?.name);
-      const request=row.request as Fields|undefined;
-      if(typeof row.request==='string')dynamicExtract=true;
-      for(const value of [request?.extract,request?.['extract-jsonpath']]){
-        if(typeof value==='string')dynamicExtract=true;
-        else if(value)Object.keys(value).forEach(add);
-      }
+      if(row.request!==undefined)requests.push(row.request);
       for(const key of ['steps','then','else','otherwise','do'])if(Array.isArray(row[key]))local(row[key]);
     }
   }
@@ -70,38 +65,85 @@ function headerWrites({file,project,plans}:Project,plan:Journey){
     }
   }
   let checkedShared=false;
-  return (ref:string)=>{
-    const root=ref.split('.')[0];
-    if(root==='config')return false;
-    if(root==='shared'&&!checkedShared){
-      shared();
-      checkedShared=true;
+  return (scope:Fields)=>{
+    const extracted=new Set<string>();
+    const selectors=new Set<string>();
+    let dynamic=false;
+    function ensureShared(ref:string){
+      if(!checkedShared&&(ref==='shared'||ref.startsWith('shared.'))){
+        shared();
+        checkedShared=true;
+      }
     }
-    if(dynamicExtract&&root!=='shared'&&root!=='user')return true;
-    for(let path=ref;path;path=path.substring(0,path.lastIndexOf('.')))
-      if(paths.has(path))return true;
-    return false;
+    function replaced(ref:string){
+      const root=ref.split('.')[0];
+      if(root==='config')return false;
+      ensureShared(ref);
+      if(root!=='shared'&&root!=='user'&&(dynamic||extracted.has(root)))return true;
+      for(let path=ref;path;path=path.substring(0,path.lastIndexOf('.')))
+        if(paths.has(path))return true;
+      return false;
+    }
+    function children(ref:string){
+      ensureShared(ref);
+      const result=new Set<string>();
+      for(const path of paths)if(path.startsWith(ref+'.'))result.add(path.slice(ref.length+1).split('.')[0]);
+      return result;
+    }
+    // Selector names are destinations, never templates. Collect all of them
+    // before checking whether an extraction can replace another selector map.
+    for(const request of requests)for(const key of ['extract','extract-jsonpath']){
+      const source=mapSource(request,scope,[key]);
+      if(!source){dynamic=true;continue;}
+      Object.keys(source.map).forEach(name=>extracted.add(name));
+      for(const ref of source.reads){
+        selectors.add(ref);
+        children(ref).forEach(name=>extracted.add(name));
+      }
+    }
+    if([...selectors].some(replaced))dynamic=true;
+    return {replaced,children};
   };
 }
 
-// Follow only exact references in authored declarations. Preserve the alias
-// chain so changing a binding cannot reuse a lock for a different source.
-function headerMap(value:unknown,scope:Fields){
+// createVariables clones a binding when its declaration is initialized.
+// Keep the full authored chain for edits, but only observe writes visible at
+// each read. Ordinary defaults initialize before saved values are restored.
+// A new iteration can see previous user/shared writes, a new user can see
+// shared writes, and shared/config declarations precede all runtime writes.
+function mapSource(value:unknown,scope:Fields,path:string[]=[]){
   const chain:string[]=[];
-  let path:string[]=[];
+  const reads:string[]=[];
+  let phase:'request'|'iteration'|'user'|'initial'='request';
+  let optional=path.length>0;
   for(;;){
     const alias=typeof value==='string'&&exactTemplate.exec(value);
     if(alias){
       path=[...alias[1].split('.'),...path];
       if(path.length>128||chain.length>=128)throw Error('Variable path exceeds 128 levels');
-      chain.push(path.join('.'));
+      const [root]=path;
+      const ref=path.join('.');
+      chain.push(ref);
+      if(root==='config'||phase==='initial')phase='initial';
+      else if(root==='shared'){
+        reads.push(ref);
+        phase='initial';
+      }else if(phase!=='user'){
+        if(phase==='request'||root==='user')reads.push(ref);
+        phase=root==='user'?'user':'iteration';
+      }
       value=scope;
     }else if(!path.length)break;
     const key=path.shift()!;
-    if(!value||typeof value!=='object'||!Object.hasOwn(value,key))return;
+    if(!value||typeof value!=='object')return;
+    if(!Object.hasOwn(value,key)){
+      if(optional&&!path.length)return {map:{},chain,reads,phase};
+      return;
+    }
+    if(!path.length)optional=false;
     value=(value as Fields)[key];
   }
-  if(value&&typeof value==='object'&&!Array.isArray(value))return {map:value as Fields,chain};
+  if(value&&typeof value==='object'&&!Array.isArray(value))return {map:value as Fields,chain,reads,phase};
 }
 
 function mergeHeaders(layers:Fields[]){
@@ -171,24 +213,56 @@ export function authoredInputs(bundle:Project,plan:Journey){
       const merged=mergeHeaders(layers as Fields[]);
       return Object.keys(merged).length?merged:undefined;
     }
-    const replaces=headerWrites(bundle,plan);
+    const writes=headerWrites(bundle,plan);
     // Project the two maps independently for each replay profile. Only the
     // scenario layer can hide a default, even if the default itself is mutable.
     function projectHeaders(raw:Fields){
       const scope={...variables,config:raw};
       const refs=new Set<string>();
-      const [base,override]=layers.map(layer=>headerMap(layer,scope));
+      const {replaced,children}=writes(scope);
+      const mutable=new Set<string>();
+      const [base,override]=layers.map(layer=>{
+        const source=mapSource(layer,scope);
+        if(!source)return;
+        const map=mergeHeaders([source.map]);
+        // Assignments are case-sensitive and preserve insertion order. If
+        // spellings collide, a write may update an earlier entry instead of
+        // appending the winner. Keep that order only on the affected layer.
+        const writes=new Map<string,Set<string>>();
+        for(const ref of source.reads)for(const name of children(ref)){
+          const key=name.toLowerCase();
+          mutable.add(key);
+          if(!writes.has(key))writes.set(key,new Set());
+          writes.get(key)!.add(name);
+        }
+        for(const [key,names] of writes){
+          if(!Object.hasOwn(map,key))continue;
+          const order=Object.keys(source.map).filter(name=>name.toLowerCase()===key);
+          if(order.length>1||names.size>1)map[key]=[map[key],order];
+        }
+        return {...source,map};
+      });
       const aliases=[base?.chain,override?.chain];
       // Retain both possible sources for a replaceable override. Unknown
       // maps remain late-bound without disabling projection in other profiles.
-      let merged;
-      if(!base||!override||override.chain.some(replaces)){
-        merged=[base?mergeHeaders([base.map]):layers[0],override?mergeHeaders([override.map]):layers[1]];
+      let merged:unknown;
+      if(!base||!override||override.reads.some(replaced)){
+        merged=[base?.map??layers[0],override?.map??layers[1]];
       }else{
-        merged=mergeHeaders([base.map,override.map]);
-        // An equal override still pins that key if a later request can
-        // replace the inherited map. Only its provenance matters here.
-        if(base.chain.some(replaces))merged=[merged,Object.keys(mergeHeaders([override.map]))];
+        const effective=mergeHeaders([base.map,override.map]);
+        // Equal authored values can diverge after a write. Preserve the
+        // winning layer for affected keys without hashing hidden defaults.
+        const whole=base.reads.some(replaced);
+        const pinned=Object.keys(override.map).filter(key=>{
+          if(whole||mutable.has(key))return true;
+          if(base.phase===override.phase)return false;
+          // The same expression can read a snapshot in one layer and the
+          // current value in the other, even when neither map was replaced.
+          const names=new Set<string>();
+          scan(effective[key],names);
+          return [...names].some(replaced);
+        });
+        merged=pinned.length?[effective,pinned]:effective;
       }
       scan(merged,refs);
       const dependencies:Fields=Object.create(null);

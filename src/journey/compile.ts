@@ -205,8 +205,12 @@ const sensitiveField=/password|passwd|passcode|passphrase|credential|secret|toke
 
 const secretReference=/\$\{secret\.[a-zA-Z_]\w*\}/;
 
+function namedValue(value:string){
+  return secretReference.exec(value)?.[0]===value;
+}
+
 function unsafeInput(target:string,value:string){
-  return sensitiveField.test(target)&&secretReference.exec(value)?.[0]!==value;
+  return sensitiveField.test(target)&&!namedValue(value);
 }
 
 function unsafeType(step:Entry['actions'][number]){
@@ -215,32 +219,54 @@ function unsafeType(step:Entry['actions'][number]){
   return targets.some(target=>unsafeInput(target,step.type.value));
 }
 
-// A reference authorizes only the value slot of its own input. Fail closed
-// when a sensitive clause cannot be reduced to one target and one value.
-function unsafeInstruction(clause:string){
-  if(!sensitiveField.test(clause.replace(new RegExp(secretReference,'g'),'')))return false;
-  const text=clause.trim().replace(/\b(?:and|then)$/i,'').trimEnd().replace(/[.,;!]$/,'');
-  const parts=text.split(/(?<=\s)(into|in|to|with|using)(?=\s)/i);
-  if(parts.length!==3)return true;
-  const reverse=/^(?:with|using)$/i.test(parts[1]);
-  const target=parts[reverse?0:2].trim();
-  const value=parts[reverse?2:0].trim().replace(/^(["'])(.*)\1$/s,'$2');
-  // A complete value-first input can be followed by guidance, but a
-  // conjunction or punctuation can introduce another implicit input.
-  const field=/^(?:(?:css|the|your)\s+)?[#.]?[\w-]+(?:\s+(?:key|id))?(?:\s+(?:field|input))?(?=\s|$)/i.exec(target)?.[0];
-  if(!field||!sensitiveField.test(field)||unsafeInput(field,value))return true;
-  return field!==target&&(reverse||/\b(?:and|then)\b|[,;!]/i.test(target.slice(field.length)));
+function namedPromptValue(text:string){
+  return namedValue(text.replace(/^(["'])(.*)\1$/,'$2'));
+}
+
+// Parse only complete sensitive inputs. An independent action starts a new
+// clause, but wrapping, punctuation and arbitrary prose cannot end one.
+function unsafeInstruction(text:string){
+  const starts=/\b(type|enter|fill|click|tap|press|choose|select|wait|verify|assert|continue)\b(?!\})|\b((?:api|private|access) key|session id|[\w-]+)["']?\s*[:=]\s*|\b(bearer|basic)\s+/gi;
+  let inputPrompt=/\b(?:type|enter|fill)\b(?!\})/i.test(text);
+  let authHeader=false;
+  let kind:'guidance'|'input'|'assignment'|'action'='guidance';
+  let offset=0;
+  function unsafe(end:number){
+    const clause=text.slice(offset,end).trim().replace(/ (?:and then|and|then)$/i,'').replace(/[.,;!]$/,'');
+    if(kind==='assignment')return !namedPromptValue(clause);
+    if(!sensitiveField.test(clause.replace(new RegExp(secretReference,'g'),'')))return false;
+    // A non-input action may refer to a sensitive control by its label.
+    // In an input prompt don't let arbitrary prose hide a second input.
+    if(kind!=='input')return inputPrompt&&(kind!=='action'||
+      !/^(?:the )?[#.]?[\w-]+(?: (?:reset|key|id))?(?: (?:field|input|link|button))?$/i.test(clause));
+    const parts=clause.split(/ (into|in|to|with|using) /i);
+    if(parts.length!==3)return true;
+    const reverse=/^(?:with|using)$/i.test(parts[1]);
+    const target=parts[reverse?0:2];
+    return !/^(?:(?:css|the|your) )?[#.]?[\w-]+(?: (?:key|id))?(?: (?:field|input))?$/i.test(target)||
+      !sensitiveField.test(target)||!namedPromptValue(parts[reverse?2:0]);
+  }
+  for(const match of text.matchAll(starts)){
+    const [,verb,label,scheme]=match;
+    if(label&&!sensitiveField.test(label))continue;
+    if(scheme&&authHeader&&offset===match.index){
+      authHeader=false;
+      offset+=match[0].length;
+      continue;
+    }
+    if(unsafe(match.index))return true;
+    authHeader=label?.toLowerCase()==='authorization';
+    inputPrompt ||= !verb;
+    kind=!verb?'assignment':/^(?:type|enter|fill)$/i.test(verb)?'input':'action';
+    offset=match.index+match[0].length;
+  }
+  return unsafe(text.length);
 }
 
 export function assertSafePrompt(input:string, where:string) {
-  // Analyze the same joined guidance sent to inference. Whitespace has no
-  // authority to end a typing clause or separate a key from its value.
+  // Analyze a whitespace-normalized copy of the exact joined guidance.
   const text=input.trim().replace(/\s+/g,' ');
-  const plain=text.replace(new RegExp(secretReference,'g'),'');
-  const clauses=text.split(/\b(?:type|enter|fill)\b(?!\})/i);
-  const unsafeTyping=clauses.length>1&&clauses.some(unsafeInstruction);
-  if (/\b(?:bearer|basic)\s+\S+|\b(?:authorization|token|password|passwd|pwd|passcode|secret|api[-_ ]?key|cookie)\s*[:=]\s*\S+|https?:\/\/[^\s/]*@|https?:\/\/\S*[?#]/i.test(plain) ||
-      unsafeTyping) {
+  if (/https?:\/\/[^\s/]*@|https?:\/\/\S*[?#]/i.test(text) || unsafeInstruction(text)) {
     throw Error(where+': use a secret reference for sensitive instructions');
   }
 }

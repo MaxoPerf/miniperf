@@ -45,6 +45,9 @@ async function connect(t,workspace,origin,decide,tmp,flags=[]) {
   client.setRequestHandler(ElicitRequestSchema,async prompt=>await decide(prompt.params.message)?{action:'accept',content:{confirm:true}}:{action:'decline'});
   const options={command:process.execPath,args:[cli,'mcp','--workspace',workspace,...flags,...(origin?['--allow-local-run',origin]:[])],cwd:workspace,stderr:'pipe',
     env:{PATH:process.env.PATH,...(process.env.MINIPERF_K6_PATH&&{MINIPERF_K6_PATH:process.env.MINIPERF_K6_PATH}),...(tmp&&{TMPDIR:tmp})}};
+  // The stripped stdio environment left Chrome's font cache at /.cache.
+  // Keep browser state writable and scoped to the disposable fixture.
+  if(flags.includes('--allow-browser-debug'))options.env.HOME=workspace;
   const transport=tmp?eofTransport(options):new StdioClientTransport(options);
   await client.connect(transport);
   t.after(()=>client.close());
@@ -271,7 +274,7 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
   const send=async name=>current=await ok(control,command(name));
   const wait=async state=>{
     current=await until(()=>ok(status,{sessionId:current.sessionId}),s=>[state,'failed','cancelled','passed'].includes(s.state),25000);
-    assert.equal(current.state,state,JSON.stringify(current));
+    assert.equal(current.state,state,JSON.stringify({current,pageRequests:seen.filter(([,url])=>url==='/page').length}));
     assert.doesNotMatch(JSON.stringify(current),/private-name/);
   };
   assert.deepEqual(seen,[]);

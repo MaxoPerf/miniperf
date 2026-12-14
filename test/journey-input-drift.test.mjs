@@ -431,7 +431,7 @@ for(const save of ['local','other']){
 for(const override of ['fixed',null]){
   for(const [save,exposed] of Object.entries({
     'ctx.response':false,'ctx.headersExtra':false,'ctx.headers.other':false,
-    'ctx.headers':true,ctx:true,'source.headers':true,'source.response':false,
+    'ctx.headers':true,ctx:true,'source.headers':false,'source.response':false,
     defaults:false
   })){
     test('header override '+override+' with a write to '+save,async t=>{
@@ -537,3 +537,133 @@ test('removing an equal override exposes a replaceable inherited map',async t=>{
   save();
   await assert.rejects(compile({frozen:true}),stale);
 });
+
+async function headerProbe(t,makeProject){
+  const traffic=[];
+  const server=createServer((req,res)=>{traffic.push(req.headers['x-team']);res.end('{}');});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const project=makeProject('http://127.0.0.1:'+server.address().port);
+  const {compile,save,file,root}=setup(t,project);
+  const run=name=>runJourney(file,{frozen:true,signal:t.signal,directory:join(root,name)});
+  await compile();
+  await run('before');
+  const before=traffic.splice(0);
+  return async (edit,expected,after)=>{
+    assert.deepEqual(before,expected);
+    edit(project);
+    save();
+    if(after){
+      await assert.rejects(run('stale'),stale);
+      assert.deepEqual(traffic,[]);
+    }
+    if(after)await compile({changed:true});
+    await run('after');
+    assert.deepEqual(traffic,after??expected);
+  };
+}
+
+test('ordinary aliases snapshot before writes even when variables persist',async t=>{
+  const check=await headerProbe(t,url=>({
+    variablesLifetime:'virtualUser',execution:[{scenario:'shop',iterations:2}],
+    headers:{'X-Team':'one'},variables:{source:{headers:{'x-team':'fixed'}},ctx:'${source}',shared:{empty:{}}},
+    scenarios:{shop:{headers:'${ctx.headers}',steps:[
+      {await:{variable:'empty'},save:'source.headers'},{request:{url}}
+    ]}}
+  }));
+  await check(p=>p.headers['X-Team']='two',['fixed','fixed']);
+});
+
+for(const request of ['${config.req}',{url:'${config.req.url}',extract:'${kit}'},{url:'${config.req.url}',extractJsonpath:'${kit}'}]){
+  test('static extractor destinations in '+JSON.stringify(request)+' respect header overrides',async t=>{
+    const check=await headerProbe(t,url=>({
+      headers:{'X-Team':'one'},config:{req:{url}},variables:{kit:{other:{header:'date'}},local:{'x-team':'fixed'}},
+      scenarios:{shop:{headers:'${local}',steps:[{request}]}}
+    }));
+    await check(p=>p.headers['X-Team']='two',['fixed']);
+  });
+}
+
+for(const destination of ['local','other']){
+  test('profile-specific request aliases extract into '+destination,async t=>{
+    const project={headers:{'X-Team':'one'},config:{req:{url:'https://example.test'}},
+      profiles:{live:{req:{url:'https://example.test',extract:{[destination]:{jsonpath:'$.value'}}}}},
+      variables:{local:{'x-team':'fixed'},req:'${config.req}'},
+      scenarios:{shop:{headers:'${local}',steps:[{request:'${req}'},{ai:'Shop'}]}}};
+    const {compile,save,calls}=setup(t,project);
+    await compile();
+    project.headers['X-Team']='two';
+    save();
+    const check=compile({frozen:true});
+    if(destination==='local')await assert.rejects(check,stale);
+    else await check;
+    await compile({changed:true});
+    assert.equal(calls.length,destination==='local'?2:1);
+  });
+}
+
+for(const key of ['X-Team','x-TEAM','X-Team-Other']){
+  test('removing an equal override after writing inherited '+key,async t=>{
+    const check=await headerProbe(t,url=>({
+      headers:'${defaults}',variables:{defaults:{'X-Team':'fixed'},shared:{value:'modified'}},
+      scenarios:{shop:{headers:{'x-team':'fixed'},steps:[
+        {await:{variable:'value'},save:'defaults.'+key},{request:{url}}
+      ]}}
+    }));
+    await check(p=>delete p.scenarios.shop.headers['x-team'],['fixed'],key==='X-Team-Other'?undefined:['modified']);
+  });
+}
+
+for(const source of ['defaults','copy']){
+  for(const name of ['defaults','copy','other']){
+    test('shared.'+source+' after publishing '+name,async t=>{
+      const check=await headerProbe(t,url=>({
+        execution:[{scenario:'shop',iterations:2}],
+        headers:{'X-Team':'one'},variables:{shared:{defaults:{'x-team':'fixed'},copy:'${shared.defaults}'}},
+        scenarios:{shop:{headers:'${shared.'+source+'}',steps:[{request:{url}},{publish:{name,value:{}}}]}}
+      }));
+      await check(p=>p.headers['X-Team']='two',source===name?['fixed','one']:['fixed','fixed'],source===name?['fixed','two']:undefined);
+    });
+  }
+}
+
+test('identical expressions in a snapshot and a live header can read different values',async t=>{
+  const check=await headerProbe(t,url=>({
+    headers:'${defaults}',variables:{defaults:{'X-Team':'${team}'},team:'initial',shared:{value:'modified'}},
+    scenarios:{shop:{headers:{'x-team':'${team}'},steps:[
+      {await:{variable:'value'},save:'team'},{request:{url}}
+    ]}}
+  }));
+  await check(p=>delete p.scenarios.shop.headers['x-team'],['modified'],['initial']);
+});
+
+test('a replaced extractor alias may uncover a default on a later request',async t=>{
+  const check=await headerProbe(t,url=>({
+    headers:{'X-Team':'one'},variables:{local:{'x-team':'fixed'},kit:{other:{header:'date'}},
+      shared:{replacement:{local:{jsonpath:'$.missing',default:{}}}}},
+    scenarios:{shop:{headers:'${local}',steps:[
+      {await:{variable:'replacement'},save:'kit'},{request:{url,extract:'${kit}'}},{request:{url}}
+    ]}}
+  }));
+  await check(p=>p.headers['X-Team']='two',['fixed','one'],['fixed','two']);
+});
+
+test('shared clones retain dependencies on authored source values',async t=>{
+  const check=await headerProbe(t,url=>({
+    variables:{shared:{defaults:{'X-Team':'one'},copy:'${shared.defaults}'}},
+    scenarios:{shop:{headers:'${shared.copy}',steps:[{publish:{name:'defaults',value:{}}},{request:{url}}]}}
+  }));
+  await check(p=>p.variables.shared.defaults['X-Team']='two',['one'],['two']);
+});
+
+for(const shadowed of [true,false]){
+  test('case-sensitive writes to duplicate keys in a '+(shadowed?'shadowed':'visible')+' map',async t=>{
+    const check=await headerProbe(t,url=>({
+      headers:'${defaults}',variables:{defaults:{'X-Team':'fixed','x-team':'fixed'},shared:{value:'modified'}},
+      scenarios:{shop:{headers:shadowed?{'x-team':'local'}:{},steps:[
+        {await:{variable:'value'},save:'defaults.X-Team'},{request:{url}}
+      ]}}
+    }));
+    await check(p=>delete p.variables.defaults['x-team'],[shadowed?'local':'fixed'],shadowed?undefined:['modified']);
+  });
+}
