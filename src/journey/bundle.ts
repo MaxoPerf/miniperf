@@ -1,3 +1,4 @@
+import {isObject} from '../plan.js';
 import {hasPortableSteps} from '../portable-executors.js';
 import {requestLeaves} from '../executors/load/transaction-requests.js';
 import {workloadKeys} from '../workload-keys.js';
@@ -316,12 +317,15 @@ export function bundleJourney(file:string) {
 
   const secret=new Set<string>(),env=new Set<string>();
   const visited=new WeakSet<object>();
+  function checkField(key:string,field:unknown) {
+    if(privateField.test(key)&&field!=null&&typeof field!=='object'&&
+       !/^(?:(?:bearer|basic|token)\s+|[\w.-]+=)?(?:\$\{[^{}]+\}|\$\.[\w.-]+)$/i.test(String(field))) reject(entry);
+  }
   function collect(value:unknown) {
     if(value&&typeof value==='object'&&!visited.has(value)) {
       visited.add(value);
       for(const [key,field] of Object.entries(value)) {
-        if(privateField.test(key)&&field!=null&&typeof field!=='object'&&
-           !/^(?:(?:bearer|basic|token)\s+|[\w.-]+=)?(?:\$\{[^{}]+\}|\$\.[\w.-]+)$/i.test(String(field))) reject(entry);
+        checkField(key,field);
         collect(field);
       }
     }
@@ -331,11 +335,20 @@ export function bundleJourney(file:string) {
       }
     }
   }
-  // Condition expressions also accept bare paths, e.g. env.SITE. Ask the
-  // parser for operands so quoted strings and request fields stay literal.
-  function collectConditions(steps:unknown[]){
+  function inspectSteps(steps:unknown[]){
     for(const value of steps){
       const step=fields(value,'step');
+      // Ordered query tuples carry the same credentials as mapping entries.
+      // Inspect expanded requests only, never pair-shaped JSON or tool inputs.
+      if(isObject(step.request)){
+        for(const pairs of [step.request.params,step.request.query]){
+          if(!Array.isArray(pairs))continue;
+          for(const pair of pairs)if(Array.isArray(pair)&&typeof pair[0]==='string')
+            checkField(pair[0].trim(),pair[1]);
+        }
+      }
+      // Condition expressions also accept bare paths, e.g. env.SITE. Ask the
+      // parser for operands so quoted strings and request fields stay literal.
       const predicate=step.if??step.assert;
       if(typeof predicate==='string'||(predicate&&typeof predicate==='object'&&Object.hasOwn(predicate,'expression'))){
         condition(predicate,path=>{
@@ -343,13 +356,13 @@ export function bundleJourney(file:string) {
           if(match)(match[1]==='secret'?secret:env).add(match[2]);
         });
       }
-      for(const key of ['then','else','steps','do'])if(Array.isArray(step[key]))collectConditions(step[key]);
+      for(const key of ['then','else','steps','do'])if(Array.isArray(step[key]))inspectSteps(step[key]);
     }
   }
   collect(project);
   for(const plan of plans){
     collect(plan.steps);
-    collectConditions(plan.steps);
+    inspectSteps(plan.steps);
   }
   for(const name of uses)if(!secret.has(name))throw Error('Use calls must resolve every secret reference before export.');
   return {entry,files,bindings:{secret:[...secret].sort(),env:[...env].sort()}};

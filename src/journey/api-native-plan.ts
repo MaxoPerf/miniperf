@@ -1,5 +1,5 @@
 import {apiCorrelationKey,locationKey,privateName,redirectStatus} from './api-location.js';
-import {nativePayload,privateField} from './api-native-payload.js';
+import {nativePayload,privateField,validateApiLiteral} from './api-native-payload.js';
 import {isScalar,LineCounter,parseDocument,visit} from 'yaml';
 import {redactProviderText} from '../assistant/provider.js';
 import {redactEvidenceText} from '../evidence.js';
@@ -97,11 +97,41 @@ function bindings(spec:Fields,where:string,...keys:string[]) {
   });
 }
 
+// Resolve an ordered literal list once. Native emitters already preserve the
+// resulting URL, while their variable bindings can only represent unique keys.
+function orderedQuery(target:URL,pairs:unknown,where:string,used:Set<string>,extract:boolean){
+  if(!Array.isArray(pairs)||!pairs.length)throw Error(where+' requires a non-empty list of [name, value] pairs');
+  const names=new Map<string,string>();
+  for(const pair of pairs){
+    if(!Array.isArray(pair)||pair.length!==2||!locationKey(pair[0]))
+      throw Error(where+' requires [name, value] pairs with public identifier keys');
+    const [key,value]=pair;
+    const lower=key.toLowerCase();
+    // Portable workers revalidate the resolved URL. A correlated request
+    // must still have unambiguous parameters, including at that boundary.
+    if(used.has(lower)||names.has(lower)&&(extract||names.get(lower)!==key))
+      throw Error(where+' has a duplicate parameter across sources, spellings or with extraction');
+    names.set(lower,key);
+    if(typeof value!=='string'&&typeof value!=='boolean'&&
+       !(Number.isFinite(value)&&(!Number.isInteger(value)||Number.isSafeInteger(value))))
+      throw Error(where+' requires literal strings, numbers or booleans');
+    const text=String(value);
+    if(/[\r\n\t]/.test(text))throw Error(where+' requires single-line literal values');
+    validateApiLiteral(text,where);
+    target.searchParams.append(key,text);
+  }
+  try {return startURL(target.href);}
+  catch {throw Error(where+' requires public query parameters');}
+}
+
 function correlation(spec:Fields,url:string,where:string,origins:Map<string,string>){
-  const result:Pick<ApiNativePlan['steps'][number],'extract'|'query'>={};
-  const query=bindings(spec,where,'params','query');
+  const result:Pick<ApiNativePlan['steps'][number],'extract'|'query'|'url'>={url};
+  const ordered=Array.isArray(spec.params)?'params':Array.isArray(spec.query)?'query':undefined;
+  if(ordered&&spec.params!==undefined&&spec.query!==undefined)
+    throw Error(where+' cannot combine params and query when using a list');
+  const query=ordered?[]:bindings(spec,where,'params','query');
   const extract=bindings(spec,where,'extract-jsonpath','extract');
-  if(!query.length&&!extract.length)return result;
+  if(!ordered&&!query.length&&!extract.length)return result;
   const target=new URL(url);
   // Different engines can resolve shorthand IPv4, escaped hosts or Unicode
   // differently. Compare canonical HTTP origins only for correlated requests.
@@ -118,6 +148,8 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
     if(used.has(key.toLowerCase()))throw Error(where+'.query has a duplicate URL parameter');
     used.add(key.toLowerCase());
   }
+
+  if(ordered)result.url=orderedQuery(target,spec[ordered],where+'.'+ordered,used,!!extract.length);
 
   // A request can both read a prior result and produce the next one. Bind its
   // inputs first so neither a self-reference nor a previous iteration can win.
@@ -170,7 +202,9 @@ function request(value:unknown,where:string,origins:Map<string,string>,...defaul
   // emitter enforcing a single code must never silently narrow that to 200.
   if(typeof status!=='number'||!Number.isInteger(status)||status<100||status>599)
     throw Error(where+'.status must be an explicit integer from 100 to 599');
-  return {method:method.toUpperCase(),url,status,...nativePayload(method.toUpperCase(),spec,where,...defaults),...correlation(spec,url,where,origins)};
+  const payload=nativePayload(method.toUpperCase(),spec,where,...defaults);
+  const {url:resolved,...bindings}=correlation(spec,url,where,origins);
+  return {method:method.toUpperCase(),url:resolved,status,...payload,...bindings};
 }
 
 function assertion(step:Fields,where:string) {

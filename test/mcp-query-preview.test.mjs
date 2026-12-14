@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
+import {ElicitRequestSchema} from '@modelcontextprotocol/sdk/types.js';
+import {createMcpServer} from '../dist/mcp.js';
+import {Client} from './mcp-client.mjs';
+
+const path='shop.yaml';
+const block=`version: 1
+scenarios:
+  shop:
+    steps:
+      - request:
+          url: https://example.test
+          params:
+            - - token
+              - PRIVATE-old
+            - - filter
+              - public-old
+            - - token
+              - |-
+                PRIVATE-first
+                PRIVATE-next
+`;
+const compact=`version: 1
+scenarios:
+  shop:
+    steps:
+      - request: {url: https://example.test, query: [[sort, public-order], [API-Key, PRIVATE-compact], [session, PRIVATE-session]]}
+`;
+const json=JSON.stringify({version:1,scenarios:{shop:{steps:[{request:{
+  url:'https://example.test',params:[['filter','public-new'],['token','PRIVATE-json']],
+  query:[['Authorization','PRIVATE-auth'],['csrf','PRIVATE-csrf']]
+}}]}}}).replace('"token"','"to\\u006ben"');
+
+async function fixture(t){
+  const workspace=await mkdtemp(join(tmpdir(),'mp-query-'));
+  t.after(()=>rm(workspace,{recursive:true,force:true}));
+  const server=await createMcpServer({workspace,allowWrites:true});
+  const client=new Client({name:'query-preview',version:'1'},{capabilities:{elicitation:{form:{}}}});
+  client.setRequestHandler(ElicitRequestSchema,async()=>({action:'accept',content:{confirm:true}}));
+  const [a,b]=InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async()=>{await client.close();await server.close();});
+  const call=async(name,args)=>{
+    const result=await client.callTool({name,arguments:{path,...args}});
+    assert.ok(!result.isError);
+    assert.doesNotMatch(JSON.stringify(result),/PRIVATE-/);
+    return JSON.parse(result.content[0].text);
+  };
+  const file=join(workspace,path);
+  async function preview(before,content){
+    await writeFile(file,before);
+    const review=await call('project_preview',{content});
+    assert.equal(review.valid,true);
+    assert.match(review.diff,/REDACTED/);
+    assert.equal(await readFile(file,'utf8'),before);
+    return review;
+  }
+  return {file,preview,call};
+}
+
+test('project_preview masks both sides of ordered query edits without modifying approved bytes',async t=>{
+  const {file,preview,call}=await fixture(t);
+  const review=await preview(block,compact);
+  assert.match(review.diff,/public-old/);
+  assert.match(review.diff,/public-order/);
+  const {previewId,baseDigest,diff}=await preview(compact,json);
+  assert.match(diff,/public-new/);
+  assert.ok((await call('project_apply',{content:json,baseDigest,previewId,confirmed:true})).applied);
+  assert.equal(await readFile(file,'utf8'),json);
+});
+
+test('project_preview does not expose an alias target or malformed current YAML',async t=>{
+  const {preview}=await fixture(t);
+  for(const before of [
+    'public: &v PRIVATE-alias\nquery: [[token, *v]]',
+    'params: [[password, PRIVATE-unclosed]',
+    'params: [[token, PRIVATE-a], [password, PRIVATE-b, invalid]]',
+    'query: {sort: public-order, session: PRIVATE-sid}',
+    'params: [[token, PRIVATE-before]]\n---\nquery: [[token, PRIVATE-after]]',
+  ])assert.match((await preview(before,compact)).diff,/public-order/);
+});

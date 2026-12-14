@@ -5,7 +5,8 @@ import {DatasetExhausted,prepareDatasets} from '../journey/variables.js';
 import {YamlKeyConflict} from '../journey/yaml-keys.js';
 import {InvalidGuidance,ActionConflict} from '../journey/source-actions.js';
 import {compilationInputs,dependencyHashes} from '../journey/dependencies.js';
-import {parseDocument} from 'yaml';
+import {isMap,isNode,isScalar,isSeq,parseDocument,visit} from 'yaml';
+import {privateField} from '../journey/api-native-payload.js';
 import {explainProject,parseProject,summarizeProject} from '../journey/project.js';
 import {compileSteps} from '../journey/compile.js';
 import {explainResultScope} from './result-explanation.js';
@@ -27,16 +28,63 @@ import { redactProviderText } from './provider.js';
 const MAX_BYTES = 1_048_576;
 const digest = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
 const secretKey = /pass(?:word|wd)?|secret|token|authorization|cookie|api.?key|credential|^signature$/i;
+const queryKey = /^(?:params|query)$/i;
+const privateQuery = (key:string) => secretKey.test(key) || privateField.test(key);
 function redact(value: unknown, key = ''): unknown {
   if (secretKey.test(key)) return '[REDACTED]';
   if (typeof value === 'string') return value.replace(/\bhttps?:\/\/[^\s"']+/gi, '[URL]').replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[REDACTED]');
-  if (Array.isArray(value)) return value.map(item => redact(item));
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k,v]) => [k,redact(v,k)]));
+  if (Array.isArray(value)) return value.map(item =>
+    queryKey.test(key) && Array.isArray(item) && typeof item[0]==='string' && privateQuery(item[0])
+      ? '[REDACTED]' : redact(item));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k,v]) => [k,queryKey.test(key)&&privateQuery(k)?'[REDACTED]':redact(v,k)]));
   return value;
+}
+// Preserve the reviewed layout. Quoted keys, compact JSON and multiline values
+// cannot be identified safely by matching individual source lines.
+function maskPreview(text:string):string {
+  const hidden='[REDACTED]';
+  try {
+    const doc=parseDocument(text,{prettyErrors:false});
+    if(doc.errors.length||doc.warnings.length)return hidden;
+    const ranges:[number,number][]=[];
+    function hide(value:unknown){
+      if(!isNode(value)||!value.range)throw Error();
+      ranges.push([value.range[0],value.range[1]]);
+    }
+    visit(doc,{
+      // An alias may point at a secret outside the field being masked.
+      Alias(){throw Error();},
+      Pair(_,pair){
+        if(!isScalar(pair.key)||typeof pair.key.value!=='string')return;
+        const key=pair.key.value;
+        if(secretKey.test(key))hide(pair.value);
+        if(!queryKey.test(key))return;
+        if(isMap(pair.value)){
+          for(const {key:name,value} of pair.value.items)
+            if(isScalar(name)&&privateQuery(String(name.value)))hide(value);
+        }else if(isSeq(pair.value)){
+          for(const entry of pair.value.items){
+            if(!isSeq(entry)||entry.items.length!==2||!isScalar(entry.items[0])||
+              typeof entry.items[0].value!=='string')throw Error();
+            if(privateQuery(entry.items[0].value))hide(entry.items[1]);
+          }
+        }
+      },
+    });
+    let cursor=0;
+    const parts:string[]=[];
+    for(const [start,end] of ranges.sort((a,b)=>a[0]-b[0])){
+      if(start<cursor)continue; // Already masked by a containing field.
+      parts.push(text.slice(cursor,start),hidden);
+      if(text[end-1]==='\n')parts.push('\n');
+      cursor=end;
+    }
+    return parts.join('')+text.slice(cursor);
+  } catch {return hidden;}
 }
 function displayDiff(before: string, after: string): string {
   // Deliberately redact the diff itself; the preview never transmits source secrets.
-  const clean = (text: string) => text.split('\n').map(line => /^\s*[^:#]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api.?key|credential|signature)[^:]*:/i.test(line) ? '[REDACTED LINE]' : String(redact(line))).join('\n');
+  const clean = (text: string) => maskPreview(text).split('\n').map(line => /^\s*[^:#]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api.?key|credential|signature)[^:]*:/i.test(line) ? '[REDACTED LINE]' : String(redact(line))).join('\n');
   return `--- current\n+++ proposed\n${clean(before).split('\n').map(s=>`- ${s}`).join('\n')}\n${clean(after).split('\n').map(s=>`+ ${s}`).join('\n')}`;
 }
 

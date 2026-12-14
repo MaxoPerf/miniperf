@@ -27,6 +27,45 @@ Run [outputs.yaml](../../examples/journey/outputs.yaml). Its nested flow returns
 miniperf run examples/journey/outputs.yaml --json
 ```
 
+## Preserve repeated query parameters
+
+Suppose an article search accepts several tags. A map such as `params: {page: 2, draft: false}` works for unique names. For two tags, give `params` or `query` an ordered list of pairs. Keep the names literal and use variables in the values.
+
+Start a separate local server that replies with the path and query it received.
+
+```sh
+node -e "require('node:http').createServer((req,res)=>res.end(req.url)).listen(41419,'127.0.0.1')"
+```
+
+Save this built-in HTTP journey as `articles.yaml`.
+
+```yaml
+version: 1
+variables:
+  topic: "full text"
+scenarios:
+  search:
+    steps:
+      - request:
+          url: http://127.0.0.1:41419/articles?lang=en
+          query:
+            - [tag, "${topic}"] # MiniPerf encodes the space.
+            - ["10", first] # Quoted names stay strings.
+            - ["2", second]
+            - [tag, "C++"] # Repeat tag without overwriting its first value.
+          status: 200
+          assert:
+            contains: "/articles?lang=en&tag=full+text&10=first&2=second&tag=C%2B%2B"
+```
+
+Run it from another terminal.
+
+```sh
+miniperf run articles.yaml --json
+```
+
+The assertion checks that the original language stays first, both tags arrive and `10` precedes `2`. A space becomes `+` and a literal plus becomes `%2B`. Stop the echo server with Ctrl+C.
+
 ## Choose how data is shared
 
 | Need | Use | Inspect |

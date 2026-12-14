@@ -26,7 +26,7 @@ import {isObject} from '../plan.js';
 import {sharedFields,browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
 import {assign,createVariables,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
 import {createTools} from './tools.js';
-import {checkedRequest,type HttpRuntimeEvidence} from './http.js';
+import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {launchBrowser,isBrowserStep} from './browser.js';
 import {checkRuntimeStep,runRuntimeStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
 
@@ -319,6 +319,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               resetVariables(scope,s.resetVariables);
             }else if(s.request!==undefined) {
               const spec=fields(resolve(s.request),'request');
+              checkQueryNames(s.request,spec);
               const context=spec.cookieTransfer?(await session()).page.context():undefined;
               const capture=masks&&!unsafe?(data:HttpRuntimeEvidence)=>{
                 for(const value of data.secrets){

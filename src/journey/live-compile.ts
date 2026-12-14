@@ -11,7 +11,7 @@ import {pageSuggestion,type PageSuggestion} from './page-suggestions.js';
 import {chooseTarget,type QuestionHandler} from './questions.js';
 import type {ElementHandle} from 'playwright-core';
 import {eligibleClick,visibleClickTargets} from './runtime.js';
-import {checkedRequest} from './http.js';
+import {checkQueryNames,checkedRequest} from './http.js';
 import {createTools} from './tools.js';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -269,6 +269,7 @@ export function liveDriver(bundle:Project,options:Settings){
           let result:unknown;
           if(step.request!==undefined){
             const spec=fields(resolve(step.request),'request');
+            checkQueryNames(step.request,spec);
             const context=spec.cookieTransfer?(await session()).page.context():undefined;
             const response=await checkedRequest(spec,{headers:mergeRequestHeaders(...headers.get(path)!.slice(0,-1).map(resolve)),
               signal:options.signal,cookies},context);

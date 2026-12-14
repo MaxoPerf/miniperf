@@ -14,6 +14,35 @@ import type {TraceSession} from './trace.js';
 type Context = {trace?:TraceSession; headerOverrides?:unknown; maxResponseBytes?:number; headers: Record<string,string|null>; signal: AbortSignal; cookies: Map<string,string>};
 const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
+const queryFields = z.union([fields,z.array(z.tuple([z.string().min(1),value])).min(1)]);
+
+// Names are literals, just like mapping keys. Only values can reference
+// variables. A resolved variable must not inject an entire pair or pair list.
+export function checkQueryNames(template:unknown, resolved:Record<string,unknown>) {
+  for (const field of ['params','query'] as const) {
+    const pairs = resolved[field];
+    if (!Array.isArray(pairs)) continue;
+    const source = (template as Record<string,unknown>)?.[field];
+    if (!Array.isArray(source) || pairs.some((pair,i) => {
+      if (!Array.isArray(pair)) return false; // schema reports malformed entries
+      const name = Array.isArray(source[i]) ? source[i][0] : undefined;
+      return typeof name !== 'string' || name.replaceAll('$${','${') !== pair[0] ||
+        name.replaceAll('$${','').includes('${');
+    })) throw Error('HTTP '+field+' pairs require literal parameter names');
+  }
+}
+
+function queryEntries(params?:z.infer<typeof queryFields>,query?:z.infer<typeof queryFields>) {
+  const entries = (fields?:z.infer<typeof queryFields>) => Array.isArray(fields) ? fields : Object.entries(fields ?? {});
+  const first = entries(params);
+  const second = entries(query);
+  const names = new Set(first.map(([name]) => name));
+  if (second.some(([name]) => names.has(name)))
+    throw Error('Duplicate HTTP query parameter in params and query');
+  // Keep the original enumeration order for two mappings, including integer keys.
+  if (!Array.isArray(params) && !Array.isArray(query)) return Object.entries({...params,...query});
+  return [...first,...second];
+}
 // Consume one complete selector at a time. Never skip malformed segments or
 // treat dots and brackets inside a quoted field as another traversal.
 function pathFields(expr:string):(string|number)[] | undefined {
@@ -73,7 +102,7 @@ function retryDelay(header:string|null,minimum:number) {
 const schema = z.strictObject({
   retry:retryPolicy.optional(),
   url:z.string().min(1), label:z.string().optional(), method:z.string().regex(/^[a-z]+$/i).default('GET'),
-  headers:z.record(z.string(),value.nullable()).optional(),params:fields.optional(),query:fields.optional(),
+  headers:z.record(z.string(),value.nullable()).optional(),params:queryFields.optional(),query:queryFields.optional(),
   json:z.json().optional(), body:z.string().optional(), form:fields.optional(),
   multipart:z.record(z.string(),z.union([value,z.strictObject({
     filename:z.string().min(1),content:z.string(),type:z.string().optional(),encoding:z.enum(['base64','utf8']).optional(),
@@ -342,8 +371,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
   const spec = result.data;
   if (spec.followRedirects !== undefined && spec['follow-redirects'] !== undefined)
     throw Error('HTTP request cannot specify both followRedirects and follow-redirects');
-  if (Object.keys(spec.params ?? {}).some(key => Object.hasOwn(spec.query ?? {}, key)))
-    throw Error('Duplicate HTTP query parameter in params and query');
+  const parameters = queryEntries(spec.params,spec.query);
   if (Object.keys(spec.extract ?? {}).some(key => Object.hasOwn(spec['extract-jsonpath'] ?? {}, key)))
     throw Error('Duplicate HTTP extraction name');
   const selectors=Object.values({...spec['extract-jsonpath'],...spec.extract});
@@ -357,7 +385,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
   if (timeout < 1 || timeout > 2147483647) throw Error('Invalid HTTP timeout');
   const signal = AbortSignal.any([ctx.signal,AbortSignal.timeout(Math.ceil(timeout))]);
   let url = httpUrl(spec.url);
-  for (const [key,v] of Object.entries({...spec.params,...spec.query})) url.searchParams.append(key,String(v));
+  for (const [key,v] of parameters) url.searchParams.append(key,String(v));
   let method = spec.method.toUpperCase();
   let headers = new Headers();
   // Explicit removals suppress automatic cookie and trace headers until a later override.

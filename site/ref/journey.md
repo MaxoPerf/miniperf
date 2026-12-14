@@ -151,7 +151,7 @@ Place these inside `request`. Put a step’s `id`, `label`, `hooks` and `save` a
 | --- | --- |
 | `url` | Required absolute HTTP or HTTPS URL without embedded credentials. |
 | `method` | Alphabetic method, default `GET`. Converted to uppercase. |
-| `params`, `query` | Maps of string, number or boolean values appended to the URL. A key cannot appear in both maps. |
+| `params`, `query` | A map or a nonempty list of `[name, value]` pairs appended after existing URL parameters. Values accept strings, numbers, booleans and variable interpolation. Pair names must be nonempty literal strings. A name cannot appear in both fields. |
 | `headers` | String, number, boolean or null per header. Null removes an inherited value. |
 | `auth` | Either `{bearer: "${secret.TOKEN}"}` or `{username: demo, password: "${secret.PASSWORD}"}`. Sets Authorization. |
 | `body` | Raw string. Choose at most one body format. |
@@ -163,6 +163,10 @@ Place these inside `request`. Put a step’s `id`, `label`, `hooks` and `save` a
 | `cookies` | Default true. The API cookie jar belongs to one user and matches exact origins and cookie paths. |
 | `cookieTransfer` | `from-browser`, `to-browser` or `both`. Requires a browser and cookies enabled. An explicit Cookie header conflicts with importing browser cookies. |
 | `retry` | Bodyless GET or HEAD only. All three policy keys below are required. |
+
+For built-in HTTP, `query: [[tag, a], ["10", first], ["2", second], [tag, b]]` sends `tag=a&10=first&2=second&tag=b`. Lists preserve order and repeated names. When either field is a list, MiniPerf appends `params` before `query`. Two maps merge first, so integer keys such as `"2"` and `"10"` sort numerically.
+
+For k6, JMeter, Locust and Gatling exports, use one field with public literal pairs, for example `params: [[tag, forest], [page, 2], [tag, travel]]`. MiniPerf compiles these into the URL. Keep spelling consistent and avoid names already in the URL. Requests that extract values require unique names. For a value extracted by an earlier request on the same origin, use a mapping such as `query: {order: "${order}"}`.
 
 Header precedence runs from project to scenario, enclosing transactions, request, request authentication and finally a hook’s `step.headers`. Inherited header mappings take strings or null. Names match case-insensitively. Limit sensitive headers to the narrowest applicable request.
 

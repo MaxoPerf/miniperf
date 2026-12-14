@@ -1444,6 +1444,23 @@ Require a single matching `Content-Type`, ignoring case and parameters such as `
 
 For discovery, include `Content-Type` in each recording row’s `responseHeaders` map. Compare at least two visits with rotating values. Check the candidate paths `form:orderId` and `text:sku` against their destination parameters before approving either mapping.
 
+## Preserve repeated query parameters
+
+For a built-in HTTP request, use a map such as `params: {page: 2, draft: false}` for unique names. Use an ordered list of pairs when the server needs repeated names or a specific order.
+
+```yaml
+- request:
+    url: http://127.0.0.1:41419/articles?lang=en
+    query:
+      - [tag, "full text"]
+      - ["10", first] # Quote numeric names and keep 10 before 2.
+      - ["2", second]
+      - [tag, "C++"] # Send a second tag.
+    status: 200
+```
+
+The server receives `/articles?lang=en&tag=full+text&10=first&2=second&tag=C%2B%2B`. Supply raw values so MiniPerf encodes them once. Both `query` and `params` accept either form. Keep repeated names in one list. Pair names must be static strings. Values can use variables. [Try the local echo server](../site/guides/api-data.md#preserve-repeated-query-parameters) to see the order on the wire.
+
 ## Retry a busy HTTP endpoint
 
 Use [retry.yaml](../examples/journey/retry.yaml) with the [local library server](../examples/journey/server.mjs). Start the server with `node examples/journey/server.mjs`, then run `miniperf run examples/journey/retry.yaml --output retry-results --json`. A healthy server returns 200 immediately. To test recovery, use a fixture that returns 503 once and then 200.

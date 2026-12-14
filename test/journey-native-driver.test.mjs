@@ -57,7 +57,7 @@ async function fixture(t,driver){
   await writeFile(join(cwd,'miniperf.yaml'),stringify({
     version:1,execution:[{executor:'http',driver,scenario:'books',concurrency:1,iterations:1}],
     scenarios:{books:{steps:[
-      {id:'lookup',request:{method:'GET',url:app+'/books',status:200,followRedirects:false}},
+      {id:'lookup',request:{method:'GET',url:app+'/books',params:[['tag','forest'],['page',2],['tag','paperback']],status:200,followRedirects:false}},
       {id:'stock',ai:{mode:'runtime',action:'assert',instruction}}
     ]}}
   }));
@@ -132,7 +132,7 @@ export function qualifyFrozenDriver(driver){
       assert.equal(report.completed,1);
       assert.equal(report.failed,0);
       assert.equal(await readFile(join(cwd,'launches.txt'),'utf8'),driver+'\n');
-      assert.deepEqual(traffic.map(r=>[r.method,r.url]),[['GET','/books']]);
+      assert.deepEqual(traffic.map(r=>[r.method,r.url]),[['GET','/books?tag=forest&page=2&tag=paperback']]);
       assert.deepEqual(evaluations.map(r=>[r.method,r.url]),[['POST','/v1/chat/completions']]);
       assert.doesNotMatch(JSON.stringify([traffic,evaluations]),privateData);
       assert.doesNotMatch(JSON.stringify(traffic),/authorization|x-miniperf-attempt/i);
