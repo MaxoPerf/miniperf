@@ -32,10 +32,17 @@ test('native HTTP execution is explicit, fixed, versioned and pinned',()=>{
     assert.ok(validate('journey-project','1.14.0',value).length);
   }
   assert.equal(fingerprints.size,drivers.length);
+  // These aliases use the built-in HTTP executor. Runtime AI pins the
+  // evidence source, but never a native driver or its load parameters.
+  const runtime=pins(parse(source(undefined)));
+  assert.match(runtime.authored,/^[a-f0-9]{64}$/);
   for(const driver of [undefined,'native','playwright']){
     const project=parse(source(driver));
     assert.equal(Object.hasOwn(project.plans[0],'driver'),false);
-    assert.equal(pins(project),undefined);
+    assert.deepEqual(pins(project),{authored:runtime.authored});
+    const deterministic=source(driver);
+    deterministic.scenarios.catalog.steps.pop();
+    assert.equal(pins(parse(deterministic)),undefined);
     assert.equal(inferVersion('journey-project',source(driver)),'1.10.0');
   }
   assert.notDeepEqual(pins(parse(source('k6'))),pins(parse(source('k6',{iterations:3}))));
