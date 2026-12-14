@@ -69,6 +69,8 @@ test('cold mirror install, warm offline and checksum failure',async t=>{
  const manifest={version:'0.54.0',sha256:sha,url:`http://127.0.0.1:${server.address().port}/archive`,format:'tar.gz',executable:'k6'};
  const opts={cacheDir:join(dir,'cache'),pathEnv:join(dir,'empty'),manifest};
  await assert.rejects(resolveNativeTool('k6',{...opts,cacheDir:join(dir,'disabled'),downloadsDisabled:true}),/offline/i); assert.equal(requests,0);
+ await assert.rejects(resolveNativeTool('k6',{...opts,env:{MINIPERF_DISABLE_DOWNLOADS:'1'},downloadsDisabled:false}),/offline/i);
+ assert.equal(requests,0);
  const cold=await resolveNativeTool('k6',opts); assert.equal(cold.source,'managed'); assert.equal(requests,1);
  assert.equal((await resolveNativeTool('k6',{...opts,downloadsDisabled:true})).path,cold.path); assert.equal(requests,1);
  await assert.rejects(resolveNativeTool('k6',{...opts,cacheDir:join(dir,'other'),manifest:{...manifest,sha256:'0'.repeat(64)}}),/acquire/i);

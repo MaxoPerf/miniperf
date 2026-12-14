@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
-import { installTool, PrerequisiteError } from '../dist/tools.js';
+import { cachedPackageFile, installTool, PrerequisiteError } from '../dist/tools.js';
 
 const exec = promisify(execFile);
 const binary = await readFile(process.execPath);
@@ -86,6 +86,19 @@ test('an HTTP proxy carries downloads and transient failures are retried', async
   assert.equal((await exec(result.path, ['--version'])).stdout.trim(), version);
   assert.equal(requests, 2);
   assert.ok(tunnels >= 1);
+});
+
+test('the native offline switch blocks fresh tools and package files before any network request',async t=>{
+  let requests=0;
+  const f=await fixture(t,(_req,res)=>{requests++;res.end(binary);});
+  const original=process.env.MINIPERF_DISABLE_DOWNLOADS;
+  t.after(()=>{if(original===undefined)delete process.env.MINIPERF_DISABLE_DOWNLOADS;else process.env.MINIPERF_DISABLE_DOWNLOADS=original;});
+  for(const value of ['1','0']){
+    process.env.MINIPERF_DISABLE_DOWNLOADS=value;
+    await assert.rejects(installTool({...options(f),offline:false}),/offline/i);
+    await assert.rejects(cachedPackageFile(join(f.cacheDir,'library.jar'),options(f)),/offline/i);
+  }
+  assert.equal(requests,0);
 });
 
 test('the legacy download switch disables cold acquisition for every nonempty value', async t => {

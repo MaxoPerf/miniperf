@@ -11,6 +11,11 @@ import * as yauzl from 'yauzl';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fetch as undiciFetch, ProxyAgent } from 'undici';
 
+// A nonempty compatibility flag must keep an existing offline run offline.
+export function downloadsDisabled(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(env.MINIPERF_DISABLE_DOWNLOADS || env.TAURUS_DISABLE_DOWNLOADS);
+}
+
 /** A tool acquisition or verification failure, distinct from a workload failure. */
 export class PrerequisiteError extends Error {
   readonly code = 'TOOL_PREREQUISITE';
@@ -217,7 +222,7 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
     await rm(pending, {force:true});
     try { if (await digest(file) === opts.sha256) return file; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    if (opts.offline) throw new PrerequisiteError('Required package file is missing or corrupt in offline cache');
+    if (opts.offline || downloadsDisabled(process.env)) throw new PrerequisiteError('Required package file is missing or corrupt in offline cache');
     let cause: unknown;
     for (const url of opts.urls) {
       try {
@@ -358,7 +363,7 @@ export async function installTool(opts: ToolInstallOptions): Promise<InstalledTo
     }
     const cached = opts.archive ? await verifyArchive(destination, opts, join(parent, `${stagingPrefix}${randomUUID()}`)) : await verifyRaw(binary, opts);
     if (cached) return cached;
-    if (opts.offline || Boolean(process.env.TAURUS_DISABLE_DOWNLOADS)) throw new PrerequisiteError(`Tool ${opts.name} is missing or corrupt in offline cache`);
+    if (opts.offline || downloadsDisabled(process.env)) throw new PrerequisiteError(`Tool ${opts.name} is missing or corrupt in offline cache`);
     if (!opts.urls.length) throw new PrerequisiteError(`No download URLs configured for tool ${opts.name}`);
     await rm(destination, { recursive: true, force: true });
     const failures: string[] = [];

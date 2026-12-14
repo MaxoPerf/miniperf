@@ -3,7 +3,7 @@ import { access, realpath, stat } from 'node:fs/promises';
 import { devNull, homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { gte, valid } from 'semver';
-import { installTool, PrerequisiteError, probeToolVersion } from './tools.js';
+import { downloadsDisabled, installTool, PrerequisiteError, probeToolVersion } from './tools.js';
 
 export type NativeToolName = 'k6' | 'jmeter' | 'java';
 export interface NativeManifest { version:string; sha256:string; url:string; format:'tar.gz'|'zip'; executable:string }
@@ -49,7 +49,7 @@ async function probe(name:NativeToolName,path:string,env:NodeJS.ProcessEnv,signa
     return version;
   } catch (error) {if (error instanceof PrerequisiteError) throw error; throw new PrerequisiteError(`Could not probe ${name}`,{cause:error});}
 }
-export function downloadsDisabled(env: NodeJS.ProcessEnv): boolean { return Boolean(env.TAURUS_DISABLE_DOWNLOADS); }
+export { downloadsDisabled };
 export async function pathExecutable(name:string, pathEnv:string, platform:NodeJS.Platform=process.platform):Promise<string|undefined> {
   const windows = platform === 'win32';
   let names = [name];

@@ -41,6 +41,8 @@ On Linux x64 and arm64, a YAML execution that selects `mocha`, `newman`, `pytest
 | pytest | 8.3.4 | miniperf verifies the SHA-256 of pytest and its pinned dependency wheels from PyPI. The runner imports the wheels directly. |
 | Robot Framework | 7.2.2 | miniperf verifies the Robot wheel and the PyYAML 6.0.3 source archive from PyPI. It loads PyYAML's portable implementation for YAML variable files. |
 
+To prevent MiniPerf from fetching missing tools and packages across an entire run, set `MINIPERF_DISABLE_DOWNLOADS=1`. Every nonempty value, including `0`, disables downloads. Unset the variable to allow downloads again. The older `TAURUS_DISABLE_DOWNLOADS` switch remains supported and either switch can enforce offline operation. This setting controls dependency acquisition. Tests can still contact their targets.
+
 To warm the default cache, run the suite once with downloads enabled. To use the cache offline, add the following module settings for the executor in your YAML. `cache-dir` can also point to a cache restored from an offline bundle. Project-specific test libraries remain project prerequisites.
 
 ```yaml
