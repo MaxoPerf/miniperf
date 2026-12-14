@@ -163,3 +163,15 @@ test('redirect recommendations accept only public Location metadata',async t=>{
   }
   assert.equal(calls.length,1);
 });
+
+test('AI may recommend named public form and text fields but cannot supply selectors or values',async t=>{
+  const choices=[{...order,path:'form:orderId'},{...user,path:'text:customerId'}];
+  const ids=choices.map(c=>c.id);
+  const {provider,calls}=await chat(t,[{ids}]);
+  assert.deepEqual(await provider.selectCorrelation(choices,signal),ids);
+  assert.deepEqual(JSON.parse(calls[0].messages[1].content),{candidates:choices});
+  for(const path of ['form:token','text:code','form:csrf','form:ref=hidden','text:.*']){
+    await assert.rejects(async()=>provider.selectCorrelation([{...order,path}],signal));
+  }
+  assert.equal(calls.length,1);
+});

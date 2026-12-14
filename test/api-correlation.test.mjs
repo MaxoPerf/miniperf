@@ -391,3 +391,101 @@ test('redirect discovery suppresses private names, values and echoes in metadata
     assert.deepEqual(discoverApiCorrelation(redirectPlan,visits).candidates,[]);
   }
 });
+
+const formType='application/x-www-form-urlencoded',textType='text/plain';
+function bodyVisit(type,value,body='orderId='+value) {
+  return [
+    {...row(read,body),responseHeaders:{'Content-Type':type}},
+    row(add,'','&item='+encodeURIComponent(value)),
+  ];
+}
+
+test('explicit form and text body discovery preserves recording digests and case-sensitive selectors',()=>{
+  for(const [type,format,digest] of [
+    [formType,'form','eee9fc86d98f89ad6eacd2b56b06bd656bbc8826eec2a36079335674244595b4'],
+    [textType,'text','8f27e2d8cf786b6d670ba52567da9c026d990e1821cce8ee61b6c615bd57f167'],
+  ]){
+    const visits=['red','blue'].map(v=>bodyVisit(type,v));
+    const review=discoverApiCorrelation(yaml,visits);
+    assert.equal(review.digest,digest);
+    assert.deepEqual(review.candidates,[{
+      id:review.candidates[0]?.id,producer:'read',path:format+':orderId',consumer:'add',parameter:'item',ambiguous:false,
+    }]);
+    assert.doesNotMatch(JSON.stringify(review),/red|blue|books\.test/);
+    visits[0][0].responseHeaders={'content-type':'\t'+type.toUpperCase()+' ; charset=utf-8'};
+    assert.deepEqual(discoverApiCorrelation(yaml,visits).candidates,review.candidates);
+    visits[0][0].body='OrderId=red';
+    assert.deepEqual(discoverApiCorrelation(yaml,visits).candidates,[]);
+  }
+});
+
+test('plain text JSON recordings retain JSON selectors, digests and malformed JSON rejection',()=>{
+  const visits=['red','blue'].map(v=>bodyVisit(textType,v,JSON.stringify({order:v})));
+  const review=discoverApiCorrelation(yaml,visits);
+  assert.equal(review.digest,'cba9cd9244a71b179c885f2034f763e96e02a1c631bc7729898ed8e2753fd109');
+  assert.deepEqual(review.candidates.map(c=>c.path),['$.order']);
+  visits[0][0].body='{"order":"PRIVATE"';
+  assert.throws(()=>discoverApiCorrelation(yaml,visits),/Invalid API correlation JSON/);
+});
+
+test('form discovery decodes once while text keeps literal characters, whitespace and extra equals signs',()=>{
+  for(const [type,path,value,body] of [
+    [formType,'form:orderId','A+&= %','orderId=A%2B%26%3D+%25&sku=red'],
+    [formType,'form:orderId','a%20=b','orderId=a%2520=b'],
+    [textType,'text:orderId',' A+&= % ','orderId= A+&= % \r\nsku=red\n'],
+    [textType,'text:orderId','a%20=b','sku=red\norderId=a%20=b'],
+  ]){
+    const visits=[bodyVisit(type,value,body),bodyVisit(type,'blue')];
+    assert.deepEqual(discoverApiCorrelation(yaml,visits).candidates.map(c=>c.path),[path]);
+  }
+});
+
+test('body discovery never infers a format or accepts a partial or mixed match',()=>{
+  for(const type of [formType,textType]){
+    const first=bodyVisit(type,'red');
+    const invalid=type===formType?['&bad=%FF','&bad=%GG','&ORDERID=blue','&empty=','&a=b c']:
+      ['\n\n','\r','\nORDERID=blue','\nempty=','\na=é'];
+    for(const suffix of invalid){
+      assert.deepEqual(discoverApiCorrelation(yaml,[first,bodyVisit(type,'blue','orderId=blue'+suffix)]).candidates,[]);
+    }
+    for(const other of [{},{'Content-Type':'application/json'},{'Content-Type':type+', '+type},
+      {'Content-Type':type===formType?textType:formType}]){
+      const second=bodyVisit(type,'blue');
+      second[0].responseHeaders=other;
+      assert.deepEqual(discoverApiCorrelation(yaml,[first,second]).candidates,[]);
+    }
+    const visits=['red','blue'].map(v=>bodyVisit(type,v));
+    for(const [r] of visits)r.responseHeaders['X-Order-Id']=r.body.slice('orderId='.length);
+    const review=discoverApiCorrelation(yaml,visits);
+    assert.equal(review.candidates.length,2);
+    assert.ok(review.candidates.every(c=>c.ambiguous));
+  }
+});
+
+test('form and text private fields mask echoes in body and header selectors even on malformed input',()=>{
+  for(const [type,separator,credential,bad] of [
+    [formType,'&','Bearer+%48iddenCanary','broken=%FF'],
+    [textType,'\n','Bearer HiddenCanary','broken'],
+  ]){
+    for(const suffix of ['',separator+bad]){
+      const visits=['red','blue'].map(v=>{
+        const visit=bodyVisit(type,v,'password='+credential+(suffix || separator+'sku_HiddenCanary='+v));
+        visit[0].responseHeaders['X-HiddenCanary-Id']=v;
+        return visit;
+      });
+      const result=discoverApiCorrelation(yaml,visits);
+      assert.deepEqual(result.candidates,[]);
+      assert.doesNotMatch(JSON.stringify(result),/hiddencanary/i);
+    }
+    const ambiguous=['red','blue'].map(v=>{
+      const visit=bodyVisit(type+', '+type,v,'password='+credential);
+      visit[0].responseHeaders['X-HiddenCanary-Id']=v;
+      return visit;
+    });
+    assert.deepEqual(discoverApiCorrelation(yaml,ambiguous).candidates,[]);
+    for(const key of ['token','auth','constructor','apiKey']){
+      const visits=['red','blue'].map(v=>bodyVisit(type,v,key+'='+v+separator+'copy='+v));
+      assert.deepEqual(discoverApiCorrelation(yaml,visits).candidates,[]);
+    }
+  }
+});

@@ -511,6 +511,16 @@ scenarios:
   const report=body(await call({}));
   assert.deepEqual(report.candidates.map(c=>c.path),['$.book','header:x-receipt-id','location:ref']);
   assert.doesNotMatch(JSON.stringify(report),/books\.test|captureOne|captureTwo|privateCookie|Set-Cookie|privatePath/i);
+  for(const [format,type] of [['form','application/x-www-form-urlencoded'],['text','text/plain']]){
+    const rows=visits.map(([first,second])=>[
+      {...first,body:'book='+JSON.parse(first.body).book,responseHeaders:{'Content-Type':type}},second,
+    ]);
+    await writeFile(join(dir,correlate),JSON.stringify(rows));
+    const typed=body(await call({}));
+    assert.deepEqual(typed.candidates.map(c=>c.path),[format+':book']);
+    assert.doesNotMatch(JSON.stringify(typed),/books\.test|captureOne|captureTwo/);
+  }
+  await writeFile(join(dir,correlate),JSON.stringify(visits));
   for(const extra of [{executor:'k6'},{correlate:'escape/secret.yml'},{frozen:true}])
     assert.equal((await call(extra)).isError,true);
   await writeFile(join(dir,correlate),JSON.stringify(visits).replace('"id":"first"','"id":"wrong","id":"first"'));

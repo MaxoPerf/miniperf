@@ -31,21 +31,41 @@ export function locationValues(raw:string,producerUrl:string):Map<string,string>
       const port=source.protocol==='https:'?'443':'80';
       if(authority!==source.host && authority!==source.hostname+':'+port)return;
     }
-    const pairs=raw.slice(query+1).split('&');
-    if(pairs.length>128)return;
-    const result=new Map<string,string>(),seen=new Set<string>();
-    for(const pair of pairs){
-      const idx=pair.indexOf('=');
-      if(idx<=0)return;
-      const name=pair.slice(0,idx);
-      if(!/^[A-Za-z_]\w{0,63}$/.test(name)||seen.has(name.toLowerCase()))return;
-      const value=decodeURIComponent(pair.slice(idx+1).replace(/\+/g,' '));
-      if(!/^[\x20-\x7e]{1,4096}$/.test(value))return;
-      seen.add(name.toLowerCase());
-      result.set(name,value);
-    }
-    return result;
+    return bodyFields(raw.slice(query+1),'form');
   } catch {
     return;
   }
+}
+
+export function bodyFormat(contentType:string) {
+  if(/[,\r\n]/.test(contentType))return;
+  const type=contentType.split(';',1)[0].replace(/^[ \t]+|[ \t]+$/g,'').toLowerCase();
+  if(type==='application/x-www-form-urlencoded')return 'form';
+  if(type==='text/plain')return 'text';
+}
+
+// Parse all fields before publishing any value. Form data and redirect
+// queries have the same decoding rules. Text preserves literal +, % and &.
+export function bodyFields(raw:string,format:'form'|'text'):Map<string,string>|undefined {
+  if(!raw.length||raw.length>32768)return;
+  const form=format==='form';
+  if(form && /[^\x21-\x7e]/.test(raw))return;
+  const pairs=form ? raw.split('&') : raw.replace(/\r?\n$/,'').split(/\r?\n/);
+  if(pairs.length>128)return;
+  const result=new Map<string,string>(),seen=new Set<string>();
+  for(const pair of pairs){
+    const idx=pair.indexOf('=');
+    if(idx<=0)return;
+    const name=pair.slice(0,idx);
+    if(!/^[A-Za-z_]\w{0,63}$/.test(name)||seen.has(name.toLowerCase()))return;
+    let value=pair.slice(idx+1);
+    if(form){
+      try {value=decodeURIComponent(value.replace(/\+/g,' '));}
+      catch {return;}
+    }
+    if(!/^[\x20-\x7e]{1,4096}$/.test(value))return;
+    seen.add(name.toLowerCase());
+    result.set(name,value);
+  }
+  return result;
 }

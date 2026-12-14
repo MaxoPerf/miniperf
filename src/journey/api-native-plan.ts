@@ -12,6 +12,8 @@ import {runtimeAction} from './twin.js';
 import {resetNames} from './variables.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
 
+export type ResponseSelector={header:string}|{location:string}|{form:string}|{text:string};
+
 export interface ApiNativePlan {
   scenario:string;
   users:number;
@@ -23,7 +25,7 @@ export interface ApiNativePlan {
     status:number;
     headers?:Record<string,string>;
     body?:string;
-    extract?:Record<string,(string|number)[]|{header:string}|{location:string}>;
+    extract?:Record<string,(string|number)[]|ResponseSelector>;
     query?:Record<string,string>;
     assertions:Array<{id:string;instruction:string}>;
   }>;
@@ -39,12 +41,20 @@ export function apiCorrelationHeader(value:unknown):string|undefined {
   return value.toLowerCase();
 }
 
-export function responseSelector(value:unknown,status:unknown) {
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==1)return;
-  const header=apiCorrelationHeader(Object.getOwnPropertyDescriptor(value,'header')?.value);
-  if(header)return {header};
-  const location=Object.getOwnPropertyDescriptor(value,'location')?.value;
-  if(locationKey(location)&&typeof status==='number'&&redirectStatus(status))return {location};
+export function responseSelector(value:unknown,status:unknown):ResponseSelector|undefined {
+  if(!value||typeof value!=='object'||Array.isArray(value))return;
+  const keys=Reflect.ownKeys(value);
+  if(keys.length!==1)return;
+  const key=keys[0];
+  const field=Object.getOwnPropertyDescriptor(value,key)?.value;
+  if(key==='header'){
+    const header=apiCorrelationHeader(field);
+    if(header)return {header};
+  }
+  if(!locationKey(field))return;
+  if(key==='location'&&typeof status==='number'&&redirectStatus(status))return {location:field};
+  if(key==='form')return {form:field};
+  if(key==='text')return {text:field};
 }
 
 export function apiCorrelationSegment(value:unknown):value is string|number {
@@ -124,12 +134,17 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
     }));
   }
   if(extract.length){
+    const formats=new Set<string>();
     result.extract=Object.fromEntries(extract.map(([name,value])=>{
       if(!apiCorrelationVariable(name))throw Error(where+'.extract requires public, non-reserved variable names');
       if(origins.has(name))throw Error(where+'.extract has a duplicate variable definition');
       const path=apiCorrelationPath(value)??responseSelector(value,spec.status);
       if(!path)
-        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id, a public ID header such as {header: X-Order-Id}, or {location: orderId} on a redirect');
+        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id, a public ID header such as {header: X-Order-Id}, {location: orderId} on a redirect, {form: orderId} or {text: orderId}');
+      if(Array.isArray(path))formats.add('json');
+      else if('form' in path)formats.add('form');
+      else if('text' in path)formats.add('text');
+      if(formats.size>1)throw Error(where+'.extract cannot mix JSON, form and text body formats');
       origins.set(name,target.origin);
       return [name,path];
     }));

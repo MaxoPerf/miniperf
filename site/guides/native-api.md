@@ -196,6 +196,10 @@ For k6, JMeter, Locust and Gatling, both native and portable compilation accept 
 
 For a 303 response, set `order: {location: orderId}` under `request.extract`. This reads the public, case-sensitive `orderId` query field from one same-origin `Location` without navigating there. Send it to the next request with `ref: '${order}'` under `query`. The [redirect exercise](#correlation) shows how to compare and approve `location:orderId` before native or portable export.
 
+## Reuse form and plain text fields
+
+Use `order: {form: orderId}` under `request.extract` for an `application/x-www-form-urlencoded` response or `book: {text: sku}` for a `text/plain` response. Both require the matching `Content-Type`. Send the captured strings in a later same-origin `request.query`. The [correlation guide](#correlation) includes a loopback recorder and approval example for both formats.
+
 ## Package a deterministic JMeter test
 
 Choose the output for the program that will read it. Standard native export writes `main.jmx` for direct use with JMeter and adds `correlation.groovy` when needed. Portable export writes one MiniPerf workload, `load.yaml`. Each compatible worker generates the JMX locally and stages its pinned helper for correlation.

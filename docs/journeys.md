@@ -1428,6 +1428,22 @@ miniperf run approved-redirect/api.yaml --executor k6 --allow-generated
 
 Use 1–128 `name=value` pairs separated by `&`. Names must be unique ignoring case, start with an ASCII letter or underscore and contain up to 64 ASCII letters, digits or underscores. Select only public fields. The selector accepts just the parameter name. Every decoded value must contain 1–4096 printable ASCII bytes. A literal `+` decodes to a space, so encode a plus sign as `%2B`. Missing fields, malformed escapes and duplicate names stop the dependent request. Never record private redirects.
 
+## Read form and plain text response fields
+
+Under `request.extract`, use `order: {form: orderId}` on the first response and `book: {text: sku}` on the second. A later same-origin request can send both using `query: {ref: '${order}', item: '${book}'}`. These selectors read response fields. They do not parse HTML forms or accept regular expressions.
+
+| Selector | Required response Content-Type | Value handling |
+| --- | --- | --- |
+| `{form: orderId}` | `application/x-www-form-urlencoded` | Split on `&`. Decode percent escapes once and read `+` as space. Encode a literal plus as `%2B`. |
+| `{text: sku}` | `text/plain` | Split on LF or CRLF. One final newline is allowed. Spaces, `+`, `%` and `&` stay literal. |
+
+Require a single matching `Content-Type`, ignoring case and parameters such as `charset`. Each body holds 1–128 `name=value` pairs in at most 32 KiB of ASCII. The first `=` separates the name from its value.
+
+- Names match case exactly but must be unique ignoring case. Use 1–64 ASCII letters, digits or underscores, starting with a letter or underscore.
+- Values must contain 1–4096 printable ASCII bytes after decoding. A malformed pair, blank line or missing selected field stops the dependent request. Keep credentials and personal data out of recordings and query strings.
+
+For discovery, include `Content-Type` in each recording row’s `responseHeaders` map. Compare at least two visits with rotating values. Check the candidate paths `form:orderId` and `text:sku` against their destination parameters before approving either mapping.
+
 ## Retry a busy HTTP endpoint
 
 Use [retry.yaml](../examples/journey/retry.yaml) with the [local library server](../examples/journey/server.mjs). Start the server with `node examples/journey/server.mjs`, then run `miniperf run examples/journey/retry.yaml --output retry-results --json`. A healthy server returns 200 immediately. To test recovery, use a fixture that returns 503 once and then 200.

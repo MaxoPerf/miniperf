@@ -215,3 +215,30 @@ test('Location query extraction uses the direct response and never navigates the
   assert.deepEqual((await request(spec,context())).extracted,{order:'final'});
   assert.ok(hits.every(hit=>hit==='/issue'));
 });
+
+test('typed body selectors preserve raw text and decode form values once, or fail before reuse',async t=>{
+  let type,body,hits=0;
+  const base=await fixture(t,(_,res)=>{
+    hits++;
+    res.writeHead(200,{'Content-Type':type,'X-Order-Id':'public'}).end(body);
+  });
+  for(const [format,media,raw] of [
+    ['form','Application/X-WWW-form-urlencoded ; charset=UTF-8','ref=A%2B%26%3D+%25&sku=red'],
+    ['text','text/plain; charset=UTF-8','ref=A+&= %\r\nsku=red\n'],
+  ]){
+    type=media;
+    body=raw;
+    const spec={url:base,extract:{id:{[format]:'ref'},part:{[format]:'sku'},order:{header:'X-Order-Id'}}};
+    assert.deepEqual((await request(spec,context())).extracted,{id:'A+&= %',part:'red',order:'public'});
+    type='application/json';
+    await assert.rejects(request(spec,context()),/unexpected content type/);
+    type=media;
+    body+=format==='form'?'&SKU=x':'SKU=x';
+    await assert.rejects(request(spec,context()),/missing or invalid/);
+    const before=hits;
+    for(const invalid of [{item:{[format]:'apiKey'}},{a:{form:'ref'},b:{text:'sku'}},{a:'$.ref',b:{[format]:'ref'}}]){
+      await assert.rejects(request({url:base,extract:invalid},context()));
+    }
+    assert.equal(hits,before);
+  }
+});

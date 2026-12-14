@@ -430,6 +430,8 @@ For native API correlation, use `extract: {order: '$.orders[0].id'}` on the prod
 
 If the response carries a public ID outside JSON, use `extract: {order: {header: X-Order-Id}}` or, for a 301, 302, 303, 307 or 308, `extract: {order: {location: orderId}}`. Use the same query binding as above. The latter reads one case-sensitive query field from a same-origin Location without following it. Preserve the decoded value and let the engine encode it once. Keep tokens, cookies and private redirects out of recordings. Include only eligible public fields in `responseHeaders`. Review `header:x-order-id` or `location:orderId` alongside competing JSON candidates. Check that a missing or duplicate field stops the dependent request.
 
+For `application/x-www-form-urlencoded`, use `extract: {order: {form: orderId}}`. For `text/plain` with one `key=value` per line, use `extract: {book: {text: sku}}`. Record the producer's Content-Type under `responseHeaders` for discovery. Select a single body format per request. A form decodes percent escapes and treats a bare plus as space. Text preserves both literally. Verify malformed or duplicate fields stop dependent requests before using either rule under load.
+
 ### Import native results
 
 Read `replayFormats` in `miniperf://capabilities` or run `miniperf inspect --formats --json`. Choose a matching reader for the original file. Provide `dataFormat` for explicit readers and check the snapshot limits. Run the loader offline, inspect the correct sample tier and retain the original verdict. Inspect the external report and project revision before requesting upload. Missing measurements stay unavailable.

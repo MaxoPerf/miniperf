@@ -332,3 +332,23 @@ test('redirect approval selects a case-sensitive parameter without recording its
   visits[0][0].responseHeaders.Location+='&extra=1';
   assert.throws(()=>approveApiCorrelation(yaml,visits,digest,ids),/Stale/);
 });
+
+for(const [kind,media] of [['form','application/x-www-form-urlencoded'],['text','text/plain']]){
+  test(kind+' approval locks the field and verifies recorded content type without copying values',()=>{
+    const visits=recordings();
+    for(const [producer] of visits){
+      producer.responseHeaders={'Content-Type':media};
+      producer.body='orderRef='+JSON.parse(producer.body).order.id;
+    }
+    const {digest,candidates}=discoverApiCorrelation(source,visits);
+    assert.deepEqual(candidates.map(c=>c.path),[kind+':orderRef']);
+    const ids=candidates.map(c=>c.id);
+    const approved=approveApiCorrelation(source,visits,digest,ids);
+    assert.doesNotMatch(approved.yaml,/r-111|r-222/);
+    const [create,read]=requests(approved.yaml);
+    assert.deepEqual(create.extract,{orderId:{[kind]:'orderRef'}});
+    assert.equal(read.query.orderId,'${orderId}');
+    visits[0][0].responseHeaders['Content-Type']='application/octet-stream';
+    assert.throws(()=>approveApiCorrelation(source,visits,digest,ids),/Stale/);
+  });
+}

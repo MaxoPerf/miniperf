@@ -126,7 +126,7 @@ miniperf plan shop.yaml --correlate visits.json --compile-provider local \
   --compile-endpoint http://127.0.0.1:8080/v1 --compile-model local --output ai-review.json
 ```
 
-The provider sees candidate IDs, step names, JSON paths, header names or redirect fields, parameter names and ambiguity flags. Review those names for sensitive information. MiniPerf keeps recorded URLs, bodies and values local. A model can recommend candidate IDs or abstain. It cannot supply code or approve the result. Inspect the selected mapping even if both reviewers agree.
+The provider sees candidate IDs, step names, JSON paths, header names, redirect parameters or body field names, query names and ambiguity flags. Review those names for sensitive information. MiniPerf keeps recorded URLs, bodies and values local. A model can recommend candidate IDs or abstain. It cannot supply code or approve the result. Inspect the selected mapping even if both reviewers agree.
 
 ## Approve a mapping and run it
 
@@ -383,13 +383,114 @@ miniperf run approved-redirect/api.yaml --executor k6 --allow-generated
 
 Use 1–128 `name=value` pairs separated by `&`. Names must be unique ignoring case, start with an ASCII letter or underscore and contain up to 64 ASCII letters, digits or underscores. Select only public fields. The selector accepts just the parameter name. Every decoded value must contain 1–4096 printable ASCII bytes. A literal `+` decodes to a space, so encode a plus sign as `%2B`. Missing fields, malformed escapes and duplicate names stop the dependent request. Never record private redirects.
 
+## Reuse form and plain text response fields
+
+Save `fields.yaml`. The lookup uses two public values from earlier responses on the same origin. Each selector takes one exact field name.
+
+```yaml
+version: 1
+execution:
+  - {executor: http, scenario: shop}
+scenarios:
+  shop:
+    steps:
+      - id: reserve
+        request:
+          url: http://127.0.0.1:8791/reserve
+          status: 200
+          extract:
+            order: {form: orderId}  # URL-encoded response
+      - id: catalog
+        request:
+          url: http://127.0.0.1:8791/catalog
+          status: 200
+          extract:
+            book: {text: sku}       # One name=value pair per line
+      - id: lookup
+        request:
+          url: http://127.0.0.1:8791/lookup
+          status: 200
+          query: {ref: '${order}', item: '${book}'}
+```
+
+Save `fields.mjs` beside it and run `node fields.mjs`. This loopback service records two visits. The lookup checks that the form’s encoded plus and the text’s literal plus both survive.
+
+```js
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {writeFile} from 'node:fs/promises';
+
+const base = 'http://127.0.0.1:8791';
+let visit = 0;
+const server = createServer((req, res) => {
+  const {pathname, searchParams} = new URL(req.url, base);
+  if (pathname === '/reserve') {
+    res.setHeader('Content-Type', 'application/x-www-form-urlencoded');
+    return res.end('orderId=A%2B' + ++visit + '&quantity=1');
+  }
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  if (pathname === '/catalog') return res.end('sku=B+' + visit + '\n');
+  const ok = pathname === '/lookup' && searchParams.get('ref') === 'A+' + visit
+    && searchParams.get('item') === 'B+' + visit;
+  res.writeHead(ok ? 200 : 404).end();
+}).listen(8791, '127.0.0.1');
+await once(server, 'listening');
+
+const visits = [];
+for (let i = 0; i < 2; i++) {
+  const rows = [];
+  async function get(id, query = '') {
+    const r = await fetch(base + '/' + id + query, {redirect: 'error'});
+    if (!r.ok) throw Error(id);
+    const body = await r.text();
+    const responseHeaders = {'Content-Type': r.headers.get('content-type')};
+    rows.push({id, url: r.url, status: r.status, body, responseHeaders});
+    return body;
+  }
+  const ref = new URLSearchParams(await get('reserve')).get('orderId');
+  const item = (await get('catalog')).split('\n')[0].slice('sku='.length);
+  await get('lookup', '?' + new URLSearchParams({ref, item}));
+  visits.push(rows);
+}
+await writeFile('fields.json', JSON.stringify(visits), {mode: 0o600, flag: 'wx'});
+console.log('Ready for replay');
+```
+
+Once you see `Ready for replay`, open another terminal. Copy `fields.yaml` to `unbound-fields.yaml` and remove both `extract` blocks and the `query` line from the copy. Discovery uses the recorded `Content-Type` in `responseHeaders`.
+
+```sh
+miniperf run fields.yaml --json
+miniperf plan unbound-fields.yaml --correlate fields.json --output fields-review.json
+```
+
+Only accept choices 1 and 2 if they map `form:orderId` to `ref` and `text:sku` to `item`. Check the approved YAML before replay.
+
+```sh
+miniperf compile unbound-fields.yaml --correlate fields.json --approve-correlation fields-review.json \
+  --accept-correlation 1 --accept-correlation 2 --output approved-fields
+cat approved-fields/api.yaml
+miniperf run approved-fields/api.yaml --executor k6 --allow-generated
+```
+
+Expect three requests. To test failure handling, change `{text: sku}` to `{form: sku}` in a copy of the approved file and replay that copy. The second request fails extraction and k6 skips the lookup. Stop the service with Ctrl+C.
+
+| Selector | Required response Content-Type | Value handling |
+| --- | --- | --- |
+| `{form: orderId}` | `application/x-www-form-urlencoded` | Split on `&`. Decode percent escapes once and read `+` as space. Encode a literal plus as `%2B`. |
+| `{text: sku}` | `text/plain` | Split on LF or CRLF. One final newline is allowed. Spaces, `+`, `%` and `&` stay literal. |
+
+Require a single matching `Content-Type`, ignoring case and parameters such as `charset`. Each body holds 1–128 `name=value` pairs in at most 32 KiB of ASCII. The first `=` separates the name from its value.
+
+- Names match case exactly but must be unique ignoring case. Use 1–64 ASCII letters, digits or underscores, starting with a letter or underscore.
+- Values must contain 1–4096 printable ASCII bytes after decoding. A malformed pair, blank line or missing selected field stops the dependent request. Keep credentials and personal data out of recordings and query strings.
+
 ## Automate a reviewed selection
 
-Use `--json` on the plan command to emit a machine-readable review. Automation can pass the returned `digest` directly to `--approve-correlation` and the selected candidate's full `id` to `--accept-correlation`. Numeric choices require a saved JSON review. Both forms resolve the same mappings. The native helpers are available independently in the [public plugin collection](https://github.com/MaxoPerf/load-testing-plugins/tree/b731006e2202a1e01783abaec9b33f9b04ac3080).
+Use `--json` on the plan command to emit a machine-readable review. Automation can pass the returned `digest` directly to `--approve-correlation` and the selected candidate's full `id` to `--accept-correlation`. Numeric choices require a saved JSON review. Both forms resolve the same mappings. The native helpers are available independently in the [public plugin collection](https://github.com/MaxoPerf/load-testing-plugins/tree/42807c8c9b40105a5e84b1a456ae80558c69763d).
 
 ## Diagnose a missing or incorrect mapping
 
-- **No candidates** — compare two to sixteen visits in the same order. Check that the identifier changes, the producer comes first, and both requests have the same origin. Use strings at stable JSON paths or include a public ID header or eligible redirect in `responseHeaders`. Numeric IDs and body substitutions fall outside this native rule.
+- **No candidates** — compare two to sixteen visits in the same order. Check that the identifier changes, the producer comes first, and both requests have the same origin. Use strings at stable JSON paths or include a public ID header or eligible redirect in `responseHeaders`. For form and plain text responses include the matching `Content-Type`. JSON numbers and substitutions into request bodies fall outside this native rule.
 - **Failed extraction** — check response status, JSON shape and encoding. For JSON, use a nonempty string up to 4,096 UTF-8 bytes from a response no larger than 32 KiB. A failed extraction must stop dependent requests for that iteration.
 - **Too many candidates** — narrow discovery to a smaller scenario. The comparison accepts up to 256 requests per visit, 2 MiB of URLs, bodies and recorded headers combined, and 128 candidates.
 - **Sensitive data** — keep credentials and personal information out of query strings. The target, proxies or third-party logs may save the full URL. Protect the original recordings separately.

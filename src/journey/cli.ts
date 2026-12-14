@@ -23,7 +23,7 @@ import {createProvider} from './provider.js';
 const help = `miniperf plan|compile|run [project.yaml]
   --executor NAME       Plan, compile or run native API tests for k6, jmeter, locust or gatling
   --portable            Package deterministic HTTP steps for a compatible load worker
-  --correlate FILE      Compare JSON, public ID headers and Location fields across API recordings
+  --correlate FILE      Compare JSON, public headers, redirects, form and text fields across recordings
   --approve-correlation REVIEW  Use a saved review.json or input digest
   --accept-correlation ID  Choose a review number or candidate ID (repeatable)
   --runtime-budget N    Authorize up to N live API decisions for run --executor

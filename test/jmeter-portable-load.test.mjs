@@ -54,7 +54,7 @@ test('portable JMeter requires fixed iterations and rejects mixed execution inpu
   assert.deepEqual(await readdir(join(artifactsDir, dir)), ['main.jmx']);
 });
 
-for (const mode of ['success', 'status', 'extraction-csv', 'extraction-xml', 'extraction-header-csv', 'extraction-header-xml']) {
+for (const mode of ['success', 'status', 'extraction-csv', 'extraction-xml', 'extraction-header-csv', 'extraction-header-xml', 'extraction-form-csv', 'extraction-text-xml']) {
   test('portable JMeter CLI retains JTL for ' + mode, {
     skip: !process.env.MINIPERF_JMETER_PATH && 'Requires native JMeter', timeout: 60000,
   }, async t => {
@@ -67,6 +67,8 @@ for (const mode of ['success', 'status', 'extraction-csv', 'extraction-xml', 'ex
       if (req.url === '/orders') {
         const id = 'item +&' + issued.length;
         issued.push(id);
+        if(mode==='extraction-form-csv')return res.writeHead(404,{'content-type':'application/x-www-form-urlencoded'}).end('id=ok&other=%GG');
+        if(mode==='extraction-text-xml')return res.writeHead(404,{'content-type':'text/plain'}).end('id=ok\nID=other');
         return res.writeHead(404).end(JSON.stringify({ orders: extraction ? [] : [{ id }] }));
       }
       const url = new URL(req.url, 'http://localhost');
@@ -80,6 +82,8 @@ for (const mode of ['success', 'status', 'extraction-csv', 'extraction-xml', 'ex
     const source = scenario('http://127.0.0.1:' + server.address().port);
     source.steps[0].request.status = 404;
     if (mode.startsWith('extraction-header')) source.steps[0].request.extract.item = { header: 'X-Order-Id' };
+    if(mode==='extraction-form-csv')source.steps[0].request.extract.item={form:'id'};
+    if(mode==='extraction-text-xml')source.steps[0].request.extract.item={text:'id'};
     const { files } = compilePortableJmeter(JSON.stringify({
       version: 1,
       execution: [{ executor: 'http', scenario: 'Orders', concurrency: 2, iterations: 2 }],

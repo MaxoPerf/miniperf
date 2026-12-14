@@ -166,7 +166,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y openssh-server
           sudo mkdir -p /run/sshd
-          node --test --test-concurrency=2 test/{jmeter,k6}-{runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-native-run,api-native-flow-cli,api-native-disclosure,api-correlation-cli,api-header-correlation,api-location-correlation}.test.mjs test/{api-runtime-bridge,command-source,jmeter-portable-load}.test.mjs
+          node --test --test-concurrency=2 test/{jmeter,k6}-{runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-native-run,api-native-flow-cli,api-native-disclosure,api-correlation-cli,api-header-correlation,api-location-correlation,api-field-correlation}.test.mjs test/{api-runtime-bridge,command-source,jmeter-portable-load}.test.mjs
       - name: Exercise every built-in tool through MCP with Chrome and k6
         if: matrix.k6_arch == 'amd64'
         run: npm run test:mcp

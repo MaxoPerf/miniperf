@@ -1,4 +1,4 @@
-import {locationKey,locationValues,redirectStatus} from './api-location.js';
+import {bodyFields,bodyFormat,locationKey,locationValues,redirectStatus} from './api-location.js';
 import {requestEchoes} from './api-request-echoes.js';
 import {parseStrictJson} from './strict-json.js';
 import {createHash} from 'node:crypto';
@@ -79,9 +79,22 @@ export function parseCorrelationJson(raw:string):unknown {
   try{return parseStrictJson(raw);}catch{throw Error('Invalid API correlation JSON or duplicate key');}
 }
 
-function leaves(body:string,privateValues:Set<string>):Values {
+function leaves(body:string,privateValues:Set<string>,contentType=''):Values {
   const found:Values=new Map();
-  if(!/^\s*[\[{]/.test(body))return found;
+  if(!/^\s*[\[{]/.test(body)){
+    const format=bodyFormat(contentType);
+    if(format){
+      const values=bodyFields(body,format);
+      if(values)collectFields(format,values,found,privateValues);
+      else maskMalformed(body,format,privateValues);
+    }else if(contentType.includes(',')){
+      // Conflicting media types can only suppress echoes, never nominate fields.
+      for(const hint of new Set(contentType.split(',').map(bodyFormat))){
+        if(hint)maskMalformed(body,hint,privateValues);
+      }
+    }
+    return found;
+  }
   const data=parseCorrelationJson(body);
   let nodes=4096;
   function scan(item:unknown,path:string,hidden:boolean,depth:number){
@@ -117,28 +130,39 @@ function hideValue(hidden:Set<string>,value:string){
   hidden.add(value.trim().replace(/^(?:bearer|basic)\s+/i,''));
 }
 
+// Lenient parsing is only for masking. A malformed field disqualifies the
+// whole set from discovery, but its siblings can still contain credentials.
+function maskMalformed(raw:string,format:'form'|'text',hidden:Set<string>){
+  if(format==='form'){
+    for(const value of new URLSearchParams(raw).values())hideValue(hidden,value);
+  }else{
+    for(const line of raw.split(/[\r\n]/)){
+      const separator=line.indexOf('=');
+      if(separator>=0)hideValue(hidden,line.slice(separator+1));
+    }
+  }
+}
+
 function redirectFields(step:Step,raw:string,found:Values,hidden:Set<string>){
   const values=redirectStatus(step.status) ? locationValues(raw,step.url) : undefined;
-  if(!values){
-    // Even an unusable redirect can echo a credential into another candidate.
-    // Lenient decoding is only for masking and can never produce a selector.
+  if(values)collectFields('location',values,found,hidden);
+  else {
     const query=raw.indexOf('?');
-    if(query>=0){
-      const params=new URLSearchParams(raw.slice(query+1).split('#',1)[0]);
-      for(const value of params.values())hideValue(hidden,value);
-    }
-    return;
+    if(query>=0)maskMalformed(raw.slice(query+1).split('#',1)[0],'form',hidden);
   }
+}
+
+function collectFields(format:'form'|'text'|'location',values:Values,found:Values,hidden:Set<string>){
   for(const [name,value] of values){
     if(locationKey(name) && publicText(name) && publicValue(value,4096))
-      found.set('location:'+name,value);
+      found.set(format+':'+name,value);
     else hideValue(hidden,value);
   }
 }
 
 // Canonicalize only header names. Preserve every value (including excluded
 // fields) in the review digest without copying any value into the candidates.
-function responseHeaders(step:Step,value:unknown,found:Values,hidden:Set<string>){
+function responseHeaders(step:Step,value:unknown,body:string,hidden:Set<string>){
   check(value && typeof value==='object' && !types.isProxy(value) &&
     [Object.prototype,null].includes(Object.getPrototypeOf(value)));
   const keys=Reflect.ownKeys(value);
@@ -154,6 +178,7 @@ function responseHeaders(step:Step,value:unknown,found:Values,hidden:Set<string>
     check(bytes<=32768 && !/[\x00-\x08\x0a-\x1f\x7f]/.test(raw));
     headers.set(name,raw);
   }
+  const found=leaves(body,hidden,headers.get('content-type'));
   const sorted=[...headers.keys()].sort().map(name=>{
     const raw=headers.get(name)!;
     const eligible=apiCorrelationHeader(name);
@@ -170,7 +195,7 @@ function responseHeaders(step:Step,value:unknown,found:Values,hidden:Set<string>
   });
   const location=headers.get('location');
   if(location)redirectFields(step,location,found,hidden);
-  return {bytes,sorted};
+  return {bytes,sorted,found};
 }
 
 /** Pure discovery over ordered, complete recordings. No captured value is
@@ -192,8 +217,8 @@ export function discoverApiCorrelation(yaml:string,recordings:unknown){
     check(Reflect.ownKeys(entry).length===(hasHeaders?5:4));
     check(field(entry,'id')===step.id && field(entry,'status')===step.status,'API recording order or status differs from plan');
     const url=text(field(entry,'url'),8192),body=text(field(entry,'body'),32768);
-    const observation={parameters:parameters(step,url,privateValues),leaves:leaves(body,privateValues)};
-    const headers=hasHeaders?responseHeaders(step,field(entry,'responseHeaders'),observation.leaves,privateValues):undefined;
+    const headers=hasHeaders?responseHeaders(step,field(entry,'responseHeaders'),body,privateValues):undefined;
+    const observation={parameters:parameters(step,url,privateValues),leaves:headers?.found??leaves(body,privateValues)};
     remaining-=Buffer.byteLength(url)+Buffer.byteLength(body)+(headers?.bytes??0);
     check(remaining>=0,'API correlation recordings exceed 2 MiB');
     hash.update(JSON.stringify([step.id,url,step.status,body,...(headers?[headers.sorted]:[])]));
@@ -230,8 +255,7 @@ export function discoverApiCorrelation(yaml:string,recordings:unknown){
       check((examined+=matches.length)<=128,'Too many API correlation candidates');
       const safe=matches.filter(({path})=>{
         if(path.startsWith('header:'))return !exposed(path.slice('header:'.length),folded);
-        if(path.startsWith('location:'))return !exposed(path.slice('location:'.length));
-        return !exposed(path);
+        return !exposed(path.slice(path.indexOf(':')+1));
       });
       for(const {producer,path} of safe){
         const consumer=step.id;

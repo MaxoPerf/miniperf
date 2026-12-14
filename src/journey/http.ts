@@ -1,4 +1,4 @@
-import {locationKey,locationValues,redirectStatus} from './api-location.js';
+import {bodyFields,bodyFormat,locationKey,locationValues,redirectStatus} from './api-location.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {AssertionError} from 'node:assert';
 import {isDeepStrictEqual} from 'node:util';
@@ -30,6 +30,8 @@ const path = z.string().refine(expr=>pathFields(expr)!==undefined,
 const extraction = z.union([
   path.transform(jsonpath => ({jsonpath})),
   z.strictObject({jsonpath:path, default:z.unknown().optional()}),
+  z.strictObject({form:z.string().refine(locationKey)}),
+  z.strictObject({text:z.string().refine(locationKey)}),
   z.strictObject({location:z.string().refine(locationKey)}),
   z.strictObject({header:z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/), default:z.unknown().optional()}),
 ]);
@@ -198,8 +200,16 @@ function inspect(spec:Spec, status:number, headers:Headers, body:string, produce
       (typeof expected === 'string' ? String(found) === expected : isDeepStrictEqual(found,expected)));
     if (matched !== (check.validate ?? true)) fail('JSONPath did not match');
   }
-  let redirect:Map<string,string>|undefined;
+  let redirect:Map<string,string>|undefined, fields:Map<string,string>|undefined;
   const pairs = Object.entries({...spec['extract-jsonpath'],...spec.extract}).map(([name,selector]) => {
+    if ('form' in selector || 'text' in selector) {
+      const format='form' in selector?'form':'text';
+      if(bodyFormat(headers.get('content-type')??'')!==format) return fail('unexpected content type for '+name);
+      fields ??= bodyFields(body,format);
+      const value=fields?.get('form' in selector?selector.form:selector.text);
+      if(value===undefined)return fail('missing or invalid '+format+' field for '+name);
+      return [name,value];
+    }
     if ('location' in selector) {
       redirect ??= locationValues(headers.get('location') ?? '',producerUrl);
       const value=redirect?.get(selector.location);
@@ -235,7 +245,7 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
   const result = schema.safeParse(input);
   if (!result.success) {
     const issue = result.error.issues[0];
-    const message = issue.path[0] === 'extract' ? 'Expected JSONPath or header extraction, or a public Location parameter' : issue.message;
+    const message = issue.path[0] === 'extract' ? 'Expected JSONPath or header extraction, a public Location parameter, form or text field' : issue.message;
     throw Error('Invalid HTTP request at '+issue.path.join('.')+': '+message);
   }
   const spec = result.data;
@@ -245,7 +255,10 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
     throw Error('Duplicate HTTP query parameter in params and query');
   if (Object.keys(spec.extract ?? {}).some(key => Object.hasOwn(spec['extract-jsonpath'] ?? {}, key)))
     throw Error('Duplicate HTTP extraction name');
-  const captureLocation=Object.values({...spec['extract-jsonpath'],...spec.extract}).some(s=>'location' in s);
+  const selectors=Object.values({...spec['extract-jsonpath'],...spec.extract});
+  const formats=new Set(selectors.flatMap(s=>'form' in s?['form']:'text' in s?['text']:'jsonpath' in s?['json']:[]));
+  if(formats.size>1)throw Error('HTTP extraction cannot mix JSON, form and text body formats');
+  const captureLocation=selectors.some(s=>'location' in s);
   const follow=spec.followRedirects ?? spec['follow-redirects'] ?? !captureLocation;
   if(captureLocation && (follow || !spec.status || !redirectStatus(spec.status)))
     throw Error('Location extraction requires a redirect status and cannot follow redirects');

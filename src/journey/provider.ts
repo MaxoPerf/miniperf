@@ -173,7 +173,8 @@ const correlationCandidate=z.strictObject({
   id:z.string().regex(/^c-[0-9a-f]{64}$/),
   producer:stepId,consumer:stepId,ambiguous:z.boolean(),
   path:z.string().max(128).refine(path=>{
-    if(path.startsWith('location:'))return locationKey(path.slice(9))&&publicCorrelationText(path.slice(9));
+    const field=/^(?:location|form|text):(.+)$/.exec(path);
+    if(field)return locationKey(field[1])&&publicCorrelationText(field[1]);
     if(path.startsWith('header:')){
       const name=path.slice(7);
       return apiCorrelationHeader(name)===name && publicCorrelationText(name);
