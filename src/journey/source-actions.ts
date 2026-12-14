@@ -6,6 +6,7 @@ const actionKeys = new Set<string>([
   ...[...controlActions, ...browserActions].flatMap(key => [key, aliasFor(key)]),
   'action',
 ]);
+const scenarioFormats = new Set(['steps', 'requests', 'actions', 'script']);
 const loopBodies = new Set(['steps', 'do']);
 const browser = new Set<string>(browserActions);
 
@@ -107,6 +108,46 @@ export class ActionConflict extends Error {
   }
 }
 
+function checkConflicts(
+  node: unknown, names: Set<string>, file: string, lines: LineCounter, origin: 'project' | 'flow',
+) {
+  function position(offset: number) {
+    const { line, col } = lines.linePos(offset);
+    return { line, column: col };
+  }
+  if (!isMap(node)) return;
+  let first: { name: string; offset: number } | undefined;
+  for (const { key } of node.items) {
+    if (
+      !isScalar(key) ||
+      typeof key.value !== 'string' ||
+      !names.has(key.value)
+    )
+      continue;
+    const offset = key.range?.[0] ?? 0;
+    if (first) {
+      const advice = names === loopBodies
+        ? 'Choose a single loop body.'
+        : names === scenarioFormats
+          ? 'Choose a single scenario format.'
+          : 'Write each action as a separate step.';
+      throw new ActionConflict(
+        file,
+        origin,
+        position(offset),
+        position(first.offset),
+        key.value + ' conflicts with ' + first.name,
+        advice,
+      );
+    }
+    first = { name: key.value, offset };
+  }
+}
+
+export function checkScenarioFormat(node: unknown, file: string, lines: LineCounter) {
+  checkConflicts(node, scenarioFormats, file, lines, 'project');
+}
+
 // Only walk lists owned by step containers. A request body, tool argument or
 // compiled AI twin can have arbitrary keys, including "steps" and action names.
 export function checkSourceActions(
@@ -123,44 +164,10 @@ export function checkSourceActions(
     const scenarios = resolve(source.get('scenarios', true));
     source = isMap(scenarios) ? resolve(scenarios.get(scenario, true)) : undefined;
   }
-  function position(offset: number) {
-    const { line, col } = lines.linePos(offset);
-    return { line, column: col };
-  }
-  function check(node: unknown, names: Set<string>) {
-    if (!isMap(node)) return;
-    let first: { name: string; offset: number } | undefined;
-    for (const { key } of node.items) {
-      if (
-        !isScalar(key) ||
-        typeof key.value !== 'string' ||
-        !names.has(key.value)
-      )
-        continue;
-      const offset = key.range?.[0] ?? 0;
-      if (first) {
-        const advice = names === loopBodies
-          ? 'Choose a single loop body.'
-          : scenario && node === source
-            ? 'Choose a single scenario format.'
-            : 'Write each action as a separate step.';
-        throw new ActionConflict(
-          file,
-          scenario === undefined ? 'flow' : 'project',
-          position(offset),
-          position(first.offset),
-          key.value + ' conflicts with ' + first.name,
-          advice,
-        );
-      }
-      first = { name: key.value, offset };
-    }
-  }
   if (!isMap(source)) return;
   const origin = scenario === undefined ? 'flow' : 'project';
   checkGuidance(doc, file, lines, source, origin, origin);
-  if (scenario && source.has('steps'))
-    check(source, new Set(['steps', 'requests', 'actions', 'script']));
+  if (scenario !== undefined) checkScenarioFormat(source, file, lines);
   const pending = [source.get('steps', true)];
   const visited = new Set<unknown>();
   while (pending.length) {
@@ -170,13 +177,13 @@ export function checkSourceActions(
     for (const item of body.items) {
       const step = resolve(item);
       if (!isMap(step)) continue;
-      check(step, actionKeys);
+      checkConflicts(step, actionKeys, file, lines, origin);
       if (step.has('ai') || step.has('use')) {
         checkGuidance(doc, file, lines, step, 'step', origin);
         checkGuidance(doc, file, lines, step.get('ai', true), 'ai', origin);
       }
       const loop = isLoopStep(step);
-      if (loop) check(step, loopBodies);
+      if (loop) checkConflicts(step, loopBodies, file, lines, origin);
       if (step.has('if'))
         pending.push(step.get('then', true), step.get('else', true));
       if (step.has('transaction') || loop)

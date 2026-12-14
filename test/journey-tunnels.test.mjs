@@ -56,10 +56,16 @@ test('offline plans expose names only and CLI binds reviewed origins from the en
   for(const mode of ['--preview','--frozen']){
     await assert.rejects(cli('compile','--live',mode,'--expose','shop=3000'),/Live compilation/);
   }
+  const lock=file.replace('.yaml','.lock.yaml');
+  await cli('compile','--frozen','--scenario','api');
+  await assert.rejects(readFile(lock),{code:'ENOENT'});
   await cli('compile','--scenario','api');
+  const reviewed=await readFile(lock,'utf8');
+  assert.match(reviewed,/api:/);
+  assert.ok(!reviewed.includes(base));
   const result=await cli('run','--frozen','--scenario','api','--tunnel','shop=SHOP');
   assert.equal(JSON.parse(result.stdout).completed,1);
-  await assert.rejects(readFile(file.replace('.yaml','.lock.yaml')),{code:'ENOENT'});
+  assert.equal(await readFile(lock,'utf8'),reviewed);
   assert.deepEqual(traffic,[['GET','/item']]);
 });
 

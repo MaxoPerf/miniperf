@@ -45,7 +45,9 @@ Only inspect keys owned by the journey grammar. Request bodies and tool argument
 
 The adjacent lock has one entry per compiled scenario. It records the scenario source digest, dependency hashes and ordered AI entries. Each AI entry includes its identifier, input digest, provider, generated actions and output digest. The input digest incorporates previous actions. Changing a navigation step can invalidate later instructions even when their wording stays the same.
 
-A compile stages selected scenarios until inference and dependency checks finish. It checks the current lock again and writes the new document through a temporary file and rename. This protects the previous document if a later scenario fails. Before dispatch, a changed lock file triggers a comparison of the compiler and selected scenario entries. Changes to other entries can merge at publication. Use one writer per project in CI. The local check and rename do not provide a cross-process file lock.
+An explicit compile records every selected scenario, including deterministic steps with no AI entries. A self-contained deterministic project can run frozen without a lock. Once a lock exists, frozen replay checks every selected scenario before sending traffic. If an older lock omits a scenario, or you renamed one, recompile the project and review the updated lock before replay.
+
+A compile stages selected scenarios until inference and dependency checks finish. It checks the current lock again, updates only changed scenarios and validates the full replacement before renaming a temporary file. Untouched scenarios retain their original bytes, including comments and line endings. This protects the previous document if a later scenario fails. Before dispatch, a changed lock file triggers a comparison of the compiler and selected scenario entries. Changes to other entries can merge at publication. Use one writer per project in CI. The local check and rename do not provide a cross-process file lock.
 
 | Symptom | Inspect | Recovery |
 | --- | --- | --- |
@@ -450,7 +452,7 @@ The [agent walkthrough](journeys.md#share-projects-from-an-editor-agent) uses th
 
 The activation service reconstructs the reviewed archive and current project in separate private directories. It checks the candidate with frozen compilation, stages the selected scenario records in the local copy, then checks the result against the local dependencies. Both checks run without credentials or inference. Inactive alternatives stay inactive. A partial compilation cannot supply a complete frozen record.
 
-The review digest binds the local project, archive, scenario selection and resulting project. Apply recomputes it, creates the backup exclusively, then checks the workspace again before replacing the adjacent lock by rename. A whole-project rollback restores the original serialized lock when all records match. Selecting a scenario may reformat the lock. The entry YAML and other project files stay in place. Use one writer per project. If the last check fails, the backup may already exist. Inspect it before retrying.
+The review digest binds the local project, archive, scenario selection and resulting project. Apply recomputes it, creates the backup exclusively, then checks the workspace again before replacing the adjacent lock by rename. A whole-project rollback restores the original serialized lock when all records match. Selecting a scenario may reformat its own record. The entry YAML and other project files stay in place. Use one writer per project. If the last check fails, the backup may already exist. Inspect it before retrying.
 
 Run the activation and assistant tests with a built checkout. Set `MINIPERF_TEST_CHROME` to a Chrome executable for the live test. It chooses each of two identically labelled buttons, saves the answers and verifies which clicks navigate during frozen playback. The comparison and activation themselves must make zero requests.
 

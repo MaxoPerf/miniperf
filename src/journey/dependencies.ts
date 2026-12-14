@@ -3,6 +3,7 @@ import {closeSync,constants,fstatSync,openSync,readSync,realpathSync} from 'node
 import {isNode,LineCounter,parseDocument} from 'yaml';
 import {basename,isAbsolute,relative,resolve,sep} from 'node:path';
 import {fields,type Project,type Journey} from './project.js';
+import {authoredInputs} from './authored-inputs.js';
 import {toolPins} from './tool-pins.js';
 
 export function localFile(root:string,name:string) {
@@ -124,10 +125,12 @@ function locations(plan:Journey,file:string,project:string,paths:Set<string>){
 export function compilationInputs(bundle:Project,plan:Journey){
   const lifetime=plan.scenario.variablesLifetime??bundle.project.variablesLifetime;
   const variables=lifetime==='virtualUser'?{variablesLifetime:lifetime}:undefined;
-  const dependencies=plan.driver?{
+  const {global,stepInputs}=authoredInputs(bundle.project,plan);
+  const base=plan.driver?{
     ...variables,driver:plan.driver,users:plan.concurrency,iterations:plan.pacing.iterations,
     headers:bundle.project.headers,scenarioHeaders:plan.scenario.headers,
   }:variables;
+  const dependencies=global?{...base,authored:global}:base;
   // Empty path means scenario-wide. Missing paths (including old snapshot
   // identities) must be treated conservatively by the compiler as well.
   const uses=new Map<string,Set<string>>();
@@ -136,7 +139,7 @@ export function compilationInputs(bundle:Project,plan:Journey){
     uses.get(file)!.add(path);
   });
   const locate=(paths:Set<string>,project:string)=>locations(plan,bundle.file,project,paths);
-  return {dependencyHashes:pins,dependencies,dependencyTrace:{uses,locate}};
+  return {dependencyHashes:pins,dependencies,stepInputs,dependencyTrace:{uses,locate}};
 }
 
 /** Identical bytes for independent supervisor inspection and worker admission. */

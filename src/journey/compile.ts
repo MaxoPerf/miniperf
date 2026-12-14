@@ -11,7 +11,8 @@ import {createHash, randomUUID} from 'node:crypto';
 import {constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {join, parse as parsePath} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {parse, stringify} from 'yaml';
+import {parse} from 'yaml';
+import {renderLock} from './lock-writer.js';
 import {z} from 'zod';
 
 const compiler = '1.0.0';
@@ -32,6 +33,9 @@ export interface CompileOptions {
   signal: AbortSignal;
   /** Inspect only locally resolvable actions. Never contact an inference provider or write a lock. */
   preview?: boolean;
+  /** An explicit compile records even self-contained deterministic scenarios. */
+  explicit?: boolean;
+  stepInputs?: Record<string,string>;
   step?: string;
   until?: string;
   changed?: boolean;
@@ -60,25 +64,35 @@ export function lockPath(file:string): string {
   return join(dir,name+'.lock.yaml');
 }
 
-function readLock(path:string,preserveOrder=false): Lock {
+const invalidLock=()=>Error('Invalid compilation lock or unsafe action. Restore a reviewed version or remove it and recompile.');
+
+function validateLock(text:string):Lock {
+  try {
+    const lock=lockSchema.parse(parse(text,{maxAliasCount:0}));
+    for (const {steps:active,inactive=[]} of Object.values(lock.scenarios)) {
+      const steps=[...active,...inactive];
+      if (new Set(steps.map(step=>step.id)).size !== steps.length ||
+          steps.some(step=>step.actions.some(unsafeType)||
+            step.outputHash !== hash(step.answer?[step.actions,step.answer]:step.actions)||
+            !!step.answer&&step.provider!=='live')) throw invalidLock();
+    }
+    return lock;
+  } catch {
+    throw invalidLock();
+  }
+}
+
+function readLock(path:string):{lock:Lock;text?:string} {
   let fd;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > 4_194_304) throw Error();
-    const raw = parse(readFileSync(fd,'utf8'),{maxAliasCount:0});
-    const lock = lockSchema.parse(raw);
-    for (const {steps:active,inactive=[]} of Object.values(lock.scenarios)) {
-      const steps=[...active,...inactive];
-      if (new Set(steps.map(step=>step.id)).size !== steps.length ||
-          steps.some(step=>step.outputHash !== hash(step.answer?[step.actions,step.answer]:step.actions)||!!step.answer&&step.provider!=='live')) throw Error();
-    }
-    // Validation normalizes field order. Keep untouched scenarios in their
-    // original order when serializing, without changing execution semantics.
-    return preserveOrder&&isDeepStrictEqual(raw,lock)?raw:lock;
+    const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(readFileSync(fd));
+    return {text,lock:validateLock(text)};
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {version:1,compiler,scenarios:{}};
-    throw Error('Invalid compilation lock. Restore a reviewed version or remove it and recompile.');
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {lock:{version:1,compiler,scenarios:{}}};
+    throw invalidLock();
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -96,7 +110,7 @@ export function beginCompilation(file:string) {
     return stat&&[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
   }
   let revision=stamp();
-  const before=readLock(path);
+  const {lock:before,text}=readLock(path);
   const selected=new Set<string>();
   let observed=before;
   function verify(name:string){
@@ -104,49 +118,52 @@ export function beginCompilation(file:string) {
       throw Error('Compilation superseded by a newer lock');
   }
   const staged=new Map<string,Lock['scenarios'][string]>();
+  // An automatic run stays lockless only if none of its scenarios needs a lock.
+  let requiresLock=text!==undefined;
   function checkSource(){
     if(!source.equals(readFileSync(file))) throw Error('Project changed during compilation');
     const current=stamp();
     if(current!==revision){
-      observed=readLock(path);
+      observed=readLock(path).lock;
       for(const name of selected) verify(name);
       revision=current;
     }
   }
   return {
-    file,before,checkSource,sourceText:()=>source.toString('utf8'),
+    file,before,locked:text!==undefined,checkSource,sourceText:()=>source.toString('utf8'),
     select(name:string){
       selected.add(name);
       checkSource();
       // Another selected scenario may already have observed this revision.
       verify(name);
     },
-    stage(name:string,next:Lock['scenarios'][string]){staged.set(name,next);},
+    stage(name:string,next:Lock['scenarios'][string],required=true){
+      staged.set(name,next);
+      requiresLock ||= required;
+    },
     commit(){
       checkSource();
-      if(!staged.size) return;
-      const latest=readLock(path,true);
+      if(!staged.size||!requiresLock) return;
+      const {lock:latest,text}=readLock(path);
       if(latest.compiler!==compiler) throw Error('Incompatible compilation lock version');
-      let changed=false;
+      const changed=new Set<string>();
       for(const [name,next] of staged){
         const old=latest.scenarios[name];
         if(isDeepStrictEqual(old,next)) continue;
         if(!isDeepStrictEqual(old,before.scenarios[name])) throw Error('Compilation superseded by a newer lock');
         latest.scenarios[name]=next;
-        changed=true;
+        changed.add(name);
       }
-      if(changed) publish(path,latest);
+      if(changed.size) publishCompilation(path,renderLock(text,latest,changed),latest);
     }
   };
 }
 
-function publish(path:string,latest:Lock) {
-  publishCompilation(path,stringify(latest,{lineWidth:0}));
-}
-
 /** Publish a frozen-verified replacement exactly as reviewed, including key order. */
-export function publishCompilation(path:string,content:string) {
+export function publishCompilation(path:string,content:string,expected?:Lock) {
   if (Buffer.byteLength(content) > 4_194_304) throw Error('Compilation lock exceeds 4 MiB');
+  const validated=validateLock(content);
+  if(expected&&!isDeepStrictEqual(validated,expected))throw Error('Invalid compilation lock replacement');
   const temp = path+'.'+randomUUID()+'.tmp';
   try {
     writeFileSync(temp,content,{flag:'wx',mode:0o600});
@@ -182,7 +199,7 @@ function scheduledCall(instruction:string, grants:unknown, definitions:unknown, 
   }catch{throw Error(where+': use a JSON object with the declared scalar tool arguments');}
 }
 
-function deterministic(line:string): unknown[] | undefined {
+export function deterministic(line:string): unknown[] | undefined {
   const navigation = /^(?:open|visit|go to|navigate to)\s+(https?:\/\/\S+)$/i.exec(line);
   if (navigation) return [{go:navigation[1]}];
   const waiting=/^wait for (?:css )?([#.][a-zA-Z0-9_-]+)(?: to (appear|disappear|be visible|be clickable|be present|be removed))?(?: within ([1-9][0-9]{0,4}(?:ms|s)))?$/i.exec(line);
@@ -199,10 +216,18 @@ function deterministic(line:string): unknown[] | undefined {
   return undefined;
 }
 
+const sensitiveField=/password|passwd|passcode|passphrase|credential|secret|token|authorization|(?:api|private|access)[-_ ]?key|cookie|session[-_ ]?id|(?:^|[^a-z0-9])(?:pwd|otp|pin)(?:$|[^a-z0-9])/i;
+
+function unsafeType(step:Entry['actions'][number]){
+  if(!('type' in step)||/^\$\{secret\.[a-zA-Z_]\w*\}$/.test(step.type.value))return false;
+  const targets='css' in step.type?[step.type.css]:step.type.locators.map(locator=>locator.value);
+  return targets.some(target=>sensitiveField.test(target));
+}
+
 export function assertSafePrompt(input:string, where:string) {
   const plain = input.replace(/\$\{secret\.[\w.-]+\}/gi,'');
-  if (/\b(?:bearer|basic)\s+\S+|\b(?:authorization|token|password|passcode|secret|api[-_ ]?key|cookie)\s*[:=]\s*\S+|https?:\/\/[^\s/]*@|https?:\/\/\S*[?#]/i.test(plain) ||
-      /\b(?:type|enter|fill)\b.*\b(?:password|passcode|secret|access token|api key)\b/i.test(plain) && plain === input) {
+  if (/\b(?:bearer|basic)\s+\S+|\b(?:authorization|token|password|passwd|pwd|passcode|secret|api[-_ ]?key|cookie)\s*[:=]\s*\S+|https?:\/\/[^\s/]*@|https?:\/\/\S*[?#]/i.test(plain) ||
+      plain.split(/\r?\n/).some(line=>/\b(?:type|enter|fill)\b/i.test(line)&&sensitiveField.test(line)) && plain === input) {
     throw Error(where+': use a secret reference for sensitive instructions');
   }
 }
@@ -222,7 +247,7 @@ type Form = ReadonlyMap<string,string> | 'synthetic';
 // Both fixture sources produce public literals that remain in the reviewed lock.
 function publicFixture(css:string,value:unknown):value is string {
   return /^#[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(css)&&
-    !/password|passwd|passcode|secret|token|authorization|api[-_]?key|private[-_]?key|cookie/i.test(css)&&
+    !sensitiveField.test(css)&&
     typeof value==='string'&&value.length>0&&value.length<=8192&&!/[\p{Cc}\u2028\u2029]/u.test(value)&&
     !value.includes('${')&&!/-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_\w{30,}|sk-[\w-]{25,})/i.test(value);
 }
@@ -290,6 +315,7 @@ function validate(output:unknown, instruction:string, where:string,form?:Form): 
       }
     }
     if ('type' in step) {
+      if(unsafeType(step))throw invalid();
       if(generated){
         if(!('css' in step.type)||generated.has(step.type.css)||!syntheticFixture(step.type.css,step.type.value))throw invalid();
         assertSafePrompt(step.type.value,where);
@@ -363,16 +389,20 @@ function sourceBase(name:string,mode:string|undefined,dependencies:unknown,hashe
   return hash([compiler,name,mode??'auto',dependencies,...(Object.keys(hashes).length?[hashes]:[])]);
 }
 
+function scenarioHash(base:string,steps:unknown[],inputs?:Record<string,string>){
+  return hash(inputs?[base,steps,inputs]:[base,steps]);
+}
+
 // Only annotate the disposable plan used by explain/doctor. Execution independently
 // verifies each entry against its source prefix and validates the provider output.
 export function explainDeferred(bundle:Project){
-  const lock=readLock(lockPath(bundle.file));
+  const {lock}=readLock(lockPath(bundle.file));
   for(const plan of bundle.plans){
     const previous=lock.scenarios[plan.name];
     const ids=new Set(previous?.steps.filter(s=>'runtime' in s.actions[0]).map(s=>s.id));
     if(!ids.size||lock.compiler!==compiler)continue;
-    const {dependencies,dependencyHashes}=compilationInputs(bundle,plan);
-    if(previous.sourceHash!==hash([sourceBase(plan.name,undefined,dependencies,dependencyHashes),plan.steps]))continue;
+    const {dependencies,dependencyHashes,stepInputs}=compilationInputs(bundle,plan);
+    if(previous.sourceHash!==scenarioHash(sourceBase(plan.name,undefined,dependencies,dependencyHashes),plan.steps,stepInputs))continue;
     const paths=new Map(plan.resolution.map(item=>[item.path,item]));
     function visit(steps:unknown[],parent:string){
       steps.forEach((step,i)=>{
@@ -398,10 +428,10 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
 
 // Materialize reviewed lock entries for a separate authoring snapshot only.
 // Never pass this path through runtime options, including untyped SDK input.
-export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'projectTools'>){
+export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'stepInputs'|'projectTools'>){
   const pins=new Map<object,Record<string,unknown>[]>();
-  const {file,scenario,signal,dependencyHashes,dependencies,projectTools}=options;
-  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,projectTools,frozen:true},undefined,pins);
+  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools}=options;
+  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,frozen:true},undefined,pins);
   return {pins,resolved};
 }
 
@@ -437,9 +467,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   }
   // Keep the original fingerprint for existing projects with no pinned dependencies.
   const base = sourceBase(name,options.mode,options.dependencies,dependencyHashes);
-  const sourceHash = hash([base,steps]);
+  const sourceHash = scenarioHash(base,steps,options.stepInputs);
   const stale = (where:string) => Error(where+': frozen compilation lock is stale or missing. Recompile the project first.');
-  if (frozen && previous && previous.sourceHash !== sourceHash) throw stale(name);
+  if (frozen && session.locked && previous?.sourceHash !== sourceHash) throw stale(name);
   const entries: Entry[] = [];
   const inactive:Entry[]=[];
   const prior = new Map([...(previous?.steps??[]),...(previous?.inactive??[])].map(item => [item.id,item]));
@@ -479,6 +509,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       signal.throwIfAborted();
       const pathId = parent+'['+index+']';
       if(affected.has(pathId))chain.push(()=>{oldPrefix=undefined;return true;});
+      const input=options.stepInputs?.[pathId];
+      if(input!==undefined)append(input);
       stopped = target?.path === pathId;
       const where = name+'.'+pathId;
       if(target&&options.live) selectedPaths.add(pathId);
@@ -509,7 +541,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         signal.throwIfAborted();
       }
       const id = step.id ?? pathId;
-      if (typeof id !== 'string' || !id || ids.has(id)) throw Error(where+': invalid or duplicate AI step id');
+      if (typeof id !== 'string' || !entry.shape.id.safeParse(id).success || ids.has(id)) throw Error(where+': invalid or duplicate AI step id');
       ids.add(id);
       let inputHash:string|undefined,oldInputHash:string|undefined;
       chain.push(()=>{extend(step);inputHash=prefix;oldInputHash=oldPrefix;return true;});
@@ -740,9 +772,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   for(const emit of materialize)emit();
   signal.throwIfAborted();
   session.checkSource();
-  if (frozen && hasAi && (!previous || previous.steps.length !== entries.length)) throw stale(name);
+  if (frozen && (hasAi || previous) && previous?.steps.length !== entries.length) throw stale(name);
   if (pins && previous && !isDeepStrictEqual(previous.steps,entries)) throw stale(name);
-  if (!frozen && !options.preview && (hasAi || previous || pinned)) {
+  if (!frozen && !options.preview) {
     // Preserve the reviewed tail only if neither source nor compiled prefix changed.
     // A partial digest cannot satisfy a frozen full-run check.
     const partial = target && !target.last;
@@ -752,7 +784,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     if (!unchanged) session.stage(name,{
       sourceHash:partial?'partial:'+sourceHash:sourceHash,
       steps:entries,...(inactive.length?{inactive}:{}),...(pinned?{dependencyHashes}:{})
-    });
+    },!!options.explicit || hasAi || pinned);
   }
   if(!batch) session.commit();
   return result;

@@ -15,11 +15,11 @@ import {compilationInputs,coordinationDigest} from './dependencies.js';
 import {dirname,join,resolve} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {previewJourneyBundle} from './exchange.js';
-import {beginCompilation,compileSteps,lockPath,explainDeferred,type CompileOptions} from './compile.js';
+import {beginCompilation,compileSteps,deterministic,lockPath,explainDeferred,type CompileOptions} from './compile.js';
 import {estimateRuntime,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin} from './tunnels.js';
 import {checkProject,executeProject} from './engine.js';
-import {coordination,fields,explainProject,readProject,summarizeProject,type Project} from './project.js';
+import {coordination,countSteps,fields,explainProject,readProject,summarizeProject,type Project} from './project.js';
 
 type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
@@ -43,43 +43,85 @@ export function planJourney(path:string,options:PlanOptions={}) {
 const requiresFreshCompilation=(bundle:Project)=>
   bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='compile-on-run'));
 
-async function prepare(bundle:Project,options:CompileSettings & {suggestions?:PageSuggestion[];tunnel?:Record<string,string>}) {
+// HTTP and browser rows can share deterministic actions. Runtime decisions
+// (including auto instructions a provider may defer) need different evidence.
+function needsExecutor(plan:Project['plans'][number]){
+  if(plan.resolution.some(row=>row.mode==='runtime'))return true;
+  let ambiguous=false;
+  countSteps(plan.steps,step=>{
+    if(step.ai===undefined)return;
+    const ai=typeof step.ai==='string'?{instruction:step.ai}:fields(step.ai,'ai');
+    if(ai.compiled===undefined&&(typeof ai.instruction!=='string'||!deterministic(ai.instruction.trim())))
+      ambiguous=true;
+  });
+  return ambiguous;
+}
+
+// The lock is keyed by scenario. Load rows keep their own pacing and worker
+// identities, but must agree on every input to the single reviewed decision.
+function compilationSession(bundle:Project,explicit=false){
+  const batch=beginCompilation(bundle.file);
+  const targets=new Map<string,{plans:Project['plans'];inputs:ReturnType<typeof compilationInputs>}>();
+  for(const plan of bundle.plans){
+    const inputs=compilationInputs(bundle,plan);
+    const target=targets.get(plan.name);
+    if(!target){
+      targets.set(plan.name,{plans:[plan],inputs});
+      continue;
+    }
+    const first=target.plans[0];
+    const mixed=(first.executor==='http')!==(plan.executor==='http');
+    if((mixed&&needsExecutor(plan))||!isDeepStrictEqual(first.resolution,plan.resolution)||
+      JSON.stringify([first.steps,target.inputs])!==JSON.stringify([plan.steps,inputs]))
+      throw Error(plan.name+': incompatible executions. Use separate scenarios for different executors or compilation inputs.');
+    target.plans.push(plan);
+  }
+  return {targets,batch,explicit};
+}
+
+async function prepare(bundle:Project,options:CompileSettings & {suggestions?:PageSuggestion[];tunnel?:Record<string,string>},
+  {targets,batch,explicit}=compilationSession(bundle)) {
   if(options.provider&&options.compileProvider) throw Error('Choose a shared provider or separate providers');
   const compiler=options.compileProvider??options.provider;
   if(options.compileProvider&&typeof options.compileProvider.compile!=='function') throw Error('Compiler must implement compile');
   const {step,until,changed,preview,signal,providerId,frozen=false}=options;
-  if((step!==undefined||until!==undefined)&&bundle.plans.length!==1) throw Error('Select one scenario with --scenario');
+  if((step!==undefined||until!==undefined)&&targets.size!==1) throw Error('Select one scenario with --scenario');
   if(options.onQuestion&&!options.live) throw Error('Compiler questions require live compilation');
   if(options.sharePage&&!options.live) throw Error('--share-page requires --live');
   if(options.live&&(preview||frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
   if(frozen&&requiresFreshCompilation(bundle))
     throw Error('A compile-on-run instruction requires fresh compilation. For frozen replay, review the lock and use miniperf project freeze to save a separate copy.');
-  const batch=beginCompilation(bundle.file);
   const generated:string[]=[];
-  const snapshots=bundle.plans.map(plan=>compilationInputs(bundle,plan));
-  const live=options.live?liveDriver(bundle,{...options,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider}):undefined;
+  const live=options.live?liveDriver(
+    {...bundle,plans:Array.from(targets.values(),t=>t.plans[0])},
+    {...options,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider}
+  ):undefined;
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal,options.tunnel):undefined;
   const sensitive=[...Object.values(options.secrets??{}),...Object.values(options.env??{})];
   try {
-    for(const [index,plan] of bundle.plans.entries()) {
+    for(const {plans,inputs} of targets.values()) {
+      const [plan]=plans;
       signal.throwIfAborted();
       const nodes=new Map<object,ReturnType<typeof runtimeNode>>();
-      plan.runtimeNodes=nodes;
-      plan.steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,
-        ...snapshots[index],
+      const steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,
+        ...inputs,explicit,
         onRuntimeStep:(step,path,mode)=>nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor)),
         live,onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
         provider:preview?undefined:compiler?.compile?.bind(compiler),providerId,
         toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
         onProviderActions:id=>generated.push(plan.name+'.'+id)
       },batch);
+      for(const row of plans){
+        row.steps=steps;
+        row.runtimeNodes=nodes;
+      }
     }
   } finally {await Promise.all([live?.close(),tools?.close()]);}
   // Live compilation can already have side effects. Check again before publishing the lock.
   if((compiler||live)&&!preview&&!frozen){
     const fresh=readProject(bundle.file,options.scenario,options.browsers,options.directives);
-    for(const [index,plan] of fresh.plans.entries()){
-      if(JSON.stringify(compilationInputs(fresh,plan))!==JSON.stringify(snapshots[index]))
+    for(const plan of fresh.plans){
+      if(JSON.stringify(compilationInputs(fresh,plan))!==JSON.stringify(targets.get(plan.name)?.inputs))
         throw Error('Dependencies changed during compilation. Review and recompile first.');
     }
   }
@@ -183,8 +225,11 @@ export async function compileJourney(path:string,options:CompileSettings) {
   if(options.tunnels&&!options.live&&(options.preview||options.frozen||!options.trustTools||!(options.compileProvider??options.provider)))
     throw Error('Tunnel bindings require live compilation or a trusted MCP compiler');
   if(options.live&&(options.preview||options.frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
+  // Capture the source before opening live tunnels, which can run user code.
+  const session=compilationSession(bundle,true);
   const generated=options.live?await withTunnels(bundle,options.tunnels,options.signal,options.profile,
-    (tunnel,signal)=>prepare(bundle,{...options,tunnel,signal,suggestions})):await prepare(bundle,{...options,tunnel:compilerOrigins(bundle,options.tunnels,true)});
+    (tunnel,signal)=>prepare(bundle,{...options,tunnel,signal,suggestions},session)):
+    await prepare(bundle,{...options,tunnel:compilerOrigins(bundle,options.tunnels,true)},session);
   const scenarios=summarizeProject(bundle);
   return {steps:scenarios.reduce((n,s)=>n+s.steps,0),scenarios,generated,...(suggestions?{suggestions}:{})};
 }

@@ -1,4 +1,4 @@
-import {editableAction,isLoopStep} from './source-actions.js';
+import {checkScenarioFormat,editableAction,isLoopStep} from './source-actions.js';
 import {CST, visit as walk, isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, type Scalar} from 'yaml';
 
 type Path = (string|number)[];
@@ -58,6 +58,7 @@ function sourceIndex(text:string,file:string) {
   for(const {key,value} of scenarios.items) {
     if(!isScalar(key) || typeof key.value!=='string' || !key.value.trim() || !isMap(value))
       return fail(isScalar(key)?key.range![0]:0,'Expected a named scenario mapping');
+    checkScenarioFormat(value,file,lines);
     visit(value.get('steps',true),['scenarios',key.value,'steps'],key.value,key.range![0],
       protectedNode(root)||protectedNode(scenarios)||protectedNode(value));
   }
