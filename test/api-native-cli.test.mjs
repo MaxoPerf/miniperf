@@ -5,6 +5,14 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs'
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {compileNativeApi} from '@maxoperf/miniperf';
+import {validate} from '../dist/schemas/index.js';
+
+function assertCliSummary({status,stderr,stdout},summary){
+  assert.equal(status,0,stderr);
+  const output=JSON.parse(stdout);
+  assert.deepEqual(validate('journey-native-summary','1.0.0',output),[]);
+  assert.deepEqual(output,{...summary,schemaVersion:'1.0.0'});
+}
 
 test('documented native API project exports offline with identical SDK and CLI output',t=>{
   const cwd=mkdtempSync(join(tmpdir(),'native-api-'));
@@ -19,13 +27,11 @@ test('documented native API project exports offline with identical SDK and CLI o
     assert.equal(summary.requests,6);
     assert.equal(steps[0].stepId,'available');
     const plan=run('plan','api.yaml','-executor',name,'--json');
-    assert.equal(plan.status,0,plan.stderr);
-    assert.deepEqual(JSON.parse(plan.stdout),summary);
+    assertCliSummary(plan,summary);
     assert.equal(existsSync(join(cwd,name)),false);
     const args=['compile','api.yaml','--executor',name,'--output',name,'--json'];
     const compiled=run(...args);
-    assert.equal(compiled.status,0,compiled.stderr);
-    assert.deepEqual(JSON.parse(compiled.stdout),summary);
+    assertCliSummary(compiled,summary);
     assert.equal(run(...args).status,1);
     for(const [file,text] of Object.entries(files)){
       assert.equal(readFileSync(join(cwd,name,file),'utf8'),text);
