@@ -459,12 +459,11 @@ export class ResultAggregator {
     return result;
   }
 
-  /** Partition cumulative transaction errors without dropping unclassified failures. */
-  *failedTransactionGroups() {
+  /** Report named transactions even when replay cannot classify a failure. */
+  *transactionGroups(fromMs = 0) {
     for(const {scope,fresh,retained,errors} of this.populations(b=>
-      b.sampleKind==='transaction' && b.label && b.label!=='COMBINED' ? b.label : undefined)){
-      const all=this.summarizeScope(fresh,retained,errors,{sampleKind:'transaction'});
-      if(!all.knownFailures)continue;
+      b.timestampMs>=fromMs && b.sampleKind==='transaction' && b.label && b.label!=='COMBINED' ? b.label : undefined)){
+      const summary=this.summarizeScope(fresh,retained,errors,{sampleKind:'transaction'});
       const assertions=new Map<string,number>();
       const add=(code:string,message:string,count:number)=>{
         const key=JSON.stringify([code,message]);
@@ -473,7 +472,14 @@ export class ResultAggregator {
       for(const bucket of fresh)if(bucket.outcome==='failed_assertion')
         for(const e of bucket.errors.values())add(e.code,e.message,e.count);
       for(const e of errors)if(e.errorType==='assertion')add(e.responseCode,e.responseMessage,e.sample_count);
-      yield {label:scope.label,errors:all.errors,assertions};
+      yield {label:scope.label,summary,assertions};
+    }
+  }
+
+  /** Failed-transaction diagnostics include the entire run, including ramp-up. */
+  *failedTransactionGroups() {
+    for (const {label,summary,assertions} of this.transactionGroups()) {
+      if (summary.knownFailures) yield {label,errors:summary.errors,assertions};
     }
   }
 

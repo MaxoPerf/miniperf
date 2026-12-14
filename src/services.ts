@@ -11,7 +11,7 @@ import { builtinClasses } from './builtin-modules.js';
 import { resolveVegeta } from './prerequisites/vegeta.js';
 import { resolveLoadPython } from './prerequisites/load-python.js';
 import { isFunctionalTool, resolveFunctionalTool } from './prerequisites/functional.js';
-import { ResultAggregator } from './results.js';
+import { ResultAggregator, type ResultSummary } from './results.js';
 import { prepareJmeterProtocolPlugins } from './executors/load/jmeter-protocol-plugins.js';
 import { downloadsDisabled, resolveNativeTool } from './native-tools.js';
 import { createUnpackerService } from './services/unpacker.js';
@@ -169,6 +169,28 @@ async function writeReport(path:string|undefined, directory:string, contents:str
     catch(e) {if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;}
   }
 }
+function junitLabelBody(summary:ResultSummary, assertions:Map<string,number>) {
+  if (!summary.knownFailures) return summary.unknownVerdicts ? '<skipped message="Sample verdict unavailable"/>' : '';
+  let body='', reported=0, asserted=0;
+  function issue(type:'failure'|'error',count:number,code='',message='Sample failed') {
+    if (count<=0) return;
+    reported+=count;
+    if (type==='failure') asserted+=count;
+    const details=xml(`${message}\n(status code is ${code})\n(total errors of this type: ${count})`);
+    body+=`<${type} message="${xml(message)}" type="${type==='failure'?'Assertion Failure':'Error'}">${details}</${type}>`;
+  }
+  // An assertion and a generic error can share a response code and message.
+  for (const {code,message,count} of summary.errors) {
+    const failures=assertions.get(JSON.stringify([code,message])) ?? 0;
+    issue('failure',failures,code,message);
+    issue('error',count-failures,code,message);
+  }
+  // Some recorded populations include failure counts without diagnostic text.
+  issue('failure',summary.outcomes.failed_assertion-asserted);
+  issue('error',summary.knownFailures-reported);
+  return body;
+}
+
 /** Built-in reporter consumers share the canonical aggregator with the session. */
 export function createBuiltinReporter(name:string, spec:Record<string,unknown>, options:BuiltinOptions):Reporter|undefined {
   if (name==='influxdb-reporter') return createInfluxReporter(spec,options.moduleSettings ?? {},options.results,fetch,options.percentiles);
@@ -218,19 +240,13 @@ export function createBuiltinReporter(name:string, spec:Record<string,unknown>, 
         const body=criteria.map(rule=>`<testcase classname="pass_fail" name="${xml(rule.name)}">${rule.unavailable ? '<error message="Criterion data unavailable"/>' : rule.triggered && rule.fail ? `<error message="${xml(rule.message ?? rule.name)}" type="pass/fail criteria triggered"/>` : ''}</testcase>`).join('');
         suites=`<testsuite name="pass_fail" tests="${criteria.length}">${body}</testsuite>`;
       } else {
-        const labels=[...new Set(options.results.buckets().filter(b=>b.sampleKind==='transaction' && b.label !== 'COMBINED').map(b=>b.label))].sort();
-        if (!labels.length) {options.output('No samples available for JUnit report'); return;}
-        const cases=labels.map(label => {
-          const body = (['failed_assertion','failed_error_code'] as const).map(outcome => {
-            const summary=options.results.snapshot({label,outcome});
-            if (!summary.count) return '';
-            const type=outcome === 'failed_assertion' ? 'failure' : 'error';
-            const errors=summary.errors.length ? summary.errors : [{code:'',message:'Sample failed',count:summary.count}];
-            return errors.map(error=>`<${type} message="${xml(error.message)}" type="${type === 'failure' ? 'Assertion Failure' : 'Error'}">${xml(`${error.message}\n(status code is ${error.code})\n(total errors of this type: ${error.count})`)}</${type}>`).join('');
-          }).join('');
-          return `<testcase classname="sample_labels" name="${xml(label)}">${body}</testcase>`;
-        }).join('');
-        suites=`<testsuite name="sample_labels" tests="${labels.length}">${cases}</testsuite>`;
+        const cases = new Map<string,string>();
+        for (const {label,summary,assertions} of options.results.transactionGroups(options.results.cumulativeStartMs)) {
+          cases.set(label,`<testcase classname="sample_labels" name="${xml(label)}">${junitLabelBody(summary,assertions)}</testcase>`);
+        }
+        if (!cases.size) {options.output('No samples available for JUnit report'); return;}
+        const body = [...cases.keys()].sort().map(label=>cases.get(label)).join('');
+        suites=`<testsuite name="sample_labels" tests="${cases.size}">${body}</testsuite>`;
       }
       const contents=`<?xml version="1.0" encoding="UTF-8"?>\n<testsuites>${suites}</testsuites>\n`;
       const path=typeof spec.filename === 'string' && spec.filename ? resolve(options.projectDir,spec.filename) : undefined;
