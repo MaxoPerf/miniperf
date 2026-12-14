@@ -10,13 +10,13 @@ const reserved =
   /^(?:host|connection|keep-alive|content-length|content-encoding|transfer-encoding|accept-encoding|upgrade|expect|te|trailer|origin|referer|forwarded|via|x-real-ip|x-original-url|x-rewrite-url|x-(?:http-)?method(?:-override)?|proxy-.*|sec-.*|x-forwarded-.*)$/i;
 const privateField =
   /password|passwd|passcode|secret|token|authorization|cookie|credential|(?:api|private|access)[-_ ]?key|session|signature|email|phone|(?:^|[-_ ])(?:auth|pwd|key|csrf|xsrf|jwt)(?:$|[-_ ])/i;
-const credential = /\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_\w{30,}|sk-[\w-]{25,})|-----BEGIN [\w ]*PRIVATE KEY-----/i;
+const credential = /\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_\w{30,}|sk-[\w-]{25,})|-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer|basic)\s+\S+|\beyJ[\w-]*\.[\w-]*\.[\w-]*|https?:\/\/[^\s/]*@|\b(?:password|passwd|passcode|token|authorization|secret|api[-_ ]?key|cookie)\s*[:=]/i;
 
 function invalid(where: string): never {
   throw Error(where + ' requires public literal values without credentials, expressions or transport overrides');
 }
 
-function literal(value: string, where: string) {
+export function validateApiLiteral(value: string, where: string) {
   if (
     /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\uD800-\uDFFF\uFFFE\uFFFF]/u.test(value) ||
     /[$#]\{/.test(value) ||
@@ -65,7 +65,7 @@ function applyHeaders(
     )
       invalid(where);
     seen.add(key);
-    literal(key, where);
+    validateApiLiteral(key, where);
     const raw = field(headers, name, where);
     if (raw === null && scope !== 'sdk') {
       target.delete(key);
@@ -76,7 +76,7 @@ function applyHeaders(
     const value = String(raw);
     budget -= key.length + value.length;
     if (budget < 0 || !value || value.trim() !== value || /[^\x20-\x7e]/.test(value)) invalid(where);
-    literal(value, where);
+    validateApiLiteral(value, where);
     target.set(key, value);
   }
 }
@@ -93,8 +93,8 @@ function jsonBody(value: unknown, where: string) {
     return JSON.stringify(value, (key, v: unknown) => {
       if (privateField.test(key) || (typeof v === 'number' && Number.isInteger(v) && !Number.isSafeInteger(v)))
         invalid(where);
-      literal(key, where);
-      if (typeof v === 'string') literal(v, where);
+      validateApiLiteral(key, where);
+      if (typeof v === 'string') validateApiLiteral(v, where);
       return v;
     });
   } catch {
@@ -105,7 +105,7 @@ function jsonBody(value: unknown, where: string) {
 function checkText(body: unknown, where: string): asserts body is string {
   if (typeof body !== 'string' || Buffer.byteLength(body) > maxBytes)
     throw Error(where + ' requires a UTF-8 string of at most 32 KiB');
-  literal(body, where);
+  validateApiLiteral(body, where);
   // A raw body can still be JSON. Check escaped names and values as well.
   if (/^\s*[\[{"]/.test(body)) {
     let parsed;

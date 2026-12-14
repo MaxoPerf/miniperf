@@ -1,3 +1,4 @@
+import { validateApiLiteral } from './api-native-payload.js';
 import { isDeepStrictEqual, types } from 'node:util';
 import { parse, stringify } from 'yaml';
 import { redactEvidenceText } from '../evidence.js';
@@ -21,6 +22,7 @@ function resolvedScenario(plan: ApiNativePlan, executor: Executor) {
   const {scenario, steps} = plan;
   if (steps.some(step => step.assertions.length))
     throw Error(`Portable ${engines[executor].label} load projects cannot run runtime AI assertions`);
+  validateApiLiteral(scenario, 'Portable scenario name');
   if (scenario.trim() !== scenario || /^[~^$]/.test(scenario) || Object.hasOwn(Object.prototype, scenario) || scenario === 'prototype')
     throw Error('Choose a non-reserved portable scenario name without surrounding spaces');
   for (const label of [scenario, ...steps.map(step => step.id)]) {

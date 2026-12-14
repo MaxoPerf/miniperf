@@ -70,3 +70,20 @@ test('portable Gatling rejects runtime calls, script fields, implicit defaults a
   ]) assert.throws(() => portableGatlingFiles(scenario, 'demo', 1, 1));
   assert.throws(() => portableGatlingFiles({steps: [step]}, 'demo', 1, 2147483648));
 });
+
+test('portable workers and project compilation reject ambiguous labels and credential-like literals before upload', async () => {
+  const {compilePortableApi} = await import('../dist/journey/api-native-export.js');
+  const {loadProject} = await import('../dist/journey/bundle.js');
+  for (const executor of ['jmeter', 'locust', 'gatling']) {
+    for (const [scenario, body] of [['foo#{bar}', 'order'], ['orders', 'hello passcode:']]) {
+      const tasks = [{id:'submit',request:{method:'POST',url,status:200,body,
+        headers:{'content-type':'text/plain;charset=UTF-8'}}}];
+      const row = {scenario,concurrency:1,iterations:1};
+      const scenarios = {[scenario]:{steps:tasks}};
+      await assert.rejects(compilePortableApi(JSON.stringify({version:1,
+        execution:[{...row,executor:'http'}],scenarios}), executor));
+      const encoded=Buffer.from(JSON.stringify({execution:[{...row,executor}],scenarios}));
+      assert.throws(()=>loadProject(encoded,'load.yaml'));
+    }
+  }
+});
