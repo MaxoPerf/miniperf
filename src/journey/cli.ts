@@ -69,7 +69,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --trust-tools         Allow the project's tools and hooks to execute
   --output DIR          Save measured samples to this directory
   --plain               Stream outcomes instead of opening the terminal dashboard
-  --json                Write machine-readable output
+  --json                Write machine-readable output (versioned for plan and compile)
 
 HTTP reads run once by default. For bodyless GET or HEAD requests only,
 request.retry can set attempts, delayMs and statuses. See examples/journey/retry.yaml.`;
@@ -241,7 +241,7 @@ export async function journeyCommand(command:string,args:string[]) {
     }
     const freeRuntime=v['check-free']?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),
       initialDecisions:summary.runtimeCalls,peakDemand:summary.runtimeCalls}:undefined;
-    console.log(v.json?JSON.stringify({...summary,...(compileCalls?{compileCalls}:{}),...(freeRuntime?{freeRuntime}:{})}):[
+    console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',...summary,...(compileCalls?{compileCalls}:{}),...(freeRuntime?{freeRuntime}:{})}):[
       ...(compileCalls?[compileCalls+' planned compile calls · no provider contacted']:[]),
       summary.executor+' · '+summary.scenario+' · '+summary.users+' users × '+summary.iterations+' iterations',
       summary.requests+' planned requests · up to '+summary.runtimeCalls+' runtime decisions',
@@ -286,7 +286,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const freeRuntime=v['check-free']
       ?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),...runtimeDemand(estimates)}
       :undefined;
-    if(v.json) console.log(JSON.stringify({scenarios:summary,...(freeRuntime?{freeRuntime}:{})}));
+    if(v.json) console.log(JSON.stringify({schemaVersion:'1.0.0',scenarios:summary,...(freeRuntime?{freeRuntime}:{})}));
     else for(const [index,s] of summary.entries()) {
       const http=engines[index]==='http';
       const quantity=(n:number|null,noun:string)=>(n??'unknown')+' '+noun+(n===1?'':'s');
@@ -359,7 +359,7 @@ export async function journeyCommand(command:string,args:string[]) {
         onProgress:v.progress?event=>console.error(v.json?JSON.stringify(event):
           JSON.stringify(event.scenario)+' · '+event.path+' · '+event.mode+' · '+event.decision):undefined
       });
-      console.log(v.json?JSON.stringify({steps,scenarios,suggestions}):'Compiled '+steps+' steps');
+      console.log(v.json?JSON.stringify({schemaVersion:'1.0.0',steps,scenarios,suggestions}):'Compiled '+steps+' steps');
       return 0;
     }
     const directory=resolve(v.output??join(dirname(file),'.miniperf','results',randomUUID()));

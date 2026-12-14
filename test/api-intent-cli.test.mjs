@@ -1,3 +1,4 @@
+import {validate} from '../dist/schemas/index.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -31,6 +32,7 @@ test('documented HTTP intent compiles once and travels to all four exports offli
   const run=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd:dir,timeout:15000});
   const {stdout}=await run('plan','intent.yaml','--executor','k6','--json');
   const budget=JSON.parse(stdout);
+  assert.deepEqual(validate('journey-native-summary','1.0.0',budget),[]);
   assert.equal(budget.compileCalls,1);
   assert.equal(budget.requests,1);
   assert.equal(budget.runtimeCalls,0);
@@ -61,6 +63,7 @@ test('documented HTTP intent compiles once and travels to all four exports offli
   for(const engine of engines){
     const {stdout}=await run('compile',file,'--executor',engine,'--output',engine,'--json',...(engine==='k6'?['-portable']:[]));
     const summary=JSON.parse(stdout);
+    assert.deepEqual(validate('journey-native-summary','1.0.0',summary),[]);
     assert.equal(summary.requests,1);
     assert.equal(summary.runtimeCalls,0);
     if(engine==='k6')assert.deepEqual(summary.files,['load.yaml','main.js']);
@@ -68,7 +71,7 @@ test('documented HTTP intent compiles once and travels to all four exports offli
   for(const executor of yamlOnly){
     const portable=[file,'--executor',executor,'--portable','--json'];
     const plan=JSON.parse((await run('plan',...portable)).stdout);
-    assert.deepEqual(plan,{executor,scenario:'catalog',users:1,iterations:1,requests:1,runtimeCalls:0,files:['load.yaml']});
+    assert.deepEqual(plan,{schemaVersion:'1.0.0',executor,scenario:'catalog',users:1,iterations:1,requests:1,runtimeCalls:0,files:['load.yaml']});
     const output='portable-'+executor;
     const exported=JSON.parse((await run('compile',...portable,'--output',output)).stdout);
     assert.deepEqual(exported,plan);

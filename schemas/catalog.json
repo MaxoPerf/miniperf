@@ -77251,5 +77251,926 @@
     },
     "digest": "sha256:d8d253f7707a4e191c0d737b3e1193be52f051a764faddccd2d182bd4000e8f2",
     "changes": "Portable project files, binding names, entry and reviewed revision."
+  },
+  {
+    "id": "journey-plan",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "plan CLI"
+    ],
+    "consumers": [
+      "local automation"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "scenarios": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "browsers": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "concurrency": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "steps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "driver": {
+                "type": "string",
+                "enum": [
+                  "k6",
+                  "jmeter",
+                  "locust",
+                  "gatling"
+                ]
+              },
+              "iterations": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "durationMs": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "arrivalRate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "rampMs": {
+                "type": "number"
+              },
+              "initialConcurrency": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "rampWorkers": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "coordination": {
+                "type": "string",
+                "const": "shared-v1"
+              },
+              "flowSnapshot": {
+                "type": "string"
+              },
+              "pageUses": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "stamp": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "file",
+                    "target",
+                    "path",
+                    "stamp"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "tunnels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "resolution": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "runtime",
+                        "compiled",
+                        "compile-on-run"
+                      ]
+                    },
+                    "modeSource": {
+                      "type": "string",
+                      "enum": [
+                        "workspace",
+                        "project",
+                        "scenario",
+                        "flow",
+                        "call",
+                        "step",
+                        "ai",
+                        "temporary",
+                        "default",
+                        "lock"
+                      ]
+                    },
+                    "compiled": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "inactive"
+                      ]
+                    },
+                    "source": {
+                      "type": "object",
+                      "properties": {
+                        "file": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "calls": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "file",
+                        "path",
+                        "calls"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    "guidance": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "scope": {
+                            "type": "string",
+                            "enum": [
+                              "workspace",
+                              "project",
+                              "scenario",
+                              "flow",
+                              "call",
+                              "step",
+                              "ai",
+                              "temporary"
+                            ]
+                          },
+                          "index": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "file": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "scope",
+                          "index"
+                        ],
+                        "additionalProperties": {}
+                      }
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "mode",
+                    "modeSource",
+                    "source",
+                    "guidance"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "runtimeAI": {
+                "type": "object",
+                "properties": {
+                  "initialDecisions": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "peakDemand": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "perIteration": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "decisionsPerStep": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "runBudget": {
+                    "type": "object",
+                    "properties": {
+                      "decisionsPerRun": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "maxDecisions": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "initial-demand-over-limit",
+                          "unknown",
+                          "follow-ups-may-exceed-limit",
+                          "within-limit"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "decisionsPerRun",
+                      "maxDecisions",
+                      "status"
+                    ],
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "initialDecisions",
+                  "peakDemand",
+                  "perIteration",
+                  "decisionsPerStep",
+                  "runBudget"
+                ],
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "name",
+              "browsers",
+              "concurrency",
+              "steps",
+              "iterations",
+              "durationMs",
+              "arrivalRate",
+              "rampMs"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "freeRuntime": {
+          "type": "object",
+          "properties": {
+            "initialDecisions": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "peakDemand": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "code": {
+              "type": "string",
+              "enum": [
+                "available",
+                "exhausted"
+              ]
+            },
+            "remaining": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "freeRemaining": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "resetAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            }
+          },
+          "required": [
+            "initialDecisions",
+            "peakDemand",
+            "code",
+            "remaining",
+            "freeRemaining",
+            "resetAt"
+          ],
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "scenarios"
+      ],
+      "additionalProperties": {},
+      "$id": "urn:miniperf:journey-plan:1.0.0"
+    },
+    "digest": "sha256:348bc282dac093a1c94748799d3102da3099f0b6f0a760ab76229e0a82da9fe8",
+    "changes": "Initial plan JSON output."
+  },
+  {
+    "id": "journey-compile",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "compile CLI"
+    ],
+    "consumers": [
+      "local automation"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "scenarios": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "browsers": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "concurrency": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "steps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "driver": {
+                "type": "string",
+                "enum": [
+                  "k6",
+                  "jmeter",
+                  "locust",
+                  "gatling"
+                ]
+              },
+              "iterations": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "durationMs": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "arrivalRate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "rampMs": {
+                "type": "number"
+              },
+              "initialConcurrency": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "rampWorkers": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "coordination": {
+                "type": "string",
+                "const": "shared-v1"
+              }
+            },
+            "required": [
+              "name",
+              "browsers",
+              "concurrency",
+              "steps",
+              "iterations",
+              "durationMs",
+              "arrivalRate",
+              "rampMs"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "scenario": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "matches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "target": {
+                      "type": "string"
+                    },
+                    "by": {
+                      "type": "string",
+                      "enum": [
+                        "selector",
+                        "overlap",
+                        "label"
+                      ]
+                    },
+                    "stamp": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target",
+                    "by"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "page": {
+                "type": "object",
+                "properties": {
+                  "match": {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "url",
+                      "title"
+                    ],
+                    "additionalProperties": {}
+                  },
+                  "elements": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "button",
+                                "link"
+                              ]
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "elementId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "name"
+                          ],
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "css": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "css"
+                          ],
+                          "additionalProperties": {}
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "match",
+                  "elements"
+                ],
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "scenario",
+              "path",
+              "page"
+            ],
+            "additionalProperties": {}
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "steps",
+        "scenarios"
+      ],
+      "additionalProperties": {},
+      "$id": "urn:miniperf:journey-compile:1.0.0"
+    },
+    "digest": "sha256:60390e5ec1a8ae6b59c39dfafe3608cadd23e307555d95be55c1fb067d617b60",
+    "changes": "Initial compile JSON output."
+  },
+  {
+    "id": "journey-native-summary",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "plan and compile --executor CLI"
+    ],
+    "consumers": [
+      "local automation"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "executor": {
+          "type": "string",
+          "enum": [
+            "k6",
+            "jmeter",
+            "locust",
+            "gatling"
+          ]
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "users": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "iterations": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "requests": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "runtimeCalls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "files": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "compileCalls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "freeRuntime": {
+          "type": "object",
+          "properties": {
+            "initialDecisions": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "peakDemand": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "code": {
+              "type": "string",
+              "enum": [
+                "available",
+                "exhausted"
+              ]
+            },
+            "remaining": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "freeRemaining": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "resetAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            }
+          },
+          "required": [
+            "initialDecisions",
+            "peakDemand",
+            "code",
+            "remaining",
+            "freeRemaining",
+            "resetAt"
+          ],
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "executor",
+        "scenario",
+        "users",
+        "iterations",
+        "requests",
+        "runtimeCalls",
+        "files"
+      ],
+      "additionalProperties": {},
+      "$id": "urn:miniperf:journey-native-summary:1.0.0"
+    },
+    "digest": "sha256:ba79417d1f56cf33a3882a385ca60a3211c824e6eea4b8a176d87e69254cb9e4",
+    "changes": "Initial plan and compile --executor JSON output."
+  },
+  {
+    "id": "journey-correlation-plan",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "plan --correlate CLI"
+    ],
+    "consumers": [
+      "local automation"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "digest": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "ai",
+            "rules"
+          ]
+        },
+        "recommended": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "producer": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "consumer": {
+                "type": "string"
+              },
+              "parameter": {
+                "type": "string"
+              },
+              "ambiguous": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "producer",
+              "path",
+              "consumer",
+              "parameter",
+              "ambiguous"
+            ],
+            "additionalProperties": {}
+          }
+        }
+      },
+      "required": [
+        "version",
+        "digest",
+        "method",
+        "recommended",
+        "candidates"
+      ],
+      "additionalProperties": {},
+      "$id": "urn:miniperf:journey-correlation-plan:1.0.0"
+    },
+    "digest": "sha256:bb0bf1fb18b10383f6e7ec504e414a518784d4e622f3264232fb03e941ad0367",
+    "changes": "Initial plan --correlate JSON output."
+  },
+  {
+    "id": "journey-correlation-compile",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "compile --correlate CLI"
+    ],
+    "consumers": [
+      "local automation"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "digest": {
+          "type": "string"
+        },
+        "ids": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "projectSha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "digest",
+        "ids",
+        "projectSha256"
+      ],
+      "additionalProperties": {},
+      "$id": "urn:miniperf:journey-correlation-compile:1.0.0"
+    },
+    "digest": "sha256:5297518f4f43d84e0e2177e2bc1a131176420c647a12865abf58e1e3a9c05ae6",
+    "changes": "Initial compile --correlate JSON output."
   }
 ]

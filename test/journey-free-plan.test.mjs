@@ -1,3 +1,4 @@
+import {validate} from '../dist/schemas/index.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -56,6 +57,7 @@ test('plan stays offline by default and --check-free sends one anonymous GET whi
   assert.equal('freeRuntime' in offline,false);
   assert.deepEqual(calls,[]);
   const checked=JSON.parse(await check('--json'));
+  assert.deepEqual(validate('journey-plan','1.0.0',checked),[]);
   assert.deepEqual(checked,{...offline,freeRuntime:{...receipt,initialDecisions:10,peakDemand:30}});
   assert.equal(calls.length,1);
   const [{method,url,headers,body}]=calls;

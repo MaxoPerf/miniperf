@@ -115,5 +115,10 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | journey-lock | 1.1.0 | miniperf | `sha256:5012024b6ac00cbeec3f87a0578cca2b9fff2ef33d323848a6e36ba3bd61c5b3` | Allow ordered locator alternatives on generated clicks, typing and text assertions. |
 | journey-lock | 1.0.0 | miniperf | `sha256:68bd54e986e3efd2d4aa7f35a01eeac7e0ba12db839df4f482f55168f0f3eb5d` | Compiled actions, source and output hashes, dependency pins, inactive actions and live selections. |
 | journey-bundle | 1.0.0 | miniperf | `sha256:d8d253f7707a4e191c0d737b3e1193be52f051a764faddccd2d182bd4000e8f2` | Portable project files, binding names, entry and reviewed revision. |
+| journey-plan | 1.0.0 | miniperf | `sha256:348bc282dac093a1c94748799d3102da3099f0b6f0a760ab76229e0a82da9fe8` | Initial plan JSON output. |
+| journey-compile | 1.0.0 | miniperf | `sha256:60390e5ec1a8ae6b59c39dfafe3608cadd23e307555d95be55c1fb067d617b60` | Initial compile JSON output. |
+| journey-native-summary | 1.0.0 | miniperf | `sha256:ba79417d1f56cf33a3882a385ca60a3211c824e6eea4b8a176d87e69254cb9e4` | Initial plan and compile --executor JSON output. |
+| journey-correlation-plan | 1.0.0 | miniperf | `sha256:bb0bf1fb18b10383f6e7ec504e414a518784d4e622f3264232fb03e941ad0367` | Initial plan --correlate JSON output. |
+| journey-correlation-compile | 1.0.0 | miniperf | `sha256:5297518f4f43d84e0e2177e2bc1a131176420c647a12865abf58e1e3a9c05ae6` | Initial compile --correlate JSON output. |
 
 Numeric wire discriminators remain numeric; semantic byte limits and per-outcome requirements are checked by the runtime validator. Historical fixture sets under `schemas/fixtures` are synthetic baseline examples, not evidence of released peers.

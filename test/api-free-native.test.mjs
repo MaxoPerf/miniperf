@@ -1,3 +1,4 @@
+import {validate} from '../dist/schemas/index.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -91,6 +92,7 @@ test('native plans check anonymous capacity once and price each assertion exactl
     assert.equal('freeRuntime' in plan,false);
     assert.deepEqual(calls,[]);
     const checked=await cli('plan',engine,'--check-free',...endpoint);
+    assert.deepEqual(validate('journey-native-summary','1.0.0',checked),[]);
     assert.deepEqual(checked,{...plan,freeRuntime:{...allowance,code:'available',
       initialDecisions:plan.runtimeCalls,peakDemand:plan.runtimeCalls}});
     anonymous(calls);

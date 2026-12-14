@@ -1,3 +1,4 @@
+import {validate} from '../dist/schemas/index.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -207,6 +208,7 @@ test('indexed order correlation survives model review and explicit approval with
   const rules=await cli('plan');
   const report=await cli('plan','--output','review.json','--compile-provider','local',
     '--compile-model','fixture','--compile-endpoint','http://127.0.0.1:'+server.address().port+'/v1');
+  assert.deepEqual(validate('journey-correlation-plan','1.0.0',report),[]);
   assert.equal(report.candidates.length,1);
   const [candidate]=report.candidates;
   assert.equal(candidate.path,'$.orders[0].id');
@@ -228,6 +230,7 @@ test('indexed order correlation survives model review and explicit approval with
   await assert.rejects(stat(join(cwd,'approved')),{code:'ENOENT'});
   await writeFile(visits,JSON.stringify(recordings(0)));
   const manifest=await approve();
+  assert.deepEqual(validate('journey-correlation-compile','1.0.0',manifest),[]);
   assert.deepEqual(manifest.ids,[candidate.id]);
   assert.equal(manifest.digest,report.digest);
   assert.deepEqual(JSON.parse(await readFile(join(cwd,'approved/correlation.lock.json'),'utf8')),manifest);

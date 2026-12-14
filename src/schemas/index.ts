@@ -1,6 +1,7 @@
 import {isNativeApiEngine} from '../journey/project.js';
 import {freeAllowanceSchemas} from './mcp-free-allowance.js';
 import {withYamlAliases} from './yaml-aliases.js';
+import {journeyOutputs} from './journey-output.js';
 import {journeyContracts, runtimeAssertion} from './journey.js';
 import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
 import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
@@ -296,6 +297,12 @@ for(const {kind,schema,changes,version} of journeyContracts) {
     producers:kind==='project'?['editor','cli']:['cli','sdk'],consumers:['cli','sdk','mcp'],
     schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),changes});
 }
+for(const [id,[command,shape]] of Object.entries(journeyOutputs)){
+  const schema={...z.toJSONSchema(shape),$id:'urn:miniperf:'+id+':1.0.0'};
+  entries.push({id,version:'1.0.0',owner:'miniperf',producers:[command+' CLI'],consumers:['local automation'],
+    schema,digest:'sha256:'+createHash('sha256').update(JSON.stringify(schema)).digest('hex'),
+    changes:'Initial '+command+' JSON output.'});
+}
 export const catalog = freeze(entries);
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 ajv.addFormat('uuid', (value:string)=>z.uuid().safeParse(value).success);
@@ -402,13 +409,20 @@ export function inferVersion(id: string, value: unknown): Version {
   if (id.startsWith('mcp-cloud-') || id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
-  if(id==='journey-project'||id==='journey-lock'||id==='journey-bundle')return minimumVersion(id,value);
+  if(Object.hasOwn(journeyOutputs,id)||id==='journey-project'||id==='journey-lock'||id==='journey-bundle')return minimumVersion(id,value);
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
   if (id !== 'error-body-item') { entryFor(id, '1.0.0'); if (id.startsWith('scenario-') && (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1)) throw new Error('Unsupported scenario wire version'); return '1.0.0'; }
   if (!value || typeof value !== 'object' || (value as Record<string, unknown>).schema_version !== 1) throw new Error('Unsupported evidence wire version');
   return minimumVersion(id, value);
 }
 export function minimumVersion(id: string, value: unknown): Version {
+  if(Object.hasOwn(journeyOutputs,id)){
+    const numeric=id.startsWith('journey-correlation-');
+    if(!value||typeof value!=='object'||Array.isArray(value)||
+      (numeric? !('version' in value)||value.version!==1 : !('schemaVersion' in value)||value.schemaVersion!=='1.0.0'))
+      throw Error('Unsupported '+id+' version');
+    return '1.0.0';
+  }
   if (id.startsWith('mcp-cloud-') && value && typeof value === 'object' && 'schemaVersion' in value) {
     if (typeof value.schemaVersion !== 'string') throw new Error('Unsupported MCP cloud schema version');
     return entryFor(id, value.schemaVersion).version;

@@ -1,3 +1,4 @@
+import {validate} from '../dist/schemas/index.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -231,6 +232,7 @@ live('reviewable page suggestions round-trip into native actions without modifyi
   await assert.rejects(cli('--suggest-pages'),/--json/);
   assert.equal(traffic.length,0);
   const preview=JSON.parse((await cli('--suggest-pages','--json')).stdout);
+  assert.deepEqual(validate('journey-compile','1.0.0',preview),[]);
   const page={match:{url:origin+'/items/*',title:'Book \\* club'},elements:{reserve:{role:'button',name:'Reserve'}}};
   assert.deepEqual(preview.suggestions,[{scenario:'shop',path:'steps[1]',page}]);
   assert.equal(await readFile(file,'utf8'),original);
