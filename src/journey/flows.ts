@@ -33,7 +33,6 @@ export interface FlowSource { file: string; path: string; calls: string[] }
 const record = (value:unknown):value is Fields => value !== null && typeof value === 'object' && !Array.isArray(value);
 const own = (obj:Fields,key:string) => Object.hasOwn(obj,key) ? obj[key] : undefined;
 const identifier = /^[A-Za-z_]\w*$/;
-const token = /(?<!\$)\$\{([A-Za-z_]\w*)\}/g;
 const limit = 1024 * 1024;
 
 function strings(value:unknown, label:string):string[] {
@@ -131,25 +130,25 @@ function destinations(steps:unknown, outputs?:Record<string,string>) {
   return writes;
 }
 
-function bind(value:unknown, args:Fields, outputs:Record<string,string>, charge?:(value:string)=>void):unknown {
+function bind(value:unknown, read:(name:string)=>unknown, outputs:Record<string,string>, charge?:(value:string)=>void):unknown {
   if (typeof value === 'string') {
     const whole = /^\$\{([A-Za-z_]\w*)\}$/.exec(value);
-    if (whole && Object.hasOwn(args,whole[1])) {
-      const bound=args[whole[1]];
+    const bound=whole ? read(whole[1]) : undefined;
+    if (bound!==undefined) {
       charge?.(typeof bound==='string'?bound:JSON.stringify(bound));
       return bound;
     }
     charge?.(value);
     return value.replace(/(?<!\$)\$\{([A-Za-z_]\w*)(\.[^{}]+)?\}/g,(match,key,suffix)=>{
-      if (Object.hasOwn(outputs,key)) return '${'+outputs[key]+(suffix??'')+'}';
-      if (suffix || !Object.hasOwn(args,key)) return match;
-      if (typeof args[key]==='object') throw Error(`Cannot interpolate structured parameter ${key}`);
-      charge?.(String(args[key]));
-      return String(args[key]);
+      const arg=suffix ? undefined : read(key);
+      if (arg===undefined) return Object.hasOwn(outputs,key) ? '${'+outputs[key]+(suffix??'')+'}' : match;
+      if (typeof arg==='object') throw Error(`Cannot interpolate structured parameter ${key}`);
+      charge?.(String(arg));
+      return String(arg);
     });
   }
-  if (Array.isArray(value)) return value.map(v=>bind(v,args,outputs,charge));
-  if (record(value)) return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,bind(v,args,outputs,charge)]));
+  if (Array.isArray(value)) return value.map(v=>bind(v,read,outputs,charge));
+  if (record(value)) return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,bind(v,read,outputs,charge)]));
   return value;
 }
 
@@ -177,27 +176,15 @@ function checkDirectivePaths(authored:unknown,bound:unknown){
   }
 }
 
-function parameters(flow:Fields, inputs:unknown):Fields {
+// A caller supplies reads until a step writes that name. After only a possible
+// write, the fallback must be the same runtime variable so either path works.
+type Writes=Map<string,'definite'|'possible'>;
+function bindFlow(flow:Fields, inputs:unknown, outputs:Record<string,string>, charge?:(value:string)=>void) {
   if (!record(inputs)) throw Error('with must be a parameter mapping');
   const declarations = flow.parameters ?? {};
   if (!record(declarations)) throw Error('parameters must be a mapping');
-  const specs:Fields = Object.create(null);
-  const writes = destinations(flow.steps);
-  function visit(v:unknown) {
-    if (typeof v==='string') {
-      for (const [,name] of v.matchAll(token)) specs[name]='inferred';
-    } else if (Array.isArray(v)) v.forEach(visit);
-    else if (record(v)) {
-      Object.values(v).forEach(visit);
-    }
-  }
-  visit(flow.steps);
-  for (const name of writes) delete specs[name];
-  Object.assign(specs,declarations);
-  for (const name of Object.keys(inputs)) {
-    if (!Object.hasOwn(specs,name)) throw Error(`Unknown parameter ${name}`);
-  }
-  return Object.fromEntries(Object.entries(specs).map(([name,spec])=>{
+  const args:Fields=Object.create(null);
+  const parameter=(name:string,spec:unknown)=>{
     const type = record(spec) ? spec.type : spec;
     if (!identifier.test(name) || !['inferred','string','number','boolean','secret'].includes(String(type))) {
       throw Error(`Invalid parameter declaration ${name}`);
@@ -209,8 +196,62 @@ function parameters(flow:Fields, inputs:unknown):Fields {
     if (type !== 'inferred' && (type==='secret' ? !secret : secret || (!ref && typeof value!==type))) {
       throw Error(`Invalid parameter ${name}, expected ${type}`);
     }
-    return [name,value];
-  }));
+    args[name]=value;
+  }
+  for(const [name,spec] of Object.entries(declarations)) parameter(name,spec);
+
+  function sequence(items:unknown[],writes:Writes):unknown[] {
+    function read(name:string) {
+      if(writes.get(name)==='definite') return undefined;
+      if(!Object.hasOwn(args,name)) parameter(name,'inferred');
+      if(writes.has(name)){
+        const ref='${'+(own(outputs,name)??name)+'}';
+        if(args[name]!==ref) throw Error(`Conditional write to ${name}: initialize and pass ${ref} as the fallback`);
+      }
+      return args[name];
+    }
+    return items.map(item=>{
+      if(!record(item)) return bind(item,read,outputs,charge);
+      const head={...item};
+      for(const field of ['steps','do','then','else']) if(Array.isArray(item[field])) head[field]=undefined;
+      const saved=destinations([head],outputs);
+      const result=bind(head,read,outputs,charge) as Fields;
+      for(const name of saved) writes.set(name,'definite');
+      if(Array.isArray(item.then)||Array.isArray(item.else)){
+        const yes=new Map(writes),no=new Map(writes);
+        if(Array.isArray(item.then)) result.then=sequence(item.then,yes);
+        if(Array.isArray(item.else)) result.else=sequence(item.else,no);
+        for(const name of new Set([...yes.keys(),...no.keys()]))
+          writes.set(name,yes.get(name)==='definite'&&no.get(name)==='definite'?'definite':'possible');
+      }
+      for(const field of ['steps','do']){
+        const body=item[field];
+        if(!Array.isArray(body)) continue;
+        if(item.repeat===undefined && item['for-each']===undefined){
+          result[field]=sequence(body,writes);
+          continue;
+        }
+        const each=result['for-each'];
+        const count=Array.isArray(each)?each.length:typeof result.repeat==='number'?result.repeat:undefined;
+        const inner=new Map(writes);
+        // Later iterations can read an earlier iteration's result.
+        if(count===undefined||count>1)
+          for(const name of destinations(body)) if(!inner.has(name)) inner.set(name,'possible');
+        const temporary=[result.index,each!==undefined?result.as??'item':undefined];
+        for(const name of temporary) if(typeof name==='string') inner.set(name,'definite');
+        if(record(result.counter)&&typeof result.counter.name==='string') inner.set(result.counter.name,'definite');
+        result[field]=sequence(body,inner);
+        if(count!==0) for(const [name,status] of inner){
+          if(!temporary.includes(name)&&writes.get(name)!=='definite')
+            writes.set(name,count===undefined?'possible':status);
+        }
+      }
+      return result;
+    });
+  }
+  const steps=sequence(structuredClone(flow.steps) as unknown[],new Map());
+  for(const name of Object.keys(inputs)) if(!Object.hasOwn(args,name)) throw Error(`Unknown parameter ${name}`);
+  return steps;
 }
 
 function dependencyReader(root:string,options:FlowOptions){
@@ -461,16 +502,12 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
           if (stack.length > 5) throw Error('Flow nesting exceeds 5 calls below the root: '+calls.join(' -> '));
           const flow=document(key,'flow');
           if (!Array.isArray(flow.steps) || !flow.steps.length) throw Error(`Empty steps in ${key}`);
-          let args:Fields;
-          try { args=parameters(flow,step.with??{}); }
+          let bound:unknown[];
+          try { bound=bindFlow(flow,step.with??{},aliases(flow,step.save),charge); }
           catch(error) { throw Error(`${key}: ${(error as Error).message}`); }
           const chosen=choose(choose(mode,flow.mode,'flow'),step.mode,'call');
           const inherited=[...directives,...guidance(flow,key,'flow'),...guidance(step,file,'call')];
-          const outputs=aliases(flow,step.save);
-          const authored=structuredClone(flow.steps);
-          destinations(authored,outputs);
-          const bound=bind(authored,args,outputs,charge) as unknown[];
-          checkDirectivePaths(authored,bound);
+          checkDirectivePaths(flow.steps,bound);
           if(options.nativeApi&&step.id!==undefined&&(typeof step.id!=='string'||!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(step.id)))throw Error('Invalid flow call id');
           const generated=options.nativeApi?'call-'+(offset+result.length+1):output;
           const children=walk(bound,key,calls,inherited,chosen,'steps',dst,offset+result.length,prefix+(step.id??generated)+'.');

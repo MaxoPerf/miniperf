@@ -46,6 +46,7 @@ export interface CompileOptions {
   dependencies?: unknown;
   /** Resolved project-relative dependency paths and their content digests. */
   dependencyHashes?: Record<string,string>;
+  dependencyTrace?: ReturnType<typeof compilationInputs>['dependencyTrace'];
 }
 
 export {actions};
@@ -59,19 +60,22 @@ export function lockPath(file:string): string {
   return join(dir,name+'.lock.yaml');
 }
 
-function readLock(path:string): Lock {
+function readLock(path:string,preserveOrder=false): Lock {
   let fd;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > 4_194_304) throw Error();
-    const lock = lockSchema.parse(parse(readFileSync(fd,'utf8'),{maxAliasCount:0}));
+    const raw = parse(readFileSync(fd,'utf8'),{maxAliasCount:0});
+    const lock = lockSchema.parse(raw);
     for (const {steps:active,inactive=[]} of Object.values(lock.scenarios)) {
       const steps=[...active,...inactive];
       if (new Set(steps.map(step=>step.id)).size !== steps.length ||
           steps.some(step=>step.outputHash !== hash(step.answer?[step.actions,step.answer]:step.actions)||!!step.answer&&step.provider!=='live')) throw Error();
     }
-    return lock;
+    // Validation normalizes field order. Keep untouched scenarios in their
+    // original order when serializing, without changing execution semantics.
+    return preserveOrder&&isDeepStrictEqual(raw,lock)?raw:lock;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {version:1,compiler,scenarios:{}};
     throw Error('Invalid compilation lock. Restore a reviewed version or remove it and recompile.');
@@ -110,7 +114,7 @@ export function beginCompilation(file:string) {
     }
   }
   return {
-    file,before,checkSource,
+    file,before,checkSource,sourceText:()=>source.toString('utf8'),
     select(name:string){
       selected.add(name);
       checkSource();
@@ -121,7 +125,7 @@ export function beginCompilation(file:string) {
     commit(){
       checkSource();
       if(!staged.size) return;
-      const latest=readLock(path);
+      const latest=readLock(path,true);
       if(latest.compiler!==compiler) throw Error('Incompatible compilation lock version');
       let changed=false;
       for(const [name,next] of staged){
@@ -350,8 +354,9 @@ function dependencyDrift(before:Record<string,string>, after:Record<string,strin
     removed:Object.keys(before).filter(k=>!Object.hasOwn(after,k)),
     changed:Object.keys(after).filter(k=>Object.hasOwn(before,k) && before[k]!==after[k])
   };
-  return Object.entries(changes).filter(([,paths])=>paths.length)
+  const message=Object.entries(changes).filter(([,paths])=>paths.length)
     .map(([kind,paths])=>kind+' '+paths.sort().join(', ')).join('; ');
+  return {message,paths:Object.values(changes).flat()};
 }
 
 function sourceBase(name:string,mode:string|undefined,dependencies:unknown,hashes:Record<string,string>){
@@ -418,9 +423,17 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     throw Error(name+': invalid dependency hashes');
   }
   const pinned = dependencies.length > 0;
-  if (frozen) {
-    const drift = dependencyDrift(previous?.dependencyHashes??{},dependencyHashes);
-    if (drift) throw Error(name+': frozen compilation lock '+(previous?'dependency drift':'missing')+' ('+drift+'). Recompile the project first.');
+  const oldHashes=previous?.dependencyHashes??{};
+  const drift=dependencyDrift(oldHashes,dependencyHashes);
+  const affected=new Set<string>();
+  for(const key of drift.paths){
+    const paths=options.dependencyTrace?.uses.get(key);
+    if(!paths?.size)affected.add('');
+    else for(const path of paths)affected.add(path);
+  }
+  if(frozen&&drift.message){
+    const locations=options.dependencyTrace?.locate(affected,session.sourceText())??'';
+    throw Error(name+': frozen compilation lock '+(previous?'dependency drift':'missing')+' ('+drift.message+').'+locations+' Recompile the project first.');
   }
   // Keep the original fingerprint for existing projects with no pinned dependencies.
   const base = sourceBase(name,options.mode,options.dependencies,dependencyHashes);
@@ -432,6 +445,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   const prior = new Map([...(previous?.steps??[]),...(previous?.inactive??[])].map(item => [item.id,item]));
   const ids = new Set<string>();
   let prefix = base;
+  // Replay the old fingerprint in parallel only up to the first changed
+  // dependency. Every reused action still has to match the complete old
+  // input and output chain. Write the new v1 hashes even for cached entries.
+  let oldPrefix=previous&&affected.size&&!affected.has('')?
+    sourceBase(name,options.mode,options.dependencies,oldHashes):undefined;
+  function extend(value:unknown){
+    prefix=hash([prefix,value]);
+    if(oldPrefix)oldPrefix=hash([oldPrefix,value]);
+  }
   let hasAi = false;
 
   // The lock hashes source order, even when the browser visits branches in another
@@ -442,7 +464,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     while(cursor<chain.length && chain[cursor]()) cursor++;
   }
   function append(value:unknown){
-    chain.push(()=>{prefix=hash([prefix,value]);return true;});
+    chain.push(()=>{extend(value);return true;});
   }
   type Action=Record<string,unknown>;
   const jobs=new Map<string,(execute:boolean)=>Promise<void>>();
@@ -456,6 +478,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       if (stopped) break;
       signal.throwIfAborted();
       const pathId = parent+'['+index+']';
+      if(affected.has(pathId))chain.push(()=>{oldPrefix=undefined;return true;});
       stopped = target?.path === pathId;
       const where = name+'.'+pathId;
       if(target&&options.live) selectedPaths.add(pathId);
@@ -488,8 +511,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const id = step.id ?? pathId;
       if (typeof id !== 'string' || !id || ids.has(id)) throw Error(where+': invalid or duplicate AI step id');
       ids.add(id);
-      let inputHash:string|undefined;
-      chain.push(()=>{inputHash=prefix=hash([prefix,step]);return true;});
+      let inputHash:string|undefined,oldInputHash:string|undefined;
+      chain.push(()=>{extend(step);inputHash=prefix;oldInputHash=oldPrefix;return true;});
       if(Array.isArray(ai.tools)&&ai.tools.some(t=>typeof t!=='string'))runtimeTools(ai.tools,mode);
       const form=authorizedForm(ai,mode,!!options.live,where);
       const sequence=actionSequence(ai,mode,where);
@@ -552,7 +575,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       chain.push(()=>{
         if(!resolvedEntry)return false;
         entries.push({...resolvedEntry,sourceHash:inputHash!});
-        prefix=hash([prefix,resolvedEntry.outputHash]);
+        extend(resolvedEntry.outputHash);
         return true;
       });
       const validateResult=(output:unknown)=>{
@@ -563,7 +586,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         }
         return validate(output,instruction,where,form);
       };
-      const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached?.sourceHash === inputHash;
+      const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached &&
+        (cached.sourceHash===inputHash||cached.sourceHash===oldInputHash);
       const prepare=async(execute:boolean)=>{
         let compiled:Entry;
         const reuse = cached && reusable();
@@ -638,7 +662,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
              resolved.slice(1).some(step=>!('assertText' in step))))
             throw Error(where+': expected one live target');
           progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
-          compiled = {id,sourceHash:inputHash??'',provider:provenance,outputHash:hash(answer?[resolved,answer]:resolved),actions:resolved,...(answer?{answer}:{})};
+          compiled = {id,sourceHash:inputHash??'',outputHash:hash(answer?[resolved,answer]:resolved),provider:provenance,actions:resolved,...(answer?{answer}:{})};
         }
         const generated=compiled.provider!=='native'&&compiled.provider!=='live';
         if(compiled.provider==='live'){

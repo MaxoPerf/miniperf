@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import {executeProject} from '../dist/journey/engine.js';
+import {readProject} from '../dist/journey/project.js';
 import {matchElements} from '../dist/journey/page-suggestions.js';
 import { expandFlows, resolveFlows, reviewMaps } from '../dist/journey/flows.js';
 
@@ -198,4 +200,84 @@ elements:
   assert.deepEqual(review('https://store.example/items/99/detail'),[]);
   assert.throws(()=>reviewMaps(root,pages,{},false),/Invalid YAML/);
   assert.throws(()=>reviewMaps(root,{bad:'../other.yaml'},{},false),/outside project/);
+});
+
+// Bug: a write anywhere in a flow used to hide every input of the same name.
+// Fix: read a step's inputs before applying only the writes guaranteed on its path.
+test('same-step extraction and later writes consume the input once and then use the runtime output',t=>{
+  const root=project(t,{'flows/order.yaml':JSON.stringify({outputs:['order'],steps:[
+    {go:'https://shop.example/${order}'},
+    {transaction:'create',steps:[
+      {request:{url:'https://shop.example/${order}',headers:{prior:'${order}'},extract:{order:'$.id'}}}
+    ]},
+    {request:{url:'https://shop.example/${order}',headers:{current:'${order}'}}}
+  ]})});
+  const call={use:'order',save:'purchase'};
+  assert.throws(()=>expandFlows([call],root),/order.yaml: Missing parameter order/);
+  const steps=expandFlows([{...call,with:{order:'seed'}}],root);
+  assert.equal(steps[0].go,'https://shop.example/seed');
+  assert.deepEqual(steps[1].steps[0].request,{url:'https://shop.example/seed',headers:{prior:'seed'},extract:{purchase:'$.id'}});
+  assert.deepEqual(steps[2].request,{url:'https://shop.example/${purchase}',headers:{current:'${purchase}'}});
+});
+
+test('each branch sees its own writes, only common writes are guaranteed after the branch',t=>{
+  const root=project(t,{'flows/split.yaml':JSON.stringify({steps:[
+    {if:'${flag}',then:[{call:'shop.read',save:'order'},{ai:'Check ${order}'}],
+      else:[{ai:'Check ${order}'},{call:'shop.default',save:'order'}]},
+    {ai:'Confirm ${order}'}
+  ]})});
+  const call={use:'split',with:{flag:true}};
+  assert.throws(()=>expandFlows([call],root),/Missing parameter order/);
+  const [branch,last]=expandFlows([{...call,with:{flag:true,order:'before'}}],root);
+  assert.equal(branch.then[1].ai,'Check ${order}');
+  assert.equal(branch.else[0].ai,'Check before');
+  assert.equal(last.ai,'Confirm ${order}');
+});
+
+test('partial writes require a runtime fallback, including possibly empty loops',t=>{
+  for(const control of [
+    {if:'${user.id}',then:[{call:'shop.read',save:'order'}]},
+    {'for-each':'${user.cart}',do:[{call:'shop.read',save:'order'}]},
+    {repeat:0,steps:[{call:'shop.read',save:'order'}]}
+  ]){
+    const root=project(t,{'flows/maybe.yaml':JSON.stringify({outputs:['order'],steps:[control,{go:'https://shop.example/${order}'}]})});
+    const call={use:'maybe',save:'purchase'};
+    assert.throws(()=>expandFlows([call],root),/Missing parameter order/);
+    const replay=expandFlows([{...call,with:{order:'${purchase}'}}],root);
+    assert.equal(replay[1].go,'https://shop.example/${purchase}');
+    if(control.repeat!==0)assert.throws(()=>expandFlows([{...call,with:{order:'PRIVATE'}}],root),
+      e=>/conditional write.*order.*\$\{purchase\}/i.test(e.message)&&!e.message.includes('PRIVATE'));
+  }
+});
+
+test('loop item and index shadow inputs only inside the loop, and repeated reads can see prior writes',t=>{
+  const root=project(t,{'flows/items.yaml':JSON.stringify({steps:[
+    {'for-each':['a','b'],index:'i',steps:[{ai:'Check ${item} at ${i}'}]},
+    {ai:'Check ${item}'},
+    {repeat:2,do:[{request:{url:'https://shop.example/${last}',extract:{last:'$.id'}}}]}
+  ]})});
+  const call={use:'items',with:{item:'outside'}};
+  assert.throws(()=>expandFlows([call],root),/Missing parameter last/);
+  assert.throws(()=>expandFlows([{...call,with:{...call.with,last:'old'}}],root),/conditional write.*last/i);
+  const steps=expandFlows([{...call,with:{...call.with,last:'${last}'}}],root);
+  assert.equal(steps[0].steps[0].ai,'Check ${item} at ${i}');
+  assert.equal(steps[1].ai,'Check outside');
+  assert.equal(steps[2].do[0].request.url,'https://shop.example/${last}');
+});
+
+test('executing a flow keeps the caller fallback on a skipped branch and the saved value on a taken one',async t=>{
+  const root=project(t,{
+    'flows/choose.yaml':JSON.stringify({outputs:['value'],steps:[
+      {if:'${take}',then:[{increment:{name:'shared.total',by:1},save:'value'}]},
+      {assert:{actual:'${value}',equals:'${expected}'},label:'chosen'}
+    ]}),
+    'test.yaml':JSON.stringify({variables:{result:42},scenarios:{shop:{steps:[
+      {use:'choose',save:'result',with:{take:false,value:'${result}',expected:42}},
+      {use:'choose',save:'result',with:{take:true,value:'${result}',expected:1}}
+    ]}}})
+  });
+  const samples=[];
+  const result=await executeProject(readProject(join(root,'test.yaml')),{directory:join(root,'results'),signal:t.signal,sample:s=>samples.push(s)});
+  assert.equal(result.completed,1);
+  assert.deepEqual(samples.filter(s=>s.stepLabel==='chosen').map(s=>s.outcome),['passed','passed']);
 });

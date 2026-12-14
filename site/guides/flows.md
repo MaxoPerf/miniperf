@@ -101,6 +101,21 @@ miniperf run examples/journey/outputs.yaml --frozen --plain
 
 Expect three successful requests in one iteration. The last request goes to `/books/17` with `X-Catalog-Format: application/json`. When a value is missing, trace the extraction name, each flow’s `outputs` list and the caller’s `save` mapping in order. Stop the server with Ctrl+C.
 
+## Read an input before the flow writes it
+
+A flow can read a value, then replace it. Pass the initial value with `with`. Once all branches have assigned the value, later steps use the result. If only one branch assigns it, or a loop could be empty, point the input at an initialized variable so either path has a value.
+
+For example, suppose `flows/maybe.yaml` declares `outputs: [order]` and updates `order` only when the cart changes. The caller has already extracted a `purchase` ID. Use the same variable for the fallback and the result.
+
+```yaml
+- use: maybe
+  with:
+    order: '${purchase}'  # Keep the prior ID when the branch is skipped.
+  save: purchase          # Replace it when the flow returns a new ID.
+```
+
+A literal fallback could hide a new ID. MiniPerf rejects that ambiguous binding and suggests the variable to use.
+
 ## Pin the reviewed files
 
 A snapshot preserves the shared source files a scenario uses. A lock records the compiled actions. Pinning changes the project, so try this on a working copy. Review the proposed contents of `reserve.yaml` and `style.md` before applying.
@@ -118,3 +133,9 @@ miniperf plan examples/journey/guidance.yaml --scenario reader --explain
 ```
 
 Keep the updated YAML, lock and referenced `flow-snapshots` directory together. Later, to take a wording fix alone, preview with `--only style.md --show-source`. Repeat `--only style.md` when applying with the new revision. Recompile the scenario. The reservation flow stays on its reviewed copy even if the upstream file changed.
+
+## Check which action needs recompilation
+
+Run with `--frozen` before updating the lock. A changed shared file stops the run before traffic. For dependencies that MiniPerf can trace, the diagnostic includes the affected scenario, step and source position. Check the named file and the caller before recompiling. A dependency without a known consumer requires a conservative refresh.
+
+Recompile the affected scenario with `--changed` and inspect the lock diff. Earlier actions can keep their reviewed output if their inputs are unchanged. Recheck the frozen run and commit the source and lock together.

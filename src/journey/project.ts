@@ -38,6 +38,7 @@ export function isNativeApiEngine(value:unknown):value is NativeApiEngine {
 export interface Journey {
   driver?:NativeApiEngine;
   loopFiles?:LoopFiles;
+  sources?:ReturnType<typeof resolveFlows>['sources'];
   runtimeNodes?:Map<object,import('./runtime-step.js').RuntimeNode>;
   name:string; executor:string; scenarioId?:string; flowPins:Pins; pageUses?:ReturnType<typeof resolveFlows>['pageUses']; otherFiles?:Set<string>; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
 }
@@ -111,7 +112,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     }
     const snapshot=typeof upstream==='object'?{pins:upstream,hashes:{}}:
       !upstream&&scenario.flowSnapshot!==undefined?readSnapshot(root,scenario.flowSnapshot):undefined;
-    const {steps,pins,resolution,pageUses,otherFiles}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
+    const {steps,pins,sources,resolution,pageUses,otherFiles}=resolveFlows(list(scenario.steps,name+'.steps'),root,{
       pins:snapshot?.pins,frozen:!!snapshot,...layer(project),workspace:layer(workspace),scenario:layer(scenario),temporary,
       pages:project.pages as Record<string,string>|undefined
     });
@@ -136,7 +137,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       channels.add(normalized==='edge'?'msedge':normalized);
     }
     if(!channels.size||channels.size!==browsers.length) throw new BrowserSelectionError('Expected distinct browser names. Choose Edge or msedge once.');
-    plans.push({...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
+    plans.push({...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
   }
   if(!plans.length) throw Error('No matching execution');
   return {project,root,plans,file,dependencies};

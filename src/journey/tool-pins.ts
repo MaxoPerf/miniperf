@@ -78,39 +78,43 @@ function localImports(file:string,text:string) {
   return imports;
 }
 
-export function referencedToolNamespaces(project:Fields,scenario:Fields,steps:unknown[]) {
+export function referencedToolNamespaces(project:Fields,scenario:Fields,steps:unknown[],first?:Map<string,string>) {
   const names=new Set<string>();
   const visited=new WeakSet<object>();
-  function add(name:unknown) {
+  function add(name:unknown,path:string) {
     if(typeof name!=='string'||!name.includes('.')||name.startsWith('.')||name.endsWith('.')) throw Error('Expected namespace.method tool reference');
     const namespace=name.split('.')[0];
     if(namespace.includes('/')||namespace.includes('\\')) throw Error('Invalid tool namespace');
+    if(!names.has(namespace))first?.set(namespace,path);
     names.add(namespace);
   }
-  function hooks(value:unknown) {
-    if(record(value)) for(const entries of Object.values(value)) visit(entries);
+  function hooks(value:unknown,path='') {
+    if(record(value)) for(const entries of Object.values(value)) visit(entries,'',path);
   }
-  function visit(items:unknown) {
+  function visit(items:unknown,parent:string,owner?:string) {
     if(!Array.isArray(items)||visited.has(items)) return;
     visited.add(items);
-    for(const step of items) {
+    for(const [index,step] of items.entries()) {
+      const path=owner??parent+'['+index+']';
       if(!record(step)) continue;
-      if(Object.hasOwn(step,'call')) add(step.call);
-      if(record(step.ai)&&Array.isArray(step.ai.tools)) for(const tool of step.ai.tools) add(record(tool)?tool.call:tool);
-      hooks(step.hooks);
-      for(const field of ['steps','do','then','else']) visit(step[field]);
+      if(Object.hasOwn(step,'call')) add(step.call,path);
+      if(record(step.ai)&&Array.isArray(step.ai.tools)) for(const tool of step.ai.tools) add(record(tool)?tool.call:tool,path);
+      hooks(step.hooks,path);
+      for(const field of ['steps','then','else','do']) visit(step[field],path+'.'+field,owner);
     }
   }
   hooks(project.hooks);
   hooks(scenario.hooks);
-  visit(steps);
+  visit(steps,'steps');
   return names;
 }
 
 /** Snapshot only the expanded scenario. No imports, subprocesses or network discovery. */
-export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknown[]):Record<string,string> {
+export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknown[],use?:(key:string,path:string)=>void):Record<string,string> {
   const base=realpathSync(root);
   const pins=new Map<string,string>();
+  const first=new Map<string,string>();
+  let owner='';
   function inside(file:string) {
     const path=relative(base,file);
     return path!=='..'&&!path.startsWith('..'+sep)&&!isAbsolute(path);
@@ -127,6 +131,7 @@ export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknow
     const manifest=kind==='manifest';
     const asModule=kind==='module'?!/\.(?:json|node|wasm)$/i.test(target):isScript.test(target);
     const inspect=!manifest&&asModule&&!inspected.has(target);
+    use?.(key,owner);
     if(!inspect&&!manifest&&pins.has(key)) return;
     const {digest,text}=fileHash(target,inspect||manifest);
     if(pins.has(key)&&pins.get(key)!==digest) throw Error('Dependency changed');
@@ -186,7 +191,11 @@ export function toolPins(root:string,project:Fields,scenario:Fields,steps:unknow
       if(!isAbsolute(arg)||inside(arg)) pin(arg,script&&node?'module':'auto');
     }
   }
-  for(const name of referencedToolNamespaces(project,scenario,steps)) {
+  // Namespaces are visited in source order. The first importer also owns
+  // dependencies shared through the transitive module cache.
+  for(const name of referencedToolNamespaces(project,scenario,steps,first)) {
+    owner=first.get(name)!;
+    use?.('@tool/'+name,owner);
     const raw=own(project.tools,name);
     const tool=typeof raw==='string'?{module:raw}:raw;
     if(!record(tool)) throw Error('Missing tool declaration for '+name);
