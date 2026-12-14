@@ -764,6 +764,7 @@ modules:
 execution:
   - executor: jmeter
     scenario: terminal
+    concurrency: 1
     iterations: 1
 scenarios:
   terminal:
@@ -812,7 +813,17 @@ console.log('127.0.0.1:' + server.port)"
 
 Copy the printed address to `rteServer`, set both profile values from the table and rerun with a fresh output directory. Both fixtures support the same `READY` and `ACCEPTED` checks. Stop each fixture with Ctrl+C. These checks cover synthetic screens on loopback. For another endpoint, verify its transport and terminal model and adapt the waits to its actual screens. Always specify `ssl`. Keep credentials out of terminal logs.
 
-The equivalent kebab-case keys such as `rte-config`, `terminal-type` and `attention-key` remain valid. Pick one spelling per key. Existing `fields: []` works for ENTER. For an offline installation check, set `modules.jmeter.plugins: [bzm-rte=3.3.1]` and select `jmeter` in the install-checker service to verify all five cached files.
+The equivalent kebab-case keys such as `rte-config`, `terminal-type` and `attention-key` remain valid. Pick one spelling per key. Existing `fields: []` works for ENTER. For an offline installation check, use a separate local file with `modules.jmeter.plugins: [bzm-rte=3.3.1]` and select `jmeter` in the install-checker service to verify all five cached files.
+
+**Review a portable session.** Restore the `ACCEPTED` wait and keep the handler registration exactly as shown. Run the first command and substitute its full revision digest for `REVISION` in the next two. Use a fresh output filename.
+
+```sh
+miniperf project pack terminal.yaml --json
+miniperf project pack terminal.yaml --revision REVISION --output terminal.json
+miniperf project inspect terminal.json --revision REVISION --frozen --workers 1 --json
+```
+
+Look for `plan.jmeterRte: true`, one user and one iteration. These commands do not connect to the terminal. The archive contains the YAML. The local server and plugin files stay outside it. Before [managed registration](journeys.md#package-a-jmeter-terminal-session), select an authorized destination reachable by the worker, check the transport and repeat the review. Disable failed-exchange capture.
 
 ### Selenium flow markers
 

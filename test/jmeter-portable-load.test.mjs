@@ -43,13 +43,14 @@ test('portable JMeter requires fixed iterations and rejects mixed execution inpu
     { 'live-control': {} }, { distributed: ['localhost'] }, { env: { HEAP: 'x' } },
     { moduleSettings: { plugins: ['unknown'] } }, { moduleSettings: { properties: { 'summariser.name': 'x' } } },
   ]) await assert.rejects(prepare(fields), /Portable JMeter/);
+  await assert.rejects(prepare({ moduleSettings: { 'protocol-handlers': { rte: 'custom' } } }), /Portable JMeter/);
   await assert.rejects(prepare({ moduleSettings: { cmdline: '-X' } }), /Unsupported jmeter module options/);
   await assert.rejects(prepare({ 'load-source': 'yaml' }), /Unsupported execution options/);
   for (const fields of [
     { script: 'else.jmx' }, { requests: ['/other'] }, { properties: {} }, { timeout: '5s' },
     { steps: [...input.steps, { id: 'unsupported', ai: 'check' }] },
   ]) await assert.rejects(prepare({ scenario: { ...input, ...fields } }));
-  await prepare({ scenario: { steps: [{ id: 'simple', request: { method: 'GET', url: 'http://127.0.0.1:1/', status: 200 } }] } });
+  await prepare({ moduleSettings: { 'protocol-handlers': { rte: 'rte' } }, scenario: { steps: [{ id: 'simple', request: { method: 'GET', url: 'http://127.0.0.1:1/', status: 200 } }] } });
   const dir = (await readdir(artifactsDir)).find(name => name.startsWith('jmeter-'));
   assert.deepEqual(await readdir(join(artifactsDir, dir)), ['main.jmx']);
 });

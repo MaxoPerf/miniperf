@@ -218,3 +218,20 @@ test('version probe extracts a pinned version from a variable banner', async t =
   assert.equal((await installTool(opts)).version,version);
   await assert.rejects(installTool({...opts,expectedVersion:'v0.0.0',offline:true}), /version/i);
 });
+
+test('offline plugin reads verify the digest without mutating a shared cache',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'offline-cache-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'tool.jar');
+  const bytes=Buffer.from('cached plugin');
+  const opts={sha256:createHash('sha256').update(bytes).digest('hex'),urls:[],offline:true};
+  await writeFile(file,bytes);
+  await writeFile(file+'.pending','writer');
+  assert.equal(await cachedPackageFile(file,opts),file);
+  await assert.rejects(cachedPackageFile(file,{...opts,signal:AbortSignal.abort()}),/aborted/);
+  await writeFile(file,'bad');
+  await assert.rejects(cachedPackageFile(file,opts),/missing or corrupt/);
+  await assert.rejects(cachedPackageFile(join(dir,'absent','tool.jar'),opts),/missing or corrupt/);
+  assert.deepEqual((await readdir(dir)).sort(),['tool.jar','tool.jar.pending']);
+  assert.equal(await readFile(file+'.pending','utf8'),'writer');
+});

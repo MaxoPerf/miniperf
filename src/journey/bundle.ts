@@ -14,6 +14,7 @@ import {condition} from './conditions.js';
 import {lockPath} from './compile.js';
 import {dependencyHashes,localFile} from './dependencies.js';
 import {fields,parseProject} from './project.js';
+import {validateRteScenario} from './portable-rte.js';
 
 const excluded=/^(?:\.env(?:\..*)?|\.git|\.ssh|\.aws|\.npmrc|\.netrc|node_modules|id_(?:rsa|dsa|ecdsa|ed25519)|.*\.(?:pem|key|p12|pfx|jks|keystore)|__proto__|prototype|constructor)$/i;
 const fieldPattern=String.raw`(?:\b|_)(?:authorization|(?:access|refresh|auth)?token|password|passwd|passcode|(?:client)?secret|api[-_ ]?key|cookie|private[-_ ]?key)`;
@@ -139,12 +140,13 @@ export function loadProject(source:Buffer,entry:string){
   // execution opts that syntax into the generated load format.
   const generated=scenarios.some(v=>v&&typeof v==='object'&&'steps' in v)&&
     config.execution.some((row:unknown)=>row&&typeof row==='object'&&'executor' in row&&hasPortableSteps(row.executor));
-  if(!generated&&!scenarios.some(v=>v&&typeof v==='object'&&('requests' in v||'script' in v)))return;
+  const jmeterRte=scenarios.some(v=>isObject(v)&&v.protocol==='rte');
+  if(!generated&&!jmeterRte&&!scenarios.some(v=>v&&typeof v==='object'&&('requests' in v||'script' in v)))return;
   const sources:Record<string,unknown>=config.scenarios;
   const queryData=config.execution.some((row:unknown)=>isObject(row)&&(row.executor==='locust'||row.executor==='k6')&&
     typeof row.scenario==='string'&&isObject(sources[row.scenario])&&
     ('dataSources' in (sources[row.scenario] as object)||'data-sources' in (sources[row.scenario] as object)));
-  if(generated||queryData){
+  if(generated||queryData||jmeterRte){
     const ambiguous=():never=>{throw Error('Use unambiguous portable step YAML with string keys, quoted literals and no aliases or tags.');};
     if(doc.warnings.length)ambiguous();
     visit(doc,{
@@ -158,6 +160,11 @@ export function loadProject(source:Buffer,entry:string){
     if(classic.errors.length||classic.warnings.length||!isDeepStrictEqual(config,classic.toJS({maxAliasCount:0})))ambiguous();
   }
   config=workloadKeys(config);
+  // Only the built-in RTE handler travels with the plan. Arbitrary module
+  // options could otherwise change the executable, plugins or JVM settings.
+  if(jmeterRte!==Object.hasOwn(config,'modules')||
+     (jmeterRte&&!isDeepStrictEqual(config.modules,{jmeter:{'protocol-handlers':{rte:'rte'}}})))
+    throw Error('Register only modules.jmeter.protocolHandlers.rte: rte and only for portable JMeter RTE scenarios.');
   const assets=new Set<string>(),names=new Set<string>();
   const invalid=():never=>{throw Error('Use named JMeter or Locust requests, portable JMeter, Locust or Gatling steps, a local k6 .js file or generated k6 requests with load-source: yaml. Set concurrency and iterations.');};
   const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -202,7 +209,7 @@ export function loadProject(source:Buffer,entry:string){
   const csvEngines=new Set<string>();
   const executions=[];
   let users=0;
-  if(!record(config.scenarios)||!Array.isArray(config.execution)||Object.keys(config).some(k=>k!=='execution'&&k!=='scenarios')||
+  if(!record(config.scenarios)||!Array.isArray(config.execution)||Object.keys(config).some(k=>k!=='execution'&&k!=='scenarios'&&k!=='modules')||
     !config.execution.length||config.execution.length>100)return invalid();
   for(const row of config.execution){
     const name=row?.scenario;
@@ -219,6 +226,17 @@ export function loadProject(source:Buffer,entry:string){
     names.add(name);
     const scenario=config.scenarios[name];
     if(!record(scenario))return invalid();
+    // A sibling named ^terminal could delete the terminal scenario during
+    // the local configuration merge, even if the sibling uses another engine.
+    if(jmeterRte&&(/^[~^$]|\$\{|\p{Cc}/u.test(name)||['__proto__','constructor','prototype'].includes(name)))
+      throw Error('Portable RTE requires literal scenario names without configuration modifiers.');
+    if(scenario.protocol==='rte'){
+      if((row.executor!==undefined&&row.executor!=='jmeter')||row.env!==undefined||
+          row.files!==undefined||row['load-source']!==undefined)
+        throw Error('Portable RTE requires JMeter execution without files, environment or load-source overrides.');
+      validateRteScenario(scenario);
+      continue;
+    }
     if(Object.hasOwn(scenario,'steps')){
       const executor:unknown=row.executor;
       if(!hasPortableSteps(executor)||Object.keys(row).length!==4||Object.keys(scenario).length!==1||
@@ -282,7 +300,7 @@ export function loadProject(source:Buffer,entry:string){
   }
   if(names.size!==Object.keys(config.scenarios).length)invalid();
   const maxWorkers=Math.min(...executions.map(e=>e.concurrency));
-  return {assets,datasets,plan:{version:2 as const,...(csvEngines.has('Locust')?{locustCsv:true as const}:{}),
+  return {assets,datasets,plan:{version:2 as const,...(jmeterRte?{jmeterRte:true as const}:{}),...(csvEngines.has('Locust')?{locustCsv:true as const}:{}),
     ...(csvEngines.has('k6')?{k6Csv:true as const}:{}),users,maxWorkers,permissions:[],executions}};
 }
 

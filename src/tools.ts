@@ -214,6 +214,19 @@ async function download(url: string, target: string, opts: DownloadOptions, retr
 
 /** Publish a digest-pinned package in the shared cache and recover any interrupted download. */
 export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'>): Promise<string> {
+  // The offline cache may be baked into a read-only worker. A reader must
+  // never create locks, remove a writer's pending file or accept stale bytes.
+  if(opts.offline || downloadsDisabled()){
+    checkAbort(opts.signal);
+    try {
+      const actual=await digest(file);
+      checkAbort(opts.signal);
+      if(actual===opts.sha256)return file;
+    } catch(error) {
+      if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;
+    }
+    throw new PrerequisiteError('Required package file is missing or corrupt in offline cache');
+  }
   const lockPath = file + '.lock';
   const pending = file + '.pending';
   await mkdir(dirname(file), {recursive:true});
@@ -222,7 +235,6 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
     await rm(pending, {force:true});
     try { if (await digest(file) === opts.sha256) return file; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    if (opts.offline || downloadsDisabled()) throw new PrerequisiteError('Required package file is missing or corrupt in offline cache');
     let cause: unknown;
     for (const url of opts.urls) {
       try {

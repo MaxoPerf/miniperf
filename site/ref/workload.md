@@ -316,6 +316,21 @@ Register `modules.jmeter.protocolHandlers: {rte: rte}` explicitly and use `execu
 
 Use camelCase or kebab-case once per key. For example, `rteAction` and `rte-action` select the same action. Advanced JMX generation supports label and tab input, cursor, sync and silent waits, and the `extractCursorPosition` and `extractFieldPosition` extractors. The loopback sessions exercise ENTER and text waits.
 
+### Portable terminal profile
+
+Alongside `execution` and `scenarios` the root must contain exactly `modules: {jmeter: {protocolHandlers: {rte: rte}}}`. The alias `protocol-handlers` also works. Set positive integer concurrency and iterations. Omit `files`, `env` and `loadSource` for terminal executions. Use static values throughout.
+
+| Field | Portable limits |
+| --- | --- |
+| `rteServer` | DNS hostname or IPv4 address followed by a colon and port 1–65535. |
+| `rteConfig` | Include `ssl` (`NONE` or `TLS`) and `terminalType`. The only optional setting is `connectionTimeout`. |
+| `terminalType` | VT420 accepts `VT420-7`. TN3270 accepts `IBM-3278-M2` through `IBM-3278-M5`, each with optional `-E`. TN5250 accepts `IBM-3179-2` or `IBM-3477-FC`. The fixture table above shows the models exercised locally. |
+| `requests` | One CONNECT, one or more SEND_INPUT actions with `attentionKey: ENTER`, then one DISCONNECT. Omit `fields` or pass `[]` for each ENTER. Give each action a nonblank label of at most 256 characters without control characters. |
+| `waitFor.text` | Optional on CONNECT and SEND_INPUT. Include both `regex` and `timeout`. The screen text must be 1–256 literal letters, numbers, spaces or characters from `_:/-`. |
+| Timeouts | A positive integer followed by `ms`, `s` or `m`, up to five minutes. Examples include `300ms` and `4s`. |
+
+Exclude other waits, extractors, scripts and failed-exchange capture. [Pack and inspect](docs-journeys.html#package-a-jmeter-terminal-session) the frozen revision and verify `plan.jmeterRte: true` before registration on a compatible MaxoPerf deployment.
+
 ## CSV input for generated request lists
 
 For k6 or Locust, use scenario `dataSources: [books.csv]` or `data-sources: [books.csv]` beside `requests`. Each worker selects a zero-based row index using `(offset + i) % rowCount`. The two engines count `i` differently.

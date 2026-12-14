@@ -1773,6 +1773,35 @@ A JMeter mapping accepts `path`, string `delimiter` and `variableNames`, and boo
 - For local execution, start `node examples/load-lab/server.mjs` and run `npx miniperf -n examples/load-lab/k6.yaml` or `npx miniperf -n examples/load-lab/jmeter.yaml` in another terminal. Check the server log for both IDs. Stop the fixture with Ctrl+C.
 - The lab binds only to loopback. Before a remote run, change the target in `k6.js` or the JMeter request to an authorized endpoint reachable from every worker. Check the response format and local run again. Review the new revision and use a deployment that supports these assets.
 
+## Package a JMeter terminal session
+
+Use the [terminal example](executors.md#jmeter-terminal-sessions) for a one-user, one-iteration session. All three synthetic profiles can use the same portable request sequence. Choose the protocol and terminal model together.
+
+| `rteProtocol` | `rteConfig.terminalType` |
+| --- | --- |
+| `VT420` | `VT420-7` |
+| `TN3270` | `IBM-3278-M2` |
+| `TN5250` | `IBM-3179-2` |
+
+Keep exactly three root keys for this example. Alongside `execution` and `scenarios`, include this handler registration.
+
+```yaml
+modules:
+  jmeter:
+    protocolHandlers: {rte: rte} # The only portable module setting.
+```
+
+You can spell the key `protocol-handlers` instead. Keep binary paths, plugin lists and installation checks in separate local settings.
+
+- Set `executor: jmeter`, a scenario name and fixed positive integer `concurrency` and `iterations`. Use `protocol: rte` in that scenario.
+- Give `rteServer` a literal hostname or IPv4 address and port. Include only `ssl`, `terminalType` and an optional `connectionTimeout` in `rteConfig`. Choose `TLS` for a compatible encrypted endpoint or `NONE` for a plaintext fixture. Keep every value static and public.
+- Start with `CONNECT`, send one or more `SEND_INPUT` actions with `attentionKey: ENTER` and finish with `DISCONNECT`. Label each action. Omit `fields` or pass `[]`. On CONNECT or SEND_INPUT, use `waitFor: {text: {regex: READY, timeout: 2s}}` for an optional screen check. Use simple literal text and include a timeout with each wait.
+- Leave out dynamic placeholders, credentials, text entry, custom samplers, extractors and control flow. Keep failed-exchange capture off.
+
+Follow the [pack and frozen inspection commands](executors.md#jmeter-terminal-sessions). Check the revision, `plan.jmeterRte: true`, worker split and planned users before sharing. A successful local inspection confirms the archive shape. It cannot verify server reachability or worker support.
+
+For [project exchange](#exchange-projects-with-maxoperf), replace loopback with a reachable authorized target, rerun locally, then repack and inspect the new revision. Upload `terminal.yaml` under a fresh project entry name. Use a MaxoPerf release and worker image certified for this terminal profile. At [registration](#register-and-launch-a-managed-revision), select `--workers 1` for this example. Omit runtime AI, project tools, public environment bindings, workspace secrets and tunnels. Review the saved test and obtain separate launch approval before sending traffic.
+
 ## Package JMeter requests and k6 together
 
 The [mixed example](../examples/mixed-load/load.yaml) runs one user per scenario for two iterations each. JMeter reads the request list. k6 runs [purchase.js](../examples/mixed-load/purchase.js) with the target from its execution row. Both point to the local library fixture.
@@ -2079,7 +2108,7 @@ Changing the destination, revision, test, output, budget or key invalidates the 
 
 ### Register and launch a managed revision
 
-These commands require a MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with one managed region. A matching deployment can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys. The only supported project tools are [approved fixed resource reads](#approve-fixed-mcp-resource-reads). For [generated Locust requests](#package-a-generated-locust-request-list), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require a MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with one managed region. A matching deployment can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys. The only supported project tools are [approved fixed resource reads](#approve-fixed-mcp-resource-reads). For [generated Locust requests](#package-a-generated-locust-request-list) and [JMeter terminal sessions](#package-a-jmeter-terminal-session), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
 
 | Managed workload | [Public values](#register-public-environment-values) | [Workspace tunnels](#register-workspace-tunnels) | [Workspace secrets](#register-workspace-secrets) |
 | --- | --- | --- | --- |

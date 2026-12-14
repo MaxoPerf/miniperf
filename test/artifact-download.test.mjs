@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdtemp,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
@@ -39,6 +39,8 @@ test('concurrent plugin staging repairs a corrupt cache through a rate-limited m
   const source=join(root,'jmeter-plugins',sha256,plugin.file);
   const stage=(name,opts)=>stageJmeterPlugins([plugin],join(root,name),undefined,opts,{},new AbortController().signal);
   await assert.rejects(stage('cold-offline',{...settings,'downloads-disabled':true}),/offline/);
+  await assert.rejects(stat(dirname(source)),{code:'ENOENT'});
+  await mkdir(dirname(source),{recursive:true});
   await writeFile(source,'corrupt');
   await assert.rejects(stage('corrupt-offline',{...settings,'downloads-disabled':true}),/offline/);
   assert.equal(calls.length,0);

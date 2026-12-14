@@ -227,6 +227,11 @@ class NativeLoad implements LifecycleInstance {
       // These settings are injected by MiniPerf defaults. A portable plan
       // cannot use custom plugins, handlers or JMeter property overrides.
       for (const [key,value] of Object.entries(defaults.modules[this.id])) {
+        // The fixed terminal handler may be registered for a sibling scenario.
+        // Generated HTTP steps never dispatch it or install user handlers.
+        if (this.id==='jmeter' && key==='protocol-handlers' &&
+            (isDeepStrictEqual(settings[key],{rte:'rte'}) ||
+             isDeepStrictEqual(settings[key],{...mapping(value,key),rte:'rte'}))) continue;
         if (settings[key] !== undefined && !isDeepStrictEqual(settings[key],value))
           throw Error(`Portable ${name} requires the default ${name} module options`);
       }
