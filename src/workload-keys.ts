@@ -88,6 +88,7 @@ const modules:Rule={fields:{
   blazemeter:{keys:[...cloud.keys,'generate-failed-transactions','send-monitoring','send-concurrency-metric','happysocks-address']},
   'remote-pytest':bridge,'remote-selenium':bridge,'remote-jmeter':bridge,'remote-playwright':bridge,'remote-junit':bridge,
   gatling:{keys:['java-home','maven-repository','additional-classpath','miniperf-read-body-files']},
+  vegeta:cachedTool,
   k6:{keys:[...cacheKeys,'disable-native-api']},
   jmeter:{keys:[...cacheKeys,'java-path','protocol-handlers']},
   locust:pythonLoad,molotov:pythonLoad,

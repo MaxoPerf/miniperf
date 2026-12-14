@@ -27,17 +27,27 @@ test('creates verified offline package bundle and installs in a clean project', 
  const dir=await mkdtemp(join(tmpdir(),'offline-bundle-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  const bundle=join(dir,'bundle'),project=join(dir,'restored project & sdk'),sourceTools=join(dir,'source-tools'),restoredTools=join(dir,'restored-tools');await mkdir(project);await mkdir(sourceTools);await writeFile(join(sourceTools,'cache-entry'),'cached bytes');
  await writeFile(join(project,'package.json'),JSON.stringify({name:'offline-consumer',version:'1.0.0',private:true}));
- const archive=process.env.MINIPERF_NATIVE_K6_ARCHIVE;
- const manifestK6=nativeToolManifests[`k6:${process.platform}:${process.arch}`];
+ const tools=[
+   {id:'k6',archive:process.env.MINIPERF_NATIVE_K6_ARCHIVE,load:{iterations:1},version:'0.54.0'},
+   {id:'vegeta',archive:process.env.MINIPERF_NATIVE_VEGETA_ARCHIVE,load:{throughput:1,holdFor:'1s'},version:'12.13.0'},
+ ].filter(tool=>tool.archive);
  const env={...process.env,K6_NO_USAGE_REPORT:'true'};
- for(const key of Object.keys(env)) if(/^(path|miniperf_k6_path)$/i.test(key)) delete env[key];
+ for(const key of Object.keys(env)) if(/^(path|miniperf_(k6|vegeta)_path)$/i.test(key)) delete env[key];
  env.PATH=join(dir,'no-tools');
- if(archive) assert.ok((await lstat(archive)).isFile(),'Missing native k6 archive');
+ const archives=new Map();
+ for(const tool of tools){
+   assert.ok((await lstat(tool.archive)).isFile(),'Missing native '+tool.id+' archive');
+   tool.manifest=nativeToolManifests[`${tool.id}:${process.platform}:${process.arch}`];
+   assert.equal(tool.manifest.version,tool.version);
+   tool.route='/'+basename(new URL(tool.manifest.url).pathname);
+   archives.set(tool.route,tool.archive);
+ }
  const downloads=[],hits=[];
  const server=createServer((req,res)=>{
-   if(req.url==='/work'){hits.push(req.url);res.end('ok');return;}
+   if(req.url.startsWith('/work/')){hits.push(req.url);res.end('ok');return;}
    downloads.push(req.url);
-   if(archive && req.url==='/'+basename(new URL(manifestK6.url).pathname)){
+   const archive=archives.get(req.url);
+   if(archive){
      createReadStream(archive).on('error',error=>res.destroy(error)).pipe(res);
    }else{res.writeHead(404);res.end();}
  });
@@ -45,18 +55,18 @@ test('creates verified offline package bundle and installs in a clean project', 
  t.after(()=>{server.closeAllConnections();server.close()});
  const mirror='http://127.0.0.1:'+server.address().port;
  const config=join(project,'offline.json');
- const configure=async (name,cache,offline)=>writeFile(config,JSON.stringify({
-   settings:{artifactsDir:join(project,name)},modules:{
-     k6:offline?{cacheDir:cache,mirror,downloadsDisabled:true}:{'cache-dir':cache,mirror,'downloads-disabled':false},
-     'install-checker':{include:['k6','missing-check'],exclude:'missing-check',offline}},
-   execution:{executor:'k6',scenario:'sample',iterations:1},scenarios:{sample:{requests:[mirror+'/work']}}
+ const configure=async ({id,load},name,cache,offline)=>writeFile(config,JSON.stringify({
+   settings:{artifactsDir:join(project,id+'-'+name)},modules:{
+     [id]:offline?{cacheDir:cache,mirror,downloadsDisabled:true}:{'cache-dir':cache,mirror,'downloads-disabled':false},
+     'install-checker':{include:[id,'missing-check'],exclude:'missing-check',offline}},
+   execution:{executor:id,scenario:'sample',...load},scenarios:{sample:{requests:[mirror+'/work/'+id]}}
  }));
- if(archive){
-   await configure('prewarm',sourceTools,false);
-   const cold=await phase('prewarm k6',[resolve('dist/cli.js'),'-install-tools',config],{cwd:project,env});
-   assert.match(cold.stdout+cold.stderr,/k6: 0\.54\.0 \(managed\)/);
-   assert.equal(downloads.length,1);assert.equal(hits.length,0);
+ for(const tool of tools){
+   await configure(tool,'prewarm',sourceTools,false);
+   const cold=await phase('prewarm '+tool.id,[resolve('dist/cli.js'),'-install-tools',config],{cwd:project,env});
+   assert.ok((cold.stdout+cold.stderr).includes(tool.id+': '+tool.version+' (managed)'));
  }
+ assert.deepEqual(downloads,tools.map(tool=>tool.route));assert.equal(hits.length,0);
  await phase('create bundle',[script,'create',bundle,'--tool-cache',sourceTools],{cwd:resolve('.')});
  await rm(sourceTools,{force:true,recursive:true});
  // An unrelated project dependency missing from the offline bundle must not strand the tool cache.
@@ -71,21 +81,24 @@ test('creates verified offline package bundle and installs in a clean project', 
  const result=await phase('installed CLI version',[join(project,'node_modules/@maxoperf/miniperf/dist/cli.js'),'--version'],{cwd:project});
  assert.ok(result.stdout.includes('miniperf '+JSON.parse(await readFile('package.json','utf8')).version));
  assert.equal(await readFile(join(restoredTools,'cache-entry'),'utf8'),'cached bytes');
- if(archive){
+ const expectedHits=[];
+ for(const tool of tools){
+   const {id,manifest}=tool;
    const cli=join(project,'node_modules/@maxoperf/miniperf/dist/cli.js');
-   await configure('offline-check',restoredTools,true);
-   const warm=await phase('verify restored k6',[cli,'-install-tools',config],{cwd:project,env});
-   assert.match(warm.stdout+warm.stderr,/k6: 0\.54\.0 \(managed\)/);
-   assert.equal(hits.length,0);
-   await configure('artifacts',restoredTools,true);
-   await phase('native k6 loopback',[cli,'-n',config],{cwd:project,env});
-   assert.equal(hits.length,1);
-   const cached=join(restoredTools,'k6',process.platform+'-'+process.arch,manifestK6.version,manifestK6.sha256);
+   await configure(tool,'offline-check',restoredTools,true);
+   const warm=await phase('verify restored '+id,[cli,'-install-tools',config],{cwd:project,env});
+   assert.ok((warm.stdout+warm.stderr).includes(id+': '+tool.version+' (managed)'));
+   assert.deepEqual(hits,expectedHits);
+   await configure(tool,'artifacts',restoredTools,true);
+   await phase('native '+id+' loopback',[cli,'-n',config],{cwd:project,env});
+   expectedHits.push('/work/'+id);
+   assert.deepEqual(hits,expectedHits);
+   const cached=join(restoredTools,id,process.platform+'-'+process.arch,manifest.version,manifest.sha256);
    await writeFile(join(cached,'archive'),'damaged');
-   await configure('corrupt',restoredTools,true);
-   await assert.rejects(phase('reject corrupt k6 cache',[cli,'-n',config],{cwd:project,env}),
-     error=>/k6 is missing or corrupt in offline cache/i.test(error.stdout+error.stderr));
-   assert.equal(hits.length,1);assert.equal(downloads.length,1);
+   await configure(tool,'corrupt',restoredTools,true);
+   await assert.rejects(phase('reject corrupt '+id+' cache',[cli,'-n',config],{cwd:project,env}),
+     error=>new RegExp(id+' is missing or corrupt in offline cache','i').test(error.stdout+error.stderr));
+   assert.deepEqual(hits,expectedHits);assert.deepEqual(downloads,tools.map(tool=>tool.route));
  }
 
  const manifest=JSON.parse(await readFile(join(bundle,'manifest.json'),'utf8'));

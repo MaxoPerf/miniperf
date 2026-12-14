@@ -27,7 +27,7 @@ export function isFunctionalTool(name: string): name is FunctionalToolName {
 
 function stringSetting(settings: Record<string, unknown>, key: string): string | undefined {
   const value = settings[key];
-  if (value !== undefined && (typeof value !== 'string' || !value)) throw new PrerequisiteError(`${key} must be a non-empty string`);
+  if (value !== undefined && (typeof value !== 'string' || !value.trim())) throw new PrerequisiteError(`${key} must be a non-empty string`);
   return value as string | undefined;
 }
 
@@ -39,19 +39,31 @@ export function functionalCommand(executor: string, command: string, args: strin
   return { file:command, args };
 }
 
-async function probe(name: FunctionalToolName, command: string, cwd: string, signal?: AbortSignal): Promise<string> {
+// The interpreter launch path imports Robot directly from the generated driver.
+// Keep Python's -c mode from introducing a project-local robot.py ahead of it.
+const robotProbe = `import sys
+if sys.path and sys.path[0] == '':
+    del sys.path[0]
+from robot import run, __version__
+from robot.output.logger import LOGGER
+from robot.output.loglevel import LogLevel
+from robot.output.outputfile import OutputFile
+print("Robot Framework", __version__)`;
+
+async function probe(name: FunctionalToolName, command: string, cwd: string, signal?: AbortSignal, interpreter = false): Promise<string> {
   let banner: string;
   try {
-    const invocation = functionalCommand(name, command, ['--version']);
+    const invocation = functionalCommand(name, command, interpreter ? ['-c', robotProbe] : ['--version']);
     const env = name === 'pytest' || name === 'robot' ? await pythonChildEnvironment(command,cwd,process.env,signal) : process.env;
     banner = (await exec(invocation.file, invocation.args, {cwd, env, signal, timeout:10_000})).stdout;
   } catch (error) {
+    signal?.throwIfAborted();
     // Robot reserves 251 for successful help and version requests.
     const failure = error as {code?:number; stdout?:string};
-    if (name !== 'robot' || failure.code !== 251 || !failure.stdout) throw new PrerequisiteError(`Could not verify the ${name} executable`, {cause:error});
+    if (name !== 'robot' || interpreter || failure.code !== 251 || !failure.stdout) throw new PrerequisiteError(`Could not verify the ${name} executable`, {cause:error});
     banner = failure.stdout;
   }
-  const version = (name === 'robot' ? /^Robot Framework (\d+\.\d+\.\d+)\b/m : /^(?:pytest\s+)?(\d+\.\d+\.\d+)\s*$/m).exec(banner)?.[1];
+  const version = (name === 'robot' ? /^Robot Framework (\d+\.\d+(?:\.\d+)?)(?=\s|$)/m : /^(?:pytest\s+)?(\d+\.\d+\.\d+)\s*$/m).exec(banner)?.[1];
   if (!version) throw new PrerequisiteError(`Unrecognized ${name} version`);
   return version;
 }
@@ -116,11 +128,20 @@ async function installNpm(name: keyof typeof locks, options: InstallOptions): Pr
 export async function resolveFunctionalTool(name: FunctionalToolName, settings: Record<string, unknown>, workDir: string, signal?: AbortSignal, projectDir = process.cwd()) {
   const command = stringSetting(settings, 'command');
   const path = stringSetting(settings, 'path');
+  const interpreter = name === 'robot' ? stringSetting(settings, 'interpreter') : undefined;
+  if (interpreter) {
+    if (path || command) throw new PrerequisiteError('Specify one Robot interpreter, command or path');
+    const python = /[/\\]/.test(interpreter) ? resolve(projectDir,interpreter) : interpreter;
+    return {path:python, version:await probe(name,python,projectDir,signal,true), source:'configured'};
+  }
   if (path && command) throw new PrerequisiteError('Specify either command or path for the functional executor');
   const configured = path ?? process.env[`MINIPERF_${name.toUpperCase()}_PATH`];
   if (!command && configured !== undefined && !isAbsolute(configured)) throw new PrerequisiteError(`Configured ${name} path must be absolute`);
-  const existing = command ? (command.includes('/') ? resolve(projectDir, command) : command) : configured ?? await pathExecutable(name, process.env.PATH ?? '');
-  if (existing) return {path:existing, version:await probe(name, existing, workDir, signal), source:configured || command ? 'configured' : 'path'};
+  const existing = command ? (/[/\\]/.test(command) ? resolve(projectDir, command) : command) : configured ?? await pathExecutable(name, process.env.PATH ?? '');
+  if (existing) {
+    const cwd = command && (name === 'pytest' || name === 'robot') ? projectDir : workDir;
+    return {path:existing, version:await probe(name, existing, cwd, signal), source:configured || command ? 'configured' : 'path'};
+  }
   if (process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch)) throw new PrerequisiteError(`No managed ${name} distribution for ${process.platform}/${process.arch}`);
   const cacheDir = resolve(stringSetting(settings, 'cache-dir') ?? join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'miniperf', 'tools'));
   if (settings['downloads-disabled'] !== undefined && typeof settings['downloads-disabled'] !== 'boolean') throw new PrerequisiteError('downloads-disabled must be boolean');

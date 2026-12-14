@@ -298,6 +298,21 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
     entrypoint:options.entrypoint, installers:registry.installers, toolSettings:moduleSettings, criteriaResults, results:sharedResults, output:options.log ?? (()=>{}),
     stopReason:()=>({exitCode:failure instanceof CriteriaExit ? failure.exitCode : failed ? 1 : 0, message:failure instanceof Error ? failure.message : undefined}),
   });
+  // Checking tools is a separate operation. Even constructing a workload
+  // plugin, preparing an earlier shell service or flushing a reporter can
+  // perform work. Only the resolved installer aliases participate here.
+  const checks = plan.services.filter(spec => spec.module === 'install-checker');
+  if (checks.length) {
+    for (const {__sourceModule:source, ...spec} of checks) {
+      signal.throwIfAborted();
+      const checker = createBuiltinService(spec.module, spec, builtin(String(source ?? spec.module)));
+      if (!checker?.prepare) throw Error('Tool checker is unavailable');
+      try { await checker.prepare(context); }
+      catch (error) { if (!(error instanceof ToolCheckComplete)) throw error; }
+    }
+    signal.throwIfAborted();
+    return {samples:0, plugins:resolved, monitoring:[]};
+  }
   options.onPanels?.([...registry.panels].map(([id, panel]): TerminalPanel => {
     if (!panel.renderView) return {id, title:id, render:async () => await panel.render?.(context) ?? ''};
     const owner = resolved.find(plugin => id.startsWith(plugin.id + ':'))!;
@@ -410,7 +425,10 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
           ? {...mapping(config.scenarios,'scenarios'), [named]:nativeScenario}
           : config.scenarios;
         const moduleName = typeof execution.settings.executor === 'string' ? execution.settings.executor : execution.executor;
-        const executorSettings = mapping(moduleSettings[moduleName],moduleName);
+        const executorSettings = {...mapping(moduleSettings[moduleName],moduleName)};
+        // The resolver already consumed the alias. Only JMeter uses its class to select protocol handlers.
+        if (adapter !== loadExecutors.jmeter && typeof executorSettings.class === 'string' &&
+            builtinClasses[executorSettings.class] === execution.executor) delete executorSettings.class;
         const adapterConfig = {...fileInputs(execution.settings), scenario:nativeScenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog} : {}),
           ...(adapter === loadExecutors.jmeter || adapter === replayExecutors['external-results-loader'] ? {functionalMode} : {}),
@@ -480,7 +498,7 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       await runSchedule([{modules:entries}], {signal, context, maxConcurrency:plan.capacity, checkIntervalMs:interval});
     }
   } catch (error) {
-    if (error !== serviceComplete && !(error instanceof ToolCheckComplete) && !(error instanceof CriteriaExit && error.exitCode === 0)) remember(error);
+    if (error !== serviceComplete && !(error instanceof CriteriaExit && error.exitCode === 0)) remember(error);
     controller.abort(error);
   }
   finally {

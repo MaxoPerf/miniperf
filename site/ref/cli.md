@@ -62,7 +62,7 @@ Select a preset with either dash count. For example, `-install-tools` and `--ins
 
 | Alias | Setting |
 | --- | --- |
-| `-install-tools` | Run the install checker. Downloads may occur. |
+| `-install-tools` | Check selected prerequisites and exit before starting workload or shell services. Tool downloads and plugin installers can run. |
 | `-local` | Choose local provisioning. |
 | `-cloud` | Choose the workload cloud provisioner. The separate `miniperf cloud` subcommands manage MaxoPerf exchange and launch. |
 | `-locations` | Ask the cloud provisioner to list eligible locations. |

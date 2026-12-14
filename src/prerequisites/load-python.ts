@@ -2,7 +2,7 @@ import { pythonChildEnvironment } from './python-environment.js';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, delimiter, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { downloadsDisabled, pathExecutable } from '../native-tools.js';
@@ -40,10 +40,17 @@ export async function resolveLoadPython(name: Engine, settings: Settings, env: N
     if (settings[key] !== undefined && typeof settings[key] !== 'boolean') throw new PrerequisiteError(`${key} must be boolean`);
   }
   const autoInstall = settings['auto-install'] ?? (name === 'locust');
-  const override = option(settings, 'path') ?? env[`MINIPERF_${name.toUpperCase()}_PATH`];
-  const existing = override ?? await pathExecutable(name, env.PATH ?? '');
-  if (existing) {
-    const path = /[/\\]/.test(existing) ? resolve(projectDir, existing) : existing;
+  // Generated workloads and venv creation run outside the project. Pin the
+  // executable used for the probe, including searches through a relative PATH.
+  const search = (env.PATH ?? (process.platform === 'win32' ? env.Path : undefined) ?? '')
+    .split(delimiter).filter(Boolean).map(entry => resolve(projectDir,
+      process.platform === 'win32' ? entry.replace(/^"(.*)"$/, '$1') : entry)).join(delimiter);
+  const executable = async (command: string) => /[/\\]/.test(command)
+    ? resolve(projectDir, command) : search ? pathExecutable(command, search) : undefined;
+  const override = option(settings, 'path') ?? option(env, `MINIPERF_${name.toUpperCase()}_PATH`);
+  const path = await executable(override ?? name);
+  if (override && !path) throw new PrerequisiteError(`Could not verify the ${name} executable`);
+  if (path) {
     const version = await probe(name, path, env, projectDir, signal);
     if (!expected || version === expected) return {path, version, source:override ? 'configured' : 'path', workDir:undefined};
     if (override || !autoInstall) throw new PrerequisiteError(`Expected ${name} ${expected}, found ${version}`);
@@ -53,7 +60,8 @@ export async function resolveLoadPython(name: Engine, settings: Settings, env: N
   if (expected && expected !== release.version) throw new PrerequisiteError(`No managed distribution for ${name} ${expected}`);
   const arch = process.arch;
   if (process.platform !== 'linux' || (arch !== 'x64' && arch !== 'arm64')) throw new PrerequisiteError(`No managed ${name} distribution for ${process.platform}/${arch}`);
-  const python = option(settings, 'python-path') ?? await pathExecutable('python3.11', env.PATH ?? '') ?? await pathExecutable('python3', env.PATH ?? '');
+  const configured = option(settings, 'python-path');
+  const python = configured ? await executable(configured) : await executable('python3.11') ?? await executable('python3');
   const platform = arch === 'x64' ? 'linux-x86_64' : 'linux-aarch64';
   // These are the highest minimum manylinux tags among the engine's locked wheels.
   const minimumLibc = name === 'locust' ? 26 : 17;

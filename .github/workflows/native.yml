@@ -112,6 +112,7 @@ jobs:
             printf 'MINIPERF_REAL_BRIDGE_PYTHON=%s\n' "$(command -v python)"
             printf 'MINIPERF_TEST_PYTEST=%s\n' "$(command -v pytest)"
             printf 'MINIPERF_TEST_ROBOT=%s\n' "$(command -v robot)"
+            printf 'MINIPERF_TEST_ROBOT_PYTHON=%s\n' "$(command -v python)"
             printf 'MINIPERF_TEST_DOTNET=%s\n' "$(command -v dotnet)"
             printf 'MINIPERF_TEST_NUGET_PACKAGES=%s\n' "$HOME/.nuget/packages"
             printf 'MINIPERF_TEST_PLAYWRIGHT=%s\n' "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright"

@@ -5,7 +5,7 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:pa
 import { gte, valid } from 'semver';
 import { installTool, PrerequisiteError, probeToolVersion } from './tools.js';
 
-export type NativeToolName = 'k6' | 'jmeter' | 'java';
+export type NativeToolName = 'k6' | 'jmeter' | 'java' | 'vegeta';
 export interface NativeManifest { version:string; sha256:string; url:string; format:'tar.gz'|'zip'; executable:string }
 function k6Release(target:string, sha256:string): Readonly<NativeManifest> {
   const format = target.startsWith('linux-') ? 'tar.gz' : 'zip';
@@ -13,6 +13,13 @@ function k6Release(target:string, sha256:string): Readonly<NativeManifest> {
   return Object.freeze({version:'0.54.0', sha256, format,
     url:`https://github.com/grafana/k6/releases/download/v0.54.0/${base}.${format}`,
     executable:`${base}/${target.startsWith('windows-') ? 'k6.exe' : 'k6'}`});
+}
+function vegetaRelease(target:string, sha256:string): Readonly<NativeManifest> {
+  const windows = target.startsWith('windows_');
+  const format = windows ? 'zip' : 'tar.gz';
+  return Object.freeze({version:'12.13.0', sha256, format,
+    url:`https://github.com/tsenart/vegeta/releases/download/v12.13.0/vegeta_12.13.0_${target}.${format}`,
+    executable:windows ? 'vegeta.exe' : 'vegeta'});
 }
 const jmeter = Object.freeze({version:'5.6.3', sha256:'f68efc17fe060f698c48a6abe2599a933927486bda2924dbe14c74895318ddde',
   url:'https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz', format:'tar.gz', executable:'apache-jmeter-5.6.3/bin/jmeter'} as const);
@@ -25,6 +32,11 @@ export const nativeToolManifests: Readonly<Record<string, Readonly<NativeManifes
   'k6:darwin:x64': k6Release('macos-amd64', '244ce603e3e1f0081b5b0b444de5631c22d0204ffbfa8b7f13ea6316da1f4376'),
   'k6:darwin:arm64': k6Release('macos-arm64', '9fb42e1343d28fc26e6efa1269283edf39ddc20767249869c84aa333741fc3ae'),
   'k6:win32:x64': k6Release('windows-amd64', 'b1b1221c31b82f81b95f67c0041c8067c9cf49017b0eb05ecaafd05f330a2dac'),
+  'vegeta:linux:x64': vegetaRelease('linux_amd64', 'e8759ce45c14e18374bdccd3ba6068197bc3a9f9b7e484db3837f701b9d12e61'),
+  'vegeta:linux:arm64': vegetaRelease('linux_arm64', '950381173a5575e25e8e086f36fc03bf65d61a2433329b48e41e1cb5e4133bba'),
+  'vegeta:darwin:x64': vegetaRelease('darwin_amd64', '4e912c83ce07db4e1e394e1cbb657f2396dff2f7ed90f03869a184cc17d0f994'),
+  'vegeta:darwin:arm64': vegetaRelease('darwin_arm64', 'fc408e242c4f4839e6fe536dbf1130bb02f430134827f6d831bf367a0929a799'),
+  'vegeta:win32:x64': vegetaRelease('windows_amd64', '421362edb7c8e1b97db9faf43806d2a8850067afc97c2f1bf9bc5cdcdfc9c0b6'),
   'jmeter:linux:x64': jmeter, 'jmeter:linux:arm64': jmeter,
   'jmeter:darwin:x64': jmeterJar, 'jmeter:darwin:arm64': jmeterJar, 'jmeter:win32:x64': jmeterJar,
 });
@@ -35,11 +47,14 @@ export interface NativeToolOptions {
   manifest?:NativeManifest;
 }
 export interface ResolvedNativeTool {path:string; prefixArgs:readonly string[]; version:string; source:'configured'|'path'|'managed'; env:NodeJS.ProcessEnv}
-const patterns:Record<NativeToolName,string> = {k6:'(?:^|\\s)k6(?:\\.exe)? v([0-9]+\\.[0-9]+\\.[0-9]+)',jmeter:'(?:Version\\s+|Apache JMeter \\(|\\s)([0-9]+\\.[0-9]+\\.[0-9]+)(?=\\s|\\)|$)',java:'(?:openjdk|java)(?: version)?\\s+"?([0-9][0-9._]*)'};
-const args:Record<NativeToolName,string[]> = {k6:['version'],jmeter:['--version','-j',devNull],java:['-version']};
+const patterns:Record<NativeToolName,string> = {
+  vegeta:String.raw`(?:^|\n)Version:[ \t]+v([0-9]+\.[0-9]+\.[0-9]+)(?=\s|$)`,
+  k6:'(?:^|\\s)k6(?:\\.exe)? v([0-9]+\\.[0-9]+\\.[0-9]+)',jmeter:'(?:Version\\s+|Apache JMeter \\(|\\s)([0-9]+\\.[0-9]+\\.[0-9]+)(?=\\s|\\)|$)',java:'(?:openjdk|java)(?: version)?\\s+"?([0-9][0-9._]*)'};
+const args:Record<NativeToolName,string[]> = {vegeta:['-version'],k6:['version'],jmeter:['--version','-j',devNull],java:['-version']};
 function supported(name:NativeToolName,version:string):boolean {
   if (name==='java') {const parts=version.split(/[._]/).map(Number); return (parts[0]===1 ? parts[1] : parts[0]) >= 8;}
-  return !!valid(version) && gte(version,name==='k6'?'0.54.0':'5.6.3');
+  const minimum = {k6:'0.54.0', jmeter:'5.6.3', vegeta:'12.13.0'};
+  return !!valid(version) && gte(version, minimum[name]);
 }
 async function probe(name:NativeToolName,path:string,env:NodeJS.ProcessEnv,signal?:AbortSignal,prefixArgs:readonly string[]=[]):Promise<string> {
   try {
@@ -78,7 +93,7 @@ function jarRuntime(java:ResolvedNativeTool) {
 
 /** Resolve only installed, executable tools or the explicitly pinned managed distribution. */
 export async function resolveNativeTool(name:NativeToolName,options:NativeToolOptions={}):Promise<ResolvedNativeTool> {
-  if (!['k6','jmeter','java'].includes(name)) throw new PrerequisiteError(`Unsupported native tool ${name}`);
+  if (!['k6','jmeter','java','vegeta'].includes(name)) throw new PrerequisiteError(`Unsupported native tool ${name}`);
   const env:NodeJS.ProcessEnv = {...process.env, ...options.env};
   if (process.platform === 'win32') {
     // A copy of process.env is case-sensitive even on Windows, where PATH is commonly named Path.
@@ -97,7 +112,7 @@ export async function resolveNativeTool(name:NativeToolName,options:NativeToolOp
       env.JAVA_HOME=dirname(dirname(await realpath(java.path)));
     }
   }
-  const configured=options.configuredPath ?? (name==='k6'?env.MINIPERF_K6_PATH:name==='jmeter'?env.MINIPERF_JMETER_PATH:undefined);
+  const configured=options.configuredPath ?? (name==='java' ? undefined : env[`MINIPERF_${name.toUpperCase()}_PATH`]);
   if (configured !== undefined && (!configured || !isAbsolute(configured))) throw new PrerequisiteError(`Configured ${name} path must be absolute`);
   const existing = configured ?? (name==='java' && env.JAVA_HOME
     ? join(env.JAVA_HOME,'bin',process.platform === 'win32' ? 'java.exe' : 'java') : await pathExecutable(name,pathEnv));

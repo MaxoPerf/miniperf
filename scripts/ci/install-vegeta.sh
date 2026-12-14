@@ -13,3 +13,4 @@ curl --fail --location --retry 3 "https://github.com/tsenart/vegeta/releases/dow
 printf '%s  %s\n' "$sha" vegeta.tar.gz | sha256sum --check
 tar -xzf vegeta.tar.gz vegeta
 printf 'MINIPERF_VEGETA_PATH=%s/vegeta\n' "$dir" >> "$GITHUB_ENV"
+printf 'MINIPERF_NATIVE_VEGETA_ARCHIVE=%s/vegeta.tar.gz\n' "$dir" >> "$GITHUB_ENV"

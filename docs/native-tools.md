@@ -2,13 +2,15 @@
 
 The native resolver checks an explicitly configured absolute executable first, then `PATH`, and finally its pinned managed cache or download when a distribution is available. It runs each candidate's version command before use. An invalid configured executable fails with a prerequisite error. k6 must be at least 0.54.0, JMeter at least 5.6.3, and Java at least 8. JMeter requires Java; miniperf never installs system packages or escalates privileges. `MINIPERF_K6_PATH` and `MINIPERF_JMETER_PATH` select explicit executables. Select Java with `modules.jmeter.java-path` in YAML or with `JAVA_HOME`.
 
-| Platform | k6 0.54.0 | JMeter 5.6.3 |
-| --- | --- | --- |
-| Linux x64 and arm64 | CPU-specific release tarball | `bin/jmeter` from the Apache binary tarball |
-| macOS x64 and arm64 | CPU-specific release ZIP | Java runs `bin/ApacheJMeter.jar` from the same Apache tarball |
-| Windows x64 | `k6.exe` from the Windows x64 release ZIP | Java runs `bin/ApacheJMeter.jar` from the same Apache tarball |
+| Platform | k6 0.54.0 | JMeter 5.6.3 | Vegeta 12.13.0 |
+| --- | --- | --- | --- |
+| Linux x64 and arm64 | CPU-specific release tarball | `bin/jmeter` from the Apache binary tarball | CPU-specific tarball |
+| macOS x64 and arm64 | CPU-specific release ZIP | Java runs `bin/ApacheJMeter.jar` from the same Apache tarball | CPU-specific tarball |
+| Windows x64 | `k6.exe` from the Windows x64 release ZIP | Java runs `bin/ApacheJMeter.jar` from the same Apache tarball | Windows x64 ZIP |
 
-The resolver pins SHA-256 for each downloaded archive. The k6 values come from the release checksum list. The Apache tarball was also checked against its published SHA-512. Linux native CI exercises both engines. Desktop CI ran both pinned engines through a clean installation of the packed CLI on macOS x64, macOS arm64 and Windows x64. Each engine ran cold and again from its verified cache with downloads disabled. [Desktop qualification results](https://github.com/MaxoPerf/miniperf/actions/runs/48783350858) · [k6 release checksums](https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-checksums.txt) · [Apache distribution checksum](https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz.sha512)
+The resolver pins SHA-256 for each downloaded archive. The k6 values come from the release checksum list. The Apache tarball was also checked against its published SHA-512. Linux native CI exercises k6, JMeter and Vegeta. Desktop CI ran k6 and JMeter through a clean installation of the packed CLI on macOS x64, macOS arm64 and Windows x64. Each engine ran cold and again from its verified cache with downloads disabled. [Desktop qualification results](https://github.com/MaxoPerf/miniperf/actions/runs/48783350858) · [k6 release checksums](https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-checksums.txt) · [Apache distribution checksum](https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz.sha512)
+
+See [preparing Vegeta for offline use](vegeta.md#prepare-vegeta-without-sending-traffic) for a complete example. Use `MINIPERF_VEGETA_PATH` to select an installed binary.
 
 On Windows, the resolver searches each directory in `Path` for `k6.exe`, `java.exe`, or JMeter's `jmeter.exe` and `jmeter.bat`. A configured Apache `bin/jmeter.bat` selects the adjacent `ApacheJMeter.jar`. You can also configure that JAR directly. miniperf launches it through the verified Java executable with individual arguments, including paths containing spaces. The managed macOS distribution also uses this Java entrypoint for paths containing spaces. For JVM settings, use `JAVA_TOOL_OPTIONS` with the direct JAR launcher. Customizations in `setenv.bat` apply only when running the batch script itself. On other OS and architecture pairs, configure an installed native executable.
 

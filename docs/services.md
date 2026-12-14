@@ -125,7 +125,7 @@ The POSIX subprocess tests use fixture executables for discovery, readiness and 
 | `shellexec` | Runs configured lifecycle commands from an explicitly authored local configuration. |
 | `monitoring` | Samples local counters, a [Graphite source](monitoring-graphite.md), and a [ServerAgent peer](monitoring-server-agent.md). |
 | `pip-install` | Installs Python packages before workloads start. See the [package and directory options](services-pip-install.md). |
-| `install-checker` | Checks built-in tools and installers from packages in `settings.plugins`. Select names such as `example:formatter` with `modules.install-checker.include` and `exclude`. Set `modules.install-checker.offline: true` to require local prerequisites. |
+| `install-checker` | Checks built-in tools and installers from packages in `settings.plugins`. Use a configured executor alias to check its own settings. Select names such as `example:formatter` with `modules.install-checker.include` and `exclude`. Set `modules.install-checker.offline: true` to require local prerequisites. |
 | `screenshoter`, `capturehar` | Emit a warning in local runs. Hosted artifact retrieval is unavailable. |
 | `unpacker` | Extracts ZIP resources during preparation. See [ZIP resources](services-unpacker.md). |
 | `jmx-rampup` | Polls a local authenticated ramp controller when `modules.jmx-rampup.enabled` is true. |

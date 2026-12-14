@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { constants, createWriteStream } from 'node:fs';
-import { chmod, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { constants, createReadStream, createWriteStream } from 'node:fs';
+import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
@@ -49,17 +50,28 @@ export interface InstalledTool { path: string; version: string }
 function checkAbort(signal?: AbortSignal): void {
   if (signal?.aborted) throw new PrerequisiteError('Tool installation aborted');
 }
-function validSegment(value: string): boolean { return /^[a-zA-Z0-9][a-zA-Z0-9._+-]*$/.test(value) && value !== '.' && value !== '..'; }
-async function digest(path: string): Promise<string> {
-  const file = await open(path, 'r');
+function validSegment(value: string): boolean { return typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._+-]*$/.test(value) && value !== '.' && value !== '..'; }
+function validDigest(value: string): boolean {
+  return typeof value === 'string' && /^[a-fA-F0-9]{64}$/.test(value);
+}
+async function digest(path: string, signal?: AbortSignal): Promise<string> {
+  checkAbort(signal);
+  // Never follow a cache alias or block on a pipe when checking a pin.
+  if (!(await lstat(path)).isFile()) return '';
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
+    if (!(await file.stat()).isFile()) return '';
     const hash = createHash('sha256');
-    for await (const chunk of file.createReadStream()) hash.update(chunk);
+    for await (const chunk of file.createReadStream()) {
+      checkAbort(signal);
+      hash.update(chunk);
+    }
+    checkAbort(signal);
     return hash.digest('hex');
   } finally { await file.close(); }
 }
 async function verifyRaw(path: string, opts: ToolInstallOptions): Promise<InstalledTool | undefined> {
-  try { if (await digest(path) !== opts.sha256.toLowerCase()) return undefined; }
+  try { if (await digest(path, opts.signal) !== opts.sha256.toLowerCase()) return undefined; }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
@@ -119,6 +131,7 @@ async function probe(path: string, opts: ToolInstallOptions): Promise<InstalledT
     const runtime = opts.probeRuntime;
     const args = runtime ? [...runtime.args, path, ...opts.versionArgs] : [...opts.versionArgs];
     const { stdout, stderr } = await probeToolVersion(opts.name,runtime?.path ?? path,args,opts.probeEnv,opts.signal);
+    checkAbort(opts.signal);
     const banner = `${stdout}\n${stderr}`.trim();
     const actual = opts.versionPattern ? new RegExp(opts.versionPattern).exec(banner)?.[1] : (stdout || stderr).trim();
     if (actual !== opts.expectedVersion) throw new PrerequisiteError(`Tool ${opts.name} version probe returned ${JSON.stringify(actual)}; expected ${JSON.stringify(opts.expectedVersion)}`);
@@ -214,14 +227,15 @@ async function download(url: string, target: string, opts: DownloadOptions, retr
 
 /** Publish a digest-pinned package in the shared cache and recover any interrupted download. */
 export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'>): Promise<string> {
+  checkAbort(opts.signal);
+  if (!validDigest(opts.sha256)) throw new PrerequisiteError('Invalid package SHA-256');
+  const pin = opts.sha256.toLowerCase();
   // The offline cache may be baked into a read-only worker. A reader must
   // never create locks, remove a writer's pending file or accept stale bytes.
   if(opts.offline || downloadsDisabled()){
     checkAbort(opts.signal);
     try {
-      const actual=await digest(file);
-      checkAbort(opts.signal);
-      if(actual===opts.sha256)return file;
+      if (await digest(file, opts.signal) === pin) return file;
     } catch(error) {
       if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;
     }
@@ -233,7 +247,7 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
   await lock(lockPath, opts.signal);
   try {
     await rm(pending, {force:true});
-    try { if (await digest(file) === opts.sha256) return file; }
+    try { if (await digest(file, opts.signal) === pin) return file; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     let cause: unknown;
     for (const url of opts.urls) {
@@ -258,11 +272,12 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
 const MAX_ARCHIVE_ENTRIES = 100_000;
 const MAX_EXTRACTED_BYTES = 2 * 1024 * 1024 * 1024;
 function safePath(value: string): boolean {
-  return value.length > 0 && !value.includes('\\') && !value.startsWith('/') &&
-    !/^[a-zA-Z]:/.test(value) && value.split('/').every(part => part !== '..' && part !== '.') && !value.includes('\0');
+  return typeof value === 'string' && value.length > 0 && !value.includes('\\') && !value.startsWith('/') &&
+    !/^[a-zA-Z]:/.test(value) && value.split('/').every(part => part !== '' && part !== '..' && part !== '.') && !value.includes('\0');
 }
 
 export async function extractArchive(source:string, target:string, format:'zip'|'tar.gz', signal?:AbortSignal, budget={count:0,size:0}, preserveMode=true): Promise<void> {
+  checkAbort(signal);
   await mkdir(target, { recursive: true });
   const seen = new Set<string>();
   function validate(name: string, type: 'file' | 'directory', bytes: number): void {
@@ -274,21 +289,23 @@ export async function extractArchive(source:string, target:string, format:'zip'|
     if (type !== 'file' && type !== 'directory') throw new Error('Unsafe archive entry');
   }
   if (format === 'tar.gz') {
-    let invalid: Error | undefined;
-    await tar.x({ file: source, cwd: target, strict: true, preservePaths: false, filter: (name, entry) => {
-      try {
-        if ((name === '.' || name === './') && entry.type === 'Directory') return true;
+    await tar.x({ input: createReadStream(source, {signal}), cwd: target, strict: true,
+      preservePaths: false, preserveOwner: false, filter: (name, entry) => {
+        checkAbort(signal);
+        if ((name === '.' || name === './') && entry.type === 'Directory') {
+          if (++budget.count > MAX_ARCHIVE_ENTRIES || entry.size !== 0) throw new Error('Invalid TAR root directory');
+          return false;
+        }
         if (entry.type !== 'File' && entry.type !== 'Directory') throw new Error('Unsafe archive link or special entry');
         validate(name, entry.type === 'File' ? 'file' : 'directory', entry.size);
         return true;
-      } catch (e) { invalid = e as Error; return false; }
-    } });
+      } });
     checkAbort(signal);
-    if (invalid) throw invalid;
   } else {
     const zip = await new Promise<yauzl.ZipFile>((resolve, reject) => yauzl.open(source, { lazyEntries: true, autoClose: false, strictFileNames: true }, (err, file) => err ? reject(err) : resolve(file!)));
     try {
       while (true) {
+        checkAbort(signal);
         const entry = await new Promise<yauzl.Entry | undefined>((resolve, reject) => {
           const onEntry = (item: yauzl.Entry) => { cleanup(); resolve(item); };
           const onEnd = () => { cleanup(); resolve(undefined); };
@@ -300,7 +317,8 @@ export async function extractArchive(source:string, target:string, format:'zip'|
         const isDir = entry.fileName.endsWith('/');
         const mode = entry.externalFileAttributes >>> 16;
         const kind = mode & 0o170000;
-        if (kind && kind !== 0o100000 && kind !== 0o040000) throw new Error('Unsafe archive link or special entry');
+        if (kind && kind !== (isDir ? 0o040000 : 0o100000)) throw new Error('Unsafe archive link or special entry');
+        if (isDir && entry.uncompressedSize !== 0) throw new Error('Invalid ZIP directory');
         const name = entry.fileName.replace(/^(?:\.\/)+/, '');
         if (!name && isDir) {
           if (++budget.count > MAX_ARCHIVE_ENTRIES || entry.uncompressedSize !== 0) throw new Error('Invalid ZIP root directory');
@@ -320,43 +338,74 @@ export async function extractArchive(source:string, target:string, format:'zip'|
     } finally { zip.close(); }
   }
 }
-async function tree(path: string, relative = ''): Promise<string[]> {
-  const entries = await readdir(join(path, relative), { withFileTypes: true });
-  const result: string[] = [];
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    const rel = relative ? `${relative}/${entry.name}` : entry.name;
-    const full = join(path, rel);
-    const info = await lstat(full);
-    if (info.isDirectory()) { result.push(`d:${rel}`); result.push(...await tree(path, rel)); }
-    else if (info.isFile()) result.push(`f:${rel}:${info.mode & 0o111}:${await digest(full)}`);
-    else throw new Error('Unsafe cached link or special entry');
+// Walk the verified distribution, not arbitrary paths or sizes from the cache.
+async function sameTree(reference: string, cached: string, signal?: AbortSignal): Promise<boolean> {
+  checkAbort(signal);
+  if (!(await lstat(cached)).isDirectory()) return false;
+  const entries = await readdir(reference, {withFileTypes:true});
+  if ((await readdir(cached)).length !== entries.length) return false;
+  for (const entry of entries) {
+    checkAbort(signal);
+    const expected = join(reference, entry.name), actual = join(cached, entry.name);
+    if (entry.isDirectory()) {
+      if (!await sameTree(expected, actual, signal)) return false;
+    } else {
+      const file = await lstat(actual), original = await lstat(expected);
+      if (!file.isFile() || !original.isFile() || file.size !== original.size ||
+          (file.mode & 0o111) !== (original.mode & 0o111) ||
+          await digest(actual, signal) !== await digest(expected, signal)) return false;
+    }
   }
-  return result;
+  return true;
 }
-async function verifyArchive(destination: string, opts: ToolInstallOptions, scratch: string): Promise<InstalledTool | undefined> {
+
+async function archiveExecutable(files: string, opts: ToolInstallOptions): Promise<string> {
+  const {executable, executableSha256} = opts.archive!;
+  const path = join(files, ...executable.split('/'));
+  if (!(await lstat(path)).isFile()) throw new Error('Expected regular archive entrypoint');
+  if (executableSha256 && await digest(path, opts.signal) !== executableSha256.toLowerCase())
+    throw new Error('Executable SHA-256 mismatch');
+  return path;
+}
+
+async function verifyArchive(destination: string, opts: ToolInstallOptions, prefix: string): Promise<InstalledTool | undefined> {
+  let scratch: string | undefined;
   try {
     const archive = join(destination, 'archive');
-    if (await digest(archive) !== opts.sha256.toLowerCase()) return undefined;
+    if (await digest(archive, opts.signal) !== opts.sha256.toLowerCase()) return undefined;
+    scratch = await mkdtemp(prefix);
     await extractArchive(archive, scratch, opts.archive!.format, opts.signal);
     const files = join(destination, 'files');
-    if (JSON.stringify(await tree(scratch)) !== JSON.stringify(await tree(files))) return undefined;
-    const executable = join(files, ...opts.archive!.executable.split('/'));
-    if (opts.archive!.executableSha256 && await digest(executable) !== opts.archive!.executableSha256.toLowerCase()) return undefined;
-    return await probe(executable, opts);
+    if (!await sameTree(scratch, files, opts.signal)) return undefined;
+    return await probe(await archiveExecutable(files, opts), opts);
   } catch (error) {
     checkAbort(opts.signal);
     if (error instanceof PrerequisiteError) throw error;
     return undefined;
-  } finally { await rm(scratch, { recursive: true, force: true }); }
+  } finally { if (scratch) await rm(scratch, { recursive: true, force: true }); }
+}
+
+async function cacheDirectory(path: string, create: boolean): Promise<boolean> {
+  if (create) {
+    try { await mkdir(path); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  }
+  try { return (await lstat(path)).isDirectory(); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
 }
 
 /** Install one digest-pinned native executable and verify it by executing its version command. */
 export async function installTool(opts: ToolInstallOptions): Promise<InstalledTool> {
-  if (!validSegment(opts.name) || !validSegment(opts.version) || !/^[a-fA-F0-9]{64}$/.test(opts.sha256) || !opts.expectedVersion || !Number.isInteger(opts.retries ?? 0) || (opts.retries ?? 0) < 0 || (opts.retries ?? 0) > 10)
+  if (!validSegment(opts.name) || !validSegment(opts.version) || !validDigest(opts.sha256) || !opts.expectedVersion || !Number.isInteger(opts.retries ?? 0) || (opts.retries ?? 0) < 0 || (opts.retries ?? 0) > 10)
     throw new PrerequisiteError('Invalid tool name, version, SHA-256, expected version or retry count');
   if (opts.versionPattern !== undefined) { try { new RegExp(opts.versionPattern); } catch { throw new PrerequisiteError('Invalid version pattern'); } }
-  if (opts.archive && (!['tar.gz', 'zip'].includes(opts.archive.format) || !safePath(opts.archive.executable) || opts.archive.executable.endsWith('/') || (opts.archive.executableSha256 !== undefined && !/^[a-fA-F0-9]{64}$/.test(opts.archive.executableSha256)))) throw new PrerequisiteError('Invalid archive configuration');
-  const parent = join(opts.cacheDir, opts.name, `${process.platform}-${process.arch}`, opts.version);
+  if (opts.archive && (!['tar.gz', 'zip'].includes(opts.archive.format) || !safePath(opts.archive.executable) || opts.archive.executable.endsWith('/') || (opts.archive.executableSha256 !== undefined && !validDigest(opts.archive.executableSha256)))) throw new PrerequisiteError('Invalid archive configuration');
+  const platform = `${process.platform}-${process.arch}`;
+  const parent = join(opts.cacheDir, opts.name, platform, opts.version);
+  const offline = opts.offline || downloadsDisabled();
   const destination = join(parent, opts.sha256.toLowerCase());
   const binary = opts.archive ? join(destination, 'files', ...opts.archive.executable.split('/')) : join(destination, 'binary');
   const lockPath = `${destination}.lock`;
@@ -364,18 +413,31 @@ export async function installTool(opts: ToolInstallOptions): Promise<InstalledTo
   let staging: string | undefined;
   try {
     checkAbort(opts.signal);
-    await mkdir(parent, { recursive: true });
-    await lock(lockPath, opts.signal);
-    held = true;
-    // A previous process may have died after creating staging data. Only remove
-    // staging for this digest while holding its lock.
-    const stagingPrefix = `.install-${opts.sha256.toLowerCase()}-`;
-    for (const entry of await readdir(parent)) {
-      if (entry.startsWith(stagingPrefix)) await rm(join(parent, entry), { recursive: true, force: true });
+    if (!offline) await mkdir(opts.cacheDir, {recursive:true});
+    const missing = `Tool ${opts.name} is missing or corrupt in offline cache`;
+    let directory = opts.cacheDir;
+    for (const segment of [opts.name, platform, opts.version]) {
+      directory = join(directory, segment);
+      if (!await cacheDirectory(directory, !offline))
+        throw new PrerequisiteError(offline ? missing : 'Unsafe tool cache directory');
     }
-    const cached = opts.archive ? await verifyArchive(destination, opts, join(parent, `${stagingPrefix}${randomUUID()}`)) : await verifyRaw(binary, opts);
-    if (cached) return cached;
-    if (opts.offline || downloadsDisabled()) throw new PrerequisiteError(`Tool ${opts.name} is missing or corrupt in offline cache`);
+    const stagingPrefix = `.install-${opts.sha256.toLowerCase()}-`;
+    // Offline reads must work against a read-only cache and never interfere
+    // with an installer. Reconstruct the reference tree in private scratch.
+    if (!offline) {
+      await lock(lockPath, opts.signal);
+      held = true;
+      for (const entry of await readdir(parent)) {
+        if (entry.startsWith(stagingPrefix)) await rm(join(parent, entry), { recursive: true, force: true });
+      }
+    }
+    if (await cacheDirectory(destination, false)) {
+      const cached = opts.archive
+        ? await verifyArchive(destination, opts, offline ? join(tmpdir(), 'miniperf-verify-') : join(parent, stagingPrefix))
+        : await verifyRaw(binary, opts);
+      if (cached) return cached;
+    }
+    if (offline) throw new PrerequisiteError(missing);
     if (!opts.urls.length) throw new PrerequisiteError(`No download URLs configured for tool ${opts.name}`);
     await rm(destination, { recursive: true, force: true });
     const failures: string[] = [];
@@ -388,12 +450,11 @@ export async function installTool(opts: ToolInstallOptions): Promise<InstalledTo
         await download(url, target, opts, opts.retries);
         if (opts.archive) {
           await extractArchive(target, join(staging, 'files'), opts.archive.format, opts.signal);
-          const executable = join(staging, 'files', ...opts.archive.executable.split('/'));
-          if (opts.archive.executableSha256 && await digest(executable) !== opts.archive.executableSha256.toLowerCase()) throw new Error('Executable SHA-256 mismatch');
+          const executable = await archiveExecutable(join(staging, 'files'), opts);
           await probe(executable, opts);
         } else {
           await chmod(target, constants.S_IRWXU);
-          await verifyRaw(target, opts);
+          if (!await verifyRaw(target, opts)) throw new Error('Executable SHA-256 mismatch');
         }
         checkAbort(opts.signal);
         await rename(staging, destination);

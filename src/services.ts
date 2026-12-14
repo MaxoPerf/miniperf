@@ -6,6 +6,9 @@ import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Installer, LifecycleInstance, Reporter } from '@maxoperf/miniperf-sdk';
 import { tmpdir } from 'node:os';
+import { isObject, mapping } from './plan.js';
+import { builtinClasses } from './builtin-modules.js';
+import { resolveVegeta } from './prerequisites/vegeta.js';
 import { resolveLoadPython } from './prerequisites/load-python.js';
 import { isFunctionalTool, resolveFunctionalTool } from './prerequisites/functional.js';
 import { ResultAggregator } from './results.js';
@@ -43,6 +46,67 @@ export interface BuiltinOptions extends ShellOptions, Pick<MonitoringOptions,'mo
 /** Signals a successful early exit after a tool inventory check. */
 export class ToolCheckComplete extends Error { constructor() {super('Tool checks completed'); this.name='ToolCheckComplete';} }
 const list = (v:unknown):string[] => typeof v === 'string' ? v.split(',').map(s=>s.trim()).filter(Boolean) : Array.isArray(v) && v.every(x=>typeof x==='string') ? v : v === undefined ? [] : (()=>{throw new TypeError('Expected list of tool names');})();
+
+const installable = ['k6','jmeter','java','vegeta','mocha','newman','pytest','robot','locust','molotov'] as const;
+type Installable = typeof installable[number];
+
+// Select by configured name, even when two aliases share one implementation.
+// A remapped module must never probe the unrelated tool that occupied its name.
+function installableModules(modules: BuiltinOptions['toolSettings']) {
+  const aliases = new Map<string,Installable>(installable.map(id=>[id,id]));
+  for (const [name, raw] of Object.entries(modules ?? {})) {
+    const cls = isObject(raw) ? raw.class : undefined;
+    if (cls===undefined && !Object.hasOwn(builtinClasses,name)) continue;
+    const requested = cls===undefined ? name : cls;
+    const target = typeof requested==='string' && Object.hasOwn(builtinClasses,requested)
+      ? builtinClasses[requested] : undefined;
+    const id = installable.find(tool=>tool===target);
+    if (id) aliases.set(name,id);
+    else aliases.delete(name);
+  }
+  return aliases;
+}
+
+async function checkBuiltinTool(alias:string, id:Installable, options:BuiltinOptions, signal:AbortSignal, offline:boolean) {
+  const {class: _class, ...cfg} = mapping(options.toolSettings?.[alias], 'modules.'+alias);
+  if (id === 'vegeta') {
+    const tool=await resolveVegeta(cfg,options.projectDir,signal,offline);
+    options.output(`${alias}: ${tool.version} (${tool.source})`);
+    return;
+  }
+  if (cfg.path !== undefined && typeof cfg.path !== 'string') throw new TypeError(`${id} path must be a string`);
+  if (id === 'locust' || id === 'molotov') {
+    const tool = await resolveLoadPython(id, {...cfg, ...(offline ? {'downloads-disabled':true} : {})}, process.env, options.projectDir, signal);
+    try { options.output(`${alias}: ${tool.version} (${tool.source})`); }
+    finally { if (tool.workDir) await rm(tool.workDir, {recursive:true, force:true}); }
+    return;
+  }
+  if (isFunctionalTool(id)) {
+    const dir = await mkdtemp(join(tmpdir(), 'miniperf-install-check-'));
+    try {
+      const tool = await resolveFunctionalTool(id, {...cfg, ...(offline ? {'downloads-disabled':true} : {})}, dir, signal, options.projectDir);
+      options.output(`${alias}: ${tool.version} (${tool.source})`);
+    } finally { await rm(dir, {recursive:true, force:true}); }
+    return;
+  }
+  const opt = (key:string):string|undefined => {
+    const value = cfg[key];
+    if (value !== undefined && typeof value !== 'string') throw new TypeError(`${id} ${key} must be a string`);
+    return value;
+  };
+  if (cfg['downloads-disabled'] !== undefined && typeof cfg['downloads-disabled'] !== 'boolean') throw new TypeError(`${id} downloads-disabled must be a boolean`);
+  const resolved=await resolveNativeTool(id,{configuredPath:opt('path'), javaPath:opt('java-path'), cacheDir:opt('cache-dir'),
+    mirror:opt('mirror'), proxy:opt('proxy'), downloadsDisabled:offline || cfg['downloads-disabled'] === true, signal});
+  if (id === 'jmeter' && cfg.plugins !== undefined) {
+    const dir=await mkdtemp(join(tmpdir(),'miniperf-jmeter-check-'));
+    try {
+      await prepareJmeterProtocolPlugins(dir,'',{...cfg,'downloads-disabled':offline || cfg['downloads-disabled']===true},resolved.env,signal,[],
+        {launcher:resolved.prefixArgs.at(-1) ?? resolved.path});
+    } finally { await rm(dir,{recursive:true,force:true}); }
+  }
+  options.output(`${alias}: ${resolved.version} (${resolved.source})`);
+}
+
 export function createBuiltinService(name:string, spec:Record<string,unknown>, options:BuiltinOptions):LifecycleInstance|undefined {
   if (name === 'proxy2jmx') return createProxyRecorder(spec,options);
   if (name === 'jmx-rampup') return createJmxRampup(options.moduleSettings ?? {},options.artifactsDir,options.output);
@@ -65,41 +129,11 @@ export function createBuiltinService(name:string, spec:Record<string,unknown>, o
     if (settings.offline !== undefined && typeof settings.offline !== 'boolean') throw new TypeError('install-checker offline must be a boolean');
     return {async prepare(context) {
       const offline = settings.offline === true || downloadsDisabled(process.env);
-      const builtins = options.installTools ?? Object.fromEntries((['k6','jmeter','java','mocha','newman','pytest','robot','locust','molotov'] as const).map(id => [id, async () => {
-        const raw=options.toolSettings?.[id]; const cfg=raw && typeof raw==='object' && !Array.isArray(raw) ? raw as Record<string,unknown> : {};
-        if (cfg.path !== undefined && typeof cfg.path !== 'string') throw new TypeError(`${id} path must be a string`);
-        if (id === 'locust' || id === 'molotov') {
-          const tool = await resolveLoadPython(id, {...cfg, ...(offline ? {'downloads-disabled':true} : {})}, process.env, options.projectDir, context.signal);
-          try { options.output(`${id}: ${tool.version} (${tool.source})`); }
-          finally { if (tool.workDir) await rm(tool.workDir, {recursive:true, force:true}); }
-          return;
-        }
-        if (isFunctionalTool(id)) {
-          const dir = await mkdtemp(join(tmpdir(), 'miniperf-install-check-'));
-          try {
-            const tool = await resolveFunctionalTool(id, {...cfg, ...(offline ? {'downloads-disabled':true} : {})}, dir, context.signal, options.projectDir);
-            options.output(`${id}: ${tool.version} (${tool.source})`);
-          } finally { await rm(dir, {recursive:true, force:true}); }
-          return;
-        }
-        const opt = (key:string):string|undefined => {
-          const value = cfg[key];
-          if (value !== undefined && typeof value !== 'string') throw new TypeError(`${id} ${key} must be a string`);
-          return value;
-        };
-        if (cfg['downloads-disabled'] !== undefined && typeof cfg['downloads-disabled'] !== 'boolean') throw new TypeError(`${id} downloads-disabled must be a boolean`);
-        const resolved=await resolveNativeTool(id,{configuredPath:opt('path'), javaPath:opt('java-path'), cacheDir:opt('cache-dir'),
-          mirror:opt('mirror'), proxy:opt('proxy'), downloadsDisabled:offline || cfg['downloads-disabled'] === true, signal:context.signal});
-        if (id === 'jmeter' && cfg.plugins !== undefined) {
-          const dir=await mkdtemp(join(tmpdir(),'miniperf-jmeter-check-'));
-          try {
-            await prepareJmeterProtocolPlugins(dir,'',{...cfg,'downloads-disabled':offline || cfg['downloads-disabled']===true},resolved.env,context.signal,[],
-              {launcher:resolved.prefixArgs.at(-1) ?? resolved.path});
-          } finally { await rm(dir,{recursive:true,force:true}); }
-        }
-        options.output(`${id}: ${resolved.version} (${resolved.source})`);
-      }]));
-      const tools = new Map(Object.entries(builtins));
+      const tools = new Map(Object.entries(options.installTools ?? {}));
+      if (!options.installTools) {
+        for (const [alias,id] of installableModules(options.toolSettings))
+          tools.set(alias,()=>checkBuiltinTool(alias,id,options,context.signal,offline));
+      }
       for (const [id, installer] of options.installers ?? []) {
         tools.set(id, async () => {
           const config = options.toolSettings && Object.hasOwn(options.toolSettings, id) ? options.toolSettings[id] : {};
@@ -112,7 +146,7 @@ export function createBuiltinService(name:string, spec:Record<string,unknown>, o
         });
       }
       const entries=[...tools].filter(([id]) => (!include.length || include.includes(id)) && !exclude.includes(id));
-      const missing=include.filter(id => !tools.has(id) && !exclude.includes(id));
+      const missing=[...new Set(include)].filter(id => !tools.has(id) && !exclude.includes(id));
       if (!entries.length && !missing.length) throw new Error('No tool checks selected');
       const failed=[...missing];
       for (const [id,check] of entries) {

@@ -26,6 +26,8 @@ miniperf --version
 miniperf --help
 ```
 
+[Prepare tools before running](docs/vegeta.md#prepare-vegeta-without-sending-traffic) with `miniperf --install-tools` and an explicit tool selection.
+
 For one-off use, run `npx @maxoperf/miniperf --help`. The [public package](https://www.npmjs.com/package/@maxoperf/miniperf) includes the runner and SDK. The examples below use the installed command. From 0.1.1, long options and built-in aliases support one or two dashes, including `-install-tools` and `--install-tools`.
 
 ### Create an extension

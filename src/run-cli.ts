@@ -92,6 +92,11 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     let plan = resolveBuiltinPlan(compilePlan(config,findScript),config,line=>artifacts!.write('warning',line));
     artifacts.capture('effective',config);
     if (process.env.MAXOPERF_SCENARIO_MANIFEST) plan = await bindScenarioManifest(plan, process.env.MAXOPERF_SCENARIO_MANIFEST);
+    const checkingTools = plan.services.some(service => service.module === 'install-checker');
+    // Later aliases, placement rules or -o overrides can remove the service.
+    // An explicit preflight must never fall through to a workload in that case.
+    if (options.aliases.includes('install-tools') && !checkingTools)
+      throw Error('--install-tools requires an active install-checker service');
     const runId = ipcOptions?.runId ?? process.env.MAXOPERF_RUN_ID ?? randomUUID();
     const runnerId = process.env.MAXOPERF_RUNNER_ID ?? runId;
     const sessionId = ipcOptions?.sessionId ?? randomUUID();
@@ -133,7 +138,9 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     const snapshot=k6Snapshot(config,plan);
     if(snapshot!==config)artifacts.capture('effective',snapshot);
     terminal?.finish('completed');
-    if (plan.provisioning === 'cloud') {
+    if (checkingTools) {
+      artifacts.write('info', 'Tool checks completed');
+    } else if (plan.provisioning === 'cloud') {
       artifacts.write('info', providerReports ? `Remote test completed · saved ${providerReports.join(', ')}` : 'Detached · remote run continues');
     } else {
       artifacts.write('info', `Completed · ${result.samples} samples`);

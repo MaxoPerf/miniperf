@@ -8,6 +8,7 @@ import {durationMs,mapping} from '../../plan.js';
 import {emitFailedExchange} from '../load/failed-exchange.js';
 import {vegetaRows,vegetaObservation} from '../import-vegeta.js';
 import {vegetaCaptureBytes,vegetaExchange} from './vegeta-evidence.js';
+import {resolveVegeta} from '../../prerequisites/vegeta.js';
 import {VegetaCohort} from './vegeta-cohort.js';
 import {validateCohortControlConfig} from '../../schemas/control-config.js';
 type Obj=Record<string,unknown>;
@@ -87,18 +88,14 @@ class Vegeta implements LifecycleInstance {
     const rate=this.config.throughput;if(typeof rate!=='number'||!Number.isSafeInteger(rate)||rate<1||rate>1000000)throw new Error('vegeta requires a positive integer throughput in requests/second');
     const duration=controlled?0:durationMs(this.config['hold-for']);
     if(!controlled && duration<=0)throw new Error('vegeta requires a positive hold-for');
-    const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['path','format'].includes(k)))throw new Error('Unsupported vegeta module option');
+    const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['path','format','cache-dir','mirror','proxy','downloads-disabled'].includes(k)))throw new Error('Unsupported vegeta module option');
     const project=resolve(typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd());
-    const binary=settings.path??process.env.MINIPERF_VEGETA_PATH??'vegeta';
-    if(typeof binary!=='string'||!binary)throw new Error('Invalid vegeta executable');
-    // Keep bare PATH commands intact. Both attack and encode need the same executable.
-    this.binary=/[\\/]/.test(binary)?resolve(project,binary):binary;
     const scenario=mapping(this.config.scenario,'scenario');
     const fields=scenario.script===undefined?['requests','default-address','headers']:['script'];
     if(Object.keys(scenario).some(k=>!fields.includes(k)))throw Error('Unsupported vegeta scenario fields');
     this.dir=await mkdtemp(join(tmpdir(),'miniperf-vegeta-'));
     try {
-      let target:string,format:string,redirectArgs:string[]=[];
+      let target:string,format:string,redirectArgs:string[]=[],cohortTargets:string[]|undefined;
       if(scenario.script!==undefined) {
         if(typeof scenario.script!=='string'||!scenario.script)throw new Error('Invalid vegeta target file');
         target=resolve(project,scenario.script);
@@ -114,11 +111,15 @@ class Vegeta implements LifecycleInstance {
         const generated=generatedTargets(scenario,this.labels);
         redirectArgs=generated.redirectArgs;
         const {targets}=generated;
-        if(controlled) {
-          this.cohort=new VegetaCohort(this.config,this.binary,this.dir,targets,redirectArgs,context,(ctx,row)=>this.emitRow(ctx,row));
-          return;
-        }
-        target=join(this.dir,'targets.jsonl');await writeFile(target,targets.join('\n')+'\n',{mode:0o600});format='json';
+        if(controlled)cohortTargets=targets;
+        target=join(this.dir,'targets.jsonl');
+        if(!controlled)await writeFile(target,targets.join('\n')+'\n',{mode:0o600});
+        format='json';
+      }
+      this.binary=(await resolveVegeta(settings,project,context.signal)).path;
+      if(cohortTargets) {
+        this.cohort=new VegetaCohort(this.config,this.binary,this.dir,cohortTargets,redirectArgs,context,(ctx,row)=>this.emitRow(ctx,row));
+        return;
       }
       this.args=['attack',...redirectArgs,`-targets=${target}`,`-format=${format}`,`-rate=${rate}/1s`,`-duration=${duration}ms`,`-max-body=${this.config.captureErrorBodies===true?vegetaCaptureBytes:0}`,`-output=${join(this.dir,'results.gob')}`];
     } catch (error) {await this.clean();throw error;}

@@ -68,7 +68,7 @@ export async function prepareControlPlugins(destination:string, configuredDir:st
 
 export async function stageJmeterPlugins(files: readonly JmeterPluginFile[],
   destination:string, configuredDir:string | undefined, settings:Record<string,unknown>, env:NodeJS.ProcessEnv, signal:AbortSignal,
-  home?:string, extensions?: ReadonlySet<string>) {
+  home?:string, extensions?: ReadonlySet<string>, baselineCommon?:JmeterPluginFile) {
   if (!files.length) return false;
   function stringOption(key:string):string | undefined {
     if (settings[key] === undefined) return;
@@ -80,17 +80,28 @@ export async function stageJmeterPlugins(files: readonly JmeterPluginFile[],
   const cache = stringOption('cache-dir') ?? join(env.XDG_CACHE_HOME || join(homedir(),'.cache'),'miniperf','tools');
   const mirror = stringOption('mirror');
   const proxy = stringOption('proxy');
+  const cachePath = (jar:JmeterPluginFile) => join(cache,'jmeter-plugins',jar.sha256,jar.file);
+  const present = async (jar:JmeterPluginFile) => {
+    try { return (await stat(cachePath(jar))).isFile(); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
+  };
   let staged = false;
-  for (const jar of files) {
-    const {file,url,sha256} = jar;
+  for (let jar of files) {
     signal.throwIfAborted();
-    let bytes = configuredDir ? await verifiedBytes(join(configuredDir,file),sha256,signal) : undefined;
-    if (home && await installedJar(home,jar,extensions?.has(sha256) ?? false,signal)) continue;
+    let bytes = configuredDir ? await verifiedBytes(join(configuredDir,jar.file),jar.sha256,signal) : undefined;
+    if (home && await installedJar(home,jar,extensions?.has(jar.sha256) ?? false,signal)) continue;
+    // The full install check resolves the shared dependency to 0.7. Reuse
+    // that pin when available, preserving explicit and cold 0.6 installs.
+    if (!configuredDir && baselineCommon && jar.sha256 === jmeterCommonPlugin.sha256) {
+      if (home && await installedJar(home,baselineCommon,false,signal)) continue;
+      if (!await present(jar) && await present(baselineCommon)) jar = baselineCommon;
+    }
+    const {file,url,sha256} = jar;
     if (!bytes) {
       const filename = new URL(url).pathname.split('/').at(-1)!;
       const urls = [url];
       if (mirror) urls.unshift(new URL(filename, mirror.endsWith('/') ? mirror : mirror+'/').href);
-      const source = await cachedPackageFile(join(cache,'jmeter-plugins',sha256,file),
+      const source = await cachedPackageFile(cachePath(jar),
         {urls,sha256,signal,proxy,offline:offline === true || downloadsDisabled(env)});
       bytes = await verifiedBytes(source,sha256,signal);
     }

@@ -79,15 +79,16 @@ export async function pythonChildEnvironment(command: string, cwd: string, env: 
     signal?.throwIfAborted();
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  // An opaque user wrapper can choose its own interpreter at runtime. Only
-  // change its existing search path when the launcher's interpreter is known.
-  if (!version) return env;
+  // An opaque launcher keeps its inherited packages, but must not see the
+  // temporary targets of a different concurrent MiniPerf session.
   const local = artifactPackages.getStore();
   const persistent = join(homedir(), '.bzt', 'python-packages');
-  const matches = (path: string) => basename(path) === version && (!local || dirname(path) === local || dirname(path) === persistent);
+  const matches = (path: string) => (!version || basename(path) === version) && (!local || dirname(path) === local || dirname(path) === persistent);
   const selected = current.filter(path => !managed.has(resolve(cwd,path)) || matches(resolve(cwd,path)));
-  const seen = new Set(selected.map(path => resolve(cwd, path)));
-  for (const path of managed) if (matches(path) && !seen.has(path)) selected.push(path);
+  if (version) {
+    const seen = new Set(selected.map(path => resolve(cwd, path)));
+    for (const path of managed) if (matches(path) && !seen.has(path)) selected.push(path);
+  }
   if (selected.length) clean.PYTHONPATH = selected.join(delimiter);
   return clean;
 }

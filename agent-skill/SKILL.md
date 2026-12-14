@@ -209,7 +209,8 @@ For `scriptEval`, `storeEval` and `assertEval`, declare `vars.read`, `vars.write
 ## Verify an offline installation
 
 Use `miniperf -install-tools prewarm.yaml` with an explicit
-`modules.install-checker.include` list. Verify the reported source. A configured
+`modules.install-checker.include` list. For a named executor, include its alias so its own settings apply.
+The check exits before execution. Verify the reported source. A configured
 executable or one on PATH can mask a missing cache. For an offline check, set
 `modules.install-checker.offline: true`, point the executor's `cacheDir` at the
 restored cache and set `downloadsDisabled: true`. Check the managed version

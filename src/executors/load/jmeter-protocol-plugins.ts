@@ -1,3 +1,4 @@
+import {SaxesParser} from 'saxes';
 import {baselineCommon, defaultJmeterPluginIds, jmeterBaselinePlugins} from './jmeter-baseline.js';
 import { selectedJmeterHome, stageJmeterPlugins, jmeterCommonPlugin, jmeterConcurrencyPlugin, type JmeterPluginFile } from './jmeter-plugins.js';
 
@@ -36,10 +37,23 @@ const protocolPlugins: JmeterProtocolPlugin[] = [
 const extensionDigests = new Set([...jmeterBaselinePlugins.map(p=>p.jar.sha256),...protocolPlugins.map(p=>p.sha256)]);
 interface PluginSelection {plan?:string; controlDir?:string; launcher?:string}
 
+// Only an actual JMX element requires a sampler. Do not fetch code because
+// a comment or an embedded script mentions a class name.
+function authoredSamplers(plan:string) {
+  const found = new Set<string>();
+  const names = new Set(protocolPlugins.flatMap(plugin=>plugin.sampler));
+  if (![...names].some(name=>plan.includes('<'+name))) return found;
+  const parser = new SaxesParser();
+  parser.on('doctype',()=>{throw Error('Unsupported declaration in JMeter plugin plan');});
+  parser.on('opentag',tag=>{if(names.has(tag.name))found.add(tag.name);});
+  parser.write(plan).close();
+  return found;
+}
+
 /** The install checker verifies every configured ID. Installed engines load the baseline needed by a plan. */
 export async function prepareJmeterProtocolPlugins(destination:string, generatedTree:string, settings:Record<string,unknown>,
   env:NodeJS.ProcessEnv, signal:AbortSignal, required:readonly JmeterPluginFile[]=[], selection:PluginSelection={}):Promise<boolean> {
-  const configured = settings.plugins ?? [];
+  const configured = settings.plugins === undefined ? [] : settings.plugins;
   if (!Array.isArray(configured)) throw new Error('JMeter plugins must be a list of plugin names');
   const files = new Map<string,JmeterPluginFile>();
   const add = (file:JmeterPluginFile) => {
@@ -66,9 +80,10 @@ export async function prepareJmeterProtocolPlugins(destination:string, generated
     add(plugin);
     plugin.dependencies?.forEach(add);
   }
+  const authored = !generatedTree && selection.plan ? authoredSamplers(selection.plan) : undefined;
   for (const plugin of protocolPlugins) {
     const classes = typeof plugin.sampler === 'string' ? [plugin.sampler] : plugin.sampler;
-    if (classes.some(name=>generatedTree.includes('<'+name+' '))) {
+    if (classes.some(name=>authored?.has(name) || generatedTree.includes('<'+name+' '))) {
       add(plugin);
       plugin.dependencies?.forEach(add);
     }
@@ -83,6 +98,7 @@ export async function prepareJmeterProtocolPlugins(destination:string, generated
   }
   const home = await selectedJmeterHome(settings,env,selection.launcher);
   const localStaged = await stageJmeterPlugins(local,destination,selection.controlDir,settings,env,signal,home,extensionDigests);
-  const cachedStaged = await stageJmeterPlugins(cached,destination,undefined,settings,env,signal,home,extensionDigests);
+  const cachedStaged = await stageJmeterPlugins(cached,destination,undefined,settings,env,signal,home,extensionDigests,
+    hasDefaults ? baselineCommon : undefined);
   return localStaged || cachedStaged;
 }
