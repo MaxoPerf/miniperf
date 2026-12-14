@@ -164,18 +164,23 @@ export function validateGatlingRequests(scenario:Record<string,unknown>,name:str
   return {dataset,columns};
 }
 
-function k6Timing(row:Record<string,unknown>) {
-  const fail=():never=>{throw Error('Timed native k6 requires loadSource: yaml, holdFor: 1s–864000s, optional rampUp: 0s–86400s within holdFor and no iterations.');};
+function loadTiming(row:Record<string,unknown>,engine:'jmeter'|'k6') {
+  const fail=():never=>{throw Error(engine==='k6'
+    ? 'Timed native k6 requires loadSource: yaml, holdFor: 1s–864000s, optional rampUp: 0s–86400s within holdFor and no iterations.'
+    : 'Timed JMeter requires HTTP requests, holdFor: 1s–864000s, optional rampUp: 0s–86400s and at most 864000s combined. Omit iterations and loadSource.');};
   function seconds(input:unknown,max:number) {
     if(typeof input!=='string'||!/^(?:0|[1-9]\d{0,5})s$/.test(input))return fail();
     const value=Number(input.slice(0,-1));
     return value<=max?value:fail();
   }
-  if(row['load-source']!=='yaml'||Object.hasOwn(row,'iterations'))fail();
+  if(Object.hasOwn(row,'iterations')||
+    (engine==='k6'?row['load-source']!=='yaml':Object.hasOwn(row,'load-source')))fail();
   const hold=seconds(row['hold-for'],864000);
   const ramp=row['ramp-up']===undefined?0:seconds(row['ramp-up'],86400);
-  if(!hold||ramp>hold)fail();
-  return {durationMs:hold*1000,rampMs:ramp*1000};
+  // Generated JMeter schedules the ramp before the hold. Native k6 includes it.
+  const duration=engine==='jmeter'?ramp+hold:hold;
+  if(!hold||duration>864000||ramp>duration)fail();
+  return {durationMs:duration*1000,rampMs:ramp*1000};
 }
 
 // Standard load files share the portable manifest with journeys. Read only
@@ -225,7 +230,7 @@ export function loadProject(source:Buffer,entry:string){
      (jmeterRte&&!isDeepStrictEqual(config.modules,{jmeter:{'protocol-handlers':{rte:'rte'}}})))
     throw Error('Register only modules.jmeter.protocolHandlers.rte: rte and only for portable JMeter RTE scenarios.');
   const assets=new Set<string>(),names=new Set<string>();
-  const invalid=():never=>{throw Error('Use named JMeter or Locust requests, portable JMeter, Locust or Gatling steps, a local k6 .js file or generated k6 or Gatling requests with load-source: yaml. Set concurrency and iterations.');};
+  const invalid=():never=>{throw Error('Use named JMeter or Locust requests, portable JMeter, Locust or Gatling steps, a local k6 .js file or generated k6 or Gatling requests with load-source: yaml. Set concurrency and iterations, or use holdFor for native k6 and explicit JMeter HTTP requests.');};
   const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
   const paths=new Map([[entry.toLowerCase(),entry]]);
   function asset(path:string){
@@ -287,8 +292,14 @@ export function loadProject(source:Buffer,entry:string){
     const scenario=config.scenarios[name];
     if(!record(scenario))return invalid();
     const nativeK6=row.executor==='k6'&&Object.hasOwn(scenario,'script');
-    const timing=Object.hasOwn(row,'hold-for')||Object.hasOwn(row,'ramp-up')
-      ? nativeK6?k6Timing(row):invalid() : undefined;
+    let timing;
+    if(Object.hasOwn(row,'hold-for')||Object.hasOwn(row,'ramp-up')){
+      if(nativeK6)timing=loadTiming(row,'k6');
+      // RTE is a plan-level capability, including when a sibling uses it.
+      else if(row.executor==='jmeter'&&!jmeterRte&&Object.hasOwn(scenario,'requests'))
+        timing=loadTiming(row,'jmeter');
+      else return invalid();
+    }
     if(!timing&&(!Number.isSafeInteger(row.iterations)||row.iterations<1||
       !Number.isSafeInteger(row.concurrency*row.iterations)))invalid();
     users+=row.concurrency;
@@ -302,7 +313,7 @@ export function loadProject(source:Buffer,entry:string){
     // A sibling named ^terminal could delete the terminal scenario during
     // the local configuration merge, even if the sibling uses another engine.
     if((jmeterRte||gatlingRequests||timed)&&(modifier(name)||/\$\{|\p{Cc}/u.test(name)))
-      throw Error('Portable '+(jmeterRte?'RTE':gatlingRequests?'Gatling':'k6')+' requires literal scenario names without configuration modifiers.');
+      throw Error('Portable '+(jmeterRte?'RTE':gatlingRequests?'Gatling':'timed load')+' requires literal scenario names without configuration modifiers.');
     if(scenario.protocol==='rte'){
       if((row.executor!==undefined&&row.executor!=='jmeter')||row.env!==undefined||
           row.files!==undefined||row['load-source']!==undefined)

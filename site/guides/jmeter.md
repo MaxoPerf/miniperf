@@ -29,6 +29,8 @@ To try a third book, copy the lab directory, append another URL-safe ID to the C
 
 ## Package the generated requests
 
+For a fixed runtime, use the [timed JMeter example](cloud-scale.md#budget-time-for-jmeter). For a predictable request count, keep the iteration limit in this lab.
+
 ```sh
 miniperf project pack examples/load-lab/jmeter.yaml --json
 ```

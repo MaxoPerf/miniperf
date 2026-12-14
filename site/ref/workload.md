@@ -248,6 +248,12 @@ Supply 1–100 groups with only `count` and `weight`. For each execution, MiniPe
 
 Use `previewLoadWorkers(plan, groups)` in the SDK with the same array of objects. The [11-reader example](guide-k6.html#compare-weighted-worker-groups-offline) shows how grouping changes rounding. Inspection is local and offline. To register the same distribution, [add an AWS region](guide-cloud-scale.html#upload-and-register-without-sending-traffic) to each group and pass the ordered array to `cloud register --regions`.
 
+## Timed JMeter packages
+
+Use an explicit `executor: jmeter` with HTTP `requests` and a positive integer `concurrency`. Choose `holdFor` instead of `iterations`. Omit `loadSource`. The optional `rampUp` precedes the hold and may be longer than it. Use whole-second strings. The hold must be at least one second, the ramp at most 86,400 seconds and the sum at most 864,000 seconds. The managed run deadline must cover the total plus startup and reporting time.
+
+Frozen inspection shows the **sum** in `durationMs` and the ramp alone in `rampMs`. Each worker runs the entire schedule with its assigned users. See the [two-worker example](guide-cloud-scale.html#budget-time-for-jmeter). Use fixed iteration counts for portable steps and terminal plans. Keep terminal scenarios out of packages containing timed JMeter requests.
+
 ## Timed native k6 packages
 
 Use `executor: k6` and a scenario containing only `script`, naming an adjacent `.js` file. Put the schedule and any `files` declarations on the execution.

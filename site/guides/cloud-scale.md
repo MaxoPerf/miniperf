@@ -68,6 +68,34 @@ The JMeter and native k6 lab plans can be packed as supplied for offline inspect
 
 Use `execution` and `scenarios` at the root. A [JMeter terminal session](../../docs/journeys.md#package-a-jmeter-terminal-session) also requires exactly `modules: {jmeter: {protocolHandlers: {rte: rte}}}`. Keep local tool settings outside this file. Managed load plans cannot use runtime AI, workspace secret references, tunnel references or public environment bindings.
 
+## Budget time for JMeter
+
+Choose a time budget when you want to measure throughput over a period. Save this example as `timed.yaml`. One second of ramp followed by three seconds at the target gives **four seconds on every worker**. Allow extra time for JVM startup and results delivery when setting the MaxoPerf run limit.
+
+```yaml
+execution:
+  - executor: jmeter # Required for a portable timed plan
+    scenario: catalog
+    concurrency: 4 # Two users on each of two workers
+    rampUp: 1s
+    holdFor: 3s # Begins after ramp-up
+scenarios:
+  catalog:
+    requests:
+      - url: https://shop.example/books # Replace with an authorized target before running
+        label: Books
+```
+
+These commands only read and package the plan. Copy the revision from the first command into both remaining commands.
+
+```sh
+miniperf project pack timed.yaml --json
+miniperf project pack timed.yaml --revision REVISION --output timed.json --json
+miniperf project inspect timed.json --revision REVISION --frozen --workers 2 --json
+```
+
+Check both workers for `durationMs: 4000`, `rampMs: 1000` and `totalIterations: null`. The duration limits the run. The server response time determines how many requests complete. To use CSV data, follow the [JMeter guide](jmeter.md#package-the-generated-requests) and enable recycling if the data should last for the whole run.
+
 ## Budget time for a native k6 script
 
 For a [timed k6 script](k6.md#run-a-timed-native-k6-script), use `loadSource: yaml` and `holdFor` without `iterations`. The ramp fits inside the hold. Two workers split the users and each runs the entire schedule. Check the duration and ramp in the frozen inspection. A timed workload has no fixed request budget.
@@ -141,7 +169,7 @@ miniperf "${stop[@]}" --apply --confirm "$STOP_CONFIRM" --json
 
 No. The current managed path cannot launch 10 million simultaneous virtual users. The example below estimates total request volume.
 
-Distinguish total requests, requests per second and concurrent users. **A portable load plan accepts up to 100 execution rows and 10,000 concurrent users in total.** Each row requires positive integer concurrency. Use an iteration count except for [timed native k6 scripts](#budget-time-for-a-native-k6-script). Managed load registration supports one region or an ordered set of AWS regions and a 1 to 86,400 second execution limit. Worker count cannot exceed the smallest scenario’s concurrency. Plan quotas, active runs, per-worker limits and available capacity can lower these ceilings.
+Distinguish total requests, requests per second and concurrent users. **A portable load plan accepts up to 100 execution rows and 10,000 concurrent users in total.** Each row requires positive integer concurrency. Use an iteration count except for [timed JMeter requests](#budget-time-for-jmeter) and [timed native k6 scripts](#budget-time-for-a-native-k6-script). Managed load registration supports one region or an ordered set of AWS regions and a 1 to 86,400 second execution limit. Worker count cannot exceed the smallest scenario’s concurrency. Plan quotas, active runs, per-worker limits and available capacity can lower these ceilings.
 
 For one request per iteration, 600 JMeter users and 400 k6 users with 10,000 iterations each budget 10 million requests. That arithmetic gives no throughput guarantee. At a sustained 1,000 requests per second the workload would need about 2 hours 47 minutes, well beyond the example's ten-minute cap. Redirects, script branches, failures and time limits change the actual counts.
 
