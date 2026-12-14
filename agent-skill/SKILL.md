@@ -435,3 +435,5 @@ For `application/x-www-form-urlencoded`, use `extract: {order: {form: orderId}}`
 ### Import native results
 
 Read `replayFormats` in `miniperf://capabilities` or run `miniperf inspect --formats --json`. Choose a matching reader for the original file. Provide `dataFormat` for explicit readers and check the snapshot limits. Run the loader offline, inspect the correct sample tier and retain the original verdict. Inspect the external report and project revision before requesting upload. Missing measurements stay unavailable.
+
+For multiple completed worker files from one scenario, choose `dataFormat: manifest-v1` with a project-relative JSON `dataFile`. Use `replayFormats.manifest.formats` and its shared limits. Set `version: 1`, one default `format` and a `shards` array of unique `worker` and relative `file` pairs. Override a shard's format only if needed. Add `offsetMs` only for known clock differences. Check for copied reports before replay. Distinct workers with identical contents both count. Inspect each sample tier separately.

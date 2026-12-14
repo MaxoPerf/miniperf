@@ -494,6 +494,10 @@ Replay uses the same bytes even if the file is replaced. Each check emits at mos
 
 ### Review before sharing
 
+For [completed worker reports](../site/guides/import-results.md#replay-two-worker-snapshots-together), set `dataFormat: manifest-v1` and point `dataFile` at a version 1 JSON index. Choose `format` from `replayFormats().manifest.formats`. Each item in `shards` names a unique `worker` and a relative `file`. An explicit shard format overrides the default. The 16 MiB and 100,000 event limits apply to the entire set of up to 64 files.
+
+MiniPerf adds each optional `offsetMs` to the recorded clock before merging. Ties follow manifest order and then file order. Each event carries `workerId` and retains any original reader ID as `nativeWorkerId`. Saved totals combine workers by scenario, label and sample tier. Inspect requests and transactions separately when mixing formats. Only include disjoint measurements. A copied file under a different worker counts again.
+
 The readers redact recognized sensitive patterns, but labels, URL paths, failure text and stack traces can still reveal private data. Review the source and local artifacts before sharing. Replay cannot recover HTTP evidence from these snapshots. It ignores Locust exchange bodies and Vegeta headers and bodies, and never opens Playwright attachment paths.
 
 The final command writes a local [external report](journeys.md#prepare-a-report-without-sending-test-traffic) without uploading it. The SDK equivalent is `await externalReport(directory)`. Imported reports carry `schemaVersion: 2`, `executor: external-results-loader`, `provenance: external` and `trusted: false`. Per-second buckets preserve the measured tiers. Label hashes remain linkable across reports even though raw messages and bodies are omitted. Missing timings, unclassified failures or inconsistent totals can block export. Use `miniperf inspect` on the saved directory to investigate.

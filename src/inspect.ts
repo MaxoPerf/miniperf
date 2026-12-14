@@ -195,7 +195,8 @@ export async function runInspect(args:string[]):Promise<number> {
     console.log(plain?[
       'external-results-loader · dataFormat',
       section('Detected automatically',formats.detected),
-      section('Specify explicitly',formats.explicit.filter(name=>!completed.has(name))),
+      section('Specify explicitly',formats.explicit.filter(name=>!completed.has(name)&&name!==formats.manifest.format)),
+      'manifest-v1 · up to '+formats.manifest.maxWorkers+' workers · limits shared across completed files',
       section('Specify explicitly · completed files only · 16 MiB · 100,000 events',formats.snapshots.formats),
     ].join('\n\n'):JSON.stringify(formats));
     return 0;

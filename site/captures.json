@@ -860,9 +860,9 @@
     "caption": "Find automatic and explicit readers in the installed CLI.",
     "command": "miniperf inspect --formats --plain",
     "exit": 0,
-    "gif": "893e747bd3041f466a22861e8c950bc08a6c6485b2f8c98ac632d2ea5d869abd",
-    "output": "external-results-loader · dataFormat\n\nDetected automatically\n  ab-tsv, gatling-text, jmeter-csv, jmeter-xml, k6-csv, k6-json, miniperf-ldjson\n\nSpecify explicitly\n  functional-ldjson, phantom-phout\n\nSpecify explicitly · completed files only · 16 MiB · 100,000 events\n  apiritif-ldjson, dotnet-ndjson, gatling-binary, grinder-log, junit-xml\n  locust-requests, mocha-isolated-json, mocha-json, molotov-json, newman-json\n  playwright-json, robot-xml, selenium-ldjson, siege-csv, trx, tsung-log\n  vegeta-json",
-    "png": "89c4684c61182fac2b8b57e7fd73c2c00eb105aecf25746fb5d6b3519702bcbf"
+    "gif": "5ac0f367ecd99679f0205464737ceb292922c4343bd173678cdb01bda660f689",
+    "output": "external-results-loader · dataFormat\n\nDetected automatically\n  ab-tsv, gatling-text, jmeter-csv, jmeter-xml, k6-csv, k6-json, miniperf-ldjson\n\nSpecify explicitly\n  functional-ldjson, phantom-phout\n\nmanifest-v1 · up to 64 workers · limits shared across completed files\n\nSpecify explicitly · completed files only · 16 MiB · 100,000 events\n  apiritif-ldjson, dotnet-ndjson, gatling-binary, grinder-log, junit-xml\n  locust-requests, mocha-isolated-json, mocha-json, molotov-json, newman-json\n  playwright-json, robot-xml, selenium-ldjson, siege-csv, trx, tsung-log\n  vegeta-json",
+    "png": "f0ec5dbf46a19832b32a609da337bdf64f40a63a9d5d45e2b72db9523d3afe3b"
   },
   "import-locust": {
     "caption": "Inspect a saved Locust request without running the target.",

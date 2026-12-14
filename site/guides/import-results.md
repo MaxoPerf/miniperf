@@ -197,6 +197,53 @@ miniperf inspect locust-results --tier=request --plain
 
 Expect one request, zero failures and p95 of 40 ms. If you have only summary statistics, look for the original MiniPerf KPI and error streams instead.
 
+## Replay two worker snapshots together
+
+Use one manifest when multiple workers measured the same scenario. In this example the east clock was 200 ms slow. Create two finished Locust files and the manifest in a fresh directory.
+
+```bash
+mkdir results
+cat > results/east.jsonl <<'DATA'
+{"kind":"request","label":"Checkout","timestampMs":1710000000000,"elapsedMs":40,"outcome":"passed","code":"200","message":"","status":200}
+DATA
+cat > results/west.jsonl <<'DATA'
+{"kind":"request","label":"Checkout","timestampMs":1710000000100,"elapsedMs":60,"outcome":"passed","code":"200","message":"","status":200}
+DATA
+cat > results/index.json <<'DATA'
+{
+  "version": 1,
+  "format": "locust-requests",
+  "shards": [
+    {"worker":"east","file":"east.jsonl","offsetMs":200},
+    {"worker":"west","file":"west.jsonl"}
+  ]
+}
+DATA
+```
+
+Save this as `manifest.yaml` beside the `results` directory.
+
+```yaml
+settings:
+  artifactsDir: merged-results  # Keep replay output separate from the inputs.
+execution:
+  - executor: external-results-loader
+    dataFormat: manifest-v1
+    dataFile: results/index.json  # Project-relative. Shard paths start beside index.json.
+```
+
+```bash
+miniperf -n -q manifest.yaml &&
+miniperf inspect merged-results --tier=request --plain
+```
+
+Expect two requests and zero failures. MiniPerf adds each clock offset before sorting events by timestamp. West comes first at `1710000000100`, then east at `1710000000200`. Durations stay unchanged. Both events share a scenario and carry their worker name in `event.workerId`.
+
+- List 1–64 unique workers. The top-level `format` supplies the default. For mixed reports, set `format` on each shard that differs. Use only the 17 explicit snapshot formats in the preceding table. Streaming formats and nested manifests are unsupported.
+- Set `offsetMs` or `offset-ms` to an integer from −86,400,000 to 86,400,000. Omit it for a synchronized clock.
+- Use regular files that stay unchanged during replay. Keep the manifest inside the project and shards inside the manifest directory. Symlinks, path escapes, repeated paths and hard links to the same file are rejected. Distinct workers may submit identical bytes in separate files.
+- Keep the manifest within 256 KiB and all inputs together within 16 MiB and 100,000 events.
+
 ## Share results with MaxoPerf
 
 Create a local report from the completed JMeter import above. The original exit code stays in the source directory. The report includes per-second counts and timing histograms with hashed labels. It omits raw messages and bodies. Identical label hashes can still be matched across reports.

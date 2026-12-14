@@ -1,3 +1,4 @@
+import {readShards,maxWorkers,maxManifestBytes,maxShardBytes} from './import-shards.js';
 import {importSiege} from './import-siege.js';
 import {importSelenium} from './import-selenium.js';
 import {importRobot} from './import-robot.js';
@@ -43,7 +44,7 @@ const readers={
 
 export type NativeReportFormat=keyof typeof readers;
 export const nativeReportFormats=Object.freeze(Object.keys(readers) as NativeReportFormat[]);
-const maxBytes=16*1024*1024;
+const maxBytes=maxShardBytes;
 const maxEvents=100000;
 
 // Keep discoverable names separate from the parser's internal identifiers.
@@ -54,7 +55,8 @@ export const detectedReaders=Object.freeze({
 export function replayFormats(){
   return {
     detected:Object.keys(detectedReaders),
-    explicit:['functional-ldjson','phantom-phout',...nativeReportFormats],
+    manifest:{format:'manifest-v1',maxWorkers,maxManifestBytes,maxBytes,maxEvents,formats:[...nativeReportFormats]},
+    explicit:['manifest-v1','functional-ldjson','phantom-phout',...nativeReportFormats],
     snapshots:{formats:[...nativeReportFormats],maxBytes,maxEvents},
   };
 }
@@ -86,8 +88,55 @@ async function snapshot(path:string,signal:AbortSignal){
   }finally{await fd.close();}
 }
 
+async function mergedSnapshots(project:string,file:string,id:string,ref:string|undefined,signal:AbortSignal){
+  const shards=await readShards(project,file,signal,nativeReportFormats);
+  const rows:SampleEvent[]=[];
+  // Validate every worker before publishing. Retain the original order at ties.
+  for(const {worker,format,data,offsetMs} of shards){
+    signal.throwIfAborted();
+    const reader=nativeReportFormats.find(name=>name===format);
+    if(!reader)throw Error('manifest-v1 requires a completed snapshot format for each worker');
+    function adjust(time:number){
+      const adjusted=time+offsetMs;
+      if(!Number.isFinite(adjusted)||adjusted<0||adjusted>8640000000000000)
+        throw Error('Invalid adjusted timestamp for worker '+worker);
+      return adjusted;
+    }
+    const start=rows.length;
+    for(const row of readNativeReport(reader,data,id,ref)){
+      if(rows.length>=maxEvents)throw Error('Manifest exceeds 100,000 events');
+      const timestamp=adjust(row.timestamp);
+      const event:SampleEvent={...row,timestamp,timestampMs:timestamp,workerId:worker};
+      if(row.workerId!==undefined)event.nativeWorkerId=row.workerId;
+      for(const field of ['workerAdmittedAtMs','startTimeMs']){
+        if(typeof row[field]==='number')event[field]=adjust(row[field]);
+      }
+      if(Array.isArray(row.steps))event.steps=row.steps.map(step=>
+        typeof step.timestampMs==='number'?{...step,timestampMs:adjust(step.timestampMs)}:step);
+      rows.push(event);
+      if(rows.length%256===0)await tick(undefined,{signal});
+    }
+    if(start===rows.length)throw Error('Worker report contains no measurements');
+  }
+  rows.sort((a,b)=>a.timestamp-b.timestamp);
+  // A named sample generates a COMBINED rollup. Reject a second source of
+  // that same rollup before an earlier worker can appear to have succeeded.
+  const rollups=new Map<string,boolean>();
+  let second=-1;
+  for(const row of rows){
+    if(row.kind!=='observation')continue;
+    const current=Math.floor(row.timestamp/1000);
+    if(current!==second){rollups.clear();second=current;}
+    const key=JSON.stringify([row.sampleKind,row.stepLabel??'']);
+    const literal=row.label==='COMBINED';
+    if(rollups.has(key)&&rollups.get(key)!==literal)throw Error('Overlapping COMBINED and named samples in worker reports');
+    rollups.set(key,literal);
+  }
+  return rows.values();
+}
+
 type Config=Record<string,unknown>;
-export function createNativeImport(format:NativeReportFormat,config:Config,scenario:Config){
+export function createNativeImport(format:NativeReportFormat|'manifest-v1',config:Config,scenario:Config){
   const option=(key:string)=>config[key]??scenario[key];
   const file=option('data-file');
   if(typeof file!=='string'||!file.trim()||option('data-file-pattern')!==undefined||
@@ -96,8 +145,22 @@ export function createNativeImport(format:NativeReportFormat,config:Config,scena
   const id=config.scenarioId;
   if(typeof id!=='string'||!id)throw Error('Native replay requires a scenario ID');
   const ref=typeof config.scenarioName==='string'?config.scenarioName:undefined;
-  const path=resolve(String(config.projectDir??process.cwd()),file);
+  const project=String(config.projectDir??process.cwd());
   let rows:Iterator<SampleEvent>|undefined,paused=false,pace=0;
+  const load=async(ctx:LifecycleContext)=>{
+    if(format==='manifest-v1')return mergedSnapshots(project,file,id,ref,ctx.signal);
+    const data=await snapshot(resolve(project,file),ctx.signal);
+    const read=()=>readNativeReport(format,data,id,ref);
+    // Preflight the same immutable bytes before publishing any partial success.
+    // Two passes avoid retaining a second in-memory array of observations.
+    let count=0;
+    for(const row of read()){
+      if(!Number.isFinite(row.timestamp)||++count>maxEvents)throw Error('Invalid native report time or excessive sample count');
+      if(count%256===0)await tick(undefined,{signal:ctx.signal});
+    }
+    if(!count)throw Error('Native report contains no measurements');
+    return read()[Symbol.iterator]();
+  }
   return {
     pause(){paused=true;},
     resume(){paused=false;},
@@ -107,19 +170,7 @@ export function createNativeImport(format:NativeReportFormat,config:Config,scena
     },
     async check(ctx:LifecycleContext){
       if(paused)return false;
-      if(!rows){
-        const data=await snapshot(path,ctx.signal);
-        const read=()=>readNativeReport(format,data,id,ref);
-        // Preflight the same immutable bytes before publishing any partial success.
-        // Two passes avoid retaining a second in-memory array of observations.
-        let count=0;
-        for(const row of read()){
-          if(!Number.isFinite(row.timestamp)||++count>maxEvents)throw Error('Invalid native report time or excessive sample count');
-          if(count%256===0)await tick(undefined,{signal:ctx.signal});
-        }
-        if(!count)throw Error('Native report contains no measurements');
-        rows=read()[Symbol.iterator]();
-      }
+      rows??=await load(ctx);
       for(let n=0;n<256&&!paused;n++){
         ctx.signal.throwIfAborted();
         if(pace)await delay(pace,undefined,{signal:ctx.signal});

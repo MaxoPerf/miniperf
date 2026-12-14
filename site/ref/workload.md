@@ -156,7 +156,7 @@ Built-in aliases accept one or two dashes. Common choices are `-local`, `-sequen
 | `distributed` | JMeter server selection for a distributed plan. |
 | `master`, `workers` | Locust master mode and expected worker count. Master mode requires workers and excludes local live control. |
 | `processes`, `failOnError` | Molotov process settings. Supply a native script and iterations or a hold duration. |
-| `dataFile`, `dataFilePattern`, `dataFormat` | Select retained results for `external-results-loader`. Additional reader options include `errorsFile`, `phantomFullLog`, `tail`, `waitForFile` and `resultsTimeout`. |
+| `dataFile`, `dataFilePattern`, `dataFormat` | Select retained results for `external-results-loader`. Use `manifest-v1` with a JSON index for up to 64 completed worker reports. Additional reader options include `errorsFile`, `phantomFullLog`, `tail`, `waitForFile` and `resultsTimeout`. |
 
 Executions can overlap. Set `modules.local.sequential: true` for one active execution or `modules.local.capacity` for a positive whole-number limit. Zero or omitted capacity leaves the count uncapped. Capacity limits executions, while concurrency controls work inside each execution.
 

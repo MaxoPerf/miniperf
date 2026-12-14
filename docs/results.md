@@ -28,7 +28,7 @@ A native input that uses the literal label `COMBINED` can represent a standalone
 
 ## Select the input for replay
 
-Use `external-results-loader` to read an existing report. For a directory where a producer writes a new JMeter CSV, save this as `replay.yaml` and run `miniperf replay.yaml`.
+Use `external-results-loader` to read an existing report. For several completed worker files, [replay one manifest](../site/guides/import-results.md#replay-two-worker-snapshots-together). For a directory where a producer writes a new JMeter CSV, save this as `replay.yaml` and run `miniperf replay.yaml`.
 
 ```yaml
 execution:

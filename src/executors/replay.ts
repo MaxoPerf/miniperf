@@ -371,7 +371,7 @@ export const replayExecutors: Record<string,LifecycleModule> = {
     const scope={scenarioId:String(settings.scenarioId),scenarioRef:typeof settings.scenarioName==='string' ? settings.scenarioName : undefined,executor:'external-results-loader'};
     if ((settings['data-format'] ?? scenario['data-format']) === 'phantom-phout') return createPhantomReplay(settings,scenario,scope);
     const format=settings['data-format']??scenario['data-format'];
-    const native=nativeReportFormats.find(name=>name===format);
+    const native=format==='manifest-v1'?format:nativeReportFormats.find(name=>name===format);
     if(native)return createNativeImport(native,settings,scenario);
     const paired=new PairedJmeterEvidence();
     const record=(source:'main'|'side'):ExchangeConsumer=>async(ctx,sample,data)=>{
