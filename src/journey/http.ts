@@ -1,3 +1,4 @@
+import {locationKey,locationValues,redirectStatus} from './api-location.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {AssertionError} from 'node:assert';
 import {isDeepStrictEqual} from 'node:util';
@@ -29,6 +30,7 @@ const path = z.string().refine(expr=>pathFields(expr)!==undefined,
 const extraction = z.union([
   path.transform(jsonpath => ({jsonpath})),
   z.strictObject({jsonpath:path, default:z.unknown().optional()}),
+  z.strictObject({location:z.string().refine(locationKey)}),
   z.strictObject({header:z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/), default:z.unknown().optional()}),
 ]);
 const extracts = z.record(z.string().regex(/^[A-Za-z_]\w*$/),extraction);
@@ -165,7 +167,7 @@ function cookieHeader(jar:Map<string,string>,url:URL) {
   return values.sort((a,b)=>b.path.length-a.path.length).map(x=>x.pair).join('; ');
 }
 
-function inspect(spec:Spec, status:number, headers:Headers, body:string) {
+function inspect(spec:Spec, status:number, headers:Headers, body:string, producerUrl:string) {
   function fail(reason:string):never {
     throw Object.assign(new AssertionError({message:'HTTP assertion failed: '+reason}),{status});
   }
@@ -196,7 +198,14 @@ function inspect(spec:Spec, status:number, headers:Headers, body:string) {
       (typeof expected === 'string' ? String(found) === expected : isDeepStrictEqual(found,expected)));
     if (matched !== (check.validate ?? true)) fail('JSONPath did not match');
   }
+  let redirect:Map<string,string>|undefined;
   const pairs = Object.entries({...spec['extract-jsonpath'],...spec.extract}).map(([name,selector]) => {
+    if ('location' in selector) {
+      redirect ??= locationValues(headers.get('location') ?? '',producerUrl);
+      const value=redirect?.get(selector.location);
+      if (value===undefined) return fail('missing or invalid Location for '+name);
+      return [name,value];
+    }
     const result = 'header' in selector ? headers.get(selector.header) ?? undefined : lookup(selector.jsonpath);
     if (result !== undefined) return [name,result];
     if ('default' in selector) return [name,selector.default];
@@ -226,7 +235,7 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
   const result = schema.safeParse(input);
   if (!result.success) {
     const issue = result.error.issues[0];
-    const message = issue.path[0] === 'extract' ? 'Expected JSONPath or header extraction' : issue.message;
+    const message = issue.path[0] === 'extract' ? 'Expected JSONPath or header extraction, or a public Location parameter' : issue.message;
     throw Error('Invalid HTTP request at '+issue.path.join('.')+': '+message);
   }
   const spec = result.data;
@@ -236,6 +245,10 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
     throw Error('Duplicate HTTP query parameter in params and query');
   if (Object.keys(spec.extract ?? {}).some(key => Object.hasOwn(spec['extract-jsonpath'] ?? {}, key)))
     throw Error('Duplicate HTTP extraction name');
+  const captureLocation=Object.values({...spec['extract-jsonpath'],...spec.extract}).some(s=>'location' in s);
+  const follow=spec.followRedirects ?? spec['follow-redirects'] ?? !captureLocation;
+  if(captureLocation && (follow || !spec.status || !redirectStatus(spec.status)))
+    throw Error('Location extraction requires a redirect status and cannot follow redirects');
   const timeout = resolvedDuration(spec.timeout ?? '30s','HTTP timeout');
   if (timeout < 1 || timeout > 2147483647) throw Error('Invalid HTTP timeout');
   const signal = AbortSignal.any([ctx.signal,AbortSignal.timeout(Math.ceil(timeout))]);
@@ -323,7 +336,7 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
       }
     }
     const location = response.headers.get('location');
-    if (!location || ![301,302,303,307,308].includes(status) || !(spec.followRedirects ?? spec['follow-redirects'] ?? true)) {
+    if (!location || !redirectStatus(status) || !follow) {
       let text:string;
       if(ctx.maxResponseBytes===undefined) text=await response.text();
       else {
@@ -338,7 +351,7 @@ export async function request(input:Record<string,unknown>, ctx:Context, browser
       }
       const details=spec.retry?{attempts}:{};
       try {
-        return {status,...details,body:text,headers:Object.fromEntries(response.headers),extracted:inspect(spec,status,response.headers,text)};
+        return {status,...details,body:text,headers:Object.fromEntries(response.headers),extracted:inspect(spec,status,response.headers,text,url.href)};
       } catch(error) {
         if(error instanceof AssertionError) Object.assign(error,details);
         throw error;

@@ -194,6 +194,8 @@ Check the direct URL, method, status and disabled redirects in `reviewed.yaml`. 
 
 For k6, JMeter, Locust and Gatling, both native and portable compilation accept `order: {header: X-Order-Id}` beside JSON paths under `request.extract`. On a later request to the same origin, use `ref: '${order}'` under `request.query`. See the [loopback exercise](#correlation) for an example that discovers `header:x-order-id` from two visits.
 
+For a 303 response, set `order: {location: orderId}` under `request.extract`. This reads the public, case-sensitive `orderId` query field from one same-origin `Location` without navigating there. Send it to the next request with `ref: '${order}'` under `query`. The [redirect exercise](#correlation) shows how to compare and approve `location:orderId` before native or portable export.
+
 ## Package a deterministic JMeter test
 
 Choose the output for the program that will read it. Standard native export writes `main.jmx` for direct use with JMeter and adds `correlation.groovy` when needed. Portable export writes one MiniPerf workload, `load.yaml`. Each compatible worker generates the JMX locally and stages its pinned helper for correlation.

@@ -312,3 +312,23 @@ test('native extract rejects malformed headers and private or split credential n
   const extra=source.replace('method: POST','method: POST\n          extract: {order: {header: X-Order-ID, default: unsafe}}');
   assert.throws(()=>apiNativePlan(extra),/header/);
 });
+
+test('redirect approval selects a case-sensitive parameter without recording its value or URL',()=>{
+  const yaml=source.replace('status: 201','status: 303');
+  const visits=recordings();
+  for(const [producer] of visits){
+    producer.status=303;
+    producer.responseHeaders={Location:'/private-route?orderRef='+JSON.parse(producer.body).order.id};
+    producer.body='';
+  }
+  const {digest,candidates}=discoverApiCorrelation(yaml,visits);
+  assert.deepEqual(candidates.map(c=>c.path),['location:orderRef']);
+  const ids=candidates.map(c=>c.id);
+  const approved=approveApiCorrelation(yaml,visits,digest,ids);
+  assert.doesNotMatch(approved.yaml,/private-route|r-111|r-222/);
+  const [create,read]=requests(approved.yaml);
+  assert.deepEqual(create.extract,{orderId:{location:'orderRef'}});
+  assert.equal(read.query.orderId,'${orderId}');
+  visits[0][0].responseHeaders.Location+='&extra=1';
+  assert.throws(()=>approveApiCorrelation(yaml,visits,digest,ids),/Stale/);
+});

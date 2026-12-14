@@ -1,7 +1,7 @@
 import { isDeepStrictEqual, types } from 'node:util';
 import { isScalar, parseDocument, visit } from 'yaml';
 import { discoverApiCorrelation } from './api-correlation.js';
-import { headerSelector, apiCorrelationPath, apiCorrelationVariable, apiNativePlan, type ApiNativePlan } from './api-native-plan.js';
+import { responseSelector, apiCorrelationPath, apiCorrelationVariable, apiNativePlan, type ApiNativePlan } from './api-native-plan.js';
 
 function approvalIds(ids: string[], limit: number) {
   const selected = new Set<string>();
@@ -65,7 +65,7 @@ export function approveApiCorrelation(
     index += 1 + step.assertions.length;
     for (const name of Object.keys(step.extract ?? {})) used.add(name);
   }
-  function append(i: number, field: 'extract' | 'query', key: string, value: string | {header:string}) {
+  function append(i: number, field: 'extract' | 'query', key: string, value: string | {header:string} | {location:string}) {
     doc.setIn(['scenarios', plan.scenario, 'steps', i, 'request', field, key], doc.createNode(value));
   }
 
@@ -79,8 +79,9 @@ export function approveApiCorrelation(
     if (Object.keys(query).some((key) => key.toLowerCase() === match.parameter.toLowerCase()))
       throw Error('Conflicting API correlations. Select one source per query parameter.');
     const extract = (from.step.extract ??= {});
-    const parts = match.path.startsWith('header:')
-      ? headerSelector({header:match.path.slice(7)})
+    const field = /^(header|location):(.+)$/.exec(match.path);
+    const parts = field
+      ? responseSelector({[field[1]]:field[2]},from.step.status)
       : apiCorrelationPath(match.path);
     if (!parts) throw Error('Invalid correlation path');
     let variable = Object.keys(extract).find((name) => isDeepStrictEqual(extract[name], parts));

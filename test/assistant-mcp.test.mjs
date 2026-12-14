@@ -498,19 +498,19 @@ execution: [{executor: http, scenario: books}]
 scenarios:
   books:
     steps:
-      - {id: first, request: {url: 'https://books.test/new', status: 201}}
+      - {id: first, request: {url: 'https://books.test/new', status: 303}}
       - {id: second, request: {url: 'https://books.test/lookup', status: 200}}
 `);
   const visits=['captureOne','captureTwo'].map(book=>[
-    {id:'first',url:'https://books.test/new',status:201,body:JSON.stringify({book}),
-      responseHeaders:{'X-Receipt-Id':'receipt-'+book,'Set-Cookie':'user=privateCookie'}},
-    {id:'second',url:'https://books.test/lookup?item='+book+'&ref=receipt-'+book,status:200,body:'{}'}
+    {id:'first',url:'https://books.test/new',status:303,body:JSON.stringify({book}),
+      responseHeaders:{Location:'/privatePath?ref=order-'+book,'X-Receipt-Id':'receipt-'+book,'Set-Cookie':'user=privateCookie'}},
+    {id:'second',url:'https://books.test/lookup?item='+book+'&ref=receipt-'+book+'&order=order-'+book,status:200,body:'{}'}
   ]);
   await writeFile(join(dir,correlate),JSON.stringify(visits));
   const call=extra=>client.callTool({name:'journey_compile',arguments:{path,correlate,...extra}});
   const report=body(await call({}));
-  assert.deepEqual(report.candidates.map(c=>c.path),['$.book','header:x-receipt-id']);
-  assert.doesNotMatch(JSON.stringify(report),/books\.test|captureOne|captureTwo|privateCookie|Set-Cookie/i);
+  assert.deepEqual(report.candidates.map(c=>c.path),['$.book','header:x-receipt-id','location:ref']);
+  assert.doesNotMatch(JSON.stringify(report),/books\.test|captureOne|captureTwo|privateCookie|Set-Cookie|privatePath/i);
   for(const extra of [{executor:'k6'},{correlate:'escape/secret.yml'},{frozen:true}])
     assert.equal((await call(extra)).isError,true);
   await writeFile(join(dir,correlate),JSON.stringify(visits).replace('"id":"first"','"id":"wrong","id":"first"'));

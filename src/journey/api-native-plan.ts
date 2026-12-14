@@ -1,3 +1,4 @@
+import {apiCorrelationKey,locationKey,privateName,redirectStatus} from './api-location.js';
 import {nativePayload,privateField} from './api-native-payload.js';
 import {isScalar,LineCounter,parseDocument,visit} from 'yaml';
 import {redactProviderText} from '../assistant/provider.js';
@@ -22,18 +23,13 @@ export interface ApiNativePlan {
     status:number;
     headers?:Record<string,string>;
     body?:string;
-    extract?:Record<string,(string|number)[]|{header:string}>;
+    extract?:Record<string,(string|number)[]|{header:string}|{location:string}>;
     query?:Record<string,string>;
     assertions:Array<{id:string;instruction:string}>;
   }>;
 }
 
-const privateName=/password|passwd|passcode|secret|token|authorization|cookie|credential|(?:api|private|access)_?key|session|signature|email|phone|^(?:auth|pwd|key|code)$/i;
-
-export function apiCorrelationKey(value:string):boolean {
-  return typeof value==='string'&&/^[A-Za-z_]\w{0,63}$/.test(value)&&!Object.hasOwn(Object.prototype,value)&&
-    value!=='prototype'&&value!=='toJSON'&&!privateName.test(value);
-}
+export {apiCorrelationKey} from './api-location.js';
 
 // A response ID crosses into a URL, so never allow arbitrary header capture.
 export function apiCorrelationHeader(value:unknown):string|undefined {
@@ -43,10 +39,12 @@ export function apiCorrelationHeader(value:unknown):string|undefined {
   return value.toLowerCase();
 }
 
-export function headerSelector(value:unknown) {
+export function responseSelector(value:unknown,status:unknown) {
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==1)return;
   const header=apiCorrelationHeader(Object.getOwnPropertyDescriptor(value,'header')?.value);
   if(header)return {header};
+  const location=Object.getOwnPropertyDescriptor(value,'location')?.value;
+  if(locationKey(location)&&typeof status==='number'&&redirectStatus(status))return {location};
 }
 
 export function apiCorrelationSegment(value:unknown):value is string|number {
@@ -129,9 +127,9 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
     result.extract=Object.fromEntries(extract.map(([name,value])=>{
       if(!apiCorrelationVariable(name))throw Error(where+'.extract requires public, non-reserved variable names');
       if(origins.has(name))throw Error(where+'.extract has a duplicate variable definition');
-      const path=apiCorrelationPath(value)??headerSelector(value);
+      const path=apiCorrelationPath(value)??responseSelector(value,spec.status);
       if(!path)
-        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id, or a public ID header such as {header: X-Order-Id}');
+        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id, a public ID header such as {header: X-Order-Id}, or {location: orderId} on a redirect');
       origins.set(name,target.origin);
       return [name,path];
     }));

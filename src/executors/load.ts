@@ -695,7 +695,8 @@ class NativeLoad implements LifecycleInstance {
   private jmeterAssertion(message:string|undefined, status:number):boolean {
     // The portable assertion runs extraction only after matching the expected
     // status, which may itself be a 4xx or 5xx. Keep normal HTTP errors intact.
-    if (this.portableLoad && message === 'MiniPerf JSON correlation failed') return true;
+    if (this.portableLoad && (message === 'MiniPerf JSON correlation failed' ||
+        message === 'MiniPerf header correlation failed')) return true;
     return !!message && !(Number.isFinite(status) && status >= 400);
   }
   private async consume(context: LifecycleContext, final: boolean): Promise<void> {

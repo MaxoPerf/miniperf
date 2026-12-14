@@ -126,7 +126,7 @@ miniperf plan shop.yaml --correlate visits.json --compile-provider local \
   --compile-endpoint http://127.0.0.1:8080/v1 --compile-model local --output ai-review.json
 ```
 
-The provider sees candidate IDs, step names, JSON paths or header names, parameter names and ambiguity flags. Review those names for sensitive information. MiniPerf keeps recorded URLs, bodies and values local. A model can recommend candidate IDs or abstain. It cannot supply code or approve the result. Inspect the selected mapping even if both reviewers agree.
+The provider sees candidate IDs, step names, JSON paths, header names or redirect fields, parameter names and ambiguity flags. Review those names for sensitive information. MiniPerf keeps recorded URLs, bodies and values local. A model can recommend candidate IDs or abstain. It cannot supply code or approve the result. Inspect the selected mapping even if both reviewers agree.
 
 ## Approve a mapping and run it
 
@@ -298,13 +298,98 @@ miniperf plan discover.yaml --correlate receipts.json --output receipts-review.j
 
 Review `header:x-order-id` → `ref` and `$.lines[0].id` → `item`. The prefix `header:` appears in the candidate path. Keep the `{header: X-Order-Id}` mapping in YAML.
 
+## Reuse a redirect parameter without following the redirect
+
+Save `redirect.yaml`. The POST must return 303. Extract only the case-sensitive `orderId` query parameter from its `Location` header and send it as `ref` to the explicit lookup URL. No request goes to the redirect destination.
+
+```yaml
+version: 1
+execution:
+  - {executor: http, scenario: checkout}
+scenarios:
+  checkout:
+    steps:
+      - id: create
+        request:
+          method: POST
+          url: http://127.0.0.1:8790/create
+          status: 303
+          extract:
+            order: {location: orderId}
+      - id: lookup
+        request:
+          url: http://127.0.0.1:8790/lookup
+          query:
+            ref: '${order}'        # MiniPerf encodes the decoded value once
+          status: 200
+```
+
+Save this as `redirect.mjs` and start `node redirect.mjs` in a fresh directory. It records two real visits. The service accepts each ID once and returns 404 for the redirect path.
+
+```js
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {writeFile} from 'node:fs/promises';
+
+const base = 'http://127.0.0.1:8790';
+const issued = new Set();
+const server = createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/create') {
+    const id = 'book+' + randomUUID();
+    issued.add(id);
+    return res.writeHead(303, {Location: '/done?orderId=' + encodeURIComponent(id)}).end();
+  }
+  const url = new URL(req.url, base);
+  const ok = url.pathname === '/lookup' && issued.delete(url.searchParams.get('ref'));
+  res.writeHead(ok ? 200 : 404).end();
+}).listen(8790, '127.0.0.1');
+await once(server, 'listening');
+
+const visits = [];
+for (let i = 0; i < 2; i++) {
+  const first = await fetch(base + '/create', {method: 'POST', redirect: 'manual'});
+  const Location = first.headers.get('location');
+  if (first.status !== 303 || !Location) throw Error('Expected a redirect');
+  const ref = new URL(Location, base).searchParams.get('orderId');
+  const last = await fetch(base + '/lookup?' + new URLSearchParams({ref}), {redirect: 'error'});
+  if (!last.ok) throw Error('Lookup failed');
+  visits.push([
+    {id: 'create', url: first.url, status: first.status, body: await first.text(), responseHeaders: {Location}},
+    {id: 'lookup', url: last.url, status: last.status, body: await last.text()}
+  ]);
+}
+await writeFile('redirects.json', JSON.stringify(visits), {mode: 0o600, flag: 'wx'});
+console.log('Ready for replay');
+```
+
+In another terminal, run the journey. For discovery, copy `redirect.yaml` to `redirect-source.yaml` and remove the entire `extract` and `query` blocks. The `location` selector disables automatic navigation. If you also run the unbound source as an ordinary HTTP journey, set `followRedirects: false` on the producer to retain its direct response. Compare the recorded `responseHeaders.Location` with the later query on every visit.
+
+```sh
+miniperf run redirect.yaml --json
+miniperf plan redirect-source.yaml --correlate redirects.json --output redirect-review.json
+```
+
+Proceed only if choice 1 maps `create` → `location:orderId` → `lookup` → `ref`. Review the generated YAML before replay. Stop the service with Ctrl+C afterward.
+
+```sh
+miniperf compile redirect-source.yaml --correlate redirects.json \
+  --approve-correlation redirect-review.json --accept-correlation 1 --output approved-redirect
+cat approved-redirect/api.yaml
+miniperf run approved-redirect/api.yaml --executor k6 --allow-generated
+```
+
+**If extraction fails, check the direct status and header.** Use 301, 302, 303, 307 or 308 and exactly one `Location` with 1–4096 visible ASCII bytes. Relative paths, query-only references and absolute URLs must resolve to the original scheme, host and effective port. Network paths starting with `//`, credentials, raw commas, fragments and backslashes fail validation.
+
+Use 1–128 `name=value` pairs separated by `&`. Names must be unique ignoring case, start with an ASCII letter or underscore and contain up to 64 ASCII letters, digits or underscores. Select only public fields. The selector accepts just the parameter name. Every decoded value must contain 1–4096 printable ASCII bytes. A literal `+` decodes to a space, so encode a plus sign as `%2B`. Missing fields, malformed escapes and duplicate names stop the dependent request. Never record private redirects.
+
 ## Automate a reviewed selection
 
-Use `--json` on the plan command to emit a machine-readable review. Automation can pass the returned `digest` directly to `--approve-correlation` and the selected candidate's full `id` to `--accept-correlation`. Numeric choices require a saved JSON review. Both forms resolve the same mappings. The native helpers are available independently in the [public plugin collection](https://github.com/MaxoPerf/load-testing-plugins/tree/5ed870c5d29947c32b9da34752c12f311466c771).
+Use `--json` on the plan command to emit a machine-readable review. Automation can pass the returned `digest` directly to `--approve-correlation` and the selected candidate's full `id` to `--accept-correlation`. Numeric choices require a saved JSON review. Both forms resolve the same mappings. The native helpers are available independently in the [public plugin collection](https://github.com/MaxoPerf/load-testing-plugins/tree/b731006e2202a1e01783abaec9b33f9b04ac3080).
 
 ## Diagnose a missing or incorrect mapping
 
-- **No candidates** — compare two to sixteen visits in the same order. Check that the identifier changes, the producer comes first, and both requests have the same origin. Use strings at stable JSON paths or include an eligible public ID header in `responseHeaders`. Numeric IDs and body substitutions fall outside this native rule.
+- **No candidates** — compare two to sixteen visits in the same order. Check that the identifier changes, the producer comes first, and both requests have the same origin. Use strings at stable JSON paths or include a public ID header or eligible redirect in `responseHeaders`. Numeric IDs and body substitutions fall outside this native rule.
 - **Failed extraction** — check response status, JSON shape and encoding. For JSON, use a nonempty string up to 4,096 UTF-8 bytes from a response no larger than 32 KiB. A failed extraction must stop dependent requests for that iteration.
 - **Too many candidates** — narrow discovery to a smaller scenario. The comparison accepts up to 256 requests per visit, 2 MiB of URLs, bodies and recorded headers combined, and 128 candidates.
 - **Sensitive data** — keep credentials and personal information out of query strings. The target, proxies or third-party logs may save the full URL. Protect the original recordings separately.

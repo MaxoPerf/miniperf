@@ -1,3 +1,4 @@
+import {locationKey} from './api-location.js';
 import {parseStrictJson} from './strict-json.js';
 import {actionSequence} from './twin.js';
 import {generatedTextCheck,visualAssertion,deferredAssertion} from './artifacts.js';
@@ -172,6 +173,7 @@ const correlationCandidate=z.strictObject({
   id:z.string().regex(/^c-[0-9a-f]{64}$/),
   producer:stepId,consumer:stepId,ambiguous:z.boolean(),
   path:z.string().max(128).refine(path=>{
+    if(path.startsWith('location:'))return locationKey(path.slice(9))&&publicCorrelationText(path.slice(9));
     if(path.startsWith('header:')){
       const name=path.slice(7);
       return apiCorrelationHeader(name)===name && publicCorrelationText(name);

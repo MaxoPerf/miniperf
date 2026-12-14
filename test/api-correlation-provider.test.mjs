@@ -152,3 +152,14 @@ test('AI sees only public canonical header paths and may only select reviewed ID
   }
   assert.equal(calls.length,1);
 });
+
+test('redirect recommendations accept only public Location metadata',async t=>{
+  const candidate={...order,path:'location:orderId',ambiguous:false};
+  const {provider,calls}=await chat(t,[{ids:[candidate.id]}]);
+  assert.deepEqual(await provider.selectCorrelation([candidate],signal),[candidate.id]);
+  assert.deepEqual(JSON.parse(calls[0].messages[1].content),{candidates:[candidate]});
+  for(const path of ['location:token','location:code','location:csrf','location:/next?ref=hidden','location:orderId=hidden']){
+    await assert.rejects(async()=>provider.selectCorrelation([{...candidate,path}],signal));
+  }
+  assert.equal(calls.length,1);
+});

@@ -190,3 +190,28 @@ test('an array selector cannot accidentally bind an object field named zero',asy
   }},context());
   assert.deepEqual(extracted,{value:'missing',literal:'wrong'});
 });
+
+test('Location query extraction uses the direct response and never navigates the supplied URL',async t=>{
+  const hits=[];
+  let location='/done?orderId=A%2B%26%3D+%25';
+  const base=await fixture(t,(req,res)=>{
+    hits.push(req.url);
+    res.writeHead(303,{location}).end();
+  });
+  const spec={url:base+'/issue',status:303,extract:{order:{location:'orderId'}}};
+  assert.deepEqual((await request(spec,context())).extracted,{order:'A+&= %'});
+  for(const invalid of [{followRedirects:true},{'follow-redirects':true},{status:200},{status:undefined},
+    {extract:{order:{location:'token'}}},{extract:{order:{location:'csrf'}}}]){
+    await assert.rejects(request({...spec,...invalid},context()));
+  }
+  assert.deepEqual(hits,['/issue']);
+  for(const bad of ['//example.test/?orderId=A','/done?orderId=A&ORDERID=B','/done?orderId=%GG',
+    '/done?orderId=%FF','https://other.invalid/?orderId=A','/done?orderId=','/done?orderId=x#fragment',
+    '/done?orderId=a,b','/done?orderId=x&code=%0A','/done?orderId=%7F','/done?orderId=x&bad']){
+    location=bad;
+    await assert.rejects(request(spec,context()),/invalid Location/);
+  }
+  location=base+'/accepted?orderId=final';
+  assert.deepEqual((await request(spec,context())).extracted,{order:'final'});
+  assert.ok(hits.every(hit=>hit==='/issue'));
+});

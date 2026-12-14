@@ -54,14 +54,14 @@ test('portable JMeter requires fixed iterations and rejects mixed execution inpu
   assert.deepEqual(await readdir(join(artifactsDir, dir)), ['main.jmx']);
 });
 
-for (const mode of ['success', 'status', 'extraction-csv', 'extraction-xml']) {
+for (const mode of ['success', 'status', 'extraction-csv', 'extraction-xml', 'extraction-header-csv', 'extraction-header-xml']) {
   test('portable JMeter CLI retains JTL for ' + mode, {
     skip: !process.env.MINIPERF_JMETER_PATH && 'Requires native JMeter', timeout: 60000,
   }, async t => {
     const cwd = await workspace(t);
     const issued = [], confirmed = [];
     const extraction = mode.startsWith('extraction');
-    const capture = mode === 'status' || mode === 'extraction-xml';
+    const capture = mode === 'status' || mode.endsWith('-xml');
     const server = createServer((req, res) => {
       res.setHeader('content-type', 'application/json');
       if (req.url === '/orders') {
@@ -79,6 +79,7 @@ for (const mode of ['success', 'status', 'extraction-csv', 'extraction-xml']) {
     const output = join(cwd, 'out');
     const source = scenario('http://127.0.0.1:' + server.address().port);
     source.steps[0].request.status = 404;
+    if (mode.startsWith('extraction-header')) source.steps[0].request.extract.item = { header: 'X-Order-Id' };
     const { files } = compilePortableJmeter(JSON.stringify({
       version: 1,
       execution: [{ executor: 'http', scenario: 'Orders', concurrency: 2, iterations: 2 }],

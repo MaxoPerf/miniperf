@@ -1,3 +1,4 @@
+import {locationKey,locationValues,redirectStatus} from './api-location.js';
 import {requestEchoes} from './api-request-echoes.js';
 import {parseStrictJson} from './strict-json.js';
 import {createHash} from 'node:crypto';
@@ -111,9 +112,33 @@ function leaves(body:string,privateValues:Set<string>):Values {
   return found;
 }
 
+function hideValue(hidden:Set<string>,value:string){
+  hidden.add(value);
+  hidden.add(value.trim().replace(/^(?:bearer|basic)\s+/i,''));
+}
+
+function redirectFields(step:Step,raw:string,found:Values,hidden:Set<string>){
+  const values=redirectStatus(step.status) ? locationValues(raw,step.url) : undefined;
+  if(!values){
+    // Even an unusable redirect can echo a credential into another candidate.
+    // Lenient decoding is only for masking and can never produce a selector.
+    const query=raw.indexOf('?');
+    if(query>=0){
+      const params=new URLSearchParams(raw.slice(query+1).split('#',1)[0]);
+      for(const value of params.values())hideValue(hidden,value);
+    }
+    return;
+  }
+  for(const [name,value] of values){
+    if(locationKey(name) && publicText(name) && publicValue(value,4096))
+      found.set('location:'+name,value);
+    else hideValue(hidden,value);
+  }
+}
+
 // Canonicalize only header names. Preserve every value (including excluded
 // fields) in the review digest without copying any value into the candidates.
-function responseHeaders(value:unknown,found:Values,hidden:Set<string>){
+function responseHeaders(step:Step,value:unknown,found:Values,hidden:Set<string>){
   check(value && typeof value==='object' && !types.isProxy(value) &&
     [Object.prototype,null].includes(Object.getPrototypeOf(value)));
   const keys=Reflect.ownKeys(value);
@@ -135,8 +160,7 @@ function responseHeaders(value:unknown,found:Values,hidden:Set<string>){
     if(eligible && publicText(name) && /^[\x21-\x2b\x2d-\x7e]{1,4096}$/.test(raw) && publicValue(raw,4096))
       found.set('header:'+eligible,raw);
     else {
-      hidden.add(raw);
-      hidden.add(raw.trim().replace(/^(?:bearer|basic)\s+/i,''));
+      hideValue(hidden,raw);
       if(name==='set-cookie'){
         const cookie=raw.split(';',1)[0];
         hidden.add(cookie.slice(cookie.indexOf('=')+1).trim());
@@ -144,6 +168,8 @@ function responseHeaders(value:unknown,found:Values,hidden:Set<string>){
     }
     return [name,raw];
   });
+  const location=headers.get('location');
+  if(location)redirectFields(step,location,found,hidden);
   return {bytes,sorted};
 }
 
@@ -167,7 +193,7 @@ export function discoverApiCorrelation(yaml:string,recordings:unknown){
     check(field(entry,'id')===step.id && field(entry,'status')===step.status,'API recording order or status differs from plan');
     const url=text(field(entry,'url'),8192),body=text(field(entry,'body'),32768);
     const observation={parameters:parameters(step,url,privateValues),leaves:leaves(body,privateValues)};
-    const headers=hasHeaders?responseHeaders(field(entry,'responseHeaders'),observation.leaves,privateValues):undefined;
+    const headers=hasHeaders?responseHeaders(step,field(entry,'responseHeaders'),observation.leaves,privateValues):undefined;
     remaining-=Buffer.byteLength(url)+Buffer.byteLength(body)+(headers?.bytes??0);
     check(remaining>=0,'API correlation recordings exceed 2 MiB');
     hash.update(JSON.stringify([step.id,url,step.status,body,...(headers?[headers.sorted]:[])]));
@@ -202,8 +228,11 @@ export function discoverApiCorrelation(yaml:string,recordings:unknown){
       const matches=key && earlier.get(key);
       if(!matches || runs.some(run=>exposed(run[i].parameters.get(parameter)!)))continue;
       check((examined+=matches.length)<=128,'Too many API correlation candidates');
-      const safe=matches.filter(m=>m.path.startsWith('header:')
-        ? !exposed(m.path.slice('header:'.length),folded) : !exposed(m.path));
+      const safe=matches.filter(({path})=>{
+        if(path.startsWith('header:'))return !exposed(path.slice('header:'.length),folded);
+        if(path.startsWith('location:'))return !exposed(path.slice('location:'.length));
+        return !exposed(path);
+      });
       for(const {producer,path} of safe){
         const consumer=step.id;
         const id='c-'+digest(JSON.stringify([producer,path,consumer,parameter]));

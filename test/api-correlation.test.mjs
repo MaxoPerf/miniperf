@@ -285,3 +285,109 @@ test('recorded response headers count against per-response and aggregate inspect
   const full=steps.map(s=>({...row(s),responseHeaders:{'X-Long':'a'.repeat(32000)}}));
   assert.throws(()=>discoverApiCorrelation(plan(steps),[full,full]),/2 MiB/);
 });
+
+const redirect=status=>({...read,request:{...read.request,status}});
+const redirectPlan=plan([redirect(303),add]);
+function redirectVisit(value,location='/done?orderId='+encodeURIComponent(value),status=303) {
+  return [
+    {...row(redirect(status)),responseHeaders:{Location:location}},
+    row(add,'','&item='+encodeURIComponent(value)),
+  ];
+}
+
+test('redirect discovery preserves old recording digests and emits only the case-sensitive query selector',()=>{
+  const visits=['red','blue'].map(v=>redirectVisit(v));
+  const result=discoverApiCorrelation(redirectPlan,visits);
+  assert.equal(result.digest,'161cf949f6e8a9aa0f1db0bc9497aebaab06a8904c45c074acd21d1e4099a23c');
+  assert.deepEqual(result.candidates,[{
+    id:result.candidates[0]?.id,producer:'read',path:'location:orderId',consumer:'add',parameter:'item',ambiguous:false,
+  }]);
+  assert.match(result.candidates[0].id,/^c-[a-f0-9]{64}$/);
+  assert.doesNotMatch(JSON.stringify(result),/books\.test|done|red|blue/);
+  visits[0][0].responseHeaders={location:'/done?orderId=red'};
+  assert.deepEqual(discoverApiCorrelation(redirectPlan,visits),result);
+  visits[0][0].responseHeaders.location+='&token=privateCanary';
+  const changed=discoverApiCorrelation(redirectPlan,visits);
+  assert.notEqual(changed.digest,result.digest);
+  assert.deepEqual(changed.candidates,result.candidates);
+  assert.doesNotMatch(JSON.stringify(changed),/privateCanary/);
+});
+
+test('same-origin Location matches decoded values exactly once on explicitly reviewed redirect statuses',()=>{
+  for(const status of [301,302,303,307,308]){
+    const visits=[
+      redirectVisit('A+&= %','/done?orderId=A%2B%26%3D+%25',status),
+      redirectVisit('B%2B','https://BOOKS.test:443/done?orderId=B%252B',status),
+      redirectVisit('C=1','?orderId=C=1',status),
+    ];
+    const result=discoverApiCorrelation(plan([redirect(status),add]),visits);
+    assert.deepEqual(result.candidates.map(c=>c.path),['location:orderId']);
+    assert.doesNotMatch(JSON.stringify(result),/A%2B|B%25|C=1|done/);
+  }
+  for(const status of [200,201,300,304]){
+    const visits=['red','blue'].map(v=>redirectVisit(v,undefined,status));
+    assert.deepEqual(discoverApiCorrelation(plan([redirect(status),add]),visits).candidates,[]);
+  }
+});
+
+test('invalid, foreign, missing or unstable redirect values cannot produce a rule',()=>{
+  const first=redirectVisit('first');
+  for(const location of [
+    '//books.test/?orderId=A','/done?orderId=A&ORDERID=B','/done?orderId=A&extra=%GG',
+    '/done?orderId=A&extra=%FF','https://other.invalid/?orderId=A','/done?OrderId=A',
+    '/done?orderId=A#more','/done?orderId=A,X','/done?orderId=%2541','/done?orderId=B','/done',
+  ]){
+    const visits=[first,redirectVisit('A',location)];
+    assert.deepEqual(discoverApiCorrelation(redirectPlan,visits).candidates,[]);
+  }
+  assert.deepEqual(discoverApiCorrelation(redirectPlan,[first,first]).candidates,[]);
+  const visits=[first,redirectVisit('second')];
+  const other='https://other.test';
+  const foreign=visits.map(([a,b])=>[a,{...b,url:b.url.replace(base,other)}]);
+  assert.deepEqual(discoverApiCorrelation(redirectPlan.replace(base+'/cart',other+'/cart'),foreign).candidates,[]);
+  visits[1][0].responseHeaders.location='/done?orderId=second';
+  assert.throws(()=>discoverApiCorrelation(redirectPlan,visits),/Duplicate API correlation response header/);
+});
+
+test('matching JSON, header and redirect candidates stay distinct and ambiguous',()=>{
+  const visits=['red','blue'].map(v=>{
+    const visit=redirectVisit(v);
+    visit[0].body=JSON.stringify({order:v});
+    visit[0].responseHeaders['X-Order-Id']=v;
+    return visit;
+  });
+  const result=discoverApiCorrelation(redirectPlan,visits);
+  assert.deepEqual(result.candidates.map(c=>c.path),['$.order','header:x-order-id','location:orderId']);
+  assert.ok(result.candidates.every(c=>c.ambiguous));
+  assert.equal(new Set(result.candidates.map(c=>c.id)).size,3);
+});
+
+test('redirect discovery suppresses private names, values and echoes in metadata across sources',()=>{
+  const safe=['red','blue'].map(v=>redirectVisit(v,'/done?token=location&orderId='+v));
+  assert.deepEqual(discoverApiCorrelation(redirectPlan,safe).candidates.map(c=>c.path),['location:orderId']);
+  const secret='HiddenCanary';
+  for(const prefix of ['/done?', 'https://other.invalid/?', '/done?bad=%GG&']){
+    const visits=['red','blue'].map(v=>{
+      const visit=redirectVisit(v,prefix+'token=Bearer+%48iddenCanary&'+secret+'='+v);
+      visit[0].body=JSON.stringify({['sku_'+secret]:v});
+      visit[0].responseHeaders['X-'+secret+'-Id']=v;
+      return visit;
+    });
+    const result=discoverApiCorrelation(redirectPlan,visits);
+    assert.deepEqual(result.candidates,[]);
+    assert.doesNotMatch(JSON.stringify(result),/HiddenCanary/i);
+  }
+  for(const key of ['token','auth','constructor','apiKey','orderId']){
+    const visits=['red','blue'].map(v=>{
+      const visit=redirectVisit(v,'/done?'+key+'='+v+'&copy='+v);
+      if(key==='orderId')visit[0].body=JSON.stringify({password:v});
+      else visit[0].body=JSON.stringify({order:v});
+      return visit;
+    });
+    assert.deepEqual(discoverApiCorrelation(redirectPlan,visits).candidates,[]);
+  }
+  for(const prefix of ['Bearer ','${env.FIRST}','alice@example.org']){
+    const visits=['a','b'].map(v=>redirectVisit(prefix+v));
+    assert.deepEqual(discoverApiCorrelation(redirectPlan,visits).candidates,[]);
+  }
+});

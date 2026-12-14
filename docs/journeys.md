@@ -1343,6 +1343,91 @@ miniperf plan discover.yaml --correlate receipts.json --output receipts-review.j
 
 Review `header:x-order-id` → `ref` and `$.lines[0].id` → `item`. The prefix `header:` appears in the candidate path. Keep the `{header: X-Order-Id}` mapping in YAML.
 
+## Reuse a redirect parameter without following the redirect
+
+Save `redirect.yaml`. The POST must return 303. Extract only the case-sensitive `orderId` query parameter from its `Location` header and send it as `ref` to the explicit lookup URL. No request goes to the redirect destination.
+
+```yaml
+version: 1
+execution:
+  - {executor: http, scenario: checkout}
+scenarios:
+  checkout:
+    steps:
+      - id: create
+        request:
+          method: POST
+          url: http://127.0.0.1:8790/create
+          status: 303
+          extract:
+            order: {location: orderId}
+      - id: lookup
+        request:
+          url: http://127.0.0.1:8790/lookup
+          query:
+            ref: '${order}'        # MiniPerf encodes the decoded value once
+          status: 200
+```
+
+Save this as `redirect.mjs` and start `node redirect.mjs` in a fresh directory. It records two real visits. The service accepts each ID once and returns 404 for the redirect path.
+
+```js
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {writeFile} from 'node:fs/promises';
+
+const base = 'http://127.0.0.1:8790';
+const issued = new Set();
+const server = createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/create') {
+    const id = 'book+' + randomUUID();
+    issued.add(id);
+    return res.writeHead(303, {Location: '/done?orderId=' + encodeURIComponent(id)}).end();
+  }
+  const url = new URL(req.url, base);
+  const ok = url.pathname === '/lookup' && issued.delete(url.searchParams.get('ref'));
+  res.writeHead(ok ? 200 : 404).end();
+}).listen(8790, '127.0.0.1');
+await once(server, 'listening');
+
+const visits = [];
+for (let i = 0; i < 2; i++) {
+  const first = await fetch(base + '/create', {method: 'POST', redirect: 'manual'});
+  const Location = first.headers.get('location');
+  if (first.status !== 303 || !Location) throw Error('Expected a redirect');
+  const ref = new URL(Location, base).searchParams.get('orderId');
+  const last = await fetch(base + '/lookup?' + new URLSearchParams({ref}), {redirect: 'error'});
+  if (!last.ok) throw Error('Lookup failed');
+  visits.push([
+    {id: 'create', url: first.url, status: first.status, body: await first.text(), responseHeaders: {Location}},
+    {id: 'lookup', url: last.url, status: last.status, body: await last.text()}
+  ]);
+}
+await writeFile('redirects.json', JSON.stringify(visits), {mode: 0o600, flag: 'wx'});
+console.log('Ready for replay');
+```
+
+In another terminal, run the journey. For discovery, copy `redirect.yaml` to `redirect-source.yaml` and remove the entire `extract` and `query` blocks. The `location` selector disables automatic navigation. If you also run the unbound source as an ordinary HTTP journey, set `followRedirects: false` on the producer to retain its direct response. Compare the recorded `responseHeaders.Location` with the later query on every visit.
+
+```sh
+miniperf run redirect.yaml --json
+miniperf plan redirect-source.yaml --correlate redirects.json --output redirect-review.json
+```
+
+Proceed only if choice 1 maps `create` → `location:orderId` → `lookup` → `ref`. Review the generated YAML before replay. Stop the service with Ctrl+C afterward.
+
+```sh
+miniperf compile redirect-source.yaml --correlate redirects.json \
+  --approve-correlation redirect-review.json --accept-correlation 1 --output approved-redirect
+cat approved-redirect/api.yaml
+miniperf run approved-redirect/api.yaml --executor k6 --allow-generated
+```
+
+**If extraction fails, check the direct status and header.** Use 301, 302, 303, 307 or 308 and exactly one `Location` with 1–4096 visible ASCII bytes. Relative paths, query-only references and absolute URLs must resolve to the original scheme, host and effective port. Network paths starting with `//`, credentials, raw commas, fragments and backslashes fail validation.
+
+Use 1–128 `name=value` pairs separated by `&`. Names must be unique ignoring case, start with an ASCII letter or underscore and contain up to 64 ASCII letters, digits or underscores. Select only public fields. The selector accepts just the parameter name. Every decoded value must contain 1–4096 printable ASCII bytes. A literal `+` decodes to a space, so encode a plus sign as `%2B`. Missing fields, malformed escapes and duplicate names stop the dependent request. Never record private redirects.
+
 ## Retry a busy HTTP endpoint
 
 Use [retry.yaml](../examples/journey/retry.yaml) with the [local library server](../examples/journey/server.mjs). Start the server with `node examples/journey/server.mjs`, then run `miniperf run examples/journey/retry.yaml --output retry-results --json`. A healthy server returns 200 immediately. To test recovery, use a fixture that returns 503 once and then 200.
