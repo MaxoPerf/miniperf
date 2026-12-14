@@ -37,7 +37,7 @@ const profiles = {
     ['compat-correlated-http', '^gatling correlates', 1],
     ['import-grinder', '^offline replay matches the live reader after the real Grinder', 1],
     ['gatling-basic-http', '^portable Gatling sends', 1],
-    ['classic-gatling', '^native Gatling', 1],
+    ['classic-gatling', '^native Gatling', 2],
     ['gatling-ko', '^native Gatling KO', 4],
     ['gatling-portable-evidence', '^portable (Gatling retains|capture honors)', 3],
     ['gatling-body-cli', '^generated Gatling ', 3],
