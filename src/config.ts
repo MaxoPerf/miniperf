@@ -338,11 +338,15 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
         if (!isMapping(value)) throw new Error('Configuration document must be a mapping');
         validateValue(value);
         if (instance) {
-          const service = instantiateMonitor(value,instance,options.env ?? (options.readSource ? {} : process.env));
+          const service: Mapping = instantiateMonitor(value,instance,options.env ?? (options.readSource ? {} : process.env));
           if (!Array.isArray(config.services ?? [])) throw Error('Invalid services');
           const services = (config.services ??= []) as unknown[];
           const existing = services.find(item => isMapping(item) && item.module === 'monitoring');
-          if (isMapping(existing)) merge(existing,service);
+          if (isMapping(existing)) {
+            if ((existing.replay === true) !== (service.replay === true))
+              throw Error('All monitor instances in a service must agree on replay');
+            merge(existing,service);
+          }
           else services.push(service);
           continue;
         }

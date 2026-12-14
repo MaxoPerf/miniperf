@@ -20,6 +20,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:p
 import { compileConfig } from '../config.js';
 import { captureEnabled } from '../run-output.js';
 import { compilePlan, isObject } from '../plan.js';
+import { builtinClasses } from '../builtin-modules.js';
 import { MonitorCriteria } from '../monitor-criteria.js';
 import { signalKinds } from '../services/monitor-signals.js';
 import { workloadService } from '../workload-keys.js';
@@ -73,7 +74,7 @@ function maskPreview(text:string):string {
       Pair(_,pair){
         if(!isScalar(pair.key)||typeof pair.key.value!=='string')return;
         const key=pair.key.value;
-        if(secretKey.test(key) || ['services', 'modules', 'env'].includes(key)) hide(pair.value);
+        if(secretKey.test(key) || ['services', 'modules', 'env', 'includedConfigs', 'included-configs'].includes(key)) hide(pair.value);
         if(!queryKey.test(key))return;
         if(isMap(pair.value)){
           for(const {key:name,value} of pair.value.items)
@@ -198,10 +199,17 @@ export class AssistantService {
       if (isObject(config.settings)) captureEnabled(config.settings);
       const plan = compilePlan(config);
       // Parse criteria without opening a connection, loading plugins or starting commands.
-      new MonitorCriteria(plan.services, 0, () => {});
+      const services=plan.services.map(service=>{
+        const id=typeof service.__sourceModule==='string'?service.__sourceModule:service.module;
+        const entry=isObject(config.modules)?config.modules[id]:undefined;
+        const cls=isObject(entry)&&typeof entry.class==='string'?entry.class:id;
+        return builtinClasses[cls]==='monitoring' || id==='monitoring'
+          ? {...service,module:'monitoring'} : service;
+      });
+      new MonitorCriteria(services, 0, () => {});
       if (!plan.executions.length) return {validation:{valid:false, diagnostics:[{message:'At least one execution is required'}]}};
       const baseDigest = digest(JSON.stringify([file.path, digest(file.text), digest(proposed), [...inputs]]));
-      return {baseDigest, validation:{valid:true, diagnostics:[], plan:redact({...plan, services:plan.services.map(describeService)})}};
+      return {baseDigest, validation:{valid:true, diagnostics:[], plan:redact({...plan, services:services.map(describeService)})}};
     } catch (error) {
       if (error instanceof InvalidRuntimeAction || error instanceof InvalidActionSequence || error instanceof ActionConflict || error instanceof InvalidGuidance || error instanceof YamlKeyConflict || error instanceof DatasetExhausted) {
         return {validation:{valid:false, diagnostics:[error.diagnostic]}};
@@ -451,6 +459,22 @@ export class AssistantService {
       ...worker,executions:executions.map(({name:_,...execution})=>execution)
     }));
     return {...summary,workers};
+  }
+  async monitorReplay(path:string) {
+    try {
+      const {replayMonitoring}=await import('../monitor-replay.js');
+      const file=await this.path(path,true);
+      const stat=await lstat(file);
+      if(!stat.isFile()||stat.nlink!==1)throw Error();
+      const {exitCode,checks,observations,gaps}=await replayMonitoring(file);
+      // Check names, descriptions and messages can contain private source names and readings.
+      return {
+        exitCode,observations,gaps,checks:checks.length,
+        failed:checks.filter(c=>c.triggered&&c.fail).length,
+        warnings:checks.filter(c=>c.triggered&&!c.fail).length,
+        unavailable:checks.filter(c=>c.unavailable).length,
+      };
+    } catch {throw Error('Cannot replay this workspace monitor recording. Check its path and contents locally.');}
   }
   async externalSummary(path:string){
     try {

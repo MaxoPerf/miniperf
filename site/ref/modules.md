@@ -150,6 +150,14 @@ An object in `includedConfigs` creates a named instance of a local monitor file.
 
 The effective workload records resolved public parameters. Bind credentials with each adapter's environment fields. The upload planner checks referenced file bytes without resolving parameter values. A successful upload alone does not establish managed monitor execution.
 
+### Offline monitor replay
+
+Set `replay: true` next to `criteria` on a monitoring service. It defaults to false. MiniPerf records the checks and matching observations and gaps in their original order with the run end time in `monitor-replay.json`. Use a fresh artifact directory. Existing files are never overwritten. Configure at least one check. Logging CSV files is independent.
+
+Run `miniperf monitor replay FILE` for JSON results. The command evaluates the saved criteria using recorded time, without plugins, polling or commands. An exit code of 3 means at least one failing check triggered. Warnings alone return 0. Malformed files return 1. This file is editable evidence, so verify its provenance before relying on its contents.
+
+Limits are 16 MiB, 100,000 events, 128 services, 1,024 checks and 16,777,216 rolling window operations including insertions, expiry and reduction. Use a longer polling interval or shorter windows if recording exceeds the limits. Interrupted sessions may have no recording.
+
 ### Monitoring criteria
 
 Put `criteria` beside the source lists under the same `monitoring` service. Match `source` to the item's `label` and specify its `metric`. Each list item takes exactly one trigger, either `above` (>), `below` (<), `atLeast` (≥) or `atMost` (≤). A number uses the signal's unit. A duration such as `1s` requires `unit: seconds` or `unit: milliseconds`. Use one suffix from `ms`, `s`, `m`, `h`, `d`.

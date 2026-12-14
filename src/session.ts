@@ -1,3 +1,4 @@
+import {monitorRecording} from './monitor-recording.js';
 import {beginGracefulShutdown,endGracefulShutdown,withGracefulMarkers} from './graceful-marker.js';
 import {runProviderLifecycle, type Participant} from './provider-lifecycle.js';
 import {jtlDelivery,type JtlEvent} from './executors/jtl-label-order.js';
@@ -73,6 +74,8 @@ export function resolveBuiltinPlan(plan:RunPlan,config:Record<string,unknown>,wa
         const alias=String(item.__sourceModule);
         const first=single.get(alias);
         if(first){
+          if (item.module==='monitoring' && (first.replay===true)!==(item.replay===true))
+            throw Error('All monitor instances in a service must agree on replay');
           merge(first,item);
           warning?.(`Merged repeated ${item.module} declarations for one configured alias in ${role}`);
           continue;
@@ -274,14 +277,19 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
   const criteriaResults = options.runCriteria || criteria.reports().length
     ? ()=>[...(options.criteriaResults?.() ?? []), ...criteria.reports()]
     : options.criteriaResults;
+  const recording=monitorRecording(plan,options.artifactsDir ?? options.projectDir);
   const builtin = (id: string,monitorIndex=-1) => ({
     monitorSources, monitorPermissions:options.monitorPermissions,
-    onMonitoringGap:(source:string,metric:string)=>criteria.monitoringGap(source,metric,monitorIndex),
+    onMonitoringGap:(source:string,metric:string)=>{
+      recording?.gap(monitorIndex,source,metric);
+      criteria.monitoringGap(source,metric,monitorIndex);
+    },
     percentiles, functionalMode, terminationSignal:options.terminationSignal, cloudReport:()=>cloudReport, warning:options.warning,
     durationSeconds:()=>Math.max(0,endedSecond-startedSecond), recorder, keyboardInterrupt:()=>failure instanceof KeyboardInterrupt,
     projectDir:options.projectDir, artifactsDir:options.artifactsDir ?? options.projectDir, provisioning:plan.provisioning,
     moduleSettings:mapping(moduleSettings[id], id), explicitUserConfig:options.explicitUserConfig === true,
     onMonitoring:async (sample:MonitoringSample)=>{
+      recording?.add(monitorIndex,sample);
       criteria.addMonitoring(sample,monitorIndex);
       monitoring.push(sample);
       if(monitoring.length>1024) monitoring.shift();
@@ -517,6 +525,13 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
       await options.beforeReportFlush?.();
       if (!options.terminationSignal?.aborted) criteria.finish(sharedResults.cumulativeStartMs,monitorEndMs);
     } catch (error) { remember(error); }
+    if (recording && !options.terminationSignal?.aborted) {
+      try { await recording.save(monitorEndMs); }
+      catch (error) {
+        options.warning?.('Could not save monitor replay. Use a fresh artifact directory and check recording limits.');
+        remember(error);
+      }
+    }
     for (const reporter of reporters) try { await reporter.flush?.(context); } catch (error) { remember(error); }
     // Built-in service finalizers (including shell commands) observe the first verdict from these phases.
     await postProcess([...started.filter(service => builtinServices.has(service)),...deferredFinalizers]);

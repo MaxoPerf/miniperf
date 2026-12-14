@@ -54,6 +54,7 @@ Save the reusable monitor as `queue.yaml`.
 ```yaml
 services:
   - module: monitoring
+    replay: true   # Save the readings and checks for offline replay.
     command:
       - label: queue
         metric: lag
@@ -94,6 +95,19 @@ cat breach/miniperf-verdict.json
 ```
 
 Expect exit 0 at 999 and 1,000 ms. At 1,001 ms, expect **exit 3** and a failed criterion for `queue.lag > 1s`. The CSV contains the measured value, and the verdict records `criterion_failed`. Both files matter. The request succeeded in every case. To fail on equality too, replace `above` with `atLeast`. Choose a new output directory for each rerun.
+
+### Replay a failed check offline
+
+Copy `breach/monitor-replay.json` into a clean directory. You only need the JSON file and MiniPerf. You can disconnect from the original target and leave the credentials unset.
+
+```sh
+miniperf monitor replay monitor-replay.json
+echo "$?"
+```
+
+The same 1,001 ms observation still produces exit 3. The JSON report lists the criteria, how many observations were checked, and how many gaps the collector reported. A missing required reading also fails. To compare, replay `boundary/monitor-replay.json` from the original directory. Expect 0. No permission grant is necessary for replay.
+
+The recording contains label names, thresholds, times and readings. Review those before sharing it. It excludes commands, connection settings and queries. A local agent can call `monitor_replay` with the workspace-relative path to get counts and the monitor exit code without receiving the individual measurements. A successful monitor replay says nothing about separate request assertions. Keep the original run verdict too.
 
 ### Switch to Prometheus
 

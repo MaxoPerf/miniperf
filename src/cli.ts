@@ -18,6 +18,18 @@ async function main(argv: string[]): Promise<number> {
     delete process.env.MAXOPERF_TUNNEL_ORIGINS;
     throw new CliArgumentError('Managed tunnel origins require a frozen journey run');
   }
+  if (first === 'monitor') {
+    const usage='Usage: miniperf monitor replay FILE';
+    if (argv.length===2 && ['--help','-help','-h'].includes(argv[1])) {
+      process.stdout.write(usage+'\n');
+      return 0;
+    }
+    if (argv[1]!=='replay' || argv.length!==3 || !argv[2]) throw new CliArgumentError(usage);
+    const {replayMonitoring}=await import('./monitor-replay.js');
+    const report=await replayMonitoring(argv[2]);
+    process.stdout.write(JSON.stringify(report)+'\n');
+    return report.exitCode;
+  }
   if (first === 'sdk') {
     const commands = new URL('../bin/commands.mjs', import.meta.resolve('@maxoperf/miniperf-sdk'));
     const {sdkCommand} = await import(commands.href);

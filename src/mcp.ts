@@ -189,6 +189,11 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     if (answer.action !== 'accept' || answer.content?.confirm !== true) throw new Error('Write was not approved');
     return service.apply(path,content,baseDigest,previewId,true);
   }));
+  server.registerTool('monitor_replay',{
+    description:'Re-evaluate a saved workspace monitor recording offline. Returns the monitor exit code and counts only. No polling, commands or test execution.',
+    annotations:{readOnlyHint:true,openWorldHint:false},
+    inputSchema:z.object({path:z.string().min(1).max(512)}).strict()
+  },async ({path})=>wrap(()=>service.monitorReplay(path)));
   server.registerTool('results_explain',{
     description:'Compute a filtered KPI summary. Set includeResultComparison to return a separate aggregate-only comparison of selected, all and passed samples. No provider call.',
     inputSchema:{path:z.string().min(1),filter:filter.optional(),...comparisonOptions.shape},

@@ -127,11 +127,15 @@ interface Entry {
 
 // Use the recorded clock for both live and replayed checks. The left edge is
 // exclusive so adjacent windows do not share the observation on their boundary.
-function expire(entry: Entry, time: number) {
+function expire(entry: Entry, time: number, chargeWindow?: (points: number) => void) {
   const points = entry.points!;
   let expired = 0;
   while (expired < points.length && time - points[expired].time >= entry.config.window) expired++;
-  if (expired) points.splice(0, expired);
+  if (expired) {
+    // Removing the head shifts the remaining points, even for end-only windows.
+    chargeWindow?.(points.length);
+    points.splice(0, expired);
+  }
 }
 
 function aggregate(entry: Entry) {
@@ -160,6 +164,7 @@ export class MonitorCriteria {
     offset: number,
     private readonly stop: (verdict: Verdict) => void,
     private readonly warn?: (message: string) => void,
+    private readonly chargeWindow?: (points: number) => void,
   ) {
     services
       .filter((item) => item.module === 'monitoring')
@@ -230,11 +235,12 @@ export class MonitorCriteria {
       e.firstTime ??= time;
       if (time - e.firstTime < c.grace) continue;
       if (e.points) {
-        expire(e, time);
+        expire(e, time, this.chargeWindow);
         if (e.points.length >= 4096) {
           this.missing(e, 'monitor window exceeds 4096 observations');
           continue;
         }
+        this.chargeWindow?.(1);
         e.points.push({ time, value });
       }
       if (!c.end) this.evaluate(e);
@@ -245,6 +251,7 @@ export class MonitorCriteria {
     const c = e.config;
     const { ts, unit } = e.last!;
     const time = Math.round(ts * 1000);
+    if (e.points) this.chargeWindow?.(e.points.length);
     const value = aggregate(e);
     if (!Number.isFinite(value)) return this.missing(e, 'invalid monitor aggregate');
     const bound =
@@ -278,7 +285,7 @@ export class MonitorCriteria {
     if (!e.config.end) return;
     if (!Number.isFinite(end) || end < time) return this.missing(e, 'invalid end time');
     if (e.points) {
-      expire(e, end);
+      expire(e, end, this.chargeWindow);
       if (!e.points.length) return this.missing(e, 'empty final window');
     }
     this.evaluate(e);

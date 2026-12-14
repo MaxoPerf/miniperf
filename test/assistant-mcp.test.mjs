@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, readdir, writeFile, readFile, symlink, rm } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readdir, writeFile, readFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Client } from './mcp-client.mjs';
@@ -633,4 +633,55 @@ scenarios:
   const approved=await readFile(join(dir,'approved/api.yaml'),'utf8');
   assert.doesNotMatch(approved,captures);
   assert.ok(approved.includes('$.orders[0].id'));
+});
+
+test('monitor_replay returns aggregate verdicts only from one local workspace recording', async t => {
+  const {client,dir}=await setup(t);
+  const tool=(await client.listTools()).tools.find(tool=>tool.name==='monitor_replay');
+  assert.equal(tool?.annotations?.readOnlyHint,true);
+  assert.equal(tool.annotations.openWorldHint,false);
+  const call=(path,extra={})=>client.callTool({name:'monitor_replay',arguments:{path,...extra}});
+  const path='PRIVATE-recording.json';
+  const file=join(dir,path);
+  const scope={source:'PRIVATE-queue',metric:'PRIVATE-lag'};
+  const record=async (events,criteria,other={})=>{
+    const data={version:1,endMs:2000,services:[{module:'monitoring',criteria,...other}],events};
+    await writeFile(file,JSON.stringify(data));
+  };
+  const criterion={...scope,above:'1s'};
+  const warning={...criterion,policy:'warn'};
+  const sample=value=>({service:0,sample:{...scope,ts:1,value,unit:'milliseconds'}});
+  const summary=async expected=>{
+    const before=await readFile(file,'utf8');
+    const reply=await call(path);
+    assert.ok(!reply.isError);
+    assert.deepEqual(body(reply),{exitCode:0,observations:1,gaps:0,checks:1,failed:0,warnings:0,unavailable:0,...expected});
+    assert.equal(await readFile(file,'utf8'),before);
+  };
+  await record([sample(1000)],[criterion]);
+  await summary({});
+  await record([sample(1001)],[warning]);
+  await summary({warnings:1});
+  await record([sample(1001)],[criterion,warning]);
+  await summary({exitCode:3,checks:2,failed:1,warnings:1});
+  await record([{service:0,gap:scope}],[criterion]);
+  await summary({exitCode:3,observations:0,gaps:1,failed:1,unavailable:1});
+
+  await symlink(file,join(dir,'link.json'));
+  await symlink(dir,join(dir,'internal'));
+  for(const name of ['.',file,'link.json','internal/'+path,'escape/secret.yml','../'+path,'PRIVATE-missing']){
+    const result=await call(name);
+    assert.equal(result.isError,true);
+    assert.doesNotMatch(JSON.stringify(result),/PRIVATE|secret\.yml/);
+  }
+  assert.equal((await call(path,{includeDetails:true})).isError,true);
+  await link(file,join(dir,'hardlink.json'));
+  assert.equal((await call('hardlink.json')).isError,true);
+  await rm(join(dir,'hardlink.json'));
+  await record([sample(1001)],[criterion],{command:[{command:[process.execPath,'-e','process.exit(1)']}]});
+  assert.equal((await call(path)).isError,true);
+  await writeFile(file,'PRIVATE-malformed');
+  const malformed=await call(path);
+  assert.equal(malformed.isError,true);
+  assert.doesNotMatch(JSON.stringify(malformed),/PRIVATE/);
 });

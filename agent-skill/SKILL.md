@@ -228,6 +228,24 @@ Use a `monitoring` service under `services` in a workload with `execution`. Keep
 - Distinguish a source `reducer` across series from a criterion `reducer` over time. Pair a criterion’s `window` with `min`, `max`, `mean` or `p1` through `p100`. Use `grace` to skip initial observations. For a check that permits recovery, use `when: end` without `for` or `policy: stop`.
 - A failed check exits 3 even with successful requests. `policy: stop` requests an early failure, `fail` finishes the workload and `warn` is advisory. Verify `miniperf-verdict.json` and the diagnostic. With `logging: true`, inspect `monitor-queue-lag.csv` for actual measurements. A missing row is not zero. Replaying a request file with a monitor polls the current source, so never present it as historical monitor evidence.
 
+### Replay saved monitor evidence
+
+If recording was enabled with `replay: true` on the monitoring service, look for
+`monitor-replay.json` in the run’s artifacts. Check `tools/list` for `monitor_replay`
+and call it with `{"path":"out/monitor-replay.json"}` using the actual workspace-relative
+path. Use a regular file without symbolic or hard links. This read-only operation
+applies the recorded criteria offline. It needs no collector grants or credentials.
+
+Report `checks`, `failed`, `warnings`, `observations` and `gaps`. The `unavailable`
+count is a subset of failures caused by missing evidence. Do not count it twice.
+An `exitCode` of 3 means the recorded monitor checks failed. Zero can include
+warnings. Keep the original run verdict separate. A missing or rejected recording
+leaves replay unverified. Never rerun a workload to fill a gap in historical evidence.
+
+For an authorized local review of individual checks, use
+`miniperf monitor replay out/monitor-replay.json`. Its output may include private
+signal names and readings. Keep those details out of agent context.
+
 ## Review browser scripts
 
 For `scriptEval`, `storeEval` and `assertEval`, declare `vars.read`, `vars.write` and `vars.reset` explicitly as needed. Use `vars: {}` for literal page code with no inputs. Keep secrets out of the browser. Review the entire project before approving `--trust-tools`. Live compilation executes these scripts. Never turn on trust automatically to make a run pass. Hosted admission rejects the `browser-actions` permission. See [the cart example](../examples/journey/page-script.yaml).

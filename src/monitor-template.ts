@@ -108,6 +108,10 @@ export function instantiateMonitor(input: unknown, spec: Include, env: NodeJS.Pr
   const labels = new Set<string>();
   for (const [kind, items] of Object.entries(service)) {
     if (kind === 'module' || kind === 'criteria') continue;
+    if (kind === 'replay') {
+      check(typeof items === 'boolean', 'expected boolean replay');
+      continue;
+    }
     check(name(kind) && Array.isArray(items), 'expected source list');
     for (const row of items) {
       check(isObject(row) && name(row.label) && name(row.metric), 'expected label and metric');

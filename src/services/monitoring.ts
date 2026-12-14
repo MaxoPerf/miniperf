@@ -50,6 +50,10 @@ export function createMonitoringService(spec:Record<string,unknown>, options:Mon
   const sources:LifecycleInstance[]=[];
   const series=new Set<string>();
   for (const [name, configs] of Object.entries(spec)) {
+    if (name==='replay') {
+      if(typeof configs!=='boolean') throw Error('Monitoring replay must be boolean');
+      continue;
+    }
     if (name==='module' || name==='run-at' || name==='criteria') continue;
     if (signalKinds.has(name) || Object.hasOwn(options.monitorSources??{},name)) {
       if(!Array.isArray(configs)||!configs.length)throw Error('Monitoring '+name+' requires a list of source settings');

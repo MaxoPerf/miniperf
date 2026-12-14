@@ -27,10 +27,11 @@ test('default MCP discovers monitor sources and checks an included workload with
     assert.match(parse(skill.split('---')[1]).description, /monitor/i);
     const section = skill.split('## Check workload signals')[1].split('\n## ')[0];
     for (const kind of signalKinds) assert.ok(section.includes('`' + kind + '`'), kind);
-    for (const term of ['project_validate', 'project_preview', 'plan.services', '--allow-monitor', 'miniperf-verdict.json'])
+    for (const term of ['project_validate', 'project_preview', 'monitor_replay', 'plan.services', '--allow-monitor', 'miniperf-verdict.json'])
       assert.ok(section.includes(term), term);
     const tools = (await client.listTools()).tools.map((tool) => tool.name);
     assert.ok(tools.includes('project_validate'));
+    assert.ok(tools.includes('monitor_replay'));
     assert.ok(!tools.includes('run_start'));
 
     const criterion = parse(section.match(/`(\{source: queue, metric: lag, above: 1s\})`/)[1]);
@@ -61,7 +62,11 @@ test('default MCP discovers monitor sources and checks an included workload with
       return JSON.parse(text);
     };
     const inline = { execution: workload.execution, services: [service] };
-    for (const result of [await inspect(), await inspect(inline)]) {
+    const alias = {
+      ...inline, modules: {health: {class: 'bzt.modules.monitoring.Monitoring'}},
+      services: [{...service, module: 'health'}],
+    };
+    for (const result of [await inspect(), await inspect(inline), await inspect(alias)]) {
       assert.equal(result.valid, true);
       assert.deepEqual(result.plan.services, [{
         module: 'monitoring',

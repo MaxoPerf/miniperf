@@ -49,6 +49,13 @@ Preview native compilation offline without writing, running tools or making prov
 Inputs · `path*`, `scenario`, `frozen`, `executor`, `correlate`, `portable`
 <!-- contract 4c98ae9bf0940a6d4a47b2da983058be33ab552a43940d63aa586d6b85ab6bcf -->
 
+### `monitor_replay`
+
+Re-evaluate a saved workspace monitor recording offline. Returns the monitor exit code and counts only. No polling, commands or test execution.
+
+Inputs · `path*`
+<!-- contract 0cd6ed6f15fb2e2619387e2a43b53ac82eb43b067f86c9afe24024bcb394f021 -->
+
 ### `project_apply`
 
 Apply a previously previewed change only with explicit confirmation and matching digest.
