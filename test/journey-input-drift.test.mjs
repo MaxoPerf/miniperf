@@ -336,3 +336,92 @@ test('expanding cyclic alias paths fail before inference',async t=>{
   await assert.rejects(compile(),/Variable path exceeds/);
   assert.deepEqual(calls,[]);
 });
+
+for(const layer of ['literal','project','scenario','both','alias']){
+  for(const override of ['local',null]){
+    test(layer+' headers only invalidate effective readers with '+(override??'null removal'),async t=>{
+      const defaults={'X-Team':'${config.team}','X-Base':'a'};
+      const local={'x-TEAM':override};
+      const project={
+        config:{team:'one',maps:{defaults,local}},variables:{maps:'${config.maps}',base:'${maps.defaults}'},
+        headers:layer==='alias'?'${base}':['project','both'].includes(layer)?'${config.maps.defaults}':defaults,
+        scenarios:{
+          custom:{headers:layer==='alias'?'${maps.local}':['scenario','both'].includes(layer)?'${config.maps.local}':local,steps:[{ai:'Custom'}]},
+          inherited:{steps:[{ai:'Inherited'}]}
+        }
+      };
+      const {compile,save,calls}=setup(t,project);
+      await compile();
+      async function change(edit,expected){
+        calls.length=0;
+        edit();
+        save();
+        for(const [scenario,label] of [['custom','Custom'],['inherited','Inherited']]){
+          const check=compile({scenario,frozen:true});
+          if(expected.includes(label))await assert.rejects(check,stale);
+          else await check;
+        }
+        await compile({changed:true});
+        assert.deepEqual(calls,expected);
+        await compile({frozen:true});
+      }
+      await change(()=>project.config.team='two',['Inherited']);
+      await change(()=>defaults['X-Team']='three',['Inherited']);
+      await change(()=>delete defaults['X-Team'],['Inherited']);
+      await change(()=>defaults['x-team']='four',['Inherited']);
+      await change(()=>defaults['X-Base']='b',['Custom','Inherited']);
+      await change(()=>delete local['x-TEAM'],['Custom']);
+      await change(()=>defaults['x-team']='five',['Custom','Inherited']);
+      await change(()=>defaults['x-team']='five',[]);
+    });
+  }
+}
+
+test('each profile merges its own aliases before tracking references in surviving headers',async t=>{
+  const project={
+    config:{team:'one',defaults:{'X-Team':'${config.team}'},local:{'x-team':null}},
+    profiles:{parent:{team:'parent',local:{}},child:{extends:'parent',local:{'X-TEAM':'fixed'}}},
+    headers:'${config.defaults}',scenarios:{shop:{headers:'${config.local}',steps:[{ai:'Shop'}]}}
+  };
+  const {compile,save,calls}=setup(t,project);
+  await compile();
+  project.config.team='two';
+  project.profiles.child.team='ignored';
+  save();
+  await compile({frozen:true});
+  project.profiles.parent.team='changed';
+  save();
+  await assert.rejects(compile({frozen:true}),stale);
+  await compile({changed:true});
+  assert.deepEqual(calls,['Shop','Shop']);
+  project.profiles.child.local={};
+  save();
+  await assert.rejects(compile({frozen:true}),stale);
+});
+
+test('unknown runtime header maps cannot hide authored defaults',async t=>{
+  const project={headers:{'X-Team':'a'},variables:{local:'${data.row.headers}'},
+    scenarios:{shop:{headers:'${local}',steps:[{ai:'Shop'}]}}};
+  const {compile,save}=setup(t,project);
+  await compile();
+  project.headers['X-Team']='b';
+  save();
+  await assert.rejects(compile({frozen:true}),stale);
+});
+
+for(const save of ['local','other']){
+  test('saving into '+save+' only exposes defaults when the write can replace the override',async t=>{
+    const project={headers:{'X-Team':'a'},variables:{local:{'x-team':null}},
+      scenarios:{shop:{headers:'${local}',steps:[
+        {request:{url:'https://example.test'},save},{ai:'Shop'}
+      ]}}};
+    const {compile,save:write,calls}=setup(t,project);
+    await compile();
+    project.headers['X-Team']='b';
+    write();
+    if(save==='local')await assert.rejects(compile({frozen:true}),stale);
+    else await compile({frozen:true});
+    await compile({changed:true});
+    assert.equal(calls.length,save==='local'?2:1);
+  });
+}

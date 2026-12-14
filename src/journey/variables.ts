@@ -1,3 +1,4 @@
+import {exactTemplate} from './header-template.js';
 import type {Journey} from './project.js';
 import {addAbortListener} from 'node:events';
 import {readFileSync, realpathSync, statSync} from 'node:fs';
@@ -55,7 +56,7 @@ function visit(value:unknown,scope:Scope,ancestors:Set<object>):unknown {
     return result;
   }
   if (typeof value !== 'string') return value;
-  const exact = /^\$\{([^{}]+)\}$/.exec(value);
+  const exact = exactTemplate.exec(value);
   if (exact) return structuredClone(lookup(scope, exact[1]));
   return value.replace(/\$\$\{|\$\{([^{}]*)\}/g, (_, key: string | undefined) => {
     if (key === undefined) return '${';

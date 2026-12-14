@@ -419,3 +419,49 @@ test('compiled wait and press fallbacks select a compatible reader only in journ
     assert.equal(inferVersion(id,literal),'1.0.0');
   }
 });
+
+test('whole header maps select the same reader at project and scenario scope', async t => {
+  // The compiler resolved these references while every published reader rejected them.
+  // Compile the same inputs that select the new reader, including both layers together.
+  const { minimumVersion } = await import('../dist/schemas/index.js');
+  const { compileJourney } = await import('../dist/journey/api.js');
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { join, resolve } = await import('node:path');
+  const dir = await mkdtemp(resolve('.headers-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'books.yaml');
+  const compile = async project => {
+    await writeFile(file, JSON.stringify(project));
+    await compileJourney(file, { signal: t.signal });
+  };
+  const [{ value, version }] = JSON.parse(await readFile('schemas/fixtures/journey-project-1.17.0.json', 'utf8'));
+  const latest = catalog.find(entry => entry.id === id).version;
+  for (const layer of ['project', 'scenario', 'both', 'literal']) {
+    const project = structuredClone(value);
+    if (layer === 'scenario' || layer === 'literal') project.headers = project.config.defaultHeaders;
+    if (layer === 'project' || layer === 'literal') project.scenarios.books.headers = project.variables.localHeaders;
+    const expected = layer === 'literal' ? '1.0.0' : version;
+    await compile(project);
+    assert.equal(inferVersion(id, project), expected);
+    assert.equal(minimumVersion(id, project), expected);
+    assert.deepEqual(validate(id, expected, project), []);
+    assert.deepEqual(validate(id, latest, project), []);
+    if (layer !== 'literal') assert.ok(validate(id, '1.16.0', project).length);
+  }
+  for (const scope of [project => project, project => project.scenarios.books]) {
+    for (const invalid of ['', 'literal', '${}', '$${localHeaders}', 'x${localHeaders}', '${a}${b}', '${${nested}}', [], 42]) {
+      const project = structuredClone(value);
+      scope(project).headers = invalid;
+      assert.ok(validate(id, latest, project).length, JSON.stringify(invalid));
+      await assert.rejects(compile(project), /headers must be a mapping/);
+    }
+  }
+  const request = value.scenarios.books.steps[0].request;
+  delete value.headers;
+  delete value.scenarios.books.headers;
+  request.json = { headers: '${localHeaders}' };
+  request.headers = { 'X-Desk': '${desk}' };
+  assert.equal(inferVersion(id, value), '1.0.0');
+  request.headers = '${localHeaders}';
+  assert.ok(validate(id, latest, value).length);
+});

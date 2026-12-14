@@ -1,3 +1,4 @@
+import {exactTemplate} from '../journey/header-template.js';
 import {nativeApiEngines} from '../journey/project.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {fallbackPress,fallbackWait,generatedKinds,locators,maxCompiledActions} from '../journey/twin.js';
@@ -455,7 +456,24 @@ function independentRampSchema(){
   });
   return schema;
 }
+function headerTemplateSchema(){
+  const schema=independentRampSchema();
+  schema.$id='urn:miniperf:journey-project:1.17.0';
+  const scenario=(schema.$defs as {scenario:{properties:Shape}}).scenario;
+  for(const scope of [schema.properties as Shape,scenario.properties]){
+    scope.headers={
+      anyOf:[scope.headers,{type:'string',pattern:exactTemplate.source}],
+      description:'Use a header mapping or one reference that resolves to a mapping, such as ${config.defaultHeaders}.',
+    };
+  }
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.17.0' as const,
+    changes:'Reference a complete header mapping at project or scenario scope.',
+    schema:headerTemplateSchema(),
+  },
   {
     kind:'project', version:'1.16.0' as const,
     changes:'Set rampWorkers to ramp HTTP users independently per worker and reserve each first iteration.',

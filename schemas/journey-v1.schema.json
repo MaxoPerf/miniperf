@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.16.0",
+  "$id": "urn:miniperf:journey-project:1.17.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -71,7 +71,16 @@
       "type": "object"
     },
     "headers": {
-      "type": "object"
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\$\\{([^{}]+)\\}$"
+        }
+      ],
+      "description": "Use a header mapping or one reference that resolves to a mapping, such as ${config.defaultHeaders}."
     },
     "browser": {
       "$ref": "#/$defs/browser"
@@ -576,7 +585,16 @@
           "type": "object"
         },
         "headers": {
-          "type": "object"
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "string",
+              "pattern": "^\\$\\{([^{}]+)\\}$"
+            }
+          ],
+          "description": "Use a header mapping or one reference that resolves to a mapping, such as ${config.defaultHeaders}."
         },
         "browser": {
           "$ref": "#/$defs/browser"

@@ -1,3 +1,4 @@
+import {exactTemplate} from '../journey/header-template.js';
 import {isNativeApiEngine} from '../journey/project.js';
 import {freeAllowanceSchemas} from './mcp-free-allowance.js';
 import {withYamlAliases} from './yaml-aliases.js';
@@ -368,8 +369,12 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
+  if(field==='headerTemplate'){
+    const referenced=(scope:unknown)=>record(scope)&&typeof scope.headers==='string'&&exactTemplate.test(scope.headers);
+    return record(project)&&(referenced(project)||record(project.scenarios)&&Object.values(project.scenarios).some(referenced));
+  }
   if(field==='rampWorkers')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&(Object.hasOwn(row,'rampWorkers')||Object.hasOwn(row,'ramp-workers')));
   if(field==='driver')return record(project)&&Array.isArray(project.execution)&&
@@ -454,6 +459,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'headerTemplate'))return '1.17.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'rampWorkers'))return '1.16.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'driver'))return '1.15.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'formLocator'))return '1.14.0';

@@ -3908,15 +3908,18 @@ scenarios:
 
 For a local npm installation you can point the comment directly at `./node_modules/@maxoperf/miniperf/schemas/journey-v1.schema.json`. If you copied the schema, regenerate it and review the diff when upgrading MiniPerf.
 
+For HTTP journeys, project and scenario `headers` each accept a mapping or a single reference such as `headers: "${config.defaultHeaders}"`. The reference must resolve to a mapping. Scenario headers override matching project headers regardless of case. If your editor flags the reference, refresh the project schema to 1.17.0 or later. Keep `version: 1` in your YAML.
+
 To check the same document from a Node.js script, install `yaml` alongside MiniPerf and save this as `validate.mjs`. Run `node validate.mjs stock.yaml`.
 
 ```js
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
-import { validate } from '@maxoperf/miniperf/schemas';
+import { inferVersion, validate } from '@maxoperf/miniperf/schemas';
 
 const project = parse(readFileSync(process.argv[2], 'utf8'));
-const errors = validate('journey-project', '1.0.0', project);
+const id = 'journey-project';
+const errors = validate(id, inferVersion(id, project), project);
 for (const error of errors) console.error(error);
 if (errors.length) process.exitCode = 1;
 ```
@@ -3933,7 +3936,7 @@ miniperf project schema lock > lock.schema.json
 miniperf project schema bundle > bundle.schema.json
 ```
 
-| File | Catalog ID at 1.0.0 | What to check |
+| File | Catalog ID | What to check |
 | --- | --- | --- |
 | `miniperf.yaml` | `journey-project` | Scenario, hook, browser and step structure |
 | `miniperf.lock.yaml` | `journey-lock` | Compiler, scenario pins, active and inactive actions and live choices |

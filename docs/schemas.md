@@ -94,6 +94,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.0.0 | miniperf-sdk | `sha256:33cd1397c7f6ae53a862fabd4b9190adb894dcb32dc6bbf11f054445bae1e605` | Initial reviewed inference request. SDK version 1.0 uses a combined 64 KiB UTF-8 prompt and context budget. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.17.0 | miniperf | `sha256:3f426b6020c452e00f7f4628abb626bf97fc7cecf1c7b1a7299a5fcaa723c391` | Reference a complete header mapping at project or scenario scope. |
 | journey-project | 1.16.0 | miniperf | `sha256:ad241d3cd10fe4ba5e691eb908f3d99e552e6bdba759eb25660f07bde4dc25cf` | Set rampWorkers to ramp HTTP users independently per worker and reserve each first iteration. |
 | journey-project | 1.15.0 | miniperf | `sha256:8550800457ef33b2d5732996ee6020ccd45c9b3e9051144c082dd40c6743e949` | Run a fixed HTTP scenario with k6, JMeter, Locust or Gatling. |
 | journey-project | 1.14.0 | miniperf | `sha256:6e3da4d5d8a56f65f66e206a6b04d00fbba71c686d4635c4c5a5956101b74772` | Allow reviewed waits and key presses to use ordered locator lists or named page elements. |
