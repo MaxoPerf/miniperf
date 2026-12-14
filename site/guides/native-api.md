@@ -190,9 +190,64 @@ miniperf compile generated/reviewed.yaml --executor jmeter --output jmeter-revie
 
 Check the direct URL, method, status and disabled redirects in `reviewed.yaml`. MiniPerf rejects changes to those values. The last two commands work offline. For another engine, change `jmeter` to `locust` or `gatling` and choose a new directory. A runtime assertion still needs a runtime provider at execution time.
 
+## Package a deterministic JMeter test
+
+Choose the output for the program that will read it. Standard native export writes `main.jmx` for direct use with JMeter and adds `correlation.groovy` when needed. Portable export writes one MiniPerf workload, `load.yaml`. Each compatible worker generates the JMX locally and stages its pinned helper for correlation.
+
+Start with resolved HTTP requests and explicit statuses. Save this example as `reviewed.yaml`. Compilation and package inspection work offline. For runtime AI assertions, use the standard export and bridge instead.
+
+```yaml
+version: 1
+execution:
+  - executor: http
+    scenario: orders
+    concurrency: 2
+    iterations: 3  # Three full visits per user
+scenarios:
+  orders:
+    steps:
+      - id: reserve
+        request:
+          method: POST
+          url: http://127.0.0.1:8787/reserve
+          status: 201
+          extract: {order: '$.orders[0].id'}  # First order in this response
+      - id: lookup
+        request:
+          url: http://127.0.0.1:8787/lookup
+          query: {ref: '${order}'}           # Same origin, same visit
+          status: 200
+```
+
+```sh
+miniperf compile reviewed.yaml --executor jmeter --portable --output load-jmeter
+cat load-jmeter/load.yaml
+miniperf project pack load-jmeter/load.yaml --json
+```
+
+Review the schedule, destinations and extraction rule. Two users × three iterations × two requests gives a budget of 12 requests. To check the CLI output against the SDK, install `@maxoperf/miniperf` locally and run the following from the same directory.
+
+```sh
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {compilePortableJmeter} from '@maxoperf/miniperf';
+
+const yaml = await readFile('reviewed.yaml', 'utf8');
+const {files, summary} = compilePortableJmeter(yaml);
+assert.deepEqual(Object.keys(files), ['load.yaml']);
+assert.equal(files['load.yaml'], await readFile('load-jmeter/load.yaml', 'utf8'));
+console.log(summary.requests, 'planned requests');
+JS
+```
+
+For a local run with JMeter and Java installed, start the modified store from the [array correlation exercise](#correlation). Confirm that `/reserve` returns an `orders` array before running `miniperf -n load-jmeter/load.yaml`.
+
+For MaxoPerf, replace the loopback URLs in the source with an authorized service reachable by every worker. Recompile to a fresh directory and check the new revision. Follow the [managed project handoff](#cloud-scale) with the new `load.yaml` as the entry point. Push the reviewed revision, register it, then preview and authorize the run separately. Confirm that your deployment and worker release support portable JMeter API plans before launch. Local packaging alone cannot establish that support.
+
 ## Package a deterministic k6 test
 
-Use the reviewed file above. The portable export puts the load schedule in `load.yaml` and embeds the correlation helper in `main.js` when needed. Keep both files together.
+Use `generated/reviewed.yaml` from the HTTP instruction example. The portable export puts the load schedule in `load.yaml` and embeds the correlation helper in `main.js` when needed. Keep both files together.
 
 ```sh
 miniperf compile generated/reviewed.yaml --executor k6 --portable --output load

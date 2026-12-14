@@ -119,14 +119,14 @@ export function previewApiIntent(yaml:string) {
   return {yaml:output,compileCalls:intents.length};
 }
 
-export async function materializeApiIntent(yaml: string, provider: Provider, signal?: AbortSignal, options?: {portable?: boolean}): Promise<string> {
+export async function materializeApiIntent(yaml: string, provider: Provider, signal?: AbortSignal, options?: {portable?: boolean;executor?: string}): Promise<string> {
   signal?.throwIfAborted();
   const {output,intents}=prepareApiIntent(yaml);
   if (!intents.length)
     throw Error('No action: request intents to compile. Omit --compile-provider for deterministic requests.');
   if (options?.portable) {
-    const {compilePortableK6} = await import('./api-portable-k6.js');
-    compilePortableK6(output);
+    const {compilePortableApi} = await import('./api-native-export.js');
+    await compilePortableApi(output,options.executor??'k6');
   }
   for (const { index, instruction, request } of intents) {
     signal?.throwIfAborted();

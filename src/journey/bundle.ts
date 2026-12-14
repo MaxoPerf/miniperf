@@ -1,6 +1,9 @@
 import {requestLeaves} from '../executors/load/transaction-requests.js';
 import {workloadKeys} from '../workload-keys.js';
-import {parse as parseYaml} from 'yaml';
+import {isScalar,parseDocument,visit} from 'yaml';
+import {isDeepStrictEqual} from 'node:util';
+import {yamlOptions} from '../config.js';
+import {portableJmeterFiles} from './api-portable-jmeter.js';
 import {createHash} from 'node:crypto';
 import {closeSync,constants,fstatSync,lstatSync,openSync,readSync,realpathSync} from 'node:fs';
 import {basename,dirname,resolve} from 'node:path';
@@ -119,15 +122,37 @@ function literalHeaders(headers:unknown,engine:string) {
 // Standard load files share the portable manifest with journeys. Read only
 // explicitly referenced scripts and datasets, never the surrounding directory or a module.
 export function loadProject(source:Buffer,entry:string){
-  let config;
-  try {config=parseYaml(source.toString('utf8'),{maxAliasCount:100,logLevel:'silent'});}
-  catch {return;}
+  let config,doc;
+  const text=source.toString('utf8');
+  try {
+    doc=parseDocument(text,{logLevel:'silent',prettyErrors:false});
+    if(doc.errors.length)return;
+    config=doc.toJS({maxAliasCount:100});
+  }catch{return;}
   if(!config||typeof config!=='object'||'version' in config||!Array.isArray(config.execution)||
-      !config.scenarios||typeof config.scenarios!=='object'||
-      !Object.values(config.scenarios).some(v=>v&&typeof v==='object'&&('requests' in v||'script' in v)))return;
+      !config.scenarios||typeof config.scenarios!=='object')return;
+  const scenarios=Object.values(config.scenarios);
+  // A versionless journey can also have steps. Only an explicit JMeter
+  // execution opts that syntax into the generated load format.
+  const generated=scenarios.some(v=>v&&typeof v==='object'&&'steps' in v)&&
+    config.execution.some((row:unknown)=>row&&typeof row==='object'&&'executor' in row&&row.executor==='jmeter');
+  if(!generated&&!scenarios.some(v=>v&&typeof v==='object'&&('requests' in v||'script' in v)))return;
+  if(generated){
+    const ambiguous=():never=>{throw Error('Use unambiguous JMeter step YAML with string keys, quoted literals and no aliases or tags.');};
+    if(doc.warnings.length)ambiguous();
+    visit(doc,{
+      Alias(){ambiguous();},
+      Node(_,node){if(node.tag||node.anchor)ambiguous();},
+      Pair(_,pair){if(!isScalar(pair.key)||typeof pair.key.value!=='string')ambiguous();},
+    });
+    // The local load runner resolves YAML 1.1 scalars. Never approve a
+    // different value here, e.g. a string body that turns into a boolean.
+    const classic=parseDocument(text,{...yamlOptions,logLevel:'silent',prettyErrors:false});
+    if(classic.errors.length||classic.warnings.length||!isDeepStrictEqual(config,classic.toJS({maxAliasCount:0})))ambiguous();
+  }
   config=workloadKeys(config);
   const assets=new Set<string>(),names=new Set<string>();
-  const invalid=():never=>{throw Error('Use named JMeter or Locust requests, a local k6 .js file or generated k6 requests with load-source: yaml. Set concurrency and iterations.');};
+  const invalid=():never=>{throw Error('Use named JMeter or Locust requests, portable JMeter steps, a local k6 .js file or generated k6 requests with load-source: yaml. Set concurrency and iterations.');};
   const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
   const paths=new Map([[entry.toLowerCase(),entry]]);
   function asset(path:string){
@@ -185,6 +210,14 @@ export function loadProject(source:Buffer,entry:string){
     names.add(name);
     const scenario=config.scenarios[name];
     if(!record(scenario))return invalid();
+    if(Object.hasOwn(scenario,'steps')){
+      if(row.executor!=='jmeter'||Object.keys(row).length!==4||Object.keys(scenario).length!==1||
+          /^[~^$]/.test(name))invalid();
+      // Compile only in memory. Generated code is never trusted as an input
+      // or added to the archive, including in a mixed-engine workload.
+      portableJmeterFiles(scenario,name,row.concurrency,row.iterations);
+      continue;
+    }
     const nativeK6=row.executor==='k6'&&Object.hasOwn(scenario,'script');
     const generatedK6=row.executor==='k6'&&!nativeK6&&row['load-source']==='yaml';
     if(row.files!==undefined&&!nativeK6)invalid();

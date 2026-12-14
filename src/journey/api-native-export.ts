@@ -16,3 +16,10 @@ export function compileNativeApi(yaml:string,executor:string,timeoutMs=10000){
     runtimeCalls:steps.length*users*iterations,files:Object.keys(files)};
   return {files,steps,summary,plan};
 }
+
+/** Preflight and emission must select the same portable target. */
+export async function compilePortableApi(yaml:string,executor:string){
+  if(executor==='k6')return (await import('./api-portable-k6.js')).compilePortableK6(yaml);
+  if(executor==='jmeter')return (await import('./api-portable-jmeter.js')).compilePortableJmeter(yaml);
+  throw Error('Use portable with executor k6 or jmeter.');
+}

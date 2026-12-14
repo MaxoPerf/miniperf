@@ -168,6 +168,7 @@ Bare numbers mean seconds. Use `250ms`, `1.5s`, `2m30s`, `1h` or `1d` for explic
 | --- | --- |
 | Generated JMeter | One thread and one full loop by default. Iterations count loops per thread. Ramp and hold use whole seconds. A hold caps runtime at ramp plus hold. Without iterations, a positive ramp or hold selects timed looping. With iterations and just a ramp, threads finish their loops. |
 | Native JMX | Keep concurrency, ramp, hold and throughput in the script. An iteration override patches enabled standard thread groups in a prepared copy, disables their schedulers and leaves nested loops intact. |
+| Portable HTTP export to JMeter | One iteration is one pass through the resolved HTTP steps per user. Each worker builds its own JMX and uses a pinned helper for correlation. |
 | Portable HTTP export to k6 | Scripts marked `MiniPerf portable k6 v2` keep the configured iterations per user. Each worker receives a share of the users. Recompile both files after editing the source schedule. Earlier v1 exports keep their shared count. |
 | Generated k6 requests | With `loadSource: yaml`, explicitly set positive integer concurrency and iterations. Their product is the shared total. Omit timing, throughput, steps, control options and conflicting native flags or environment settings. Without a load source, iterations are already the shared total, default one. A hold can replace that count. |
 | Native k6 | With `loadSource: script`, remove YAML load fields. With `yaml`, a finite run shares concurrency times iterations. A hold **includes** the ramp. A 2s ramp and 5s hold give 2s climbing and 3s steady. Timed runs ignore iterations. With no source, the literal `externally-controlled` anywhere in the entry file selects script ownership. |
@@ -195,11 +196,12 @@ For local live control of generated JMeter or k6, use a positive hold, no iterat
 
 ## Scenario fields
 
-Choose either `script` or `requests`. Each adapter recognizes a subset of the fields below. A key passing lint does not guarantee that the selected engine implements it.
+Choose `script` or `requests` for standard workloads. Portable JMeter API projects use `steps` alone. Each adapter recognizes a subset of the fields below. A key passing lint does not guarantee that the selected engine implements it.
 
 | Scenario key | Scope and default |
 | --- | --- |
 | `script` | Native script, suite, collection or plan path for the selected executor. Local discovery tries the working directory and then configuration directories. |
+| `steps` | Portable JMeter API scenario only. The ordered list contains resolved deterministic HTTP steps. Keep `script`, `requests` and other scenario keys out of this form. |
 | `requests` | Nonempty ordered list for a generated scenario. A URL string is a GET request. |
 | `defaultAddress` | Absolute HTTP or HTTPS base for relative URLs. With Locust use a single leading slash on relative paths. |
 | `headers` | String values applied to generated HTTP requests. A request can override the same header case-insensitively. |
@@ -262,6 +264,12 @@ scenarios:
 For JMeter extractors, `default` falls back to `NOT_FOUND`. Regex uses `regexp`, default capture group 1 and `match-no: 1`. JSONPath uses `jsonpath` and defaults to match 0. CSS uses `expression`, optional `attribute` and match 0. XPath uses `xpath` and match -1. Specify match 1 for the first result. With `scope: variable`, supply `from-variable`.
 
 For JMeter CSV, use `dataSources` entries with `path`, optional `delimiter`, comma-separated `variableNames`, `quoted`, `loop` and `randomOrder`. Without explicit names the first row supplies them. A shared cursor allocates one row per thread iteration. Looping defaults on for load mode and off for functional mode. With `loop: false`, an exhausted file can stop a thread before its iteration budget. Random order needs the native plugin.
+
+## Portable JMeter API projects
+
+Use `miniperf compile reviewed.yaml --executor jmeter --portable --output load-jmeter` or the SDK function `compilePortableJmeter(yaml)`. The sole output is `load.yaml`. It carries the deterministic HTTP steps, including indexed string extraction such as `$.orders[0].id` and query reuse on the same origin. Edit the reviewed source and regenerate the workload. The execution row needs exactly `executor: jmeter`, `scenario` and positive integer `concurrency` and `iterations`. Runtime AI checks require the [standard native export](guide-native-api.html) with its bridge.
+
+Preview the file list and revision with `miniperf project pack load-jmeter/load.yaml --json`. Use a compatible MaxoPerf deployment and worker image for [managed execution](guide-cloud-scale.html). Keep direct JMeter exports such as `main.jmx` and `correlation.groovy` separate from the portable workload.
 
 ## Verify the effective run
 

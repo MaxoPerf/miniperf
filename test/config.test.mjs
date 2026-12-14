@@ -285,3 +285,17 @@ test('both recorder key styles agree and conflicts fail for the same value',asyn
     }
   }
 });
+
+test('portable HTTP steps preserve correlation references independently from environment expansion',async t=>{
+  const literal='${order}';
+  const cwd=await fixtures(t,{'load.yaml':JSON.stringify({
+    settings:{env:{order:'override'}}, execution:[{executor:'jmeter',scenario:'shop'}],
+    scenarios:{shop:{steps:[{id:'buy',request:{query:{id:literal},url:'https://example.test/'+literal}}]},
+      legacy:{requests:['https://example.test/'+literal]}}
+  })});
+  const project=await compileConfig(['load.yaml'],{cwd});
+  const {scenarios}=project.applyEnvironment({});
+  assert.equal(scenarios.shop.steps[0].request.query.id,literal);
+  assert.equal(scenarios.shop.steps[0].request.url,'https://example.test/'+literal);
+  assert.deepEqual(scenarios.legacy.requests,['https://example.test/override']);
+});

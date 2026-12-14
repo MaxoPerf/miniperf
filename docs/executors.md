@@ -498,6 +498,19 @@ The readers redact recognized sensitive patterns, but labels, URL paths, failure
 
 The final command writes a local [external report](journeys.md#prepare-a-report-without-sending-test-traffic) without uploading it. The SDK equivalent is `await externalReport(directory)`. Imported reports carry `schemaVersion: 2`, `executor: external-results-loader`, `provenance: external` and `trusted: false`. Per-second buckets preserve the measured tiers. Label hashes remain linkable across reports even though raw messages and bodies are omitted. Missing timings, unclassified failures or inconsistent totals can block export. Use `miniperf inspect` on the saved directory to investigate.
 
+## Export a portable JMeter API project
+
+Start with `reviewed.yaml`, a resolved HTTP journey with explicit statuses and no runtime AI assertions. To create one workload for MiniPerf, use a fresh output directory.
+
+```sh
+miniperf compile reviewed.yaml --executor jmeter --portable --output load-jmeter
+miniperf project pack load-jmeter/load.yaml --json
+```
+
+The SDK equivalent is `compilePortableJmeter(yaml)` from `@maxoperf/miniperf`. Its `files` mapping contains only `load.yaml`. Each assigned worker generates its JMX locally and stages the pinned correlation helper when needed. For example, `extract: {order: '$.orders[0].id'}` saves the first order ID for a later same-origin `query: {ref: '${order}'}`. See [indexed extraction and approval](journeys.md#correlate-a-string-inside-a-json-array).
+
+For direct JMeter use, omit `--portable` to generate `main.jmx` and any required companions. For managed execution, use the portable `load.yaml` in [project exchange](journeys.md#exchange-projects-with-maxoperf). Confirm the target is reachable and authorized, verify deployment and worker compatibility, then [register and review the exact revision](journeys.md#register-and-launch-a-managed-revision) before launching. Compilation and local package review start no cloud work.
+
 ## Run a plan on JMeter servers
 
 Use `distributed` with an existing group of JMeter servers. Each server runs the whole plan. With two servers, one thread and one iteration, the target should receive two requests.

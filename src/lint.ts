@@ -16,7 +16,7 @@ type Mapping = Record<string, unknown>;
 const mapping = (value: unknown): value is Mapping => value !== null && typeof value === 'object' && !Array.isArray(value);
 const top = ['cli', 'cli-aliases', 'execution', 'install-id', 'modules', 'provisioning', 'reporting', 'scenarios', 'settings', 'services', 'version', 'locations', 'locations-weighted', 'included-configs'];
 const executionFields = ['concurrency', 'iterations', 'hold-for', 'ramp-up', 'steps', 'throughput', 'files', 'scenario', 'scenario-id', 'scenario-ref', 'scenarioId', 'scenarioRef'];
-const scenarioFields = ['script', 'requests', 'retrieve-resources', 'variables', 'modifications', 'properties', 'headers', 'think-time', 'timeout', 'default-address', 'keepalive', 'follow-redirects', 'data-sources', 'cookies'];
+const scenarioFields = ['script', 'requests', 'steps', 'retrieve-resources', 'variables', 'modifications', 'properties', 'headers', 'think-time', 'timeout', 'default-address', 'keepalive', 'follow-redirects', 'data-sources', 'cookies'];
 
 // Optimal string alignment distance: adjacent swaps count as one edit.
 function distance(a: string, b: string): number {
@@ -52,7 +52,13 @@ export function lintConfig(config: unknown): LintResult {
   };
   const replayNames=new Set<string>();
   const otherNames=new Set<string>();
+  const portable = new Set<Mapping>();
   const checkScenario = (path: LintPath, scenario: Mapping) => {
+    if (portable.has(scenario)) {
+      if (Object.keys(scenario).length!==1 || !Array.isArray(scenario.steps) || !scenario.steps.length)
+        report('Error','invalid-jmeter-steps',path,'A portable JMeter scenario requires only a nonempty steps list');
+      return;
+    }
     if (!('script' in scenario) && !('requests' in scenario)) report('Error', 'no-script-or-requests', path, "scenario doesn't define neither 'script' nor 'requests'");
     else if ('script' in scenario && 'requests' in scenario) report('Warning', 'script-and-requests', path, "scenario defines both 'script' and 'requests'");
   };
@@ -79,6 +85,7 @@ export function lintConfig(config: unknown): LintResult {
       const scenario = value.scenario;
       const scenarioPath: LintPath = typeof scenario === 'string' ? ['scenarios', scenario] : ['execution', i, 'scenario'];
       const resolved = typeof scenario === 'string' ? scenarios[scenario] : scenario;
+      if(value.executor==='jmeter' && mapping(resolved) && 'steps' in resolved)portable.add(resolved);
       if ((!('executor' in value) || value.executor === 'jmeter') && nonempty(scenario) && mapping(resolved)) {
         for (const key of Object.keys(resolved)) if (!scenarioFields.includes(key)) typo(scenarioPath, key, scenarioFields);
       }

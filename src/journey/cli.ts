@@ -3,7 +3,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {correlationCommand,readApiFile} from './api-correlation-cli.js';
 import {sharedBudget,type estimateRuntime} from './decision-budget.js';
 import {runNativeApi} from './api-native-run.js';
-import {compileNativeApi} from './api-native-export.js';
+import {compileNativeApi,compilePortableApi} from './api-native-export.js';
 import {cliTunnels} from './tunnels.js';
 import {terminalQuestions} from './questions.js';
 import {takeControlOptions} from '../controls/environment.js';
@@ -21,7 +21,7 @@ import {createProvider} from './provider.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
   --executor NAME       Plan, compile or run native API tests for k6, jmeter, locust or gatling
-  --portable            Export a self-contained k6 script and load.yaml for managed execution
+  --portable            Package deterministic k6 or JMeter tests for managed execution
   --correlate FILE      Compare API recordings with plan or compile reviewed correlations
   --approve-correlation REVIEW  Use a saved review.json or input digest
   --accept-correlation ID  Choose a review number or candidate ID (repeatable)
@@ -140,8 +140,8 @@ export async function journeyCommand(command:string,args:string[]) {
   }
   if(v.executor!==undefined&&!['k6','jmeter','locust','gatling'].includes(v.executor))
     throw Error('Choose --executor k6, jmeter, locust or gatling');
-  if(v.portable&&(v.executor!=='k6'||!['plan','compile'].includes(command)))
-    throw Error('Use --portable with plan or compile --executor k6');
+  if(v.portable&&((v.executor!=='k6'&&v.executor!=='jmeter')||!['plan','compile'].includes(command)))
+    throw Error('Use --portable with plan or compile --executor k6 or jmeter');
   if(v['runtime-budget']!==undefined&&(command!=='run'||v.executor===undefined))
     throw Error('Use --runtime-budget with run --executor');
   if(v.executor!==undefined&&command==='run'){
@@ -203,11 +203,11 @@ export async function journeyCommand(command:string,args:string[]) {
         const apiKey=config.key?bindings([config.key])[config.key]:undefined;
         if(config.key&&!apiKey)throw Error('Empty provider key binding');
         const {materializeApiIntent}=await import('./api-intent.js');
-        yaml=await materializeApiIntent(yaml,createProvider({...config,apiKey,signal,inheritAgentKey:false}),signal,{portable:v.portable});
+        yaml=await materializeApiIntent(yaml,createProvider({...config,apiKey,signal,inheritAgentKey:false}),signal,{portable:v.portable,executor:v.executor});
         signal.throwIfAborted();
       }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
     }
-    const {summary,files}=v.portable?(await import('./api-portable-k6.js')).compilePortableK6(yaml):compileNativeApi(yaml,v.executor);
+    const {summary,files}=v.portable?await compilePortableApi(yaml,v.executor):compileNativeApi(yaml,v.executor);
     if(config||yaml!==source){
       Object.assign(files,{'reviewed.yaml':yaml});
       summary.files.push('reviewed.yaml');

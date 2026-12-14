@@ -8,6 +8,8 @@ import {nativeChildEnvironment,nativeTerminationSignal} from '../graceful-marker
 import {prepareLocustControl} from './load/locust-control.js';
 import {stopChild} from '../stop-child.js';
 import { pythonChildEnvironment } from '../prerequisites/python-environment.js';
+import {isDeepStrictEqual} from 'node:util';
+import {defaults} from '../defaults.js';
 import {defaultJmeterProperties} from '../builtin-modules.js';
 import {parseCsvRows} from '../csv.js';
 import { recordingEnvironment } from '../services/proxy-recorder.js';
@@ -168,6 +170,7 @@ class NativeLoad implements LifecycleInstance {
   private native = false;
   private readonly k6Results = new K6Results();
   private portableK6 = false;
+  private portableJmeter?: {expected:number; failed:number};
   private k6Args: string[] = [];
   private binary = '';
   private pythonWorkDir?: string;
@@ -208,6 +211,28 @@ class NativeLoad implements LifecycleInstance {
     const scenario = {...mapping(this.config.scenario,'scenario')};
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('scenarioId is required');
     const settings = mapping(this.config.moduleSettings, 'moduleSettings');
+    let portableFiles:Record<string,string>|undefined;
+    if (this.id === 'jmeter' && Object.hasOwn(scenario,'steps')) {
+      const {concurrency,iterations} = this.config;
+      const conflicts = ['env','distributed','live-control','delay','start-at','hold-for','ramp-up','throughput'];
+      if (conflicts.some(key=>this.config[key] !== undefined) || this.config.functionalMode === true ||
+          (this.config.executor !== undefined && this.config.executor !== 'jmeter') ||
+          typeof concurrency !== 'number' || !Number.isSafeInteger(concurrency) || concurrency < 1 ||
+          typeof iterations !== 'number' || !Number.isSafeInteger(iterations) || iterations < 1)
+        throw Error('Portable JMeter requires fixed positive integer concurrency and iterations without scheduling or environment overrides');
+      // These settings are injected by MiniPerf defaults. A portable plan
+      // cannot use custom plugins, handlers or JMeter property overrides.
+      for (const [key,value] of Object.entries(defaults.modules.jmeter)) {
+        if (settings[key] !== undefined && !isDeepStrictEqual(settings[key],value))
+          throw Error('Portable JMeter requires the default JMeter module options');
+      }
+      if (!Array.isArray(scenario.steps) || !scenario.steps.length) throw Error('Portable JMeter requires request steps');
+      const {portableJmeterFiles} = await import('../journey/api-portable-jmeter.js');
+      portableFiles = portableJmeterFiles(scenario,this.scenarioRef ?? this.config.scenarioId,concurrency,iterations);
+      if (!portableFiles['main.jmx'] || Object.keys(portableFiles).some(key=>key!=='main.jmx' && key!=='correlation.groovy'))
+        throw Error('Unexpected portable JMeter files');
+      this.portableJmeter = {expected:concurrency*iterations*scenario.steps.length,failed:0};
+    }
     const urlProfile=this.id==='jmeter' ? urlWorkload(scenario,this.config,settings) : undefined;
     const allowedSettings = ['path','java-path','cache-dir','mirror','proxy','downloads-disabled'];
     if (this.id === 'k6') {
@@ -291,6 +316,13 @@ class NativeLoad implements LifecycleInstance {
       }
     }
     if (this.id === 'jmeter' && this.config.captureErrorBodies === true) this.xmlReader = new JmeterXmlReader();
+    if (portableFiles) {
+      if (this.rampBinding) throw Error('Portable JMeter does not support a jmx-rampup controller');
+      for (const [name,text] of Object.entries(portableFiles))
+        await writeFile(join(this.dir,name),text,{mode:0o600,flag:'wx'});
+      this.script = join(this.dir,'main.jmx');
+      return;
+    }
     if (this.config.captureErrorBodies === true && (this.id === 'k6' && script !== undefined)) await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:this.id,message:'Failed-exchange body capture is unavailable for this native script; observations remain enabled'});
     if (this.id==='locust') {
       const project=typeof this.config.projectDir==='string'?this.config.projectDir:this.owner.provenance?.source??process.cwd();
@@ -565,6 +597,14 @@ class NativeLoad implements LifecycleInstance {
     if (this.id === 'k6' && this.code !== null && this.code !== 0)
       throw new K6Exit(this.code, String(this.config.scenarioId), this.dir, this.portableK6 && this.k6Results.portableFailure);
     if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
+    // JMeter exits zero even on failed assertions. Check the fully drained
+    // JTL, including failures that skipped the remainder of an iteration.
+    if (this.portableJmeter && !context.signal.aborted) {
+      const {failed,expected} = this.portableJmeter;
+      if (failed) throw Error(`Portable JMeter failed ${failed} of ${this.observationCount} observed requests`);
+      if (this.observationCount !== expected)
+        throw Error(`Portable JMeter observed ${this.observationCount} of ${expected} expected requests`);
+    }
     // Explicit managed iterations are an assignment. The native time limit can
     // end the child successfully before that assignment has been fulfilled.
     if (this.managedLocust && this.config.iterations && !context.signal.aborted && this.observationCount !== this.locustLimit)
@@ -637,6 +677,12 @@ class NativeLoad implements LifecycleInstance {
       await context.emit({...sample,executor:'k6',scenarioId:this.config.scenarioId,...(this.scenarioRef!==undefined && {scenarioRef:this.scenarioRef})});
     },final,live);
   }
+  private jmeterAssertion(message:string|undefined, status:number):boolean {
+    // The portable assertion runs extraction only after matching the expected
+    // status, which may itself be a 4xx or 5xx. Keep normal HTTP errors intact.
+    if (this.portableJmeter && message === 'MiniPerf JSON correlation failed') return true;
+    return !!message && !(Number.isFinite(status) && status >= 400);
+  }
   private async consume(context: LifecycleContext, final: boolean): Promise<void> {
     if (this.xmlReader) {
       const input=this.pending; this.pending='';
@@ -699,8 +745,9 @@ class NativeLoad implements LifecycleInstance {
         const timestampMs=Number(row.timeStamp), elapsedMs=Number(row.elapsed);
         if (!Number.isFinite(timestampMs) || !Number.isFinite(elapsedMs) || !['true','false'].includes(row.success)) throw new Error('Invalid JMeter timing or outcome');
         const failed = row.success === 'false'; const status=Number(row.responseCode);
+        if (failed && this.portableJmeter) this.portableJmeter.failed++;
         const assertion = this.mqttChecks.failed(row.label ?? '',row.responseCode,row.responseMessage)
-          || row.failureMessage && !(Number.isFinite(status) && status >= 400);
+          || this.jmeterAssertion(row.failureMessage,status);
         const gauge=this.servers.length ? remoteGauge(this.jmeterPartitionId,row.Hostname,row.threadName,row.grpThreads) : undefined;
         records.push({timestampMs,elapsedMs,metrics:jmeterObservationMetrics(gauge ? {...row,allThreads:gauge.allThreads} : row,row.responseCode,gauge?.partitionId ?? this.jmeterPartitionId),label:row.label ?? '',outcome:!failed?'passed':assertion?'failed_assertion':'failed_error_code',...(failed && {code:row.responseCode,message:row.failureMessage || row.responseMessage})});
       }
@@ -727,9 +774,10 @@ class NativeLoad implements LifecycleInstance {
     this.rampBinding?.observe(sample.groupThreads);
     const gauge=this.servers.length ? remoteGauge(this.jmeterPartitionId,sample.hostname,sample.threadName,sample.groupThreads) : undefined;
     const status=Number(sample.code), failed=!sample.success;
+    if (failed && this.portableJmeter) this.portableJmeter.failed++;
     const message=sample.assertion || sample.message || '';
     const assertion = !sample.httpSample && this.mqttChecks.failed(sample.label,sample.code,sample.message)
-      || sample.assertion && !(Number.isFinite(status) && status >= 400);
+      || this.jmeterAssertion(sample.assertion,status);
     const outcome=!failed?'passed':assertion?'failed_assertion':'failed_error_code';
     this.observationCount++;
     await context.emit({kind:'observation',timestamp:sample.timestampMs,timestampMs:sample.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:sample.label,sampleKind:'transaction',outcome,elapsedMs:sample.elapsedMs,...(sample.failedEmbeddedResources && {failedEmbeddedResources:sample.failedEmbeddedResources}),...jmeterObservationMetrics(gauge ? {...sample.metrics,allThreads:gauge.allThreads} : sample.metrics,sample.code,gauge?.partitionId ?? this.jmeterPartitionId),...(failed && {error:{code:sample.code,message}})});

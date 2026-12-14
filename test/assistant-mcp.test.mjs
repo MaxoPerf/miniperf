@@ -449,10 +449,18 @@ test('native HTTP export through stdio exposes counts and filenames without disc
   }
   for(const args of [{scenario:'books'},{frozen:true},{path:'../api.yaml'}])
     assert.equal((await preview('k6',args)).isError,true);
-  assert.equal((await preview('k6',{portable:true})).isError,true);
+  for(const engine of ['k6','jmeter']){
+    const rejected=await preview(engine,{portable:true});
+    assert.equal(rejected.isError,true);
+    assert.doesNotMatch(JSON.stringify(rejected),/books|atlas|delivery|127\.0\.0\.1/);
+  }
   await writeFile(join(dir,path),yaml.split('      - id: available')[0]);
   assert.deepEqual(body(await preview('k6',{portable:true})).files,['load.yaml','main.js']);
-  assert.equal((await preview('jmeter',{portable:true})).isError,true);
+  assert.deepEqual(body(await preview('jmeter',{portable:true})),{
+    preview:true,executor:'jmeter',users:2,iterations:3,requests:6,runtimeCalls:0,files:['load.yaml']
+  });
+  assert.equal((await preview('locust',{portable:true})).isError,true);
+  await assert.rejects(readFile(join(dir,'load.yaml')),{code:'ENOENT'});
   await writeFile(join(dir,path),JSON.stringify({version:1,execution:[{executor:'http',scenario:'books',iterations:5}],
     scenarios:{books:{steps:[{ai:'GET https://example.org/items and expect 200'}]}}}));
   const planned=body(await preview('k6'));
@@ -461,6 +469,10 @@ test('native HTTP export through stdio exposes counts and filenames without disc
   assert.equal(planned.runtimeCalls,0);
   assert.ok(planned.files.includes('reviewed.yaml'));
   assert.doesNotMatch(JSON.stringify(planned),/example\.org|items|books/);
+  assert.deepEqual(body(await preview('jmeter',{portable:true})),{
+    preview:true,executor:'jmeter',users:1,iterations:5,requests:5,runtimeCalls:0,compileCalls:1,
+    files:['load.yaml','reviewed.yaml']
+  });
   await writeFile(join(dir,path),yaml.replace('status: 200','privateInput: 200'));
   const failed=await preview('jmeter');
   assert.equal(failed.isError,true);

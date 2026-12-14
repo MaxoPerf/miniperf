@@ -18,6 +18,7 @@ const lanes = [
   {file:'test/cloud-upload.test.mjs',pattern:'^cloud CLI hands native JMeter',min:2},
   {file:'test/converter-native-reentry.test.mjs',min:2},
   {file:'test/load.test.mjs',pattern:'^(k6 |jmeter |JMeter |aborting a running k6|generated k6|native execution receives configured|captured native failure|concurrent generated k6|native k6 capture|CLI process delivers generated k6|interrupting a generated k6)',min:19},
+  {file:'test/jmeter-portable-load.test.mjs',min:5},
   {file:'test/jmeter-baseline.test.mjs',min:3},
   {file:'test/jmeter-throughput.test.mjs',min:2},
   {file:'test/jmeter-distributed.test.mjs',min:3},

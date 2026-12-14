@@ -6,7 +6,7 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { parse, parseAllDocuments, type SchemaOptions, type DocumentOptions } from 'yaml';
 
 // Implicit CLI and document scalars follow the reference YAML 1.1 resolver.
-const yamlOptions: SchemaOptions & DocumentOptions = {
+export const yamlOptions: SchemaOptions & DocumentOptions = {
   version: '1.1',
   // The reference loader uses its scalar schema even under a document version directive.
   schema: 'yaml-1.1',
@@ -164,7 +164,18 @@ function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv, artif
     for (let i = 0; i < 2; i++) expanded = expanded.replace(/\$(?:\{([^}]+)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (match, a: string, b: string) => processEnv[a ?? b] ?? match);
     env[key] = expanded;
   }
+  // A generated JMeter API scenario carries reviewed literals. Its query
+  // references belong to the previous response, even if an env key matches.
+  const literals = new WeakSet<object>();
+  if (Array.isArray(config.execution) && isMapping(config.scenarios)) {
+    for (const row of config.execution) {
+      if (!isMapping(row) || row.executor !== 'jmeter' || typeof row.scenario !== 'string') continue;
+      const scenario = config.scenarios[row.scenario];
+      if (isMapping(scenario) && Array.isArray(scenario.steps)) literals.add(scenario.steps);
+    }
+  }
   const walk = (value: unknown): unknown => {
+    if (Array.isArray(value) && literals.has(value)) return value;
     if (typeof value === 'string') {
       for (let i = 0; i < 2; i++) value = (value as string).replace(/\$\{(.*?)\}/g, (match, key: string) => Object.hasOwn(env, key) ? String(env[key] ?? '') : match);
       return value;
