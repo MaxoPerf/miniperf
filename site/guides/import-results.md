@@ -141,7 +141,7 @@ Detection uses file contents. Omit `dataFormat` for detected inputs. The explici
 | JMeter XML JTL | Detected | XML test results, including saved assertions. Use `errorsFile` for a separate JMeter error listener file. Captured HTTP details depend on the listener settings. |
 | k6 JSON points | Detected or `k6-json` | One native `Metric` or `Point` object per line. HTTP duration points provide transaction timings, labels and available status and verdict tags. |
 | k6 CSV | Detected | Native header beginning with `metric_name` and Unix-second timestamps. Counts come from `http_reqs`. Durations must match the second and tags. |
-| Gatling text log | Detected | A versioned `RUN` record and tab-separated `REQUEST` records with or without groups. `GROUP` summaries add no extra samples. For binary logs use `gatling-binary` below. |
+| Gatling text log | Detected | A versioned `RUN` record and tab-separated `REQUEST` records with or without groups. By default `GROUP` summaries add no extra samples. For binary logs use `gatling-binary` below. |
 | ApacheBench timing TSV | Detected | The native `-g` header and timing rows. Per-request outcomes are unavailable. |
 | MiniPerf aggregate LDJSON | Detected | Saved KPI and error records. Preserve the matching `miniperf-untimed.ldjson` beside the KPI file if it contains untimed markers. |
 | Functional case LDJSON | `functional-ldjson` required | Each case includes `test_suite`, `test_case`, `status`, `start_time` (epoch seconds) and `duration` (seconds). Choose `settings.aggregator: functional-consolidator` to retain skipped cases. |
@@ -149,6 +149,39 @@ Detection uses file contents. Omit `dataFormat` for detected inputs. The explici
 | Remote Playwright case journal | `remote-playwright` required | Keep the matching `report.json` beside `cases.ndjson`. |
 | MiniPerf Locust master `samples.jsonl` | `locust-workers` required | Completed worker reports only. Inspect request counts and averages. Percentiles are unavailable. |
 | Phantom phout | `phantom-phout` required | Completed 12-column tab-separated snapshot only, up to 100,000 samples and 16 MiB. Use `phantomFullLog` for matching HTTP evidence. |
+
+## Count Gatling checkout transactions
+
+Suppose checkout sends two requests inside a group and one receipt request outside it. Use this small text log to compare the two ways of counting the same traffic. The tab characters separate Gatling fields.
+
+```bash
+printf '%b\n' \
+  'RUN\torders.Check\tcheck\t1735905845000\t\t3.9.5' \
+  'REQUEST\tcheckout\tadd\t1735905845010\t1735905845024\tOK' \
+  'REQUEST\tcheckout\tpay\t1735905845030\t1735905845038\tOK' \
+  'GROUP\tcheckout\t1735905845010\t1735905845038\t22\tOK' \
+  'REQUEST\t\treceipt\t1735905845040\t1735905845050\tOK' > checkout.log
+```
+
+Save this as `grouped.yaml`. The loader reads a finished file without contacting the store.
+
+```yaml
+execution:
+  - executor: external-results-loader
+    dataFile: checkout.log  # Detect the Gatling text format from RUN.
+    gatlingGroups: transactions  # Count each outer group once.
+settings:
+  artifactsDir: grouped  # Keep the second run in a separate directory.
+```
+
+```bash
+miniperf -n -q grouped.yaml
+miniperf inspect grouped --tier=transaction --plain
+miniperf -n -q -o execution.0.gatlingGroups=requests -o settings.artifactsDir=individual grouped.yaml
+miniperf inspect individual --tier=transaction --plain
+```
+
+The first run counts two samples. Checkout takes 22 ms of cumulative request time, excluding the 6 ms gap. The receipt takes 10 ms. The second run counts three requests. Choose `transactions` when comparing outer group totals across reports. Leave the option out for individual requests.
 
 ## Import a finished native report
 

@@ -1,3 +1,4 @@
+import { GatlingTransactions, type GatlingGroups } from './gatling-groups.js';
 import { endianness } from 'node:os';
 
 // LogFileDataWriter copies the compact String value array verbatim. Unlike
@@ -5,8 +6,9 @@ import { endianness } from 'node:os';
 const utf16 = new TextDecoder(endianness() === 'LE' ? 'utf-16le' : 'utf-16be', { fatal: true, ignoreBOM: true });
 
 /** Gatling 3.13 and 3.14 binary log reader; format follows Gatling's public LogFileReader. */
-export interface GatlingRequest {label:string;groups:string[];timestampMs:number;elapsedMs:number;passed:boolean;message:string}
-export function parseGatlingBinary(data:Buffer):GatlingRequest[] {
+export interface GatlingRequest {label:string;groups:string[];timestampMs:number;elapsedMs:number;passed:boolean;message:string;groupSummary?:true}
+export function parseGatlingBinary(data:Buffer,mode:GatlingGroups='requests'):GatlingRequest[] {
+  const transactions = mode === 'transactions' ? new GatlingTransactions() : undefined;
   if(data.length>64*1024*1024)throw new Error('Gatling log exceeds 64 MiB limit');
   let offset=0, start:number|undefined;const strings=new Map<number,string>();const requests:GatlingRequest[]=[];
   const bytes=(length:number) => {if(!Number.isSafeInteger(length)||length<0||offset+length>data.length)throw new Error('Truncated Gatling log');const value=data.subarray(offset,offset+length);offset+=length;return value;};
@@ -22,13 +24,20 @@ export function parseGatlingBinary(data:Buffer):GatlingRequest[] {
     if(kind===0){
       if(start!==undefined)throw new Error('Duplicate Gatling run');const version=string();if(!/^3\.(?:13|14)\.\d+$/.test(version))throw new Error('Unsupported Gatling binary version');string();const stamp=Number(bytes(8).readBigInt64BE());if(!Number.isSafeInteger(stamp)||stamp<0)throw new Error('Invalid Gatling start time');start=stamp;string();for(let n=count();n>0;n--)string();for(let n=count();n>0;n--){const size=int();if(size<0||size>1024*1024)throw new Error('Invalid Gatling assertion length');bytes(size);}
     } else if(kind===1){
-      const hierarchy=groups(),label=cached()||'[empty]',begin=timestamp(),end=timestamp(),passed=flag(),message=cached();if(end<begin)throw new Error('Invalid Gatling request');requests.push({label,groups:hierarchy,timestampMs:end,elapsedMs:end-begin,passed,message});
+      const hierarchy=groups(),label=cached()||'[empty]',begin=timestamp(),end=timestamp(),passed=flag(),message=cached();if(end<begin)throw new Error('Invalid Gatling request');const row={label,groups:hierarchy,timestampMs:end,elapsedMs:end-begin,passed,message};
+      if(!transactions || transactions.request(row)) requests.push(row);
     } else if(kind===2){int();flag();timestamp();}
-    else if(kind===3){groups();timestamp();timestamp();int();flag();}
+    else if(kind===3){
+      const path=groups(),begin=timestamp(),end=timestamp(),elapsed=int(),passed=flag();
+      const summary=transactions?.summary(path,begin,end,elapsed,passed);
+      if(summary) requests.push(summary);
+    }
     else if(kind===4){cached();timestamp();}
     else throw new Error('Unknown Gatling record type');
   }
-  if(start===undefined)throw new Error('Missing Gatling run');return requests;
+  if(start===undefined)throw new Error('Missing Gatling run');
+  transactions?.finish();
+  return requests;
 }
 
 // Assertion metadata can precede RUN, including when a reader tails a file.
@@ -38,7 +47,11 @@ export class GatlingTextLog {
   private started = false;
   countOmittedConnect = false;
 
-  constructor(private readonly requiredVersion?: string) {}
+  private readonly transactions?: GatlingTransactions;
+
+  constructor(private readonly requiredVersion?: string, mode: GatlingGroups = 'requests') {
+    if (mode === 'transactions') this.transactions = new GatlingTransactions();
+  }
 
   read(line: string): GatlingRequest | undefined {
     const fields = line.split('\t');
@@ -66,8 +79,8 @@ export class GatlingTextLog {
       return;
     }
     if (!this.started) throw Error('Missing Gatling run');
-    // Count each request once. GROUP rows summarize a hierarchy, not another request.
-    if (kind === 'USER' || kind === 'GROUP' || kind === 'ERROR') return;
+    if (kind === 'GROUP') return this.transactions?.text(fields, this.legacy);
+    if (kind === 'USER' || kind === 'ERROR') return;
     if (kind !== 'REQUEST' || (this.legacy && !/^\d+$/.test(fields[1])))
       throw Error('Invalid Gatling request record');
     const [group, label, from, to, status, message = ''] = fields.slice(this.legacy ? 2 : 1);
@@ -78,11 +91,13 @@ export class GatlingTextLog {
       throw Error('Invalid Gatling request record');
     const groups = group ? group.split(',', 100001) : [];
     if (groups.length > 100000) throw Error('Invalid Gatling group count');
-    return { label: label || '[empty]', groups, timestampMs: end, elapsedMs: end - start,
+    const row = { label: label || '[empty]', groups, timestampMs: end, elapsedMs: end - start,
       passed: status === 'OK', message };
+    return this.transactions ? this.transactions.request(row) : row;
   }
 
   finish() {
     if (!this.started) throw Error('Missing Gatling run');
+    this.transactions?.finish();
   }
 }

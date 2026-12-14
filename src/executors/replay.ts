@@ -1,3 +1,4 @@
+import { gatlingGroups } from './classic/gatling-groups.js';
 import { GatlingTextLog } from './classic/gatling-log.js';
 import {isRemoteFormat} from './import-remote.js';
 import {createNativeImport,detectedReaders,nativeReportFormats} from './import-snapshot.js';
@@ -65,10 +66,12 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
   if(typeof config.scenarioId !== 'string' || !config.scenarioId) throw new Error('Replay requires scenarioId');
   const project=typeof config.projectDir === 'string'?config.projectDir:process.cwd();
   const scenarioId=config.scenarioId, scenarioRef=typeof config.scenarioName==='string'?config.scenarioName:undefined;
-  let path:string|undefined, identity='', offset=0, pending='', format:Format|undefined, header:string[]|undefined, decoder=new StringDecoder('utf8'), seen=0, lastChange=Date.now(), gatling=new GatlingTextLog(), paused=false, paceMs=0;
+  const mode=gatlingGroups(config,scenario);
+  let path:string|undefined, identity='', offset=0, pending='', format:Format|undefined, header:string[]|undefined, decoder=new StringDecoder('utf8'), seen=0, lastChange=Date.now(), gatling=new GatlingTextLog(undefined,mode), paused=false, paceMs=0;
   // JMeter's allThreads is a JVM-wide gauge. Labels and thread groups on the
   // same source share it; independently registered files and named engines do not.
   const selectedFormat=config['data-format']??scenario['data-format'];
+  if(mode && selectedFormat!==undefined && selectedFormat!=='gatling-text')throw Error('gatling-groups requires a Gatling report');
   const functional=selectedFormat==='functional-ldjson';
   if(selectedFormat!==undefined&&!functional&&
      (typeof selectedFormat!=='string'||!Object.hasOwn(detectedReaders,selectedFormat)))
@@ -124,6 +127,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
   };
   const identify=(first:string):Format=>{
     const actual=detect(first);
+    if(mode && actual!=='gatling')throw Error('gatling-groups requires a Gatling report');
     if(expected&&expected!==actual)throw Error('Replay input does not match data-format '+selectedFormat);
     return actual;
   };
@@ -199,7 +203,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       const row = gatling.read(line);
       if (!row) return;
       const message = row.message || 'request failed';
-      const code = /\b(?:found|actually)\s+(\d{3})\b/i.exec(message)?.[1];
+      const code = row.groupSummary ? undefined : /\b(?:found|actually)\s+(\d{3})\b/i.exec(message)?.[1];
       const sample = event(row.timestampMs,gatlingText(row.label),row.elapsedMs,row.passed ? 'passed' : 'unknown',{
         groups: row.groups.map(gatlingText),
         ...(!row.passed && {
@@ -304,12 +308,12 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       if(!st.isFile())throw new Error('Replay input must be a file');
       const id=`${st.dev}:${st.ino}`;
       if(identity && (identity!==id||st.size<offset)){
-        if(format==='k6-json' || explicitK6 || (!format && pending.startsWith('{'))) {
+        if((format==='gatling' && mode==='transactions') || format==='k6-json' || explicitK6 || (!format && pending.startsWith('{'))) {
           pending+=decoder.end();
           await drain(ctx,true);
         } else if(format==='k6-csv') await flushK6(ctx,true);
         if(k6Format()) k6=new K6Results();
-        offset=0;pending='';format=undefined;xml=undefined;header=undefined;countOmittedConnect=false;gatling=new GatlingTextLog();decoder=new StringDecoder('utf8');
+        offset=0;pending='';format=undefined;xml=undefined;header=undefined;countOmittedConnect=false;gatling=new GatlingTextLog(undefined,mode);decoder=new StringDecoder('utf8');
       }
       identity=id;
       if(st.size>offset){lastChange=Date.now(); const handle=await open(path,'r');try {const buffer=Buffer.alloc(65536);while(offset<st.size){if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,st.size-offset),offset);if(!bytesRead)break;offset+=bytesRead;pending+=decoder.write(buffer.subarray(0,bytesRead));if(Buffer.byteLength(pending)>MAX_PENDING)throw new Error('Replay buffer limit exceeded');await drain(ctx,false,final);if(firstChunkOnly)break;}}finally{await handle.close();}}
@@ -377,11 +381,14 @@ export const replayExecutors: Record<string,LifecycleModule> = {
     const errorFile=settings['errors-file']??scenario['errors-file'];if(errorFile!==undefined && (typeof errorFile!=='string'||!errorFile))throw new Error('errors-file must be a nonempty path');
     const mainFile=settings['data-file']??scenario['data-file'];if(typeof errorFile==='string' && typeof mainFile==='string' && resolve(String(settings.projectDir??process.cwd()),errorFile)===resolve(String(settings.projectDir??process.cwd()),mainFile))throw new Error('errors-file must differ from data-file');
     const scope={scenarioId:String(settings.scenarioId),scenarioRef:typeof settings.scenarioName==='string' ? settings.scenarioName : undefined,executor:'external-results-loader'};
+    const mode=gatlingGroups(settings,scenario);
+    if(mode && (settings['data-format']??scenario['data-format'])==='phantom-phout')throw Error('gatling-groups requires a Gatling report');
     if ((settings['data-format'] ?? scenario['data-format']) === 'phantom-phout') return createPhantomReplay(settings,scenario,scope);
     const format=settings['data-format']??scenario['data-format'];
     const native=isRemoteFormat(format)||format==='manifest-v1'||format==='locust-workers'?format:nativeReportFormats.find(name=>name===format);
     if(native)return createNativeImport(native,settings,scenario,(name,data,ctx)=>
       createReplayReader({scenarioId:scope.scenarioId,scenarioName:scope.scenarioRef,scenario:{},'data-file':mainFile,'data-format':name,
+        ...(name==='gatling-text' && {'gatling-groups':mode}),
         functionalMode:settings.functionalMode===true},true).completed(data,ctx));
     const paired=new PairedJmeterEvidence();
     const record=(source:'main'|'side'):ExchangeConsumer=>async(ctx,sample,data)=>{
@@ -409,7 +416,7 @@ export const replayExecutors: Record<string,LifecycleModule> = {
       ? {queue:new JtlLabelOrder(),includes:settings.jtlLabelFilter as (label:string)=>boolean,tail:settings.tail===true,release:releaseBatch} : undefined;
     const track=(ordered || settings.tail===true) && !errorFile ? ()=>timing??=new JtlConsolidation(mapping(settings.consolidationSettings,'consolidation settings')) : undefined;
     const reader=createReplayReader(settings,true,record('main'),errorFile ? assertions('main') : undefined,track,ordered);
-    const side=typeof errorFile==='string'?createReplayReader({...settings,'data-format':undefined,'data-file':errorFile,'data-file-pattern':undefined,'errors-file':undefined,scenario:{}},false,record('side'),assertions('side')):undefined;
+    const side=typeof errorFile==='string'?createReplayReader({...settings,'gatling-groups':undefined,gatlingGroups:undefined,'data-format':undefined,'data-file':errorFile,'data-file-pattern':undefined,'errors-file':undefined,scenario:{}},false,record('side'),assertions('side')):undefined;
     const groups=new Map<string,Record<string,unknown>>();let groupBytes=0;
     const tail=settings.tail===true, timeout=durationMs(settings['results-timeout']??'1s'), start=Date.now(), wait=durationMs(settings['wait-for-file']??'1s');let finished=false;
     const sideContext=(ctx:LifecycleContext):LifecycleContext=>({...ctx,async emit(event){

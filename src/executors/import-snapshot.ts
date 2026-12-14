@@ -1,3 +1,4 @@
+import {gatlingGroups,type GatlingGroups} from './classic/gatling-groups.js';
 import {remoteReports,isRemoteFormat,remoteSnapshot,type RemoteFormat} from './import-remote.js';
 import {readLocustWorkers,workerLimits} from './import-locust-workers.js';
 import {reportInventory} from './report-inventory.js';
@@ -73,9 +74,12 @@ export function replayFormats(){
   };
 }
 
-export function readNativeReport(format:NativeReportFormat,data:Buffer,scenarioId:string,scenarioRef?:string){
+export function readNativeReport(format:NativeReportFormat,data:Buffer,scenarioId:string,scenarioRef?:string,options:{gatlingGroups?:GatlingGroups}={}){
   if(!Object.hasOwn(readers,format)||!Buffer.isBuffer(data)||data.length>maxBytes||!scenarioId)
     throw Error('Expected a supported native report of at most 16 MiB and a scenario ID');
+  const mode=gatlingGroups(options);
+  if(format==='gatling-binary')return importGatling(data,scenarioId,scenarioRef,mode);
+  if(mode)throw Error('gatling-groups requires a Gatling report');
   return readers[format](data,scenarioId,scenarioRef);
 }
 
@@ -100,9 +104,10 @@ async function snapshot(path:string,signal:AbortSignal,limit=maxBytes){
   }finally{await fd.close();}
 }
 
-async function mergedSnapshots(project:string,file:string,id:string,ref:string|undefined,ctx:LifecycleContext,readCompleted:CompletedReader){
+async function mergedSnapshots(project:string,file:string,id:string,ref:string|undefined,ctx:LifecycleContext,readCompleted:CompletedReader,mode?:GatlingGroups){
   const {signal}=ctx;
   const shards=await readShards(project,file,signal,manifestFormats);
+  if(mode && !shards.some(s=>s.format==='gatling-text'||s.format==='gatling-binary'))throw Error('gatling-groups requires a Gatling report');
   const rows:SampleEvent[]=[];
   // Validate every worker before publishing. Retain the original order at ties.
   for(const {worker,format,data,offsetMs} of shards){
@@ -132,7 +137,7 @@ async function mergedSnapshots(project:string,file:string,id:string,ref:string|u
       if(rows.length%256===0)await tick(undefined,{signal});
     }
     if(reader){
-      for(const row of readNativeReport(reader,data,id,ref))await collect(row);
+      for(const row of readNativeReport(reader,data,id,ref,reader==='gatling-binary'?{gatlingGroups:mode}:undefined))await collect(row);
     }else{
       await readCompleted(format,data,{...ctx,signal,emit:collect});
     }
@@ -157,6 +162,8 @@ async function mergedSnapshots(project:string,file:string,id:string,ref:string|u
 
 type Config=Record<string,unknown>;
 export function createNativeImport(format:NativeReportFormat|RemoteFormat|'manifest-v1'|'locust-workers',config:Config,scenario:Config,readCompleted:CompletedReader){
+  const mode=gatlingGroups(config,scenario);
+  if(mode && format!=='gatling-binary' && format!=='manifest-v1')throw Error('gatling-groups requires a Gatling report');
   const option=(key:string)=>config[key]??scenario[key];
   const file=option('data-file');
   if(typeof file!=='string'||!file.trim()||option('data-file-pattern')!==undefined||
@@ -168,14 +175,14 @@ export function createNativeImport(format:NativeReportFormat|RemoteFormat|'manif
   const project=String(config.projectDir??process.cwd());
   let rows:Iterator<SampleEvent>|undefined,paused=false,pace=0;
   const load=async(ctx:LifecycleContext)=>{
-    if(format==='manifest-v1')return mergedSnapshots(project,file,id,ref,ctx,readCompleted);
+    if(format==='manifest-v1')return mergedSnapshots(project,file,id,ref,ctx,readCompleted,mode);
     if(isRemoteFormat(format))return remoteSnapshot(format,resolve(project,file),id,ref,scenario,ctx.signal);
     if(format==='locust-workers'){
       const input=await snapshot(resolve(project,file),ctx.signal,workerLimits.maxBytes);
       return (await readLocustWorkers(input,id,ref,ctx.signal)).values();
     }
     const data=await snapshot(resolve(project,file),ctx.signal);
-    const read=()=>readNativeReport(format,data,id,ref);
+    const read=()=>readNativeReport(format,data,id,ref,{gatlingGroups:mode});
     // Preflight the same immutable bytes before publishing any partial success.
     // Two passes avoid retaining a second in-memory array of observations.
     let count=0;

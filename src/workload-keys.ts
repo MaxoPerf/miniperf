@@ -12,7 +12,7 @@ type Rule = {
 
 // Only descend through MiniPerf grammar positions. Scenario names, headers,
 // request payloads, environment variables and plugin options are literal.
-const replay=['data-file','data-file-pattern','data-format','errors-file','phantom-full-log'];
+const replay=['gatling-groups','data-file','data-file-pattern','data-format','errors-file','phantom-full-log'];
 const transaction={keys:['force-parent-sample','include-timers']};
 const jmeterRequest={
   keys:['body-file','extract-boundary','content-encoding','upload-files'],

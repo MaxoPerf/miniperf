@@ -97,3 +97,36 @@ test('Gatling import suppresses URL credentials, opaque IDs and terminal control
     assert.match(message, /localhost/);
   }
 });
+
+test('transaction mode emits only cumulative outer groups from a native binary log', async () => {
+  const {readNativeReport}=await import('../dist/executors/import-snapshot.js');
+  const events=[...readNativeReport('gatling-binary',log,'s1','catalog',{gatlingGroups:'transactions'})];
+  assert.deepEqual(events.map(e=>[e.timestampMs,e.elapsedMs,e.sampleKind]),[
+    [1797203334077,117,'transaction'],[1797203334082,4,'transaction'],
+  ]);
+  assert.ok(events.every(e=>e.failureObserved && !e.groups.length && e.error.message.startsWith('X-Api-Key') && e.label.startsWith('Shop token')));
+  assert.doesNotMatch(JSON.stringify(events),/hidden(Group|Label|Message)/);
+  assert.throws(()=>[...importGatling(log.subarray(0,-27),'s1',undefined,'transactions')], /Gatling/);
+});
+
+test('manifest transaction policy covers binary and text workers with distinct offsets', async t => {
+  const {replayExecutors}=await import('../dist/executors/replay.js');
+  const {mkdtemp,rm,writeFile}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const dir=await mkdtemp(join(tmpdir(),'gatling-shards-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await writeFile(join(dir,'a.log'),log);
+  await writeFile(join(dir,'b.log'),'RUN\tfixture\t3.9.5\nREQUEST\tshop\tget\t1000\t1014\tOK\nGROUP\tshop\t1000\t1030\t14\tOK');
+  await writeFile(join(dir,'index.json'),JSON.stringify({version:1,shards:[
+    {worker:'first',file:'a.log',format:'gatling-binary',offsetMs:3},
+    {worker:'second',file:'b.log',format:'gatling-text',offsetMs:4},
+  ]}));
+  const events=[],ctx={signal:t.signal,emit:async e=>events.push(e)};
+  const loader=await replayExecutors['external-results-loader'].create({scenarioId:'s1',projectDir:dir,
+    scenario:{'data-file':'index.json','data-format':'manifest-v1','gatling-groups':'transactions'}},ctx);
+  while(!await loader.check(ctx)) t.signal.throwIfAborted();
+  assert.deepEqual(events.map(e=>[e.workerId,e.timestampMs,e.elapsedMs,e.sampleKind]),[
+    ['second',1034,14,'transaction'],['first',1797203334080,117,'transaction'],['first',1797203334085,4,'transaction'],
+  ]);
+});

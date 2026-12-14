@@ -1,3 +1,4 @@
+import type { GatlingGroups } from './classic/gatling-groups.js';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
 import { redactEvidenceText } from '../evidence.js';
 import { redactResultText } from '../ldjson.js';
@@ -13,8 +14,8 @@ function safeText(value: string): string {
  * Binary records have neither a generated-simulation marker nor a reliable
  * failure category, so use the same semantics as authored native requests.
  */
-export function* importGatling(data: Buffer, scenarioId: string, scenarioRef?: string): Iterable<SampleEvent> {
-  const rows = parseGatlingBinary(data);
+export function* importGatling(data: Buffer, scenarioId: string, scenarioRef?: string, mode: GatlingGroups = 'requests'): Iterable<SampleEvent> {
+  const rows = parseGatlingBinary(data, mode);
   if (!rows.length) throw new Error('Gatling log contains no request measurements');
   for (const row of rows) {
     // The run timestamp and signed request offset are separate wire fields.
@@ -24,7 +25,7 @@ export function* importGatling(data: Buffer, scenarioId: string, scenarioRef?: s
     const base = {
       timestamp: row.timestampMs, timestampMs: row.timestampMs,
       scenarioId, ...(scenarioRef !== undefined && { scenarioRef }),
-      executor: 'gatling', sampleKind: 'request', label: safeText(row.label),
+      executor: 'gatling', sampleKind: mode === 'transactions' ? 'transaction' : 'request', label: safeText(row.label),
       groups: row.groups.map(safeText), elapsedMs: row.elapsedMs, evidenceAvailability: 'unavailable',
     };
     if (row.passed) yield { ...base, kind: 'observation', outcome: 'passed' };

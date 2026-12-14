@@ -1,3 +1,4 @@
+import type { GatlingGroups } from './gatling-groups.js';
 import { stat, writeFile } from 'node:fs/promises';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { GatlingTextLog, type GatlingRequest } from './gatling-log.js';
@@ -67,10 +68,10 @@ export async function legacyArgs(
   ];
 }
 
-export function parseGatling395(data: Buffer): GatlingRequest[] {
+export function parseGatling395(data: Buffer, mode: GatlingGroups = 'requests'): GatlingRequest[] {
   const rows: GatlingRequest[] = [];
   const lines = new TextDecoder('utf-8', { fatal: true }).decode(data).split(/\r?\n/);
-  const reader = new GatlingTextLog('3.9.5');
+  const reader = new GatlingTextLog('3.9.5', mode);
   for (const line of lines) {
     if (!line) continue;
     const row = reader.read(line);

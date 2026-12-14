@@ -55,3 +55,62 @@ test('malformed grouped requests cannot vanish during completed replay', async t
       { signal: t.signal, emit: async () => assert.fail('Unexpected sample') }), /Gatling/);
   }
 });
+
+test('transaction mode uses outer cumulative time, deduplicates child failures and preserves direct requests', async t => {
+  const events = [];
+  const reader = createReplayReader({
+    scenarioId: 'orders', 'data-file': 'simulation.log', 'gatling-groups': 'transactions',
+    scenario: { 'gatling-groups': 'requests' },
+  }, true);
+  const extended = log.replace('GROUP\tshop,cart', [
+    'REQUEST\tshop,cart\tpay\t1024\t1028\tKO\tstatus found 503',
+    'REQUEST\tshop,cart\tpay\t1025\t1027\tKO\tinvalid token=private-detail',
+    'GROUP\tshop,cart',
+  ].join('\n')) + '\nGROUP\tFailed to build request password=private-error\t1041';
+  await reader.completed(Buffer.from(extended), { signal:t.signal, emit: async row => events.push(row) });
+  assert.deepEqual(events.map(e => [e.label,e.timestampMs,e.elapsedMs,e.kind]), [
+    ['shop',1028,22,'replay-unclassified'],['open',1040,10,'observation'],['[empty]',1041,0,'replay-unclassified'],
+  ]);
+  assert.equal(events[0].error.message.match(/status found 503/g).length,1);
+  assert.match(events[0].error.message,/invalid token/);
+  assert.equal(events[0].responseCode,undefined);
+  assert.equal(events[2].failureObserved,true);
+  assert.equal(events[2].error.code,'N/A');
+  assert.doesNotMatch(JSON.stringify(events),/private-/);
+  assert.ok(events.every(e=>e.sampleKind==='transaction' && countsUnmeasuredReplayConnect(e)));
+  assert.deepEqual(parseGatling395(Buffer.from(log),'transactions').map(e=>[e.label,e.elapsedMs]),[['shop',22],['open',10]]);
+});
+
+test('legacy groups survive split polls and repeated names discard prior errors', async t => {
+  const {appendFile} = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'gatling-groups-'));
+  t.after(() => rm(dir, {recursive:true,force:true}));
+  const file=join(dir,'simulation.log');
+  const reader=createReplayReader({ scenarioId:'a', 'data-file':file, scenario:{gatlingGroups:'transactions'} });
+  const events=[], ctx={signal:t.signal,emit:async e=>events.push(e)};
+  await writeFile(file,'RUN\tfixture\t3.3.1\nREQUEST\t7\tcart\tpay\t20\t24\tKO\tdeclined\nGROUP\t7\tca');
+  await reader.poll(ctx);
+  assert.equal(events.length,0);
+  await appendFile(file,'rt\t20\t30\t4\tKO\nGROUP\t7\tcart\t31\t40\t9\tOK');
+  await reader.poll(ctx,true);
+  assert.deepEqual(events.map(e=>[e.label,e.elapsedMs,e.error?.message]),[['cart',4,'declined'],['cart',9,undefined]]);
+});
+
+test('invalid or incomplete transactions cannot silently discard measurements', async t => {
+  const config={scenarioId:'a','data-file':'simulation.log'};
+  assert.throws(()=>createReplayReader({...config,scenario:{gatlingGroups:'bad'}}),/gatling-groups/);
+  for(const record of [
+    'GROUP\tbad', 'GROUP\tbad\t-1', 'GROUP\tshop\t3\t2\t1\tOK', 'GROUP\tshop\t1\t2\t-1\tKO',
+    'GROUP\tshop\t1\t2\t1\t?', 'REQUEST\tshop\topen\t1\t2\tOK',
+  ]) {
+    const reader=createReplayReader({...config,'gatling-groups':'transactions'});
+    await assert.rejects(reader.completed(Buffer.from('RUN\ttest\t3.9.5\n'+record),
+      {signal:t.signal,emit:async()=>assert.fail('unexpected row')}),/Gatling/);
+  }
+});
+
+test('a timed stop can leave a final group unfinished without inventing a transaction or hiding errors', () => {
+  const partial = log + '\nREQUEST\tshop\topen\t1041\t1044\t';
+  assert.equal(parseGatling395(Buffer.from(partial+'OK'),'transactions').length,2);
+  assert.throws(()=>parseGatling395(Buffer.from(partial+'KO\tmissing'),'transactions'),/Incomplete Gatling group/);
+});

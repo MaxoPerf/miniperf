@@ -97,3 +97,12 @@ test('legacy optional extra info is never copied into replay failure details', a
   assert.equal(events[0].error.message, 'missing');
   assert.doesNotMatch(JSON.stringify(events), /private-extra-info/);
 });
+
+test('binary 3.14 counts the seven completed groups when a timed run ends mid-group', () => {
+  const events=[...readNativeReport('gatling-binary',binary,'catalog',undefined,{gatlingGroups:'transactions'})];
+  assert.ok(events.every(e=>e.sampleKind==='transaction' && e.label==='HttpBin Group' && e.outcome==='passed'));
+  assert.deepEqual(events.map(e=>[e.timestampMs,e.elapsedMs]),[
+    [1756674727621,2016],[1756674728748,3901],[1756674729320,1358],[1756674730909,2151],
+    [1756674732009,2033],[1756674732326,1355],[1756674733379,1365],
+  ]);
+});

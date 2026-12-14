@@ -1,3 +1,4 @@
+import {gatlingGroups, type GatlingGroups} from './gatling-groups.js';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {closeSync,existsSync,openSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
@@ -19,6 +20,7 @@ class Gatling implements LifecycleInstance {
   constructor(private readonly config:Obj){}
   private stagedProject?:string;
   private generated = false;
+  private groups?: GatlingGroups;
   private budget?:GatlingBudget;
   private legacy?:string[];
   private evidence?: GatlingEvidence;
@@ -28,6 +30,8 @@ class Gatling implements LifecycleInstance {
     const scenario = mapping(this.config.scenario, 'scenario');
     const generated = scenario.script === undefined;
     this.generated = generated;
+    this.groups = gatlingGroups(scenario);
+    if (generated && this.groups) throw Error('gatling-groups requires an authored simulation');
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenario-ref','scenarioName','scenarioCatalog','fileSearchPaths','projectDir','artifactsDir','moduleSettings','captureErrorBodies','env','delay','start-at'];
     const requests = this.config['load-source'] === 'yaml';
     if (this.config['load-source'] !== undefined) {
@@ -48,7 +52,7 @@ class Gatling implements LifecycleInstance {
     if (generated) {
       this.className = fixed ? 'MiniPerfSimulation' : 'MiniperfSimulation';
     } else {
-      const unknown = Object.keys(scenario).filter(key => !['script','simulation','additional-classpath','properties'].includes(key));
+      const unknown = Object.keys(scenario).filter(key => !['script','simulation','additional-classpath','properties','gatling-groups','gatlingGroups'].includes(key));
       if (unknown.length) throw new Error(`Unsupported native Gatling scenario options: ${unknown.join(', ')}`);
       if (typeof scenario.script !== 'string' || !scenario.script) throw new Error('Gatling script requires a file or directory path');
       const source = resolve(project, scenario.script);
@@ -184,11 +188,11 @@ class Gatling implements LifecycleInstance {
     if(!this.drained){this.drained=true;const root=join(this.dir,'results');let children:string[]=[];try{children=(await readdir(root,{withFileTypes:true})).filter(entry=>entry.isDirectory()).map(entry=>entry.name);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
       const logs:string[]=[];for(const child of children){const path=join(root,child,'simulation.log');try{if((await stat(path)).isFile())logs.push(path);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
       if(logs.length!==1){if(this.code===0)throw new Error(`Expected one Gatling simulation log, found ${logs.length}`);}
-      else {const size=(await stat(logs[0])).size;if(size>64*1024*1024)throw new Error('Gatling log exceeds 64 MiB limit');const rows=(this.legacy ? parseGatling395 : parseGatlingBinary)(await readFile(logs[0]));
+      else {const size=(await stat(logs[0])).size;if(size>64*1024*1024)throw new Error('Gatling log exceeds 64 MiB limit');const rows=(this.legacy ? parseGatling395 : parseGatlingBinary)(await readFile(logs[0]), this.groups);
         if(!rows.length&&this.generated)throw new Error('Generated Gatling simulation produced no request measurements');
         if(!rows.length)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'gatling',message:'Gatling completed without request observations'});
         if(this.budget) await emitPortableGatling(context,String(this.config.scenarioId),this.budget,rows);
-        else for(const row of rows){const base={timestamp:row.timestampMs,timestampMs:row.timestampMs,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'gatling',label:row.label,sampleKind:this.generated?'transaction':'request',elapsedMs:row.elapsedMs,evidenceAvailability:'unavailable',groups:row.groups};
+        else for(const row of rows){const base={timestamp:row.timestampMs,timestampMs:row.timestampMs,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'gatling',label:row.label,sampleKind:this.generated||this.groups==='transactions'?'transaction':'request',elapsedMs:row.elapsedMs,evidenceAvailability:'unavailable',groups:row.groups};
           const failure = this.generated && !row.passed ? generatedFailure(row.message) : undefined;
           if(row.passed) await context.emit({...base,kind:'observation',outcome:'passed'});
           else if(failure) await context.emit({...base,kind:'observation',...failure});

@@ -49,6 +49,12 @@ The reader chooses the lexically last path. Zero-pad sequence numbers so `run-10
 
 In tail mode `waitForFile` bounds the wait for the first observation. After reading samples, `resultsTimeout` ends the replay when the reader stops making progress. Without tail mode, a missing input fails the snapshot immediately.
 
+### Gatling groups
+
+[Compare the same checkout twice](../site/guides/import-results.md#count-gatling-checkout-transactions). The default `gatlingGroups: requests` counts individual requests. Set `gatlingGroups: transactions` to count ungrouped requests and the outermost group summaries. The timestamp is the group end and the duration is the cumulative request time. Nested groups do not add another sample. A failed group still counts as a failure even without a child message.
+
+Use either `gatlingGroups` or `gatling-groups`. For an authored Gatling simulation set it on the scenario. For replay, execution settings take precedence over scenario settings. The choice applies to Gatling text and binary reports. In a mixed manifest it affects only Gatling files. Some log versions omit user IDs, so concurrent groups with the same label can share error messages. Preserve request mode when diagnosing a particular failed request. If a timed simulation ends midway through a group, successful children after the final complete group cannot supply a duration for that unfinished group. MiniPerf omits that group. An unresolved child failure or a log with only unfinished groups fails the import.
+
 ## Replay functional LDJSON
 
 Use the [checkout replay example](../examples/functional-replay/replay.yml) with its [saved cases](../examples/functional-replay/cases.ldjson). From the repository root, run the following after building MiniPerf.

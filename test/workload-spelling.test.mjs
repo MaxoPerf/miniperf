@@ -234,3 +234,15 @@ test('Java archive and HTTP upload settings accept aliases without changing payl
       {url:'/json',body}]});
   await assert.rejects(config({modules:{testng:{jarName:'a.jar','jar-name':'b.jar'}}}),/jar-name.*jarName|jarName.*jar-name/);
 });
+
+test('Gatling group reporting normalizes both scenario and replay options, leaving payloads alone',async()=>{
+  const headers={gatlingGroups:'literal'};
+  const {config:result}=await config({
+    execution:[{executor:'external-results-loader',scenario:'checkout',gatlingGroups:'transactions'}],
+    scenarios:{checkout:{dataFile:'simulation.log','gatling-groups':'requests',headers}},
+  });
+  assert.equal(result.execution[0]['gatling-groups'],'transactions');
+  assert.equal(result.scenarios.checkout['gatling-groups'],'requests');
+  assert.deepEqual(result.scenarios.checkout.headers,headers);
+  await assert.rejects(config({scenarios:{checkout:{gatlingGroups:'transactions','gatling-groups':'requests'}}}),/gatling-groups.*gatlingGroups|gatlingGroups.*gatling-groups/);
+});
