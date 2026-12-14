@@ -53,7 +53,7 @@
   "scripts": {
     "build": "npm run build --workspace @maxoperf/miniperf-sdk && tsc -p tsconfig.json",
     "test": "npm run build && node --test --test-concurrency=4 test/*.test.mjs packages/sdk/test/*.test.mjs",
-    "test:qualification": "npm run build && node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-concurrency=2 test/*.test.mjs packages/sdk/test/*.test.mjs",
+    "test:qualification": "npm run build && MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter,locust,gatling node --test --test-reporter=./scripts/ci/require-all-tests.mjs --test-concurrency=2 test/qualify-http-drivers.mjs test/*.test.mjs packages/sdk/test/*.test.mjs",
     "check:parity": "node --test test/agent-parity.test.mjs",
     "docs:tools": "node scripts/agent-tools.mjs",
     "check:schemas": "node scripts/check-schemas.mjs",

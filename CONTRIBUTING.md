@@ -83,6 +83,15 @@ npm run check:parity
 
 `npm test` rebuilds the packages. When running either check separately, build first. After changing schema sources, run `npm run build` and `node scripts/generate-schemas.mjs`, inspect the generated diff and rerun the checks. Preserve published files under `schemas/history` and `schemas/fixtures`. If an MCP contract changes, run `npm run docs:tools` after building, review the permission and schema changes, update `agent-skill/SKILL.md` and add a real client test. The parity check compares the built-in MCP tool catalog with the agent skill. The Linux native job also runs `npm run test:mcp` with `MINIPERF_K6_PATH` and `MINIPERF_TEST_CHROME` pointing to k6 and Chrome. This runs the client suites in [the MCP qualification entry point](test/qualify-mcp.mjs) and fails on skips or any discovered tool without a successful client call. Add new suites there and use [the test client](test/mcp-client.mjs). Only tool names are counted. Assert the actual effects and error cases in each suite.
 
+For native HTTP changes, run the [driver qualification suite](test/qualify-http-drivers.mjs) on Linux with the engines installed. Each selected engine must run both the frozen CLI test and the two-request MCP test. A missing executable, duplicate selection or skipped case fails qualification. Keep Chrome-only jobs independent of load tools. Add each new driver to its own toolchain job and to full qualification.
+
+```sh
+# Example for the k6 and JMeter job after building MiniPerf
+export MINIPERF_K6_PATH="$(command -v k6)"
+export MINIPERF_JMETER_PATH="$(command -v jmeter)"
+MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs
+```
+
 Follow the relevant [CI workflows](https://github.com/MaxoPerf/miniperf/actions) for browser, native executor, desktop and container changes. Ordinary tests may skip unavailable dependencies. With the full prerequisites installed, `npm run test:qualification` fails on skipped or unfinished tests. Report commands, versions, failures and skips. Identify fixtures and simulations separately from real provider and managed runs. Request maintainer verification when a restricted environment is needed.
 
 Update user guides, internals, command help and runnable examples alongside behavior changes. Include prerequisites, expected output, a failure and how to recover. Run the examples you changed and link the results in the PR.
@@ -93,7 +102,7 @@ Ask a reviewer to reproduce the failure from a clean checkout and check the same
 
 For long runs and external integrations, identify who owns each process, connection and temporary file. Bound retries, memory, disk use and shutdown time. Test interruption, unavailable dependencies and partial results. A failed transfer must leave a clear status and a safe recovery path. Show enough information in structured output to diagnose the failure while keeping secrets and private payloads out of logs. Keep local diagnostics usable offline.
 
-For changes to managed execution, include version compatibility, migration order, operational metrics, alerts and a rollback drill in the MaxoPerf change. State how an older client or worker behaves. Exercise real target effects and compare final results after retries. Distinguish tests on local infrastructure from hosted qualification. Publish breaking changes with migration instructions.
+For changes to managed execution, include version compatibility, migration order, operational metrics, alerts and a recovery drill in the MaxoPerf change. After the one-way runner cutover, stop affected allocations and repair forward. State how an older client or worker behaves. Exercise real target effects and compare final results after retries. Distinguish tests on local infrastructure from hosted qualification. Publish breaking changes with migration instructions.
 
 ## Release the CLI
 

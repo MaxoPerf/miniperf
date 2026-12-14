@@ -206,11 +206,9 @@ test('native HTTP AI debug binds approval to the driver and cannot switch after 
   assert.deepEqual([requests,evaluations],[[],[]]);
 });
 
-for(const driver of ['k6','jmeter','locust','gatling']){
-  const available=process.env['MINIPERF_'+driver.toUpperCase()+'_PATH']||
-    (driver==='gatling'&&process.env.MINIPERF_GATLING_PROJECT);
+export function qualifyMcpDriver(driver){
   test('MCP runs reviewed local HTTP AI assertions on '+driver,
-    {skip:posix.skip||!available,timeout:90000},async t=>{
+    {timeout:90000},async t=>{
       const {connect,reviews,requests,evaluations,get,project,save}=await fixture(t);
       const doc=project(get(),check(first),get('/pickup',{cookies:false}),check(second));
       doc.execution[0].driver=driver;

@@ -10,13 +10,6 @@ import test from 'node:test';
 import {promisify} from 'node:util';
 import {stringify} from 'yaml';
 
-const engines={
-  k6:process.env.MINIPERF_K6_PATH,
-  jmeter:process.env.MINIPERF_JMETER_PATH,
-  locust:process.env.MINIPERF_LOCUST_PATH,
-  gatling:process.env.MINIPERF_GATLING_PROJECT||
-    (process.env.MINIPERF_GATLING_PATH&&process.env.MINIPERF_GATLING_MAVEN_REPOSITORY)
-};
 const instruction='Is this edition available?';
 const model='local-book-check';
 const privateData=/private-header|private-model-key|private-cloud-token/;
@@ -111,9 +104,9 @@ test('native HTTP journey rejects missing approval and mismatched managed driver
     await idle();
   });
 
-for(const [driver,available] of Object.entries(engines)){
+export function qualifyFrozenDriver(driver){
   test(driver+' survives frozen journey inspection and records one native request and one runtime receipt',
-    {skip:process.platform!=='linux'||!available,timeout:120000},async t=>{
+    {timeout:120000},async t=>{
       const {cwd,cli,run,idle,traffic,evaluations}=await fixture(t,driver);
       assert.equal((await cli(['compile'])).steps,2);
       const {revision}=await cli(['project','pack']);

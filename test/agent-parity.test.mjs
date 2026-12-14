@@ -309,3 +309,15 @@ test('trusted publishing stages only the reviewed scoped tarball and keeps the S
     assert.ok(guide.includes('miniperf sdk scaffold'),path);
   }
 });
+
+test('each native HTTP driver runs frozen CLI and MCP checks under strict qualification',async()=>{
+  const workflow=parse(await read('.github/workflows/native.yml'));
+  const load=parse(await read('.github/workflows/native-load.yml'));
+  const groups=[[workflow.jobs['selected-native'],'k6,jmeter'],[load.jobs.python,'locust'],[load.jobs.jvm,'gatling']];
+  for(const [job,drivers] of groups){
+    const command='MINIPERF_TEST_HTTP_DRIVERS='+drivers+' node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs';
+    assert.ok(job.steps.some(step=>step.run?.includes(command)),drivers);
+  }
+  const full=JSON.parse(await read('package.json')).scripts['test:qualification'];
+  assert.match(full,/MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter,locust,gatling .*require-all-tests\.mjs .*test\/qualify-http-drivers\.mjs/);
+});
