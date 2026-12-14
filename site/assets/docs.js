@@ -57,7 +57,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='/'&&!dialog.open&&e.target.tagName!=='INPUT'){e.preventDefault();select('.searchOpen').click()}
 });
 const filter=select('.filter input');
-if(filter)filter.oninput=()=>{
+function filterLibrary(){
   let total=0;
   for(const section of document.querySelectorAll('.listing')){
     const count=total;
@@ -68,7 +68,11 @@ if(filter)filter.oninput=()=>{
     section.hidden=total===count;
   }
   select('.filter output').textContent=total?total+(total===1?' entry':' entries'):'No matches';
-};
+}
+if(filter){
+  filter.oninput=filterLibrary;
+  if(filter.value)filterLibrary();
+}
 for(const [i,h] of [...document.querySelectorAll('main h2')].entries()){
   if(!h.id)h.id='section-'+(i+1);
   const a=document.createElement('a');a.textContent=h.textContent;a.href='#'+h.id;

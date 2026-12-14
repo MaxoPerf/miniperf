@@ -22,13 +22,33 @@ try{
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' '+path);
     };
     await visit('/signal/');
-    await page.getByText('Browse the developer library').click();
-    const search=page.getByRole('searchbox');
-    await search.fill('jmeter grpc');
-    assert.ok(await page.locator('[data-source="docs/jmeter-grpc.md"]:visible').count());
+    // A reader can type while the deferred script is still downloading.
+    const script=Promise.withResolvers();
+    await page.route('**/assets/docs.js',async route=>{
+      await script.promise;
+      await route.fallback();
+    },{times:1});
+    const search=page.getByRole('searchbox',{name:'Search library'});
+    try{
+      await page.getByText('Browse the developer library').click();
+      await search.fill('jmeter grpc');
+    }finally{script.resolve()}
+    await page.waitForLoadState('domcontentloaded');
+    const checkResults=async source=>{
+      const rows=page.locator('.listing [data-source]');
+      const visible=await rows.filter({visible:true}).evaluateAll(nodes=>nodes.map(node=>node.dataset.source));
+      if(source){
+        assert.ok(visible.length<await rows.count(),'Search should narrow the listing');
+        assert.equal(visible.filter(value=>value===source).length,1,'Expected one result for '+source);
+      }else assert.deepEqual(visible,[]);
+      const total=visible.length;
+      assert.equal(await page.locator('.filter output').textContent(),total?total+(total===1?' entry':' entries'):'No matches');
+    };
+    await checkResults('docs/jmeter-grpc.md');
     await search.fill('zzzz-no-match');
-    assert.match(await page.locator('output').textContent(),/No matches/);
+    await checkResults();
     await search.fill('SDK extension');
+    await checkResults('packages/sdk/README.md');
     await page.locator('[data-source="packages/sdk/README.md"]').click();
     assert.match(page.url(),/packages-sdk-README.html$/);
     for(const path of ['/docs.html','/library/guide-monitoring.html','/library/guide-local-agents.html','/library/examples-journey-checkout-yaml.html']){
@@ -84,8 +104,8 @@ try{
       return rect.top>=rail.getBoundingClientRect().top&&rect.bottom<=innerHeight&&rail.scrollWidth<=rail.clientWidth;
     }));
     await visit('/library/reference.html');
-    await page.getByRole('searchbox').fill('--authorize-load');
-    assert.equal(await page.locator('[data-source="reference/cli-cloud"]:visible').count(),1);
+    await search.fill('--authorize-load');
+    await checkResults('reference/cli-cloud');
     await visit('/library/executors.html');
     assert.equal(await page.locator('[data-source^="reference/executor-"]').count(),29);
     await visit('/library/ref-cli-ai-discover.html');
