@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseAllDocuments } from 'yaml';
+import { yamlOptions } from '../config.js';
+import { monitorInclude } from '../monitor-template.js';
+import { workloadKeys } from '../workload-keys.js';
 import { HostedClient, type HostedPreview } from './provider.js';
 
 type Role='entrypoint'|'test_asset';
@@ -11,16 +14,16 @@ export interface BindingPreview {hosted:HostedPreview; files:BindingFile[]; unto
 type RemoteFile={fileId:string; filename:string; fileRole:string; uploadState:string; sha256Hex:string|null; contentType?:string};
 const hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex');
 const types:Record<string,string>={'.yml':'application/x-yaml','.yaml':'application/x-yaml','.json':'application/json','.js':'application/javascript','.mjs':'application/javascript','.ts':'application/typescript','.jmx':'application/xml','.xml':'application/xml','.csv':'text/csv','.txt':'text/plain'};
-interface FileReference {path:string; includedConfig:boolean}
+interface FileReference {path:string; includedConfig:boolean; sha256?:string}
 function configurationReferences(content:Buffer, filename:string):FileReference[] {
-  const docs = parseAllDocuments(content.toString('utf8'));
+  const docs = parseAllDocuments(content.toString('utf8'),yamlOptions);
   if (docs.some(doc => doc.errors.length)) throw new Error(`Invalid YAML: ${filename}`);
   const refs:FileReference[] = [];
-  function collect(value:unknown, includedConfig=false) {
-    if (typeof value === 'string') refs.push({path:value,includedConfig});
-    else if (Array.isArray(value)) value.forEach(entry => collect(entry,includedConfig));
+  function collect(value:unknown) {
+    if (typeof value === 'string') refs.push({path:value,includedConfig:false});
+    else if (Array.isArray(value)) value.forEach(collect);
     else if (value && typeof value === 'object' && 'path' in value && typeof value.path === 'string') {
-      refs.push({path:value.path,includedConfig});
+      refs.push({path:value.path,includedConfig:false});
     }
   }
   function scenario(value:unknown) {
@@ -30,9 +33,21 @@ function configurationReferences(content:Buffer, filename:string):FileReference[
     collect(row['data-sources']);
   }
   for (const doc of docs) {
-    const config = doc.toJS() as Record<string,unknown> | null;
-    if (!config || typeof config !== 'object') continue;
-    collect(config['included-configs'],true);
+    const raw = doc.toJS();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const config = workloadKeys(raw);
+    const includes = config['included-configs'];
+    if (includes !== undefined) {
+      if (!Array.isArray(includes)) throw new Error('included-configs must be a list');
+      for (const entry of includes) {
+        if (typeof entry === 'string') refs.push({path:entry,includedConfig:true});
+        else {
+          // Templates are leaf assets. Discovery never expands their bindings or reads the environment.
+          const {path,sha256} = monitorInclude(entry);
+          refs.push({path,includedConfig:false,sha256});
+        }
+      }
+    }
     if (config.scenarios && typeof config.scenarios === 'object') Object.values(config.scenarios).forEach(scenario);
     const executions = Array.isArray(config.execution) ? config.execution : [config.execution];
     for (const entry of executions) if (entry && typeof entry === 'object') scenario(entry.scenario);
@@ -41,7 +56,7 @@ function configurationReferences(content:Buffer, filename:string):FileReference[
 }
 async function readInputs(input:Pick<BindingInput,'projectDir'|'entrypoint'|'assets'>):Promise<{files:Omit<BindingFile,'action'>[]; bytes:Map<string,Buffer>}> {
   const root = await realpath(input.projectDir);
-  const bytes = new Map<string,Buffer>(), filenames = new Set<string>();
+  const bytes = new Map<string,Buffer>(), digestByName = new Map<string,string>();
   const files:Omit<BindingFile,'action'>[] = [];
   const configs = new Set<string>();
   const discover = input.assets === undefined;
@@ -54,11 +69,12 @@ async function readInputs(input:Pick<BindingInput,'projectDir'|'entrypoint'|'ass
   }
   async function add(path:string, role:Role) {
     const filename = basename(path);
-    if (filenames.has(filename)) throw new Error(`Duplicate uploaded filename: ${filename}`);
+    if (digestByName.has(filename)) throw new Error(`Duplicate uploaded filename: ${filename}`);
     const content = await readFile(resolve(root,path));
-    filenames.add(filename);
+    const sha256 = hash(content);
+    digestByName.set(filename,sha256);
     bytes.set(path,content);
-    files.push({path, filename, role, sha256:hash(content), size:content.length});
+    files.push({path, filename, role, sha256, size:content.length});
   }
   const entrypoint = await localPath(input.entrypoint);
   await add(entrypoint,'entrypoint');
@@ -86,6 +102,10 @@ async function readInputs(input:Pick<BindingInput,'projectDir'|'entrypoint'|'ass
       if (!bytes.has(path)) {
         if (!discover) throw new Error(`Referenced file missing from binding: ${ref.path}`);
         await add(path,'test_asset');
+      }
+      // Check every pin, even when another include already added the file.
+      if (ref.sha256 !== undefined && ref.sha256 !== digestByName.get(basename(path))) {
+        throw new Error(`Monitor include SHA-256 mismatch: ${ref.path}`);
       }
       if (ref.includedConfig) configs.add(path);
     }

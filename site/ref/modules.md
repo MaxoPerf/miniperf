@@ -135,6 +135,21 @@ Both sources require POSIX and a trusted `command` array of 1–128 strings, up 
 
 Return one finite number on standard output or set `field` to read one top-level numeric JSON property. Dots are literal. A nonzero exit, timeout, invalid result or more than 64 KiB of combined stdout and stderr invalidates the poll. Standard error never supplies a measurement.
 
+### Monitor templates
+
+An object in `includedConfigs` creates a named instance of a local monitor file. Ordinary string entries still merge a configuration once. [Check two queues](library/guide-monitoring.html#check-two-queues-from-one-file) shows both files.
+
+| Field | Contract |
+| --- | --- |
+| `path`, `as` | Required local filename and unique namespace. Up to 128 instances. Each instance prefixes source labels and matching criterion references with its namespace and a dot. |
+| `sha256` | Optional lowercase, 64-character hexadecimal digest of the template file. Quote it. Every supplied pin must match, even on repeated imports. Run `sha256sum lag.yaml` to obtain it. |
+| `monitorVersion` | Set to 1 in the template. Use one YAML document with one monitoring service. Nested includes and mixed ordinary and scoped imports of the same file are rejected. |
+| `parameters` | Declare each name with `type` and an optional `default`. Use `number` for finite values, `duration` for explicit units and `identifier` for simple names up to 63 ASCII characters starting with a letter or underscore, followed by letters, digits, underscores or hyphens. |
+| `profiles`, `profile`, `with` | A template can define named parameter sets in `profiles`. The caller selects one with `profile`. Explicit `with` values override the selected profile, which overrides defaults. Use `{env: NAME}` for a nonsecret process variable. |
+| `services` | Give each signal a `label` and a `metric`. Use `{{name}}` for parameters in values. A whole numeric placeholder stays numeric. Keep executable paths, connection destinations and credential references fixed. |
+
+The effective workload records resolved public parameters. Bind credentials with each adapter's environment fields. The upload planner checks referenced file bytes without resolving parameter values. A successful upload alone does not establish managed monitor execution.
+
 ### Monitoring criteria
 
 Put `criteria` beside the source lists under the same `monitoring` service. Match `source` to the item's `label` and specify its `metric`. Each list item takes exactly one trigger, either `above` (>), `below` (<), `atLeast` (≥) or `atMost` (≤). A number uses the signal's unit. A duration such as `1s` requires `unit: seconds` or `unit: milliseconds`. Use one suffix from `ms`, `s`, `m`, `h`, `d`.

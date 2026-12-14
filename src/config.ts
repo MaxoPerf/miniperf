@@ -1,3 +1,4 @@
+import {instantiateMonitor,monitorInclude} from './monitor-template.js';
 import {builtinClasses} from './builtin-modules.js';
 import {hasPortableSteps} from './portable-executors.js';
 import {workloadKeys,workloadOverride} from './workload-keys.js';
@@ -280,7 +281,10 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
     }
     return candidates[0];
   };
-  const load = async (input: string, kind: SourceKind, origin?: string): Promise<void> => {
+  const instances = new Set<string>();
+  const templates = new Map<string,string>();
+  const instancePaths = new Set<string>();
+  const load = async (input: string, kind: SourceKind, origin?: string, instance?:ReturnType<typeof monitorInclude>): Promise<void> => {
     let supplied: {path: string; content: string} | undefined;
     let path: string;
     if (options.readSource) {
@@ -290,7 +294,14 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
       try { path = await discover(input, origin); }
       catch { throw new Error('Invalid configuration location'); }
     }
-    if (kind === 'include' && visited.has(path)) return;
+    if (instance) {
+      if (isHttp(path) || isHttp(origin ?? '') || instances.has(instance.as) || instances.size>=128)
+        throw Error('Expected unique local monitor namespaces (up to 128)');
+      instances.add(instance.as);
+      instancePaths.add(input);
+      if (visited.has(path) && !templates.has(path)) throw Error('Cyclic or ambiguous monitor include');
+    } else if (templates.has(path)) throw Error('Ambiguous monitor include');
+    else if (kind === 'include' && visited.has(path)) return;
     visited.add(path);
     try {
       let content: string;
@@ -307,19 +318,40 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
         }
         visited.add(actualPath);
         content = await response.text();
+      } else if (instance) {
+        const bytes = await readFile(path);
+        content = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
       } else content = await readFile(path, 'utf8');
       let documents: ReturnType<typeof parseAllDocuments>;
       try { documents = parseAllDocuments(content, yamlOptions); }
       catch { throw new Error('Invalid YAML configuration'); }
+      if (instance) {
+        const hash = createHash('sha256').update(content).digest('hex');
+        if (documents.length !== 1 || (instance.sha256 && hash !== instance.sha256) ||
+            (templates.has(path) && templates.get(path) !== hash)) throw Error('Invalid or changed monitor file');
+        templates.set(path,hash);
+      }
       for (const document of documents) {
         if (document.errors.length) throw new Error('Invalid YAML configuration');
         const value: unknown = document.toJS();
-        if (value === null) continue;
+        if (value === null && !instance) continue;
         if (!isMapping(value)) throw new Error('Configuration document must be a mapping');
         validateValue(value);
+        if (instance) {
+          const service = instantiateMonitor(value,instance,options.env ?? (options.readSource ? {} : process.env));
+          if (!Array.isArray(config.services ?? [])) throw Error('Invalid services');
+          const services = (config.services ??= []) as unknown[];
+          const existing = services.find(item => isMapping(item) && item.module === 'monitoring');
+          if (isMapping(existing)) merge(existing,service);
+          else services.push(service);
+          continue;
+        }
         const normalized = workloadKeys(value,config);
         const includes = normalized['included-configs'];
-        if (Array.isArray(includes)) for (const entry of includes) if (typeof entry === 'string') origins.set(entry, actualPath);
+        if (Array.isArray(includes)) for (const entry of includes) {
+          if (typeof entry === 'string') origins.set(entry, actualPath);
+          else if (isHttp(actualPath)) throw Error('Remote configurations cannot import local monitor templates');
+        }
         merge(config, normalized);
         if (kind === 'file') merge(merged, normalized);
       }
@@ -346,10 +378,18 @@ export async function compileConfig(files: string[], options: ConfigOptions = {}
   const includes: string[] = [];
   while (Object.hasOwn(config, 'included-configs')) {
     const pending = config['included-configs']; delete config['included-configs'];
-    if (!Array.isArray(pending) || pending.some(item => typeof item !== 'string')) throw new Error('included-configs must be a list of paths');
-    const selected = pending.filter(item => !includes.includes(item) && !files.includes(item));
-    includes.push(...pending);
-    for (const file of selected) await load(file, 'include', origins.get(file));
+    if (!Array.isArray(pending)) throw new Error('included-configs must be a list of paths');
+    for (const entry of pending) {
+      if (typeof entry === 'string') {
+        if (instancePaths.has(entry)) throw Error('Ambiguous monitor include');
+        if (!includes.includes(entry) && !files.includes(entry)) await load(entry, 'include', origins.get(entry));
+        includes.push(entry);
+      } else {
+        const spec = monitorInclude(entry);
+        await load(spec.path, 'include', undefined, spec);
+        if (!includes.includes(spec.path)) includes.push(spec.path);
+      }
+    }
   }
   config['included-configs'] = includes;
   for (const alias of options.aliases ?? []) {

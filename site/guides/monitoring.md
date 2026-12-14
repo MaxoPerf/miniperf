@@ -117,6 +117,58 @@ Remove the unused `settings.env` mapping from `run.yaml`. Run `miniperf -n -o se
 
 An unauthenticated loopback query needs no monitor grant. For an authenticated Prometheus endpoint, use HTTPS and set `tokenEnv: PROM_READ_TOKEN` beside `query`. Provide the token through your process environment and authorize the reviewed destination with `--allow-monitor prometheus`. Keep secrets out of `settings.env`, arguments and queries because the effective workload is saved.
 
+### Check two queues from one file
+
+Suppose orders can wait one second but returns have a 500 ms limit. Save this template as `lag.yaml`. The Prometheus metric here reports **milliseconds**. Replace the metric name with one from your local Prometheus installation if needed. Keep the two braces around each parameter.
+
+```yaml
+monitorVersion: 1
+parameters:
+  queue: {type: identifier}            # Required for every instance.
+  limit: {type: duration, default: 1s}
+profiles:
+  urgent: {limit: 500ms}              # Reuse a stricter threshold.
+services:
+  - module: monitoring
+    prometheus:
+      - label: queue
+        metric: lag
+        unit: milliseconds
+        endpoint: http://127.0.0.1:9090
+        query: 'lag_ms{queue="{{queue}}"}'
+        logging: true
+    criteria:
+      - source: queue                 # MiniPerf prefixes both labels for you.
+        metric: lag
+        above: '{{limit}}'
+```
+
+Save this as `two.yaml` beside `lag.yaml` and the earlier `input.jtl`. The short replay takes one current measurement per queue. The two instances share a file and maintain independent verdicts.
+
+```yaml
+includedConfigs:
+  - path: lag.yaml
+    as: orders                        # Uses the default 1s limit.
+    with: {queue: orders}
+  - path: lag.yaml
+    as: returns
+    profile: urgent                   # Uses 500ms.
+    with: {queue: {env: RETURN_QUEUE}}
+execution:
+  - executor: external-results-loader
+    dataFile: input.jtl               # One successful request from the first exercise.
+```
+
+```sh
+RETURN_QUEUE=refunds miniperf -n -o settings.artifactsDir=queues two.yaml
+echo "$?"
+ls queues/monitor-*.csv
+```
+
+At 1,000 ms for orders and 501 ms for refunds, only `returns.queue.lag` fails. Expect exit 3. Add `limit: 501ms` under the second `with` alongside `queue` and run with a fresh artifact directory. At the same readings both checks pass. An absent `RETURN_QUEUE` stops the run before either query.
+
+Use parameters for nonsecret values only. Keep credential names such as `tokenEnv` in the template. See [monitor template fields](library/ref-modules.html#monitor-templates) for value types and pinning.
+
 ### Handle spikes and missing readings
 
 To tolerate brief spikes on a longer test, replace the criterion with this one. The example allows 12 seconds between successful observations, leaving room for the 5s interval and collection time.
