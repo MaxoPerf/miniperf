@@ -194,6 +194,10 @@ miniperf assistant explain --results artifacts/maxoperf-kpis.ldjson \
 
 The same selection works with `diagnose`. Options combine by intersection. Check `results.evidence.filter` in the local JSON output to see the equivalent MCP `results_explain` filter. Only the outcome changes between `explanation.selected`, `explanation.all` and `explanation.passed`.
 
+For a saved file, the CLI, Node.js library and MCP tool also return `evidence.p95`. Use it to check where the selected percentile came from. For example, suppose `binMs` is 80 and `binCount` is 2. Two samples in the selected histogram fell in the 80 ms bin. The `firstWindow` object gives the earliest contributing second and its own `binCount`. Repeat the same query with that window’s `fromMs` and `toMs` and check `summary.rtHist["80"]`. The narrower window can have a different p95.
+
+This citation identifies a histogram bin. It cannot identify an individual request or establish the cause of a slowdown. Missing timing or an unavailable selection yields `evidence.p95: null`. Neither result-sharing flag sends the citation to the model.
+
 | CLI option | MCP filter field | Selection |
 | --- | --- | --- |
 | `--tier` or `--sample-kind` | `sampleKind` | `transaction` (default), `request` or `step` |

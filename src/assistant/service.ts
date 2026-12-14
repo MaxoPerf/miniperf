@@ -11,7 +11,7 @@ import {privateField} from '../journey/api-native-payload.js';
 import {explainProject,parseProject,summarizeProject} from '../journey/project.js';
 import {compileSteps} from '../journey/compile.js';
 import {comparisonOptions,resultFilter} from './result-filter.js';
-import {explainResultScope} from './result-explanation.js';
+import {explainResultScope,p95Evidence} from './result-explanation.js';
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, sidecarPath, type UntimedMarker } from '../untimed.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -553,7 +553,8 @@ export class AssistantService {
       failures:explanation.failures, knownFailures:explanation.knownFailures,
       unknownVerdicts:explanation.unknownVerdicts,
     } : undefined;
-    const result = {evidence:{path,filter}, summary:safeSummary, explanation, ...(comparison && {comparison})};
+    const evidence = {path,filter,p95:p95Evidence(query,filter,summary,rows)};
+    const result = {evidence, summary:safeSummary, explanation, ...(comparison && {comparison})};
     if (context !== 'summary') return result;
     // Keep file paths, sample labels, free text and unknown legacy outcomes out of the model input.
     const counts = 'unclassified' in summary && (summary.unclassified > 0 || summary.selectionUnavailable) ? null : summary.outcomes;

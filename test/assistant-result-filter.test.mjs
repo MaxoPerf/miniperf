@@ -41,6 +41,9 @@ test('assistant explain matches stdio MCP for an exact time window, scope and ou
   const [local,preview] = stdout.trim().split('\n').map(JSON.parse);
   const filter = {...scope,outcome:'failed_assertion',fromMs:2000,toMs:3000};
   assert.deepEqual(local.results.evidence.filter,filter);
+  assert.deepEqual(local.results.evidence.p95, {
+    binMs:200, binCount:1, firstWindow:{fromMs:2000,toMs:3000,binCount:1},
+  });
   const {selected,all,passed} = local.results.explanation;
   assert.deepEqual([selected,all,passed], [{count:1,p95Ms:200},{count:2,p95Ms:200},{count:1,p95Ms:10}]);
   assert.doesNotMatch(JSON.stringify(preview), /private|maxoperf-kpis/);
@@ -63,6 +66,7 @@ test('scoped diagnosis preserves an unavailable verdict count in the provider pr
   assert.equal(code,0,output);
   const [local,preview] = output.trim().split('\n').map(JSON.parse);
   assert.equal(local.results.explanation.selected.count,null);
+  assert.equal(local.results.evidence.p95,null);
   assert.deepEqual(JSON.parse(preview.preview.request.messages[0].content.split('\n').at(-1)),
     {samples:null,failures:null,p95Ms:null,p99Ms:null});
 });
@@ -97,4 +101,29 @@ test('exclude-failed-transactions uses the passed outcome and keeps the selected
   assert.deepEqual(results.evidence.filter,{outcome:'passed',sampleKind:'request'});
   assert.equal(results.explanation.selected.count,1);
   assert.equal(results.explanation.all.count,2);
+});
+
+test('the first cited second contributes to the selected histogram even across ties, aliases and other outcomes', async t => {
+  const cwd = await fixture(t, [
+    {timestampMs:1000,elapsedMs:80},
+    {timestampMs:2000,elapsedMs:80,outcome:'failed_assertion'},
+    {timestampMs:3000,elapsedMs:80,scenarioId:'another'},
+    {timestampMs:7000,elapsedMs:80}, {timestampMs:4000,elapsedMs:80},
+    {timestampMs:5000,elapsedMs:null,outcome:'failed_error_code'},
+    ...Array.from({length:17},()=>({timestampMs:2000,elapsedMs:1})),
+    {timestampMs:6000,elapsedMs:160},
+  ]);
+  const {explainResults} = await import('../dist/index.js');
+  const filter = {sampleKind:'request',scenarioId:scope.scenarioId,outcome:'passed',fromMs:2000};
+  const report = await explainResults(cwd,path,filter);
+  assert.equal(report.summary.count,20);
+  assert.equal(report.summary.p95Ms,80);
+  const {p95} = report.evidence;
+  assert.deepEqual(p95,{binMs:80,binCount:2,firstWindow:{fromMs:4000,toMs:5000,binCount:1}});
+  const replay = await explainResults(cwd,path,{...filter,fromMs:p95.firstWindow.fromMs,toMs:p95.firstWindow.toMs});
+  assert.equal(replay.summary.rtHist[p95.binMs],p95.firstWindow.binCount);
+  for (const change of [{outcome:'all'}, {fromMs:8000}]) {
+    const missing = await explainResults(cwd,path,{...filter,...change});
+    assert.equal(missing.evidence.p95,null);
+  }
 });

@@ -25,3 +25,27 @@ export function explainResultScope(query:(filter:ResultFilter)=>Summary, filter:
     unknownVerdicts:selected.count===null ? null : summary.unknownVerdicts,
     p95DifferenceMs:all.p95Ms===null || passed.p95Ms===null ? null : all.p95Ms-passed.p95Ms};
 }
+
+/** Cite a contributing histogram bin, never a reconstructed individual request. */
+export function p95Evidence(query:(filter:ResultFilter)=>Summary, filter:ResultFilter, summary:Summary,
+  rows:readonly {timestamp:number}[]) {
+  const binMs = summary.p95Ms;
+  if (binMs === null || !Number.isSafeInteger(binMs)) return null;
+  const binCount = summary.rtHist?.[binMs];
+  if (!binCount) return null;
+  const seconds = [...new Set(rows.map(row => row.timestamp*1000))]
+    .filter(ms => ms >= (filter.fromMs ?? 0) && ms < (filter.toMs ?? Infinity))
+    .sort((a,b)=>a-b);
+  if (!seconds.length || !Number.isSafeInteger(seconds.at(-1)!+1000)) return null;
+  // Search prefixes through the same query so rollups, derived pass counts and
+  // untimed sidecars share the original selection. Avoid a full scan per second.
+  let low = 0, high = seconds.length-1;
+  while (low < high) {
+    const mid = Math.floor((low+high)/2);
+    if (query({...filter,toMs:seconds[mid]+1000}).rtHist?.[binMs]) high = mid;
+    else low = mid+1;
+  }
+  const fromMs = seconds[low], toMs = fromMs+1000;
+  const matches = query({...filter,fromMs,toMs}).rtHist?.[binMs];
+  return matches ? {binMs,binCount,firstWindow:{fromMs,toMs,binCount:matches}} : null;
+}
