@@ -137,7 +137,7 @@ Return one finite number on standard output or set `field` to read one top-level
 
 ### Monitor templates
 
-An object in `includedConfigs` creates a named instance of a local monitor file. Ordinary string entries still merge a configuration once. [Check two queues](library/guide-monitoring.html#check-two-queues-from-one-file) shows both files.
+An object in `includedConfigs` creates a named instance of a local monitor file. Ordinary string entries still merge a configuration once. [Check two queues](guide-monitoring.html#check-two-queues-from-one-file) shows both files.
 
 | Field | Contract |
 | --- | --- |
