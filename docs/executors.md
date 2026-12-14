@@ -275,6 +275,29 @@ A string assertion searches the response body as a Python regular expression. Us
 
 For local Python tasks replace the scenario with `script: work.py` and an optional `default-address`. [Live resizing](live-control.md#authored-locust-http-sessions) requires a timed Python scenario without a request cap.
 
+### Rotate search terms in generated Locust requests
+
+Save a UTF-8 `books.csv` with a `title` header and two rows, `C++` and `Maps & Trails`. Put this file next to the YAML. Start `node examples/load-lab/server.mjs` from the repository root. In another terminal run `miniperf -n search.yaml` from the directory containing both files.
+
+```yaml
+# search.yaml
+execution:
+  - executor: locust
+    scenario: search
+    concurrency: 1
+    iterations: 3
+scenarios:
+  search:
+    dataSources: [books.csv]
+    requests:
+      - url: http://127.0.0.1:8787/?q=${csv.title} # Entire query value
+        label: Search books
+```
+
+Check the server log for the first title, the second and then the first again. The worker shares one cursor across users and consumes a row per client request. Supply raw values and let MiniPerf URL-encode them. Use one adjacent public CSV with unique ASCII identifier headers. Keep private data out of query strings. The scenario also accepts `data-sources`.
+
+Set scenario `dataOffset: 1` locally to begin with the second row. Omit the offset in [portable plans](journeys.md#package-a-generated-locust-request-list). Managed workers receive consecutive ranges of request positions. CSV input excludes Locust master mode and error body capture.
+
 ## Coordinate Locust workers
 
 Use `master: true` to run a Locust controller and connect workers you start yourself. Install the same Locust version on each machine. For a loopback check, start an HTTP service on port 8080 that returns 200 for `/health`. Save this file as `work.py` next to `load.yaml`.

@@ -38,3 +38,46 @@ miniperf inspect locust-out --tier=request --plain
 ```
 
 Look for `books (locust)` with a positive request count and `known failures 0`. The total depends on how long each reader was active. All lookups share the label `Look up book`, so changing the CSV does not create a separate timing series per title.
+
+## Search a catalog with one CSV row per request
+
+For a fixed request list, MiniPerf can generate the Locust client from YAML. All users on a worker share one position in the file. Use this approach when each lookup should advance the search term. The Python example above gives each reader a separate position.
+
+Keep the Books server running. In a new directory save these public test titles as `books.csv`. The server logs each URL, so use synthetic data only.
+
+```csv
+title
+C++
+Maps & Trails
+```
+
+Save `search.yaml` next to the file. One reader makes the order easy to check.
+
+```yaml
+execution:
+  - executor: locust
+    scenario: search
+    concurrency: 1
+    iterations: 3 # Three lookups share two rows.
+scenarios:
+  search:
+    dataSources: [books.csv] # One file beside this YAML.
+    requests:
+      - url: http://127.0.0.1:8787/?q=${csv.title}
+        label: Search books # Group all titles under one label.
+```
+
+Run the test from that directory and inspect the request count.
+
+```sh
+miniperf -n -o settings.artifactsDir=search-out search.yaml
+miniperf inspect search-out --tier=request --plain
+```
+
+Look for three requests and zero failures. Check the server log for `q=C%2B%2B`, then `q=Maps%20%26%20Trails`, then `q=C%2B%2B` again. The server logs the query and returns 200. This checks how MiniPerf sends the titles. It does not check search results.
+
+Use raw CSV values. MiniPerf encodes the plus signs and ampersand so the server receives one query value. Keep `${csv.title}` as the entire value. If you need a prefix, include it in the CSV cell. Use unique ASCII identifier headers such as `book_title` and update the placeholder to match.
+
+To start at the second title locally, add `dataOffset: 1` under `search` beside `dataSources` and choose a fresh output directory. With more readers the worker still advances once per request. Concurrent requests can reach the server out of order.
+
+Remove `dataOffset` before running `miniperf project pack search.yaml --json`. Check that the manifest includes the YAML and CSV. Replace the loopback target with an authorized address reachable by the workers and review the new revision before [managed execution](cloud-scale.md). Managed workers receive consecutive starting offsets based on their request budgets. Rows repeat when the budget exceeds the dataset. Leave error body capture and Locust master mode off for this scenario.

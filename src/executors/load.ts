@@ -13,7 +13,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {defaults} from '../defaults.js';
 import {defaultJmeterProperties} from '../builtin-modules.js';
 import {parseCsvRows} from '../csv.js';
-import { recordingEnvironment } from '../services/proxy-recorder.js';
+import { recordingEnvironment, recordingProxy } from '../services/proxy-recorder.js';
 import { bindRampJmeter } from '../services/jmx-rampup.js';
 import { MqttCheckResults } from './load/jmeter-mqtt.js';
 import { prepareJmeterProtocolPlugins } from './load/jmeter-protocol-plugins.js';
@@ -181,6 +181,7 @@ class NativeLoad implements LifecycleInstance {
   private maxControlVUs?: number;
   private locustArgs:string[]=[];
   private locustLimit=0;
+  private locustCsv?:string;
   private workers?:LocustWorkers;
   private managedLocust=false;
   private readonly locustPartition=randomUUID();
@@ -344,6 +345,15 @@ class NativeLoad implements LifecycleInstance {
         if(this.config.captureErrorBodies===true)await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:'locust',
           message:'Locust worker statistics do not include HTTP bodies. Failed-exchange capture is unavailable.'});
       }
+      if(plan.csv){
+        if(this.config.captureErrorBodies===true){
+          if(process.env.MAXOPERF_RUN_ID)
+            throw Error('Managed Locust CSV cannot use captureErrorBodies');
+          await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:'locust',
+            message:'Locust CSV disables failed-exchange capture to keep row values private. Request observations remain enabled.'});
+        }
+        this.locustCsv=JSON.stringify(plan.csv);
+      }
       this.locustArgs=plan.args;
       this.locustLimit=plan.limit;
       if(plan.requests) {
@@ -461,7 +471,7 @@ class NativeLoad implements LifecycleInstance {
   }
   private async prepareLocustHook() {
     this.managedLocust=Boolean(process.env.MAXOPERF_RUN_ID);
-    if(this.config.captureErrorBodies===true)await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
+    if(!this.locustCsv&&this.config.captureErrorBodies===true)await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
     await writeFile(join(this.dir,'miniperf_locust.py'),(this.locustControl?.preamble??'')+locustHook,{mode:0o600});
   }
   private async prepareJmeterPlugins(generatedTree:string, settings:Obj, required:readonly JmeterPluginFile[]=[], plan=generatedTree) {
@@ -518,17 +528,34 @@ class NativeLoad implements LifecycleInstance {
       const cwd=this.native ? projectDir : this.dir;
       let env=recordingEnvironment(context,this.nativeEnv);
       if (this.id === 'molotov' || this.id === 'locust') {
+        if(this.locustCsv&&recordingProxy in context)throw Error('Locust CSV cannot use a recording proxy');
         const base=await pythonChildEnvironment(this.binary,cwd,{...process.env,...this.executionEnv},context.signal);
-        env={...recordingEnvironment(context,base), ...this.locustControl?.env, MINIPERF_NATIVE_CAPTURE:this.config.captureErrorBodies === true ? '1' : '0',
+        if(this.locustCsv){
+          // The generated task already runs in a fresh directory. Do not let
+          // ~/.locust.conf or LOCUST_LOGFILE persist expanded CSV query values.
+          for(const key of Object.keys(base))if(/^LOCUST_/i.test(key))delete base[key];
+          base.HOME=cwd;
+          base.USERPROFILE=cwd;
+        }
+        env={...recordingEnvironment(context,base), ...this.locustControl?.env, MINIPERF_NATIVE_CAPTURE:!this.locustCsv&&this.config.captureErrorBodies === true ? '1' : '0',
+          MINIPERF_LOCUST_CSV:this.locustCsv?'1':'0',
           MINIPERF_LOCUST_PORTABLE:this.portableLoad?'1':'0', MINIPERF_LOCUST_MASTER:this.workers?'1':'0',
           ...(this.workers&&{LOCUST_MASTER_BIND_HOST:base.LOCUST_MASTER_BIND_HOST??'127.0.0.1',LOCUST_EXPECT_WORKERS_MAX_WAIT:base.LOCUST_EXPECT_WORKERS_MAX_WAIT??'60'}),
           MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_LIMIT:String(this.locustLimit), MINIPERF_LOCUST_SCRIPT:this.script,
           PYTHONPATH:[this.dir,base.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')};
       }
       context.signal.throwIfAborted();
-      this.child = spawn(this.binary,[...prefixArgs,...args],{cwd,env:nativeChildEnvironment(env),stdio:['ignore',out,err],detached:process.platform !== 'win32'});
+      // Pass rows only through the child pipe. Locust's own diagnostics can
+      // include expanded URLs, so retain only the sanitized listener events.
+      this.child = spawn(this.binary,[...prefixArgs,...args],{cwd,env:nativeChildEnvironment(env),
+        stdio:this.locustCsv?['pipe','ignore','ignore']:['ignore',out,err],detached:process.platform !== 'win32'});
       this.child.once('error', error => { this.childError = error; });
       this.child.once('close', (code, signal) => { this.code=code; this.signalName=signal; this.done=true; });
+      if(this.locustCsv){
+        const stream=this.child.stdin!;
+        stream.on('error',()=>{this.childError=Error('Locust CSV input failed');});
+        stream.end(this.locustCsv);
+      }
     } finally { closeSync(out); closeSync(err); }
     if (this.locustControl) {
       context.registerControl!(await this.locustControl.registration(()=>this.done,context.signal));
@@ -727,6 +754,7 @@ class NativeLoad implements LifecycleInstance {
         if (this.id === 'molotov' || this.id === 'locust') {
           if(this.workers){this.observationCount+=this.workers.add(event);continue;}
           if (event.kind === 'exchange') {
+            if(this.locustCsv)throw Error('Unexpected Locust CSV exchange');
             if (this.config.captureErrorBodies === true) {
               const decode = (body: {prefix:string; length:number} | null) => body === null ? null : Buffer.from(body.prefix,'base64');
               // Both Python hooks capture HTTP requests. Molotov scenario failures have their own transaction records.

@@ -1,3 +1,4 @@
+import {locustCsv} from './locust-csv.js';
 import {requestLeaves} from './transaction-requests.js';
 import {readFile,stat} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -34,6 +35,10 @@ function assertions(value:unknown){
     return {subject,patterns:patterns.map(String),exclude:flag(row.not,false,'not'),regexp:flag(row.regexp,true,'regexp')};
   });
 }
+function rejectCsv(options:Fields) {
+  if(JSON.stringify(options).includes('${csv.'))
+    throw Error('Locust CSV references are supported only in request URL query values');
+}
 function address(value:unknown){
   if(typeof value!=='string'||!/^https?:\/\//i.test(value)||/[\s\0]/.test(value))throw Error('Invalid Locust HTTP address');
   const url=new URL(value);
@@ -65,6 +70,10 @@ export async function locustPlan(config:Fields,scenario:Fields,project:string){
   if(!Number.isSafeInteger(limit))throw Error('Locust request count exceeds the safe integer range');
   const rate=ramp?users/ramp:users;
   if(!Number.isFinite(rate)||rate<=0)throw Error('Invalid Locust spawn rate');
+  const hasData=scenario['data-sources']!==undefined;
+  if(hasData&&master)throw Error('Locust CSV data-sources cannot use master mode');
+  if(!hasData&&scenario['data-offset']!==undefined)throw Error('Locust data-offset requires CSV data-sources');
+  rejectCsv({...scenario,requests:undefined});
   const host=scenario['default-address']===undefined?undefined:address(scenario['default-address']);
   const args=['--headless','--only-summary','--users',String(users),'--spawn-rate',String(rate),
     '--run-time',seconds+'s','--exit-code-on-error','1',...(host?['--host',host]:[])];
@@ -73,14 +82,15 @@ export async function locustPlan(config:Fields,scenario:Fields,project:string){
     only(scenario,['script','default-address'],'native scenario');
     return {args,limit};
   }
-  only(scenario,['requests','headers','keepalive','think-time','timeout','default-address','follow-redirects'],'scenario');
+  only(scenario,['requests','headers','keepalive','think-time','timeout','default-address','follow-redirects','data-sources','data-offset'],'scenario');
   if(!Array.isArray(scenario.requests)||!scenario.requests.length)throw Error('Locust requires a script or requests');
   const defaults=headers(scenario.headers);
   if(!flag(scenario.keepalive,true,'keepalive'))defaults.connection='close';
   const requests=[];
-  for(const value of requestLeaves(scenario.requests,'Locust')){
+  for(const value of requestLeaves(scenario.requests,'Locust',hasData)){
     const req=typeof value==='string'?{url:value}:mapping(value,'Locust request');
     only(req,['url','label','method','headers','body','body-file','timeout','think-time','assert','follow-redirects'],'request');
+    rejectCsv({...req,url:undefined});
     const url=req.url;
     if(typeof url!=='string'||!url||/[\r\n\0]/.test(url))throw Error('Invalid Locust request URL');
     if(!url.startsWith('/'))address(url);
@@ -95,21 +105,32 @@ export async function locustPlan(config:Fields,scenario:Fields,project:string){
       const path=resolve(project,req['body-file']);
       if(!(await stat(path)).isFile())throw Error('Locust body-file must be a regular file');
       body=new TextDecoder('utf-8',{fatal:true}).decode(await readFile(path));
+      rejectCsv({body});
     }
     const timeout=durationMs(req.timeout??scenario.timeout??'30s')/1000;
     if(!timeout)throw Error('Expected positive Locust timeout');
-    requests.push({args:{url,method,name:req.label,timeout,data:body,headers:{...defaults,...headers(req.headers)},
+    requests.push({args:{url,method,name:req.label??(hasData?url:undefined),timeout,data:body,headers:{...defaults,...headers(req.headers)},
       allow_redirects:flag(req['follow-redirects']??scenario['follow-redirects'],true,'follow-redirects')},
       delay:durationMs(req['think-time']??scenario['think-time'])/1000,checks:assertions(req.assert)});
   }
-  return {args,limit,requests};
+  const csv=await locustCsv(scenario,requests.map(step=>step.args.url),project);
+  return {args,limit,requests,csv};
 }
 
 // The project is data. Keep Python source independent of all author input.
-export const locustTask=`import json, re
+export const locustTask=`import itertools, json, os, re, sys
+from urllib.parse import quote
 from pathlib import Path
 from gevent import sleep
 from locust import HttpUser, task, constant
+
+_csv = os.environ.get('MINIPERF_LOCUST_CSV') == '1'
+if _csv:
+    _data = json.load(sys.stdin.buffer)
+    _columns = {key: i for i, key in enumerate(_data['columns'])}
+    _rows = _data['rows']
+    _index = itertools.count(_data['offset'])
+    _field = re.compile(r'[$][{]csv[.]([A-Za-z_][A-Za-z0-9_]*)[}]')
 
 _steps = json.loads(Path(__file__).with_name('requests.json').read_text(encoding='utf-8'))
 for _step in _steps:
@@ -128,10 +149,16 @@ class GeneratedSwarm(HttpUser):
     @task
     def journey(self):
         for step in _steps:
+            args = step['args']
+            if _csv:
+                # Reserve one row before yielding to other users. Never rewrite
+                # the shared template, and never interpret substituted text.
+                row = _rows[next(_index) % len(_rows)]
+                args = dict(args, url=_field.sub(lambda m: quote(row[_columns[m[1]]], safe=''), args['url']))
             if not step['checks']:
-                self.client.request(**step['args'])
+                self.client.request(**args)
             else:
-                with self.client.request(catch_response=True, **step['args']) as response:
+                with self.client.request(catch_response=True, **args) as response:
                     if response.error:
                         response.failure(response.error)
                     else:
@@ -157,6 +184,7 @@ from locust.exception import CatchResponseError, ResponseError
 from requests.exceptions import HTTPError
 _report = os.environ['MINIPERF_LOCUST_REPORT']
 _limit = int(os.environ['MINIPERF_LOCUST_LIMIT'])
+_csv = os.environ.get('MINIPERF_LOCUST_CSV') == '1'
 _portable = os.environ.get('MINIPERF_LOCUST_PORTABLE') == '1'
 _runner = None
 _observed = 0
@@ -170,6 +198,10 @@ def _initialize(runner, **kw):
         if not isinstance(runner, MasterRunner):
             raise SystemExit('Expected Locust master')
         return
+    if _csv:
+        from locust.runners import LocalRunner
+        if type(runner) is not LocalRunner:
+            raise SystemExit('Locust CSV requires a local runner')
     if not _limit:
         return
     from locust.clients import HttpSession
@@ -225,6 +257,9 @@ def _observe(request_type, name, response_time, response_length, exception, **kw
             message = detail
     elif (manual and not _portable) or (exception is not None and not status):
         code = '500'
+    if _csv and exception is not None:
+        # Even a status reason or connection error can include the expanded URL.
+        message = 'Locust assertion failed' if manual else 'Locust request failed'
     record = dict(kind='request', label=name, timestampMs=int(kw.get('start_time', time.time())*1000), elapsedMs=response_time, outcome='passed' if exception is None else ('failed_assertion' if manual else 'failed_error_code'), code=code, message=message)
     record.update(size=response_length, users=getattr(_runner, 'user_count', None), status=status)
     _write(record)

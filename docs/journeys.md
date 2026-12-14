@@ -1459,7 +1459,11 @@ For a built-in HTTP request, use a map such as `params: {page: 2, draft: false}`
     status: 200
 ```
 
-The server receives `/articles?lang=en&tag=full+text&10=first&2=second&tag=C%2B%2B`. Supply raw values so MiniPerf encodes them once. Both `query` and `params` accept either form. Keep repeated names in one list. Pair names must be static strings. Values can use variables. [Try the local echo server](../site/guides/api-data.md#preserve-repeated-query-parameters) to see the order on the wire.
+The server receives `/articles?lang=en&tag=full+text&10=first&2=second&tag=C%2B%2B`. Supply raw values so MiniPerf encodes them once. Both `query` and `params` accept either form. Keep repeated names in one list. Pair names must be static strings. Values can use variables. To see the order on the wire, start this echo server in a second terminal before running the request. Stop it with Ctrl+C.
+
+```sh
+node -e "require('node:http').createServer((req,res)=>{console.log(req.url);res.end(req.url)}).listen(41419,'127.0.0.1')"
+```
 
 ## Retry a busy HTTP endpoint
 
@@ -1646,7 +1650,7 @@ In portable generated JMeter, k6 and Locust scenarios, set `defaultAddress` besi
 
 - Use a literal lowercase origin such as `https://library.example` or `http://127.0.0.1:41417`. Omit the trailing slash, path, query, fragment and credentials. Put any shared path prefix on each request.
 - Start each path with exactly one slash. An absolute URL must match the configured scheme, host and port. For example, `http://localhost:41417/books/17` uses a different host from the sample origin.
-- With `defaultAddress`, portable projects reject `books/17`, `//other.example/books`, backslashes, fragments, dot segments such as `/books/../admin` and variable substitutions. Use literal values and omit `defaultAddress` from script scenarios.
+- With `defaultAddress`, portable projects reject `books/17`, `//other.example/books`, backslashes, fragments, dot segments such as `/books/../admin` and variable substitutions except for [Locust CSV query values](#use-csv-query-values-with-locust). Omit `defaultAddress` from script scenarios.
 
 ### Set headers for a request list
 
@@ -1753,7 +1757,7 @@ scenarios:
         label: Find book
 ```
 
-A JMeter mapping accepts `path`, string `delimiter` and `variableNames`, and booleans `loop`, `quoted` and `randomOrder`. See [JMeter CSV options](jmeter-csv.md). To substitute a column in the URL, keep the origin literal and omit `defaultAddress`. A portable plan with `defaultAddress` requires literal request URLs. Generated k6 and Locust lists accept neither kind of CSV declaration.
+A JMeter mapping accepts `path`, string `delimiter` and `variableNames`, and booleans `loop`, `quoted` and `randomOrder`. See [JMeter CSV options](jmeter-csv.md). To substitute a column in the URL, keep the origin literal and omit `defaultAddress`. A portable JMeter plan with `defaultAddress` requires literal request URLs. Generated k6 request lists exclude CSV inputs. For generated Locust, see [CSV query values](#use-csv-query-values-with-locust).
 
 ### Review file paths and worker behavior
 
@@ -1873,8 +1877,14 @@ To try the example locally, install [Locust](executors.md#run-a-locust-request-l
 
 - Set `executor: locust`, a unique scenario name, and positive integer `concurrency` and `iterations` on each execution. A load plan accepts up to 100 executions and 10,000 users in total. Every worker needs at least one user per scenario.
 - Give the scenario a nonempty `requests` list. Use an absolute HTTP or HTTPS URL or a [path under `defaultAddress`](#share-an-origin-across-requests) for a GET, or a mapping with `url` and optional `method`, `label`, `body`, and `headers`. Omit credentials and fragments from URLs. Choose GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS.
-- Use nonblank labels, text bodies, and string header values. Keep header names unique regardless of case. Avoid leading whitespace and line breaks in values. Leave credentials, cookies, environment settings, and variable substitutions out of the project.
+- Use nonblank labels, text bodies, and string header values. Keep header names unique regardless of case. Avoid leading whitespace and line breaks in values. Leave credentials, cookies and environment settings out of the project. Limit substitutions to the CSV query values below.
 - Keep Python scripts, assertions and custom timing in a [local Locust configuration](executors.md#run-a-locust-request-list). Portable Locust accepts only generated request lists. Add JMeter and k6 as separate executions in the same load plan.
+
+### Use CSV query values with Locust
+
+For a generated `requests` list, set `dataSources: [books.csv]` or `data-sources: [books.csv]` on the scenario. Put one public UTF-8 CSV next to the YAML and use a whole query value such as `?q=${csv.title}`. MiniPerf URL-encodes each raw title. [Run the local example](executors.md#rotate-search-terms-in-generated-locust-requests) and remove any local `dataOffset` before packing. Review the CSV in the package and disable error body capture. Locust master mode cannot use this input.
+
+Each worker shares a cursor among its users. Managed execution assigns contiguous request positions. For example, two workers with three requests each start at offsets 0 and 3. With four rows, the first worker draws rows 1, 2, 3 and the second draws 4, 1, 2. Completion order can differ. Use at least one row per planned request if you need to avoid cycling.
 
 The default Locust deadline is ten seconds. Local runs stop at the first limit. A managed run that ends below its request budget fails even if Locust exits successfully. Reduce the budget if the target needs more time.
 

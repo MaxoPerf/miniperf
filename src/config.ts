@@ -1,3 +1,4 @@
+import {builtinClasses} from './builtin-modules.js';
 import {hasPortableSteps} from './portable-executors.js';
 import {workloadKeys,workloadOverride} from './workload-keys.js';
 import { readFile, access, realpath } from 'node:fs/promises';
@@ -165,6 +166,11 @@ function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv, artif
     for (let i = 0; i < 2; i++) expanded = expanded.replace(/\$(?:\{([^}]+)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (match, a: string, b: string) => processEnv[a ?? b] ?? match);
     env[key] = expanded;
   }
+  const expand = (value: string, csv = false) => {
+    for (let i = 0; i < 2; i++) value = value.replace(/\$\{(.*?)\}/g, (match, key: string) =>
+      (!csv || !key.startsWith('csv.')) && Object.hasOwn(env, key) ? String(env[key] ?? '') : match);
+    return value;
+  };
   // A portable API scenario carries reviewed literals. Its query
   // references belong to the previous response, even if an env key matches.
   const literals = new WeakSet<object>();
@@ -175,14 +181,41 @@ function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv, artif
       if (isMapping(scenario) && Array.isArray(scenario.steps)) literals.add(scenario.steps);
     }
   }
-  const walk = (value: unknown): unknown => {
-    if (Array.isArray(value) && literals.has(value)) return value;
+  // Only generated Locust URLs reserve CSV row references. Resolve the
+  // execution after aliases and overrides, including inline scenarios.
+  const csvRequests = new WeakSet<object>();
+  const ordinaryRequests = new WeakSet<object>();
+  const execution = Array.isArray(config.execution) ? config.execution : [config.execution];
+  for (const row of execution) {
+    if (!isMapping(row)) continue;
+    const scenario = typeof row.scenario === 'string' && isMapping(config.scenarios)
+      ? config.scenarios[expand(row.scenario)] : row.scenario;
+    if (!isMapping(scenario)) continue;
+    const sources = scenario['data-sources'];
+    if (scenario.script !== undefined || !Array.isArray(sources) || !sources.length || !Array.isArray(scenario.requests)) continue;
+    const selected = row.executor ?? config.settings['default-executor'];
+    if (typeof selected !== 'string') continue;
+    const id = expand(selected);
+    const module = isMapping(config.modules) ? config.modules[id] : undefined;
+    const cls = isMapping(module) && typeof module.class === 'string' ? expand(module.class) : id;
+    const executor = builtinClasses[cls] ?? cls;
+    (executor === 'locust' ? csvRequests : ordinaryRequests).add(scenario.requests);
+  }
+  const walk = (value: unknown, csv?: 'locust' | 'shared'): unknown => {
     if (typeof value === 'string') {
-      for (let i = 0; i < 2; i++) value = (value as string).replace(/\$\{(.*?)\}/g, (match, key: string) => Object.hasOwn(env, key) ? String(env[key] ?? '') : match);
-      return value;
+      const result = expand(value, !!csv);
+      if (csv === 'shared' && result !== expand(value)) throw Error('Conflicting CSV URL expansion in a shared Locust scenario');
+      return result;
     }
-    if (Array.isArray(value)) return value.map(walk);
-    if (isMapping(value)) for (const key of Object.keys(value)) value[key] = walk(value[key]);
+    if (Array.isArray(value)) {
+      if (literals.has(value)) return value;
+      if (csvRequests.has(value)) csv = ordinaryRequests.has(value) ? 'shared' : 'locust';
+      return value.map(item => walk(item, csv));
+    }
+    if (isMapping(value)) for (const key of Object.keys(value)) {
+      const requestField = key === 'url' || (key === 'do' && Object.hasOwn(value, 'transaction'));
+      value[key] = walk(value[key], requestField ? csv : undefined);
+    }
     return value;
   };
   walk(config);

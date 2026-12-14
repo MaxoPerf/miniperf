@@ -1,5 +1,6 @@
 import {isObject} from '../plan.js';
 import {hasPortableSteps} from '../portable-executors.js';
+import {locustRows,locustSource,locustTarget} from '../executors/load/locust-csv.js';
 import {requestLeaves} from '../executors/load/transaction-requests.js';
 import {workloadKeys} from '../workload-keys.js';
 import {isScalar,parseDocument,visit} from 'yaml';
@@ -139,7 +140,11 @@ export function loadProject(source:Buffer,entry:string){
   const generated=scenarios.some(v=>v&&typeof v==='object'&&'steps' in v)&&
     config.execution.some((row:unknown)=>row&&typeof row==='object'&&'executor' in row&&hasPortableSteps(row.executor));
   if(!generated&&!scenarios.some(v=>v&&typeof v==='object'&&('requests' in v||'script' in v)))return;
-  if(generated){
+  const sources:Record<string,unknown>=config.scenarios;
+  const csvLocust=config.execution.some((row:unknown)=>isObject(row)&&row.executor==='locust'&&
+    typeof row.scenario==='string'&&isObject(sources[row.scenario])&&
+    ('dataSources' in (sources[row.scenario] as object)||'data-sources' in (sources[row.scenario] as object)));
+  if(generated||csvLocust){
     const ambiguous=():never=>{throw Error('Use unambiguous portable step YAML with string keys, quoted literals and no aliases or tags.');};
     if(doc.warnings.length)ambiguous();
     visit(doc,{
@@ -193,6 +198,7 @@ export function loadProject(source:Buffer,entry:string){
       if(typeof value!=='string'||(env&&!/^(TARGET|TEST_[A-Z0-9_]+)$/.test(key)))invalid();
     }
   }
+  const datasets=new Map<string,Set<string>>();
   const executions=[];
   let users=0;
   if(!record(config.scenarios)||!Array.isArray(config.execution)||Object.keys(config).some(k=>k!=='execution'&&k!=='scenarios')||
@@ -240,9 +246,14 @@ export function loadProject(source:Buffer,entry:string){
       if((row.executor!==undefined&&!['jmeter','locust','k6'].includes(row.executor))||
         (literal&&name.includes('${'))||row.env!==undefined||
         !Array.isArray(scenario?.requests)||!scenario.requests.length||Object.keys(scenario).some(k=>k!=='requests'&&k!=='headers'&&k!=='default-address'&&k!=='data-sources'))return invalid();
+      let dataset:string|undefined;
+      const columns=new Set<string>();
       if(scenario['data-sources']!==undefined){
-        if(engine!=='JMeter')invalid();
-        csv(scenario['data-sources'],true);
+        if(engine==='Locust'){
+          dataset=locustSource(scenario['data-sources']);
+          asset(dataset);
+        }else if(engine==='JMeter')csv(scenario['data-sources'],true);
+        else invalid();
       }
       if(scenario.headers!==undefined){
         strings(scenario.headers);
@@ -255,14 +266,21 @@ export function loadProject(source:Buffer,entry:string){
           if(key==='headers')strings(value);
           else if(!['url','label','method','body'].includes(key)||typeof value!=='string')invalid();
         }
-        if(literal)literalRequest(request,engine,origin);
+        if(dataset)literalRequest({...request,url:locustTarget(request.url,columns)},engine,origin);
+        else if(literal)literalRequest(request,engine,origin);
         else if(scenario.headers!==undefined&&request.headers!==undefined)literalHeaders(request.headers,engine);
+      }
+      if(dataset){
+        if(!columns.size)invalid();
+        const all=datasets.get(dataset)??new Set<string>();
+        for(const column of columns)all.add(column);
+        datasets.set(dataset,all);
       }
     }
   }
   if(names.size!==Object.keys(config.scenarios).length)invalid();
   const maxWorkers=Math.min(...executions.map(e=>e.concurrency));
-  return {assets,plan:{version:2 as const,users,maxWorkers,permissions:[],executions}};
+  return {assets,datasets,plan:{version:2 as const,...(datasets.size?{locustCsv:true as const}:{}),users,maxWorkers,permissions:[],executions}};
 }
 
 /** Snapshot source bytes and static dependencies without resolving credentials or loading tools. */
@@ -274,12 +292,15 @@ export function bundleJourney(file:string) {
   const uses=new Set<string>();
   const source=readBundleFile(root,entry,16*1024*1024,uses);
   let remaining=16*1024*1024-source.length;
-  const assets=loadProject(source,entry)?.assets;
+  const load=loadProject(source,entry);
+  const assets=load?.assets;
   if(assets){
     const files=Object.fromEntries([entry,...assets].sort().map(name=>{
       const bytes=name===entry?source:readBundleFile(root,name,remaining,uses);
       if(bytes.includes(0)||!Buffer.from(bytes.toString('utf8')).equals(bytes))throw Error('Expected UTF-8 project file: '+name);
       if(uses.size||/\$\{(?:secret|env)\./.test(bytes.toString('utf8')))throw Error('Load archives do not support journey bindings.');
+      const columns=load.datasets.get(name);
+      if(columns)locustRows(bytes.toString('utf8'),columns);
       if(name!==entry)remaining-=bytes.length;
       return [name,bytes.toString('base64')];
     }));

@@ -246,6 +246,7 @@ Choose `script` or `requests` for standard workloads. Portable JMeter, Locust an
 | `storeCache`, `storeCookie`, `useDnsCacheMgr` | JMeter root HTTP session managers, all off by default. Cache clears each iteration. Cookies persist across iterations. Gatling supports `storeCache` and enables caching by default. |
 | `variables`, `properties` | JMeter initializes thread variables from scalar values. Properties configure the engine separately. Keep native property names literal. |
 | `dataSources` | List of input files or source mappings. CSV options and assignment depend on the engine. |
+| `dataOffset` | Local generated Locust scenario with CSV only. Zero-based starting position. Defaults to 0. |
 | `protocol` | Generated JMeter defaults to HTTP. MQTT, gRPC and registered RTE handlers use their own sampler fields and prerequisites. |
 | `forceParentSample` | JMeter transaction default, false. An individual transaction may override it. |
 | `reportGranularity`, `reportExcludePrefix` | Playwright measurement selection and step filtering. Granularity accepts `auto`, `test`, `step` or `step-leaf`. |
@@ -298,6 +299,21 @@ scenarios:
 For JMeter extractors, `default` falls back to `NOT_FOUND`. Regex uses `regexp`, default capture group 1 and `match-no: 1`. JSONPath uses `jsonpath` and defaults to match 0. CSS uses `expression`, optional `attribute` and match 0. XPath uses `xpath` and match -1. Specify match 1 for the first result. With `scope: variable`, supply `from-variable`.
 
 For JMeter CSV, use `dataSources` entries with `path`, optional `delimiter`, comma-separated `variableNames`, `quoted`, `loop` and `randomOrder`. Without explicit names the first row supplies them. A shared cursor allocates one row per thread iteration. Looping defaults on for load mode and off for functional mode. With `loop: false`, an exhausted file can stop a thread before its iteration budget. Random order needs the native plugin.
+
+## CSV input for generated Locust requests
+
+Use scenario `dataSources: [books.csv]` or `data-sources: [books.csv]` with a `requests` list. See the [catalog walkthrough](guide-locust.html#search-a-catalog-with-one-csv-row-per-request).
+
+| Field | Rules |
+| --- | --- |
+| File | One regular `.csv` file beside the YAML. UTF-8 with an optional BOM, comma separator, equal row widths. Skip blank lines. Local file limit 16 MiB. |
+| Size | 1–100,000 data rows. At most 1,000,000 cells including the header. |
+| Headers | Unique case-sensitive ASCII identifiers. Start with a letter or underscore, then use letters, digits or underscores. Exclude private names such as `email`, `phone` and `auth`, plus `constructor`, `prototype` and `__proto__`. |
+| URL | Use at least one column. Each reference must fill a public query value, for example `/search?q=${csv.title}` under `defaultAddress`. Match header case exactly. MiniPerf encodes raw cells. Keep references out of paths, query names, labels, headers and bodies. |
+| Local offset | `dataOffset` or `data-offset` accepts a nonnegative safe integer. Omit both when packing a portable project. |
+| Restrictions | Local CSV runs disable failed-exchange capture and retain request observations. Managed runs reject `captureErrorBodies: true`. Omit Locust master mode and recording proxies. Keep the CSV public. The package includes the entire file. |
+
+All users on one worker share the cursor. Each client request takes one row, even if it uses several columns. For zero-based request number `i`, the row index is `(offset + i) % rowCount`. Managed workers start at contiguous offsets based on the preceding workers’ request budgets. Row reuse begins when the cursor wraps.
 
 ## Portable JMeter API projects
 

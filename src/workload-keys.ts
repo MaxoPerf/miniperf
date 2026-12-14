@@ -17,7 +17,7 @@ const transaction:Rule={keys:['force-parent-sample','include-timers']};
 const controller:Rule={...transaction};
 const requestList:Rule={items:controller};
 const scenario:Rule={fields:{requests:requestList,'data-sources':{items:{keys:['variable-names','random-order']}}},keys:[
-  ...replay,'default-address','follow-redirects','retrieve-resources','think-time','data-sources',
+  ...replay,'default-address','follow-redirects','retrieve-resources','think-time','data-sources','data-offset',
   'report-granularity','report-exclude-prefix','additional-args','additional-classpath','console-jar',
   'force-parent-sample','generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime',
   'retrieve-resources-regex','rte-config','rte-protocol','rte-server','skip-on-failure','store-cache','store-cookie','auto-assert-ok','use-dns-cache-mgr',

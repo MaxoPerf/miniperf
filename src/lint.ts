@@ -17,7 +17,7 @@ type Mapping = Record<string, unknown>;
 const mapping = (value: unknown): value is Mapping => value !== null && typeof value === 'object' && !Array.isArray(value);
 const top = ['cli', 'cli-aliases', 'execution', 'install-id', 'modules', 'provisioning', 'reporting', 'scenarios', 'settings', 'services', 'version', 'locations', 'locations-weighted', 'included-configs'];
 const executionFields = ['concurrency', 'iterations', 'hold-for', 'ramp-up', 'steps', 'throughput', 'files', 'scenario', 'scenario-id', 'scenario-ref', 'scenarioId', 'scenarioRef'];
-const scenarioFields = ['script', 'requests', 'steps', 'retrieve-resources', 'variables', 'modifications', 'properties', 'headers', 'think-time', 'timeout', 'default-address', 'keepalive', 'follow-redirects', 'data-sources', 'cookies'];
+const scenarioFields = ['script', 'requests', 'steps', 'retrieve-resources', 'variables', 'modifications', 'properties', 'headers', 'think-time', 'timeout', 'default-address', 'keepalive', 'follow-redirects', 'data-sources', 'data-offset', 'cookies'];
 
 // Optimal string alignment distance: adjacent swaps count as one edit.
 function distance(a: string, b: string): number {
