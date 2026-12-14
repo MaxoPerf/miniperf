@@ -56,6 +56,25 @@ test('portable Gatling rejects schedule, launcher and script overrides before ex
   ]) await assert.rejects(prepare({ scenario: { ...input, ...fields } }));
 });
 
+test('portable Gatling points JVM temporary files at its private writable stage', {skip: process.platform === 'win32'}, async t => {
+  const cwd = await workspace(t);
+  const marker = join(cwd,'jvm-options');
+  const wrapper = join(cwd,'mvn');
+  await writeFile(wrapper, '#!/bin/sh\nprintf "%s" "$JAVA_TOOL_OPTIONS" > "$TMPDIR/jvm-options"\nexit 1\n', {mode:0o700});
+  const {files} = compilePortableGatling(JSON.stringify({
+    version: 1, execution: [{executor:'http',scenario:'Orders',concurrency:1,iterations:1}],
+    scenarios: {Orders:scenario('http://127.0.0.1:1')},
+  }));
+  await writeFile(join(cwd, 'load.yaml'), files['load.yaml']);
+  await assert.rejects(run(process.execPath,[cli,'-n','load.yaml'],{
+    cwd,timeout:30000,env:{...process.env,TMPDIR:cwd,MINIPERF_GATLING_PATH:wrapper,
+      MINIPERF_GATLING_MAVEN_REPOSITORY:cwd},
+  }));
+  const options = await readFile(marker,'utf8');
+  assert.ok(options.startsWith('-Djava.io.tmpdir="' + join(cwd,'miniperf-gatling-')));
+  assert.ok(options.endsWith('"'));
+});
+
 for (const failing of [false, true]) {
   test('portable Gatling CLI counts request labels and per-user iterations ' +
     (failing ? 'across status and extraction failures' : 'on success'), {

@@ -110,6 +110,10 @@ class Gatling implements LifecycleInstance {
       this.stagedProject = await mkdtemp(join(tmpdir(), 'miniperf-gatling-'));
       let pom = gatlingPom;
       if (fixed) {
+        // Maven and its forked Gatling JVM otherwise use /tmp even when
+        // TMPDIR points to the worker's only writable mount.
+        if (/["\r\n]/.test(this.stagedProject)) throw Error('Unsupported Gatling staging directory');
+        this.env.JAVA_TOOL_OPTIONS = '-Djava.io.tmpdir="' + this.stagedProject + '"';
         this.budget = fixed.budget;
         await stagePortableGatling(this.stagedProject,fixed.files);
       } else if (legacy && standaloneInput) {
