@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { windowsDriverVersion } from './windows-driver-version.mjs';
 
 assert.equal(process.platform, 'win32');
 const python = resolve(process.argv[2]);
@@ -12,7 +13,7 @@ const chrome = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'],proce
   .filter(Boolean).map(root=>join(root,'Google/Chrome/Application/chrome.exe')).find(existsSync);
 const driver = process.env.CHROMEWEBDRIVER
   ? join(process.env.CHROMEWEBDRIVER,'chromedriver.exe')
-  : execFileSync('where.exe',['chromedriver.exe'],{encoding:'utf8'}).split(/\r?\n/)[0];
+  : execFileSync('where.exe',['chromedriver.exe'],{encoding:'utf8',timeout:10000}).split(/\r?\n/)[0];
 assert.ok(chrome && driver && existsSync(driver), 'Hosted Windows Chrome and ChromeDriver required');
 
 // The child detaches from its console. Closing the job must still remove it.
@@ -46,7 +47,7 @@ finally:
 console.log('Windows worker termination closed the browser job and stopped the detached child.');
 // Record only version numbers. A hosted runner update can change either binary.
 const chromeVersions = readdirSync(dirname(chrome)).filter(name=>/^\d+\.\d+\.\d+\.\d+$/.test(name));
-const driverVersion = execFileSync(driver,['--version'],{encoding:'utf8',timeout:5000}).match(/\d+\.\d+\.\d+\.\d+/)?.[0];
+const driverVersion = windowsDriverVersion(driver);
 console.log(JSON.stringify({chromeVersions,driverVersion,node:process.version}));
 const root = fileURLToPath(new URL('../../',import.meta.url));
 execFileSync(process.execPath,['--test','--test-name-pattern=^generated Selenium',
