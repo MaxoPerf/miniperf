@@ -181,7 +181,7 @@ function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv, artif
       if (isMapping(scenario) && Array.isArray(scenario.steps)) literals.add(scenario.steps);
     }
   }
-  // Generated Locust and k6 URLs reserve CSV row references. Resolve the
+  // Generated request URLs reserve CSV row references. Resolve the
   // execution after aliases and overrides, including inline scenarios.
   const csvRequests = new WeakSet<object>();
   const ordinaryRequests = new WeakSet<object>();
@@ -199,7 +199,10 @@ function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv, artif
     const module = isMapping(config.modules) ? config.modules[id] : undefined;
     const cls = isMapping(module) && typeof module.class === 'string' ? expand(module.class) : id;
     const executor = builtinClasses[cls] ?? cls;
-    const usesCsv = executor === 'locust' || executor === 'k6';
+    // Classic Gatling feeders keep their existing expansion rules.
+    const source = row['load-source'];
+    const usesCsv = executor === 'locust' || executor === 'k6' ||
+      (executor === 'gatling' && typeof source === 'string' && expand(source) === 'yaml');
     (usesCsv ? csvRequests : ordinaryRequests).add(scenario.requests);
   }
   const walk = (value: unknown, csv?: 'generated' | 'shared'): unknown => {

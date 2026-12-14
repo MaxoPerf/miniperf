@@ -1,6 +1,6 @@
 import {isObject} from '../plan.js';
 import {hasPortableSteps} from '../portable-executors.js';
-import {queryRows,querySource,queryTarget} from '../executors/load/query-csv.js';
+import {queryRows,querySource,queryTarget,type Engine as QueryEngine} from '../executors/load/query-csv.js';
 import {requestLeaves} from '../executors/load/transaction-requests.js';
 import {workloadKeys} from '../workload-keys.js';
 import {isScalar,parseDocument,visit} from 'yaml';
@@ -100,11 +100,19 @@ function portableTarget(url: string, origin: string): boolean {
   return url === origin || url.startsWith(origin + '/') || url.startsWith(origin + '?');
 }
 
+function modifier(name:string) {
+  return /^[~^$]/.test(name)||['__proto__','constructor','prototype'].includes(name);
+}
+
+function expression(value:string,engine:string) {
+  return value.includes('${')||(engine==='Gatling'&&value.includes('#{'));
+}
+
 // Generated code must use only the destinations and headers in the reviewed file.
 function literalRequest(request:Record<string,unknown>,engine:string,origin?:string) {
   const invalid=():never=>{throw Error('Invalid portable '+engine+' request. Use an absolute HTTP(S) URL or a same-origin path with default-address and literal request fields.');};
   const {url,method,label}=request;
-  if(Object.values(request).some(value=>typeof value==='string'&&value.includes('${'))||
+  if(Object.values(request).some(value=>typeof value==='string'&&expression(value,engine))||
     typeof url!=='string'||(origin ? !portableTarget(url,origin) : !/^https?:\/\/[^/?#]/i.test(url)||/[\s\p{Cc}\\#]/u.test(url)||
     /^https?:\/\/[^/?#]*@/i.test(url)||!URL.canParse(url))||
     (method!==undefined&&(typeof method!=='string'||!/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i.test(method)))||
@@ -116,11 +124,44 @@ function literalHeaders(headers:unknown,engine:string) {
   const names=new Set<string>();
   for(const [name,value] of Object.entries(headers as Record<string,unknown>)){
     const folded=name.toLowerCase();
-    if(names.has(folded)||privateField.test(name)||!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)||
-       typeof value!=='string'||value.includes('${')||/[^\t\x20-\x7e\x80-\xff]|^\s/.test(value))
+    if(names.has(folded)||privateField.test(name)||(engine==='Gatling'&&modifier(name))||!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)||
+       typeof value!=='string'||expression(value,engine)||/[^\t\x20-\x7e\x80-\xff]|^\s/.test(value))
       throw Error('Invalid portable '+engine+' header. Use unique names and literal public values.');
     names.add(folded);
   }
+}
+
+// Keep one interpretation of the flat request list for local generation and
+// cloud review. The worker may add a shard offset after admission.
+export function validateGatlingRequests(scenario:Record<string,unknown>,name:string,users:number,iterations:number) {
+  const invalid=():never=>{throw Error('Use literal generated Gatling requests, unique labels and fixed concurrency and iterations.');};
+  if(!name||name.trim()!==name||name.length>256||modifier(name)||expression(name,'Gatling')||/\p{Cc}/u.test(name)||
+    !Number.isSafeInteger(users)||users<1||users>10000||!Number.isSafeInteger(iterations)||iterations<1||
+    users*iterations>2147483647||Object.keys(scenario).some(key=>!['requests','headers','default-address','data-sources','data-offset'].includes(key))||
+    !Array.isArray(scenario.requests)||!scenario.requests.length)return invalid();
+  const origin=portableOrigin(scenario['default-address']);
+  const dataset=scenario['data-sources']===undefined?undefined:querySource(scenario['data-sources'],'Gatling');
+  const offset=scenario['data-offset'];
+  if(offset!==undefined&&(!dataset||typeof offset!=='number'||!Number.isSafeInteger(offset)||offset<0))invalid();
+  const columns=new Set<string>(),labels=new Set<string>();
+  if(scenario.headers!==undefined){
+    if(!isObject(scenario.headers))return invalid();
+    literalHeaders(scenario.headers,'Gatling');
+  }
+  for(const [index,value] of scenario.requests.entries()){
+    const request=typeof value==='string'?{url:value}:value;
+    if(!isObject(request)||typeof request.url!=='string')return invalid();
+    for(const [key,field] of Object.entries(request)){
+      if(key==='headers'?!isObject(field):!['url','label','method','body'].includes(key)||typeof field!=='string')invalid();
+    }
+    const label=request.label??'request-'+(index+1);
+    if(typeof label!=='string'||label.trim()!==label||/\p{Cc}/u.test(label)||labels.has(label))return invalid();
+    labels.add(label);
+    const url=dataset?queryTarget(request.url,columns,'Gatling'):request.url;
+    literalRequest({...request,url},'Gatling',origin);
+  }
+  if(dataset&&!columns.size)invalid();
+  return {dataset,columns};
 }
 
 // Standard load files share the portable manifest with journeys. Read only
@@ -146,7 +187,9 @@ export function loadProject(source:Buffer,entry:string){
   const queryData=config.execution.some((row:unknown)=>isObject(row)&&(row.executor==='locust'||row.executor==='k6')&&
     typeof row.scenario==='string'&&isObject(sources[row.scenario])&&
     ('dataSources' in (sources[row.scenario] as object)||'data-sources' in (sources[row.scenario] as object)));
-  if(generated||queryData||jmeterRte){
+  const gatlingRequests=config.execution.some((row:unknown)=>isObject(row)&&row.executor==='gatling'&&
+    typeof row.scenario==='string'&&isObject(sources[row.scenario])&&'requests' in (sources[row.scenario] as object));
+  if(generated||queryData||jmeterRte||gatlingRequests){
     const ambiguous=():never=>{throw Error('Use unambiguous portable step YAML with string keys, quoted literals and no aliases or tags.');};
     if(doc.warnings.length)ambiguous();
     visit(doc,{
@@ -166,7 +209,7 @@ export function loadProject(source:Buffer,entry:string){
      (jmeterRte&&!isDeepStrictEqual(config.modules,{jmeter:{'protocol-handlers':{rte:'rte'}}})))
     throw Error('Register only modules.jmeter.protocolHandlers.rte: rte and only for portable JMeter RTE scenarios.');
   const assets=new Set<string>(),names=new Set<string>();
-  const invalid=():never=>{throw Error('Use named JMeter or Locust requests, portable JMeter, Locust or Gatling steps, a local k6 .js file or generated k6 requests with load-source: yaml. Set concurrency and iterations.');};
+  const invalid=():never=>{throw Error('Use named JMeter or Locust requests, portable JMeter, Locust or Gatling steps, a local k6 .js file or generated k6 or Gatling requests with load-source: yaml. Set concurrency and iterations.');};
   const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
   const paths=new Map([[entry.toLowerCase(),entry]]);
   function asset(path:string){
@@ -205,8 +248,16 @@ export function loadProject(source:Buffer,entry:string){
       if(typeof value!=='string'||(env&&!/^(TARGET|TEST_[A-Z0-9_]+)$/.test(key)))invalid();
     }
   }
-  const datasets=new Map<string,{columns:Set<string>,engine:'Locust'|'k6'}>();
-  const csvEngines=new Set<string>();
+  const datasets=new Map<string,{columns:Set<string>,engine:QueryEngine}>();
+  const csvEngines=new Set<QueryEngine>();
+  function queryDataset(dataset:string,columns:Set<string>,engine:QueryEngine){
+    if(!columns.size)invalid();
+    asset(dataset);
+    csvEngines.add(engine);
+    const all=datasets.get(dataset)?.columns??new Set<string>();
+    for(const column of columns)all.add(column);
+    datasets.set(dataset,{columns:all,engine});
+  }
   const executions=[];
   let users=0;
   if(!record(config.scenarios)||!Array.isArray(config.execution)||Object.keys(config).some(k=>k!=='execution'&&k!=='scenarios'&&k!=='modules')||
@@ -228,8 +279,8 @@ export function loadProject(source:Buffer,entry:string){
     if(!record(scenario))return invalid();
     // A sibling named ^terminal could delete the terminal scenario during
     // the local configuration merge, even if the sibling uses another engine.
-    if(jmeterRte&&(/^[~^$]|\$\{|\p{Cc}/u.test(name)||['__proto__','constructor','prototype'].includes(name)))
-      throw Error('Portable RTE requires literal scenario names without configuration modifiers.');
+    if((jmeterRte||gatlingRequests)&&(modifier(name)||/\$\{|\p{Cc}/u.test(name)))
+      throw Error('Portable '+(jmeterRte?'RTE':'Gatling')+' requires literal scenario names without configuration modifiers.');
     if(scenario.protocol==='rte'){
       if((row.executor!==undefined&&row.executor!=='jmeter')||row.env!==undefined||
           row.files!==undefined||row['load-source']!==undefined)
@@ -245,6 +296,12 @@ export function loadProject(source:Buffer,entry:string){
       // or added to the archive, including in a mixed-engine workload.
       const generators={jmeter:portableJmeterFiles,locust:portableLocustFiles,gatling:portableGatlingFiles};
       generators[executor](scenario,name,row.concurrency,row.iterations);
+      continue;
+    }
+    if(row.executor==='gatling'){
+      if(row['load-source']!=='yaml'||row.files!==undefined||row.env!==undefined||Object.hasOwn(scenario,'data-offset'))return invalid();
+      const {dataset,columns}=validateGatlingRequests(scenario,name,row.concurrency,row.iterations);
+      if(dataset)queryDataset(dataset,columns,'Gatling');
       continue;
     }
     const nativeK6=row.executor==='k6'&&Object.hasOwn(scenario,'script');
@@ -269,9 +326,7 @@ export function loadProject(source:Buffer,entry:string){
       const columns=new Set<string>();
       if(scenario['data-sources']!==undefined){
         if(engine==='Locust'||engine==='k6'){
-          csvEngines.add(engine);
           dataset=querySource(scenario['data-sources'],engine);
-          asset(dataset);
         }else if(engine==='JMeter')csv(scenario['data-sources'],true);
         else invalid();
       }
@@ -290,18 +345,13 @@ export function loadProject(source:Buffer,entry:string){
         else if(literal)literalRequest(request,engine,origin);
         else if(scenario.headers!==undefined&&request.headers!==undefined)literalHeaders(request.headers,engine);
       }
-      if(dataset){
-        if(!columns.size)invalid();
-        const all=datasets.get(dataset)?.columns??new Set<string>();
-        for(const column of columns)all.add(column);
-        datasets.set(dataset,{columns:all,engine:generatedK6?'k6':'Locust'});
-      }
+      if(dataset)queryDataset(dataset,columns,generatedK6?'k6':'Locust');
     }
   }
   if(names.size!==Object.keys(config.scenarios).length)invalid();
   const maxWorkers=Math.min(...executions.map(e=>e.concurrency));
   return {assets,datasets,plan:{version:2 as const,...(jmeterRte?{jmeterRte:true as const}:{}),...(csvEngines.has('Locust')?{locustCsv:true as const}:{}),
-    ...(csvEngines.has('k6')?{k6Csv:true as const}:{}),users,maxWorkers,permissions:[],executions}};
+    ...(csvEngines.has('k6')?{k6Csv:true as const}:{}),...(csvEngines.has('Gatling')?{gatlingCsv:true as const}:{}),users,maxWorkers,permissions:[],executions}};
 }
 
 /** Snapshot source bytes and static dependencies without resolving credentials or loading tools. */

@@ -29,7 +29,13 @@ class Gatling implements LifecycleInstance {
     const generated = scenario.script === undefined;
     this.generated = generated;
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenario-ref','scenarioName','scenarioCatalog','fileSearchPaths','projectDir','artifactsDir','moduleSettings','captureErrorBodies','env','delay','start-at'];
-    const portable = Object.hasOwn(scenario,'steps');
+    const requests = this.config['load-source'] === 'yaml';
+    if (this.config['load-source'] !== undefined) {
+      if (!requests || !generated || Object.hasOwn(scenario,'steps'))
+        throw Error('Gatling load-source: yaml requires a generated request list without steps or script');
+      accepted.push('load-source');
+    }
+    const portable = requests || Object.hasOwn(scenario,'steps');
     if (portable) accepted.push('artifactStem');
     if (generated) accepted.push('concurrency','iterations','ramp-up','hold-for','throughput');
     const unknown = Object.keys(this.config).filter(key => !accepted.includes(key));

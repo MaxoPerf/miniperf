@@ -150,7 +150,7 @@ Built-in aliases accept one or two dashes. Common choices are `-local`, `-sequen
 | `throughput` | Target requests per second where supported. Generated JMeter and Gatling accept a local mapping such as `{local: 10}`. |
 | `delay`, `startAt` | Add a delay to the wait until a local clock time such as `"14:30"` or `"2030-01-15 14:30:15"`. A past time contributes zero wait. |
 | `env` | Per-execution child environment for supporting engines. Use identifier names and scalar strings, numbers or booleans. |
-| `loadSource` | k6 schedule owner, `yaml` or `script`. Omitting it selects compatibility behavior. |
+| `loadSource` | For k6 select `yaml` or `script`. For a portable Gatling request list set `yaml`. Omit this key for local Gatling feeders and exported Gatling API steps. |
 | `steps` | Numeric legacy pacing option. Native k6 warns and ignores positive values. Use script stages for k6. |
 | `liveControl`, `cohortControl` | Opt into supported local resizing modes. Set `maxVus` at least as high as initial concurrency. |
 | `distributed` | JMeter server selection for a distributed plan. |
@@ -207,10 +207,11 @@ Bare numbers mean seconds. Use `250ms`, `1.5s`, `2m30s`, `1h` or `1d` for explic
 | Portable HTTP export to Locust | Each user repeats all resolved HTTP steps for every iteration. Keep the schedule fixed without overrides. |
 | Local Locust HTTP request list | Concurrency times iterations limits individual client requests across users. A redirect chain consumes one slot. With no duration, the deadline is 10s. With no limits, budget one request per user. A positive ramp plus hold gives a deadline rounded down to seconds. The first limit reached wins. |
 | Portable HTTP export to Gatling | Each user repeats the complete HTTP sequence. Use a fixed schedule without overrides. |
-| Generated Gatling | Defaults to one user and one full chain. Each user repeats its chain. A time cap is ramp plus hold. With a time cap and no iteration count, users repeat until the cap. HTTP caching can reduce network traffic. |
+| Generated Gatling with `loadSource: yaml` | Each user repeats a flat request list. Set positive integer concurrency and iterations with a product at most 2,147,483,647. Caching and redirect following are off. |
+| Generated Gatling without `loadSource` | Defaults to one user and one full chain. Each user repeats its chain. A time cap is ramp plus hold. With a time cap and no iteration count, users repeat until the cap. HTTP caching can reduce network traffic. |
 | Playwright and pytest | Playwright derives workers from concurrency and repeats each test concurrency times iterations. Pytest uses xdist for multiple workers. Module and class grouping can leave workers idle. |
 
-For **two users, three iterations and two URLs**, generated JMeter and explicit YAML k6 each plan 12 requests. Generated k6 with no load source plans six requests. Portable Locust and Gatling API steps also plan 12 requests. An ordinary Locust request list budgets six individual requests. These figures assume successful completion without redirects, retries, extra resources or caching.
+For **two users, three iterations and two URLs**, generated JMeter, explicit YAML k6 and explicit YAML Gatling each plan 12 requests. Generated k6 with no load source plans six requests. Portable Locust and Gatling API steps also plan 12 requests. An ordinary Locust request list budgets six individual requests. These figures assume successful completion without redirects, retries, extra resources or caching.
 
 For a timed JMeter run, replace the example's execution list using this overlay. With enough threads and a responsive server, the timer targets 10 requests per second during the hold.
 
@@ -246,26 +247,26 @@ Choose `script` or `requests` for standard workloads. Portable JMeter, Locust an
 | `storeCache`, `storeCookie`, `useDnsCacheMgr` | JMeter root HTTP session managers, all off by default. Cache clears each iteration. Cookies persist across iterations. Gatling supports `storeCache` and enables caching by default. |
 | `variables`, `properties` | JMeter initializes thread variables from scalar values. Properties configure the engine separately. Keep native property names literal. |
 | `dataSources` | List of input files or source mappings. CSV options and assignment depend on the engine. |
-| `dataOffset` | Local generated k6 or Locust scenario with CSV only. Zero-based starting position. Defaults to 0. |
+| `dataOffset` | Local generated k6, Gatling or Locust scenario with CSV only. Zero-based starting position. Defaults to 0. |
 | `protocol` | Generated JMeter defaults to HTTP. MQTT, gRPC and registered RTE handlers use their own sampler fields and prerequisites. |
 | `forceParentSample` | JMeter transaction default, false. An individual transaction may override it. |
 | `reportGranularity`, `reportExcludePrefix` | Playwright measurement selection and step filtering. Granularity accepts `auto`, `test`, `step` or `step-leaf`. |
 
 ## HTTP request fields
 
-Generated k6 accepts `requests`, `defaultAddress` and `headers` at scenario level, plus `dataSources` and a local `dataOffset` for CSV input. Use the first five fields below for a leaf that also works with generated JMeter and Locust. Keep native request keys such as `think-time` in their exact spelling.
+Generated k6 and Gatling with `loadSource: yaml` accept `requests`, `defaultAddress` and `headers` at scenario level, plus `dataSources` and a local `dataOffset` for CSV input. Use only the first five fields for a portable Gatling request. Keep the list flat and use a string body. Keep native request keys such as `think-time` in their exact spelling.
 
 | Request key | Use |
 | --- | --- |
 | `url` | Required HTTP or HTTPS target. Use an absolute URL when there is no scenario base. |
-| `method` | Defaults to GET. Locust accepts GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS. |
-| `label` | Stable display name for result grouping. JMeter and k6 fall back to the authored URL. Avoid embedding customer identifiers. |
+| `method` | Defaults to GET. Locust and portable Gatling lists accept GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS. |
+| `label` | Stable display name for result grouping. JMeter and k6 fall back to the authored URL. Portable Gatling requires unique labels and assigns missing ones by position, starting at `request-1`. Avoid embedding customer identifiers. |
 | `headers` | Map of header names to strings. Quote numbers and boolean-like strings. |
-| `body` | Use a string for JMeter and k6. For JSON, send serialized text and a matching content type. Locust also accepts a mapping. Gatling supports JSON and form mappings. |
+| `body` | Use a string for JMeter and k6. For JSON, send serialized text and a matching content type. Locust also accepts a mapping. Local Gatling without `loadSource` also supports JSON and form mappings. |
 | `body-file` | Locust loads a local UTF-8 file when body is absent. Gatling reads a file only with `modules.gatling.miniperfReadBodyFiles: true`. |
 | `timeout`, `think-time`, `follow-redirects` | Override applicable scenario defaults for JMeter and Locust. Gatling supports per-request think time and redirects. |
 | `keepalive` | Generated JMeter HTTP request override. |
-| `assert` | Locust supports a list of checks using `subject`, `contains`, `not` and `regexp` on body, headers or HTTP code. Gatling supports body and HTTP code. Generated JMeter HTTP rejects this key. Use a native JMX assertion when needed. |
+| `assert` | Locust supports a list of checks using `subject`, `contains`, `not` and `regexp` on body, headers or HTTP code. Local Gatling without `loadSource` supports body and HTTP code. Generated JMeter HTTP rejects this key. Use a native JMX assertion when needed. |
 | `extract-regexp`, `extract-jsonpath`, `extract-css-jquery`, `extract-xpath` | JMeter response extractors. Map an output variable to an expression or detailed options. |
 
 ## Transactions, control flow and data
@@ -333,7 +334,7 @@ Exclude other waits, extractors, scripts and failed-exchange capture. [Pack and 
 
 ## CSV input for generated request lists
 
-For k6 or Locust, use scenario `dataSources: [books.csv]` or `data-sources: [books.csv]` beside `requests`. Each worker selects a zero-based row index using `(offset + i) % rowCount`. The two engines count `i` differently.
+For generated k6, Gatling with `loadSource: yaml` or Locust, use scenario `dataSources: [books.csv]` or `data-sources: [books.csv]` beside `requests`. Each worker selects a zero-based row index using `(offset + i) % rowCount`. The engine determines when `i` advances.
 
 | Field | Rules |
 | --- | --- |
@@ -347,6 +348,10 @@ For k6 or Locust, use scenario `dataSources: [books.csv]` or `data-sources: [boo
 ### CSV input for generated k6 requests
 
 Use `loadSource: yaml` on the execution, plus positive integer `concurrency` and `iterations`. Leave out `files`, durations, ramp, throughput, live control, cohort control and `modules.k6.cmdline`. Clear native scheduling variables such as `K6_ITERATIONS`. MiniPerf removes `K6_*` environment settings from the CSV runner. Users on each worker share a budget of `concurrency × iterations`. Here `i` is the worker’s iteration number starting at zero. Every request in one iteration uses the same row. Managed offsets count preceding workers’ iterations. See the [two-request example](guide-k6.html#use-one-csv-row-per-k6-iteration).
+
+### CSV input for generated Gatling requests
+
+Set `loadSource: yaml` (alias `load-source: yaml`), `concurrency` and `iterations`. Keep default module settings. Omit scripts, `files`, timing, throughput, live control and native feeder expressions. All requests in an iteration share a row. Here `i` counts iterations from zero across users on a worker. The managed offset is the number of users assigned to earlier workers times the iteration count. Omit `dataOffset` when packing and verify `plan.gatlingCsv: true` in the frozen inspection. See [one and two workers](guide-gatling.html#pack-a-generated-gatling-request-list).
 
 ### CSV input for generated Locust requests
 

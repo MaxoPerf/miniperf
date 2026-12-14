@@ -40,9 +40,37 @@ With a listening target, `miniperf -n catalog.yml` runs the two requests in orde
 
 The generated POM pins Gatling 3.13.5 and gatling-maven-plugin 4.16.1. Use a Java installation and a populated Maven repository, such as the official Gatling 3.13.5 Maven bundle’s repository and a compatible JDK. The local qualification used Linux x64, OpenJDK 21 and bundled Maven 3.9.9.
 
-The runner invokes Maven in offline mode. It uses `modules.gatling.path`, then `MINIPERF_GATLING_PATH`, then a project-local `mvnw`. Generated, JAR and standalone source runs also accept `mvn` on PATH when the project has no wrapper. Point `path` at a ready-to-run Maven executable or bootstrapped wrapper. Set `modules.gatling.java-home` and `modules.gatling.maven-repository` for installations outside the normal Java and Maven locations. Their environment equivalents are `MINIPERF_GATLING_JAVA_HOME` and `MINIPERF_GATLING_MAVEN_REPOSITORY`.
+The runner invokes Maven in offline mode. For `loadSource: yaml`, set absolute paths in `MINIPERF_GATLING_PATH`, `MINIPERF_GATLING_MAVEN_REPOSITORY` and `MINIPERF_GATLING_JAVA_HOME`. Keep module settings at their defaults.
+
+For the local generator without `loadSource`, MiniPerf uses `modules.gatling.path`, then `MINIPERF_GATLING_PATH`, then a project-local `mvnw`. Generated, JAR and standalone source runs also accept `mvn` on PATH when the project has no wrapper. Point `path` at a ready-to-run Maven executable or bootstrapped wrapper. Set `modules.gatling.java-home` and `modules.gatling.maven-repository` for installations outside the normal Java and Maven locations. Their environment equivalents are `MINIPERF_GATLING_JAVA_HOME` and `MINIPERF_GATLING_MAVEN_REPOSITORY`.
 
 Each generated run compiles under its own temporary directory, removed after finalization. The artifact directory retains the native stdout, stderr and binary results. The user's project POM and sources are separate from the compilation.
+
+## Run a portable request list
+
+Set `loadSource: yaml` on a Gatling execution for fixed iterations and a flat HTTP list. Save `search.yaml` beside [items.csv](../examples/load-lab/items.csv). Start `node examples/load-lab/server.mjs` from the repository root and run `miniperf -n search.yaml` from the directory containing both files.
+
+```yaml
+execution:
+  - executor: gatling
+    scenario: books
+    loadSource: yaml # Generate the portable list.
+    concurrency: 2
+    iterations: 1
+scenarios:
+  books:
+    defaultAddress: http://127.0.0.1:8787
+    dataSources: [items.csv]
+    requests:
+      - /?q=${csv.item}
+      - /?item=${csv.item} # Both requests use the same row.
+```
+
+Check the server for four GETs. Each book appears once under `q` and once under `item`. Use raw public values. MiniPerf encodes the cell and inserts it as the whole query value. For a fixed URL, remove `dataSources` and replace both placeholders with literal titles.
+
+Preview the files with `miniperf project pack search.yaml --json`. See [frozen review and worker offsets](journeys.md#package-generated-gatling-requests) before sharing.
+
+The options below apply when you omit `loadSource`. Use this local mode for Gatling expressions such as `#{item}`, custom feeders, checks and timed schedules. The portable list uses a smaller set of request fields and disables failed-exchange capture.
 
 ## Request and load options
 
@@ -176,7 +204,9 @@ Each extractor accepts a nonempty string `default` for a missing match. With an 
 
 ## Results
 
-Each HTTP request record in a generated simulation contributes one transaction with its native completion timestamp, duration, label and verdict. This makes request failures visible to transaction-based pass/fail criteria. A generated check name identifies authored assertion failures. The pinned native default status check identifies HTTP-code failures and their observed code. Other KO reasons remain observed failures with an unknown class. The log carries overall elapsed time and the first native failure message. It supplies no failed-exchange body or separate connection/first-byte timing. Raw Java simulations continue to report the native request tier.
+For `loadSource: yaml`, inspect the request tier with `miniperf inspect ARTIFACT_DIRECTORY --tier=request --plain`. Each label should have one measurement per scheduled iteration.
+
+With `loadSource` omitted, each HTTP request record in a generated request list contributes one transaction with its native completion timestamp, duration, label and verdict. This makes request failures visible to transaction-based pass/fail criteria. A generated check name identifies authored assertion failures. The pinned native default status check identifies HTTP-code failures and their observed code. Other KO reasons remain observed failures with an unknown class. The log carries overall elapsed time and the first native failure message. It supplies no failed-exchange body or separate connection/first-byte timing. Raw Java simulations continue to report the native request tier.
 
 ## Run a JAR compiled against Gatling 3.9.5
 
@@ -243,7 +273,7 @@ Set `modules.gatling.maven-repository` or `MINIPERF_GATLING_MAVEN_REPOSITORY` to
 
 ## Failed HTTP exchanges
 
-With default capture enabled, generated HTTP scenarios install a private Logback appender for Gatling’s failed request dumps. The saved exchange includes the native label, failure message, HTTP status, and headers. A content assertion can fail on a successful HTTP status. Evidence uses the same error key as the measured failure. Request and response text are retained when their encoding and declared byte length can be verified. An unavailable body or duration stays unavailable. KPI counts come from the simulation log.
+With default capture enabled and `loadSource` omitted, generated HTTP scenarios install a private Logback appender for Gatling’s failed request dumps. The saved exchange includes the native label, failure message, HTTP status, and headers. A content assertion can fail on a successful HTTP status. Evidence uses the same error key as the measured failure. Request and response text are retained when their encoding and declared byte length can be verified. An unavailable body or duration stays unavailable. KPI counts come from the simulation log.
 
 Set `settings.captureErrorBodies: false` to disable the appender. Authored simulations use their existing logging. For generated scenarios, a nonempty `JAVA_OPTS`, an explicit JVM Logback configuration property, or a Logback XML file in the project root or standard Maven resources directories also suppresses injection. A diagnostic identifies that choice.
 

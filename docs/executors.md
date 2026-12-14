@@ -676,6 +676,10 @@ Each user repeats the entire sequence, including indexed extraction and same-ori
 
 Check the request counts with `miniperf inspect ARTIFACT_DIRECTORY --tier=request`. A status mismatch or failed extraction ends the current visit. The failed assertion retains the HTTP response code. With failed-exchange capture enabled, portable Locust omits the query string from the recorded URL to keep extracted IDs out of that field. Response bodies may still contain IDs. Review the evidence before sharing it.
 
+## Run a generated Gatling request list
+
+For a flat list of HTTP requests, choose `executor: gatling`, `loadSource: yaml` and fixed positive `concurrency` and `iterations`. Each user repeats the entire list. An optional adjacent public CSV supplies one row per iteration. See the [local example](gatling-generated.md#run-a-portable-request-list) and [cloud readiness checks](journeys.md#package-generated-gatling-requests). For deterministic API `steps` with extraction, use the export below.
+
 ## Export a portable Gatling API project
 
 Use the same deterministic HTTP source as for JMeter and Locust. The SDK equivalent is `compilePortableGatling(yaml)` from `@maxoperf/miniperf`.

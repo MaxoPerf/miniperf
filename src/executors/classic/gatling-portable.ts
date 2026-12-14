@@ -21,13 +21,26 @@ export async function portableGatling(config:Fields, scenario:Fields, settings:F
       !isDeepStrictEqual(settings.properties,defaults.modules.gatling.properties)))
     throw Error('Portable Gatling requires the default module options');
 
-  const {portableGatlingFiles} = await import('../../journey/api-portable-jmeter.js');
-  const files = portableGatlingFiles(scenario,name,concurrency,iterations);
-  const allowed = ['MiniPerfSimulation.java','MiniPerfCorrelation.java','logback.xml'];
+  let files: Record<string,string>;
+  let ids: Set<string>;
+  const allowed = ['MiniPerfSimulation.java','logback.xml'];
+  if (config['load-source'] === 'yaml') {
+    const {validateGatlingRequests} = await import('../../journey/bundle.js');
+    validateGatlingRequests(scenario,name,concurrency,iterations);
+    const offset = scenario['data-offset'] ?? 0;
+    if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0)
+      throw Error('Gatling data-offset must be a non-negative integer');
+    const {gatlingRequests} = await import('./gatling-requests.js');
+    ({files,ids} = await gatlingRequests(config,scenario,offset));
+    allowed.push('rows.txt');
+  } else {
+    const {portableGatlingFiles} = await import('../../journey/api-portable-jmeter.js');
+    files = portableGatlingFiles(scenario,name,concurrency,iterations);
+    ids = new Set((scenario.steps as {id:string}[]).map(step=>step.id));
+    allowed.push('MiniPerfCorrelation.java');
+  }
   if (!files['MiniPerfSimulation.java'] || Object.keys(files).some(key=>!allowed.includes(key)))
     throw Error('Unexpected portable Gatling files');
-  // The compiler accepts only complete, named, resolved HTTP steps.
-  const ids = new Set((scenario.steps as {id:string}[]).map(step=>step.id));
   const budget = {name,perStep:concurrency*iterations,ids};
 
   // Neither a project-local mvnw nor the source directory's logging, build
@@ -53,6 +66,8 @@ export async function stagePortableGatling(stage:string, files:Record<string,str
   await mkdir(resources);
   const options = {mode:0o600,flag:'wx'};
   await writeFile(join(resources,'gatling.conf'),'gatling.data.enableAnalytics = false\n',options);
+  if (files['rows.txt'] !== undefined)
+    await writeFile(join(resources,'rows.txt'),files['rows.txt'],options);
   // Never dump resolved request URLs, headers or session state on a KO.
   await writeFile(join(resources,'logback-test.xml'),files['logback.xml'] ??
     '<configuration><root level="OFF"/></configuration>\n',options);

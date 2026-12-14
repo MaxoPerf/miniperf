@@ -1652,15 +1652,15 @@ For JMeter, set `includeTimers: true` to include timers in controller duration o
 
 ### Share an origin across requests
 
-In portable generated JMeter, k6 and Locust scenarios, set `defaultAddress` beside `requests` to choose one origin. The example resolves `/api/books` to `http://127.0.0.1:41417/api/books`. Changing the origin moves both requests together. Existing lists of absolute HTTP or HTTPS URLs work without `defaultAddress`.
+In portable generated JMeter, k6, Gatling and Locust scenarios, set `defaultAddress` beside `requests` to choose one origin. The example resolves `/api/books` to `http://127.0.0.1:41417/api/books`. Changing the origin moves both requests together. Existing lists of absolute HTTP or HTTPS URLs work without `defaultAddress`.
 
 - Use a literal lowercase origin such as `https://library.example` or `http://127.0.0.1:41417`. Omit the trailing slash, path, query, fragment and credentials. Put any shared path prefix on each request.
 - Start each path with exactly one slash. An absolute URL must match the configured scheme, host and port. For example, `http://localhost:41417/books/17` uses a different host from the sample origin.
-- With `defaultAddress`, portable projects reject `books/17`, `//other.example/books`, backslashes, fragments, dot segments such as `/books/../admin` and variable substitutions except for CSV query values in [k6](#use-csv-query-values-with-k6) or [Locust](#use-csv-query-values-with-locust). Omit `defaultAddress` from script scenarios.
+- With `defaultAddress`, portable projects reject `books/17`, `//other.example/books`, backslashes, fragments, dot segments such as `/books/../admin` and variable substitutions except for CSV query values in [k6](#use-csv-query-values-with-k6), [Gatling](#package-generated-gatling-requests) or [Locust](#use-csv-query-values-with-locust). Omit `defaultAddress` from script scenarios.
 
 ### Set headers for a request list
 
-Generated JMeter, Locust and k6 lists accept `headers` on the scenario and on individual requests. A request overrides a matching name regardless of case for that request alone. Here both requests send `X-Edition: paperback`. The first sends `X-Reader: demo` and the second sends `x-reader: detail`.
+Generated JMeter, Locust, Gatling and k6 lists accept `headers` on the scenario and on individual requests. A request overrides a matching name regardless of case for that request alone. Here both requests send `X-Edition: paperback`. The first sends `X-Reader: demo` and the second sends `x-reader: detail`.
 
 Use public literal strings only. Anyone with the bundle can read the values. Keep names unique within each map, including case variants. Omit credentials, cookies, variable substitutions, leading whitespace and line breaks.
 
@@ -1763,7 +1763,7 @@ scenarios:
         label: Find book
 ```
 
-A JMeter mapping accepts `path`, string `delimiter` and `variableNames`, and booleans `loop`, `quoted` and `randomOrder`. See [JMeter CSV options](jmeter-csv.md). To substitute a column in the URL, keep the origin literal and omit `defaultAddress`. A portable JMeter plan with `defaultAddress` requires literal request URLs. Generated [k6](#use-csv-query-values-with-k6) and [Locust](#use-csv-query-values-with-locust) request lists accept one CSV filename under `dataSources` for query values.
+A JMeter mapping accepts `path`, string `delimiter` and `variableNames`, and booleans `loop`, `quoted` and `randomOrder`. See [JMeter CSV options](jmeter-csv.md). To substitute a column in the URL, keep the origin literal and omit `defaultAddress`. A portable JMeter plan with `defaultAddress` requires literal request URLs. Generated [k6](#use-csv-query-values-with-k6), [Gatling](#package-generated-gatling-requests) and [Locust](#use-csv-query-values-with-locust) request lists accept one CSV filename under `dataSources` for query values.
 
 ### Review file paths and worker behavior
 
@@ -1883,6 +1883,32 @@ console.table(workers.map(({ index, users }) => ({ index, users })));
 ```
 
 To run in a development MaxoPerf installation with distributed load support, replace both loopback targets, review the new revision and [upload the project](#exchange-projects-with-maxoperf). Use `--workers 2` at registration. The CLI requests a synchronized start. A certified distributed worker image is required. Review the five users and the traffic budget before confirming. The worker applies the YAML schedule to k6. Keep the schedule in YAML and omit competing schedule options from the script. This path does not support runtime AI or live pause.
+
+## Package generated Gatling requests
+
+Start with the [two-user Gatling example](gatling-generated.md#run-a-portable-request-list). Its `search.yaml` and `items.csv` are the entire project. Run the first command from their directory and substitute the returned hash for `REVISION`. Pick a new archive filename.
+
+```sh
+miniperf project pack search.yaml --json
+miniperf project pack search.yaml --revision REVISION --output search.json
+miniperf project inspect search.json --revision REVISION --frozen --workers 1 --json
+miniperf project inspect search.json --revision REVISION --frozen --workers 2 --json
+```
+
+Expect `plan.gatlingCsv: true` for CSV input. The preview reads the frozen files without starting Gatling.
+
+| Workers | User assignment | Iterations per worker | Starting row offsets |
+| --- | --- | --- | --- |
+| 1 | Both users together | 2 | 0 |
+| 2 | One user each | 1 | 0 and 1 |
+
+A worker starts at the number of users assigned to earlier workers multiplied by `iterations`. It reuses one row for all requests in an iteration and wraps at the end of the file. The [four-row walkthrough](../site/guides/gatling.md#pack-a-generated-gatling-request-list) shows how the offsets change with two iterations per user.
+
+- Set `executor: gatling` and `loadSource: yaml`. Choose 1–10,000 users and a positive integer iteration count. Their product must be at most 2,147,483,647. Omit timing, live control, execution overrides and scripts.
+- Use a flat `requests` list of URL strings or mappings with `url` and optional `method`, `label`, `headers` and string `body`. Choose GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Keep labels unique, including defaults such as `request-1` for the first item. Omit assertions and transaction groups.
+- For CSV, set scenario `dataSources: [items.csv]` and use a whole query value such as `?item=${csv.item}`. Include one adjacent public UTF-8 CSV with unique ASCII identifier headers. Keep data raw for URL encoding. Leave out `files`, feeder mappings, native expressions and custom offsets.
+
+Before [upload](#exchange-projects-with-maxoperf), replace loopback with an authorized reachable origin, test the change and review the new revision. For [registration](#register-and-launch-a-managed-revision), confirm that the MaxoPerf version and worker image support generated Gatling requests and the selected CSV profile. Keep failed-exchange capture off. Check the region, worker count and request budget before approving launch. Successful local inspection cannot establish hosted availability.
 
 ## Package a generated Locust request list
 
@@ -2108,7 +2134,7 @@ Changing the destination, revision, test, output, budget or key invalidates the 
 
 ### Register and launch a managed revision
 
-These commands require a MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with one managed region. A matching deployment can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys. The only supported project tools are [approved fixed resource reads](#approve-fixed-mcp-resource-reads). For [generated Locust requests](#package-a-generated-locust-request-list) and [JMeter terminal sessions](#package-a-jmeter-terminal-session), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
+These commands require a MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. Choose a frozen project with one managed region. A matching deployment can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys. The only supported project tools are [approved fixed resource reads](#approve-fixed-mcp-resource-reads). For [generated Locust requests](#package-a-generated-locust-request-list), [generated Gatling requests](#package-generated-gatling-requests) and [JMeter terminal sessions](#package-a-jmeter-terminal-session), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.
 
 | Managed workload | [Public values](#register-public-environment-values) | [Workspace tunnels](#register-workspace-tunnels) | [Workspace secrets](#register-workspace-secrets) |
 | --- | --- | --- | --- |

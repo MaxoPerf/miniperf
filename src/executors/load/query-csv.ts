@@ -4,7 +4,7 @@ import {constants} from 'node:fs';
 import {parseCsvRows} from '../../csv.js';
 import {privateField} from '../../journey/api-native-payload.js';
 
-type Engine = 'Locust' | 'k6';
+export type Engine = 'Locust' | 'k6' | 'Gatling';
 
 function invalid(engine:Engine):never {
   throw Error('Invalid '+engine+' CSV. Use one adjacent .csv with unique public column names, equal row widths and whole query values such as ?q=${csv.title}.');
