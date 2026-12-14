@@ -1,4 +1,4 @@
-import {locustCsv} from './locust-csv.js';
+import {queryCsv} from './query-csv.js';
 import {requestLeaves} from './transaction-requests.js';
 import {readFile,stat} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -113,7 +113,7 @@ export async function locustPlan(config:Fields,scenario:Fields,project:string){
       allow_redirects:flag(req['follow-redirects']??scenario['follow-redirects'],true,'follow-redirects')},
       delay:durationMs(req['think-time']??scenario['think-time'])/1000,checks:assertions(req.assert)});
   }
-  const csv=await locustCsv(scenario,requests.map(step=>step.args.url),project);
+  const csv=await queryCsv(scenario,requests.map(step=>step.args.url),project);
   return {args,limit,requests,csv};
 }
 

@@ -246,14 +246,14 @@ Choose `script` or `requests` for standard workloads. Portable JMeter, Locust an
 | `storeCache`, `storeCookie`, `useDnsCacheMgr` | JMeter root HTTP session managers, all off by default. Cache clears each iteration. Cookies persist across iterations. Gatling supports `storeCache` and enables caching by default. |
 | `variables`, `properties` | JMeter initializes thread variables from scalar values. Properties configure the engine separately. Keep native property names literal. |
 | `dataSources` | List of input files or source mappings. CSV options and assignment depend on the engine. |
-| `dataOffset` | Local generated Locust scenario with CSV only. Zero-based starting position. Defaults to 0. |
+| `dataOffset` | Local generated k6 or Locust scenario with CSV only. Zero-based starting position. Defaults to 0. |
 | `protocol` | Generated JMeter defaults to HTTP. MQTT, gRPC and registered RTE handlers use their own sampler fields and prerequisites. |
 | `forceParentSample` | JMeter transaction default, false. An individual transaction may override it. |
 | `reportGranularity`, `reportExcludePrefix` | Playwright measurement selection and step filtering. Granularity accepts `auto`, `test`, `step` or `step-leaf`. |
 
 ## HTTP request fields
 
-Generated k6 accepts only `requests`, `defaultAddress` and `headers` at scenario level. Use the first five fields below for a leaf that also works with generated JMeter and Locust. Keep native request keys such as `think-time` in their exact spelling.
+Generated k6 accepts `requests`, `defaultAddress` and `headers` at scenario level, plus `dataSources` and a local `dataOffset` for CSV input. Use the first five fields below for a leaf that also works with generated JMeter and Locust. Keep native request keys such as `think-time` in their exact spelling.
 
 | Request key | Use |
 | --- | --- |
@@ -300,20 +300,26 @@ For JMeter extractors, `default` falls back to `NOT_FOUND`. Regex uses `regexp`,
 
 For JMeter CSV, use `dataSources` entries with `path`, optional `delimiter`, comma-separated `variableNames`, `quoted`, `loop` and `randomOrder`. Without explicit names the first row supplies them. A shared cursor allocates one row per thread iteration. Looping defaults on for load mode and off for functional mode. With `loop: false`, an exhausted file can stop a thread before its iteration budget. Random order needs the native plugin.
 
-## CSV input for generated Locust requests
+## CSV input for generated request lists
 
-Use scenario `dataSources: [books.csv]` or `data-sources: [books.csv]` with a `requests` list. See the [catalog walkthrough](guide-locust.html#search-a-catalog-with-one-csv-row-per-request).
+For k6 or Locust, use scenario `dataSources: [books.csv]` or `data-sources: [books.csv]` beside `requests`. Each worker selects a zero-based row index using `(offset + i) % rowCount`. The two engines count `i` differently.
 
 | Field | Rules |
 | --- | --- |
 | File | One regular `.csv` file beside the YAML. UTF-8 with an optional BOM, comma separator, equal row widths. Skip blank lines. Local file limit 16 MiB. |
 | Size | 1–100,000 data rows. At most 1,000,000 cells including the header. |
 | Headers | Unique case-sensitive ASCII identifiers. Start with a letter or underscore, then use letters, digits or underscores. Exclude private names such as `email`, `phone` and `auth`, plus `constructor`, `prototype` and `__proto__`. |
-| URL | Use at least one column. Each reference must fill a public query value, for example `/search?q=${csv.title}` under `defaultAddress`. Match header case exactly. MiniPerf encodes raw cells. Keep references out of paths, query names, labels, headers and bodies. |
+| URL | Use at least one column and keep all query names public. Each reference must fill a whole query value, for example `/search?q=${csv.title}` under `defaultAddress`. Match header case exactly. MiniPerf encodes raw cells. Keep references out of paths, query names, labels, headers and bodies. |
 | Local offset | `dataOffset` or `data-offset` accepts a nonnegative safe integer. Omit both when packing a portable project. |
-| Restrictions | Local CSV runs disable failed-exchange capture and retain request observations. Managed runs reject `captureErrorBodies: true`. Omit Locust master mode and recording proxies. Keep the CSV public. The package includes the entire file. |
+| Restrictions | Local CSV runs disable failed-exchange capture and retain request observations. Managed runs reject `captureErrorBodies: true`. Omit recording proxies. Keep the CSV public. The package includes the entire file. |
 
-All users on one worker share the cursor. Each client request takes one row, even if it uses several columns. For zero-based request number `i`, the row index is `(offset + i) % rowCount`. Managed workers start at contiguous offsets based on the preceding workers’ request budgets. Row reuse begins when the cursor wraps.
+### CSV input for generated k6 requests
+
+Use `loadSource: yaml` on the execution, plus positive integer `concurrency` and `iterations`. Leave out `files`, durations, ramp, throughput, live control, cohort control and `modules.k6.cmdline`. Clear native scheduling variables such as `K6_ITERATIONS`. MiniPerf removes `K6_*` environment settings from the CSV runner. Users on each worker share a budget of `concurrency × iterations`. Here `i` is the worker’s iteration number starting at zero. Every request in one iteration uses the same row. Managed offsets count preceding workers’ iterations. See the [two-request example](guide-k6.html#use-one-csv-row-per-k6-iteration).
+
+### CSV input for generated Locust requests
+
+Omit Locust master mode. Here `i` counts client requests across all users on a worker, starting at zero. Each request consumes one row, even if it uses several columns. Managed offsets count preceding workers’ request budgets. See the [catalog walkthrough](guide-locust.html#search-a-catalog-with-one-csv-row-per-request).
 
 ## Portable JMeter API projects
 

@@ -37,7 +37,8 @@ import { resolveLoadPython } from '../prerequisites/load-python.js';
 import { grpcCompilerBundled } from './load/jmeter-grpc.js';
 import { downloadsDisabled, resolveNativeTool } from '../native-tools.js';
 import { pythonEvidence } from './load/python-evidence.js';
-import { parseRequests as requests, type HttpRequest as Request } from './load/http-requests.js';
+import {k6CsvScript,k6Requests as requests} from './load/k6-csv.js';
+import { type HttpRequest as Request } from './load/http-requests.js';
 import { escapeJmx, jmeterHandlerNames, prepareJmeterRequestTree } from './jmeter-dsl.js';
 import { K6Results, portableK6Header, perUserK6Header } from './load/k6-results.js';
 import { k6GeneratedIterations, k6NativeShortcuts } from './load/k6-shortcuts.js';
@@ -181,7 +182,7 @@ class NativeLoad implements LifecycleInstance {
   private maxControlVUs?: number;
   private locustArgs:string[]=[];
   private locustLimit=0;
-  private locustCsv?:string;
+  private csvInput?:string;
   private workers?:LocustWorkers;
   private managedLocust=false;
   private readonly locustPartition=randomUUID();
@@ -284,6 +285,14 @@ class NativeLoad implements LifecycleInstance {
     if (typeof selected !== 'string' || !selected) throw new Error(`Invalid ${this.id} executable path`);
     this.binary = selected;
     const script = scenario.script;
+    const k6Csv=this.id==='k6'&&scenario['data-sources']!==undefined;
+    if(k6Csv){
+      if(this.config['load-source']!=='yaml')throw Error('k6 CSV requires load-source: yaml');
+      if(script!==undefined||this.k6Args.length||['hold-for','ramp-up','throughput','live-control','steps','files'].some(k=>this.config[k]!==undefined))
+        throw Error('k6 CSV requires fixed generated iterations without scripts, live control or cmdline overrides');
+      if(this.config.captureErrorBodies===true&&process.env.MAXOPERF_RUN_ID)
+        throw Error('Managed k6 CSV cannot use captureErrorBodies');
+    }
     if(this.id==='k6'&&this.config.files!==undefined){
       const files=this.config.files;
       if(typeof script!=='string'||!Array.isArray(files)||!files.length)
@@ -352,7 +361,7 @@ class NativeLoad implements LifecycleInstance {
           await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:'locust',
             message:'Locust CSV disables failed-exchange capture to keep row values private. Request observations remain enabled.'});
         }
-        this.locustCsv=JSON.stringify(plan.csv);
+        this.csvInput=JSON.stringify(plan.csv);
       }
       this.locustArgs=plan.args;
       this.locustLimit=plan.limit;
@@ -439,7 +448,17 @@ class NativeLoad implements LifecycleInstance {
       : urlProfile?.feedback ? 1 : integer(this.config.concurrency,1,'concurrency');
     const iterations = k6Iterations ?? integer(this.config.iterations,1,'iterations');
     this.script = join(this.dir, this.id === 'k6' ? 'generated.js' : 'generated.jmx');
-    if (this.id === 'k6') {
+    if(k6Csv){
+      const project=typeof this.config.projectDir==='string'?this.config.projectDir:this.owner.provenance?.source??process.cwd();
+      this.csvInput=await k6CsvScript(scenario,project,concurrency,iterations);
+      if(this.config.captureErrorBodies===true)await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:'k6',
+        message:'k6 CSV disables failed-exchange capture to keep row values private. Request observations remain enabled.'});
+      // User config, URL and error tags can persist expanded query strings.
+      const config=join(this.dir,'k6-config.json');
+      await writeFile(config,'{}',{mode:0o600,flag:'wx'});
+      this.k6Args.push('--config',config,'--address','','--no-summary','--system-tags','method,status,scenario,expected_response,name');
+      this.script='-';
+    } else if (this.id === 'k6') {
       await writeFile(this.script, k6Script(requests(scenario),concurrency,iterations,this.config['hold-for'],this.config.captureErrorBodies === true,this.maxControlVUs));
     } else {
       const searchPaths = this.config.fileSearchPaths ?? [];
@@ -471,7 +490,7 @@ class NativeLoad implements LifecycleInstance {
   }
   private async prepareLocustHook() {
     this.managedLocust=Boolean(process.env.MAXOPERF_RUN_ID);
-    if(!this.locustCsv&&this.config.captureErrorBodies===true)await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
+    if(!this.csvInput&&this.config.captureErrorBodies===true)await writeFile(join(this.dir,'miniperf_python_evidence.py'),pythonEvidence,{mode:0o600});
     await writeFile(join(this.dir,'miniperf_locust.py'),(this.locustControl?.preamble??'')+locustHook,{mode:0o600});
   }
   private async prepareJmeterPlugins(generatedTree:string, settings:Obj, required:readonly JmeterPluginFile[]=[], plan=generatedTree) {
@@ -527,34 +546,38 @@ class NativeLoad implements LifecycleInstance {
       const projectDir=typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd();
       const cwd=this.native ? projectDir : this.dir;
       let env=recordingEnvironment(context,this.nativeEnv);
+      if(this.csvInput&&recordingProxy in context)throw Error(this.id+' CSV cannot use a recording proxy');
+      if(this.csvInput&&this.id==='k6'){
+        env={...env};
+        for(const key of Object.keys(env))if(/^K6_/i.test(key))delete env[key];
+      }
       if (this.id === 'molotov' || this.id === 'locust') {
-        if(this.locustCsv&&recordingProxy in context)throw Error('Locust CSV cannot use a recording proxy');
         const base=await pythonChildEnvironment(this.binary,cwd,{...process.env,...this.executionEnv},context.signal);
-        if(this.locustCsv){
+        if(this.csvInput){
           // The generated task already runs in a fresh directory. Do not let
           // ~/.locust.conf or LOCUST_LOGFILE persist expanded CSV query values.
           for(const key of Object.keys(base))if(/^LOCUST_/i.test(key))delete base[key];
           base.HOME=cwd;
           base.USERPROFILE=cwd;
         }
-        env={...recordingEnvironment(context,base), ...this.locustControl?.env, MINIPERF_NATIVE_CAPTURE:!this.locustCsv&&this.config.captureErrorBodies === true ? '1' : '0',
-          MINIPERF_LOCUST_CSV:this.locustCsv?'1':'0',
+        env={...recordingEnvironment(context,base), ...this.locustControl?.env, MINIPERF_NATIVE_CAPTURE:!this.csvInput&&this.config.captureErrorBodies === true ? '1' : '0',
+          MINIPERF_LOCUST_CSV:this.csvInput?'1':'0',
           MINIPERF_LOCUST_PORTABLE:this.portableLoad?'1':'0', MINIPERF_LOCUST_MASTER:this.workers?'1':'0',
           ...(this.workers&&{LOCUST_MASTER_BIND_HOST:base.LOCUST_MASTER_BIND_HOST??'127.0.0.1',LOCUST_EXPECT_WORKERS_MAX_WAIT:base.LOCUST_EXPECT_WORKERS_MAX_WAIT??'60'}),
           MINIPERF_MOLOTOV_REPORT:this.samplePath, MINIPERF_LOCUST_REPORT:this.samplePath, MINIPERF_LOCUST_LIMIT:String(this.locustLimit), MINIPERF_LOCUST_SCRIPT:this.script,
           PYTHONPATH:[this.dir,base.PYTHONPATH].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')};
       }
       context.signal.throwIfAborted();
-      // Pass rows only through the child pipe. Locust's own diagnostics can
+      // Pass rows only through the child pipe. Native diagnostics can
       // include expanded URLs, so retain only the sanitized listener events.
       this.child = spawn(this.binary,[...prefixArgs,...args],{cwd,env:nativeChildEnvironment(env),
-        stdio:this.locustCsv?['pipe','ignore','ignore']:['ignore',out,err],detached:process.platform !== 'win32'});
+        stdio:this.csvInput?['pipe','ignore','ignore']:['ignore',out,err],detached:process.platform !== 'win32'});
       this.child.once('error', error => { this.childError = error; });
       this.child.once('close', (code, signal) => { this.code=code; this.signalName=signal; this.done=true; });
-      if(this.locustCsv){
+      if(this.csvInput){
         const stream=this.child.stdin!;
-        stream.on('error',()=>{this.childError=Error('Locust CSV input failed');});
-        stream.end(this.locustCsv);
+        stream.on('error',()=>{this.childError=Error(this.id+' CSV input failed');});
+        stream.end(this.csvInput);
       }
     } finally { closeSync(out); closeSync(err); }
     if (this.locustControl) {
@@ -678,7 +701,7 @@ class NativeLoad implements LifecycleInstance {
     }
   }
   private async finishEvidence(context:LifecycleContext, final:boolean):Promise<void> {
-    if (!this.evidenceDrained && this.id === 'k6' && !this.native && this.config.captureErrorBodies === true) { await this.k6Evidence(context,final); if (final) this.evidenceDrained=true; }
+    if (!this.csvInput && !this.evidenceDrained && this.id === 'k6' && !this.native && this.config.captureErrorBodies === true) { await this.k6Evidence(context,final); if (final) this.evidenceDrained=true; }
   }
   private async drain(context: LifecycleContext, final: boolean): Promise<void> {
     let file;
@@ -754,7 +777,7 @@ class NativeLoad implements LifecycleInstance {
         if (this.id === 'molotov' || this.id === 'locust') {
           if(this.workers){this.observationCount+=this.workers.add(event);continue;}
           if (event.kind === 'exchange') {
-            if(this.locustCsv)throw Error('Unexpected Locust CSV exchange');
+            if(this.csvInput)throw Error('Unexpected Locust CSV exchange');
             if (this.config.captureErrorBodies === true) {
               const decode = (body: {prefix:string; length:number} | null) => body === null ? null : Buffer.from(body.prefix,'base64');
               // Both Python hooks capture HTTP requests. Molotov scenario failures have their own transaction records.

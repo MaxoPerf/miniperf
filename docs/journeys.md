@@ -1614,7 +1614,13 @@ scenarios:
 
 **Check the load before running.** Portable generated k6 requires `loadSource: yaml` on the execution and positive integer `concurrency` and `iterations`. Three users share 3 × 4 = 12 iterations. Each iteration calls both endpoints, giving 24 requests against this fixture. Omitting `loadSource` keeps the older local budget of four iterations total and prevents packing. See [k6 scheduling](executors.md#count-generated-k6-requests).
 
-For portable generated k6, use a URL string for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials, substitutions and execution `env`. For an authored k6 script, put `script` in the scenario. Its execution may omit `loadSource` or set it to `yaml`. Declare [CSV inputs](#package-csv-inputs-for-k6-and-jmeter) explicitly.
+For portable generated k6, use a URL string for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials and execution `env`. Limit substitutions to the CSV query values below. For an authored k6 script, put `script` in the scenario. Its execution may omit `loadSource` or set it to `yaml`. Declare [CSV inputs](#package-csv-inputs-for-k6-and-jmeter) explicitly.
+
+### Use CSV query values with k6
+
+For a generated `requests` list, put `dataSources: [books.csv]` or `data-sources: [books.csv]` on the scenario. Keep `loadSource: yaml` on the execution. Omit `files`, live control and error body capture. Use one adjacent public UTF-8 CSV and fill a whole query value such as `?q=${csv.title}`. [Try two requests per row](executors.md#reuse-one-csv-row-across-generated-k6-requests).
+
+All requests in an iteration read the same row. The next iteration advances one row and wraps at the end of the file. Omit the local `dataOffset` when packing. Managed workers receive consecutive offsets based on their iteration budgets. For example, two workers with three iterations and two requests per iteration start at offsets 0 and 3. Each sends six requests. Review the full CSV and target before approving the revision. Frozen inspection reports `plan.k6Csv: true`. If a Locust execution uses the same CSV, expect one copy in the package and both `plan.k6Csv` and `plan.locustCsv` set to true. Each engine advances independently.
 
 ### Group requests in portable load tests
 
@@ -1650,7 +1656,7 @@ In portable generated JMeter, k6 and Locust scenarios, set `defaultAddress` besi
 
 - Use a literal lowercase origin such as `https://library.example` or `http://127.0.0.1:41417`. Omit the trailing slash, path, query, fragment and credentials. Put any shared path prefix on each request.
 - Start each path with exactly one slash. An absolute URL must match the configured scheme, host and port. For example, `http://localhost:41417/books/17` uses a different host from the sample origin.
-- With `defaultAddress`, portable projects reject `books/17`, `//other.example/books`, backslashes, fragments, dot segments such as `/books/../admin` and variable substitutions except for [Locust CSV query values](#use-csv-query-values-with-locust). Omit `defaultAddress` from script scenarios.
+- With `defaultAddress`, portable projects reject `books/17`, `//other.example/books`, backslashes, fragments, dot segments such as `/books/../admin` and variable substitutions except for CSV query values in [k6](#use-csv-query-values-with-k6) or [Locust](#use-csv-query-values-with-locust). Omit `defaultAddress` from script scenarios.
 
 ### Set headers for a request list
 
@@ -1757,7 +1763,7 @@ scenarios:
         label: Find book
 ```
 
-A JMeter mapping accepts `path`, string `delimiter` and `variableNames`, and booleans `loop`, `quoted` and `randomOrder`. See [JMeter CSV options](jmeter-csv.md). To substitute a column in the URL, keep the origin literal and omit `defaultAddress`. A portable JMeter plan with `defaultAddress` requires literal request URLs. Generated k6 request lists exclude CSV inputs. For generated Locust, see [CSV query values](#use-csv-query-values-with-locust).
+A JMeter mapping accepts `path`, string `delimiter` and `variableNames`, and booleans `loop`, `quoted` and `randomOrder`. See [JMeter CSV options](jmeter-csv.md). To substitute a column in the URL, keep the origin literal and omit `defaultAddress`. A portable JMeter plan with `defaultAddress` requires literal request URLs. Generated [k6](#use-csv-query-values-with-k6) and [Locust](#use-csv-query-values-with-locust) request lists accept one CSV filename under `dataSources` for query values.
 
 ### Review file paths and worker behavior
 

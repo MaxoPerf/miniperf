@@ -434,6 +434,30 @@ Existing local generated workloads keep their global iteration budget. Check the
 
 For generated requests, `load-source: yaml` requires explicit positive integers for both counts. Remove `hold-for`, `ramp-up`, `throughput`, `steps`, `live-control` and `cohort-control`. Clear competing native schedules in `modules.k6.cmdline` and the environment, including `K6_VUS`, `K6_ITERATIONS`, `K6_DURATION` and `K6_CONFIG`, before retrying.
 
+### Reuse one CSV row across generated k6 requests
+
+Start `node examples/load-lab/server.mjs` from the repository root. In another terminal, save `lookup.yaml` beside [items.csv](../examples/load-lab/items.csv) and run `miniperf -n lookup.yaml` from that directory.
+
+```yaml
+execution:
+  - executor: k6
+    scenario: books
+    loadSource: yaml # Use a fixed iteration budget.
+    concurrency: 1
+    iterations: 2
+scenarios:
+  books:
+    defaultAddress: http://127.0.0.1:8787
+    dataSources: [items.csv]
+    requests:
+      - /?q=${csv.item}
+      - /?item=${csv.item} # Same row as the search above.
+```
+
+Check the server log for two requests with `atlas`, then two with `novel`. Generated k6 selects a row once per iteration across the worker’s users. The index wraps after the last row. To start locally with `novel`, set `dataOffset: 1` beside `dataSources`. Remove the offset before [packing the project](journeys.md#package-generated-k6-requests).
+
+Use one adjacent public CSV with unique ASCII identifier headers. Keep the placeholder as a whole query value and let MiniPerf encode the raw cell. Leave live control and failed response body capture off. For example, the raw cell `C++` arrives as `?q=C%2B%2B` and `Maps & Trails` arrives as `?q=Maps%20%26%20Trails`.
+
 ## k6 HTTP metrics
 
 A nonzero k6 exit fails the run after MiniPerf drains observations. Look for the native exit code and artifact directory in the error message. A failed HTTP response can still appear in a successful process. Set thresholds or failure criteria to enforce your policy.

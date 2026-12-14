@@ -181,7 +181,7 @@ function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv, artif
       if (isMapping(scenario) && Array.isArray(scenario.steps)) literals.add(scenario.steps);
     }
   }
-  // Only generated Locust URLs reserve CSV row references. Resolve the
+  // Generated Locust and k6 URLs reserve CSV row references. Resolve the
   // execution after aliases and overrides, including inline scenarios.
   const csvRequests = new WeakSet<object>();
   const ordinaryRequests = new WeakSet<object>();
@@ -199,17 +199,18 @@ function expandEnvironment(config: Mapping, processEnv: NodeJS.ProcessEnv, artif
     const module = isMapping(config.modules) ? config.modules[id] : undefined;
     const cls = isMapping(module) && typeof module.class === 'string' ? expand(module.class) : id;
     const executor = builtinClasses[cls] ?? cls;
-    (executor === 'locust' ? csvRequests : ordinaryRequests).add(scenario.requests);
+    const usesCsv = executor === 'locust' || executor === 'k6';
+    (usesCsv ? csvRequests : ordinaryRequests).add(scenario.requests);
   }
-  const walk = (value: unknown, csv?: 'locust' | 'shared'): unknown => {
+  const walk = (value: unknown, csv?: 'generated' | 'shared'): unknown => {
     if (typeof value === 'string') {
       const result = expand(value, !!csv);
-      if (csv === 'shared' && result !== expand(value)) throw Error('Conflicting CSV URL expansion in a shared Locust scenario');
+      if (csv === 'shared' && result !== expand(value)) throw Error('Conflicting CSV URL expansion in a shared scenario');
       return result;
     }
     if (Array.isArray(value)) {
       if (literals.has(value)) return value;
-      if (csvRequests.has(value)) csv = ordinaryRequests.has(value) ? 'shared' : 'locust';
+      if (csvRequests.has(value)) csv = ordinaryRequests.has(value) ? 'shared' : 'generated';
       return value.map(item => walk(item, csv));
     }
     if (isMapping(value)) for (const key of Object.keys(value)) {
