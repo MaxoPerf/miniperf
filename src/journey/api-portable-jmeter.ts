@@ -1,6 +1,7 @@
 import { isDeepStrictEqual, types } from 'node:util';
 import { parse, stringify } from 'yaml';
 import { redactEvidenceText } from '../evidence.js';
+import { gatlingApiExport } from '../executors/load/gatling-api-export.js';
 import { jmeterApiExport } from '../executors/load/jmeter-api-export.js';
 import { locustApiExport } from '../executors/load/locust-api-export.js';
 import { redactResultText } from '../ldjson.js';
@@ -10,6 +11,7 @@ import { checkContent } from './bundle.js';
 const limit = 16 * 1024 * 1024;
 
 const engines = {
+  gatling: {label: 'Gatling', emit: gatlingApiExport},
   jmeter: {label: 'JMeter', emit: jmeterApiExport},
   locust: {label: 'Locust', emit: locustApiExport},
 };
@@ -108,12 +110,20 @@ function compilePortable(executor: Executor, yaml: string) {
   return {files, steps: [], summary, plan};
 }
 
+export function portableGatlingFiles(scenario: unknown, name: string, users: number, iterations: number) {
+  return portableFiles('gatling', scenario, name, users, iterations);
+}
+
 export function portableJmeterFiles(scenario: unknown, name: string, users: number, iterations: number) {
   return portableFiles('jmeter', scenario, name, users, iterations);
 }
 
 export function portableLocustFiles(scenario: unknown, name: string, users: number, iterations: number) {
   return portableFiles('locust', scenario, name, users, iterations);
+}
+
+export function compilePortableGatling(yaml: string) {
+  return compilePortable('gatling', yaml);
 }
 
 export function compilePortableJmeter(yaml: string) {

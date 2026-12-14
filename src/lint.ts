@@ -53,7 +53,7 @@ export function lintConfig(config: unknown): LintResult {
   };
   const replayNames=new Set<string>();
   const otherNames=new Set<string>();
-  const portable = new Map<Mapping,'locust'|'jmeter'>();
+  const portable = new Map<Mapping,'locust'|'jmeter'|'gatling'>();
   const checkScenario = (path: LintPath, scenario: Mapping) => {
     if (portable.has(scenario)) {
       if (Object.keys(scenario).length!==1 || !Array.isArray(scenario.steps) || !scenario.steps.length)

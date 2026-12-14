@@ -276,6 +276,44 @@ With Locust installed and the same modified store running, use `miniperf -n load
 
 For MaxoPerf, repeat the target and revision checks above with `load-locust/load.yaml`. Verify that the deployment supports portable Locust steps before registration. For a direct Python export or runtime AI assertions, omit `--portable` and follow the native instructions above.
 
+## Package the same test for Gatling
+
+Use the JMeter example’s `reviewed.yaml` unchanged. The portable export writes one `load.yaml` with the resolved requests, indexed extraction and same-origin query. These commands work offline.
+
+```sh
+miniperf plan reviewed.yaml --executor gatling --portable
+miniperf compile reviewed.yaml --executor gatling --portable --output load-gatling
+cat load-gatling/load.yaml
+miniperf project pack load-gatling/load.yaml --json
+```
+
+With the SDK installed locally, compare the CLI and SDK output before running.
+
+```sh
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {compilePortableGatling} from '@maxoperf/miniperf';
+
+const yaml = await readFile('reviewed.yaml', 'utf8');
+const {files, summary} = compilePortableGatling(yaml);
+assert.deepEqual(Object.keys(files), ['load.yaml']);
+assert.equal(files['load.yaml'], await readFile('load-gatling/load.yaml', 'utf8'));
+console.log(summary.requests, 'planned requests');
+JS
+```
+
+For local execution, start the modified store from the [array correlation exercise](#correlation). Use a trusted JDK with `javac` and an already bootstrapped Maven wrapper with its populated offline repository. For example, set `GATLING_HOME` to an absolute path to the Gatling 3.13.5 Maven bundle and `JAVA_HOME` to a JDK 21 installation.
+
+```sh
+export MINIPERF_GATLING_PATH="${GATLING_HOME:?Set GATLING_HOME}/mvnw"
+export MINIPERF_GATLING_MAVEN_REPOSITORY="$GATLING_HOME/.m2/repository"
+export MINIPERF_GATLING_JAVA_HOME="${JAVA_HOME:?Set JAVA_HOME}"
+miniperf -n load-gatling/load.yaml
+```
+
+MiniPerf generates the Java simulation and correlation helper locally. Two users repeat the two requests three times each, for a budget of 12 requests. Keep the fixed schedule free of overrides. Edit the source and recompile to change it. For direct Java export or runtime AI assertions, omit `--portable`. A successful package check establishes local validity only.
+
 ## Package a deterministic k6 test
 
 Use `generated/reviewed.yaml` from the HTTP instruction example. The portable export puts the load schedule in `load.yaml` and embeds the correlation helper in `main.js` when needed. Keep both files together.

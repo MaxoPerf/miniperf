@@ -526,6 +526,19 @@ Each user repeats the entire sequence, including indexed extraction and same-ori
 
 Check the request counts with `miniperf inspect ARTIFACT_DIRECTORY --tier=request`. A status mismatch or failed extraction ends the current visit. The failed assertion retains the HTTP response code. With failed-exchange capture enabled, portable Locust omits the query string from the recorded URL to keep extracted IDs out of that field. Response bodies may still contain IDs. Review the evidence before sharing it.
 
+## Export a portable Gatling API project
+
+Use the same deterministic HTTP source as for JMeter and Locust. The SDK equivalent is `compilePortableGatling(yaml)` from `@maxoperf/miniperf`.
+
+```sh
+miniperf compile reviewed.yaml --executor gatling --portable --output load-gatling
+miniperf project pack load-gatling/load.yaml --json
+```
+
+The single `load.yaml` preserves resolved request steps, indexed JSON extraction and same-origin query reuse. Each user repeats the entire sequence. Use fixed user and iteration counts without overrides. Change the source and regenerate the file to adjust the schedule.
+
+For local execution, point `MINIPERF_GATLING_PATH` at a trusted, bootstrapped Maven executable, `MINIPERF_GATLING_MAVEN_REPOSITORY` at the populated offline repository and `MINIPERF_GATLING_JAVA_HOME` at a full JDK. Use absolute paths. See [Gatling setup](gatling-generated.md). Review the target, then run `miniperf -n load-gatling/load.yaml`. MiniPerf generates Java locally. Portable Gatling reports request outcomes without failed-exchange bodies. Omit `--portable` for direct Java export. Local packaging does not verify managed execution support.
+
 ## Run a plan on JMeter servers
 
 Use `distributed` with an existing group of JMeter servers. Each server runs the whole plan. With two servers, one thread and one iteration, the target should receive two requests.

@@ -22,5 +22,6 @@ export async function compilePortableApi(yaml:string,executor:string){
   if(executor==='k6')return (await import('./api-portable-k6.js')).compilePortableK6(yaml);
   if(executor==='jmeter')return (await import('./api-portable-jmeter.js')).compilePortableJmeter(yaml);
   if(executor==='locust')return (await import('./api-portable-jmeter.js')).compilePortableLocust(yaml);
-  throw Error('Use portable with executor k6, jmeter or locust.');
+  if(executor==='gatling')return (await import('./api-portable-jmeter.js')).compilePortableGatling(yaml);
+  throw Error('Use portable with executor k6, jmeter, locust or gatling.');
 }

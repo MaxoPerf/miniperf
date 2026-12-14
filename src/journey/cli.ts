@@ -22,7 +22,7 @@ import {createProvider} from './provider.js';
 
 const help = `miniperf plan|compile|run [project.yaml]
   --executor NAME       Plan, compile or run native API tests for k6, jmeter, locust or gatling
-  --portable            Package deterministic k6, JMeter or Locust tests for managed execution
+  --portable            Package deterministic HTTP steps for a compatible load worker
   --correlate FILE      Compare API recordings with plan or compile reviewed correlations
   --approve-correlation REVIEW  Use a saved review.json or input digest
   --accept-correlation ID  Choose a review number or candidate ID (repeatable)
@@ -142,7 +142,7 @@ export async function journeyCommand(command:string,args:string[]) {
   if(v.executor!==undefined&&!['k6','jmeter','locust','gatling'].includes(v.executor))
     throw Error('Choose --executor k6, jmeter, locust or gatling');
   if(v.portable&&(!canPackageApi(v.executor)||!['plan','compile'].includes(command)))
-    throw Error('Use --portable with plan or compile --executor k6, jmeter or locust');
+    throw Error('Use --portable with plan or compile --executor k6, jmeter, locust or gatling');
   if(v['runtime-budget']!==undefined&&(command!=='run'||v.executor===undefined))
     throw Error('Use --runtime-budget with run --executor');
   if(v.executor!==undefined&&command==='run'){

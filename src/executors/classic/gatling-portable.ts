@@ -1,0 +1,92 @@
+import {mkdir, writeFile} from 'node:fs/promises';
+import {isAbsolute, join} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import type {LifecycleContext} from '@maxoperf/miniperf-sdk';
+import {defaults} from '../../defaults.js';
+import {generatedFailure} from './gatling-generated.js';
+import type {GatlingRequest} from './gatling-log.js';
+
+type Fields = Record<string,unknown>;
+export type GatlingBudget = {name:string; perStep:number; ids:Set<string>};
+
+export async function portableGatling(config:Fields, scenario:Fields, settings:Fields) {
+  const {concurrency,iterations} = config;
+  const name = config['scenario-ref'] ?? config.scenarioName ?? config.scenarioId;
+  if (typeof name !== 'string' || (config.executor !== undefined && config.executor !== 'gatling') ||
+      ['delay','start-at','env','hold-for','ramp-up','throughput'].some(key=>config[key] !== undefined) ||
+      typeof concurrency !== 'number' || !Number.isSafeInteger(concurrency) || concurrency < 1 ||
+      typeof iterations !== 'number' || !Number.isSafeInteger(iterations) || iterations < 1)
+    throw Error('Portable Gatling requires fixed positive integer concurrency and iterations without scheduling or environment overrides');
+  if (Object.keys(settings).some(key=>key !== 'properties' ||
+      !isDeepStrictEqual(settings.properties,defaults.modules.gatling.properties)))
+    throw Error('Portable Gatling requires the default module options');
+
+  const {portableGatlingFiles} = await import('../../journey/api-portable-jmeter.js');
+  const files = portableGatlingFiles(scenario,name,concurrency,iterations);
+  const allowed = ['MiniPerfSimulation.java','MiniPerfCorrelation.java','logback.xml'];
+  if (!files['MiniPerfSimulation.java'] || Object.keys(files).some(key=>!allowed.includes(key)))
+    throw Error('Unexpected portable Gatling files');
+  // The compiler accepts only complete, named, resolved HTTP steps.
+  const ids = new Set((scenario.steps as {id:string}[]).map(step=>step.id));
+  const budget = {name,perStep:concurrency*iterations,ids};
+
+  // Neither a project-local mvnw nor the source directory's logging, build
+  // options or classpath may influence a portable worker.
+  const bundle = process.env.MINIPERF_GATLING_PROJECT;
+  const binary = process.env.MINIPERF_GATLING_PATH ?? (bundle && join(bundle,'mvnw'));
+  const repository = process.env.MINIPERF_GATLING_MAVEN_REPOSITORY ?? (bundle && join(bundle,'.m2/repository'));
+  const java = process.env.MINIPERF_GATLING_JAVA_HOME ?? process.env.JAVA_HOME;
+  if (!binary || !repository || !isAbsolute(binary) || !isAbsolute(repository) ||
+      (java !== undefined && !isAbsolute(java)))
+    throw Error('Portable Gatling requires MINIPERF_GATLING_PROJECT or absolute Maven and repository paths');
+  const env = {
+    PATH:process.env.PATH, HOME:process.env.HOME, TMPDIR:process.env.TMPDIR,
+    JAVA_HOME:java, REPO_HOME:repository, MAVEN_SKIP_RC:'true',
+  };
+  return {files,budget,binary,repository,env};
+}
+
+export async function stagePortableGatling(stage:string, files:Record<string,string>) {
+  const java = join(stage,'src/test/java');
+  const resources = join(stage,'src/test/resources');
+  await mkdir(java,{recursive:true});
+  await mkdir(resources);
+  const options = {mode:0o600,flag:'wx'};
+  await writeFile(join(resources,'gatling.conf'),'gatling.data.enableAnalytics = false\n',options);
+  // Never dump resolved request URLs, headers or session state on a KO.
+  await writeFile(join(resources,'logback-test.xml'),files['logback.xml'] ??
+    '<configuration><root level="OFF"/></configuration>\n',options);
+  for (const file of ['MiniPerfSimulation.java','MiniPerfCorrelation.java']) {
+    if (files[file]) await writeFile(join(java,file),files[file],options);
+  }
+}
+
+export async function emitPortableGatling(context:LifecycleContext, scenarioId:string,
+    {name,ids,perStep}:GatlingBudget, rows:GatlingRequest[]) {
+  const counts = new Map<string,number>();
+  let failed = 0;
+  for (const row of rows) {
+    const count = (counts.get(row.label) ?? 0) + 1;
+    if (!ids.has(row.label) || count > perStep || row.groups.length)
+      throw Error('Unexpected portable Gatling request measurement');
+    counts.set(row.label,count);
+    const base = {
+      kind:'observation', timestamp:row.timestampMs, timestampMs:row.timestampMs,
+      scenarioId, scenarioRef:name, executor:'gatling', label:row.label, sampleKind:'request',
+      elapsedMs:row.elapsedMs, evidenceAvailability:'unavailable',
+    };
+    if (row.passed) await context.emit({...base,outcome:'passed'});
+    else {
+      failed++;
+      const failure = generatedFailure(row.message);
+      const code = failure?.responseCode;
+      await context.emit({...base,outcome:failure?.outcome ?? 'failed_error_code',
+        ...(code && {responseCode:code}),
+        error:{code:code ?? '',message:failure?.outcome === 'failed_assertion'
+          ? 'Gatling request assertion failed' : 'Gatling HTTP request failed'}});
+    }
+  }
+  if (failed) throw Error(`Portable Gatling failed ${failed} of ${rows.length} observed requests`);
+  if (rows.length !== ids.size*perStep)
+    throw Error(`Portable Gatling observed ${rows.length} of ${ids.size*perStep} expected requests`);
+}

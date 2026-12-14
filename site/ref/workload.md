@@ -174,10 +174,11 @@ Bare numbers mean seconds. Use `250ms`, `1.5s`, `2m30s`, `1h` or `1d` for explic
 | Native k6 | With `loadSource: script`, remove YAML load fields. With `yaml`, a finite run shares concurrency times iterations. A hold **includes** the ramp. A 2s ramp and 5s hold give 2s climbing and 3s steady. Timed runs ignore iterations. With no source, the literal `externally-controlled` anywhere in the entry file selects script ownership. |
 | Portable HTTP export to Locust | Each user repeats all resolved HTTP steps for every iteration. Keep the schedule fixed without overrides. |
 | Local Locust HTTP request list | Concurrency times iterations limits individual client requests across users. A redirect chain consumes one slot. With no duration, the deadline is 10s. With no limits, budget one request per user. A positive ramp plus hold gives a deadline rounded down to seconds. The first limit reached wins. |
+| Portable HTTP export to Gatling | Each user repeats the complete HTTP sequence. Use a fixed schedule without overrides. |
 | Generated Gatling | Defaults to one user and one full chain. Each user repeats its chain. A time cap is ramp plus hold. With a time cap and no iteration count, users repeat until the cap. HTTP caching can reduce network traffic. |
 | Playwright and pytest | Playwright derives workers from concurrency and repeats each test concurrency times iterations. Pytest uses xdist for multiple workers. Module and class grouping can leave workers idle. |
 
-For **two users, three iterations and two URLs**, generated JMeter and explicit YAML k6 each plan 12 requests. Generated k6 with no load source plans six requests. Portable Locust API steps also plan 12 requests. An ordinary Locust request list budgets six individual requests. These figures assume successful completion without redirects, retries, extra resources or caching.
+For **two users, three iterations and two URLs**, generated JMeter and explicit YAML k6 each plan 12 requests. Generated k6 with no load source plans six requests. Portable Locust and Gatling API steps also plan 12 requests. An ordinary Locust request list budgets six individual requests. These figures assume successful completion without redirects, retries, extra resources or caching.
 
 For a timed JMeter run, replace the example's execution list using this overlay. With enough threads and a responsive server, the timer targets 10 requests per second during the hold.
 
@@ -197,12 +198,12 @@ For local live control of generated JMeter or k6, use a positive hold, no iterat
 
 ## Scenario fields
 
-Choose `script` or `requests` for standard workloads. Portable JMeter and Locust API projects use `steps` alone. Each adapter recognizes a subset of the fields below. A key passing lint does not guarantee that the selected engine implements it.
+Choose `script` or `requests` for standard workloads. Portable JMeter, Locust and Gatling API projects use `steps` alone. Each adapter recognizes a subset of the fields below. A key passing lint does not guarantee that the selected engine implements it.
 
 | Scenario key | Scope and default |
 | --- | --- |
 | `script` | Native script, suite, collection or plan path for the selected executor. Local discovery tries the working directory and then configuration directories. |
-| `steps` | Portable JMeter or Locust API scenario only. The ordered list contains resolved deterministic HTTP steps. Keep `script`, `requests` and other scenario keys out of this form. |
+| `steps` | Portable JMeter, Locust or Gatling API scenario only. The ordered list contains resolved deterministic HTTP steps. Keep `script`, `requests` and other scenario keys out of this form. |
 | `requests` | Nonempty ordered list for a generated scenario. A URL string is a GET request. |
 | `defaultAddress` | Absolute HTTP or HTTPS base for relative URLs. With Locust use a single leading slash on relative paths. |
 | `headers` | String values applied to generated HTTP requests. A request can override the same header case-insensitively. |
@@ -275,6 +276,10 @@ Preview the file list and revision with `miniperf project pack load-jmeter/load.
 ## Portable Locust API projects
 
 Use `miniperf compile reviewed.yaml --executor locust --portable --output load-locust` or `compilePortableLocust(yaml)`. The single `load.yaml` uses the same deterministic `steps` as portable JMeter. The execution row contains `executor: locust`, `scenario` and positive integer `concurrency` and `iterations`. Keep timing, throughput, live control, execution environment and native command-line overrides out of this fixed schedule. Omit Locust master and worker flags. Each worker generates its own Python files. Review `miniperf project pack load-locust/load.yaml --json` before transfer.
+
+## Portable Gatling API projects
+
+Use `miniperf compile reviewed.yaml --executor gatling --portable --output load-gatling` or `compilePortableGatling(yaml)`. The single `load.yaml` contains a scenario with resolved HTTP `steps`. The execution row contains `executor: gatling`, `scenario` and positive integer `concurrency` and `iterations`. Keep the default module settings and avoid schedule or execution environment overrides. Local execution generates Java and requires a trusted JDK, ready Maven executable and populated offline repository. See the [portable Gatling example](guide-native-api.html#package-the-same-test-for-gatling).
 
 ## Verify the effective run
 

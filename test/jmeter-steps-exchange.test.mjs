@@ -4,7 +4,11 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { stringify } from 'yaml';
-import { compilePortableJmeter, compilePortableLocust } from '../dist/journey/api-portable-jmeter.js';
+import {
+  compilePortableGatling,
+  compilePortableJmeter,
+  compilePortableLocust,
+} from '../dist/journey/api-portable-jmeter.js';
 import { loadProject } from '../dist/journey/bundle.js';
 import {
   checked,
@@ -49,6 +53,7 @@ async function setup(t) {
 for (const [executor, compile] of [
   ['jmeter', compilePortableJmeter],
   ['locust', compilePortableLocust],
+  ['gatling', compilePortableGatling],
 ]) {
   test(`${executor} step bundle retains only the original YAML and previews real worker partitions`, async (t) => {
     const { root, file, archive } = await setup(t);
@@ -61,6 +66,7 @@ for (const [executor, compile] of [
     await writeFile(join(root, 'plan.jmx'), 'not an input');
     await writeFile(join(root, 'correlation.groovy'), 'throw new Error()');
     await writeFile(join(root, 'locustfile.py'), 'raise AssertionError()');
+    await writeFile(join(root, 'MiniPerfSimulation.java'), 'not an input');
     const review = previewJourneyBundle(file);
     assert.deepEqual(
       review.assets.map((asset) => asset.path),
@@ -120,6 +126,8 @@ for (const [executor, compile] of [
       ...[
         { script: 'unsafe.jmx' },
         { script: 'locustfile.py' },
+        { script: 'MiniPerfSimulation.java' },
+        { simulation: 'ExternalSimulation' },
         { requests: [url] },
         { dataSources: ['items.csv'] },
         { steps: [] },
@@ -204,11 +212,12 @@ for (const [executor, compile] of [
   });
 }
 
-test('classic scenarios retain their own assets and budget in a mixed JMeter and Locust step project', async (t) => {
+test('classic scenarios retain their own assets and budget in a mixed JMeter, Locust and Gatling step project', async (t) => {
   const { root, file, archive } = await setup(t);
   const config = project();
   for (const [name, executor, scenario] of [
     ['catalog', 'locust', project().scenarios.books],
+    ['orders', 'gatling', project().scenarios.books],
     ['classic', 'jmeter', { requests: [url] }],
     ['locust', 'locust', { requests: [url] }],
     ['native', 'k6', { script: 'main.js' }],
@@ -225,15 +234,15 @@ test('classic scenarios retain their own assets and budget in a mixed JMeter and
   );
   await packJourney(file, archive, revision);
   const { plan } = await inspectFrozenJourneyBundle(archive, revision);
-  assert.equal(plan.users, 13);
+  assert.equal(plan.users, 15);
   assert.equal(plan.maxWorkers, 2);
   assert.deepEqual(
     plan.executions.map((e) => e.executor),
-    ['jmeter', 'locust', 'jmeter', 'locust', 'k6'],
+    ['jmeter', 'locust', 'gatling', 'jmeter', 'locust', 'k6'],
   );
   assert.deepEqual(
     previewLoadWorkers(plan, 2).map((w) => w.users),
-    [7, 6],
+    [8, 7],
   );
 });
 
@@ -242,6 +251,8 @@ test('every portable step scenario must declare its own compatible engine and bu
   for (const override of [
     {},
     { executor: 'k6' },
+    { executor: 'gatling', env: {} },
+    { executor: 'gatling', simulation: 'Custom' },
     { executor: 'locust', env: {} },
     { executor: 'locust', files: ['payload.csv'] },
   ]) {
@@ -251,4 +262,18 @@ test('every portable step scenario must declare its own compatible engine and bu
     await writeFile(file, stringify(config));
     assert.throws(() => previewJourneyBundle(file));
   }
+});
+
+test('Gatling requires portable steps and its own execution limits', async (t) => {
+  const { file } = await setup(t);
+  for (const scenario of [{ requests: [url] }, { script: 'MiniPerfSimulation.java' }]) {
+    const config = project('gatling');
+    config.scenarios.books = scenario;
+    await writeFile(file, stringify(config));
+    assert.throws(() => previewJourneyBundle(file));
+  }
+  const config = project('gatling');
+  config.execution[0].iterations = 2147483648;
+  await writeFile(file, stringify(config));
+  assert.throws(() => previewJourneyBundle(file));
 });

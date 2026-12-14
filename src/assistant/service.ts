@@ -248,7 +248,7 @@ export class AssistantService {
     throw Error('Resolution exceeds the response limit. Select one scenario or inspect locally.');
   }
   async previewCompilation(path:string,frozen:boolean,scenario?:string,executor?:string,correlate?:string,portable=false) {
-    if(portable&&!canPackageApi(executor))throw Error('Use portable with executor k6, jmeter or locust.');
+    if(portable&&!canPackageApi(executor))throw Error('Use portable with executor k6, jmeter, locust or gatling.');
     const file=await this.read(path,true).catch(()=>{throw Error('Cannot read the project. Check its workspace path and file type.');});
     if(correlate!==undefined){
       if(frozen||scenario!==undefined||executor!==undefined)throw Error('Use correlate alone with a native HTTP project.');

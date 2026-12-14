@@ -434,12 +434,14 @@ test('agent rejects an invalid action in inherited runtime mode before granting 
 });
 
 test('native HTTP export through stdio exposes counts and filenames without disclosing project data',async t=>{
+  const yamlOnly=['jmeter','locust','gatling'];
+  const engines=['k6',...yamlOnly];
   const {client,dir}=await setup(t);
   const path='api.yaml';
   const yaml=(await readFile('site/guides/native-api.md','utf8')).split('```yaml\n')[1].split('```')[0];
   await writeFile(join(dir,path),yaml);
   const preview=(executor,extra={})=>client.callTool({name:'journey_compile',arguments:{path,executor,...extra}});
-  for(const name of ['k6','jmeter','locust','gatling']){
+  for(const name of engines){
     const result=body(await preview(name));
     assert.equal(result.executor,name);
     assert.equal(result.requests,6);
@@ -449,21 +451,21 @@ test('native HTTP export through stdio exposes counts and filenames without disc
   }
   for(const args of [{scenario:'books'},{frozen:true},{path:'../api.yaml'}])
     assert.equal((await preview('k6',args)).isError,true);
-  for(const engine of ['k6','jmeter','locust']){
+  for(const engine of engines){
     const rejected=await preview(engine,{portable:true});
     assert.equal(rejected.isError,true);
     assert.doesNotMatch(JSON.stringify(rejected),/books|atlas|delivery|127\.0\.0\.1/);
   }
   await writeFile(join(dir,path),yaml.split('      - id: available')[0]);
   assert.deepEqual(body(await preview('k6',{portable:true})).files,['load.yaml','main.js']);
-  for(const executor of ['jmeter','locust']){
+  for(const executor of yamlOnly){
     assert.deepEqual(body(await preview(executor,{portable:true})),{
       preview:true,executor,users:2,iterations:3,requests:6,runtimeCalls:0,files:['load.yaml']
     });
   }
-  const unsupported=await preview('gatling',{portable:true});
-  assert.equal(unsupported.isError,true);
-  assert.equal(body(unsupported).error,'Use portable with executor k6, jmeter or locust.');
+  const missing=await preview(undefined,{portable:true});
+  assert.equal(missing.isError,true);
+  assert.equal(body(missing).error,'Use portable with executor k6, jmeter, locust or gatling.');
   await assert.rejects(readFile(join(dir,'load.yaml')),{code:'ENOENT'});
   await writeFile(join(dir,path),JSON.stringify({version:1,execution:[{executor:'http',scenario:'books',iterations:5}],
     scenarios:{books:{steps:[{ai:'GET https://example.org/items and expect 200'}]}}}));
@@ -473,7 +475,7 @@ test('native HTTP export through stdio exposes counts and filenames without disc
   assert.equal(planned.runtimeCalls,0);
   assert.ok(planned.files.includes('reviewed.yaml'));
   assert.doesNotMatch(JSON.stringify(planned),/example\.org|items|books/);
-  for(const executor of ['jmeter','locust']){
+  for(const executor of yamlOnly){
     assert.deepEqual(body(await preview(executor,{portable:true})),{
       preview:true,executor,users:1,iterations:5,requests:5,runtimeCalls:0,compileCalls:1,
       files:['load.yaml','reviewed.yaml']

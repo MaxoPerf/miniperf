@@ -10,6 +10,7 @@ import {stageGatlingFeeders} from './gatling-feeders.js';
 import {legacyArgs,parseGatling395} from './gatling-legacy.js';
 import {stageJars,nativeInputFailure,nativeInputPom,selectedSimulation} from './gatling-classpath.js';
 import {GatlingEvidence,stageKoLogging} from './gatling-evidence.js';
+import {portableGatling,stagePortableGatling,emitPortableGatling,type GatlingBudget} from './gatling-portable.js';
 import {parseGatlingBinary} from './gatling-log.js';
 type Obj=Record<string,unknown>;
 class Gatling implements LifecycleInstance {
@@ -18,6 +19,7 @@ class Gatling implements LifecycleInstance {
   constructor(private readonly config:Obj){}
   private stagedProject?:string;
   private generated = false;
+  private budget?:GatlingBudget;
   private legacy?:string[];
   private evidence?: GatlingEvidence;
   private bufferSize?:number;
@@ -27,14 +29,18 @@ class Gatling implements LifecycleInstance {
     const generated = scenario.script === undefined;
     this.generated = generated;
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenario-ref','scenarioName','scenarioCatalog','fileSearchPaths','projectDir','artifactsDir','moduleSettings','captureErrorBodies','env','delay','start-at'];
+    const portable = Object.hasOwn(scenario,'steps');
+    if (portable) accepted.push('artifactStem');
     if (generated) accepted.push('concurrency','iterations','ramp-up','hold-for','throughput');
     const unknown = Object.keys(this.config).filter(key => !accepted.includes(key));
     if (unknown.length) throw new Error(`Unsupported native Gatling load options: ${unknown.join(', ')}`);
 
+    const settings = mapping(this.config.moduleSettings, 'moduleSettings');
+    const fixed = portable ? await portableGatling(this.config,scenario,settings) : undefined;
     const project = resolve(typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd());
     let standaloneInput: string | undefined;
     if (generated) {
-      this.className = 'MiniperfSimulation';
+      this.className = fixed ? 'MiniPerfSimulation' : 'MiniperfSimulation';
     } else {
       const unknown = Object.keys(scenario).filter(key => !['script','simulation','additional-classpath','properties'].includes(key));
       if (unknown.length) throw new Error(`Unsupported native Gatling scenario options: ${unknown.join(', ')}`);
@@ -59,7 +65,6 @@ class Gatling implements LifecycleInstance {
       }
     }
 
-    const settings = mapping(this.config.moduleSettings, 'moduleSettings');
     if (!standaloneInput && (scenario['additional-classpath'] !== undefined || settings['additional-classpath'] !== undefined))
       throw new Error('Gatling additional-classpath requires a compiled JAR, Scala source or a source directory');
     if (Object.keys(settings).some(key => !['version','path','java-home','maven-repository','additional-classpath','miniperf-read-body-files','properties'].includes(key)))
@@ -83,15 +88,15 @@ class Gatling implements LifecycleInstance {
     if (typeof readBodyFiles !== 'boolean') throw new Error('Gatling miniperf-read-body-files must be a boolean');
     const wrapper = join(project, 'mvnw');
     const staged = generated || standaloneInput !== undefined;
-    const binary = settings.path ?? process.env.MINIPERF_GATLING_PATH ?? (staged && !existsSync(wrapper) ? 'mvn' : wrapper);
+    const binary = fixed?.binary ?? settings.path ?? process.env.MINIPERF_GATLING_PATH ?? (staged && !existsSync(wrapper) ? 'mvn' : wrapper);
     if (typeof binary !== 'string' || !binary) throw new Error('Invalid Gatling Maven launcher');
     this.binary = staged && /[\\/]/.test(binary) ? resolve(project, binary) : binary;
     const java = settings['java-home'] ?? process.env.MINIPERF_GATLING_JAVA_HOME;
-    const repo = settings['maven-repository'] ?? process.env.MINIPERF_GATLING_MAVEN_REPOSITORY;
+    const repo = fixed?.repository ?? settings['maven-repository'] ?? process.env.MINIPERF_GATLING_MAVEN_REPOSITORY;
     if ((java !== undefined && typeof java !== 'string') || (repo !== undefined && typeof repo !== 'string'))
       throw new Error('Invalid Gatling Java or Maven path');
     this.repository = repo ? resolve(project, repo) : undefined;
-    this.env = {...process.env, ...(java && {JAVA_HOME:resolve(project, java)}), ...(this.repository && {REPO_HOME:this.repository})};
+    this.env = fixed?.env ?? {...process.env, ...(java && {JAVA_HOME:resolve(project, java)}), ...(this.repository && {REPO_HOME:this.repository})};
     for (const [key,value] of Object.entries(mapping(this.config.env,'execution env'))) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || !['string','number','boolean'].includes(typeof value))
         throw new Error('Invalid execution environment entry');
@@ -104,7 +109,10 @@ class Gatling implements LifecycleInstance {
     if (staged) {
       this.stagedProject = await mkdtemp(join(tmpdir(), 'miniperf-gatling-'));
       let pom = gatlingPom;
-      if (legacy && standaloneInput) {
+      if (fixed) {
+        this.budget = fixed.budget;
+        await stagePortableGatling(this.stagedProject,fixed.files);
+      } else if (legacy && standaloneInput) {
         const jars=await stageJars([standaloneInput],project,this.stagedProject,scenario,settings,context.signal);
         this.legacy=await legacyArgs(project,settings.path ?? process.env.MINIPERF_GATLING_PATH,this.stagedProject,jars,this.className,join(this.dir,'results'),this.bufferSize);
         this.binary=java ? resolve(project,java,'bin','java') : 'java';
@@ -136,7 +144,7 @@ class Gatling implements LifecycleInstance {
       this.project = basename(this.binary) === 'mvnw' && this.binary.includes(sep) ? dirname(this.binary) : this.stagedProject;
     }
     if (this.config.captureErrorBodies === true && !this.evidence)
-      await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'gatling',message:generated ? 'Gatling failed-exchange capture unavailable with custom JVM logging' : 'Gatling native result logs do not contain failed-exchange bodies for authored simulations'});
+      await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'gatling',message:fixed ? 'Portable Gatling request observations do not include failed-exchange bodies' : generated ? 'Gatling failed-exchange capture unavailable with custom JVM logging' : 'Gatling native result logs do not contain failed-exchange bodies for authored simulations'});
   }
   async startup(context: LifecycleContext) {
     if (context.signal.aborted) throw context.signal.reason ?? new Error('Run aborted');
@@ -163,7 +171,8 @@ class Gatling implements LifecycleInstance {
       else {const size=(await stat(logs[0])).size;if(size>64*1024*1024)throw new Error('Gatling log exceeds 64 MiB limit');const rows=(this.legacy ? parseGatling395 : parseGatlingBinary)(await readFile(logs[0]));
         if(!rows.length&&this.generated)throw new Error('Generated Gatling simulation produced no request measurements');
         if(!rows.length)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'gatling',message:'Gatling completed without request observations'});
-        for(const row of rows){const base={timestamp:row.timestampMs,timestampMs:row.timestampMs,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'gatling',label:row.label,sampleKind:this.generated?'transaction':'request',elapsedMs:row.elapsedMs,evidenceAvailability:'unavailable',groups:row.groups};
+        if(this.budget) await emitPortableGatling(context,String(this.config.scenarioId),this.budget,rows);
+        else for(const row of rows){const base={timestamp:row.timestampMs,timestampMs:row.timestampMs,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'gatling',label:row.label,sampleKind:this.generated?'transaction':'request',elapsedMs:row.elapsedMs,evidenceAvailability:'unavailable',groups:row.groups};
           const failure = this.generated && !row.passed ? generatedFailure(row.message) : undefined;
           if(row.passed) await context.emit({...base,kind:'observation',outcome:'passed'});
           else if(failure) await context.emit({...base,kind:'observation',...failure});

@@ -4,7 +4,7 @@ import {workloadKeys} from '../workload-keys.js';
 import {isScalar,parseDocument,visit} from 'yaml';
 import {isDeepStrictEqual} from 'node:util';
 import {yamlOptions} from '../config.js';
-import {portableJmeterFiles,portableLocustFiles} from './api-portable-jmeter.js';
+import {portableGatlingFiles,portableJmeterFiles,portableLocustFiles} from './api-portable-jmeter.js';
 import {createHash} from 'node:crypto';
 import {closeSync,constants,fstatSync,lstatSync,openSync,readSync,realpathSync} from 'node:fs';
 import {basename,dirname,resolve} from 'node:path';
@@ -133,13 +133,13 @@ export function loadProject(source:Buffer,entry:string){
   if(!config||typeof config!=='object'||'version' in config||!Array.isArray(config.execution)||
       !config.scenarios||typeof config.scenarios!=='object')return;
   const scenarios=Object.values(config.scenarios);
-  // A versionless journey can also have steps. Only explicit JMeter or Locust
+  // A versionless journey can also have steps. Only an explicit portable
   // execution opts that syntax into the generated load format.
   const generated=scenarios.some(v=>v&&typeof v==='object'&&'steps' in v)&&
     config.execution.some((row:unknown)=>row&&typeof row==='object'&&'executor' in row&&hasPortableSteps(row.executor));
   if(!generated&&!scenarios.some(v=>v&&typeof v==='object'&&('requests' in v||'script' in v)))return;
   if(generated){
-    const ambiguous=():never=>{throw Error('Use unambiguous JMeter or Locust step YAML with string keys, quoted literals and no aliases or tags.');};
+    const ambiguous=():never=>{throw Error('Use unambiguous portable step YAML with string keys, quoted literals and no aliases or tags.');};
     if(doc.warnings.length)ambiguous();
     visit(doc,{
       Alias(){ambiguous();},
@@ -153,7 +153,7 @@ export function loadProject(source:Buffer,entry:string){
   }
   config=workloadKeys(config);
   const assets=new Set<string>(),names=new Set<string>();
-  const invalid=():never=>{throw Error('Use named JMeter or Locust requests, portable JMeter or Locust steps, a local k6 .js file or generated k6 requests with load-source: yaml. Set concurrency and iterations.');};
+  const invalid=():never=>{throw Error('Use named JMeter or Locust requests, portable JMeter, Locust or Gatling steps, a local k6 .js file or generated k6 requests with load-source: yaml. Set concurrency and iterations.');};
   const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
   const paths=new Map([[entry.toLowerCase(),entry]]);
   function asset(path:string){
@@ -204,7 +204,7 @@ export function loadProject(source:Buffer,entry:string){
     users+=row.concurrency;
     if(users>10000||!Number.isSafeInteger(row.concurrency*row.iterations))invalid();
     executions.push({
-      name:name as string, executor:(row.executor??'jmeter') as 'jmeter'|'k6'|'locust',
+      name:name as string, executor:(row.executor??'jmeter') as 'jmeter'|'k6'|'locust'|'gatling',
       users:row.concurrency as number, concurrency:row.concurrency as number, iterations:row.iterations as number,
       browsers:[],browser:false,runtime:false,tunnels:[],durationMs:null,rampMs:0,arrivalRate:null,
     });
@@ -212,12 +212,13 @@ export function loadProject(source:Buffer,entry:string){
     const scenario=config.scenarios[name];
     if(!record(scenario))return invalid();
     if(Object.hasOwn(scenario,'steps')){
-      if(!hasPortableSteps(row.executor)||Object.keys(row).length!==4||Object.keys(scenario).length!==1||
-          /^[~^$]/.test(name))invalid();
+      const executor:unknown=row.executor;
+      if(!hasPortableSteps(executor)||Object.keys(row).length!==4||Object.keys(scenario).length!==1||
+          /^[~^$]/.test(name))return invalid();
       // Compile only in memory. Generated code is never trusted as an input
       // or added to the archive, including in a mixed-engine workload.
-      const generate=row.executor==='jmeter'?portableJmeterFiles:portableLocustFiles;
-      generate(scenario,name,row.concurrency,row.iterations);
+      const generators={jmeter:portableJmeterFiles,locust:portableLocustFiles,gatling:portableGatlingFiles};
+      generators[executor](scenario,name,row.concurrency,row.iterations);
       continue;
     }
     const nativeK6=row.executor==='k6'&&Object.hasOwn(scenario,'script');
