@@ -19,6 +19,7 @@ import { readNewmanCase, readJUnitCases, readPlaywrightCases, readTrxCases, case
 import { preparePytestSelection, pytestSelectionEnv, selectionPluginArgs, type PytestCase, type PytestFramework } from './functional/pytest-discovery.js';
 import { caseFilePattern, isolationReporter, type PlaywrightCase } from './functional/playwright-discovery.js';
 import { readMochaCases } from './import-mocha.js';
+import { mochaLoad, prepareMochaIterations } from './functional/mocha-iterations.js';
 import { selectedMochaArgs, selectedMochaResult, type MochaCase } from './functional/mocha-discovery.js';
 import { metricsReporter, playwrightMetricsEnv } from './functional/playwright-metrics.js';
 import { apiritifPlugin, collectApiritifCapture, prepareApiritifCapture } from './functional/apiritif-evidence.js';
@@ -95,6 +96,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     const sources = execution.scenario['data-sources'];
     const feedsSelenium = generated && executor === 'selenium' && sources !== undefined && !(Array.isArray(sources) && !sources.length);
     const robot = executor === 'robot' ? robotLoad(load) : undefined;
+    const mocha = executor==='mocha' && !isolated && !mochaCase ? mochaLoad(load,execution.scenario,execution.moduleSettings ?? {}) : undefined;
     const scheduledDotnet=usesDotnetLoad(executor,load);
     for (const key of ['iterations', 'concurrency', 'throughput', 'ramp-up', 'hold-for', 'steps']) {
       if (playwright && !isolated && (key === 'iterations' || key === 'concurrency')) continue;
@@ -102,7 +104,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
       if (executor === 'newman' && key === 'iterations') continue;
       if (scheduledDotnet && ['iterations','concurrency','ramp-up','hold-for'].includes(key)) continue;
       if ((wrappedTestng || executor === 'junit') && (key === 'iterations' || key === 'hold-for')) continue;
-      if (robot && (key === 'iterations' || key === 'hold-for')) continue;
+      if ((robot || mocha) && (key === 'iterations' || key === 'hold-for')) continue;
       const value = load[key];
       if ((feedsSelenium || (generated && executor === 'apiritif')) && ['concurrency','iterations'].includes(key) && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) continue;
       if (robot && key === 'concurrency' && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) continue;
@@ -134,6 +136,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     let dotnet: Awaited<ReturnType<typeof prepareDotnetLoad>> | undefined;
     let junit: Awaited<ReturnType<typeof prepareJunit>> | undefined;
     let testng: Awaited<ReturnType<typeof prepareTestng>> | undefined;
+    let mochaIterations: Awaited<ReturnType<typeof prepareMochaIterations>> | undefined;
     let newmanArgs: string[] = [];
     let robotVariables: string | undefined;
     let robotIterations: Awaited<ReturnType<typeof prepareRobotIterations>> | undefined;
@@ -159,6 +162,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
           newmanArgs = await newmanOptions(execution.scenario,load.iterations,cwd,dir);
           await prepareNewmanReporter(dir,execution.captureErrorBodies !== false);
         }
+        if (mocha) mochaIterations=await prepareMochaIterations(dir,cwd,script,mocha,{scenarioId,scenarioRef:execution.scenarioName,executor:requestedExecutor});
         if (pytestCase) await preparePytestSelection(dir);
         if (executor === 'junit') junit = await prepareJunit(dir,script,cwd,command,settings,execution.scenario,load,context.signal);
         if (wrappedTestng) testng = await prepareTestng(dir,script,cwd,command,settings,execution.scenario,load,context.signal);
@@ -229,7 +233,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
       },
       async startup(context) {
         if (context.signal.aborted) throw context.signal.reason;
-        const args = junit ? junit.args : testng ? testng.args : dotnet ? dotnet.args : python ? [...pytestOptions, pytestCase?.selector ?? script, ...(apiritifCapture ? ['-p',apiritifPlugin] : []), ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter', 'json,' + metricsReporter + ',' + isolationReporter] : [script,...playwright!.args,'--reporter', 'json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json'), ...newmanArgs];
+        const args = junit ? junit.args : testng ? testng.args : dotnet ? dotnet.args : python ? [...pytestOptions, pytestCase?.selector ?? script, ...(apiritifCapture ? ['-p',apiritifPlugin] : []), ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter', 'json,' + metricsReporter + ',' + isolationReporter] : [script,...playwright!.args,'--reporter', 'json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaIterations ? mochaIterations.args : mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json'), ...newmanArgs];
         const base = python || robot ? await pythonChildEnvironment(command,cwd,process.env,context.signal) : process.env;
         context.signal.throwIfAborted();
         const childEnv = generated && executor==='selenium'
@@ -253,6 +257,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         if (!child || !close) throw new Error('Functional process was not started');
         const finished = done;
         if (dotnet) await dotnet.drain(context);
+        if (mochaIterations) await mochaIterations.drain(context,finished);
         if (robotIterations) await robotIterations.drain(context);
         if (!finished) return false;
         const result = await close;
@@ -320,7 +325,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
               }
             } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
           }
-          if (executor === 'mocha' || executor === 'newman') {
+          if ((executor === 'mocha' && !mochaIterations) || executor === 'newman') {
             try {
               const path = join(dir, 'native.json');
               if ((await stat(path)).size > 16 * 1024 * 1024) throw new Error(`${executor} report exceeds 16 MiB processing budget`);
@@ -349,6 +354,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
           }
           if (result.code === 0 && dotnet) await dotnet.verifyComplete();
+          else if (result.code === 0 && mochaIterations) await mochaIterations.verifyComplete();
           else if (result.code === 0 && robotIterations) await robotIterations.verifyComplete();
           else if (result.code === 0 && cases.length === 0 && !filteredPlaywright) throw new Error(`${executor} produced no native result report: ${failure.trim()}`);
           if (executor==='pytest' && execution.functionalMode && !isolated && !pytestCase && result.code===1) {
@@ -434,7 +440,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         }
       },
       async postProcess(context) {
-        try { await captureDone; await dotnet?.drain(context); await robotIterations?.drain(context); }
+        try { await captureDone; await dotnet?.drain(context); await mochaIterations?.drain(context,true); await robotIterations?.drain(context); }
         finally {
           try { await robotIterations?.releaseEmptyFiles(); }
           finally { if (dir) await rm(dir, { recursive: true, force: true }); }

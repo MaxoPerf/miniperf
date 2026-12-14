@@ -340,8 +340,8 @@ export class ResultAggregator {
   }
 
   /** Cumulative or one closed second for stock report and criterion consumers. */
-  reportConcurrency(summary: ResultSummary, label = '', second?: number, fromMs = this.cumulativeStartMs): number | null {
-    return this.replayConcurrency.value(label, second, summary, fromMs);
+  reportConcurrency(summary: ResultSummary, label = '', second?: number, fromMs = this.cumulativeStartMs, toMs?: number): number | null {
+    return this.replayConcurrency.value(label, second, summary, fromMs, toMs);
   }
 
   /** Use the full half-open measurement window, including seconds with no matching samples. */

@@ -49,6 +49,7 @@ export function* importDotnet(data: Buffer, id: string, ref?: string): Iterable<
       yield {
         ...event,
         workerId: row.workerId,
+        ...(event.kind === 'functional-case' && row.properties && {properties:row.properties}),
         ...(row.workerAdmittedAtMs !== undefined && { workerAdmittedAtMs: row.workerAdmittedAtMs }),
         ...(row.iteration !== undefined && { iteration: row.iteration }),
         ...(row.startTimeMs !== null && { startTimeMs: row.startTimeMs }),

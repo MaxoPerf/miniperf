@@ -1,3 +1,6 @@
+import { stripVTControlCharacters } from 'node:util';
+import { redactEvidenceText } from '../../evidence.js';
+import { redactResultText } from '../../ldjson.js';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { z } from 'zod';
 import type { FunctionalCase } from './readers.js';
@@ -129,6 +132,11 @@ function collectKeywords(body: Node[], path: string[], steps: RobotKeyword[], cl
   return failures;
 }
 
+function safeMessage(message: string) {
+  return redactResultText(redactEvidenceText(stripVTControlCharacters(message)))
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, ' ');
+}
+
 type RobotCase = Omit<FunctionalCase, 'steps'> & {timestampZone?:string; steps:RobotKeyword[]};
 
 function validateDocument(document:Node[], robot:Node[]) {
@@ -212,9 +220,15 @@ export function readRobotCases(xml: string, external = false): RobotCase[] {
       const steps: RobotKeyword[] = [];
       const failures = collectKeywords(node.test!, [], steps, clock).filter(child => child.message === result.message);
       const assertion = failures.length > 0 && failures.every(child => child.assertion);
+      // Match the native traceback against the complete text before splitting
+      // the listener summary from the details or applying redaction.
+      for (const step of steps) if (step.message) step.message = safeMessage(step.message);
+      const message = result.message && safeMessage(result.message);
+      const multiline = result.status === 'failed' && message?.includes('\n');
       cases.push({label:suites.join('.') + '::' + name,status:result.status === 'not-run' ? 'skipped' : result.status,
         ...(external && {timestampZone:result.timestampZone}),
-        timestampMs:result.timestampMs,elapsedMs:result.elapsedMs,message:result.message,
+        timestampMs:result.timestampMs,elapsedMs:result.elapsedMs,
+        ...(multiline ? {message:message!.split(/\r?\n/,1)[0],stacktrace:message} : {message}),
         ...(result.status === 'failed' && {failureKind:assertion ? 'assertion' : 'unknown'}),steps});
     }
   }

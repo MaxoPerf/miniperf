@@ -63,6 +63,8 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `external` | An explicit executable with an argument list | The runner preserves native process exit and output. A process that emits no measured test results produces an empty KPI stream. |
 | `external-results-loader` | Reprocess retained test results | Reads native k6 JSON points, k6 CSV with Unix-second timestamps, supported JTL CSV/XML, Gatling text logs, ApacheBench TSV and aggregate LDJSON. For other formats, [choose a snapshot reader](#replay-a-completed-native-report). Only the observations present in the input can be recovered. |
 
+Robot publishes each completed case during the run, including skips. If the suite exits unexpectedly, the last interrupted case contributes no invented measurement. Multiline failures have a short first-line message and a separate sanitized trace. Use `output.xml` for offline import.
+
 For mixed Selenium directories, specify `runner` on the execution. Without an override, Java and JAR inputs take priority over Python. A sibling `testng.xml` or an explicit `testngXml` selects TestNG. Otherwise Java uses JUnit. Python, Ruby (unsupported), JavaScript, .NET and TypeScript follow in that order. Use `executor: playwright` to select Playwright explicitly.
 
 For JUnit, pass class or method names with `runItems: ["demo.BookTest#checkout"]`. Select tags with `includeCategories` and `excludeCategories`. Add dependencies with `additionalClasspath`. Source compilation and repeated suites require a JDK. Each iteration finishes before the duration limit is checked. For JVM tests, set `modules.junit.consoleJar`, `modules.testng.testngClasspath` and `modules.testng.testClass` as needed. The same options accept `console-jar`, `testng-classpath` and `test-class`. Class names and paths stay literal.
@@ -152,6 +154,43 @@ Functional results distinguish a skipped test from a broken setup. Performance
 statistics omit skipped tests and count setup failures as errors. Use the separate
 `caseIsolation` option for live control over individually launched cases.
 
+## Repeat a Mocha suite
+
+Use a repeat count when the same journey needs to run several times in one Node.js process. For this example, install Mocha with `npm install --save-dev mocha@11.1.0` and save the following as `books.test.cjs`.
+
+```javascript
+const assert = require('node:assert/strict');
+
+describe('Book cart', () => {
+  // Start with an empty cart each time the suite is loaded.
+  const cart = [];
+  it('adds one book', () => {
+    cart.push('Forest');
+    assert.deepEqual(cart, ['Forest']);
+  });
+  it.skip('redeems a future promotion');
+});
+```
+
+Save the workload as `books.yaml` in the same folder.
+
+```yaml
+modules:
+  mocha:
+    command: ./node_modules/.bin/mocha # Use this project's Mocha.
+execution:
+  - executor: mocha
+    scenario: cart
+    iterations: 3 # Each pass runs the complete file.
+scenarios:
+  cart:
+    script: books.test.cjs # Use an explicit file for CommonJS or ESM.
+```
+
+Run `miniperf books.yaml`. Each pass produces one passing case and one skipped case. Expect three measured transactions. Add `holdFor: 30s` beside `iterations` to stop after the first limit is reached. The runner checks time between complete passes. A failed assertion becomes a failed sample. Add a pass/fail criterion if it should also fail CI.
+
+Use a file or a directory of direct `.js` children. MiniPerf clears newly loaded CommonJS modules between passes. It reloads ESM entry files, but Node caches their imported dependencies. Scheduled execution rejects implicit Mocha configuration, extra CLI options and parallel workers. For independent cases that need live scaling, use `caseIsolation: true` with a single file instead.
+
 ## Choose Playwright measurements
 
 ```yaml
@@ -179,7 +218,7 @@ Isolated cases use their own scheduling. Choose the unit to measure for each att
 | `auto` | One Pay measurement, or Checkout when no top-level user step survives |
 
 Use Playwright's `test.step` for named steps. The prefix is case-sensitive and
-excludes matching tests and entire matching step trees. Skipped tests are omitted.
+excludes matching tests and entire matching step trees. Skipped tests have no test row. If a test calls `test.skip()` after finishing a measured step, that step still appears. MiniPerf orders overlapping steps by completion time and omits unfinished steps, including those interrupted by a timeout.
 An assertion outside the measured steps adds a zero-duration
 `__untracked_failure__` when no selected step already records the failure.
 A completed failing attempt contributes to the results. Interrupted runs and
@@ -219,6 +258,8 @@ scenarios:
     timeout: 5s
     thinkTime: 250ms
 ```
+
+Newman uses the nearest folder in the case label. A request named `read` under `Outer/Catalog` becomes `Catalog/read`. Root requests keep just their name. Older JSON reports without folder metadata keep the original request label.
 
 Run `miniperf orders.yaml`. Newman repeats the collection twice, waits 250 milliseconds between requests and gives each request five seconds to finish. You can also write `think-time`. Use one spelling per scenario.
 
@@ -655,7 +696,7 @@ Run `miniperf inspect --formats --json` and look under `producers` for the same 
 | `remote-playwright` | `report.json`, `cases.ndjson` | `playwright-json`, `remote-playwright` | Choose the final JSON alone or the paired journal with the original step reporting options. |
 | `remote-pytest` | `report.xml`, `cases.ndjson` | `junit-xml`, `remote-pytest` | Choose the XML alone or the paired journal and report. Only remote-pytest records peak concurrency. |
 | `remote-selenium` | `report.xml`, `cases.ndjson` | `junit-xml`, `remote-selenium` | Choose the XML alone or the paired journal and report. Only remote-pytest records peak concurrency. |
-| `robot` | `output.xml`, `iteration-N.xml` | `robot-xml` | Set TZ for unzoned times. Reused output paths can retain only the last iteration. |
+| `robot` | `output.xml` | `robot-xml` | Set TZ for unzoned times. Reused output paths can retain only the last iteration. |
 | `sdk` | `maxoperf-kpis.ldjson`, `maxoperf-errors.ldjson` | `miniperf-ldjson` | Host aggregates only. Use errorsFile for the error stream. Raw SDK events and AI traces are separate. |
 | `selenium` | `transactions.ldjson`, `junit.xml`, `testng-results.tsv` | `selenium-ldjson`, `junit-xml`, `testng-tsv` | Choose the generated journey, Python or TestNG report respectively. |
 | `siege` | `stdout.log` | `siege-csv` | Timestamped verbose CSV. Times without a zone use UTC. |

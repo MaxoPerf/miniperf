@@ -49,7 +49,9 @@ export function readRampChange(data: Buffer): RampChange | null {
   if (byte() !== 0x75) return invalid();
   done();
   const concurrency=values.get('concurrency')!, ramp_up_steps=values.get('ramp_up_steps')!;
-  return concurrency ? {concurrency,ramp_up_steps,ramp_up_duration:values.get('ramp_up_duration')!} : null;
+  // A zero target replaces any pending ramp with an empty schedule. Only
+  // an idle poll (None, false or an empty dictionary) keeps prior goals.
+  return {concurrency,ramp_up_steps,ramp_up_duration:values.get('ramp_up_duration')!};
 }
 
 export async function pollRampPeer(host:string, port:number, key:string, signal:AbortSignal):Promise<RampChange|null> {

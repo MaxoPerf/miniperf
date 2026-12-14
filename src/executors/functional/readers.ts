@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from 'node:util';
+import { redactEvidenceText } from '../../evidence.js';
 import {parseStrictJson} from '../../journey/strict-json.js';
 import {playwrightMeasurements,type PlaywrightOptions} from './playwright-options.js';
 import {z} from 'zod';
@@ -173,17 +175,33 @@ export function readPlaywrightCases(text: string,options?:PlaywrightOptions,exte
   }
   return {cases,traces,attempts,completed:complete&&failed};
 }
+function safeNewmanText(text: string) {
+  return redactResultText(redactEvidenceText(stripVTControlCharacters(text))).replace(
+    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g,
+    ' ',
+  );
+}
+
 export function readNewmanCase(item:any, runStarted:number):FunctionalCase {
   const failures = (item.assertions ?? []).filter((entry:any) => entry.error);
   const runtime = item.requestError ?? item.error ?? item.prerequestScript?.[0]?.error ?? item.testScript?.[0]?.error;
   const receipt = item.miniperfRequest;
-  const timestampMs = receipt && receipt.id === item.cursor?.httpRequestId && Number.isSafeInteger(receipt.timestamp)
-    ? receipt.timestamp : runStarted;
+  const matched = typeof receipt?.id === 'string' && receipt.id && receipt.id === item.cursor?.httpRequestId &&
+    Number.isSafeInteger(receipt.timestamp) && receipt.timestamp >= 0;
+  const timestampMs = matched ? receipt.timestamp : runStarted;
   const status = runtime ? 'broken' : failures.length ? 'failed' : 'passed';
-  return {label:item.item?.name ?? 'request',status,timestampMs,
+  const folder = matched && typeof receipt.folder === 'string' ? safeNewmanText(receipt.folder) : '';
+  const name = safeNewmanText(item.item?.name ?? 'request');
+  const label = folder && name.trim() ? folder + '/' + name : name;
+  const bytes = item.response?.responseSize;
+  const message = runtime?.message ?? failures[0]?.error?.message;
+  const stacktrace = runtime?.stack ?? failures[0]?.error?.stack;
+  return {label,status,timestampMs,
     elapsedMs:item.response?.responseTime ?? null,responseCode:item.response?.code === undefined ? undefined : String(item.response.code),
+    ...(matched && Number.isSafeInteger(bytes) && bytes >= 0 && {bytes}),
     ...(status !== 'passed' && {failureKind:!runtime && failures.every((entry:any) => entry.error?.name === 'AssertionError') ? 'assertion' : 'unknown'}),
-    stacktrace:runtime?.stack ?? failures[0]?.error?.stack, message:runtime?.message ?? failures[0]?.error?.message};
+    stacktrace:typeof stacktrace === 'string' ? safeNewmanText(stacktrace) : undefined,
+    message:typeof message === 'string' ? safeNewmanText(message) : undefined};
 }
 export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity): SampleEvent[] {
   return cases.flatMap(item => {

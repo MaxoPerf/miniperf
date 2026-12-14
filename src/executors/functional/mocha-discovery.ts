@@ -12,16 +12,16 @@ const reporter = fileURLToPath(new URL('./mocha-isolation-reporter.cjs',import.m
 const flags = ['--no-config','--no-package','--no-parallel','--forbid-only','--retries','0','--reporter',reporter];
 const execute = promisify(execFile);
 
-async function requireIndependentConfig(cwd:string) {
-  if (process.env.MOCHA_OPTIONS?.trim()) throw new Error('MOCHA_OPTIONS requires whole-suite execution');
+export async function requireIndependentConfig(cwd:string) {
+  if (process.env.MOCHA_OPTIONS?.trim()) throw new Error('MOCHA_OPTIONS requires whole-suite execution without repetition');
   // Mocha searches upwards for rc files and for the nearest package configuration.
   let foundPackage = false;
   for (let dir=cwd;; dir=dirname(dir)) {
     const names = await readdir(dir);
-    if (names.some(name => /^\.mocharc\.(?:c?js|ya?ml|jsonc?)$/.test(name))) throw new Error('Mocha config files require whole-suite execution');
+    if (names.some(name => /^\.mocharc\.(?:c?js|ya?ml|jsonc?)$/.test(name))) throw new Error('Mocha config files require whole-suite execution without repetition');
     if (!foundPackage && names.includes('package.json')) {
       foundPackage = true;
-      if (Object.hasOwn(JSON.parse(await readFile(join(dir,'package.json'),'utf8')), 'mocha')) throw new Error('Mocha package configuration requires whole-suite execution');
+      if (Object.hasOwn(JSON.parse(await readFile(join(dir,'package.json'),'utf8')), 'mocha')) throw new Error('Mocha package configuration requires whole-suite execution without repetition');
     }
     if (dir === dirname(dir)) return;
   }

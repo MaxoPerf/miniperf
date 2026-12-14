@@ -1,8 +1,5 @@
-import { stripVTControlCharacters } from 'node:util';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
 import { z } from 'zod';
-import { redactEvidenceText } from '../evidence.js';
-import { redactResultText } from '../ldjson.js';
 import { caseEvents, readNewmanCase } from './functional/readers.js';
 
 // Keep only the reporter fields the live case reader consumes. Collections
@@ -19,7 +16,7 @@ const scripts = z.array(z.object({ error })).optional();
 const execution = z.object({
   item: z.object({ name: key }),
   cursor: cursor.optional(),
-  miniperfRequest: z.object({ id: key, timestamp: count }).optional(),
+  miniperfRequest: z.object({ id: key, timestamp: count, folder: key.optional() }).optional(),
   response: z
     .object({
       code: z.int().min(100).max(599),
@@ -45,13 +42,6 @@ const report = z.object({
     failures: z.array(z.object({ cursor, error })),
   }),
 });
-
-function safe(text: string) {
-  return redactResultText(redactEvidenceText(stripVTControlCharacters(text))).replace(
-    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g,
-    ' ',
-  );
-}
 
 function decode(data: Buffer) {
   const { run } = report.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)));
@@ -84,10 +74,7 @@ function decode(data: Buffer) {
     // The stock JSON reporter has a run epoch and individual durations only.
     // The MiniPerf receipt identifies the request callback, not a start time.
     const sample = readNewmanCase(item, started);
-    sample.label = safe(sample.label);
     if (!sample.label.trim()) throw Error();
-    if (sample.message !== undefined) sample.message = safe(sample.message);
-    if (sample.stacktrace !== undefined) sample.stacktrace = safe(sample.stacktrace);
     if (item.response?.responseSize != null) sample.bytes = item.response.responseSize;
     return {
       sample,

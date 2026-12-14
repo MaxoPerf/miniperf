@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {importDotnet} from '../dist/executors/import-dotnet.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -21,6 +22,7 @@ for (const framework of ['nunit','xunit']) test('native scheduled '+framework+' 
   await writeFile(join(dir,'Fixture.cs'),`using System; using System.Net.Http; using System.Threading; using ${framework==='nunit'?'NUnit.Framework':'Xunit'};
 public class Fixture {
   static int count; static HttpClient http = new HttpClient();
+  ${framework==='nunit'?'[Property("Team", "checkout"), Property("Team", "payments"), Property("password", "private-witness-975")]':''}
   [${attr}] public void Witness() { using var stdout = new System.IO.StreamWriter(Console.OpenStandardOutput()); stdout.Write("DONE 1 1"); stdout.Flush(); var n=Interlocked.Increment(ref count); http.GetStringAsync(Environment.GetEnvironmentVariable("DOTNET_WITNESS") + "?seq=" + n + "&pid=" + Environment.ProcessId + "&retry=" + Environment.GetEnvironmentVariable("CopyRetryCount")).GetAwaiter().GetResult(); }
   [${attr}] public void Failure() { ${framework==='nunit'?'Assert.That(1,Is.EqualTo(2));':'Assert.Equal(2,1);'} }
   [${framework==='nunit'?'Test, Ignore("intentional")':'Fact(Skip="intentional")'}] public void Skips() {}
@@ -69,6 +71,17 @@ public class Fixture {
     return {rows,counts};
   }
   const ramp=await run('ramp',{concurrency:2,iterations:2,'ramp-up':'3s'});
+  if (framework === 'nunit') {
+    const witnesses = ramp.rows.filter(row => row.label.endsWith('::Witness'));
+    assert.equal(witnesses.length,4);
+    for (const row of witnesses) {
+      assert.deepEqual(row.properties?.filter(p => p.name==='Team').map(p => p.value).sort(), ['checkout','payments']);
+      assert.doesNotMatch(JSON.stringify(row),/private-witness-975/);
+      const events = [...importDotnet(Buffer.from(JSON.stringify(row)+'\n'),'suite')];
+      assert.deepEqual(events.find(event=>event.kind==='functional-case').properties,row.properties);
+      assert.ok(events.every(event=>event.kind==='functional-case' || !('properties' in event)));
+    }
+  }
   assert.deepEqual(ramp.counts,{passed:4,failed:4,skipped:4});
   assert.equal(peak,2);assert.equal(hits.length,4);
   for(const name of ['worker_1','worker_2']) assert.equal(ramp.rows.filter(r=>r.workerId===name).length,6);

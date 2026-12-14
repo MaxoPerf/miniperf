@@ -6,9 +6,9 @@ Use a compiled .NET 8 test assembly with the `nunit` or `xunit` executor. The na
 execution:
   - executor: nunit
     scenario: checkout
-    concurrency: 2
+    concurrency: 2 # Two independent suite workers.
     rampUp: 3s
-    iterations: 3
+    iterations: 3 # Run the entire assembly three times per worker.
 scenarios:
   checkout:
     script: build/CheckoutTests.dll
@@ -20,6 +20,20 @@ The TypeScript executor admits each worker, sends one suite invocation at a time
 
 The saved `case-events.ndjson` records each native terminal verdict, worker admission time, worker ID, measured duration and callback receipt time. The CLI uses the callback time for live statistics. NUnit also supplies the native start time. xUnit supplies no wall-clock start in its terminal callback, and skipped xUnit tests have no reported duration. Skips appear in functional reports. Executed tests contribute once to transaction counts.
 
+### Keep multiple NUnit properties on a case
+
+You can assign the same property name more than once. For example, two teams can share responsibility for a checkout test.
+
+```csharp
+[Test, Property("Team", "checkout"), Property("Team", "payments")]
+public void OrderHasItems()
+{
+    Assert.That(new[] { "Book" }, Is.Not.Empty);
+}
+```
+
+Look for the case in `case-events.ndjson`. Its `properties` array keeps both values. MiniPerf preserves them when you reload the file through `external-results-loader`. A property describes the case and does not add another request or transaction to the results. Keep credentials out of test metadata.
+
 A completed scheduled assembly with failed assertions exits 0 unless a configured criterion fails. A failed criterion exits 3. An empty, interrupted or failed native host cannot claim successful completion. A stop request closes worker admission, allows an active iteration up to three seconds to finish, and preserves completed callbacks.
 
 ## Check fractional schedules and file copies
@@ -30,7 +44,7 @@ The host schedules in whole seconds. A `holdFor` of `1.9s` sets a one-second dea
 execution:
   - executor: xunit
     scenario: checkout
-    concurrency: 2
+    concurrency: 2 # Two independent suite workers.
     iterations: 1
     holdFor: 1.9s
     rampUp: 0.5s

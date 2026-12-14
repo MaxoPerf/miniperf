@@ -24,7 +24,14 @@ sealed class NUnitSuite : Suite, ITestEventListener
         if (node.Name != "test-case") return;
         Interlocked.Increment(ref cases);
         var detail = node.Element("failure") ?? node.Element("reason");
+        // Preserve repeated properties and XML order. Suite metadata does not belong to a case.
+        var properties = node.Element("properties")?.Elements("property")
+            .Select(property => new {
+                name = (string?)property.Attribute("name"),
+                value = (string?)property.Attribute("value")
+            }).ToArray() ?? [];
         report.Add(worker, new {
+            properties,
             result=(string?)node.Attribute("result"), name=(string?)node.Attribute("name"),
             classname=(string?)node.Attribute("classname"), label=(string?)node.Attribute("label"),
             start=(string?)node.Attribute("start-time"), duration=(string?)node.Attribute("duration"),

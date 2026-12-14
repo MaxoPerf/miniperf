@@ -90,6 +90,13 @@ Generated Apiritif requests reuse connections per virtual user. Set
 the default HTTP success check unless the scenario deliberately handles
 error responses. Use a positive `http-code` check for an expected 404.
 
+## Choose a functional execution mode
+
+- Use `iterations` for repeated Mocha suites. Use `caseIsolation: true` only for independent cases that need live scaling. Scheduled passes reject implicit configuration. Preserve CommonJS setup per pass and account for cached ESM dependencies.
+- For Playwright, keep completed steps before a late skip or timeout. Never assign a duration to an unfinished step. For Robot, inspect completed cases even if the worker exits mid-suite.
+- Compare Newman cases using the nearest folder and request name. Require matching receipts before attributing request metadata to an item.
+- For scheduled NUnit, preserve `properties` as an ordered array of name and value pairs. A dictionary can discard repeated names. For xUnit, count each terminal verdict once and leave missing start times unknown. To replay either runner, use `dataFormat: dotnet-ndjson` with `case-events.ndjson`.
+
 ## Preserve the selected HTTP driver
 
 For a frozen project with `execution[].driver`, preserve that key beside `executor: http`. Inspect the plan without an executor override. Check fixed users × iterations × runtime assertions ≤ 30, literal targets and disabled redirects. Get approval for generated code, traffic and model disclosure before a local `run --frozen --allow-generated`. If a worker rejects the driver, report the mismatch. Never switch engines to make a run pass. Compare v3 request metrics with the separate AI receipts.

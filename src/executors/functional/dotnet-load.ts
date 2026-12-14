@@ -110,6 +110,7 @@ export async function prepareDotnetLoad(dir:string, assembly:string, command:str
           if (rows.length) await appendFile(report,rows.map(row=>JSON.stringify(row)+'\n').join(''));
           for(const row of rows) {
             for(const event of caseEvents([row],identity)) await context.emit({...event,workerId:row.workerId,workerAdmittedAtMs:row.workerAdmittedAtMs,iteration:row.iteration,
+              ...(event.kind === 'functional-case' && row.properties && {properties:row.properties}),
               ...(row.startTimeMs !== null && {startTimeMs:row.startTimeMs})});
             count++;
           }

@@ -16,11 +16,23 @@ export async function prepareNewmanReporter(dir:string, capture:boolean):Promise
   await writeFile(join(pkg,'package.json'),JSON.stringify({main:'reporter.cjs'}));
   await writeFile(join(pkg,'reporter.cjs'), `module.exports = class ExchangeReporter {
     constructor(newman) {
+      // Newman clones items for the request event, dropping SDK parent links.
+      // Keep just the immediate parent for this iteration's matching item.
+      let current;
+      newman.on('beforeItem', (_, event) => {
+        // The collection itself has no parent. A folder can share its name.
+        const group = event.item?.parent?.();
+        const folder = group?.parent?.() && group.name;
+        current = typeof folder === 'string' && folder
+          ? {ref:event.cursor?.ref, itemId:event.item.id, folder} : undefined;
+      });
       newman.on('request', (error, event) => {
         const row = newman.summary.run.executions.at(-1);
         const id = event.cursor?.httpRequestId;
         if (!row || !id || row.cursor.httpRequestId !== id) return;
         const receipt = row.miniperfRequest = {id, timestamp:Date.now()};
+        if (current?.ref && current.ref === event.cursor.ref && current.itemId === event.item?.id)
+          receipt.folder = current.folder;
         const hops = event.history?.execution?.data;
         const final = hops?.at(-1);
         if (!${capture} || error || !final || final.response?.statusCode !== event.response?.code) return;

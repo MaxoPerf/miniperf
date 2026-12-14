@@ -11,6 +11,14 @@ if (process.arch === 'x64') paths.push('MINIPERF_TEST_SELENIUM_PYTEST','MINIPERF
 paths.push('MINIPERF_REAL_BRIDGE_PYTHON','MINIPERF_TEST_JAVA','MINIPERF_TEST_FIREFOX','MINIPERF_TEST_GECKODRIVER');
 const lanes = [
   {file:'test/import-apiritif.test.mjs',pattern:'^imports real Apiritif',min:1},
+  {file:'test/dotnet-results-parity.test.mjs',min:4},
+  {file:'test/mocha-parity.test.mjs',min:6},
+  {file:'test/newman-parity.test.mjs',min:2},
+  {file:'test/playwright-parity.test.mjs',min:5},
+  {file:'test/robot-parity.test.mjs',min:3},
+  {file:'test/influx-parity.test.mjs',min:4},
+  {file:'test/jmx-rampup-parity.test.mjs',min:3},
+  {file:'test/proxy-recorder-parity.test.mjs',min:6},
   {file:'test/mocha-case-cohort.test.mjs',min:4},
   {file:'test/import-mocha.test.mjs',pattern:'^real Mocha whole-suite',min:1},
   {file:'test/import-robot.test.mjs',pattern:'^real Robot schema',min:1},

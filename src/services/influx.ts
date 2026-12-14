@@ -3,12 +3,13 @@ import {defaultPercentiles,histogramPercentiles,percentileKey} from '../consolid
 import type {Reporter} from '@maxoperf/miniperf-sdk';
 import type {ResultAggregator} from '../results.js';
 type Dict=Record<string,unknown>;
-const escape=(s:string)=>s.replace(/[\r\n]/g,' ').replace(/\\/g,'\\\\').replace(/([ ,=])/g,'\\$1');
+const singleLine=(s:string)=>s.replace(/[\r\n]/g,' ');
+const escape=(s:string)=>singleLine(s).replace(/\\/g,'\\\\').replace(/([ ,=])/g,'\\$1');
 /** Sends completed 1-second points using InfluxDB 1.x line protocol. */
 export function createInfluxReporter(spec:Dict,settings:Dict,results:ResultAggregator,fetcher:typeof fetch=fetch,
   levels:readonly number[]=defaultPercentiles,clock:()=>number=Date.now):Reporter {
   const host=settings.host ?? 'localhost',port=settings.port ?? 8086,db=settings.database,measurement=settings.measurement;
-  if(typeof host!=='string' || typeof port!=='number' || !Number.isInteger(port) || port<1 || port>65535 || typeof db!=='string' || !db || typeof measurement!=='string' || !measurement) throw new Error('Influx host, port, database and measurement are required');
+  if(typeof host!=='string' || typeof port!=='number' || !Number.isInteger(port) || port<1 || port>65535) throw new Error('Invalid Influx host or port');
   if(settings.username!==undefined && typeof settings.username!=='string' || settings.password!==undefined && typeof settings.password!=='string') throw new TypeError('Invalid Influx credentials');
   const origin=new URL(`${settings.https===true?'https':'http'}://${host}:${port}`);
   if(origin.username || origin.password || origin.pathname!=='/' || origin.search || origin.hash) throw new Error('Invalid Influx host');
@@ -19,6 +20,8 @@ export function createInfluxReporter(spec:Dict,settings:Dict,results:ResultAggre
     if(spec[name]!==undefined && typeof spec[name]!=='boolean')throw new TypeError('Invalid Influx '+name);
   }
   if(spec['send-data']===false)return {prepare(){},check(){return false;},flush(){}};
+  if(typeof db!=='string' || !db || typeof measurement!=='string' || !measurement)
+    throw new Error('Influx database and measurement are required');
   const query=new URLSearchParams({db,precision:'s'});
   const request=async(body?:string)=>{
     const writing=body!==undefined;
@@ -46,7 +49,7 @@ export function createInfluxReporter(spec:Dict,settings:Dict,results:ResultAggre
     const points:string[]=[];
     const add=(tags:Record<string,string>,fields:Record<string,number>,ts:number)=>{
       const pairs=Object.entries(fields).filter(([,n])=>Number.isFinite(n)).map(([k,n])=>`${escape(k)}=${n}`);if(!pairs.length)throw new Error('Influx point has no measured fields');
-      const joined=Object.entries({...{transaction:'all',status:'all'},...(app?{application:app as string}:{}),...tags}).map(([k,v])=>`${escape(k)}=${escape(v)}`).join(',');
+      const joined=Object.entries({...{transaction:'all',status:'all'},...(app?{application:app as string}:{}),...tags}).filter(([,v])=>v).map(([k,v])=>`${escape(k)}=${escape(v)}`).join(',');
       points.push(`${escape(measurement)},${joined} ${pairs.join(',')} ${Math.floor(ts/1000)}`);
     };
     for(const b of buckets) {
@@ -68,13 +71,26 @@ export function createInfluxReporter(spec:Dict,settings:Dict,results:ResultAggre
       }
       add({transaction:b.label},fields,b.timestampMs);
       if(b.outcomes.passed) add({transaction:b.label,status:'ok'},{count:b.outcomes.passed},b.timestampMs);
-      for(const error of b.errors) add({transaction:b.label,status:'ko',responseCode:error.code,responseMessage:error.message},{count:error.count},b.timestampMs);
-      if(b.outcomes.failed_assertion+b.outcomes.failed_error_code && !b.errors.length) throw new Error('Influx reporting requires error details for failed samples');
+      // Influx replaces a field when tag sets and timestamps match. Merge
+      // errors that become the same series after line-protocol normalization.
+      const failures=new Map<string,{responseCode:string;responseMessage:string;count:number}>();
+      let detailed=0;
+      for(const error of b.errors) {
+        const responseCode=singleLine(error.code),responseMessage=singleLine(error.message);
+        const key=JSON.stringify([responseCode,responseMessage]);
+        const prior=failures.get(key);
+        if(prior)prior.count+=error.count;
+        else failures.set(key,{responseCode,responseMessage,count:error.count});
+        detailed+=error.count;
+      }
+      if(detailed<b.knownFailures)throw new Error('Influx reporting requires error details for failed samples');
+      for(const {count,...tags} of failures.values())add({transaction:b.label,status:'ko',...tags},{count},b.timestampMs);
     }
     if(!updates.size)return;
     const fromMs=results.cumulativeStartMs, toMs=latest+1000;
     const summary=results.snapshot({fromMs:fromMs===undefined?undefined:Math.min(fromMs,toMs),toMs});
-    if(summary.concurrency) add({}, {meanAT:summary.concurrency},latest);
+    const concurrency=results.reportConcurrency(summary,'',undefined,fromMs,toMs);
+    if(concurrency) add({}, {meanAT:concurrency},latest);
     if(summary.bytes) add({}, {rb:summary.bytes},latest);
     await request(points.join('\n')+'\n');
     for(const [key,digest] of updates)sent.set(key,digest);

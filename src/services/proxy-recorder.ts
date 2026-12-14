@@ -1,4 +1,4 @@
-import { open, rename, rm } from 'node:fs/promises';
+import { open, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -92,7 +92,16 @@ function inspectJmx(text:string) {
   return sampler;
 }
 
-async function saveJmx(path:string|undefined, directory:string, label:string, suffix:string, text:string) {
+// Explicit outputs are published by rename. Compare parent directories,
+// including aliases, without following a link in the final filename.
+async function sameOutput(a:string, b:string) {
+  const key=(value:string)=>process.platform==='win32' ? value.toLowerCase() : value;
+  if (key(basename(a))!==key(basename(b))) return false;
+  const [left,right]=await Promise.all([realpath(dirname(a)),realpath(dirname(b))]);
+  return key(left)===key(right);
+}
+
+async function saveJmx(path:string|undefined, directory:string, label:string, suffix:string, text:string, reserved?:string) {
   if (path) {
     const temporary=join(dirname(path),`.${basename(path)}.${randomUUID()}.tmp`);
     const file=await open(temporary,'wx',0o600);
@@ -102,6 +111,7 @@ async function saveJmx(path:string|undefined, directory:string, label:string, su
   }
   for (let index=0;;index++) {
     const name=join(directory,`${label}${index ? '-'+index : ''}.${suffix}.jmx`);
+    if (reserved && await sameOutput(name,reserved)) continue;
     let file;
     try {file=await open(name,'wx',0o600);}
     catch (error) {if ((error as NodeJS.ErrnoException).code==='EEXIST') continue; throw error;}
@@ -135,7 +145,8 @@ export function createProxyRecorder(spec:Dict, options:ShellOptions & {toolSetti
   const simple=outputPath('simple-output'), smart=outputPath('smart-output');
   if (simple && simple===smart) throw new Error('Recorder simple and smart output paths must differ');
   const label=scope.label ? 'generated_'+scope.label.replace(/[^\w.-]/g,'_').slice(0,128) : 'generated';
-  let lease:string|undefined, startAttempted=false, stopped=false;
+  let lease:string|undefined;
+  let state:'idle'|'starting'|'active'|'recorded'='idle';
   async function call(path:string,signal:AbortSignal,method='GET',body?:unknown) {
     const text=await request(api+path,{...headers,...(body===undefined ? {} : {'Content-Type':'application/json'})},method,body,signal);
     let value:unknown;
@@ -152,13 +163,14 @@ export function createProxyRecorder(spec:Dict, options:ShellOptions & {toolSetti
     if (url.origin!==origin || url.username || url.password) throw new Error('Recorder download must use the configured API origin');
     const text=await request(url.href,{'X-Api-Key':token as string,'X-Client-Id':'miniperf'},'GET',undefined,signal,true);
     const hasSampler=inspectJmx(text);
-    const path=await saveJmx(smartMode ? smart : simple, options.artifactsDir,label,smartMode ? 'smart' : 'simple',text);
+    const path=await saveJmx(smartMode ? smart : simple, options.artifactsDir,label,smartMode ? 'smart' : 'simple',text,smartMode ? undefined : smart);
     options.output(`Saved recorder ${smartMode ? 'smart' : 'simple'} JMX to ${path}`);
     if (smartMode && !hasSampler) options.output('WARNING: Recorder smart JMX contains no HTTP samplers');
   }
   return {
     ...idle,
     async prepare(context) {
+      if (simple && smart && await sameOutput(simple,smart)) throw new Error('Recorder simple and smart output paths must differ');
       const signal=AbortSignal.any([context.signal,AbortSignal.timeout(60000)]);
       let info=await call('',signal);
       if (info===null) info=await call('',signal,'POST',{auth:false,shipId:null});
@@ -169,23 +181,31 @@ export function createProxyRecorder(spec:Dict, options:ShellOptions & {toolSetti
       await call('/recording/clear',signal,'POST');
     },
     async startup(context) {
-      startAttempted=true;
+      state='starting';
       await call('/recording/start',AbortSignal.any([context.signal,AbortSignal.timeout(60000)]),'POST');
+      state='active';
       scope.address=lease;
     },
     async shutdown() {
+      if (state!=='starting' && state!=='active') return;
+      const confirmed=state==='active';
+      state='idle';
       delete scope.address;
-      if (startAttempted) {
-        await call('/recording/stop',AbortSignal.timeout(60000),'POST');
-        stopped=true;
-      }
+      // Even an interrupted start may have reached the account recorder.
+      await call('/recording/stop',AbortSignal.timeout(60000),'POST');
+      if (confirmed) state='recorded';
     },
     async postProcess() {
+      if (!lease) return;
+      const owned=lease;
+      lease=undefined;
       try {
-        if (stopped && (options.stopReason().exitCode===0 || options.keyboardInterrupt?.())) {
+        if (state!=='recorded') return;
+        const reason=options.stopReason();
+        if ((reason.exitCode===0 && reason.message===undefined) || options.keyboardInterrupt?.()) {
           await download(false); await download(true);
         }
-      } finally {if (lease) leases.delete(lease);}
+      } finally {leases.delete(owned);}
     },
   };
 }
