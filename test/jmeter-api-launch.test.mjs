@@ -28,7 +28,7 @@ async function project(t, url, runtime = false) {
     scenarios: { Stock: { steps } },
   }), 'jmeter');
   for (const [file, text] of Object.entries(compiled.files)) await writeFile(join(cwd, file), text);
-  return { cwd, summary: compiled.summary, signal: t.signal, grants: compiled.steps };
+  return { cwd, requestIds: ['check', 'later'], summary: compiled.summary, signal: t.signal, grants: compiled.steps };
 }
 
 async function nativeProject(t, runtime, exitCode = 0) {
@@ -84,7 +84,14 @@ async function nativeProject(t, runtime, exitCode = 0) {
 
 test('JMeter launch counts real HTTP samples, including an expected 404 and a failed live assertion', native, async t => {
   const { host, visits, receipts, launches } = await nativeProject(t, true);
+  const rows = [], start = Date.now();
+  host.sample = row => rows.push(row);
   assert.deepEqual(await jmeterApiLaunch(host), { requests: 3, failed: 1 });
+  assert.deepEqual(rows.map(({ label, passed, responseCode }) => [label, passed, responseCode]), [
+    ['check', true, '404'], ['later', true, '200'], ['check', false, '404'],
+  ]);
+  assert.ok(rows.every(row => row.timestampMs >= start && row.timestampMs <= Date.now() &&
+    Number.isSafeInteger(row.elapsedMs) && row.elapsedMs >= 0));
   assert.equal(launches(), 1);
   assert.deepEqual(visits, ['/check', '/later', '/check']);
   assert.deepEqual(receipts, ['passed', 'assertion_failed']);
@@ -148,4 +155,56 @@ test('JMeter launch uses PATH without an override and keeps worker errors privat
   host.run = async value => { command = value; throw Error('private-detail'); };
   await assert.rejects(jmeterApiLaunch(host), error => /JMeter/.test(error.message) && !error.message.includes('private-detail'));
   assert.equal(command, 'jmeter');
+});
+
+test('JMeter telemetry emits measured HTTP outcomes without failure details', async t => {
+  const host = await project(t, 'https://example.test');
+  const rows = [];
+  host.sample = row => rows.push(row);
+  let flags;
+  host.run = async (_command, args) => {
+    flags = args;
+    await writeFile(join(host.cwd, 'results.jtl'), '<testResults>' +
+      '<httpSample t="12" ts="1712345678901" s="true" lb="check" rc="404"/>' +
+      '<httpSample t="0" ts="1712345678914" s="false" lb="later" rc="Non HTTP response code: private" rm="private"/>' +
+      '</testResults>');
+    return 0;
+  };
+  assert.deepEqual(await jmeterApiLaunch(host), { requests: 2, failed: 1 });
+  assert.deepEqual(rows, [
+    { label: 'check', timestampMs: 1712345678901, elapsedMs: 12, passed: true, responseCode: '404' },
+    { label: 'later', timestampMs: 1712345678914, elapsedMs: 0, passed: false },
+  ]);
+  assert.ok(flags.includes('-Jsampleresult.timestamp.start=false'));
+  for (const setting of ['label=true', 'response_code=true'])
+    assert.ok(flags.includes('-Jjmeter.save.saveservice.' + setting));
+});
+
+test('JMeter telemetry rejects missing measurements and unauthored labels', async t => {
+  for (const attrs of ['lb="check" t="1"', 'lb="check" ts="1712345678901"', 't="1" ts="1712345678901"',
+    'lb="private" t="1" ts="1712345678901"', 'lb="check" t="1" ts="0"']) {
+    const host = await project(t, 'https://example.test');
+    const rows = [];
+    host.sample = row => rows.push(row);
+    host.run = async () => {
+      await writeFile(join(host.cwd, 'results.jtl'), '<testResults><httpSample ' + attrs + ' s="false" rc="500"/></testResults>');
+      return 0;
+    };
+    await assert.rejects(jmeterApiLaunch(host), /Invalid JMeter API results$/);
+    assert.deepEqual(rows, []);
+  }
+});
+
+test('JMeter needs authored request IDs only when collecting telemetry', async t => {
+  const host = await project(t, 'https://example.test');
+  delete host.requestIds;
+  let runs = 0;
+  host.run = async () => {
+    runs++;
+    await writeFile(join(host.cwd, 'results.jtl'), '<testResults><httpSample t="1" ts="1" s="false"/></testResults>');
+    return 0;
+  };
+  await assert.rejects(jmeterApiLaunch({ ...host, sample() {} }), /request IDs/);
+  assert.equal(runs, 0);
+  assert.deepEqual(await jmeterApiLaunch(host), { requests: 1, failed: 1 });
 });

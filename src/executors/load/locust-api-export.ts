@@ -5,9 +5,7 @@ import {locustRuntimePlugin} from './locust-runtime-plugin.js';
 
 // Keep authorization and instructions on the host. A deterministic plan imports
 // no bridge code and requires no runtime configuration.
-const bridge = `import os
-import re
-from miniperf_runtime import evaluate
+const bridge = `from miniperf_runtime import evaluate
 
 port = os.environ.get("MINIPERF_RUNTIME_PORT", "")
 if (not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535
@@ -41,6 +39,8 @@ export function locustApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:
   const script=`# Run with: locust -f locustfile.py --headless --only-summary
 import itertools
 import json
+import os
+import re
 from pathlib import Path
 
 from locust import HttpUser, LoadTestShape, constant, events, task
@@ -53,6 +53,33 @@ users = plan["users"]
 iterations = plan["iterations"]
 identities = itertools.count(1)
 completed = 0
+
+
+# The host supplies a private basename only when collecting individual samples.
+# Write a fixed record per request so no URL, header or error text leaves Locust.
+sample_file = os.environ.get("MINIPERF_LOCUST_SAMPLES")
+if sample_file:
+    import struct
+    if not re.fullmatch(r"locust-[a-f0-9-]{36}[.]samples", sample_file):
+        raise SystemExit("Invalid Locust sample file")
+    indexes = {step["id"]: i for i, step in enumerate(plan["steps"])}
+    remaining = users * iterations * len(indexes)
+    samples = os.fdopen(os.open(sample_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb")
+
+    @events.request.add_listener
+    def observe(name, start_time, response_time, response, exception, **kwargs):
+        global remaining
+        if remaining <= 0:
+            raise ValueError("Locust sample budget exceeded")
+        remaining -= 1
+        # The event may follow an AI assertion. Measure the application request only.
+        end_ms = int(start_time * 1000 + response_time)
+        code = getattr(response, "status_code", None) or 0
+        samples.write(struct.pack(">QdHHB", end_ms, response_time, indexes[name], code, exception is None))
+
+    @events.quitting.add_listener
+    def finish_samples(**kwargs):
+        samples.close()
 
 
 @events.init.add_listener

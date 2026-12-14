@@ -88,6 +88,8 @@ error responses. Use a positive `http-code` check for an expected 404.
 
 ## Diagnose native API verdicts
 
+Use the SDK's `sample` callback on `runNativeApi` to collect measured application requests by step ID. Read model outcomes through `runtime.onReceipt`. Do not count control calls as application traffic or infer missing durations from totals. A clean HTTP status alone cannot certify an AI assertion. Check the final `ok` value and handle a rejected run.
+
 Use `runNativeApi` or the CLI to manage the bridge. For a custom host, pair freshly generated plugins with `startApiRuntimeBridge({protocol: 2, ...options})` and pass the returned environment to the engine only. A missing or mismatched attempt echo means the decision is unverified. Check the installed plugin and host versions before retrying. Never downgrade automatically.
 
 ## Diagnose native process failures

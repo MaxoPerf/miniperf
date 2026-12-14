@@ -49,6 +49,7 @@ export {apiNativePlan,type ApiNativePlan} from './journey/api-native-plan.js';
 export {locustRuntimePlugin} from './executors/load/locust-runtime-plugin.js';
 export {jmeterRuntimePlugin} from './executors/load/jmeter-runtime-plugin.js';
 export {gatlingRuntimePlugin} from './executors/load/gatling-runtime-plugin.js';
+export type {NativeApiSample} from './executors/load/api-host.js';
 export {runNativeApi,type NativeApiRunOptions} from './journey/api-native-run.js';
 export {discoverApiCorrelation} from './journey/api-correlation.js';
 export {approveApiCorrelation} from './journey/api-correlation-lock.js';

@@ -1,0 +1,60 @@
+import type {NativeApiHost} from '../executors/load/api-host.js';
+import {brokerApiStep,type Broker} from './broker.js';
+import {runtimeNode,type ReplayReceipt} from './runtime-step.js';
+import type {ApiNativePlan} from './api-native-plan.js';
+import type {ApiRuntimeReceipt} from './api-runtime.js';
+import type {startScopedApiRuntimeBridge} from './api-runtime-bridge.js';
+
+export interface NativeBrokerRun {
+  signal:AbortSignal;
+  sample?:NativeApiHost['sample'];
+  runId:string;
+  runnerId:string;
+  broker:Broker;
+  maxCalls:number;
+  timeoutMs?:number;
+  onReceipt?:(receipt:ReplayReceipt)=>void;
+}
+
+// Only the worker sees the broker socket. Derive the grant and origin from
+// the approved, expanded plan. Neither field is accepted from a plugin.
+export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun):
+    NonNullable<Parameters<typeof startScopedApiRuntimeBridge>[1]> {
+  const {runId,runnerId,onReceipt}=options;
+  const broker={...options.broker};
+  const {scenario}=plan;
+  const grants=new Map<string,{node:ReturnType<typeof runtimeNode>;origin:string}>();
+  let index=0;
+  for(const request of plan.steps){
+    index++;
+    const origin=new URL(request.url).origin;
+    for(const assertion of request.assertions){
+      const node=runtimeNode(scenario,'steps['+index+']','assert','http');
+      index++;
+      grants.set(assertion.id,{node,origin});
+    }
+  }
+  if(!grants.size||grants.size*plan.users*plan.iterations!==options.maxCalls||
+     !runId||!runnerId||!broker.path||!(/^[a-f0-9]{64}$/.test(broker.handshake)))
+    throw Error('Invalid managed native API grant');
+  return async(identity,signal,execute)=>{
+    const grant=grants.get(identity.stepId);
+    if(!grant||identity.scenario!==scenario)throw Error('Missing native API grant');
+    const {node,origin}=grant;
+    let verdict:ApiRuntimeReceipt|undefined;
+    let confirmed=false;
+    try{
+      await brokerApiStep(broker,runId,runnerId,node,origin,signal,receipt=>{
+        onReceipt?.({...node,scenario,userId:identity.vu,iteration:identity.iteration+1,browser:'http',...receipt});
+        confirmed=receipt.outcome==='assertion_failed';
+      },async provider=>verdict=await execute(provider));
+    }catch(error){
+      // brokerApiStep throws after the supervisor acknowledges a negative
+      // assertion. Only that specific case is a valid negative plugin reply.
+      if(!confirmed||verdict?.outcome!=='assertion_failed'||!(error instanceof Error)||
+         error.name!=='AssertionError'||error.message!=='RUNTIME_AI_ASSERTION_FALSE')throw error;
+    }
+    if(!verdict)throw Error('Missing native API verdict');
+    return verdict;
+  };
+}

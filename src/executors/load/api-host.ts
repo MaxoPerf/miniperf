@@ -1,6 +1,16 @@
 import type {compileNativeApi} from '../../journey/api-native-export.js';
 
+export interface NativeApiSample {
+  timestampMs:number;
+  elapsedMs:number;
+  label:string;
+  passed:boolean;
+  responseCode?:string;
+}
+
 export interface NativeApiHost {
+  requestIds?:readonly string[];
+  sample?:(row:NativeApiSample)=>void;
   cwd:string;
   summary:ReturnType<typeof compileNativeApi>['summary'];
   signal:AbortSignal;

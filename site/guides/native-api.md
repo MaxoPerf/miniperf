@@ -144,6 +144,7 @@ try {
   bridge = await startApiRuntimeBridge({
     protocol: 2, // Require a matching attempt ID on every verdict.
     signal: controller.signal, provider, steps, allowRuntime: true,
+    schedule: {users: summary.users, iterations: summary.iterations},
     parallelism: 2, maxCalls: 6, maxCallsPerUser: 3, timeoutMs: 5000,
     onReceipt: r => receipts.push(r)
   });
@@ -457,11 +458,17 @@ if (summary.requests !== 2 || summary.runtimeCalls !== 0 ||
   throw Error('Unexpected target or budget');
 }
 const result = await runNativeApi(yaml, 'k6', {
-  signal: AbortSignal.timeout(30000), allowGenerated: true
+  signal: AbortSignal.timeout(30000), allowGenerated: true,
+  // Capture application timings separately from runtime AI decisions.
+  sample({label, elapsedMs, passed}) {
+    console.log(label, elapsedMs, 'ms', passed ? 'PASS' : 'FAIL');
+  }
 });
 console.log(result.observed);
 if (!result.ok) process.exitCode = 1;
 ```
+
+The optional `sample` callback works with k6, JMeter, Locust and Gatling. It receives the request step ID as `label`, completion time in Unix milliseconds as `timestampMs`, measured `elapsedMs`, and `passed`. Check for `responseCode` before using it. Some engines omit the HTTP status. Samples come from native results during collection, so use their timestamps for charts. Use `runtime.onReceipt` for decision outcomes and check the final run status before accepting a report.
 
 Each run should report two requests and zero failures. Check for `POST /orders PASS` followed by `PUT /orders/note PASS` in the receiver terminal. Change the note to `No wrapping` and rerun to see the second check fail. Stop the receiver with Ctrl+C.
 

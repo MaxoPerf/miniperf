@@ -17,6 +17,8 @@ const settings = [
 export async function jmeterApiLaunch(host: NativeApiHost): Promise<NativeApiCounts> {
   const { signal, summary } = host;
   signal.throwIfAborted();
+  const labels = new Set(host.requestIds);
+  if (host.sample && !labels.size) throw Error('JMeter telemetry requires request IDs');
   const file = 'results.jtl';
   const path = join(host.cwd, file);
   const grant = summary.runtimeCalls > 0;
@@ -39,6 +41,9 @@ export async function jmeterApiLaunch(host: NativeApiHost): Promise<NativeApiCou
   try {
     code = await host.run(process.env.MINIPERF_JMETER_PATH || 'jmeter', [
       '-n', '-t', 'main.jmx', '-l', file, '-j', 'jmeter.log', ...settings,
+      // Record the end of each request regardless of local JMeter preferences.
+      ...(host.sample ? ['-Jsampleresult.timestamp.start=false',
+        '-Jjmeter.save.saveservice.label=true', '-Jjmeter.save.saveservice.response_code=true'] : []),
     ], { grant });
   } catch {
     signal.throwIfAborted();
@@ -54,6 +59,14 @@ export async function jmeterApiLaunch(host: NativeApiHost): Promise<NativeApiCou
       requests++;
       if (!sample.httpSample || requests > summary.requests) throw Error('Unexpected JMeter sample');
       if (!sample.success) failed++;
+      if (host.sample) {
+        const { timestampMs, elapsedMs, label, success, code } = sample;
+        if (!labels.has(label) || !Number.isSafeInteger(timestampMs) || timestampMs <= 0 ||
+            !Number.isSafeInteger(elapsedMs)) throw Error('Invalid JMeter telemetry');
+        // Transport errors can put exception details in the response code.
+        host.sample({ timestampMs, elapsedMs, label, passed: success,
+          ...(/^[1-5][0-9]{2}$/.test(code) ? { responseCode: code } : {}) });
+      }
     }
   }
   try {

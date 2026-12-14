@@ -486,6 +486,14 @@ For the [public cart example](journeys.md#combine-a-public-site-with-an-ai-asser
 
 Run `node --test test/journey-broker.test.mjs` after building on Linux with `/usr/bin/flock`. These checks use a local socket and exercise mismatched grants, response limits, concurrent lock exclusion and an unconfirmed receipt. Set `MINIPERF_TEST_CHROME` to an installed Chrome executable to include the loopback browser check. It tries a public URL with a mismatched origin first, then repeats the assertion with the correct origin. Only the approved origin should produce an evaluation request.
 
+### Native API decisions and request timings
+
+The native host generates each engine script from the reviewed API plan. For each assertion it accepts one observation per virtual user and iteration. The plugin presents a temporary loopback grant and a unique attempt ID. The host checks both before evaluation. Each successful reply must echo the same attempt ID exactly once.
+
+The worker adapter derives the supervisor step ID from the scenario and expanded step position. It takes the origin from the preceding request. Two steps can share identical instructions and still receive separate decisions. The supervisor must acknowledge each receipt before the plugin can receive a verdict. A missing acknowledgment fails the run. The adapter does not authorize runtime steps in portable load archives.
+
+Use the [native API guide](../site/guides/native-api.md) for SDK measurement examples. Application samples come from k6 JSON, JMeter XML, Gatling binary results or the Locust request listener. The Locust collector uses 21 bytes per sample and rejects a planned capture larger than 64 MiB before launch. Application timings exclude the model call. Use decision receipts to measure inference separately.
+
 ### What the managed inspector sends to the broker
 
 Ordinary frozen inspection exposes step IDs, modes and source paths. An isolated inspector in the managed image also reads the reviewed instructions. It verifies the archive revision, restores the project and checks the compilation lock before deriving both views from the same expanded steps. Each occurrence of a shared flow gets its own step ID.

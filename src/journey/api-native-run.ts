@@ -10,11 +10,13 @@ import {locustApiLaunch} from '../executors/load/locust-api-launch.js';
 import {jmeterApiLaunch} from '../executors/load/jmeter-api-launch.js';
 import {gatlingApiLaunch} from '../executors/load/gatling-api-launch.js';
 import {compileNativeApi} from './api-native-export.js';
-import {startApiRuntimeBridge,type ApiBridgeOptions} from './api-runtime-bridge.js';
+import {nativeBrokerScope,type NativeBrokerRun} from './api-native-broker.js';
+import {startScopedApiRuntimeBridge,type ApiBridgeOptions} from './api-runtime-bridge.js';
 
 const launch={k6:k6ApiLaunch,jmeter:jmeterApiLaunch,locust:locustApiLaunch,gatling:gatlingApiLaunch};
 export interface NativeApiRunOptions {
   signal:AbortSignal;
+  sample?:NativeApiHost['sample'];
   allowGenerated:boolean;
   timeoutMs?:number;
   freeRuntime?:FreeRuntimeOptions & {maxCalls:number};
@@ -46,6 +48,17 @@ function processRunner(cwd:string,signal:AbortSignal,grant?:Record<string,string
 }
 
 export async function runNativeApi(yaml:string,executor:string,options:NativeApiRunOptions){
+  return launchNativeApi(yaml,executor,options);
+}
+
+// Internal worker entry. No CLI flags, local provider or unauthenticated
+// runtime session can override a supervisor decision.
+export async function runBrokeredNativeApi(yaml:string,executor:string,options:NativeBrokerRun){
+  const {signal,timeoutMs,sample}=options;
+  return launchNativeApi(yaml,executor,{allowGenerated:true,signal,timeoutMs,sample},options);
+}
+
+async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunOptions,managed?:NativeBrokerRun){
   if(options.allowGenerated!==true)throw Error('Use --allow-generated after reviewing the native API plan');
   if(process.platform==='win32')throw Error('Native API launch requires a POSIX host');
   const timeout=options.timeoutMs??600000;
@@ -60,14 +73,15 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
     if(freeRuntime.onUsage!==undefined&&typeof freeRuntime.onUsage!=='function')
       throw Error('Invalid free runtime usage callback');
   }
-  const bridgeTimeout=freeRuntime?18000:runtime?.timeoutMs??5000;
+  const bridgeTimeout=freeRuntime||managed?18000:runtime?.timeoutMs??5000;
   const {summary,files,steps,plan}=compileNativeApi(yaml,executor,Math.max(10000,bridgeTimeout+2000));
+  const scope=managed?nativeBrokerScope(plan,managed):undefined;
   let provider=runtime?.provider;
   if(summary.runtimeCalls){
     if(freeRuntime){
       if(summary.runtimeCalls>freeRuntime.maxCalls)
         throw Error('Planned API runtime calls exceed the authorized free --runtime-budget');
-    }else{
+    }else if(!scope){
       if(runtime?.allowRuntime!==true||!Number.isSafeInteger(runtime.maxCalls)||summary.runtimeCalls>runtime.maxCalls)
         throw Error('Review the plan and authorize all runtime calls with --runtime-provider and --runtime-budget');
       if(typeof provider?.decideApi!=='function')throw Error('Invalid runtime provider');
@@ -77,7 +91,7 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
   // Runtime evidence accepts 128 secrets, including the bridge grant and attempt ID.
   const secrets=summary.runtimeCalls?[...requestEchoes(plan.steps,126,runtime?.secrets)]:[];
   const cwd=await mkdtemp(join(tmpdir(),'miniperf-api-'));
-  let bridge:Awaited<ReturnType<typeof startApiRuntimeBridge>>|undefined;
+  let bridge:Awaited<ReturnType<typeof startScopedApiRuntimeBridge>>|undefined;
   let revoke:(()=>Promise<void>)|undefined;
   let passed=0,failed=0,errors=0;
   const checks=new Map<string,{passed:number;failed:number}>();
@@ -112,9 +126,9 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
       signal.throwIfAborted();
       provider=session.provider;
     }
-    if(summary.runtimeCalls&&!provider)throw Error('Missing API runtime provider');
-    if(provider)bridge=await startApiRuntimeBridge({
-      protocol:2,
+    if(summary.runtimeCalls&&!provider&&!scope)throw Error('Missing API runtime provider');
+    if(provider||scope)bridge=await startScopedApiRuntimeBridge({
+      protocol:2,schedule:{users:summary.users,iterations:summary.iterations},
       provider,allowRuntime:true,secrets,steps,signal,timeoutMs:bridgeTimeout,
       maxCalls:summary.runtimeCalls,maxCallsPerUser:summary.runtimeCalls/summary.users,parallelism:summary.users,
       onReceipt:r=>{
@@ -128,11 +142,29 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
         }
         runtime?.onReceipt?.(r);
       }
-    });
+    },scope);
+    const requestIds=plan.steps.map(step=>step.id);
+    const remaining=new Map(requestIds.map(id=>[id,summary.users*summary.iterations]));
+    let observed=0,failedSamples=0;
+    const sink=options.sample;
+    const sample:NativeApiHost['sample']=sink?row=>{
+      const left=remaining.get(row.label);
+      if(!left||!Number.isFinite(row.timestampMs)||row.timestampMs<=0||
+         !Number.isFinite(row.elapsedMs)||row.elapsedMs<0||typeof row.passed!=='boolean'||
+         (row.responseCode!==undefined&&!/^(?:0|[1-5]\d{2})$/.test(row.responseCode)))
+        throw Error('Invalid native request measurement');
+      remaining.set(row.label,left-1);
+      observed++;
+      if(!row.passed)failedSamples++;
+      sink({label:row.label,elapsedMs:row.elapsedMs,timestampMs:row.timestampMs,passed:row.passed,
+        ...(row.responseCode!==undefined?{responseCode:row.responseCode}:{})});
+    }:undefined;
     const counts=await launch[executor as keyof typeof launch]({
-      cwd,summary,signal,runtimeThreshold,run:processRunner(cwd,signal,bridge?.environment)
+      cwd,summary,signal,runtimeThreshold,...(sample?{requestIds,sample}:{}),run:processRunner(cwd,signal,bridge?.environment)
     });
     signal.throwIfAborted();
+    if(sample&&(observed!==counts.requests||failedSamples!==counts.failed))
+      throw Error('Incomplete native request measurements');
     const ok=counts.requests===summary.requests&&counts.failed===0&&
       passed===summary.runtimeCalls&&failed===0&&errors===0;
     return {summary,observed:counts,runtime:{passed,failed,errors},ok};

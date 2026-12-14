@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {basename,join} from 'node:path';
@@ -48,6 +48,60 @@ test('offline build cannot access bridge credentials and diagnostics omit tool o
   assert.ok(options&&!options.grant);
 });
 
+// Encode independent 3.13 records. The failed request's message must never
+// become telemetry, even if it includes a server-controlled URL.
+function simulation(labels,start=1800000000000n,failed=3){
+  const chunks=[];
+  const byte=n=>chunks.push(Buffer.from([n]));
+  const int=n=>{const b=Buffer.alloc(4);b.writeInt32BE(n);chunks.push(b);};
+  const text=s=>{int(s.length);if(s){chunks.push(Buffer.from(s,'latin1'));byte(0);}};
+  const stamp=Buffer.alloc(8);stamp.writeBigInt64BE(start);
+  byte(0);text('3.13.5');text('MiniPerfSimulation');chunks.push(stamp);
+  text('');int(1);text('book');int(0);
+  for(const [index,label] of labels.entries()){
+    byte(1);int(0);int(2*index+1);text(label);
+    int(index*20);int(index*20+7);byte(index===failed?0:1);
+    int(2*index+2);text(index===failed?'https://private.example/?key=sensitive':'');
+  }
+  return Buffer.concat(chunks);
+}
+
+test('Gatling telemetry validates the entire log and publishes only measured request fields',async t=>{
+  const old=process.env.MINIPERF_GATLING_PROJECT;
+  process.env.MINIPERF_GATLING_PROJECT=tmpdir();
+  t.after(()=>{if(old===undefined)delete process.env.MINIPERF_GATLING_PROJECT;else process.env.MINIPERF_GATLING_PROJECT=old;});
+  const rows=[];
+  async function launch(log,requestIds){
+    const host=await fixture(t,'http://127.0.0.1:8000/book');
+    const run=async(_binary,args)=>{
+      if(args.includes('dependency:build-classpath'))await writeFile(join(host.cwd,'classpath.txt'),join(host.cwd,'fixture.jar'));
+      if(args.includes('io.gatling.app.Gatling')){
+        const folder=join(host.cwd,'results','only');
+        await mkdir(folder);
+        await writeFile(join(folder,'simulation.log'),log);
+      }
+      return 0;
+    };
+    return gatlingApiLaunch({...host,run,requestIds,sample:row=>rows.push(row)});
+  }
+  const labels=Array(4).fill('read');
+  for(const [log,ids] of [
+    [simulation(labels),undefined],
+    [simulation(labels),['other']],
+    [simulation([...labels.slice(0,3),'https://private.example/']),['read']],
+    [simulation([...labels.slice(0,3),'review']),['read']],
+    [simulation(labels,BigInt(Number.MAX_SAFE_INTEGER)-30n),['read']],
+    [simulation([]),['read']],
+    [simulation(labels.slice(0,3)),['read']],
+    [simulation(labels.slice(0,3),undefined,1),['read']],
+  ]){
+    await assert.rejects(launch(log,ids),/Gatling/);
+    assert.deepEqual(rows,[]);
+  }
+  assert.deepEqual(await launch(simulation(labels),['read']),{requests:4,failed:1});
+  assert.deepEqual(rows,labels.map((label,i)=>({label,timestampMs:1800000000007+i*20,elapsedMs:7,passed:i!==3})));
+});
+
 test('native launcher counts HTTP samples independently of bridge traffic and fails on process errors',
   {skip:!process.env.MINIPERF_GATLING_PROJECT&&'Requires the Gatling 3.13 offline project',timeout:120000},async t=>{
   let status=200;
@@ -82,7 +136,8 @@ test('native launcher counts HTTP samples independently of bridge traffic and fa
         const [code]=await once(child,'close');
         return code;
       };
-      const promise=gatlingApiLaunch({...host,run});
+      const samples=[],before=Date.now();
+      const promise=gatlingApiLaunch({...host,run,requestIds:['read'],sample:row=>samples.push(row)});
       if(!pass){
         await assert.rejects(promise,error=>/Gatling/.test(error.message)&&!error.message.includes(bridge.environment.MINIPERF_RUNTIME_TOKEN));
         assert.ok(receipts.some(r=>r.outcome==='assertion_failed'));
@@ -90,6 +145,12 @@ test('native launcher counts HTTP samples independently of bridge traffic and fa
         assert.deepEqual(await promise,{requests:4,failed:status===200?0:4});
         assert.deepEqual(visits,Array(4).fill(['/book',undefined]));
         assert.equal(receipts.length,live?4:0);
+        assert.equal(samples.length,4);
+        for(const row of samples){
+          assert.deepEqual(row,{label:'read',timestampMs:row.timestampMs,elapsedMs:row.elapsedMs,passed:status===200});
+          assert.ok(row.timestampMs>=before&&row.timestampMs<=Date.now());
+          assert.ok(Number.isSafeInteger(row.elapsedMs)&&row.elapsedMs>=0);
+        }
       }
       assert.equal(processes.length,3);
       assert.deepEqual(processes.map(p=>p.grant),[false,false,live]);

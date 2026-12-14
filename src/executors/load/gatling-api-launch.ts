@@ -10,12 +10,45 @@ async function readOutput(path:string,limit:number,signal:AbortSignal){
   return readFile(path,{signal});
 }
 
-async function counts(results:string,signal:AbortSignal):Promise<NativeApiCounts>{
+async function counts(results:string,host:NativeApiHost,exit:number):Promise<NativeApiCounts>{
+  const {signal,summary,sample,requestIds}=host;
   const entries=await readdir(results,{withFileTypes:true});
   if(entries.length!==1||!entries[0].isDirectory())throw Error('Missing or ambiguous Gatling results');
   const log=await readOutput(join(results,entries[0].name,'simulation.log'),64*1024*1024,signal);
   const rows=parseGatlingBinary(log);
-  return {requests:rows.length,failed:rows.reduce((n,row)=>n+Number(!row.passed),0)};
+  const requests=rows.length,failed=rows.reduce((n,row)=>n+Number(!row.passed),0);
+  if(!requests||requests>summary.requests||(!failed&&exit===0&&requests!==summary.requests))throw Error();
+  if(sample){
+    // Validate the entire log before publishing. The exporter names HTTP
+    // actions by their authored IDs. Neither failure messages nor group names
+    // are trusted, and the binary format has no independent status-code field.
+    const perStep=summary.users*summary.iterations;
+    if(!requestIds||requestIds.length*perStep!==summary.requests)throw Error();
+    const totals=new Map(requestIds.map(id=>[id,{seen:0,failed:0}]));
+    if(totals.size!==requestIds.length)throw Error();
+    for(const {label,timestampMs,elapsedMs,passed} of rows){
+      const step=totals.get(label);
+      if(!step||step.seen>=perStep||!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(label)||
+         !Number.isSafeInteger(timestampMs)||timestampMs<=0||
+         !Number.isSafeInteger(elapsedMs)||elapsedMs<0)throw Error();
+      step.seen++;
+      if(!passed)step.failed++;
+    }
+    // exitBlockOnFail skips only the remaining requests in the iteration.
+    // A runtime error may also terminate the whole simulation immediately.
+    if(!summary.runtimeCalls||exit===0){
+      let expected=perStep;
+      for(const {seen,failed} of totals.values()){
+        if(seen!==expected)throw Error();
+        expected-=failed;
+      }
+    }
+    for(const {label,timestampMs,elapsedMs,passed} of rows)sample({label,timestampMs,elapsedMs,passed});
+  }
+  // Runtime failures may terminate a simulation after successful HTTP requests.
+  // Keep the measurements, but never turn the process failure into success.
+  if(!failed&&exit!==0)throw Error();
+  return {requests,failed};
 }
 
 /** Run only the fresh Java export. Keep the bridge grant off Maven and javac. */
@@ -66,12 +99,7 @@ export async function gatlingApiLaunch(host:NativeApiHost):Promise<NativeApiCoun
       'io.gatling.app.Gatling','-s','MiniPerfSimulation','-nr','-rf',results],{env,grant:live});
     signal.throwIfAborted();
     phase='result validation';
-    const observed=await counts(results,signal);
-    // Gatling exits nonzero for both HTTP KOs and runtime failures. Report
-    // observed KOs to the host but never infer success from a clean partial log.
-    if(!observed.requests||observed.requests>summary.requests||
-       (!observed.failed&&(exit!==0||observed.requests!==summary.requests)))throw Error();
-    return observed;
+    return await counts(results,host,exit);
   }catch{
     if(signal.aborted)throw new DOMException('Gatling launch cancelled','AbortError');
     throw Error('Gatling '+phase+' failed');

@@ -1,8 +1,8 @@
-import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
 import {once} from 'node:events';
 import {z} from 'zod';
-import {evaluateApiRuntime,type ApiRuntimeOptions,type ApiRuntimeReceipt} from './api-runtime.js';
+import {evaluateApiRuntime,type ApiRuntimeOptions,type ApiRuntimeProvider,type ApiRuntimeReceipt} from './api-runtime.js';
 import {parseStrictJson} from './strict-json.js';
 
 const stepId=/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
@@ -14,9 +14,14 @@ const requestSchema=z.object({
   body:z.string().refine(value=>Buffer.byteLength(value)<=32768),
 }).strict();
 type Identity=Omit<z.infer<typeof requestSchema>,'status'|'body'>;
+type Scope=(identity:Readonly<Identity>,signal:AbortSignal,
+  execute:(provider:ApiRuntimeProvider)=>Promise<ApiRuntimeReceipt>)=>Promise<ApiRuntimeReceipt>;
+const scheduleSchema=z.strictObject({users:z.int().positive(),iterations:z.int().positive()});
 export interface ApiBridgeOptions extends Omit<ApiRuntimeOptions,'userBudget'|'budget'> {
   /** v2 requires a fresh attempt header. Each listener speaks just one version. */
   protocol?:1|2;
+  /** One generated scenario, with every assertion scheduled once per VU iteration. */
+  schedule?:{users:number;iterations:number};
   steps:readonly {scenario:string;stepId:string;instruction:string}[];
   maxCalls:number;
   maxCallsPerUser:number;
@@ -29,13 +34,27 @@ const key=(...parts:(string|number)[])=>JSON.stringify(parts);
 /** One ephemeral loopback listener per trusted native process. The host owns the
  * reviewed instructions and the provider. A plugin only supplies observations. */
 export async function startApiRuntimeBridge(options:ApiBridgeOptions){
+  return startScopedApiRuntimeBridge(options);
+}
+
+/** Internal supervisor scope. The native process never receives the provider or the scope. */
+type ScopedOptions=Omit<ApiBridgeOptions,'provider'>&{provider?:ApiRuntimeProvider};
+export async function startScopedApiRuntimeBridge(options:ScopedOptions,scope?:Scope){
   const {parallelism,maxCalls,maxCallsPerUser,signal,protocol=1}=options;
   signal.throwIfAborted();
   if(protocol!==1&&protocol!==2)throw Error('Invalid runtime bridge protocol');
   const path=protocol===2?'/v2/evaluate':'/evaluate';
-  if(options.allowRuntime!==true||typeof options.provider?.decideApi!=='function'||
+  if(options.allowRuntime!==true||(!scope&&typeof options.provider?.decideApi!=='function')||
     !bounded(parallelism,256)||!bounded(maxCalls,100000)||!bounded(maxCallsPerUser,maxCalls)||
     !bounded(options.timeoutMs??20000,20000)||!options.steps.length)throw Error('Invalid runtime grant or budget');
+  const parsed=scheduleSchema.optional().safeParse(options.schedule);
+  if(!parsed.success)throw Error('Invalid runtime schedule');
+  const schedule=parsed.data;
+  if(schedule&&(schedule.iterations*options.steps.length!==maxCallsPerUser||
+    schedule.users*maxCallsPerUser!==maxCalls||
+    options.steps.some(step=>step.scenario!==options.steps[0].scenario)))
+    throw Error('Runtime schedule does not match the grant');
+  if(scope!==undefined&&typeof scope!=='function')throw Error('Invalid runtime scope');
   const instructions=new Map<string,string>();
   for(const step of options.steps){
     const id=key(step.scenario,step.stepId);
@@ -79,23 +98,30 @@ export async function startApiRuntimeBridge(options:ApiBridgeOptions){
     if(!input.success)return reply(400);
     const {status,body,...identity}=input.data;
     const instruction=instructions.get(key(identity.scenario,identity.stepId));
-    if(!instruction)return reply(403);
+    if(!instruction||(schedule&&(identity.vu>schedule.users||identity.iteration>=schedule.iterations)))return reply(403);
     const user=key(identity.scenario,identity.vu);
     const observation=key(user,identity.iteration,identity.stepId);
     if(seen.has(observation)||(attempt&&attempts.has(attempt)))return reply(409);
     if(seen.size>=maxCalls||budget.remaining<1)return reply(429);
     const userBudget=users.get(user)??{remaining:maxCallsPerUser};
     if(userBudget.remaining<1)return reply(429);
-    users.set(user,userBudget);
+    // A scope may await authorization before evaluateApiRuntime debits the budget.
+    // Hold its one user slot up front. The seen set bounds all pending slots.
+    users.set(user,scope?{remaining:userBudget.remaining-1}:userBudget);
     // Reserve both identities before yielding. A failed provider call may
     // already have incurred cost, so neither identity can be used again.
     seen.add(observation);
     if(attempt)attempts.add(attempt);
     const disconnect=new AbortController();
     res.once('close',()=>disconnect.abort());
-    const receipt=await evaluateApiRuntime(instruction,{status,body},{...policy,userBudget,
+    const lifetime=AbortSignal.any([signal,stop.signal,disconnect.signal]);
+    const evaluate=(provider:ApiRuntimeProvider,active:AbortSignal)=>evaluateApiRuntime(instruction,{status,body},{
+      ...policy,provider,userBudget:scope?{remaining:1}:userBudget,
       secrets:attempt?[...policy.secrets,attempt]:policy.secrets,
-      signal:AbortSignal.any([signal,stop.signal,disconnect.signal])});
+      signal:active});
+    const receipt=scope
+      ?await scopedDecision(scope,identity,lifetime,policy.timeoutMs??20000,evaluate)
+      :await evaluate(policy.provider!,lifetime);
     options.onReceipt?.({...identity,...receipt});
     if(receipt.outcome==='operational_failure')return reply(receipt.reasonCode==='RUNTIME_AI_TIMEOUT'?504:502);
     reply(200,receipt.outcome==='passed'?'pass':'fail');
@@ -127,4 +153,42 @@ export async function startApiRuntimeBridge(options:ApiBridgeOptions){
   signal.addEventListener('abort',abort,{once:true});
   return {environment:{MINIPERF_RUNTIME_PORT:String(port),MINIPERF_RUNTIME_TOKEN:token,
     ...(protocol===2?{MINIPERF_RUNTIME_PROTOCOL:'2' as const}:{})},close};
+}
+
+// Bound authorization and settlement as well as inference. Never promote a
+// scope failure to a passing verdict, even if inference already completed.
+async function scopedDecision(scope:Scope,identity:Identity,lifetime:AbortSignal,timeoutMs:number,
+  evaluate:(provider:ApiRuntimeProvider,signal:AbortSignal)=>Promise<ApiRuntimeReceipt>):Promise<ApiRuntimeReceipt>{
+  const deadline=AbortSignal.timeout(timeoutMs);
+  const local=new AbortController();
+  const signal=AbortSignal.any([lifetime,deadline,local.signal]);
+  let stop!:()=>void;
+  const interrupted=new Promise<void>(resolve=>{stop=resolve;});
+  signal.addEventListener('abort',stop,{once:true});
+  const started=performance.now();
+  let called=false,observationId:string|undefined,receipt:ApiRuntimeReceipt|undefined;
+  const execute=async(provider:ApiRuntimeProvider)=>{
+    if(called||signal.aborted)throw Error('Runtime scope closed');
+    called=true;
+    receipt=Object.freeze(await evaluate({
+      decideApi(instruction,evidence,active){
+        observationId=evidence.observationId;
+        return provider.decideApi(instruction,evidence,active);
+      }
+    },signal));
+    return receipt;
+  };
+  try{
+    signal.throwIfAborted();
+    const result=await Promise.race([scope(Object.freeze(identity),signal,execute),interrupted]);
+    if(!signal.aborted&&receipt&&result===receipt)return receipt;
+  }catch{
+    // Scope exceptions may include private broker details.
+  }finally{
+    signal.removeEventListener('abort',stop);
+    local.abort();
+  }
+  return {observationId:observationId??receipt?.observationId??randomUUID(),decisions:observationId?1:0,
+    outcome:'operational_failure',aiMs:observationId?Math.round(performance.now()-started):0,
+    reasonCode:lifetime.aborted?'RUNTIME_AI_CANCELLED':deadline.aborted?'RUNTIME_AI_TIMEOUT':'RUNTIME_AI_PROVIDER_UNAVAILABLE'};
 }

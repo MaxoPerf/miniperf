@@ -8,18 +8,19 @@ import {once} from 'node:events';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {startApiRuntimeBridge,createJourneyProvider,k6RuntimePlugin} from '@maxoperf/miniperf';
+import * as internal from '../dist/journey/api-runtime-bridge.js';
 import {K6Results} from '../dist/executors/load/k6-results.js';
 
 const identity={scenario:'default',stepId:'confirmed',vu:1,iteration:0};
 const response={...identity,status:200,body:'{"order":"accepted"}'};
 const decision=({observationId})=>({kind:'assertion',schemaVersion:2,observationId,outcome:'pass'});
-async function fixture(t,overrides={}){
+async function fixture(t,overrides={},scope){
   const calls=[],receipts=[],controller=new AbortController();
   const options={allowRuntime:true,signal:controller.signal,parallelism:4,maxCalls:4,maxCallsPerUser:2,
     steps:[{scenario:'default',stepId:'confirmed',instruction:'Was the order accepted?'}],
     provider:{async decideApi(instruction,evidence){calls.push({instruction,evidence});return decision(evidence);}},
     onReceipt:r=>receipts.push(r),...overrides};
-  const bridge=await startApiRuntimeBridge(options);
+  const bridge=scope?await internal.startScopedApiRuntimeBridge(options,scope):await startApiRuntimeBridge(options);
   t.after(()=>bridge.close());
   const {MINIPERF_RUNTIME_PORT:port,MINIPERF_RUNTIME_TOKEN:token}=bridge.environment;
   const send=(changes={},headers={})=>fetch('http://127.0.0.1:'+port+'/evaluate',{
@@ -30,6 +31,91 @@ async function fixture(t,overrides={}){
 
 const attemptHeader='x-miniperf-attempt';
 const first='0123456789abcdef'.repeat(2),second='f'.repeat(32);
+
+test('generated schedules require exact per-user and total coverage of the planned checks',async t=>{
+  const schedule={users:2,iterations:2};
+  for(const bad of [null,{users:0,iterations:2},{users:1.5,iterations:2},{...schedule,iterations:-1},
+    {...schedule,iterations:2.5},{...schedule,users:1},{...schedule,iterations:1},{...schedule,iterations:3}]){
+    await assert.rejects(fixture(t,{schedule:bad}),/schedule/i);
+  }
+  await assert.rejects(fixture(t,{schedule,maxCallsPerUser:3}),/schedule/i);
+  const steps=['confirmed','received'].map(stepId=>({scenario:'default',stepId,instruction:'Check '+stepId}));
+  const {send,calls}=await fixture(t,{schedule,steps,maxCalls:8,maxCallsPerUser:4});
+  schedule.users=3;
+  schedule.iterations=3;
+  for(const changes of [{vu:3},{iteration:2},{stepId:'wrong'}])assert.equal((await send(changes)).status,403);
+  assert.equal(calls.length,0);
+  for(const vu of [1,2])for(const iteration of [0,1])for(const {stepId} of steps){
+    assert.equal((await send({vu,iteration,stepId})).status,200);
+    assert.equal((await send({vu,iteration,stepId})).status,409);
+  }
+  assert.equal(calls.length,8);
+});
+
+test('only the internal scope selects a provider after validation, once per observation',async t=>{
+  assert.equal('startScopedApiRuntimeBridge' in await import('@maxoperf/miniperf'),false);
+  let dispatches=0;
+  const received=[];
+  const scope=async(id,signal,execute)=>{
+    received.push(id);
+    const result=await execute({async decideApi(instruction,evidence){
+      dispatches++;
+      return {...decision(evidence),outcome:id.vu===1?'pass':'fail'};
+    }});
+    return result;
+  };
+  const {bridge,calls,receipts}=await fixture(t,{protocol:2,schedule:{users:2,iterations:2}},scope);
+  assert.equal((await post(bridge,first,{input:{...response,vu:3}})).status,403);
+  assert.equal((await post(bridge,first,{input:{...response,iteration:2}})).status,403);
+  assert.equal(received.length,0);
+  assert.equal((await post(bridge,first)).text,'{"outcome":"pass"}');
+  assert.equal((await post(bridge,second,{input:{...response,vu:2}})).text,'{"outcome":"fail"}');
+  assert.deepEqual(received,[identity,{...identity,vu:2}]);
+  assert.ok(received.every(Object.isFrozen));
+  assert.deepEqual([dispatches,calls.length],[2,0]);
+  assert.deepEqual(receipts.map(r=>r.outcome),['passed','assertion_failed']);
+});
+
+test('scope failures cannot forge a verdict, retry a dispatch or leak internal errors',async t=>{
+  let count=0;
+  const provider={async decideApi(_,e){count++;return decision(e);}};
+  const {bridge,receipts,calls}=await fixture(t,{protocol:2},async(id,signal,execute)=>{
+    if(id.vu===2)return {outcome:'passed',decisions:1,reasonCode:'private scope data'};
+    if(id.iteration===0)throw Error('private scope data');
+    await execute(provider);
+    return execute(provider);
+  });
+  for(const [attempt,iteration] of [[first,0],[second,1]]){
+    assert.deepEqual(await post(bridge,attempt,{input:{...response,iteration}}),
+      {status:502,attempt:undefined,text:'{}'});
+  }
+  assert.deepEqual(await post(bridge,'a'.repeat(32),{input:{...response,vu:2}}),
+    {status:502,attempt:undefined,text:'{}'});
+  assert.deepEqual(receipts.map(r=>[r.outcome,r.decisions]),[
+    ['operational_failure',0],['operational_failure',1],['operational_failure',0],
+  ]);
+  assert.ok(!JSON.stringify(receipts).includes('private scope data'));
+  assert.deepEqual([count,calls.length],[1,0]);
+});
+
+test('pending scopes are bounded, cancel before dispatch and cannot spend after expiry',{timeout:3000},async t=>{
+  for(const cancel of [false,true]){
+    const started=Promise.withResolvers();
+    const {controller,receipts,send,bridge}=await fixture(t,{timeoutMs:cancel?1000:150,maxCallsPerUser:1},
+      async(id,signal,execute)=>{started.resolve({signal,execute});return new Promise(()=>{});});
+    const pending=send().catch(()=>null);
+    const {signal,execute}=await started.promise;
+    assert.equal((await send({iteration:1})).status,429);
+    if(cancel){controller.abort();await bridge.close();await pending;}
+    else assert.equal((await pending).status,504);
+    assert.ok(signal.aborted);
+    assert.deepEqual(receipts.map(r=>[r.reasonCode,r.decisions]),[[cancel?'RUNTIME_AI_CANCELLED':'RUNTIME_AI_TIMEOUT',0]]);
+    let dispatched=false;
+    await assert.rejects(execute({async decideApi(){dispatched=true;}}));
+    assert.equal(dispatched,false);
+  }
+});
+
 function post(bridge,attempt,{path='/v2/evaluate',input=response,raw,method='POST',trailers}={}){
   const {MINIPERF_RUNTIME_PORT:port,MINIPERF_RUNTIME_TOKEN:token}=bridge.environment;
   return new Promise((resolve,reject)=>{

@@ -67,7 +67,7 @@ ${live?'      - id: delivery\n        ai: {mode: runtime, instruction: Is delive
     if(bridge){
       const combined=JSON.stringify({files,args,options})+data+result.stdout+result.stderr;
       assert.ok(!combined.includes(bridge.environment.MINIPERF_RUNTIME_TOKEN));
-      assert.ok(data.includes('__miniperf_runtime'));
+      assert.equal(data.includes('__miniperf_runtime'),status===202);
     }
     if(corrupt)await writeFile(output,corrupt(data));
     codes.push(result.code);
@@ -213,5 +213,55 @@ test('k6 rejects unrelated checks and incomplete schedules even with failed rece
     await assert.rejects(k6ApiLaunch(host),/k6 exited 99/);
     assert.deepEqual(codes,[99]);
     assert.equal(receipts.length,4);
+  }
+});
+
+test('k6 sink preserves native timings, safe labels and extraction verdicts',async t=>{
+  const time='2026-03-19T13:00:00.123456789Z';
+  const point=(metric,value,tags,metadata)=>({type:'Point',metric,data:{time,value,tags,metadata}});
+  const metadata={miniperf_portable_v1:'extract:0:order'};
+  const tags={name:'order',url:'https://example.test/private',status:'202',expected_response:'true'};
+  const check=point('checks',1,{check:'order HTTP 202'});
+  const internal={name:'__miniperf_runtime',miniperf_internal:'runtime',expected_response:'true'};
+  async function launch(points,requests=1){
+    const cwd=await mkdtemp(join(tmpdir(),'k6-api-sample-'));
+    t.after(()=>rm(cwd,{recursive:true,force:true}));
+    const samples=[];
+    const host={cwd,signal:t.signal,summary:{requests,users:requests,iterations:1,runtimeCalls:0},
+      requestIds:['order'],sample:row=>samples.push(row),async run(){
+        await writeFile(join(cwd,'k6-results.json'),points.map(p=>JSON.stringify(p)).join('\n'));
+        return requests===1?0:99;
+      }};
+    assert.deepEqual(await k6ApiLaunch(host),{requests:1,failed:1});
+    return samples;
+  }
+  const samples=await launch([point('http_req_duration',30,internal),
+    point('http_req_duration',0.437,tags,metadata),check,point('miniperf_extract',0,{name:'order'},metadata)]);
+  assert.deepEqual(samples,[{label:'order',timestampMs:Date.parse(time),elapsedMs:0.437,passed:false,responseCode:'202'}]);
+  for(const [patch,extra] of [
+    [{name:undefined,url:'order'}], [{name:'private-value'}], [{status:'private-value'}],
+    [{name:'https://example.test/private-value'}], [{},check],
+  ]){
+    const failed=point('http_req_duration',17,{...tags,status:'503',expected_response:'false',...patch});
+    await assert.rejects(launch([failed,check,...(extra?[extra]:[])],2),
+      error=>/k6/.test(error.message)&&!error.message.includes('private-value'));
+  }
+});
+
+test('k6 feeds real request outcomes to the sample sink without internal AI calls',native,async t=>{
+  for(const status of [202,503]){
+    const {host,receipts}=await fixture(t,{live:true,status});
+    const rows=[];
+    const before=Date.now();
+    const counts=await k6ApiLaunch({...host,requestIds:['order'],sample:row=>rows.push(row)});
+    assert.equal(counts.requests,4);
+    assert.equal(rows.length,4);
+    assert.equal(receipts.length,status===202?4:0);
+    for(const row of rows){
+      const {timestampMs,elapsedMs,...rest}=row;
+      assert.deepEqual(rest,{label:'order',passed:status===202,responseCode:String(status)});
+      assert.ok(timestampMs>=before&&timestampMs<=Date.now());
+      assert.ok(Number.isFinite(elapsedMs)&&elapsedMs>=0);
+    }
   }
 });
