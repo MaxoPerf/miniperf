@@ -44,7 +44,7 @@ export function estimateRuntime(plan:Project['plans'][number]){
   return {perIteration,initialDecisions,decisionsPerStep,peakDemand:multiply(initialDecisions,decisionsPerStep)};
 }
 
-export function sharedBudget(estimates:ReturnType<typeof estimateRuntime>[]){
+export function runtimeDemand(estimates:ReturnType<typeof estimateRuntime>[]){
   function total(field:'initialDecisions'|'peakDemand'){
     let sum=0;
     for(const entry of estimates){
@@ -54,7 +54,11 @@ export function sharedBudget(estimates:ReturnType<typeof estimateRuntime>[]){
     }
     return sum;
   }
-  const initial=total('initialDecisions'),peak=total('peakDemand');
+  return {initialDecisions:total('initialDecisions'),peakDemand:total('peakDemand')};
+}
+
+export function sharedBudget(estimates:ReturnType<typeof estimateRuntime>[]){
+  const {initialDecisions:initial,peakDemand:peak}=runtimeDemand(estimates);
   const status=initial!==null&&initial>decisionsPerRun?'initial-demand-over-limit'
     :peak===null?'unknown':peak>decisionsPerRun?'follow-ups-may-exceed-limit':'within-limit';
   return {decisionsPerRun,status,maxDecisions:Math.min(peak??decisionsPerRun,decisionsPerRun)};

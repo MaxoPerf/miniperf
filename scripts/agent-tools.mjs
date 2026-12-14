@@ -20,6 +20,7 @@ const profiles=[
   ['--allow-browser-debug --allow-browser-scripts',[...browser,'--allow-browser-scripts']],
   ['--allow-browser-debug --allow-browser-ai',[...browser,'--allow-browser-ai','http://127.0.0.1:41418','fixture']],
   ['--allow-browser-debug --allow-browser-ai --allow-browser-scripts',[...browser,'--allow-browser-ai','http://127.0.0.1:41418','fixture','--allow-browser-scripts']],
+  ['--allow-free-check ORIGIN',['--allow-free-check','https://example.invalid']],
   ['--allow-cloud',cloud],
   ['--allow-cloud --allow-writes',[...cloud,'--allow-writes']],
   ['--allow-cloud --allow-cloud-cancel',[...cloud,'--allow-cloud-cancel']],

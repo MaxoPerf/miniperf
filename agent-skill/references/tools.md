@@ -250,6 +250,15 @@ Include explicit runtime AI steps with the configured local vision provider. Rev
 Inputs · `schemaVersion*`, `path*`
 <!-- contract 081ad13033749351671538880887f1f869239aad65482f01b738b0dde27641fc -->
 
+## --allow-free-check ORIGIN
+
+### `free_runtime_allowance`
+
+Check current anonymous runtime AI capacity at the startup origin. Sends one GET without project data or credentials. Does not reserve capacity, evaluate AI or start a test.
+
+Inputs · `schemaVersion*`
+<!-- contract 2d0f798788be4a51357b7768f0a706099214d80ea277fdcd3fcb64c33934094a -->
+
 ## --allow-cloud
 
 ### `cloud_compile_status`

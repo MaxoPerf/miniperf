@@ -2,7 +2,8 @@ import {canPackageApi} from '../portable-executors.js';
 import {expandNativeApi} from './api-native-flows.js';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {correlationCommand,readApiFile} from './api-correlation-cli.js';
-import {sharedBudget,type estimateRuntime} from './decision-budget.js';
+import {freeRuntimeAllowance} from './free-runtime.js';
+import {runtimeDemand,sharedBudget,type estimateRuntime} from './decision-budget.js';
 import {runNativeApi} from './api-native-run.js';
 import {compileNativeApi,compilePortableApi} from './api-native-export.js';
 import {cliTunnels} from './tunnels.js';
@@ -28,6 +29,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --accept-correlation ID  Choose a review number or candidate ID (repeatable)
   --runtime-budget N    Authorize up to N live API decisions for run --executor
   --explain             Show modes, guidance sources and estimated runtime decisions
+  --check-free          Check MaxoPerf allowance with plan, without sending the project
   --show-guidance       Include raw guidance text with --explain
   --directive TEXT      Append a temporary AI directive (repeatable)
   --preview             Compile offline without writing a lock
@@ -87,13 +89,16 @@ export async function journeyCommand(command:string,args:string[]) {
   const publicEnv=takePublicEnv();
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
-    correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'runtime-budget':str,executor:str,portable:flag,explain:flag,'show-guidance':flag,directive:{...str,multiple:true},
+    correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'runtime-budget':str,executor:str,portable:flag,explain:flag,'check-free':flag,'show-guidance':flag,directive:{...str,multiple:true},
     'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,preview:flag,step:str,until:str,changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,output:str,
     tunnel:{...str,multiple:true},expose:{...str,multiple:true},secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
+  if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
+      Object.keys(v).some(name=>!['check-free','runtime-endpoint','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
+    throw Error('Use --check-free with a local journey plan and optional --runtime-endpoint');
   if(v['evaluate-runtime']&&(command!=='compile'||!v.live)) throw Error('Use --evaluate-runtime with compile --live');
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
   if(v.ask&&(command!=='compile'||!v.live)) throw Error('Use --ask with compile --live');
@@ -244,6 +249,7 @@ export async function journeyCommand(command:string,args:string[]) {
   if(command!=='compile'&&(selected||v.changed||v.preview||v.live||v['share-page'])) throw Error('Use compile for partial selection or preview');
   if(command!=='plan'&&(v.explain||v['show-guidance'])) throw Error('Use plan for --explain and --show-guidance');
   function role(prefix:''|'compile-'|'runtime-'){
+    if(prefix==='runtime-'&&v['check-free'])return;
     const provider=v[`${prefix}provider`],model=v[`${prefix}model`],endpoint=v[`${prefix}endpoint`],key=v[`${prefix}api-key-env`];
     const fields=[provider,model,endpoint,key];
     const stream=v[`${prefix}stream`];
@@ -258,8 +264,11 @@ export async function journeyCommand(command:string,args:string[]) {
   if(command==='plan'){
     const engines:string[]=[],estimates:ReturnType<typeof estimateRuntime>[]=[];
     const summary=planJourney(file,{...selection,explain:v.explain,showGuidance:v['show-guidance'],
-      onPlan:v.json?undefined:(executor,estimate)=>{engines.push(executor);estimates.push(estimate);}});
-    if(v.json) console.log(JSON.stringify({scenarios:summary}));
+      onPlan:v.json&&!v['check-free']?undefined:(executor,estimate)=>{engines.push(executor);estimates.push(estimate);}});
+    const freeRuntime=v['check-free']
+      ?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),...runtimeDemand(estimates)}
+      :undefined;
+    if(v.json) console.log(JSON.stringify({scenarios:summary,...(freeRuntime?{freeRuntime}:{})}));
     else for(const [index,s] of summary.entries()) {
       const http=engines[index]==='http';
       const quantity=(n:number|null,noun:string)=>(n??'unknown')+' '+noun+(n===1?'':'s');
@@ -291,6 +300,15 @@ export async function journeyCommand(command:string,args:string[]) {
     }
     const budget=summary[0]?.runtimeAI?.runBudget??(estimates.some(e=>e.perIteration!==0)?sharedBudget(estimates):undefined);
     if(!v.json&&budget) console.log('Shared runtime AI limit · '+budget.decisionsPerRun+' decisions per run · '+budget.status);
+    if(!v.json&&freeRuntime){
+      const {code,remaining,freeRemaining,resetAt,initialDecisions,peakDemand}=freeRuntime;
+      console.log('Free decisions remaining '+freeRemaining+' · per-run limit '+remaining+' · reset '+resetAt+' · no reservation');
+      const available=Math.min(remaining,freeRemaining);
+      if(code==='exhausted') console.log('Free runtime allowance exhausted. Choose another runtime provider or retry after reset.');
+      else if(initialDecisions!==null&&initialDecisions>available) console.log('Initial demand exceeds the available decisions. Reduce the workload or compile repeated checks.');
+      else if(peakDemand===null) console.log('Decision demand is unknown. Check the duration and loop bounds.');
+      else if(peakDemand>available) console.log('Follow-up decisions may exceed the available allowance.');
+    }
     return 0;
   }
   const ipcOptions=takeControlOptions(command==='run'&&!assignment);

@@ -221,6 +221,8 @@ Use either a shared provider or phase-specific providers. Each set of options re
 | `openai` | Defaults to `https://api.openai.com/v1`. Requires a model. | Bind an API key explicitly. Select a model supporting the requested structured output and images. |
 | `maxoperf` | Accountless evaluation only via `--runtime-provider maxoperf` | Subject to service admission, remaining allowance, and reset time. No key, model override, streaming, or runtime tools. Up to 256 distinct action/instruction pairs. |
 
+Use `miniperf plan project.yaml --check-free --json` to compare local demand with the current MaxoPerf allowance. Check `freeRuntime.code` first. Daily session limits can block new runs even with decisions left. The check sends no project and reserves nothing. Ordinary planning stays offline.
+
 Installed agents use a temporary working directory and a limited environment. They may contact a remote service. Phase-specific adapters pass keys only through explicit bindings. Shared adapters and probes can inherit the named CLI key. Unset those keys before probing a saved login. Check the CLI account and billing mode separately. Agent adapters accept optional model selection and reject endpoint and streaming overrides. At most four installed agent processes run concurrently per MiniPerf process.
 
 HTTP adapters append `/chat/completions` when needed. URLs exclude credentials, query strings, and fragments. Redirects fail. Streaming requires a complete event stream and never falls back to a second request. The ordinary provider adapter limits JSON input data to 64 KiB before image attachment and replies to 128 KiB. Its default inference deadline is 60 seconds, subject to the shorter runtime step deadline.

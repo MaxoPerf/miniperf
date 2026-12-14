@@ -60,6 +60,8 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | mcp-cloud-status-output | 1.1.0 | miniperf | `sha256:71d5e5dbd3f89935de8b7cb41104f9b4dd7448be9d3e7e3baeadd531f54ceebc` | Opt in to the managed load capture decision with schemaVersion 1.1.0. |
 | mcp-cloud-apply-input | 1.0.0 | miniperf | `sha256:2f565d833a4ae8c2c67823f43f47db00ea57aead49435ce80fd65655eca5a12e` | Initial version of the opt-in cloud transfer tool input. |
 | mcp-cloud-apply-output | 1.0.0 | miniperf | `sha256:14436da0654ff0d9eae3d1820bdfdffdaa0e5fac881d104d346339e47a6f29f0` | Initial version of the opt-in cloud transfer tool output. |
+| mcp-free-runtime-allowance-input | 1.0.0 | miniperf | `sha256:da994379e256c2613683dde000acb36950f7e47237f2ea7127b13359d6d2a9a2` | Initial version of the opt-in local operator tool input. |
+| mcp-free-runtime-allowance-output | 1.0.0 | miniperf | `sha256:c6d674df4693b26e37d82e7fb4dc09c2362cb455647167b5afd8401e4de65c8d` | Initial version of the opt-in local operator tool output. |
 | mcp-journey-debug-snapshot-input | 1.0.0 | miniperf | `sha256:e12d34a18df01c6ed3c8a91b64e026db36848bb41e11114f7c24936972d2bea3` | Initial version of the opt-in browser debug tool input. |
 | mcp-journey-debug-snapshot-output | 1.0.0 | miniperf | `sha256:9fd4688f01c22759f07c4c057c8a5f8160427d30e4a5540d28416c1c3fb28d7f` | Initial version of the opt-in browser debug tool output. |
 | mcp-journey-debug-start-input | 1.0.0 | miniperf | `sha256:a60c169ec87a14bd3ba3e047ffb5dfbfdd6f9c71889648d433441eb8b78c324d` | Initial version of the opt-in browser debug tool input. |

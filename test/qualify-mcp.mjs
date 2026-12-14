@@ -5,6 +5,7 @@ import {exercised} from './mcp-client.mjs';
 import './assistant-mcp.test.mjs';
 import './journey-freeze-mcp.test.mjs';
 import './journey-cloud.test.mjs';
+import './mcp-free-allowance.test.mjs';
 import './mcp-local-operator.test.mjs';
 
 after(async()=>{

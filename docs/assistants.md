@@ -102,6 +102,16 @@ For `invalid_guidance`, inspect the reported key or list item. Use `instruction`
 
 For `invalid_runtime_action`, check the effective mode on the step and its parent flow, call and scenario. Omit `action` for a visual assertion. Choose `act`, `read` or `type` explicitly for other operations. For `type`, supply a string `input`. If the step should compile, set `mode: auto` on that step. Avoid guessing an interaction from a visual assertion. A failed validation grants no write permission.
 
+### Check free runtime decisions
+
+Give the agent permission to read an allowance at one trusted API origin. The permission is independent of test execution, browser control and project transfer.
+
+```sh
+miniperf mcp --allow-free-check https://app.maxoperf.com
+```
+
+Call `free_runtime_allowance` with `{"schemaVersion":"1.0.0"}`. Discovery is offline. Each call sends a GET to the configured host, which sees your network address. The tool takes no path, credential or URL. It returns `startsTest: false`, the status, decision limits and UTC reset. Use [the plan comparison](journeys.md#use-maxoperf-runtime-ai-without-an-account) for the demand side. If the status is `exhausted`, show the reset time even if decisions remain. Never start a run based on an allowance check alone.
+
 ### Exchange projects with MaxoPerf
 
 A local server has no cloud tools by default. To compare versions, start it with an explicit workspace, `--allow-cloud` and a single destination. To publish source, pull files or upload local results, also enable `--allow-writes` and use a client that supports confirmation forms. Each transfer needs its own review. The [project exchange guide](journeys.md#share-projects-from-an-editor-agent) includes startup flags, JSON inputs and a [runnable client](../examples/journey/cloud-agent.mjs).

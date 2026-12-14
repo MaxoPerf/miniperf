@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {z} from 'zod';
+import {parseStrictJson} from './strict-json.js';
 import {decision} from './runtime.js';
 import {fields,list,type Project} from './project.js';
 
@@ -47,21 +48,53 @@ function manifest(project:Project){
   return {nonce:randomUUID(),steps:[...steps]};
 }
 
+async function readReply(response:Response){
+  if(!response.body)throw unavailable();
+  const parts:Uint8Array[]=[];
+  let size=0;
+  for await(const part of response.body){
+    size+=part.byteLength;
+    if(size>8192)throw unavailable();
+    parts.push(part);
+  }
+  return parseStrictJson(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts)));
+}
+
+const availability=allowance.extend({
+  code:z.enum(['available','exhausted']),remaining:z.literal(30),
+}).strict();
+
+/** Read current anonymous capacity without reserving a session or submitting a project. */
+export async function freeRuntimeAllowance(options:{origin?:string;signal?:AbortSignal}={}){
+  const url=freeOrigin(options.origin)+'allowance';
+  const deadline=AbortSignal.timeout(10000);
+  const signal=options.signal?AbortSignal.any([options.signal,deadline]):deadline;
+  try {
+    signal.throwIfAborted();
+    const response=await fetch(url,{method:'GET',credentials:'omit',cache:'no-store',redirect:'error',signal});
+    if(response.status!==200){
+      await response.body?.cancel();
+      throw unavailable();
+    }
+    const value=availability.parse(await readReply(response));
+    signal.throwIfAborted();
+    // A session cap can block admission even with unused decisions.
+    if(!(Date.parse(value.resetAt)>Date.now()) || (value.code==='available'&&!value.freeRemaining))
+      throw unavailable();
+    return value;
+  }catch{
+    options.signal?.throwIfAborted();
+    throw unavailable();
+  }
+}
+
 async function post(url:string,body:unknown,signal:AbortSignal,authorization?:string){
   const data=JSON.stringify(body);
   if(Buffer.byteLength(data)>3145728) throw Error('Free runtime request exceeds 3 MiB');
   try {
     const response=await fetch(url,{method:'POST',redirect:'error',credentials:'omit',
       headers:{'content-type':'application/json',...(authorization?{authorization}:{})},body:data,signal});
-    if(!response.body) throw unavailable();
-    const parts:Uint8Array[]=[];
-    let size=0;
-    for await(const part of response.body){
-      size+=part.byteLength;
-      if(size>8192) throw unavailable();
-      parts.push(part);
-    }
-    const value:unknown=JSON.parse(Buffer.concat(parts).toString('utf8'));
+    const value=await readReply(response);
     const limit=z.object({code:z.literal('exhausted'),resetAt:z.iso.datetime()}).safeParse(value);
     if(limit.success) throw exhausted(limit.data.resetAt);
     if(!response.ok) throw unavailable();

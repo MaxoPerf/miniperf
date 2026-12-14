@@ -35,6 +35,7 @@ Start with read access. Use `tools/list` to discover the actual tools after perm
 | `--allow-browser-debug ORIGIN` | Enable interactive debugging for one origin. |
 | `--allow-browser-ai ORIGIN MODEL` | Set the inference origin and model for browser debugging. |
 | `--allow-browser-scripts`, `--debug-asset /PATH` | Authorize page scripts and list each permitted asset path. |
+| `--allow-free-check ORIGIN` | Expose `free_runtime_allowance` for one API host. The anonymous GET sends no project and creates no session. |
 | `--allow-cloud` | Enable cloud tools for one explicit workspace and destination. |
 | `--origin URL`, `--account ID`, `--project ID`, `--name NAME`, `--token-env VARIABLE` | Supply the entire cloud destination. Use the environment variable name for credentials. |
 | `--allow-cloud-cancel` | Also enable cancellation within that destination. |

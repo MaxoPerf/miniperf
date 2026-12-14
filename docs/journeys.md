@@ -3143,10 +3143,28 @@ Count decisions separately from compiler requests, tool calls, provider round tr
 
 ## Use MaxoPerf runtime AI without an account
 
-This development feature requires an API deployment with free runtime enabled. Public production availability is pending. You can try it against a configured development API. Start the library fixture as described above, then run from the checkout root.
+Use a MaxoPerf API with free evaluation enabled. Start with the [library example](../examples/journey/free-runtime.yaml). The first command works offline. The second asks a configured local MaxoPerf server for your network’s free allowance. Neither starts a browser.
 
 ```sh
 miniperf plan examples/journey/free-runtime.yaml --explain
+miniperf plan examples/journey/free-runtime.yaml --check-free --runtime-endpoint http://127.0.0.1:3000 --json
+```
+
+The example has one visual step, so expect one initial decision and at most three including follow-ups. For other projects, `null` means demand is unknown. A check sends one anonymous GET to `/v1/miniperf/runtime/allowance`. The server sees your network address. The YAML, targets, credentials and images stay local. The check creates no session and reserves no capacity.
+
+Read `freeRuntime` in the JSON before deciding whether to run.
+
+| Field | How to use it |
+| --- | --- |
+| `code` | Proceed only if `available`. A daily session cap can return `exhausted` even with unused decisions. |
+| `freeRemaining` | Decisions left under the network and global daily limits. |
+| `remaining` | Maximum decisions for a new run. Compare demand against the smaller of this and `freeRemaining`. |
+| `initialDecisions`, `peakDemand` | Local estimates across selected scenarios, browsers, users and iterations. |
+| `resetAt` | Next daily reset in UTC. |
+
+A successful check can report exhaustion with exit code 0. If the check itself fails, MiniPerf reports an error. Never treat a failed lookup as free capacity. Start the library fixture as described above before executing the test.
+
+```sh
 miniperf run examples/journey/free-runtime.yaml \
   --runtime-provider maxoperf --runtime-endpoint http://127.0.0.1:3000 --json
 ```
@@ -3154,7 +3172,10 @@ miniperf run examples/journey/free-runtime.yaml \
 Replace the example origin with the API you trust. A remote origin must use HTTPS. Omitting the endpoint selects `https://app.maxoperf.com`. This [example](../examples/journey/free-runtime.yaml) clicks the button locally, checks the exact status text, then sends one visual check to the evaluator. The browser stays on your computer. No test upload, login, API key, card or fleet allocation is involved. A separate compiler can still use `--compile-provider`.
 
 ```js
-import {runJourney} from '@maxoperf/miniperf';
+import {freeRuntimeAllowance, runJourney} from '@maxoperf/miniperf';
+
+const capacity = await freeRuntimeAllowance({origin: 'http://127.0.0.1:3000'});
+if (capacity.code !== 'available') throw new Error('Try again at ' + capacity.resetAt);
 
 const report = await runJourney('examples/journey/free-runtime.yaml', {
   signal: AbortSignal.timeout(60000),

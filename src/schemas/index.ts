@@ -1,3 +1,4 @@
+import {freeAllowanceSchemas} from './mcp-free-allowance.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {journeyContracts, runtimeAssertion} from './journey.js';
 import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
@@ -228,7 +229,7 @@ for (const version of ['1.0.0', '1.1.0'] as const) {
   const registrationSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:miniperf:native-control-registration:${version}`, title: 'Native control capability declaration', type: 'object', properties: { capabilities: { type: 'array', items: { type: 'object', properties: {kind: str, unit: str, ...(version === '1.1.0' ? {direction: { enum: ['increase-only'], 'x-since': '1.1.0' }} : {})}, required: ['kind'], additionalProperties: true } } }, required: ['capabilities'], additionalProperties: true };
   entries.push({ id: 'native-control-registration', version, owner: 'miniperf-sdk', producers: ['native adapters'], consumers: ['control registry'], schema: registrationSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(registrationSchema)).digest('hex')}`, changes: version === '1.0.0' ? 'Initial capability declaration' : 'Add optional direction restriction' });
 }
-for (const [tool, shapes] of Object.entries({...operatorSchemas,...cloudSchemas,...debugSchemas,...aiDebugSchemas})) {
+for (const [tool, shapes] of Object.entries({...operatorSchemas,...cloudSchemas,...freeAllowanceSchemas,...debugSchemas,...aiDebugSchemas})) {
   for (const [direction, shape] of Object.entries(shapes)) {
     const id = 'mcp-'+tool.replaceAll('_','-')+'-'+direction;
     const original=tool==='cloud_review'?legacyCloudReview[direction as 'input'|'output']:tool==='cloud_status'?legacyCloudStatus[direction as 'input'|'output']:shape;
@@ -293,6 +294,7 @@ for(const {kind,schema,changes,version} of journeyContracts) {
 export const catalog = freeze(entries);
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 ajv.addFormat('uuid', (value:string)=>z.uuid().safeParse(value).success);
+ajv.addFormat('date-time', (value:string)=>z.iso.datetime().safeParse(value).success);
 ajv.addFormat('uri', (value: string) => URL.canParse(value));
 // Commands that only inspect metadata or talk to the hosted API need no
 // journey validators. Cache by immutable catalog entry, including its version.
