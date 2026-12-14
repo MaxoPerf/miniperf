@@ -9,7 +9,8 @@ import {k6ApiLaunch} from '../executors/load/k6-api-launch.js';
 import {locustApiLaunch} from '../executors/load/locust-api-launch.js';
 import {jmeterApiLaunch} from '../executors/load/jmeter-api-launch.js';
 import {gatlingApiLaunch} from '../executors/load/gatling-api-launch.js';
-import {compileNativeApi} from './api-native-export.js';
+import {setTimeout as delay} from 'node:timers/promises';
+import {compileNativeShard} from './api-native-export.js';
 import {nativeBrokerScope,type NativeBrokerRun} from './api-native-broker.js';
 import {startScopedApiRuntimeBridge,type ApiBridgeOptions} from './api-runtime-bridge.js';
 
@@ -74,7 +75,11 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       throw Error('Invalid free runtime usage callback');
   }
   const bridgeTimeout=freeRuntime||managed?18000:runtime?.timeoutMs??5000;
-  const {summary,files,steps,plan}=compileNativeApi(yaml,executor,Math.max(10000,bridgeTimeout+2000));
+  const release=managed?.releasedAtUnixMs;
+  if((managed?.partition!==undefined&&(!managed.partition||release===undefined))||
+      (release!==undefined&&(!Number.isSafeInteger(release)||release<=0||release>Date.now()+60000)))
+    throw Error('Invalid managed native API partition');
+  const {summary,files,steps,plan}=compileNativeShard(yaml,executor,Math.max(10000,bridgeTimeout+2000),managed?.partition);
   const scope=managed?nativeBrokerScope(plan,managed):undefined;
   let provider=runtime?.provider;
   if(summary.runtimeCalls){
@@ -159,6 +164,8 @@ async function launchNativeApi(yaml:string,executor:string,options:NativeApiRunO
       sink({label:row.label,elapsedMs:row.elapsedMs,timestampMs:row.timestampMs,passed:row.passed,
         ...(row.responseCode!==undefined?{responseCode:row.responseCode}:{})});
     }:undefined;
+    while(release!==undefined&&release>Date.now())await delay(Math.max(1,release-Date.now()),undefined,{signal});
+    signal.throwIfAborted();
     const counts=await launch[executor as keyof typeof launch]({
       cwd,summary,signal,runtimeThreshold,...(sample?{requestIds,sample}:{}),run:processRunner(cwd,signal,bridge?.environment)
     });

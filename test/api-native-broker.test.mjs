@@ -23,13 +23,13 @@ const native=engine=>({skip:process.platform!=='linux'||!engines[engine],timeout
 const instruction='Is this edition available?';
 const ids=[1,3].map(i=>runtimeNode('books','steps['+i+']','assert','http').stepId);
 
-async function fixture(t){
+async function fixture(t,concurrency=1,iterations=1){
   const root=await mkdtemp(join(tmpdir(),'mp-b-'));
   const broker={path:join(root,'s'),handshake:randomBytes(32).toString('hex')};
   const samples=[],traffic=[],frames=[],receipts=[],origins=[];
   for(const edition of ['first','second']){
     const app=http((req,res)=>{
-      traffic.push({edition,path:req.url,method:req.method,headers:req.headers});
+      traffic.push({at:Date.now(),edition,path:req.url,method:req.method,headers:req.headers});
       res.writeHead(200,{'content-type':'application/json','x-internal':'hidden-header'});
       res.end(JSON.stringify({edition,token:'hidden-value',echo:'hidden-value'}));
     });
@@ -75,10 +75,10 @@ async function fixture(t){
     {id:'lookup'+i,request:{url:origin+'/test',status:200}},
     {id:'check'+i,ai:{mode:'runtime',action:'assert',instruction}}
   ]);
-  const yaml=stringify({version:1,execution:[{scenario:'books',executor:'http',concurrency:1,iterations:1}],
+  const yaml=stringify({version:1,execution:[{scenario:'books',executor:'http',concurrency,iterations}],
     scenarios:{books:{steps}}});
-  const run=(engine,maxCalls=2)=>runBrokeredNativeApi(yaml,engine,{
-    signal:t.signal,runId:'run',runnerId:'worker',broker,maxCalls,sample:row=>samples.push(row),onReceipt:r=>receipts.push(r)
+  const run=(engine,maxCalls=2,assignment={})=>runBrokeredNativeApi(yaml,engine,{
+    signal:t.signal,runId:'run',runnerId:'worker',broker,maxCalls,...assignment,sample:row=>samples.push(row),onReceipt:r=>receipts.push(r)
   });
   return {run,samples,traffic,frames,origins,receipts,broker,state};
 }
@@ -170,3 +170,50 @@ test('k6 aborts on broker refusal without retrying or contacting another evaluat
   assert.equal(frames[2].body.reasonCode,'RUNTIME_AI_NOT_AUTHORIZED');
   assert.deepEqual(receipts.map(r=>r.outcome),['operational_failure']);
 });
+
+test('managed native shards reject missing barriers, impossible placements and uniform budgets before traffic',
+  {skip:process.platform!=='linux'},async t=>{
+    const {run,traffic,frames}=await fixture(t,3,2);
+    const partition={index:0,count:2};
+    const releasedAtUnixMs=Date.now();
+    for(const invalid of [{partition},{partition,releasedAtUnixMs:0},
+      {partition:{index:0,count:4},releasedAtUnixMs},{partition:{index:2,count:2},releasedAtUnixMs}]){
+      await assert.rejects(run('k6',12,invalid),/Invalid managed native API partition/);
+    }
+    await assert.rejects(run('k6',6,{partition,releasedAtUnixMs}),/Invalid managed native API grant/);
+    assert.deepEqual({frames,traffic},{frames:[],traffic:[]});
+  });
+
+for(const engine of Object.keys(engines)){
+  test(engine+' preserves global user IDs and exact budgets across unequal native shards',native(engine),async t=>{
+    const workers=await Promise.all([fixture(t,3,2),fixture(t,3,2)]);
+    const releasedAtUnixMs=Date.now()+250;
+    const runs=workers.map(({run},index)=>run(engine,index?4:8,{partition:{index,count:2},releasedAtUnixMs}));
+    const results=await Promise.all(runs);
+    for(const [index,result] of results.entries()){
+      const users=index?[2]:[1,3];
+      const calls=users.length*4;
+      assert.equal(result.ok,true);
+      assert.equal(result.summary.users,users.length);
+      assert.equal(result.runtime.passed,calls);
+      assert.equal(workers[index].samples.length,calls);
+      assert.equal(workers[index].traffic.length,calls);
+      assert.ok(workers[index].traffic.every(r=>r.at>=releasedAtUnixMs));
+      const identities=workers[index].receipts.map(r=>[r.userId,r.iteration,r.stepId]);
+      const expected=users.flatMap(u=>[1,2].flatMap(i=>ids.map(id=>[u,i,id])));
+      assert.deepEqual(identities.sort(),expected.sort());
+    }
+  });
+}
+
+test('cancellation at the shared release barrier starts neither traffic nor inference',
+  {skip:process.platform!=='linux'},async t=>{
+    const {run,traffic,frames,receipts}=await fixture(t,3,2);
+    const controller=new AbortController();
+    const pending=run('k6',8,{partition:{index:0,count:2},releasedAtUnixMs:Date.now()+30000,
+      signal:controller.signal});
+    const timer=setTimeout(()=>controller.abort(),75);
+    try{await assert.rejects(pending,{name:'AbortError'});}
+    finally{clearTimeout(timer);}
+    assert.deepEqual({frames,traffic,receipts},{frames:[],traffic:[],receipts:[]});
+  });

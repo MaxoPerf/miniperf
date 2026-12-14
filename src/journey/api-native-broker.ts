@@ -12,6 +12,8 @@ export interface NativeBrokerRun {
   runnerId:string;
   broker:Broker;
   maxCalls:number;
+  partition?:{index:number;count:number};
+  releasedAtUnixMs?:number;
   timeoutMs?:number;
   onReceipt?:(receipt:ReplayReceipt)=>void;
 }
@@ -22,15 +24,16 @@ export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun):
     NonNullable<Parameters<typeof startScopedApiRuntimeBridge>[1]> {
   const {runId,runnerId,onReceipt}=options;
   const broker={...options.broker};
+  const {index,count}=options.partition??{index:0,count:1};
   const {scenario}=plan;
   const grants=new Map<string,{node:ReturnType<typeof runtimeNode>;origin:string}>();
-  let index=0;
+  let position=0;
   for(const request of plan.steps){
-    index++;
+    position++;
     const origin=new URL(request.url).origin;
     for(const assertion of request.assertions){
-      const node=runtimeNode(scenario,'steps['+index+']','assert','http');
-      index++;
+      const node=runtimeNode(scenario,'steps['+position+']','assert','http');
+      position++;
       grants.set(assertion.id,{node,origin});
     }
   }
@@ -45,7 +48,7 @@ export function nativeBrokerScope(plan:ApiNativePlan,options:NativeBrokerRun):
     let confirmed=false;
     try{
       await brokerApiStep(broker,runId,runnerId,node,origin,signal,receipt=>{
-        onReceipt?.({...node,scenario,userId:identity.vu,iteration:identity.iteration+1,browser:'http',...receipt});
+        onReceipt?.({...node,scenario,userId:index+1+(identity.vu-1)*count,iteration:identity.iteration+1,browser:'http',...receipt});
         confirmed=receipt.outcome==='assertion_failed';
       },async provider=>verdict=await execute(provider));
     }catch(error){

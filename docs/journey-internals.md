@@ -492,6 +492,8 @@ The native host generates each engine script from the reviewed API plan. For eac
 
 The worker adapter derives the supervisor step ID from the scenario and expanded step position. It takes the origin from the preceding request. Two steps can share identical instructions and still receive separate decisions. The supervisor must acknowledge each receipt before the plugin can receive a verdict. A missing acknowledgment fails the run. The adapter does not authorize runtime steps in portable load archives.
 
+When a supervisor partitions a fixed native API plan, each worker generates its own script after computing its share of the users. The first worker receives users 1 and 3 in a three-user, two-worker run. The second receives user 2. With two assertions and two iterations per user, their exact decision budgets are eight and four. The worker rejects an incorrect budget and waits for the shared release time before starting the engine. A canceled start sends no requests.
+
 Use the [native API guide](../site/guides/native-api.md) for SDK measurement examples. Application samples come from k6 JSON, JMeter XML, Gatling binary results or the Locust request listener. The Locust collector uses 21 bytes per sample and rejects a planned capture larger than 64 MiB before launch. Application timings exclude the model call. Use decision receipts to measure inference separately.
 
 ### What the managed inspector sends to the broker
