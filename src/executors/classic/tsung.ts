@@ -3,12 +3,135 @@ import {closeSync,openSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,readdir,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {randomBytes} from 'node:crypto';
+import {SaxesParser} from 'saxes';
+import {randomBytes,randomUUID} from 'node:crypto';
 import type {LifecycleContext,LifecycleInstance,LifecycleModule} from '@maxoperf/miniperf-sdk';
 import {tsungProtocolRecords} from '../import-tsung.js';
 import {durationMs,mapping} from '../../plan.js';
 type Obj=Record<string,unknown>;
 const xml=(value:string)=>value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+function seconds(value:unknown,field:string){
+  const ms=durationMs(value);
+  if(!Number.isSafeInteger(ms)||ms<0||ms%1000)throw Error('tsung '+field+' requires whole seconds');
+  return ms/1000;
+}
+
+function thinkTime(item:Obj,fallback=0){
+  if(Object.hasOwn(item,'think-time')&&Object.hasOwn(item,'thinkTime'))
+    throw Error('Use only one tsung thinkTime or think-time setting');
+  const value=Object.hasOwn(item,'thinkTime')?item.thinkTime:item['think-time'];
+  return value===undefined?fallback:seconds(value,'think-time');
+}
+
+function loadPhase(config:Obj) {
+  const arrivals=config.concurrency===undefined?1:config.concurrency;
+  if(typeof arrivals!=='number'||!Number.isSafeInteger(arrivals)||arrivals<1||arrivals>10000)
+    throw Error('tsung concurrency requires 1 to 10000 user arrivals per second');
+  const duration=seconds(config['hold-for'],'hold-for');
+  if(!duration)throw Error('tsung requires a positive hold-for');
+  return `<load><arrivalphase phase="1" duration="${duration}" unit="second"><users interarrival="${1/arrivals}" unit="second"/></arrivalphase></load>`;
+}
+
+// Locate structural boundaries, preserving DTD, comments and native session data.
+function nativePlan(source:string,phase?:string) {
+  const parser=new SaxesParser();
+  let depth=0,start=-1,end=-1,insert=-1;
+  parser.on('error',()=>{throw Error('Invalid native tsung XML');});
+  parser.on('xmldecl',decl=>{
+    if(phase&&decl.encoding&&!/^utf-8$/i.test(decl.encoding))throw Error('tsung overrides require UTF-8 XML');
+  });
+  parser.on('opentag',tag=>{
+    if(depth===0&&(tag.name!=='tsung'||tag.attributes.dumptraffic!=='protocol'||tag.attributes.backend!=='text'))
+      throw Error('Native tsung XML must enable dumptraffic="protocol" and backend="text"');
+    if(depth===1&&tag.name==='load'){
+      if(start!==-1)throw Error('Duplicate tsung load section');
+      start=source.lastIndexOf('<',parser.position-1);
+    }
+    depth++;
+  });
+  parser.on('closetag',tag=>{
+    depth--;
+    if(depth!==1)return;
+    if(tag.name==='load')end=parser.position;
+    if(tag.name==='servers'||(tag.name==='monitoring'&&insert!==-1))insert=parser.position;
+  });
+  parser.write(source).close();
+  if(!phase)return source;
+  if(insert===-1)throw Error('Native tsung load override requires servers');
+  return source.slice(0,start===-1?insert:start)+phase+source.slice(end===-1?insert:end);
+}
+
+function headers(input:unknown) {
+  const fields=new Map<string,string>();
+  for(const [name,value] of Object.entries(mapping(input,'tsung headers'))){
+    const key=name.toLowerCase();
+    if(!/^[a-z0-9!#$%&'*+.^_|~-]+$/i.test(name)||fields.has(key)||
+      ['host','content-length','transfer-encoding'].includes(key)||
+      typeof value!=='string'||!/^[\x20-\x7e]*$/.test(value))
+      throw Error('Invalid or duplicate tsung header');
+    fields.set(key,`<http_header name="${xml(name)}" value="${xml(value)}"/>`);
+  }
+  return fields;
+}
+
+async function generatedPlan(scenario:Obj,phase:string,dtd:unknown,dir:string) {
+  const bodies:string[]=[];
+  if(typeof dtd!=='string'||!dtd)throw Error('Invalid tsung DTD');
+  if(!Array.isArray(scenario.requests)||!scenario.requests.length)throw Error('tsung requires HTTP requests');
+  const defaults=headers(scenario.headers);
+  const pause=thinkTime(scenario);
+  let origin:string|undefined;
+  const requests=scenario.requests.map(value=>{
+    const item=typeof value==='string'?{url:value}:mapping(value,'tsung request');
+    if(Object.keys(item).some(k=>!['url','method','headers','body','think-time','thinkTime'].includes(k)))
+      throw Error('Unsupported tsung request fields');
+    if(typeof item.url!=='string'||!URL.canParse(item.url))throw Error('Invalid tsung URL');
+    const url=new URL(item.url);
+    if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.hash||url.href.includes(';'))
+      throw Error('Invalid tsung URL');
+    origin??=url.origin;
+    if(origin!==url.origin)throw Error('Generated tsung requests require a single origin');
+    const method=item.method===undefined?'GET':typeof item.method==='string'?item.method.toUpperCase():'';
+    if(!['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS'].includes(method))throw Error('Unsupported tsung method');
+    let contents='';
+    if(item.body!==undefined){
+      if(!['POST','PUT','PATCH','DELETE'].includes(method)||typeof item.body!=='string'||
+        /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(item.body)||/[\ud800-\udfff]/u.test(item.body))
+        throw Error('tsung requires a text body for POST, PUT, PATCH or DELETE');
+      // Tsung's inline attribute collapses whitespace and interprets code
+      // points as bytes. A private body file preserves the authored UTF-8.
+      const path=join(dir,'body-'+bodies.length+'.txt');
+      bodies.push(item.body);
+      contents=` contents_from_file="${xml(path)}"`;
+    }
+    const fields=new Map([...defaults,...headers(item.headers)]);
+    const think=thinkTime(item,pause);
+    return `<request><http url="${xml(url.pathname+url.search)}" method="${method}" version="1.1"${contents}>${[...fields.values()].join('')}</http></request>`+
+      (think?`<thinktime value="${think}" random="false"/>`:'');
+  }).join('');
+  for(const [index,body] of bodies.entries())
+    await writeFile(join(dir,'body-'+index+'.txt'),body,{mode:0o600,flag:'wx'});
+  const target=new URL(origin!),port=target.port||(target.protocol==='https:'?'443':'80');
+  return `<?xml version="1.0"?><!DOCTYPE tsung SYSTEM "${xml(dtd)}"><tsung loglevel="notice" version="1.0" dumptraffic="protocol" backend="text"><clients><client host="localhost" use_controller_vm="true"/></clients><servers><server host="${xml(target.hostname)}" port="${port}" type="${target.protocol==='https:'?'ssl':'tcp'}"/></servers>${phase}<sessions><session name="miniperf" probability="100" type="ts_http">${requests}</session></sessions></tsung>`;
+}
+
+// Tsung's second users column is the observed peak. It is not the arrival rate.
+async function userPeaks(path:string) {
+  const info=await stat(path).catch(error=>{if(error.code!=='ENOENT')throw error;});
+  const peaks:{through:number;users:number}[]=[];
+  if(!info)return peaks;
+  if(info.size>64*1024*1024)throw Error('tsung statistics exceed 64 MiB limit');
+  let through=0;
+  for(const line of (await readFile(path,'utf8')).split(/\r?\n/)){
+    const dump=/^# stats: dump at (\d+)$/.exec(line);
+    if(dump)through=Number(dump[1])*1000+999;
+    const users=/^stats: users \d+ (\d+)$/.exec(line);
+    if(users&&through&&Number.isSafeInteger(through)&&Number.isSafeInteger(Number(users[1])))
+      peaks.push({through,users:Number(users[1])});
+  }
+  return peaks;
+}
+
 class Tsung implements LifecycleInstance {
   private child?:ChildProcess;private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private failure?:Error;private drained=false;
   private binary='';private dir='';private file='';private args:string[]=[];
@@ -19,22 +142,24 @@ class Tsung implements LifecycleInstance {
     if(typeof this.config.scenarioId!=='string'||!this.config.scenarioId)throw new Error('tsung requires scenarioId');
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['path','dtd'].includes(k)))throw new Error('Unsupported tsung module option');
     const binary=settings.path??process.env.MINIPERF_TSUNG_PATH??'tsung';if(typeof binary!=='string'||!binary)throw new Error('Invalid tsung executable');this.binary=binary;
-    const scenario=mapping(this.config.scenario,'scenario');if(Object.keys(scenario).some(k=>!['script','requests'].includes(k))||scenario.script!==undefined&&scenario.requests!==undefined)throw new Error('Unsupported tsung scenario fields');
+    const scenario=mapping(this.config.scenario,'scenario');
+    const native=scenario.script!==undefined;
+    const allowedFields=native?['script']:['requests','headers','think-time','thinkTime'];
+    if(Object.keys(scenario).some(k=>!allowedFields.includes(k)))throw Error('Unsupported tsung scenario fields');
     const root=resolve(typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir());await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'tsung-'));const logs=join(this.dir,'logs');await mkdir(logs);
-    if(scenario.script!==undefined){
-      if(typeof scenario.script!=='string'||!scenario.script)throw new Error('Invalid tsung XML script');if(this.config.concurrency!==undefined||this.config['hold-for']!==undefined)throw new Error('Native tsung load overrides are unsupported');
-      this.file=resolve(typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd(),scenario.script);const source=await readFile(this.file,'utf8');const rootTag=/<tsung\b[^>]*>/i.exec(source)?.[0]??'';
-      if(!/\bdumptraffic\s*=\s*["']protocol["']/i.test(rootTag)||!/\bbackend\s*=\s*["']text["']/i.test(rootTag))throw new Error('Native tsung XML must enable dumptraffic="protocol" and backend="text"');
+    const override=this.config.concurrency!==undefined||this.config['hold-for']!==undefined;
+    let generated:string|undefined;
+    if(native){
+      if(typeof scenario.script!=='string'||!scenario.script)throw Error('Invalid tsung XML script');
+      this.file=resolve(typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd(),scenario.script);
+      const source=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await readFile(this.file));
+      const text=nativePlan(source,override?loadPhase(this.config):undefined);
+      if(override)generated=text;
     }else{
-      if(!Array.isArray(scenario.requests)||!scenario.requests.length)throw new Error('tsung requires HTTP requests');const arrivals=this.config.concurrency;
-      if(typeof arrivals!=='number'||!Number.isSafeInteger(arrivals)||arrivals<1||arrivals>10000)throw new Error('tsung concurrency requires a positive whole number of user arrivals per second');
-      if(this.config['hold-for']===undefined)throw new Error('tsung requires hold-for');const duration=durationMs(this.config['hold-for']);if(duration<=0||duration%1000!==0)throw new Error('tsung hold-for must be positive whole seconds');
-      const urls=scenario.requests.map(value=>{const item=typeof value==='string'?{url:value}:mapping(value,'request');if(typeof item.url!=='string')throw new Error('tsung request requires URL');if(item.method!==undefined&&(typeof item.method!=='string'||item.method.toUpperCase()!=='GET'))throw new Error('Generated tsung requests support GET only');if(Object.keys(item).some(k=>!['url','method'].includes(k)))throw new Error('Unsupported tsung request fields');const url=new URL(item.url);if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.hash||url.href.includes(';'))throw new Error('Invalid tsung URL');return url;});
-      if(urls.some(url=>url.origin!==urls[0].origin))throw new Error('Generated tsung requests require a single origin');
-      const target=urls[0];const port=target.port|| (target.protocol==='https:'?'443':'80');const dtd=settings.dtd??process.env.MINIPERF_TSUNG_DTD??'/usr/share/tsung/tsung-1.0.dtd';if(typeof dtd!=='string'||!dtd)throw new Error('Invalid tsung DTD');
-      const requests=urls.map(url=>`<request><http url="${xml(url.pathname+url.search)}" method="GET" version="1.1"/></request>`).join('');
-      const text=`<?xml version="1.0"?><!DOCTYPE tsung SYSTEM "${xml(dtd)}"><tsung loglevel="notice" version="1.0" dumptraffic="protocol" backend="text"><clients><client host="localhost" use_controller_vm="true"/></clients><servers><server host="${xml(target.hostname)}" port="${port}" type="${target.protocol==='https:'?'ssl':'tcp'}"/></servers><load><arrivalphase phase="1" duration="${duration/1000}" unit="second"><users interarrival="${1/arrivals}" unit="second"/></arrivalphase></load><sessions><session name="miniperf" probability="100" type="ts_http">${requests}</session></sessions></tsung>`;
-      this.file=join(this.dir,'generated.xml');await writeFile(this.file,text,{mode:0o600});
+      generated=await generatedPlan(scenario,loadPhase(this.config),settings.dtd??process.env.MINIPERF_TSUNG_DTD??'/usr/share/tsung/tsung-1.0.dtd',this.dir);
+    }
+    if(generated!==undefined){
+      this.file=join(this.dir,'generated.xml');await writeFile(this.file,generated,{mode:0o600});
     }
     this.args=['-n','-i',randomBytes(4).toString('hex'),'-f',this.file,'-l',logs,'start'];
     if(this.config.captureErrorBodies===true)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'tsung',message:'Tsung protocol dump has no captured failed-exchange bodies'});
@@ -45,12 +170,21 @@ class Tsung implements LifecycleInstance {
     if(!this.drained){this.drained=true;const root=join(this.dir,'logs');const dirs=(await readdir(root,{withFileTypes:true})).filter(x=>x.isDirectory()).map(x=>x.name);if(dirs.length!==1){if(this.code===0)throw new Error(`Expected one tsung log directory, found ${dirs.length}`);}else{
       const parent=join(root,dirs[0]), files=(await readdir(parent)).filter(x=>x.endsWith('.dump'));let count=0;
       const scenarioRef=typeof this.config.scenarioName==='string'?this.config.scenarioName:undefined;
+      const peaks=await userPeaks(join(parent,'tsung.log')),partitionId=randomUUID();
       for(const name of files){
         const path=join(parent,name);
         if((await stat(path)).size>64*1024*1024)throw new Error('tsung protocol dump exceeds 64 MiB limit');
         for(const sample of tsungProtocolRecords(await readFile(path),this.config.scenarioId as string,scenarioRef)){
           context.signal.throwIfAborted();
-          await context.emit(sample);
+          // Concurrent requests may finish out of start-time order.
+          const at=sample.timestampMs as number;
+          let lo=0,hi=peaks.length;
+          while(lo<hi){
+            const mid=Math.floor((lo+hi)/2);
+            if(peaks[mid].through<at)lo=mid+1;
+            else hi=mid;
+          }
+          await context.emit(lo<peaks.length?{...sample,partitionId,concurrency:peaks[lo].users}:sample);
           count++;
         }
       }if(!count&&this.code===0)throw new Error('tsung completed without protocol records');

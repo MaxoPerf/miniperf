@@ -94,7 +94,9 @@ public class MiniPerfSimulation extends Simulation {
         action = action.body(ByteArrayBody(request.get("body").textValue().getBytes(StandardCharsets.UTF_8)));
       flow = flow.exec(action);
     }
-    var protocol = http.disableWarmUp().disableCaching().disableFollowRedirect().disableUrlEncoding();
+    // A previous page URL can include CSV data intended only for that origin.
+    var protocol = http.disableWarmUp().disableCaching().disableFollowRedirect()
+        .disableAutoReferer().disableUrlEncoding();
     int concurrency = plan.get("concurrency").intValue();
     if (plan.has("durationMs")) {
       long ramp = plan.get("rampMs").longValue();

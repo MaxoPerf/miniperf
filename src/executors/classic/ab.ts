@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { requestLeaves } from '../load/transaction-requests.js';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
@@ -19,7 +21,10 @@ function request(config:Obj) {
   const extra=Object.keys(scenario).filter(k=>!['requests','headers','keepalive','timeout'].includes(k));
   if(extra.length)throw new Error(`Unsupported ab scenario fields: ${extra.join(', ')}`);
   if(!Array.isArray(scenario.requests)||!scenario.requests.length)throw new Error('ab requires one GET request');
-  const first=scenario.requests[0]; const item=typeof first==='string'?{url:first}:mapping(first,'request');
+  const leaves=requestLeaves(scenario.requests,'ab');
+  const first=leaves.next().value;
+  const multiple=!leaves.next().done;
+  const item=typeof first==='string'?{url:first}:mapping(first,'request');
   const unknown=Object.keys(item).filter(k=>!['url','method','headers','label','keepalive'].includes(k));
   if(unknown.length)throw new Error(`Unsupported ab request fields: ${unknown.join(', ')}`);
   if(typeof item.url!=='string')throw new Error('ab URL is required');
@@ -30,7 +35,7 @@ function request(config:Obj) {
   for(const [name,value] of Object.entries(headers))if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)||typeof value!=='string'||/[\r\n]/.test(value))throw new Error('Invalid ab header');
   if(scenario.keepalive!==undefined && typeof scenario.keepalive!=='boolean')throw new Error('ab keepalive must be boolean');
   if(item.keepalive!==undefined && typeof item.keepalive!=='boolean')throw new Error('ab request keepalive must be boolean');
-  return {url:url.href, label:typeof item.label==='string'?item.label:url.href, headers:headers as Record<string,string>, keepalive:item.keepalive??scenario.keepalive??true, timeout:scenario.timeout, count:scenario.requests.length};
+  return {url:url.href, label:typeof item.label==='string'?item.label:url.href, headers:headers as Record<string,string>, keepalive:item.keepalive??scenario.keepalive??true, timeout:scenario.timeout, multiple};
 }
 class ApacheBench implements LifecycleInstance {
   private child?:ChildProcess; private done=false; private code:number|null=null; private childError?:Error; private signalName:NodeJS.Signals|null=null;
@@ -38,6 +43,8 @@ class ApacheBench implements LifecycleInstance {
   private exchange?:AbExchangeScope;
   private exchangeDrain?:Promise<number>;
   private expectedCount=0;
+  private readonly partitionId=randomUUID();
+  private concurrency=1;
   private single?:AbSingleResponse;
   private fixedPopulation?:number;
   constructor(private readonly config:Obj) {}
@@ -46,12 +53,16 @@ class ApacheBench implements LifecycleInstance {
     const unknown=Object.keys(this.config).filter(k=>!accepted.includes(k));if(unknown.length)throw new Error(`Unsupported ab execution options: ${unknown.join(', ')}`);
     if(typeof this.config.scenarioId!=='string'||!this.config.scenarioId)throw new Error('ab requires scenarioId');
     const req=request(this.config); this.label=req.label;
-    if(req.count>1)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:'ab uses only the first request'});
+    if(req.multiple)await context.emit({kind:'diagnostic',severity:'warning',timestamp:Date.now(),executor:'ab',message:'ab uses only the first request'});
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>k!=='path' && k!=='result-format'))throw new Error('Unsupported ab module option');
     if(settings['result-format']!==undefined && settings['result-format']!=='exchange-v1')throw new Error('Unsupported ab result-format');
     const binary=settings.path??process.env.MINIPERF_AB_PATH??'ab';if(typeof binary!=='string'||!binary)throw new Error('Invalid ab executable path');this.binary=binary;
     const concurrency=positive(this.config.concurrency,1,'concurrency');const iterations=positive(this.config.iterations,1,'iterations');
-    const count=concurrency*iterations;if(!Number.isSafeInteger(count)||count>10_000_000)throw new Error('ab request count exceeds limit');
+    this.concurrency=concurrency;
+    const hold=this.config['hold-for']===undefined ? undefined : Math.ceil(durationMs(this.config['hold-for'])/1000);
+    if(hold!==undefined && hold<=0)throw new Error('ab hold-for must be positive');
+    const count=hold===undefined ? concurrency*iterations : 0;
+    if(!Number.isSafeInteger(count)||count>10_000_000)throw new Error('ab request count exceeds limit');
     if (settings['result-format'] === 'exchange-v1') {
       if (!req.url.startsWith('http:') || this.config['hold-for'] !== undefined || concurrency > 64)
         throw new Error('ab exchange-v1 requires fixed-count HTTP GET with concurrency at most 64');
@@ -60,7 +71,7 @@ class ApacheBench implements LifecycleInstance {
         if (stdout.trim() !== 'miniperf-ab-exchange-v1') throw new Error('version mismatch');
       } catch { throw new Error('ab exchange-v1 requires a compatible instrumented ApacheBench executable'); }
       this.exchange = {scenarioId:this.config.scenarioId,scenarioRef:typeof this.config.scenarioName==='string' ? this.config.scenarioName : undefined,
-        executor:'ab',label:req.label,url:req.url,capture:this.config.captureErrorBodies===true};
+        executor:'ab',label:req.label,url:req.url,concurrency,partitionId:this.partitionId,capture:this.config.captureErrorBodies===true};
       this.expectedCount=count;
     } else if(this.config.captureErrorBodies===true) await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'ab',message:'ab cannot capture failed-exchange bodies'});
     const root=resolve(typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir());await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'ab-'));this.output=join(this.dir,'samples.tsv');
@@ -72,8 +83,7 @@ class ApacheBench implements LifecycleInstance {
     if (!this.exchange && count > 1 && this.config['hold-for'] === undefined && req.url.startsWith('http:')) {
       this.fixedPopulation = count;
     }
-    this.args=[...(this.single ? ['-v','3'] : []),'-c',String(concurrency),...(this.config['hold-for']!==undefined?['-t',String(Math.ceil(durationMs(this.config['hold-for'])/1000))]:['-n',String(count)]),'-g',this.output,...(req.keepalive?['-k']:[]),...(req.timeout!==undefined?['-s',String(Math.ceil(durationMs(req.timeout)/1000))]:[]),...Object.entries(req.headers).flatMap(([k,v])=>['-H',`${k}: ${v}`]),req.url];
-    if(this.config['hold-for']!==undefined && durationMs(this.config['hold-for'])<=0)throw new Error('ab hold-for must be positive');
+    this.args=[...(this.single ? ['-v','3'] : []),'-c',String(concurrency),...(hold!==undefined?['-t',String(hold)]:['-n',String(count)]),'-g',this.output,...(req.keepalive?['-k']:[]),...(req.timeout!==undefined?['-s',String(Math.ceil(durationMs(req.timeout)/1000))]:[]),...Object.entries(req.headers).flatMap(([k,v])=>['-H',`${k}: ${v}`]),req.url];
   }
   async startup(context:LifecycleContext) {
     if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');
@@ -118,7 +128,8 @@ class ApacheBench implements LifecycleInstance {
       const routed: LifecycleContext = {
         ...context,
         emit: async (event: SampleEvent) => {
-          const source: SampleEvent = { ...event, executor: 'ab', label: this.label };
+          const source: SampleEvent = { ...event, executor: 'ab', label: this.label,
+            concurrency: this.concurrency, partitionId: this.partitionId };
           if (!code && !uniform) return context.emit(source);
           const { outcomeAvailability: _, ...timing } = source;
           const outcome = code ? (code.startsWith('2') ? 'passed' : 'failed_error_code') : uniform;

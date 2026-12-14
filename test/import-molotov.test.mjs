@@ -125,6 +125,17 @@ test('scenario-only observations need no fabricated HTTP status or request', () 
   assert.equal(results[1].error.code, 'TimeoutError');
 });
 
+test('Molotov worker readings apply across processes without counting gauge rows as scenarios', () => {
+  const gauges = workers => ({ kind: 'workers', workers });
+  const results = read(encode(gauges(3), ok, assertion, gauges(0), { ...assertion, workerId: '2' }));
+  assert.deepEqual(results.map(r => r.concurrency), [3, 3, 0]);
+  assert.ok(results[0].partitionId);
+  assert.equal(new Set(results.map(r => r.partitionId)).size, 1);
+  assert.notEqual(read(encode(gauges(3), assertion))[0].partitionId, results[0].partitionId);
+  for (const workers of [-1, 0.1, null, '1']) assert.throws(() => read(encode(gauges(workers), ok)), /Molotov/);
+  assert.throws(() => read(encode(gauges(1))), /No Molotov observations/);
+});
+
 test('private labels, messages and captured exchanges stay out of imported samples', () => {
   const rows = read(
     encode(
@@ -248,14 +259,16 @@ async def journey(session):
         live.map((e) => e.outcome),
         ['passed', 'failed_error_code', 'failed_assertion'],
       );
+      assert.deepEqual(live.map(e => e.responseCode), ['200', '503', undefined]);
+      // Each independent replay has its own gauge partition.
+      const withoutPartition = ({ partitionId, ...event }) => event;
       assert.deepEqual(
-        replay,
-        live.map((e) => ({
+        replay.map(withoutPartition),
+        live.map(withoutPartition).map((e) => ({
           ...e,
           evidenceAvailability: 'unavailable',
           ...(e.sampleKind === 'request' && {
             label: root + '/********',
-            responseCode: e.label.endsWith('/ok') ? '200' : '503',
           }),
         })),
       );

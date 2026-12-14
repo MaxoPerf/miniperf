@@ -71,6 +71,7 @@ class Vegeta implements LifecycleInstance {
   private child?:ChildProcess;private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private failure?:Error;private drained=false;
   private binary='';private dir='';private args:string[]=[];private labels=new Map<string,string>();
   private cohort?:VegetaCohort;
+  private nativeCwd?:string;
   constructor(private readonly config:Obj){}
   async prepare(context:LifecycleContext){
     const controlled=this.config['cohort-control']!==undefined;
@@ -87,15 +88,28 @@ class Vegeta implements LifecycleInstance {
     const duration=controlled?0:durationMs(this.config['hold-for']);
     if(!controlled && duration<=0)throw new Error('vegeta requires a positive hold-for');
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['path','format'].includes(k)))throw new Error('Unsupported vegeta module option');
-    const binary=settings.path??process.env.MINIPERF_VEGETA_PATH??'vegeta';if(typeof binary!=='string'||!binary)throw new Error('Invalid vegeta executable');this.binary=binary;
+    const project=resolve(typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd());
+    const binary=settings.path??process.env.MINIPERF_VEGETA_PATH??'vegeta';
+    if(typeof binary!=='string'||!binary)throw new Error('Invalid vegeta executable');
+    // Keep bare PATH commands intact. Both attack and encode need the same executable.
+    this.binary=/[\\/]/.test(binary)?resolve(project,binary):binary;
     const scenario=mapping(this.config.scenario,'scenario');
     const fields=scenario.script===undefined?['requests','default-address','headers']:['script'];
     if(Object.keys(scenario).some(k=>!fields.includes(k)))throw Error('Unsupported vegeta scenario fields');
     this.dir=await mkdtemp(join(tmpdir(),'miniperf-vegeta-'));
     try {
       let target:string,format:string,redirectArgs:string[]=[];
-      if(scenario.script!==undefined){if(typeof scenario.script!=='string'||!scenario.script)throw new Error('Invalid vegeta target file');target=resolve(typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd(),scenario.script);if(!(await stat(target)).isFile())throw new Error('vegeta target must be a file');format=typeof settings.format==='string'?settings.format:'http';if(!['http','json'].includes(format))throw new Error('Unsupported vegeta target format');}
-      else {
+      if(scenario.script!==undefined) {
+        if(typeof scenario.script!=='string'||!scenario.script)throw new Error('Invalid vegeta target file');
+        target=resolve(project,scenario.script);
+        if(!(await stat(target)).isFile())throw new Error('vegeta target must be a file');
+        if(settings.format!==undefined&&settings.format!=='http'&&settings.format!=='json')
+          throw new Error('Unsupported vegeta target format');
+        format=settings.format??'http';
+        // Native HTTP targets resolve @body files against the attack's working directory.
+        // Generated targets and Gob output stay in the private directory.
+        this.nativeCwd=project;
+      } else {
         if(settings.format!==undefined&&settings.format!=='json')throw new Error('Generated vegeta targets require JSON format');
         const generated=generatedTargets(scenario,this.labels);
         redirectArgs=generated.redirectArgs;
@@ -112,7 +126,7 @@ class Vegeta implements LifecycleInstance {
   async startup(context:LifecycleContext) {
     context.signal.throwIfAborted();
     if(this.cohort){this.cohort.start();return;}
-    this.child=spawn(this.binary,this.args,{cwd:this.dir,stdio:'ignore',detached:process.platform!=='win32'});
+    this.child=spawn(this.binary,this.args,{cwd:this.nativeCwd??this.dir,stdio:'ignore',detached:process.platform!=='win32'});
     this.child.once('error',error=>{this.failure=error;});
     this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});
   }

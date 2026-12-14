@@ -9,7 +9,24 @@ import {siegeSamples} from '../import-siege.js';
 export {siegeReportLines} from '../import-siege.js';
 import {durationMs,mapping} from '../../plan.js';
 type Obj=Record<string,unknown>;
-const positive=(v:unknown,fallback:number,label:string)=>{const n=v??fallback;if(typeof n!=='number'||!Number.isSafeInteger(n)||n<1||n>1000000)throw new Error(`${label} must be a positive integer`);return n;};
+const positive=(v:unknown,fallback:number,label:string)=>{const n=v===undefined?fallback:v;if(typeof n!=='number'||!Number.isSafeInteger(n)||n<1||n>1000000)throw new Error(`${label} must be a positive integer`);return n;};
+// Raw whitespace in a Siege URL file separates the URL from a native
+// method and payload. Reserve that syntax for explicit script files.
+const unsafeUrlText=/[\s\\\p{Cc}]/u;
+function siegeUrl(item:Obj):string {
+  if(Object.keys(item).some(k=>!['url','method','label'].includes(k)))
+    throw new Error('Unsupported siege request fields');
+  if(item.method!==undefined && (typeof item.method!=='string'||item.method.toUpperCase()!=='GET'))
+    throw new Error('Unsupported siege request method. Use GET or provide a native Siege URL file.');
+  if(item.label!==undefined && (typeof item.label!=='string'||!item.label.trim()))
+    throw new Error('Invalid siege request label');
+  const target=item.url;
+  if(typeof target!=='string'||unsafeUrlText.test(target)||!/^https?:\/\/[^/]/i.test(target))
+    throw new Error('Invalid siege URL');
+  const url=URL.parse(target);
+  if(!url||url.username||url.password)throw new Error('Invalid siege URL');
+  return target;
+}
 class Siege implements LifecycleInstance {
   private child?:ChildProcess;private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private failure?:Error;private drained=false;
   private readonly partitionId=randomUUID();
@@ -27,8 +44,15 @@ class Siege implements LifecycleInstance {
     const extraArgs=settings.cmdline?settings.cmdline.split(' '):[];
     const project=typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd();
     const binary=settings.path??process.env.MINIPERF_SIEGE_PATH??'siege';if(typeof binary!=='string'||!binary)throw new Error('Invalid siege executable');this.binary=binary;
-    const concurrency=positive(this.config.concurrency,1,'concurrency');if(this.config.iterations===undefined&&this.config['hold-for']===undefined)throw new Error('siege requires iterations or hold-for');
-    const duration=this.config['hold-for']===undefined?undefined:durationMs(this.config['hold-for']);if(duration!==undefined&&duration<=0)throw new Error('siege hold-for must be positive');
+    const concurrency=positive(this.config.concurrency,1,'concurrency');
+    const hold=this.config['hold-for'];
+    if(hold==='')throw new Error('Invalid siege hold-for');
+    const duration=durationMs(hold);
+    if(this.config.iterations===undefined && !duration)
+      throw new Error('siege requires iterations or a positive hold-for');
+    const limit=this.config.iterations===undefined
+      ? ['--time',`${Math.ceil(duration/1000)}S`]
+      : ['--reps',String(positive(this.config.iterations,1,'iterations'))];
     const root=resolve(typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir());await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'siege-'));
     this.concurrency=concurrency;
     let rc=join(this.dir,'siegerc');
@@ -43,16 +67,20 @@ class Siege implements LifecycleInstance {
     else {
       if(!Array.isArray(scenario.requests)||!scenario.requests.length)throw new Error('siege requires URL requests');
       const variables=Object.entries(mapping(scenario.variables,'variables')).map(([name,value])=>{
-        if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)||!['string','number','boolean'].includes(typeof value)||/[\r\n\0]/.test(String(value)))
+        if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)||!['string','number','boolean'].includes(typeof value)||unsafeUrlText.test(String(value)))
           throw new Error('Invalid siege variable');
         return name+'='+value;
       });
-      const urls=scenario.requests.map(value=>{const item=typeof value==='string'?{url:value}:mapping(value,'request');if(Object.keys(item).some(k=>k!=='url')||typeof item.url!=='string')throw new Error('Unsupported siege request fields');const url=new URL(item.url);if(!['http:','https:'].includes(url.protocol)||url.username||url.password||/[\r\n]/.test(item.url))throw new Error('Invalid siege URL');return item.url;});
+      const requests=scenario.requests.map(value=>typeof value==='string'?{url:value}:mapping(value,'siege request'));
+      const urls=requests.map(siegeUrl);
+      if(requests.some(item=>'label' in item))
+        await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'siege',severity:'warning',
+          message:'Siege uses observed URLs as labels. Request labels are ignored.'});
       file=join(this.dir,'urls.txt');await writeFile(file,[...variables,...urls].join('\n')+'\n',{mode:0o600});
     }
     const headers=mapping(scenario.headers,'headers');for(const [k,v] of Object.entries(headers))if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(k)||typeof v!=='string'||/[\r\n]/.test(v))throw new Error('Invalid siege header');
     const delay=scenario['think-time']===undefined?0:durationMs(scenario['think-time']);
-    this.args=['--concurrent',String(concurrency),...(this.config.iterations!==undefined?['--reps',String(positive(this.config.iterations,1,'iterations'))]:['--time',`${Math.ceil(duration!/1000)}S`]),...(delay>0?['--delay',String(delay/1000)]:['--benchmark']),'--file',file,...Object.entries(headers).flatMap(([k,v])=>['--header',`${k}: ${v}`]),...extraArgs];
+    this.args=['--concurrent',String(concurrency),...limit,...(delay>0?['--delay',String(delay/1000)]:['--benchmark']),'--file',file,...Object.entries(headers).flatMap(([k,v])=>['--header',`${k}: ${v}`]),...extraArgs];
     this.env={...process.env,SIEGERC:rc,TZ:'UTC'};
     if(this.config.captureErrorBodies===true)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'siege',message:'Siege output does not contain failed-exchange bodies'});
   }

@@ -54,9 +54,13 @@ export async function k6ApiLaunch(host:NativeApiHost):Promise<NativeApiCounts>{
         // fallback in native runs, even if the URL happens to equal a step ID.
         if(point.metric==='http_req_duration'&&!tags?.name)throw Error('Missing k6 request name');
         if(point.metric==='checks'&&tags?.miniperf_internal!=='runtime'){
-          const id=/^(.+) HTTP [0-9]{3}$/.exec(tags?.check)?.[1];
-          if(!id||!balance.has(id))throw Error('Unmatched k6 status check');
-          balance.set(id,balance.get(id)!+1);
+          if(tags?.check==='MiniPerf correlation'&&point.data.value===0&&code===99){
+            reader.expectExtractionFailure(point.data.metadata?.miniperf_portable_v1);
+          }else{
+            const id=/^(.+) HTTP [0-9]{3}$/.exec(tags?.check)?.[1];
+            if(!id||!balance.has(id))throw Error('Unmatched k6 status check');
+            balance.set(id,balance.get(id)!+1);
+          }
         }
       }
       if(expected&&point.type==='Point'){

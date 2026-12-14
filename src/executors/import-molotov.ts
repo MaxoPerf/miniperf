@@ -1,3 +1,4 @@
+import { MolotovGauge } from './load/molotov.js';
 import { isUtf8 } from 'node:buffer';
 import { stripVTControlCharacters } from 'node:util';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
@@ -19,6 +20,7 @@ const url = z
   .refine((s) => /^https?:\/\/[^/\\?#]/i.test(s) && !/[\s\\]/.test(s) && URL.canParse(s));
 const workerId = z.string().regex(/^[1-9]\d{0,9}$/);
 const record = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('workers'), workers: z.int().nonnegative() }),
   z.strictObject({
     ...timing,
     workerId,
@@ -63,6 +65,7 @@ function parse(text: string, line: number) {
     for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?/g)) if (token[1]) count--;
     if (count === 0) {
       const row = record.parse(value);
+      if (row.kind === 'workers') return row;
       if (row.kind === 'exchange') {
         if (row.url === row.label && row.status === Number(row.code)) return row;
       } else if (row.kind === 'request') {
@@ -81,6 +84,7 @@ function parse(text: string, line: number) {
 }
 
 export function* importMolotov(data: Buffer, scenarioId: string, scenarioRef?: string): Iterable<SampleEvent> {
+  const gauge = new MolotovGauge();
   let line = 0,
     observed = false;
   for (let start = 0; start < data.length; ) {
@@ -94,6 +98,10 @@ export function* importMolotov(data: Buffer, scenarioId: string, scenarioRef?: s
     const text = bytes.toString();
     if (!text.trim()) continue;
     const row = parse(text, line);
+    if (row.kind === 'workers') {
+      gauge.update(row.workers);
+      continue;
+    }
     if (row.kind === 'exchange') continue;
     const label = safe(row.label);
     if (!label.trim()) throw Error('Invalid Molotov label on line ' + line);
@@ -111,7 +119,7 @@ export function* importMolotov(data: Buffer, scenarioId: string, scenarioRef?: s
       elapsedMs: row.elapsedMs,
       outcome: row.outcome,
       evidenceAvailability: 'unavailable',
-      ...(row.kind === 'request' && { responseCode: row.code }),
+      ...gauge.metrics(row.kind, row.code),
       ...(row.outcome !== 'passed' && { error: { code: row.code, message: safe(row.message) } }),
     };
   }

@@ -4,7 +4,7 @@ import { emitFailedExchange, type ExchangeScope } from '../load/failed-exchange.
 
 const bodyLimit = 65536;
 const frameLimit = 112 * 1024;
-export type AbExchangeScope = ExchangeScope & { label: string; url: string; capture: boolean };
+export type AbExchangeScope = ExchangeScope & { label: string; url: string; capture: boolean; concurrency: number; partitionId: string };
 
 function invalid(): never {
   throw new Error('Invalid ApacheBench exchange-v1 frame');
@@ -67,6 +67,8 @@ async function emit(line: string, seq: number, scope: AbExchangeScope, ctx: Life
     scenarioId,
     scenarioRef,
     label,
+    concurrency: scope.concurrency,
+    partitionId: scope.partitionId,
     sampleKind: 'transaction',
     elapsedMs,
     connectMs,

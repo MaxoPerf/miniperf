@@ -1,4 +1,5 @@
 import {workloadJmeterAssertion,workloadTransaction} from '../workload-keys.js';
+import {YamlKeyConflict} from '../yaml-spelling.js';
 import {jmeterProtocolHandlers} from '../builtin-modules.js';
 import { markupExtractors } from './load/jmeter-markup.js';
 import { mqttSampler, type MqttCheckResults } from './load/jmeter-mqtt.js';
@@ -110,14 +111,34 @@ function variableArguments(value: unknown): string {
   return `<collectionProp name="Arguments.arguments">${args}</collectionProp>`;
 }
 
+function actionProperties(action:number, target:number, duration:number):string {
+  return '<intProp name="ActionProcessor.action">' + action + '</intProp>'
+    + '<intProp name="ActionProcessor.target">' + target + '</intProp>' + prop('ActionProcessor.duration',duration);
+}
+
+function threadAction(request: Obj): string {
+  only(request,['action','target','pause-duration','pauseDuration','label'],'thread action');
+  // TestAction serializes STOP, PAUSE, STOP_NOW and RESTART_NEXT_LOOP as 0 through 3.
+  const action = ['stop','pause','stop-now','continue'].indexOf(text(request.action,'action'));
+  if (action < 0) throw new Error('Unsupported JMeter thread action');
+  const target = request.target === undefined ? 'current-thread' : request.target;
+  if (target !== 'current-thread' && target !== 'all-threads') throw new Error('Invalid JMeter action target');
+  if (Object.hasOwn(request,'pause-duration') && Object.hasOwn(request,'pauseDuration'))
+    throw new YamlKeyConflict('pause-duration','pauseDuration');
+  const value = Object.hasOwn(request,'pause-duration') ? request['pause-duration'] : request.pauseDuration;
+  const duration = Math.floor(durationMs(value));
+  if (value === '' || !Number.isSafeInteger(duration)) throw new Error('Invalid JMeter pause-duration');
+  const label = request.label === undefined ? 'Test Action' : text(request.label,'action label');
+  return element('TestAction','TestActionGui',label,actionProperties(action,target==='current-thread' ? 0 : 2,duration));
+}
+
 function setVariables(value: unknown): string {
   // Read every right-hand side before updating this virtual user's variables. A zero-duration
   // flow action contributes no result sample and preserves the previous HTTP verdict.
   const args = `<elementProp name="miniperf.variables" elementType="Arguments">${variableArguments(value)}</elementProp>`;
-  const action = '<intProp name="ActionProcessor.action">1</intProp><intProp name="ActionProcessor.target">0</intProp>' + prop('ActionProcessor.duration','0');
   const update = "sampler.getProperty('miniperf.variables').getObjectValue().getArgumentsAsMap().each { key, value -> vars.put(key, value) }";
   const processor = element('JSR223PreProcessor','TestBeanGUI','Set variables',prop('scriptLanguage','groovy') + prop('script',update));
-  return element('TestAction','TestActionGui','Set variables',action + args,processor);
+  return element('TestAction','TestActionGui','Set variables',actionProperties(1,0,0) + args,processor);
 }
 
 export function jmeterHandlerNames(value:unknown, inheritDefaults=false):string[] {
@@ -254,6 +275,11 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
         const otherwise = request.else === undefined ? '' : compile(request.else,'if.else');
         return branch(condition,compile(request.then,'if.then')) + (otherwise ? branch(`!(${condition})`,otherwise) : '');
       }
+      if ('once' in request) {
+        only(request,['once'],'once');
+        return element('OnceOnlyController','OnceOnlyControllerGui','Once Only Controller','',compile(request.once,'once'));
+      }
+      if ('action' in request) return threadAction(request);
       if ('include-scenario' in request) {
         only(request,['include-scenario'],'include-scenario');
         const target = text(request['include-scenario'],'include-scenario');

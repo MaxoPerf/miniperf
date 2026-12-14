@@ -1,17 +1,129 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {classicExecutors} from '../dist/executors/classic.js';
+import {compileConfig} from '../dist/config.js';
+import {ResultAggregator} from '../dist/results.js';
 
-test('tsung rejects unsupported generated methods',async t=>{const dir=await mkdtemp(join(tmpdir(),'tsung-'));t.after(()=>rm(dir,{recursive:true,force:true}));const ctx={signal:new AbortController().signal,emit:async()=>{},reportFailure:()=>{}};const task=classicExecutors.tsung.create({scenarioId:'s',artifactsDir:dir,concurrency:1,'hold-for':'1s',scenario:{requests:[{url:'http://example.test',method:'POST'}]}},ctx);await assert.rejects(task.prepare(ctx),/GET/i);});
+async function fixture(t) {
+  const dir=await mkdtemp(join(process.env.MINIPERF_QUAL_TMP??tmpdir(),'tsung-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const events=[];
+  const ctx={signal:t.signal,emit:async e=>events.push(e),reportFailure:()=>{}};
+  const prepare=async (scenario,load={})=>{
+    const task=classicExecutors.tsung.create({scenarioId:'s',scenarioName:'ref',projectDir:dir,artifactsDir:dir,
+      'hold-for':'1s',...load,scenario},ctx);
+    await task.prepare(ctx);
+    return task;
+  };
+  return {dir,prepare,ctx,events};
+}
+
+test('Tsung rejects invalid session inputs before running',async t=>{
+  const {prepare}=await fixture(t);
+  const url='http://example.test';
+  for (const request of [{method:'TRACE'}, {method:'GET',body:'lost'}, {method:'POST',body:{}},
+    {headers:{'X-Invalid':'text\r\nnext'}}, {headers:{Host:'other.test'}}, {headers:{'Content-Length':'2'}},
+    {headers:{'X-Duplicate':'a','x-duplicate':'b'}}, {'think-time':'500ms'}, {unknown:true}]) {
+    await assert.rejects(prepare({requests:[{url,...request}]}),/tsung/i);
+  }
+  for(const load of [{'ramp-up':'1s'}, {throughput:5}, {'hold-for':undefined}, {concurrency:0}])
+    await assert.rejects(prepare({requests:[url]},load),/tsung/i);
+});
+
+test('Tsung YAML accepts either think-time spelling and rejects duplicate settings',async t=>{
+  const {prepare}=await fixture(t);
+  const load=async (defaults,local)=>{
+    const source=`execution: [{executor: tsung, scenario: books, holdFor: 1s}]
+scenarios:
+  books:
+    ${defaults}
+    requests:
+      - url: http://example.test/one
+      - url: http://example.test/two
+        ${local}
+      - url: http://example.test/three
+        thinkTime: 0s
+`;
+    const {config}=await compileConfig(['books.yaml'],{readSource:async()=>({path:'books.yaml',content:source})});
+    return prepare(config.scenarios.books);
+  };
+  for(const [scenario,request] of [['thinkTime','think-time'],['think-time','thinkTime']]){
+    const task=await load(scenario+': 3s',request+': 1s');
+    const xml=await readFile(task.file,'utf8');
+    assert.deepEqual([...xml.matchAll(/<thinktime value="(\d+)"/g)].map(m=>m[1]),['3','1']);
+  }
+  await assert.rejects(load('thinkTime: 1s','thinkTime: 2s\n        think-time: 2s'),/thinkTime/);
+  await assert.rejects(load('thinkTime: 2s\n    think-time: 2s','thinkTime: 1s'),/thinkTime/);
+});
+
+test('native Tsung overrides replace only the direct load and preserve the original',async t=>{
+  const {prepare,dir}=await fixture(t);
+  const script='scenario.xml';
+  const prefix='<?xml version="1.0"?><tsung dumptraffic="protocol" backend="text"><clients/><servers/><!-- <load/> --><monitoring/>';
+  const suffix='<sessions><session name="preserved"><![CDATA[<load/>]]></session></sessions></tsung>';
+  const load='<load><arrivalphase duration="300"/></load>';
+  for (const old of [load, '', '<load/>']) {
+    const source=prefix+old+suffix;
+    await writeFile(join(dir,script),source);
+    const task=await prepare({script},{concurrency:4,'hold-for':'2s'});
+    const rewritten=await readFile(task.file,'utf8');
+    assert.equal(rewritten,prefix+'<load><arrivalphase phase="1" duration="2" unit="second"><users interarrival="0.25" unit="second"/></arrivalphase></load>'+suffix);
+    assert.equal(await readFile(join(dir,script),'utf8'),source);
+  }
+  await writeFile(join(dir,script),prefix+load+suffix);
+  assert.equal((await prepare({script},{'hold-for':undefined})).file,join(dir,script));
+  await assert.rejects(prepare({script},{concurrency:1,'hold-for':undefined}),/hold-for/);
+  for(const source of [prefix+load+load+suffix,prefix+load,prefix.replace('<servers/>','')+suffix,
+    '<!-- <tsung dumptraffic="protocol" backend="text"> --><tsung><servers/>'+suffix]) {
+    await writeFile(join(dir,script),source);
+    await assert.rejects(prepare({script}),/tsung/i);
+  }
+});
 
 test('actual Tsung emits HTTP protocol observations from generated session',{skip:!process.env.MINIPERF_TSUNG_PATH,timeout:60000},async t=>{
- const paths=[];const server=createServer((req,res)=>{paths.push(req.url);res.writeHead(req.url==='/ok'?200:503,{'Content-Length':'2'});res.end('ok');});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
- const dir=await mkdtemp(join(process.env.MINIPERF_QUAL_TMP??tmpdir(),'tsung-'));t.after(()=>rm(dir,{recursive:true,force:true}));const events=[];const {ResultAggregator}=await import('../dist/results.js');const aggregate=new ResultAggregator();const ctx={signal:new AbortController().signal,emit:async e=>{events.push(e);if(e.kind==='observation')aggregate.add(e);},reportFailure:()=>{}};const origin=`http://127.0.0.1:${server.address().port}`;
- const task=classicExecutors.tsung.create({scenarioId:'s',scenarioName:'ref',artifactsDir:dir,concurrency:1,'hold-for':'1s',scenario:{requests:[`${origin}/ok`,`${origin}/bad`]}},ctx);
- try{await task.prepare(ctx);await task.startup(ctx);let done=false;for(let i=0;i<1000&&!done;i++){done=await task.check(ctx);if(!done)await new Promise(r=>setTimeout(r,25));}assert.equal(done,true);}finally{await task.shutdown(ctx);}
- assert.deepEqual(paths,['/ok','/bad']);const samples=events.filter(e=>e.kind==='observation');assert.equal(samples.length,2);assert.deepEqual(samples.map(e=>e.outcome),['passed','failed_error_code']);assert.equal(samples[1].error.code,'503');assert.equal(aggregate.snapshot({sampleKind:'request'}).count,2);assert.ok(samples.every(e=>e.elapsedMs>=0&&Number.isSafeInteger(e.timestampMs)&&e.evidenceAvailability==='unavailable'));
+  const requests=[];
+  const server=createServer(async (req,res)=>{
+    const chunks=[];
+    for await(const chunk of req)chunks.push(chunk);
+    requests.push([req.method,req.url,req.headers['x-store'],req.headers['content-type'],Buffer.concat(chunks).toString()]);
+    res.writeHead(req.url==='/bad'?503:200,{'Content-Length':'2'});
+    res.end('ok');
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  t.after(()=>new Promise(r=>server.close(r)));
+  const {dir,prepare,ctx,events}=await fixture(t);
+  const origin=`http://127.0.0.1:${server.address().port}`;
+  const body='{\r\n\t"title":"Café & <本> 📖"\n}';
+  const generated=await prepare({headers:{'X-Store':'main'},requests:[
+    {url:origin+'/ok','think-time':'1s'},
+    {url:origin+'/bad',method:'post',headers:{'x-store':'override','Content-Type':'application/json'},body},
+  ]});
+  const xml=await readFile(generated.file,'utf8');
+  assert.match(xml,/<thinktime value="1" random="false"\/>/);
+  await writeFile(join(dir,'native.xml'),xml.replace('duration="1"','duration="300"'));
+  const native=await prepare({script:'native.xml'},{concurrency:1});
+  for(const task of [generated,native]){
+    requests.length=events.length=0;
+    try{
+      await task.startup(ctx);
+      for(let i=0;!await task.check(ctx);i++){
+        assert.ok(i<1000,'Tsung did not finish the short arrival phase');
+        await new Promise(r=>setTimeout(r,25));
+      }
+    }finally{await task.shutdown(ctx);}
+    assert.deepEqual(requests,[['GET','/ok','main',undefined,''],['POST','/bad','override','application/json',body]]);
+    const samples=events.filter(e=>e.kind==='observation');
+    assert.deepEqual(samples.map(e=>e.outcome),['passed','failed_error_code']);
+    assert.equal(samples[1].error.code,'503');
+    const aggregate=new ResultAggregator();
+    for(const sample of samples)aggregate.add(sample);
+    const summary=aggregate.snapshot({sampleKind:'request'});
+    assert.equal(summary.count,2);
+    assert.equal(summary.concurrency,1);
+    assert.ok(samples.every(e=>e.elapsedMs>=0&&Number.isSafeInteger(e.timestampMs)&&e.evidenceAvailability==='unavailable'));
+  }
 });

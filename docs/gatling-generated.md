@@ -48,6 +48,8 @@ Each generated run compiles under its own temporary directory, removed after fin
 
 ## Run a portable request list
 
+Portable requests send a `Referer` only when you provide one. This keeps values such as CSV parameters from a previous URL out of the next request. To model navigation, set a specific public URL in the request headers.
+
 Set `loadSource: yaml` on a Gatling execution for a flat HTTP list. Save `search.yaml` beside [items.csv](../examples/load-lab/items.csv). Start `node examples/load-lab/server.mjs` from the repository root and run `miniperf -n search.yaml` from the directory containing both files.
 
 ```yaml

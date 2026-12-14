@@ -62,7 +62,7 @@ export class K6Results {
   private latest=-1;
   // Only portable requests that expect extraction need to wait for a second
   // point. k6 emits the HTTP sample first. The verdict may cross a UTC second.
-  private pending = new Map<string,{request:Request; window:Interval; expires:number}>();
+  private pending = new Map<string,{request:Request; window:Interval; expires:number; failureChecked?:boolean}>();
   private failedPortable = false;
   get portableFailure() {return this.failedPortable;}
   private portable(marker:unknown, request:Request, window:Interval) {
@@ -82,11 +82,19 @@ export class K6Results {
     this.pending.set(marker,{request,window,expires:performance.now()+5000});
     window.waiting++;
   }
+  // A failed selector emits a check followed by a miniperf_extract point.
+  // Keep the check tied to the same visit, even with interleaved VUs.
+  expectExtractionFailure(marker:unknown) {
+    const pending = typeof marker === 'string' && this.pending.get(marker);
+    if (!pending || pending.failureChecked) throw Error('Invalid k6 correlation check');
+    pending.failureChecked = true;
+  }
   private extraction(marker:unknown, name:unknown, value:number) {
     if (marker === undefined) return;
     if (typeof marker !== 'string') throw Error('Invalid k6 extraction metadata');
     const pending = this.pending.get(marker);
-    if (!pending || name !== pending.request.tags.name || (value !== 0 && value !== 1))
+    if (!pending || name !== pending.request.tags.name || (value !== 0 && value !== 1) ||
+        (pending.failureChecked && value !== 0))
       throw Error('Invalid k6 extraction result');
     if (value === 0) {
       pending.request.extractionFailed = true;

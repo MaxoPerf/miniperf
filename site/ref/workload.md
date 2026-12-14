@@ -374,6 +374,8 @@ scenarios:
 | `if`, `then`, `else` | JMeter condition with a required then list and optional else list. |
 | `loop`, `do` | Repeat a count, variable or `forever`. Bound indefinite loops with a duration. |
 | `while`, `do` | Repeat while a native condition holds. |
+| `once` | List of setup requests. At the top level, each JMeter thread runs the list on its first iteration. |
+| `action`, `target` | Use `pause` with `pauseDuration` or `pause-duration`, for example `250ms`. Use `continue` to skip to the next iteration, `stop` to finish gracefully or `stop-now` to request an immediate stop. The default target is `current-thread`. Use `all-threads` for a test-wide stop. |
 | `foreach`, `do` | Use `item in items` to iterate indexed variables such as `items_1`. |
 | `include-scenario` | Invoke another named scenario. Recursive references fail. The root supplies global headers and thread variables. |
 | `set-variables` | Assign a scalar mapping to the current thread. Right-hand sides are read before any values change. |

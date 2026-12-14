@@ -78,3 +78,36 @@ The control target reports logical workers and the configured scenario-wide admi
 Vegeta 12.13.0 sets a native attack’s rate and worker bounds at startup. In this mode each admission launches a one-request native attack with a preloaded target. The surviving logical worker keeps its identity and its native `X-Vegeta-Attack` name across requests. Each request opens a fresh native process and connection pool. Its measured latency comes from Vegeta. Request failures and optional retained bodies follow the same rules as fixed attacks.
 
 This mode accepts generated requests, up to 100,000 iterations and up to 64 workers, and exposes the concurrency control. A single decoded request must fit within 2 MiB. For ordinary fixed-duration attacks, continue to use `throughput` and `hold-for` with the native target file or generated requests.
+
+## Send a body from a native targets file
+
+Create a project with these three files. Start the example server from the repository with `node examples/load-lab/server.mjs`. In a second terminal, run `miniperf -n orders.yaml` from your project. The server should log two POSTs.
+
+Save the execution as `orders.yaml`.
+
+```yaml
+execution:
+  - executor: vegeta
+    scenario: orders
+    throughput: 1  # One request per second
+    holdFor: 2s
+scenarios:
+  orders:
+    script: targets/orders.txt  # A native Vegeta HTTP targets file
+```
+
+Save the following three lines as `targets/orders.txt`. The body path starts at the project directory even though the targets file lives in a subdirectory.
+
+```text
+POST http://127.0.0.1:8787/?item=atlas
+Content-Type: application/json
+@data/order.json
+```
+
+Save the payload as `data/order.json`.
+
+```json
+{"item":"atlas","quantity":1}
+```
+
+Keep all three files together when sharing the project. A missing body file fails the run. The server logs the method and query string. To inspect what arrived in the body, use a test endpoint that records or verifies the payload.
