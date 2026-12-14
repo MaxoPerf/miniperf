@@ -113,7 +113,7 @@ scenarios:
           - assertTitle(Cart)
 ```
 
-Look for `cart.png` under `selenium-screenshots-*` in the run artifacts. Use `screenshot` for an automatic name. Choose unique PNG filenames without directories. An assertion stops the remaining actions in its transaction. Set `skipOnFailure: true` on the scenario to skip later transactions as well. Screenshots include visible page data. Use a test account and review captures before sharing.
+Look for `cart.png` under `selenium-screenshots-*` in the run artifacts. Use `screenshot` for an automatic name. Choose unique PNG filenames without directories. An assertion stops the remaining actions in its transaction. Set `skipOnFailure: true` on the scenario to skip later transactions as well. To apply this to all generated browser journeys, set `modules.apiritif.skipOnFailure` to true. A scenario can override the default with `skipOnFailure: false`. Screenshots include visible page data. Use a test account and review captures before sharing.
 
 ## Run pytest with multiple workers
 

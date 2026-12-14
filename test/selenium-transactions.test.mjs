@@ -91,6 +91,12 @@ def test_native():
   assert.deepEqual(visits,['/start','/validation']);
   assert.deepEqual(stopped.labels.sort(),[['Open',1,1,0],['Validate',1,0,1]]);
   assert.deepEqual(stopped.evidence,[]);
+  const inherited = await run('inherited',fixture,['modules.apiritif.skipOnFailure=true'],1);
+  assert.deepEqual(visits,['/start','/validation']);
+  assert.deepEqual(inherited.labels.sort(),stopped.labels);
+  const resumed = await run('resumed',fixture,['modules.apiritif.skip-on-failure=true','scenarios.checkout.skipOnFailure=false'],1);
+  assert.deepEqual(visits,['/start','/validation','/finish']);
+  assert.deepEqual(resumed.labels.sort(),continued.labels);
   const script = await run('script',join(dir,'legacy.yml'),[],0);
   assert.deepEqual(visits,['/legacy']);
   assert.deepEqual(script.labels,[['test_legacy::test_native',1,1,0]]);

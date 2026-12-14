@@ -92,8 +92,8 @@ const modules:Rule={fields:{
   jmeter:{keys:[...cacheKeys,'java-path','protocol-handlers']},
   locust:pythonLoad,molotov:pythonLoad,
   mocha:{keys:[...cacheKeys,'caseIsolation']},newman:cachedTool,pytest:{keys:[...cacheKeys,'caseIsolation']},robot:cachedTool,
-  playwright:{keys:['caseIsolation']},apiritif:{keys:['caseIsolation']},
-  selenium:{keys:['caseIsolation','chromeBinary','driverPath','noSandbox','generate-flow-markers']},
+  playwright:{keys:['caseIsolation']},apiritif:{keys:['caseIsolation','skip-on-failure']},
+  selenium:{keys:['caseIsolation','chromeBinary','driverPath','noSandbox','generate-flow-markers','skip-on-failure']},
   junit:{keys:[...jvmCompiler,'consoleJar','junit-version']},testng:{keys:[...jvmCompiler,'testngClasspath','autodetect-xml']},
   nunit:{keys:['testFilter']},xunit:{keys:['testFilter']},
 }};

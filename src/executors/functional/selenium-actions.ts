@@ -158,7 +158,7 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
   return fromFields({type, param: pair[1] ?? argument}, hostAction);
 }
 
-export function seleniumScenario(scenario: Record<string, unknown>, hostAction?: string, moduleMarkers?: unknown) {
+export function seleniumScenario(scenario: Record<string, unknown>, hostAction?: string, moduleMarkers?: unknown, moduleSkip?: unknown) {
   const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'data-sources', 'skip-on-failure', 'generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime'].includes(key));
   if (unknown.length) throw new Error(`Unsupported generated scenario option: ${unknown.join(', ')}`);
   if (scenario.browser !== undefined && String(scenario.browser).toLowerCase() !== 'chrome') {
@@ -173,7 +173,7 @@ export function seleniumScenario(scenario: Record<string, unknown>, hostAction?:
   if (!Array.isArray(names) || !names.every(name => typeof name === 'string' && variableName.test(name))) throw new Error('Invalid Selenium start variable names');
   if (scenario['maxoperf-variables-lifetime'] !== undefined && scenario['maxoperf-variables-lifetime'] !== 'iteration') throw new Error('Unsupported Selenium variable lifetime');
   const timeout = durationMs(scenario.timeout ?? 30) / 1000;
-  const stop = scenario['skip-on-failure'];
+  const stop = Object.hasOwn(scenario, 'skip-on-failure') ? scenario['skip-on-failure'] : moduleSkip;
   if (stop !== undefined && typeof stop !== 'boolean' && typeof stop !== 'string') throw new Error('Invalid Selenium skip-on-failure option');
   const stopAfterFailure = stop === true || (typeof stop === 'string' && stop.trim().toLowerCase() === 'true');
   const screenshots = new Set<string>();

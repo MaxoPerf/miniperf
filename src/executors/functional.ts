@@ -196,7 +196,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
                 throw new Error('Invalid Selenium assertion host');
               }
             }
-            const journey = seleniumScenario(execution.scenario, hostAction, settings['generate-flow-markers']);
+            const journey = seleniumScenario(execution.scenario, hostAction, settings['generate-flow-markers'], settings['skip-on-failure']);
             for (const key of ['chromeBinary','driverPath']) if (settings[key] !== undefined && typeof settings[key] !== 'string') throw new Error(`Invalid ${key}`);
             let driverPath = settings.driverPath;
             if (settings.chromedriver !== undefined) {
