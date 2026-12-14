@@ -33,9 +33,10 @@ export async function uploadResources(
   signal: AbortSignal,
   mkdir: (path: string) => Promise<void>,
   upload: (path: string, data: Buffer) => Promise<void>,
+  outputs: ReadonlySet<string> = reserved,
 ) {
   let scriptName = basename(script);
-  if (!relativeResource(scriptName) || reserved.has(scriptName)) throw new Error('Invalid or reserved script name');
+  if (!relativeResource(scriptName) || outputs.has(scriptName)) throw new Error('Invalid or reserved script name');
   // The declared helper paths are project-relative. Keep the spec and its
   // adjacent configs alongside those helpers without uploading the whole suite.
   if (id === 'remote-playwright' && (await lstat(script)).isFile()) {
@@ -48,7 +49,7 @@ export async function uploadResources(
   async function visit(file: string, name: string, resource: boolean, depth = 0): Promise<boolean> {
     signal.throwIfAborted();
     if (depth > 32 || paths.size >= 4096) throw new Error('Remote resource tree exceeds limit');
-    if (!relativeResource(name) || reserved.has(name.split('/')[0]))
+    if (!relativeResource(name) || outputs.has(name.split('/')[0]))
       throw new Error('Invalid or reserved remote resource path');
     if (resource && relative(root, await realpath(file)).split(sep)[0] === '..')
       throw new Error('Remote resource outside project');

@@ -1,5 +1,6 @@
 import {pytestArgs} from './functional/pytest-options.js';
-import { appendFile, mkdtemp, rm } from 'node:fs/promises';
+import { durationMs } from '../plan.js';
+import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { posix, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -58,13 +59,31 @@ function executor(
       const selection = id === 'remote-pytest'
         ? pytestArgs(config.concurrency,scenario['additional-args']).map(arg=>' '+quote(arg)).join('')
         : '';
+      const playwright = id === 'remote-playwright';
+      let hold = 0;
+      if (playwright && (config['hold-for'] !== undefined || config.holdFor !== undefined)) {
+        if (config['hold-for'] !== undefined && config.holdFor !== undefined)
+          throw Error('Use only one of holdFor and hold-for');
+        hold = durationMs(config['hold-for'] !== undefined ? config['hold-for'] : config.holdFor);
+        if (!Number.isSafeInteger(hold) || hold < 1 || hold > 2147483647)
+          throw Error('Remote Playwright holdFor requires 1..2147483647 whole milliseconds');
+        if (config.iterations === null || config.concurrency === null)
+          throw Error('Playwright concurrency and iterations must be positive integers');
+      }
+      const unsupported = ['ramp-up', 'throughput', 'steps', 'distributed'];
+      if (playwright) unsupported.push(
+        'duration', 'rampUp', 'arrivalRate', 'arrival-rate', 'rampWorkers', 'ramp-workers',
+        'initialConcurrency', 'initial-concurrency',
+      );
+      else unsupported.push('hold-for', 'iterations');
+      if (!playwright && id !== 'remote-pytest') unsupported.push('concurrency');
+      for (const key of unsupported)
+        if (config[key] !== undefined) throw new Error(`${id} does not yet support execution ${key}`);
+      const outputs = hold ? new Set([...reserved, 'miniperf_timed.cjs', 'playwright-batch.json']) : reserved;
       for (const file of files)
         if (!relativeResource(file)) throw new Error('Remote resources must be relative paths inside the project');
-      if (new Set(files).size !== files.length || files.some((file) => reserved.has(file.split('/')[0])))
+      if (new Set(files).size !== files.length || files.some((file) => outputs.has(file.split('/')[0])))
         throw new Error('Duplicate or reserved remote resource path');
-      for (const key of ['concurrency', 'iterations', 'ramp-up', 'hold-for', 'throughput', 'steps', 'distributed'])
-        if (config[key] !== undefined && !(id === 'remote-pytest' && key==='concurrency') && !(id === 'remote-playwright' && ['concurrency', 'iterations'].includes(key)))
-          throw new Error(`${id} does not yet support execution ${key}`);
       for (const key of ['cmdline', 'properties', 'gui', 'system-properties'])
         if (settings[key] !== undefined) throw new Error(`${id} does not yet support ${key}`);
       if (settings['bridge-token'] !== undefined && typeof settings['bridge-token'] !== 'string')
@@ -76,7 +95,6 @@ function executor(
       if (remoteOS !== undefined && (typeof remoteOS !== 'string' || remoteOS.toLowerCase() !== 'linux'))
         throw new Error('Remote native executors require a Linux worker');
       const python = id === 'remote-pytest' || id === 'remote-selenium',
-        playwright = id === 'remote-playwright',
         jmeter = id === 'remote-jmeter';
       const reportName = jmeter
         ? 'kpi.jtl'
@@ -111,6 +129,7 @@ function executor(
         remoteExited = false,
         terminalError: Error | undefined;
       let reader: ReturnType<typeof createReplayReader> | undefined, finalTimeout: AbortSignal | undefined;
+      let launching: Promise<void> | undefined;
       const suiteChunks: Buffer[] = [];
       let junitCases: number | undefined,
         suiteTail = '';
@@ -180,11 +199,12 @@ function executor(
             context.signal,
             (path) => mkdir(remote + '/' + path),
             upload,
+            outputs,
           );
           if (id === 'remote-junit' && !directory && !scriptName.endsWith('.jar'))
             throw new Error('remote-junit requires a test JAR or a compiled class directory');
           if (python) await upload('miniperf_cases.py', Buffer.from(pytestReporter));
-          if (playwright) await upload('miniperf_cases.cjs', Buffer.from(playwrightReporter(!!reporting)));
+          if (playwright) await upload('miniperf_cases.cjs', Buffer.from(playwrightReporter(!!reporting, !!hold)));
           const path = remote + '/' + scriptName;
           const working = playwright ? (directory ? path : posix.dirname(path)) : remote;
           const entry = quote(path),
@@ -197,18 +217,46 @@ function executor(
             // Playwright treats bare file arguments as case-insensitive regular expressions.
             const spec = directory ? '' : quote('/' + caseFilePattern(path) + '/');
             const args = options?.args.map(quote).join(' ') ?? '';
-            nativeCommand = `env PLAYWRIGHT_JSON_OUTPUT_NAME=${report} npx --no-install playwright test ${spec} --reporter=${quote(remote + '/miniperf_cases.cjs,json')} ${args}`;
+            const selection = `${spec} --reporter=${quote(remote + '/miniperf_cases.cjs,json')} ${args}`;
+            if (hold) {
+              await upload('miniperf_timed.cjs', await readFile(new URL('./remote/playwright-timed.cjs', import.meta.url)));
+              nativeCommand = `node ${quote(remote + '/miniperf_timed.cjs')} ${hold} ${config.iterations === undefined ? 'repeat' : 'bounded'} ${selection}`;
+            } else nativeCommand = `env PLAYWRIGHT_JSON_OUTPUT_NAME=${report} npx --no-install playwright test ${selection}`;
           } else
             nativeCommand = `java -jar ${quote(remote + '/' + scenario['console-jar'])} execute --class-path ${entry} --scan-class-path --reports-dir ${quote(remote)} --disable-ansi-colors`;
           // Record the actual engine exit status for a separate, explicit final verdict.
-          const wrapper = `#!/bin/sh\ncd ${quote(working)} || exit 1\nsetsid ${nativeCommand} &\nchild=$!\nstop_child() {\n  trap '' TERM INT\n  kill -TERM "-$child" 2>/dev/null\n  i=0\n  while kill -0 "-$child" 2>/dev/null; do\n    if [ "$i" -ge 10 ]; then kill -KILL "-$child" 2>/dev/null; break; fi\n    sleep 0.1; i=$((i + 1))\n  done\n  wait "$child"; exit 143\n}\ntrap stop_child TERM INT\nwait "$child"\ncode=$?\nprintf '%s' "$code" > ${quote(`${remote}/exit.status`)}\n`;
+          const wrapper = `#!/bin/sh
+cd ${quote(working)} || exit 1
+setsid ${nativeCommand} &
+child=$!
+stop_child() {
+  trap '' TERM INT
+  kill -TERM "${hold ? '' : '-'}$child" 2>/dev/null
+  i=0
+  while kill -0 "-$child" 2>/dev/null; do
+    if [ "$i" -ge ${hold ? 40 : 10} ]; then kill -KILL "-$child" 2>/dev/null; break; fi
+    sleep 0.1; i=$((i + 1))
+  done
+  wait "$child"; exit 143
+}
+trap stop_child TERM INT
+wait "$child"
+code=$?
+printf '%s' "$code" > ${quote(`${remote}/exit.status`)}
+`;
           await bridge.upload(`${remote}/run.sh`, Buffer.from(wrapper), context.signal);
         },
         async startup(context) {
-          const response = await bridge.command(`sh ${quote(`${remote}/run.sh`)}`, false, remote, context.signal);
-          if (!Number.isSafeInteger(response.pid) || Number(response.pid) < 1)
-            throw new Error('Bridge did not return a valid process ID');
-          pid = Number(response.pid);
+          context.signal.throwIfAborted();
+          // A timed worker may be running before the PID response arrives. Keep the
+          // bounded launch alive during cancellation so shutdown can verify its owner.
+          launching = bridge.command(`sh ${quote(`${remote}/run.sh`)}`, false, remote, hold ? undefined : context.signal)
+            .then((response) => {
+              if (!Number.isSafeInteger(response.pid) || Number(response.pid) < 1)
+                throw new Error('Bridge did not return a valid process ID');
+              pid = Number(response.pid);
+            });
+          await launching;
         },
         async check(context) {
           if (done) {
@@ -234,6 +282,10 @@ function executor(
           const status = (await bridge.pull(remote + '/exit.status', signal, 3)).toString();
           if (!/^\d{1,3}$/.test(status) || Number(status) > 255)
             throw new Error('Remote process exit status unavailable');
+          if (hold && status === '124')
+            throw Error('Remote Playwright finished without a completed test. Check selectors or increase holdFor.');
+          if (hold && Number(status) > 1)
+            throw Error('Remote Playwright timed worker failed before report reconciliation (exit ' + status + ')');
           let completedFailure = false;
           if (jmeter) {
             if (!reader!.seen) throw new Error(id + ' result is missing or empty');
@@ -255,6 +307,7 @@ function executor(
           return true;
         },
         async shutdown(context) {
+          if (hold && launching) await launching;
           if (pid === undefined || done || remoteExited) return;
           const signal = AbortSignal.timeout(7000);
           const identity = await bridge.read(
@@ -279,7 +332,19 @@ function executor(
           }
           if (context.signal.aborted) {
             const flush = AbortSignal.timeout(2000);
-            const drained = await poll({ ...context, signal: flush }, flush);
+            const finalContext = { ...context, signal: flush };
+            const drained = await poll(finalContext, flush);
+            // Projects with retries deliberately withhold the live journal. Recover
+            // sealed attempts from the same deadline-bound final read on cancellation.
+            if (hold && drained) {
+              const data = await bridge.pull(remote + '/' + reportName, flush).catch(() => undefined);
+              if (data?.length) await journal.finish(data, finalContext);
+              else await context.emit({
+                kind: 'diagnostic',
+                timestamp: Date.now(),
+                message: 'Remote Playwright cancellation could not read the final report. Only live results are available.',
+              });
+            }
             if (!drained)
               await context.emit({
                 kind: 'diagnostic',

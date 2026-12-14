@@ -63,12 +63,13 @@ def pytest_runtest_logreport(report):
 `;
 
 // Retries may replace outcomes already observed by onTestEnd. Use the final native JSON in that mode.
-export const playwrightReporter = (scoped: boolean) => `const fs = require('node:fs');
+export const playwrightReporter = (scoped: boolean, timed = false) => `const fs = require('node:fs');
 const path = require('node:path');
 ${scoped ? 'const attach = ' + attachPlaywrightSteps.toString() + ';' : ''}
 module.exports = class {
   onBegin(config,suite) { this.live = suite.allTests().every(test => test.retries === 0); }
   onTestEnd(test,result) {
+    ${timed ? "if (result.status === 'interrupted' || (result.status === 'skipped' && result.workerIndex === -1)) return;" : ''}
     ${scoped ? 'attach(result);' : ''}
     if (!this.live) return;
     function step(s) { return {title:s.title,duration:s.duration,error:s.error,steps:s.steps.filter(x=>x.category==='test.step').map(step)}; }

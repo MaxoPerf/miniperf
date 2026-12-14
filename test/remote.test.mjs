@@ -13,7 +13,9 @@ async function serverFixture(options={}) {
  const server=createServer(async(req,res)=>{const u=new URL(req.url,'http://127.0.0.1');const parts=[];for await(const part of req)parts.push(part);const body=Buffer.concat(parts);calls.push({path:u.pathname,params:Object.fromEntries(u.searchParams),body:body.toString()});res.setHeader('content-type','application/json');
   if(u.pathname==='/info')return res.end(JSON.stringify({rootPath:'/fixture',os:'linux'}));
   if(u.pathname==='/upload')return res.end('{}');
-  if(u.pathname==='/command'){const c=JSON.parse(body);if(c.command.startsWith('kill '))running=false;return res.end(JSON.stringify({pid:options.badPid?'invalid':42,output:c.command.includes('-o args=')&&running?(options.wrongIdentity?'sh /unrelated/run.sh':`sh ${c.workingDir}/run.sh`):c.command.startsWith('ps ')&&running?'42':''}));}
+  if(u.pathname==='/command'){const c=JSON.parse(body);
+    if(c.command.startsWith('sh ') && options.onLaunch){options.onLaunch(); await new Promise(resolve=>setTimeout(resolve,100));}
+    if(c.command.startsWith('kill '))running=false;return res.end(JSON.stringify({pid:options.badPid?'invalid':42,output:c.command.includes('-o args=')&&running?(options.wrongIdentity?'sh /unrelated/run.sh':`sh ${c.workingDir}/run.sh`):c.command.startsWith('ps ')&&running?'42':''}));}
   if(u.pathname==='/file'){if(u.searchParams.get('path').endsWith('cases.ndjson')){res.statusCode=404;return res.end('{}');}if(u.searchParams.get('path').endsWith('kpi.jtl') && readAttempts++===0){res.statusCode=503;return res.end('{}');}const content=u.searchParams.get('path').endsWith('exit.status')?(options.exit??'0'):(u.searchParams.get('path').endsWith('report.xml')||u.searchParams.get('path').endsWith('TEST-junit-jupiter.xml'))?'<testsuite timestamp="2026-01-01T00:00:00Z"><testcase classname="case" name="passes" time="0.01"/><testcase classname="case" name="fails" time="0.02"><failure message="bad"/></testcase></testsuite>':u.searchParams.get('path').endsWith('report.json')?JSON.stringify(options.report??{suites:[{specs:[{title:'checkout',tests:[{results:[{status:'passed',duration:10,startTime:'2026-01-01T00:00:00Z'}]}]}]}]}):'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,10,checkout,200,OK,true\n';const offset=Number(u.searchParams.get('offset'));return res.end(JSON.stringify({chunk:Buffer.from(content.slice(offset,offset+17)).toString('base64')}));}
   res.statusCode=404;res.end('{}');
  });await new Promise(r=>server.listen(0,'127.0.0.1',r));return {server,calls,url:`http://127.0.0.1:${server.address().port}`};
@@ -194,4 +196,84 @@ test('remote Playwright startup preserves the suite layout and selects exactly o
   assert.ok(wrapper.includes("playwright test '/^" + root + "/suite/cart\\[1\\]\\.spec\\.js$/'"));
   assert.ok(wrapper.includes("'--project=selected project' '--grep=buyer'\\''s cart$'"));
   assert.ok(wrapper.includes("'--workers' '1' '--repeat-each' '1'"));
+});
+
+test('remote Playwright validates time budgets and reserves the timed worker before any bridge call', async (t) => {
+  const fixture = await serverFixture(),
+    dir = await mkdtemp(join(tmpdir(), 'remote-hold-'));
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'cart.spec.js'), 'test');
+  const context = ctx([]);
+  const create = (load) =>
+    remoteExecutors['remote-playwright'].create(
+      {
+        scenario: { script: 'cart.spec.js' },
+        scenarioId,
+        projectDir: dir,
+        moduleSettings: { 'bridge-url': fixture.url },
+        ...load,
+      },
+      context,
+    );
+  for (const load of [
+    { holdFor: '2s', 'hold-for': '2s' },
+    { holdFor: 0 },
+    { holdFor: '' },
+    { holdFor: NaN },
+    { holdFor: 2, iterations: null },
+    { holdFor: 2, concurrency: null },
+    { holdFor: null },
+    { holdFor: '0.3ms' },
+    { holdFor: '300d' },
+    { holdFor: '2s', iterations: 0 },
+    { holdFor: 1, rampUp: '1s' },
+    { holdFor: 1, 'ramp-up': '1s' },
+    { holdFor: 1, throughput: 1 },
+    { holdFor: 1, steps: 2 },
+    { holdFor: 1, files: ['miniperf_timed.cjs'] },
+    { duration: '1s' },
+  ])
+    assert.throws(() => create(load), undefined, JSON.stringify(load));
+  assert.deepEqual(fixture.calls, []);
+  for (const load of [{ holdFor: 1.5 }, { 'hold-for': '1500ms' }]) {
+    const run = create(load);
+    t.after(() => run.postProcess(context));
+    await run.prepare(context);
+    const wrapper = fixture.calls.filter((c) => c.params.path?.endsWith('/run.sh')).at(-1).body;
+    assert.match(wrapper, /miniperf_timed\.cjs' 1500/);
+    assert.doesNotMatch(wrapper, /repeat-each' '1000/);
+  }
+});
+
+test('timed Playwright cancellation owns a worker even when aborted during the launch response', async (t) => {
+  const controller = new AbortController();
+  const context = ctx([], controller.signal);
+  let stop;
+  const launched = new Promise((resolve) => {
+    stop = resolve;
+  });
+  const fixture = await serverFixture({ running: true, onLaunch: stop });
+  t.after(() => new Promise((resolve) => fixture.server.close(resolve)));
+  const dir = await mkdtemp(join(tmpdir(), 'remote-playwright-abort-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'cart.spec.js'), 'test');
+  const instance = remoteExecutors['remote-playwright'].create(
+    {
+      scenarioId,
+      scenario: { script: 'cart.spec.js' },
+      'hold-for': '20s',
+      projectDir: dir,
+      moduleSettings: { 'bridge-url': fixture.url },
+    },
+    context,
+  );
+  t.after(() => instance.postProcess(context));
+  await instance.prepare(context);
+  const started = instance.startup(context);
+  await launched;
+  controller.abort();
+  await Promise.all([started, instance.shutdown(context)]);
+  const commands = fixture.calls.filter((c) => c.path === '/command').map((c) => JSON.parse(c.body).command);
+  assert.deepEqual(commands.slice(-3), ['ps -p 42 -o args=', 'kill -TERM 42', 'ps -p 42 -o pid=']);
 });

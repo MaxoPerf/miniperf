@@ -821,3 +821,209 @@ test('remote Playwright startup runs a filtered test with a declared sibling and
     excluded_files:decoys, worker_alive_after_exit:f.alive(),
   }));
 });
+
+for (const mode of ['deadline', 'iterations', 'cancel', 'no completion'])
+  test('timed remote Playwright ' + mode, { skip: !playwright, timeout: 90000 }, async (t) => {
+    const f = await fixture(t);
+    const bounded = mode === 'iterations',
+      canceled = mode === 'cancel',
+      empty = mode === 'no completion';
+    await mkdir(join(f.project, 'suite'));
+    await writeFile(
+      join(f.project, 'suite', 'timed.spec.js'),
+      `
+      const {test, expect} = require('@playwright/test');
+      const fs = require('node:fs');
+      test.setTimeout(60000);
+      ${
+        empty
+          ? ''
+          : `
+        test('cart', async () => {
+          await test.step('checkout', async () => {
+            ${canceled ? 'await new Promise(r=>setTimeout(r,3200));' : ''}
+            ${bounded ? 'expect(1).toBe(2);' : ''}
+          });
+        });
+        ${canceled ? "test('progress', async () => {});" : ''}
+      `
+      }
+      ${
+        bounded
+          ? ''
+          : `
+        test('held', async () => {
+          fs.writeFileSync(process.env.MINIPERF_TEST_ENTERED,String(process.pid));
+          while (!fs.existsSync(process.env.MINIPERF_TEST_RELEASE)) await new Promise(r=>setTimeout(r,50));
+        });
+      `
+      }
+    `,
+    );
+    const load = bounded ? { 'hold-for': '45s', iterations: 2 } : { holdFor: canceled ? '50s' : '7s' };
+    const started = Date.now();
+    const { result } = await f.start(
+      'remote-playwright',
+      {
+        script: 'suite/timed.spec.js',
+        reportGranularity: canceled ? 'test' : 'step-leaf',
+      },
+      bounded ? ['fail>0, continue as failed'] : canceled ? ['hits>0 for 1s, stop as failed'] : [],
+      [],
+      load,
+    );
+    const ended = await result;
+    const elapsed = Date.now() - started;
+    assert.equal(ended.code, empty ? 1 : bounded || canceled ? 3 : 0, ended.log);
+    assert.ok(elapsed < 40000, 'stop must precede the longer limit');
+    assert.equal(f.alive(), false);
+    if (!bounded) {
+      const pid = Number(await readFile(f.entered, 'utf8'));
+      assert.ok(Number.isInteger(pid) && pid > 0);
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    }
+    assert.equal(
+      f.calls.some((c) => c.command?.startsWith('kill -TERM ')),
+      canceled,
+    );
+    if (!canceled && !bounded) assert.ok(elapsed >= 7000);
+    const labels = {};
+    for (const row of await f.rows())
+      if (row.sample_kind === 'transaction' && row.outcome === 'all' && row.label !== 'COMBINED')
+        labels[row.label] = (labels[row.label] ?? 0) + row.count;
+    assert.deepEqual(
+      labels,
+      empty ? {} : canceled ? { cart: 1, progress: 1 } : { checkout: bounded ? 2 : 1 },
+    );
+    if (!empty && !canceled)
+      await compareSavedJournal(f, 'remote-playwright', { reportGranularity: 'step-leaf' });
+    t.diagnostic('timed-bridge ' + JSON.stringify({ mode, elapsed, labels, exit: ended.code }));
+  });
+
+test(
+  'timed remote Playwright repeats native batches and preserves completed verdicts across a deadline',
+  {
+    skip: !playwright,
+    timeout: 90000,
+  },
+  async (t) => {
+    const f = await fixture(t);
+    const hits = [];
+    const server = createServer((req, res) => {
+      hits.push(req.url);
+      res
+        .writeHead(200, { 'Content-Type': 'text/html' })
+        .end('<link rel="icon" href="data:,"><h1>Books</h1>');
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    const dir = join(f.project, 'suite');
+    await mkdir(dir);
+    await writeFile(
+      join(dir, 'playwright.config.js'),
+      `
+    module.exports = { timeout:60000, projects:[{name:'selected'},{name:'ignored'}],
+      use:{ launchOptions:{executablePath:process.env.MINIPERF_TEST_CHROME} } };
+  `,
+    );
+    const chrome = Boolean(process.env.MINIPERF_TEST_CHROME);
+    await writeFile(
+      join(dir, 'catalog.spec.js'),
+      `
+    const {test, expect} = require('@playwright/test');
+    const fs = require('node:fs');
+    test('books', async (${chrome ? '{page}' : '{}'}, info) => {
+      expect(info.project.name).toBe('selected');
+      const marker=process.env.MINIPERF_TEST_ENTERED;
+      if(fs.existsSync(marker)){
+        fs.appendFileSync(marker,'second');
+        await new Promise(resolve=>setTimeout(resolve,50000));
+        return;
+      }
+      ${
+        chrome
+          ? `
+        await page.goto('http://127.0.0.1:${server.address().port}/books');
+        await expect(page.getByRole('heading')).toHaveText('Books');
+      `
+          : ''
+      }
+      fs.writeFileSync(marker,'first');
+    });
+    test('ignore', () => { throw Error('unselected'); });
+  `,
+    );
+    const { result } = await f.start(
+      'remote-playwright',
+      {
+        script: 'suite/catalog.spec.js',
+        browser: 'selected',
+        test: 'books$',
+        reportGranularity: 'test',
+      },
+      [],
+      [],
+      { 'hold-for': '14s' },
+    );
+    const ended = await result;
+    assert.equal(ended.code, 0, ended.log);
+    assert.equal(await readFile(f.entered, 'utf8'), 'firstsecond');
+    assert.equal(f.alive(), false);
+    assert.deepEqual(hits, chrome ? ['/books'] : []);
+    const rows = (await f.rows()).filter(
+      (r) => r.sample_kind === 'transaction' && r.outcome === 'all' && r.label !== 'COMBINED',
+    );
+    assert.deepEqual(
+      rows.map(({ label, count, fail }) => ({ label, count, fail })),
+      [{ label: 'books', count: 1, fail: 0 }],
+    );
+    await compareSavedJournal(f, 'remote-playwright', { reportGranularity: 'test' });
+    t.diagnostic(
+      'timed-bridge ' + JSON.stringify({ batches: 2, completed: 1, chrome, hits, exit: ended.code }),
+    );
+  },
+);
+
+test(
+  'timed remote Playwright SIGINT preserves completed retry-enabled cases without a live journal',
+  {
+    skip: !playwright,
+    timeout: 90000,
+  },
+  async (t) => {
+    const f = await fixture(t);
+    const dir = join(f.project, 'suite');
+    await mkdir(dir);
+    await writeFile(join(dir, 'playwright.config.js'), 'module.exports={retries:1,timeout:60000};');
+    await writeFile(
+      join(dir, 'orders.spec.js'),
+      `
+    const {test}=require('@playwright/test');
+    test('complete',async()=>{});
+    test('blocked',async()=>{
+      require('node:fs').writeFileSync(process.env.MINIPERF_TEST_ENTERED,'1');
+      await new Promise(resolve=>setTimeout(resolve,50000));
+    });
+  `,
+    );
+    const { proc, result } = await f.start('remote-playwright', { script: 'suite' }, [], [], {
+      holdFor: '45s',
+    });
+    await until(async () => !!(await readFile(f.entered).catch(() => null)), proc);
+    assert.ok(proc.kill('SIGINT'));
+    const ended = await result;
+    assert.equal(ended.code, 1, ended.log);
+    assert.equal(f.alive(), false);
+    const rows = (await f.rows()).filter(
+      (r) => r.sample_kind === 'transaction' && r.outcome === 'all' && r.label !== 'COMBINED',
+    );
+    assert.deepEqual(
+      rows.map(({ label, count, fail }) => ({ label, count, fail })),
+      [{ label: 'complete', count: 1, fail: 0 }],
+    );
+  },
+);

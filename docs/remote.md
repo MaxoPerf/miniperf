@@ -37,6 +37,7 @@ For remote Playwright, use `browser` to select a configured Playwright project a
 execution:
   - executor: remote-playwright
     scenario: checkout
+    holdFor: 30s            # Repeat the selection until the worker reaches 30 seconds.
 scenarios:
   checkout:
     script: suite/cart.spec.js
@@ -47,12 +48,22 @@ settings:
   bridgeUrl: http://127.0.0.1:8000
 ```
 
-A Playwright spec inside the project retains its relative path. MiniPerf runs it from its directory, stages adjacent `playwright.config.ts` and `playwright.config.js` files if present, and selects the literal spec path. Declare other imports under `files`. Omit either filter to keep all matching projects or titles. The remote runner sets workers to `concurrency` and repeats each test `concurrency × iterations` times. Both settings default to one and override the project's worker and repeat settings.
+A Playwright spec inside the project retains its relative path. MiniPerf runs it from its directory, stages adjacent `playwright.config.ts` and `playwright.config.js` files if present, and selects the literal spec path. Declare other imports under `files`. Omit either filter to keep all matching projects or titles. The remote runner sets workers to `concurrency`, which defaults to one. Choose a stopping rule in `execution`.
+
+| Settings | When Playwright stops |
+| --- | --- |
+| `iterations: 3` | Each selected test repeats `concurrency × 3` times. With neither `holdFor` nor `iterations`, each test repeats `concurrency` times. |
+| `holdFor: 30s` | The worker repeats the suite until 30 seconds have elapsed. Each invocation repeats every selected test `concurrency` times. Project setup and teardown run again on each invocation. |
+| Both | The worker stops at the deadline or after the requested repeats, whichever comes first. |
+
+Timed runs require an installed `@playwright/test` package resolvable from the worker suite directory. Use `holdFor` or `hold-for` once. The limit accepts positive durations from 1 to 2,147,483,647 whole milliseconds. Numeric values mean seconds. Ramp-up, throughput and live resizing are unsupported.
+
+The clock starts on the worker before Playwright launches. It includes test discovery and browser startup. At the deadline the worker asks Playwright to interrupt and allows up to five seconds to finish writing results. Report transfer can add more time. MiniPerf reconciles the journal with the completed attempts from all native JSON reports in `report.json`. An interrupted attempt contributes no verdict. Completed assertion failures remain available to pass/fail criteria. If no test finishes, the command fails. Increase `holdFor` or check the filters and worker setup.
 
 Other scripts upload under their basename in a unique worker directory. Execution `files` and `scenario.files` accept project-relative files or directories and retain their relative paths. Directory inputs include their contents. Symlinks, special files, escapes and collisions with runner outputs fail preparation. The limits are 16 MiB per file, 64 MiB total, 4,096 entries and 32 directory levels.
 
 On a lost file response the reader requests the last accepted byte offset again. A poll reads up to 32 ranges with a 1 MiB page and stops after approximately 1 MiB. A zero-length range is the current end of the append-only report. Earlier KPI seconds become eligible for publication when a later native timestamp passes the writer’s lateness allowance. A long pause alone leaves the current second open. The runner retries transient failures of range reads and process-status queries. A process launch is issued once. Stream offsets and completed-case accounting belong to the current CLI process; resuming from a CLI restart or a replaced worker file requires a bridge identity and checkpoint protocol. Each result file is limited to 16 MiB. After the worker exits, the runner allows up to 30 seconds to drain final data and verify the exit status.
 
-Cancellation verifies the PID still refers to this run’s wrapper, signals it, and waits for exit. The Linux wrapper uses `setsid` to stop the owned process group. On interruption the reader makes one final bounded poll for complete records with a two-second deadline. Already published rows retain their native verdicts. Raw JMeter failures may lack the evidence needed to distinguish a response-code failure from an assertion failure.
+Cancellation verifies the PID still refers to this run’s wrapper, signals it, and waits for exit. The Linux wrapper uses `setsid` to stop the owned process group. On interruption the reader makes one final bounded poll for complete records with a two-second deadline. Timed Playwright uses the same two-second read budget to recover completed results from the final report, including suites with retries. If that read fails, a diagnostic identifies the missing report. Already published rows retain their native verdicts. Raw JMeter failures may lack the evidence needed to distinguish a response-code failure from an assertion failure.
 
 The loopback qualification runs native tools against a disposable bridge. Real external bridge interoperability, Windows workers, remote load controls, generated remote scripts and tool installation remain open. From a built checkout, run `node --test test/remote.test.mjs test/remote-live.test.mjs test/remote-streaming.test.mjs`. Supply `MINIPERF_REAL_BRIDGE_PYTHON`, `MINIPERF_JMETER_PATH`, `MINIPERF_TEST_PLAYWRIGHT`, `MINIPERF_TEST_JAVA`, `MINIPERF_TEST_JUNIT_JAR`, and `MINIPERF_TEST_ECJ_JAR` for native checks and the optional Chrome/ChromeDriver binary paths for the Selenium case.
