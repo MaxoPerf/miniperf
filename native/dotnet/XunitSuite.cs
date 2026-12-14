@@ -28,7 +28,9 @@ sealed class XunitSuite : Suite
         completed.Reset();
         runner.Start();
         while (!completed.Wait(50))
-            if (runner.Status == AssemblyRunnerStatus.Idle) throw new InvalidOperationException(error ?? "xUnit stopped before completing the suite.");
+            // The completion callback can run between the timeout and the Idle read.
+            if (runner.Status == AssemblyRunnerStatus.Idle && !completed.IsSet)
+                throw new InvalidOperationException(error ?? "xUnit stopped before completing the suite.");
         // ExecutionComplete precedes the state transition permitting the next Start.
         SpinWait.SpinUntil(() => runner.Status == AssemblyRunnerStatus.Idle);
         if (error != null || total == 0) throw new InvalidOperationException(error ?? "No xUnit tests discovered.");

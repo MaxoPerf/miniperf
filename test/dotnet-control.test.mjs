@@ -153,17 +153,34 @@ public class HeldSuite {
     const stopping=send('stop',{mode:'graceful'});
     await until(async()=>{const s=(await target()).observed;return s.target===0 && s.active===3 && s.draining===3;});
     held.forEach(hit=>hit.release());
-    const receipt=await stopping;assert.equal(receipt.status,'applied');assert.equal(receipt.observed.active,0);
+    const receipt=await stopping;assert.equal(receipt.status,'applied',JSON.stringify(receipt));assert.equal(receipt.observed.active,0);
   });
 
   await run('parked-duration',{'hold-for':'6s'},async({send,target})=>{
     const zero=send('concurrency',{target:0});
     await until(async()=> (await target()).observed.draining===2);
     held[0].release();held[1].release('fail');
-    const receipt=await zero;assert.equal(receipt.status,'applied');assert.equal(receipt.observed.active,0);
+    const receipt=await zero;assert.equal(receipt.status,'applied',JSON.stringify(receipt));assert.equal(receipt.observed.active,0);
   });
   if (process.env.MINIPERF_DOTNET_RECEIPTS) {
     await mkdir(process.env.MINIPERF_DOTNET_RECEIPTS,{recursive:true});
     await writeFile(join(process.env.MINIPERF_DOTNET_RECEIPTS,framework+'-control.json'),JSON.stringify(receipts,null,2)+'\n');
   }
+});
+
+test('xUnit completion race accepts a late callback but rejects idle without completion', {
+  timeout: 60000, skip: !dotnet && 'Set MINIPERF_TEST_DOTNET to exercise the .NET runner',
+}, async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'dotnet-race-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await copyFile('native/dotnet/XunitSuite.cs', join(cwd, 'XunitSuite.cs'));
+  await copyFile('test/fixtures/dotnet-load/completion-race.cs', join(cwd, 'Program.cs'));
+  await writeFile(join(cwd, 'Fixture.csproj'), `<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+      <TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType>
+      <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    </PropertyGroup>
+  </Project>`);
+  await exec(dotnet, ['build', 'Fixture.csproj', '--disable-build-servers', '-p:NuGetAudit=false'], { cwd, signal: t.signal });
+  await exec(dotnet, [join(cwd, 'bin/Debug/net8.0/Fixture.dll')], { cwd, signal: t.signal });
 });

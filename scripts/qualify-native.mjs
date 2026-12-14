@@ -64,7 +64,7 @@ const lanes = [
   {file:'test/playwright-options.test.mjs',min:3},
   {file:'test/playwright-metrics.test.mjs',min:4},
   {file:'test/playwright-case-cohort.test.mjs',min:5},
-  {file:'test/dotnet-control.test.mjs',min:2},
+  {file:'test/dotnet-control.test.mjs',min:3},
   {file:'test/dotnet-load.test.mjs',pattern:'^native scheduled',min:2},
   {file:'test/functional-native.test.mjs',pattern:'^native (Mocha|Newman|Robot|NUnit|xUnit)',min:5},
 ];
