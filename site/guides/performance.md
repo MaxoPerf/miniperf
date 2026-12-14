@@ -71,6 +71,31 @@ Replace the execution block in a copy of `catalog.yaml` for each trial. Keep `sc
 
 Use `duration` for total time including the ramp, or `holdFor` for time after it. An explicit `iterations` caps each user even if time remains. Omit it for an uninterrupted timed test. Include a time or iteration budget on every experiment.
 
+## Reproduce independent HTTP ramps locally
+
+A migrated test can start one user on **each** worker at the same time. To model two workers on one laptop, replace the entire execution block of `catalog.yaml` with the following. Save it as `paired.yaml`. Keep the library server, headers and scenario from above.
+
+```yaml
+execution:
+  - executor: http
+    scenario: catalog
+    concurrency: 4  # Four users total, two on each worker.
+    rampUp: 4s
+    rampWorkers: 2  # Stagger the users independently on each worker.
+    iterations: 1  # Each user requests the catalog once.
+```
+
+```sh
+miniperf plan paired.yaml --explain
+miniperf compile paired.yaml
+miniperf run paired.yaml --frozen --output paired --json
+miniperf inspect paired --tier=request --plain
+```
+
+Expect four requests. Two users start together at release and the second pair starts about two seconds later. Remove `rampWorkers` and recompile to see one user start each second instead. The setting controls timing. It does not create cloud workers or start extra CLI processes.
+
+Use `rampWorkers` or `ramp-workers` with a positive ramp on the built-in HTTP executor. Choose a worker count from one through the total concurrency. Leave out `arrivalRate`, `initialConcurrency`, browser selections and native engine drivers. For a managed run choose the same number of workers as the project specifies.
+
 ## Resize without restarting
 
 The [resize example](../../examples/journey/resize.yaml) reserves four users, starts two and shares eight starts per second for one minute. Use an interactive terminal.

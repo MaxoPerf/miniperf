@@ -2,6 +2,7 @@ import {YamlKeyConflict} from './yaml-keys.js';
 // Only execution fields participate. Never rewrite user data, headers or extension options.
 export const timingAliases = {
   rampUp: 'ramp-up',
+  rampWorkers: 'ramp-workers',
   holdFor: 'hold-for',
   arrivalRate: 'arrival-rate',
   initialConcurrency: 'initial-concurrency',

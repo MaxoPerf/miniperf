@@ -436,7 +436,31 @@ function nativeApiSchema(){
   };
   return schema;
 }
+function independentRampSchema(){
+  const schema=nativeApiSchema();
+  schema.$id='urn:miniperf:journey-project:1.16.0';
+  const row=(schema.$defs as {execution:{properties:Shape;allOf:Shape[]}}).execution;
+  const workers={...integer,maximum:10000,
+    description:'Ramp HTTP users independently on this many workers. Local replay simulates the same groups. Each user gets its first pass even if the ramp timer runs late.'};
+  const names=['rampWorkers','ramp-workers'];
+  const has=(name:string)=>({required:[name]});
+  for(const name of names)row.properties[name]=workers;
+  row.allOf.push({not:{required:names}},{
+    if:{anyOf:names.map(has)},
+    then:{
+      required:['executor'],properties:{executor:{const:'http'}},
+      anyOf:[has('rampUp'),has('ramp-up')],
+      not:{anyOf:['driver','arrivalRate','arrival-rate','initialConcurrency','initial-concurrency'].map(has)},
+    },
+  });
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.16.0' as const,
+    changes:'Set rampWorkers to ramp HTTP users independently per worker and reserve each first iteration.',
+    schema:independentRampSchema(),
+  },
   {
     kind:'project', version:'1.15.0' as const,
     changes:'Run a fixed HTTP scenario with k6, JMeter, Locust or Gatling.',

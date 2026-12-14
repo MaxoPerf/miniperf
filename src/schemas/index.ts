@@ -361,8 +361,10 @@ export function validate(id: string, version: string, value: unknown): string[] 
 }
 // Earlier schemas accepted open request mappings and arbitrary single pins.
 // Visit only step containers so matching fields in payloads stay literal.
-function hasJourneyFeature(project:unknown,field:'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
+  if(field==='rampWorkers')return record(project)&&Array.isArray(project.execution)&&
+    project.execution.some(row=>record(row)&&(Object.hasOwn(row,'rampWorkers')||Object.hasOwn(row,'ramp-workers')));
   if(field==='driver')return record(project)&&Array.isArray(project.execution)&&
     project.execution.some(row=>record(row)&&isNativeApiEngine(row.driver));
   if(field==='toolTunnel')return record(project)&&record(project.mcp)&&record(project.mcp.servers)&&
@@ -438,6 +440,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'rampWorkers'))return '1.16.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'driver'))return '1.15.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'formLocator'))return '1.14.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'toolTunnel'))return '1.13.0';
@@ -545,7 +548,7 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
       // A new YAML field may introduce conflict and mode checks. Only accept
       // appended guards that are vacuous when all newly declared keys are absent.
       else if (key === 'allOf' && source?.id==='journey-project' &&
-          (path==='$/$defs/ai' || path==='$/$defs/step/mapping/request') &&
+          (path==='$/$defs/ai' || path==='$/$defs/step/mapping/request' || path==='$/$defs/execution') &&
           Array.isArray(b.allOf) && (a.allOf===undefined || Array.isArray(a.allOf)) &&
           ((a.allOf??[]) as unknown[]).every((item,i)=>same(item,(b.allOf as unknown[])[i])) &&
           b.allOf.slice((a.allOf as unknown[]|undefined)?.length??0).every(guard=>{

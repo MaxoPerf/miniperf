@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.15.0",
+  "$id": "urn:miniperf:journey-project:1.16.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -357,6 +357,18 @@
           "minimum": 1,
           "maximum": 10000,
           "description": "Starting users per browser for timed journeys. Must not exceed concurrency."
+        },
+        "rampWorkers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Ramp HTTP users independently on this many workers. Local replay simulates the same groups. Each user gets its first pass even if the ramp timer runs late."
+        },
+        "ramp-workers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Ramp HTTP users independently on this many workers. Local replay simulates the same groups. Each user gets its first pass even if the ramp timer runs late."
         }
       },
       "required": [
@@ -415,6 +427,81 @@
               "initialConcurrency",
               "initial-concurrency"
             ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "rampWorkers",
+              "ramp-workers"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "rampWorkers"
+                ]
+              },
+              {
+                "required": [
+                  "ramp-workers"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "executor"
+            ],
+            "properties": {
+              "executor": {
+                "const": "http"
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "rampUp"
+                ]
+              },
+              {
+                "required": [
+                  "ramp-up"
+                ]
+              }
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "driver"
+                  ]
+                },
+                {
+                  "required": [
+                    "arrivalRate"
+                  ]
+                },
+                {
+                  "required": [
+                    "arrival-rate"
+                  ]
+                },
+                {
+                  "required": [
+                    "initialConcurrency"
+                  ]
+                },
+                {
+                  "required": [
+                    "initial-concurrency"
+                  ]
+                }
+              ]
+            }
           }
         }
       ]

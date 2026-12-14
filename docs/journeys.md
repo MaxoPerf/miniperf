@@ -899,6 +899,7 @@ Use camelCase for new native journeys. MiniPerf accepts both spellings in the ex
 | Preferred | Also accepted | Meaning |
 | --- | --- | --- |
 | `rampUp` | `ramp-up` | Time to bring users online |
+| `rampWorkers` | `ramp-workers` | Number of independent ramps for the built-in HTTP executor |
 | `holdFor` | `hold-for` | Time after the ramp |
 | `arrivalRate` | `arrival-rate` | Iteration starts per second |
 | `initialConcurrency` | `initial-concurrency` | Starting users per browser |
@@ -906,6 +907,10 @@ Use camelCase for new native journeys. MiniPerf accepts both spellings in the ex
 Keep third-party executor files in their original syntax. For generated load tests, see the [workload controls](live-control.md). Renaming a key changes the source hash, so recompile before frozen replay.
 
 The scheduler staggers users over two seconds and admits new iterations for a total of twelve seconds. Use `duration` for a total that includes ramp-up. An explicit `iterations` caps each user's work even if time remains. The rate limits iteration starts across all users and browsers in this execution within one process. Slow iterations can lower throughput. The deadline lets work already in progress finish. For multiple managed workers, [set one release time](journey-internals.md#time-a-distributed-run) so the partitions share the rate, ramp and deadline.
+
+To preserve a per-worker start schedule, use `executor: http` with `rampUp` and `rampWorkers`. With four users and two workers, each worker starts one user at release and one halfway through the ramp. Locally the same CLI can reproduce both schedules. Omit the option for one evenly staggered ramp across all users. The worker count must fit within concurrency and match the actual managed placement. Do not combine independent ramps with a native driver, browser selection, arrival rate or live resizing.
+
+When migrating a repeat limit from Apiritif, combine `rampUp: 4s`, `rampWorkers: 2`, `iterations: 3` and `duration: 4s` with four users. Each user gets one initial visit even if a timer fires late. Repeat visits must start before the deadline. Draining, cancellation, an expired managed release or a pause through the deadline prevents new visits.
 
 ### Resize a timed journey
 

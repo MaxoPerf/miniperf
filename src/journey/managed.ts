@@ -186,6 +186,8 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
   const trace=input.trace===undefined?undefined:parseTraceConfig(input.trace);
   if(trace&&trace.tracestate!=='maxoperf='+runId) throw Error('Managed trace identity mismatch');
   const partition=input.partition&&{...input.partition};
+  if(plans.some(({pacing})=>pacing.rampWorkers!==undefined && pacing.rampWorkers!==(partition?.count??1)))
+    throw Error('Managed worker count must match rampWorkers on every independently ramped execution');
   const shared=input.shared&&('tls' in input.shared?parseTlsBinding(input.shared):{...input.shared});
   if(shared&&!partition)throw Error('Shared coordinator requires a managed worker partition');
   if(partition){

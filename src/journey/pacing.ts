@@ -33,7 +33,14 @@ export function parsePacing(input: Record<string,unknown>) {
   if(initial!==undefined&&(!Number.isSafeInteger(initial)||typeof initial!=='number'||initial<1||
     typeof row.concurrency!=='number'||initial>row.concurrency||durationMs===null||iterations!==undefined))
     throw Error('initialConcurrency requires a timed journey, no iterations and 1 to concurrency initial users');
-  return {...(initial===undefined?{}:{initialConcurrency:initial}),rampMs,durationMs,arrivalRate:arrivalRate??null,iterations:iterations??(durationMs===null?1:null)};
+  const workers=row.rampWorkers;
+  const concurrency=row.concurrency??1;
+  if(workers!==undefined && (typeof workers!=='number'||!Number.isSafeInteger(workers)||workers<1||
+      typeof concurrency!=='number'||workers>concurrency||row.executor!=='http'||row.driver!==undefined||
+      !rampMs||initial!==undefined||arrivalRate!==undefined))
+    throw Error('rampWorkers requires executor: http, positive rampUp and 1 to concurrency workers, without driver, arrivalRate or initialConcurrency');
+  return {...(workers===undefined?{}:{rampWorkers:workers}),
+    ...(initial===undefined?{}:{initialConcurrency:initial}),rampMs,durationMs,arrivalRate:arrivalRate??null,iterations:iterations??(durationMs===null?1:null)};
 }
 
 /** One pacer per plan. Only admission waits are timed, so a deadline never interrupts a step. */
@@ -50,13 +57,14 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
   const drain=new AbortController();
   const stopped=runDrain?AbortSignal.any([runDrain,drain.signal]):drain.signal;
   const signal=AbortSignal.any([parent,stopped]);
-  let paused=false,admitted=0;
+  let paused=false,pausedThroughDeadline=false,admitted=0;
   let wake:(()=>void)|undefined;
   let gate:Promise<void>|undefined;
   let timer:ReturnType<typeof setTimeout>|undefined;
   function release(){
     clearTimeout(timer);
     signal.removeEventListener('abort',release);
+    if(paused && performance.now()>=deadline) pausedThroughDeadline=true;
     paused=false;
     wake?.();
     gate=undefined;
@@ -149,22 +157,33 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
     if(!Number.isSafeInteger(userIndex) || userIndex<0 || userIndex>=users) throw Error('Invalid user index');
     if(!Number.isSafeInteger(iteration) || iteration<1) throw Error('Invalid iteration');
     if(settings.iterations!==null && iteration>settings.iterations) return false;
-    if(performance.now()>=deadline) return false;
+    // Independent ramps reserve the first pass of every fixed user. Timer
+    // jitter can delay that pass past the cutoff, but cannot undo an operator pause.
+    const firstPass=iteration===1 && settings.rampWorkers!==undefined;
+    const expired=()=>performance.now()>=deadline && (!firstPass||paused||pausedThroughDeadline);
+    if(expired()) return false;
     if(pending.has(userIndex)) throw Error('Admission already pending for user '+userIndex);
     pending.add(userIndex);
     try {
       if(iteration===1 && (group||settings.rampMs)){
         const globalIndex=(group?.first??0)+userIndex*stride;
-        await waitUntil(start+settings.rampMs*globalIndex/(group?.total??users),signal);
+        // Stripe logical workers exactly as executeProject does, including
+        // locally when a single process owns every slot. The default ramp
+        // spans the whole execution, even on a partitioned fleet.
+        const workers=settings.rampWorkers??1;
+        const total=group?.total??users;
+        const workerUsers=Math.ceil((total-globalIndex%workers)/workers);
+        const position=Math.floor(globalIndex/workers);
+        await waitUntil(start+settings.rampMs*position/workerUsers,signal);
       }
       // A journey of synchronous steps must still let timers and cancellation run.
       if(iteration%256===0) await yieldTurn(undefined,{signal});
       signal.throwIfAborted();
-      if(performance.now()>=deadline) return false;
+      if(expired()) return false;
       if(!interval){
         while(gate)await (settings.initialConcurrency===undefined?gate:interruptible(gate,signal));
         signal.throwIfAborted();
-        if(performance.now()>=deadline) return false;
+        if(expired()) return false;
         admitted++;
         return true;
       }

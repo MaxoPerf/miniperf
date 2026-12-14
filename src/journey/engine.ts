@@ -190,6 +190,8 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
       }
     }
     check(plan.steps);
+    if(plan.pacing.rampWorkers!==undefined && browserUsers.has(plan))
+      throw Error('rampWorkers requires HTTP steps without browser actions or cookie transfer');
   }
   if(options.coordinated&&(permissions.has('hooks')||permissions.has('tools')))
     throw Error('Shared coordinator requires a project without hooks or tools');

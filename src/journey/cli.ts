@@ -42,6 +42,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --suggest-pages       Preview local page maps with --live --json
   --share-page          Send accessible button and link names to the compile provider
   --progress            Stream compilation decisions or runtime receipts on stderr
+  HTTP ramps            Set rampWorkers with rampUp for independent starts on each worker
   Live users            Set initialConcurrency and a timed duration, then enter a target under c
   Interactive run       c controls · t next target · p pause · r resume · s stop · y confirm
   --scenario NAME       Select one scenario
@@ -293,6 +294,7 @@ export async function journeyCommand(command:string,args:string[]) {
       (s.initialConcurrency===undefined?'':' · starting '+s.initialConcurrency+' per browser')+
       (s.iterations===null?'':' × '+quantity(s.iterations,'iteration'))+
       (s.rampMs?' · ramp '+s.rampMs+' ms':'')+
+      (s.rampWorkers?' across '+quantity(s.rampWorkers,'worker')+' independently':'')+
       (s.durationMs?' · duration '+s.durationMs+' ms':'')+
       (s.arrivalRate?' · '+s.arrivalRate+' starts/s':'')+' · '+(http?'HTTP journey'+(s.driver?' · '+s.driver:''):s.browsers.join(', ')));
       if(s.coordination) console.log('  Shared state · use one managed worker or an explicit SDK coordinator across partitions');

@@ -97,9 +97,12 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(selected!==undefined && selected!==name) continue;
     if(row.executor!==undefined && (typeof row.executor!=='string'||!['browser','http','journey'].includes(row.executor))) throw Error('Use the native script entry point for external executors');
     if(!driver&&row.driver!==undefined&&row.driver!=='playwright'&&row.driver!=='native')throw Error('Unsupported journey driver');
+    const pacing=parsePacing(row);
     const scenario=fields(scenarios[name],name);
-    if(driver&&(browserOverride!==undefined||project.browser!==undefined||scenario.browser!==undefined||scenario.browsers!==undefined))
-      throw Error('Native API drivers cannot select a browser');
+    if(browserOverride!==undefined||project.browser!==undefined||scenario.browser!==undefined||scenario.browsers!==undefined){
+      if(driver)throw Error('Native API drivers cannot select a browser');
+      if(pacing.rampWorkers!==undefined)throw Error('rampWorkers cannot select a browser');
+    }
     checkSourceActions(doc,file,lines,name);
     only(scenario,['variablesLifetime','flowSnapshot','steps','headers','variables','browser','browsers','hooks','ai','directives','instructions'],name);
     for(const layer of [project,scenario]){
@@ -113,6 +116,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       pages:project.pages as Record<string,string>|undefined
     });
     countSteps(steps,row=>{
+      if(pacing.rampWorkers!==undefined && row.ai===undefined && requiresBrowser(row))
+        throw Error('rampWorkers requires HTTP steps without browser actions or cookie transfer');
       if(isObject(row.request))validateRetry(row.request);
     });
     if(snapshot&&Object.keys(pins).length!==Object.keys(snapshot.pins).length)
@@ -131,7 +136,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       channels.add(normalized==='edge'?'msedge':normalized);
     }
     if(!channels.size||channels.size!==browsers.length) throw new BrowserSelectionError('Expected distinct browser names. Choose Edge or msedge once.');
-    plans.push({...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
+    plans.push({...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing});
   }
   if(!plans.length) throw Error('No matching execution');
   return {project,root,plans,file,dependencies};
