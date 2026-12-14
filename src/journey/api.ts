@@ -15,11 +15,11 @@ import {compilationInputs,coordinationDigest} from './dependencies.js';
 import {dirname,join,resolve} from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {previewJourneyBundle} from './exchange.js';
-import {beginCompilation,compileSteps,deterministic,lockPath,explainDeferred,type CompileOptions} from './compile.js';
+import {beginCompilation,compileSteps,lockPath,explainDeferred,type CompileOptions} from './compile.js';
 import {estimateRuntime,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin} from './tunnels.js';
 import {checkProject,executeProject} from './engine.js';
-import {coordination,countSteps,fields,explainProject,readProject,summarizeProject,type Project} from './project.js';
+import {coordination,fields,explainProject,readProject,summarizeProject,type Project} from './project.js';
 
 type Selection={scenario?:string;browsers?:string[];directives?:string[]};
 type Runtime=Parameters<typeof executeProject>[1];
@@ -43,20 +43,6 @@ export function planJourney(path:string,options:PlanOptions={}) {
 const requiresFreshCompilation=(bundle:Project)=>
   bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='compile-on-run'));
 
-// HTTP and browser rows can share deterministic actions. Runtime decisions
-// (including auto instructions a provider may defer) need different evidence.
-function needsExecutor(plan:Project['plans'][number]){
-  if(plan.resolution.some(row=>row.mode==='runtime'))return true;
-  let ambiguous=false;
-  countSteps(plan.steps,step=>{
-    if(step.ai===undefined)return;
-    const ai=typeof step.ai==='string'?{instruction:step.ai}:fields(step.ai,'ai');
-    if(ai.compiled===undefined&&(typeof ai.instruction!=='string'||!deterministic(ai.instruction.trim())))
-      ambiguous=true;
-  });
-  return ambiguous;
-}
-
 // The lock is keyed by scenario. Load rows keep their own pacing and worker
 // identities, but must agree on every input to the single reviewed decision.
 function compilationSession(bundle:Project,explicit=false){
@@ -70,8 +56,7 @@ function compilationSession(bundle:Project,explicit=false){
       continue;
     }
     const first=target.plans[0];
-    const mixed=(first.executor==='http')!==(plan.executor==='http');
-    if((mixed&&needsExecutor(plan))||!isDeepStrictEqual(first.resolution,plan.resolution)||
+    if(!isDeepStrictEqual(first.resolution,plan.resolution)||
       JSON.stringify([first.steps,target.inputs])!==JSON.stringify([plan.steps,inputs]))
       throw Error(plan.name+': incompatible executions. Use separate scenarios for different executors or compilation inputs.');
     target.plans.push(plan);

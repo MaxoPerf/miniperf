@@ -135,3 +135,62 @@ test('provider and recomputed cache reject sensitive literal via '+Object.keys(t
   writeFileSync(lock,stringify(data));
   for(const frozen of [false,true])await assert.rejects(compileSteps(steps,{...options,frozen}),/unsafe/);
 });
+
+const named='Type "${secret.LOGIN}" into #password';
+const literal='Enter "DUMMY_ONLY" into #passwd';
+for(const separator of ['\n',' and ','; ','. Then ', ', ']){
+  for(const parts of [[named,literal],[literal,named]]){
+    test('each sensitive input must name its own secret '+JSON.stringify(parts.join(separator)),async t=>{
+      const {options,lock}=setup(t);
+      let calls=0;
+      const provider=async()=>{calls++;return [{click:{css:'#ok'}}];};
+      await assert.rejects(compileSteps([{ai:parts.join(separator)}],{...options,provider}),
+        e=>/secret reference/.test(e.message)&&!e.message.includes('DUMMY_ONLY'));
+      assert.equal(calls,0);
+      assert.equal(existsSync(lock),false);
+    });
+  }
+}
+
+test('directives and ambiguous sensitive inputs fail during preflight without replacing a lock',async t=>{
+  const {options,read}=setup(t);
+  await compileSteps([{ai:named}],options);
+  const original=read();
+  let calls=0;
+  const provider=async()=>{calls++;return [{click:{css:'#ok'}}];};
+  for(const ai of [
+    {instruction:'Continue',directives:[literal,named]},
+    {instruction:'Continue',directives:[named,literal]},
+    {instruction:'Choose ${secret.LOGIN}',directives:[literal]},
+    {instruction:literal,directives:[named]},
+    'Fill #session_token with DUMMY_ONLY using ${secret.LOGIN}',
+    'Type "DUMMY_ONLY${secret.LOGIN}" into #password',
+    'Enter ${secret.LOGIN}DUMMY_ONLY into #pin',
+    'Type "${secret.INVALID-NAME}" into #pwd',
+    'Type "${secret.LOGIN}" into #name and "DUMMY_ONLY" into #password',
+    'Type "DUMMY_ONLY"\ninto #password',
+    'Type "DUMMY_ONLY"\r\ninto #password',
+    'Type\n"DUMMY_ONLY" into #password',
+    'Enter "DUMMY_ONLY" into\n#password'
+  ]){
+    await assert.rejects(compileSteps([{ai:'Choose cart'},{ai}],{...options,provider}),
+      e=>/secret reference/.test(e.message)&&!e.message.includes('DUMMY_ONLY'));
+    assert.equal(calls,0);
+    assert.equal(read(),original);
+  }
+});
+
+test('public input and multiple exact named secrets can share one prompt',async t=>{
+  const {options,read}=setup(t);
+  const instruction='Type "Reader" into #name and '+named+' then fill #otp with ${secret.LOGIN_2}';
+  const directives=['Choose ${secret.USER}',named,'Click the password reset link',
+    'Enter ${secret.TYPE} into #password','Fill #otp with ${secret.IN}'];
+  const actions=[{type:{css:'#name',value:'Reader'}},{type:{css:'#password',value:'${secret.LOGIN}'}},
+    {type:{css:'#otp',value:'${secret.LOGIN_2}'}}];
+  const steps=[{ai:{instruction,directives}}];
+  const prompts=[];
+  await compileSteps(steps,{...options,provider:async prompt=>{prompts.push(prompt);return actions;}});
+  assert.deepEqual(prompts,[[...directives,instruction].join('\n')]);
+  assert.deepEqual(parse(read()).scenarios.shop.steps[0].actions,actions);
+  await compileSteps(steps,{...options,frozen:true});
+});

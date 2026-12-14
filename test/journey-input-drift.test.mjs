@@ -169,3 +169,170 @@ test('the published quickstart lock replays the current project and lookup flow'
   copyFileSync(new URL('../site/quickstart-lock.yaml',import.meta.url),join(root,'miniperf.lock.yaml'));
   await compileJourney(join(root,'miniperf.yaml'),{signal:t.signal,frozen:true});
 });
+
+for(const [from,to] of [['http','browser'],['browser','http'],['journey','http'],['http','journey']]){
+  test('provider-deferred evidence stays bound from '+from+' to '+to,async t=>{
+    let traffic=0,calls=0;
+    const server=createServer((_req,res)=>{traffic++;res.end('ok');});
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    t.after(()=>server.close());
+    const row={scenario:'shop',executor:from};
+    const project={execution:[row],scenarios:{shop:{steps:[{transaction:'Total',steps:[
+      {request:{url:'http://127.0.0.1:'+server.address().port}},{ai:'Check the cart total'}
+    ]}]}}};
+    const {save,file,compile,lock,root}=setup(t,project);
+    const compileProvider={compile:async()=>{calls++;return [{runtime:'assert'}];}};
+    await compile({compileProvider});
+    const original=lock();
+    const inspected=await inspectFrozenPlan(file,t.signal);
+    assert.equal(inspected.executions[0].runtimeSteps[0].stepId.startsWith('mp-api-'),from==='http');
+    await compile({compileProvider,frozen:true});
+    row.executor=to;
+    save();
+    await assert.rejects(inspectFrozenPlan(file,t.signal),stale);
+    await assert.rejects(compile({compileProvider,frozen:true}),stale);
+    await assert.rejects(runJourney(file,{frozen:true,signal:t.signal,directory:join(root,'out')}),stale);
+    assert.equal(traffic,0);
+    assert.equal(calls,1);
+    assert.equal(lock(),original);
+    await compile({changed:true,compileProvider});
+    assert.equal(calls,2);
+    await inspectFrozenPlan(file,t.signal);
+  });
+}
+
+for(const scope of ['user','shared','ordinary','config']){
+  test(scope+' dependencies follow the referenced path through aliases and whole-object reads',async t=>{
+    const values={one:{value:'first',unused:1},two:'second'};
+    const project={variables:{alias:'${'+scope+'}',first:'${alias.one.value}'},scenarios:{
+      first:{steps:[{ai:'Before'},{go:'${first}'},{ai:'First'}]},
+      second:{steps:[{go:'${'+scope+'.two}'},{ai:'Second'}]},
+      all:{steps:[{request:{url:'https://example.test',json:'${'+scope+'}'}},{ai:'All'}]}
+    }};
+    if(scope==='config')project.config=values;
+    else project.variables[scope]=values;
+    const {save,compile,calls}=setup(t,project);
+    await compile();
+    calls.length=0;
+    values.one.unused++;
+    save();
+    await compile({scenario:'first',frozen:true});
+    await compile({scenario:'second',frozen:true});
+    await assert.rejects(compile({scenario:'all',frozen:true}),stale);
+    await compile({changed:true});
+    assert.deepEqual(calls,['All']);
+    calls.length=0;
+    values.one.value='changed';
+    save();
+    await compile({scenario:'second',frozen:true});
+    await assert.rejects(compile({scenario:'first',frozen:true}),stale);
+    await compile({changed:true});
+    assert.deepEqual(calls,['First','All']);
+    await compile({frozen:true});
+  });
+}
+
+for(const layer of ['project','scenario','both']){
+  test('whole-map '+layer+' header templates resolve before case-insensitive overrides',async t=>{
+    const traffic=[];
+    const server=createServer((req,res)=>{traffic.push([req.headers['x-team'],req.headers['x-base'],req.headers['x-key']]);res.end('ok');});
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    t.after(()=>server.close());
+    const defaults={'X-Team':'default','X-Base':'a'};
+    const local={'x-TEAM':'local','X-Key':'${secret.ACCESS}'};
+    const project={config:{},headers:defaults,scenarios:{shop:{headers:local,steps:[
+      {request:{url:'http://127.0.0.1:'+server.address().port}}
+    ]}}};
+    if(layer!=='scenario'){
+      project.config.defaultHeaders=defaults;
+      project.headers='${config.defaultHeaders}';
+    }
+    if(layer!=='project'){
+      project.config.localHeaders=local;
+      project.scenarios.shop.headers='${config.localHeaders}';
+    }
+    const {save,compile,lock,file,root}=setup(t,project);
+    const run=name=>runJourney(file,{frozen:true,directory:join(root,name),signal:t.signal,secrets:{ACCESS:name}});
+    await compile();
+    await run('private-one');
+    await run('private-two');
+    assert.doesNotMatch(lock(),/ACCESS|private-one|private-two/);
+    project.config.unrelated='edited';
+    save();
+    await compile({frozen:true});
+    if(layer==='scenario')local['x-TEAM']='changed';
+    else defaults['X-Base']='changed';
+    save();
+    await assert.rejects(inspectFrozenPlan(file,t.signal),stale);
+    await assert.rejects(run('stale'),stale);
+    assert.deepEqual(traffic,[['local','a','private-one'],['local','a','private-two']]);
+  });
+}
+
+test('literal header overrides discard shadowed defaults and reject invalid layers',async t=>{
+  const project={headers:{'X-team':'one'},scenarios:{shop:{headers:{'x-Team':'two'},steps:[{ai:'Choose cart'}]}}};
+  const {compile,save,calls}=setup(t,project);
+  await compile();
+  project.headers['X-team']='ignored';
+  save();
+  await compile({frozen:true});
+  for(const headers of [false,[],'invalid','prefix ${config.headers}','$${config.headers}']){
+    project.headers=headers;
+    save();
+    await assert.rejects(compile(),/headers must be a mapping/);
+  }
+  assert.deepEqual(calls,['Choose cart']);
+});
+
+test('switching deterministic actions between executors keeps the reviewed lock',async t=>{
+  const row={scenario:'shop',executor:'http'};
+  const {compile,save,lock,calls}=setup(t,{execution:[row],scenarios:{shop:{steps:[{ai:'Click CSS #save'}]}}});
+  await compile();
+  const original=lock();
+  row.executor='browser';
+  save();
+  await compile({frozen:true});
+  assert.equal(lock(),original);
+  assert.deepEqual(calls,[]);
+});
+
+test('static shared operations read only their named defaults and dynamic names stay conservative',async t=>{
+  const shared={first:1,second:2};
+  const {compile,save,calls}=setup(t,{variables:{shared,counter:'first'},scenarios:{
+    increment:{steps:[{increment:{name:'first'}},{ai:'Increment'}]},
+    wait:{steps:[{await:{variable:'shared.second'}},{ai:'Wait'}]},
+    dynamic:{steps:[{increment:{name:'${counter}'}},{ai:'Dynamic'}]}
+  }});
+  await compile();
+  calls.length=0;
+  shared.second++;
+  save();
+  await compile({scenario:'increment',frozen:true});
+  await compile({changed:true});
+  assert.deepEqual(calls,['Wait','Dynamic']);
+  calls.length=0;
+  shared.first++;
+  save();
+  await compile({scenario:'wait',frozen:true});
+  await compile({changed:true});
+  assert.deepEqual(calls,['Increment','Dynamic']);
+});
+
+test('nested reads distinguish an object alias from an identical expression at a leaf',async t=>{
+  const variables={source:{value:'one'},alias:'${source}'};
+  const {compile,save}=setup(t,{variables,scenarios:{shop:{steps:[
+    {assert:{actual:'${source}',equals:{value:'${source.value}'}}},
+    {request:{url:'https://example.test',json:'${alias.value}'}},{ai:'Choose cart'}
+  ]}}});
+  await compile();
+  variables.alias={value:'${source}'};
+  save();
+  await assert.rejects(compile({frozen:true}),stale);
+});
+
+test('expanding cyclic alias paths fail before inference',async t=>{
+  const {compile,calls}=setup(t,{variables:{alias:'${alias.next}'},
+    scenarios:{shop:{steps:[{go:'${alias.url}'},{ai:'Choose cart'}]}}});
+  await assert.rejects(compile(),/Variable path exceeds/);
+  assert.deepEqual(calls,[]);
+});
