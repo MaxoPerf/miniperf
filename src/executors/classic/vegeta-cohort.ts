@@ -12,6 +12,20 @@ type Row=Record<string,unknown>;
 const run=promisify(execFile);
 const recordLimit=2*1024*1024;
 
+// The lazy targeter stops the attack on EOF. A tick racing the stop can
+// produce another EOF marker from the same worker. Only seq 0 is traffic.
+export function cohortResult(stdout:string,name:string):Row {
+  let rows:Row[];
+  try {rows=stdout.trim().split('\n').map(line=>mapping(JSON.parse(line),'vegeta result'));}
+  catch {throw Error('Invalid Vegeta single-request result');}
+  const [row,...markers]=rows;
+  if(row.attack!==name || row.seq!==0 || !row.url || !markers.length ||
+      markers.some((eof,index)=>eof.attack!==name || eof.seq!==index+1 ||
+        eof.error!=='no targets to attack' || eof.code!==0 || eof.url!=='' || eof.method!==''))
+    throw Error('Vegeta did not return one request and the native end-of-targets record');
+  return row;
+}
+
 /** The finite admission queue owns the scenario rate. Each admitted target runs
  * to EOF in native Vegeta with one worker, including native timing and redirects. */
 export class VegetaCohort {
@@ -19,6 +33,7 @@ export class VegetaCohort {
   private readonly initial:number;
   private readonly attackScope:string;
   private started=false;
+  private failure?:Error;
   constructor(config:Row,private binary:string,private dir:string,private targets:string[],private redirectArgs:string[],
               private context:LifecycleContext,private emitRow:(ctx:LifecycleContext,row:Row)=>Promise<void>) {
     const {runId,sessionId,runnerId,scenarioId}=config;
@@ -32,14 +47,24 @@ export class VegetaCohort {
       throughputUnit:'requests/s',cases:Array.from({length:Number(config.iterations)},(_,i)=>i),
       execute:async(index,worker)=>{
         try {await this.request(index,worker,maxBody);}
-        catch(error){if(!worker.signal.aborted)this.context.reportFailure(error);throw error;}
+        catch(error){
+          if(!worker.signal.aborted){
+            // The controller records rejected workers as completed even if reportFailure throws.
+            this.failure??=error instanceof Error?error:Error('Vegeta worker failed');
+            this.context.reportFailure(error);
+          }
+          throw error;
+        }
       }});
     context.registerCohort!(this.controller,['concurrency']);
   }
   start(){this.controller.start(this.initial);this.started=true;}
-  check(){return this.controller.snapshot().complete;}
+  check(){
+    if(this.failure)throw this.failure;
+    return this.controller.snapshot().complete;
+  }
   async close() {
-    if(!this.started || this.check())return;
+    if(!this.started || this.controller.snapshot().complete)return;
     const state=this.controller.snapshot();
     await this.controller.command({kind:'stop',mode:'force',runId:state.runId,sessionId:state.sessionId,
       correlationId:'vegeta-shutdown-'+state.revision,revision:state.revision+1,previousRevision:state.revision});
@@ -62,13 +87,7 @@ export class VegetaCohort {
       const {stdout}=await run(this.binary,['encode','-to=json',gob],options).catch(()=>{
         worker.signal.throwIfAborted();throw Error('Vegeta could not decode the bounded single-request result');
       });
-      let rows:Row[];
-      try {rows=stdout.trim().split('\n').map(line=>mapping(JSON.parse(line),'vegeta result'));}
-      catch {throw Error('Invalid Vegeta single-request result');}
-      const [row,eof]=rows;
-      if(rows.length!==2 || row.attack!==name || row.seq!==0 || !row.url || eof.attack!==name || eof.seq!==1 ||
-          eof.error!=='no targets to attack' || eof.code!==0 || eof.url!=='' || eof.method!=='')
-        throw Error('Vegeta did not return one request and the native end-of-targets record');
+      const row=cohortResult(stdout,name);
       await this.emitRow({...this.context,emit:event=>this.context.emit({...event,workerId:worker.workerId,iteration:index})},row);
     } finally {await Promise.all([rm(target,{force:true}),rm(gob,{force:true})]);}
   }

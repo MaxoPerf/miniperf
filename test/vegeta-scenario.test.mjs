@@ -104,3 +104,37 @@ test('generated targets without shared headers preserve native redirects',native
   assert.deepEqual(hits.map(hit=>hit[0]),['/redirect','/final']);
   assert.equal(events[0].responseCode,'200');
 });
+
+test('a single Vegeta measurement survives repeated native EOF records only',async()=>{
+  const {cohortResult}=await import('../dist/executors/classic/vegeta-cohort.js');
+  // v12.13.0, -lazy -workers=1 -max-workers=1 -rate=0, one preloaded target.
+  // A real loopback attack emitted seq 0,1,2. Headers omitted.
+  const attack='miniperf-abc';
+  const hit={attack,seq:0,code:200,timestamp:'2026-12-14T14:08:08.357250061Z',latency:12037478,
+    bytes_out:0,bytes_in:0,error:'',body:null,method:'GET',url:'http://127.0.0.1:43267/list?page=2'};
+  const eof={attack,seq:1,code:0,timestamp:'2026-12-14T14:08:08.36929381Z',latency:278628,
+    bytes_out:0,bytes_in:0,error:'no targets to attack',body:null,method:'',url:''};
+  const again={...eof,seq:2,timestamp:'2026-12-14T14:08:08.369585192Z',latency:1052};
+  const decode=(...rows)=>cohortResult(rows.map(row=>JSON.stringify(row)).join('\n')+'\n',attack);
+  assert.deepEqual(decode(hit,eof),hit);
+  assert.deepEqual(decode(hit,eof,again),hit);
+  for(const rows of [[hit],[eof,hit],[hit,eof,eof],[hit,again],[hit,eof,{...hit,seq:2}],
+    [hit,eof,{...again,attack:'other'}],[hit,eof,{...again,error:'private'}]]) {
+    assert.throws(()=>decode(...rows),/native end-of-targets/);
+  }
+});
+
+test('native Vegeta cohort check surfaces worker failures even when reportFailure throws',native,async t=>{
+  const hits=[];
+  const base=await peer(t,hits);
+  const {ctx,instance}=workload({requests:[base+'/one']},true);
+  ctx.emit=async()=>{throw Error('observation sink failed');};
+  try {
+    await instance.prepare(ctx);
+    await instance.startup(ctx);
+    await assert.rejects(async()=>{
+      while(!await instance.check(ctx))await delay(20,null,{signal:ctx.signal});
+    },/observation sink failed/);
+    assert.equal(hits.length,1);
+  } finally {await instance.shutdown(ctx);}
+});

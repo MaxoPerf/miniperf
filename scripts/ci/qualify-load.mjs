@@ -13,7 +13,7 @@ const profiles = {
     ['classic-siege', '^(native siege|Siege CLI runs explicit GET)', 3],
     ['classic-tsung', '^actual Tsung', 1],
     ['classic-vegeta', '^(actual vegeta|native HTTP targets|project-relative Vegeta)', 3],
-    ['vegeta-scenario', '^(native Vegeta|generated targets without shared headers)', 4],
+    ['vegeta-scenario', '^(native Vegeta|generated targets without shared headers)', 5],
     ['vegeta-cohort', '^native Vegeta finite cohort', 2],
     ['vegeta-evidence', '^native Vegeta CLI', 3],
     ['native-load-cli', '^CLI launches native (ab|siege|tsung|vegeta|external) ', 5],
