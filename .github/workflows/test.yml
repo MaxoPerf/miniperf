@@ -93,7 +93,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - name: Install isolated Chrome certificate database tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libnss3-tools
+        run: bash scripts/ci/install-ubuntu.sh libnss3-tools
       - name: Exercise every native journey against Chrome
         run: |
           set -euo pipefail

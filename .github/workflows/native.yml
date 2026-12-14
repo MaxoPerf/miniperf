@@ -163,8 +163,7 @@ jobs:
           node scripts/qualify-native.mjs
       - name: Check HTTP exports, assertion plugins and SSH monitors
         run: |
-          sudo apt-get update
-          sudo apt-get install -y openssh-server
+          bash scripts/ci/install-ubuntu.sh openssh-server
           sudo mkdir -p /run/sshd
           MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs test/k6-csv.test.mjs test/timed-k6-native.test.mjs test/timed-jmeter-native.test.mjs
           node --test --test-concurrency=2 test/{jmeter,k6}-{runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-free-native,api-native-run,api-native-broker,api-native-flow-cli,api-native-disclosure,api-correlation-cli,api-header-correlation,api-location-correlation,api-field-correlation}.test.mjs test/{api-runtime-bridge,command-source,jmeter-portable-load}.test.mjs
