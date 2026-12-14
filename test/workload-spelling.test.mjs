@@ -218,3 +218,19 @@ test('local provider keeps a compound ramp and hold before the native whole-seco
     assert.deepEqual(merged.execution[0].concurrency,{local:4,cloud:50});
   }
 });
+
+test('Java archive and HTTP upload settings accept aliases without changing payload data',async()=>{
+  const body={mimeType:'literal',uploadFiles:'literal',contentEncoding:'literal'};
+  const upload={url:'/upload',contentEncoding:'UTF-8',uploadFiles:[{path:'a.txt',mimeType:'text/plain'}]};
+  const input={modules:{junit:{jarName:'unit.jar',workingDir:'unit'},testng:{'jar-name':'suite.jar',workingDir:'suite'}},
+    scenarios:{shop:{httpDefaults:'standard',contentEncoding:'UTF-8',concurrentPoolSize:4,
+      requests:[{if:'true',then:[upload]},{url:'/json',body}]}}};
+  const {config:result}=await compileConfig(['run.yml'],{readSource:async()=>({path:'run.yml',content:JSON.stringify(input)}),
+    overrides:['scenarios.shop.requests.0.then.0.uploadFiles.0.mimeType=text/csv']});
+  assert.deepEqual(result.modules.junit,{'jar-name':'unit.jar','working-dir':'unit'});
+  assert.deepEqual(result.modules.testng,{'jar-name':'suite.jar','working-dir':'suite'});
+  assert.deepEqual(result.scenarios.shop,{'http-defaults':'standard','content-encoding':'UTF-8','concurrent-pool-size':4,
+    requests:[{if:'true',then:[{url:'/upload','content-encoding':'UTF-8','upload-files':[{path:'a.txt','mime-type':'text/csv'}]}]},
+      {url:'/json',body}]});
+  await assert.rejects(config({modules:{testng:{jarName:'a.jar','jar-name':'b.jar'}}}),/jar-name.*jarName|jarName.*jar-name/);
+});

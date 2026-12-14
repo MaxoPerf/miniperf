@@ -187,6 +187,8 @@ Each final `labels_bulk` interval includes `hstRt` when every transaction in the
 
 Enable `modules.blazemeter.generateFailedTransactions` to write `failed_transactions.json` in the run’s artifact directory. The option defaults to false. The older spelling `generate-failed-transactions` also works. Use one spelling per mapping.
 
+For a JMeter XML transaction, inspect `errors[].urls` to see which direct HTTP children failed with the parent response code. Repeating the same URL within a transaction counts once. Two failed transactions can count the same URL twice. The reader keeps up to 1,024 distinct redacted URLs per failed transaction. Redaction can merge different paths. CSV reports omit the child records needed for this breakdown.
+
 For a functional run with an existing BlazeMeter session, set `BZA_SESSION_ID` and `BZA_SESSION_TOKEN` in your environment. Put a pytest suite under `tests` and run `miniperf -n load.yaml` with this configuration.
 
 ```yaml

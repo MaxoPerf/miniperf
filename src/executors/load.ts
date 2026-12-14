@@ -158,6 +158,7 @@ class NativeLoad implements LifecycleInstance {
   private observationCount = 0;
   private readonly mqttChecks = new MqttCheckResults();
   private generatedCsv = false;
+  private generatedDns = false;
   private evidenceDrained = false;
   private evidenceOffset = 0;
   private evidencePending = '';
@@ -493,6 +494,7 @@ class NativeLoad implements LifecycleInstance {
         artifactsDir:this.dir, protocolArtifactsDir:root, protocolHandlers, signal:this.owner.signal, functionalMode:this.config.functionalMode === true,
         requireGrpcDescriptor:!grpcCompilerBundled() && (settings['downloads-disabled']===true || downloadsDisabled({...process.env,...this.executionEnv})),
       });
+      this.generatedDns = samplers.includes('<DNSCacheManager ');
       this.generatedCsv = samplers.includes('<CSVDataSet ') || samplers.includes('<com.blazemeter.jmeter.RandomCSVDataSetConfig ');
       if (urlProfile) {
         this.urlFeedback=urlProfile.feedback;
@@ -548,7 +550,7 @@ class NativeLoad implements LifecycleInstance {
     }
     const args = this.id === 'locust' ? [...this.locustArgs,'-f',join(this.dir,'miniperf_locust.py')] : this.id === 'molotov' ? [...this.molotovArgs,this.script] : this.id === 'k6' ? ['run','--quiet',...(this.controlPort ? ['--address',`127.0.0.1:${this.controlPort}`] : []),'--out',`json=${this.samplePath}`,'--no-usage-report',...this.k6Args,this.script] : ['-n','-t',this.script,'-l',this.samplePath,'-j',join(this.dir,'jmeter.log'),`-Jjmeter.save.saveservice.output_format=${this.xmlReader ? 'xml' : 'csv'}`,'-Jjmeter.save.saveservice.assertion_results_failure_message=true',...(this.jmeterPluginDir ? [`-Jsearch_paths=${this.jmeterPluginDir}`] : []),...(this.jmeterControl ? [`-Jminiperf.target.file=${this.jmeterControl.target}`,`-Jminiperf.ack.file=${this.jmeterControl.ack}`] : []),...(this.xmlReader ? ['-Jjmeter.save.saveservice.assertion_results=all','-Jjmeter.save.saveservice.response_data.on_error=true','-Jjmeter.save.saveservice.samplerData=true','-Jjmeter.save.saveservice.responseHeaders=true','-Jjmeter.save.saveservice.requestHeaders=true','-Jjmeter.save.saveservice.url=true'] : [])];
     if (this.locustControl) args.push('--miniperf-local-users');
-    if (this.id === 'jmeter' && !this.native && mapping(this.config.scenario,'scenario')['use-dns-cache-mgr'] === true)
+    if (this.generatedDns)
       args.push('-Dsun.net.inetaddr.ttl=0');
     if (this.jmeterProperties) args.push('-q',this.jmeterProperties);
     if (this.servers.length) {
@@ -872,7 +874,16 @@ class NativeLoad implements LifecycleInstance {
       || this.jmeterAssertion(sample.assertion,status);
     const outcome=!failed?'passed':assertion?'failed_assertion':'failed_error_code';
     this.observationCount++;
-    await context.emit({kind:'observation',timestamp:sample.timestampMs,timestampMs:sample.timestampMs,scenarioId:this.config.scenarioId,...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),executor:this.id,label:sample.label,sampleKind:'transaction',outcome,elapsedMs:sample.elapsedMs,...(sample.failedEmbeddedResources && {failedEmbeddedResources:sample.failedEmbeddedResources}),...jmeterObservationMetrics(gauge ? {...sample.metrics,allThreads:gauge.allThreads} : sample.metrics,sample.code,gauge?.partitionId ?? this.jmeterPartitionId),...(failed && {error:{code:sample.code,message}})});
+    await context.emit({
+      kind:'observation',timestamp:sample.timestampMs,timestampMs:sample.timestampMs,scenarioId:this.config.scenarioId,
+      ...(this.scenarioRef !== undefined && {scenarioRef:this.scenarioRef}),
+      executor:this.id,label:sample.label,sampleKind:'transaction',outcome,elapsedMs:sample.elapsedMs,
+      ...(sample.failedTransactionUrls && {failedTransactionUrls:sample.failedTransactionUrls}),
+      ...(sample.failedEmbeddedResources && {failedEmbeddedResources:sample.failedEmbeddedResources}),
+      ...jmeterObservationMetrics(gauge ? {...sample.metrics,allThreads:gauge.allThreads} : sample.metrics,
+        sample.code,gauge?.partitionId ?? this.jmeterPartitionId),
+      ...(failed && {error:{code:sample.code,message}}),
+    });
     if (!failed) return;
     const exchange=jmeterFailedExchange(sample);
     if (exchange) await this.evidence(context,exchange);

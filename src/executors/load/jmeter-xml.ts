@@ -24,12 +24,13 @@ export function jmeterObservationMetrics(values: JtlMetricValues, code: string |
 type EmbeddedResource={url:string;statusCode:string|null};
 export interface JmeterSample {
   failedEmbeddedResources?:EmbeddedResource[];
+  failedTransactionUrls?:string[];
   metrics: JtlMetricValues;
   timestampMs:number; elapsedMs:number; label:string; success:boolean; code:string; message?:string; dataType?:string;
   httpSample:boolean; hostname?:string; groupThreads?:string; threadName?:string; assertion?:string; replayFailure?:string; method?:string; url?:string; requestHeaders?:string; responseHeaders?:string;
   requestBody?:string; responseBody?:string;
 }
-type Entry = { resources?:EmbeddedResource[]; attrs:Record<string,string>; fields:Record<string,string>; depth:number; assertion?:string; replayFailure?:string };
+type Entry = { transactionUrls?:Set<string>; resources?:EmbeddedResource[]; attrs:Record<string,string>; fields:Record<string,string>; depth:number; assertion?:string; replayFailure?:string };
 const httpFields=new Set(['method','java.net.URL','requestHeader','responseHeader','queryString','responseData']);
 const limit=8*1024*1024;
 
@@ -54,7 +55,8 @@ export class JmeterXmlReader {
       if (!this.sample && (tag.name==='httpSample' || tag.name==='sample')) {
         this.sample={attrs:tag.attributes as Record<string,string>,fields:{},depth:this.path.length};
       } else if (this.sample && this.sample.attrs.s==='false' && this.path.length===this.sample.depth+1 &&
-          this.path.at(-2)==='httpSample' && tag.name==='httpSample' && tag.attributes.s==='false') {
+          tag.name==='httpSample' && tag.attributes.s==='false' &&
+          (this.path.at(-2)==='httpSample' || (this.sample.attrs.rc?.trim() && this.sample.attrs.rc===tag.attributes.rc))) {
         // A nested HTTP failure is evidence for its parent, never a new transaction.
         this.resource={depth:this.path.length,url:'',label:String(tag.attributes.lb??''),
           statusCode:tag.attributes.rc?redactResultText(String(tag.attributes.rc)):null};
@@ -84,9 +86,17 @@ export class JmeterXmlReader {
       this.progress=this.parser.position;
       const sample=this.sample;
       if(sample && this.resource && this.path.length===this.resource.depth){
-        const url=this.resource.url.trim()||this.resource.label;
-        if(/^https?:\/\//i.test(url) && (sample.resources?.length??0)<1024)
-          (sample.resources??=[]).push({url:redactResultText(url),statusCode:this.resource.statusCode});
+        if (this.path.at(-2)==='sample') {
+          // A TransactionController can issue the same request several times.
+          // Count an observed URL once per failed parent, never a sampler label.
+          const url=this.resource.url.trim();
+          if ((sample.transactionUrls?.size??0)<1024 && /^https?:\/\/[^\s"'<>]+$/i.test(url) && URL.canParse(url))
+            (sample.transactionUrls??=new Set()).add(redactResultText(url));
+        } else {
+          const url=this.resource.url.trim()||this.resource.label;
+          if(/^https?:\/\//i.test(url) && (sample.resources?.length??0)<1024)
+            (sample.resources??=[]).push({url:redactResultText(url),statusCode:this.resource.statusCode});
+        }
         this.resource=undefined;
       }
       if (sample && this.assertion && this.path.length===this.assertion.depth) {
@@ -102,6 +112,7 @@ export class JmeterXmlReader {
         if (!a.ts?.trim() || !a.t?.trim() || !Number.isFinite(timestampMs) || timestampMs<0 ||
             !Number.isFinite(elapsedMs) || elapsedMs<0 || !['true','false'].includes(a.s)) throw new Error('Invalid JMeter XML timing or outcome');
         this.output.push({timestampMs,elapsedMs,metrics:{bytes:a.by,Latency:a.lt,Connect:a.ct,allThreads:a.na},httpSample:this.path.at(-1)==='httpSample',hostname:a.hn,groupThreads:a.ng ?? a.gt,threadName:a.tn,label:a.lb ?? '',success:a.s==='true',code:a.rc ?? '',message:a.rm,dataType:a.dt,
+          ...(sample.transactionUrls && {failedTransactionUrls:[...sample.transactionUrls]}),
           ...(sample.resources&&{failedEmbeddedResources:sample.resources}),assertion:sample.assertion,replayFailure:sample.replayFailure,method:f.method,url:f['java.net.URL'],requestHeaders:f.requestHeader,responseHeaders:f.responseHeader,
           requestBody:f.queryString,responseBody:f.responseData});
         this.sample=undefined;

@@ -15,8 +15,8 @@ type Rule = {
 const replay=['data-file','data-file-pattern','data-format','errors-file','phantom-full-log'];
 const transaction={keys:['force-parent-sample','include-timers']};
 const jmeterRequest={
-  keys:['body-file','extract-boundary'],
-  fields:{'extract-boundary':{values:{keys:['match-no','from-variable','default-empty']}}},
+  keys:['body-file','extract-boundary','content-encoding','upload-files'],
+  fields:{'upload-files':{items:{keys:['mime-type']}},'extract-boundary':{values:{keys:['match-no','from-variable','default-empty']}}},
 };
 const controller:Rule={...jmeterRequest,keys:[...transaction.keys,...jmeterRequest.keys]};
 const requestList:Rule={items:controller};
@@ -38,9 +38,9 @@ const rteRequest:Rule={
 };
 const rteRequests:Rule={items:rteRequest};
 const jvmSelectors=['run-items','include-categories','exclude-categories'];
-const jvmCompiler=['additional-classpath','compile-target-java','testClass'];
+const jvmCompiler=['jar-name','working-dir','additional-classpath','compile-target-java','testClass'];
 const scenario:Rule={fields:{requests:requestList,'data-sources':{items:{keys:['variable-names','random-order']}}},keys:[
-  ...replay,...jvmSelectors,'test-case','default-address','follow-redirects','retrieve-resources','think-time','data-sources','data-offset',
+  ...replay,...jvmSelectors,'test-case','http-defaults','content-encoding','concurrent-pool-size','default-address','follow-redirects','retrieve-resources','think-time','data-sources','data-offset',
   'report-granularity','report-exclude-prefix','additional-args','additional-classpath','console-jar',
   'force-parent-sample','generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime',
   'maxoperf-sensitive-variables','maxoperf-auto-wait',
@@ -156,11 +156,15 @@ function field(rule:Rule,name:string,owner:unknown) {
   return {name:modifier+canonical,next};
 }
 
+function isController(value:object):boolean {
+  return ['transaction','if','loop','while','foreach','once'].some(key=>Object.hasOwn(value,key));
+}
+
 function normalize(input:unknown,rule?:Rule,depth=0,base?:unknown):unknown {
   if (!rule || !input || typeof input!=='object') return input;
   if(rule===rteRequest && ++depth>=64)throw Error('Recursive or deeply nested RTE request');
   if(rule===controller){
-    if(!['transaction','if','loop','while','foreach','once'].some(key=>Object.hasOwn(input,key)))
+    if(!isController(input))
       return normalize(input,jmeterRequest,depth,base);
     if(++depth>=64)throw Error('Recursive or deeply nested transaction');
   }
@@ -224,7 +228,8 @@ export function workloadOverride(path:string[],config:Row) {
       rule=match.next;
     }
     current=current && typeof current==='object' ? (current as Row)[path[i]] : undefined;
-    if(rule===controller && i+1<path.length && (!current || typeof current!=='object' || !Object.hasOwn(current,'transaction')))rule=undefined;
+    if(rule===controller && i+1<path.length && current && typeof current==='object' && !isController(current))
+      rule=jmeterRequest;
   }
   return (value:unknown)=>normalize(value,rule);
 }

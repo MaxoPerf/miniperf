@@ -34,7 +34,7 @@ test('HTTP handler preserves the secure scheme and validates form and file input
   assert.doesNotMatch(tree({bodyFile:'missing',body:''},options),/HTTPFileArg/);
   assert.throws(()=>tree({protocol:'https',url:'http://example.test'}),/protocol/);
   assert.throws(()=>tree({protocol:'mqtt'}),/protocol/);
-  assert.throws(()=>tree({method:'GET',bodyFile:'post.txt'},options),/body-file requires POST/);
+  assert.doesNotMatch(tree({method:'GET',bodyFile:'post.txt'},options),/HTTPFileArg/);
   assert.throws(()=>tree({bodyFile:'missing'},options),/body-file/);
   assert.throws(()=>tree({bodyFile:'inputs'},options),/body-file/);
   assert.throws(()=>tree({bodyFile:'post.txt','body-file':'post.txt'},options),/not both/);

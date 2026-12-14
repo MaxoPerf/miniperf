@@ -289,11 +289,12 @@ Choose `script` or `requests` for standard workloads. Portable JMeter, Locust an
 | `requests` | Nonempty ordered list for a generated scenario. A URL string is a GET request. |
 | `defaultAddress` | Absolute HTTP or HTTPS base for relative URLs. With Locust use a single leading slash on relative paths. |
 | `headers` | String values applied to generated HTTP requests. A request can override the same header case-insensitively. |
+| `httpDefaults` or `http-defaults` | Set `standard` on a generated JMeter root HTTP scenario for 30s timeouts, three session managers and embedded resource downloads. Linked resources may target other hosts. Explicit values override this profile. |
 | `timeout` | JMeter sets connect and response timeouts when supplied. Locust defaults to 30s. Gatling applies a scenario-wide timeout. |
 | `thinkTime` | Optional pause. JMeter applies a constant timer before the sample. Locust and Gatling pause after the request. |
 | `followRedirects`, `keepalive` | Default true in generated JMeter and Locust HTTP. Gatling accepts redirect configuration. |
-| `retrieveResources` | Enable HTML resource retrieval in generated JMeter or Gatling. Gatling can filter resources with `retrieveResourcesRegex`. |
-| `storeCache`, `storeCookie`, `useDnsCacheMgr` | JMeter root HTTP session managers, all off by default. Cache clears each iteration. Cookies persist across iterations. Gatling supports `storeCache` and enables caching by default. |
+| `retrieveResources` | Enable HTML resource retrieval in generated JMeter or Gatling. For JMeter, filter embedded URLs with `retrieveResourcesRegex` and set `concurrentPoolSize` to a positive integer (default 4). Disable downloads with `retrieveResources: false`. |
+| `storeCache`, `storeCookie`, `useDnsCacheMgr` | JMeter root HTTP session managers, off unless individually enabled or selected by the standard profile. The DNS manager sets JVM DNS TTL to zero. Cache clears each iteration. Cookies persist across iterations. Gatling supports `storeCache` and enables caching by default. |
 | `variables`, `properties` | JMeter initializes thread variables from scalar values. Properties configure the engine separately. Keep native property names literal. |
 | `dataSources` | List of input files or source mappings. CSV options and assignment depend on the engine. |
 | `dataOffset` | Zero-based starting row for local CSV requests. Defaults to 0. Supported by generated k6, fixed-iteration Gatling and Locust. |
@@ -312,7 +313,9 @@ Generated k6 and Gatling with `loadSource: yaml` accept `requests`, `defaultAddr
 | `label` | Stable display name for result grouping. JMeter and k6 fall back to the authored URL. Portable Gatling requires unique labels and assigns missing ones by position, starting at `request-1`. Avoid embedding customer identifiers. |
 | `headers` | Map of header names to strings. Quote numbers and boolean-like strings. |
 | `body` | JMeter and k6 accept a string. For JSON, send serialized text and a matching content type. JMeter also accepts a mapping for forms or query fields. Locust accepts mappings too. Local Gatling without `loadSource` also supports JSON and form mappings. |
-| `bodyFile` or `body-file` | Generated JMeter sends a local file as the entire POST body. Locust loads a local UTF-8 file when body is absent. Gatling reads a file only with `modules.gatling.miniperfReadBodyFiles: true`. |
+| `bodyFile` or `body-file` | Generated JMeter streams literal file bytes for POST, PUT, PATCH or DELETE when no inline body or uploads are set. GET ignores the file. Locust loads a local UTF-8 file when body is absent. Gatling reads a file only with `modules.gatling.miniperfReadBodyFiles: true`. |
+| `uploadFiles` or `upload-files` | JMeter list of local `path`, form `param` and optional `mimeType` or `mime-type`. POST requires a name for each file and allows form fields. PUT uses only the first file with no name. Overrides `bodyFile`. |
+| `contentEncoding` or `content-encoding` | Character encoding on a JMeter HTTP scenario or request. The request wins. Form fields default to UTF-8. |
 | `protocol` | On a JMeter HTTP request, omit this or use `http` or `https`. The resolved URL supplies the scheme. `http` accepts HTTPS URLs without downgrading them. `https` rejects a plain HTTP URL. |
 | `timeout`, `think-time`, `follow-redirects` | Override applicable scenario defaults for JMeter and Locust. Gatling supports per-request think time and redirects. |
 | `keepalive` | Generated JMeter HTTP request override. |

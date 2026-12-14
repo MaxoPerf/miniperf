@@ -784,3 +784,40 @@ test('external Playwright rejects malformed embedded measurements and keeps erro
     await assert.rejects(externalJournal('playwright-json').finish(raw),e=>!e.message.includes('private-value'));
   }
 });
+
+test('remote Playwright startup runs a filtered test with a declared sibling and both adjacent configs', {
+  skip: !playwright, timeout: 100000,
+}, async t => {
+  const f = await fixture(t);
+  const dir = join(f.project, 'suite');
+  await mkdir(dir);
+  for (const ext of ['js', 'ts']) await writeFile(join(dir, 'playwright.config.' + ext),
+    "module.exports = {projects:[{name:'selected project'},{name:'other'}], repeatEach:3};");
+  await writeFile(join(dir, 'helper.js'), "module.exports = 'selected project';");
+  await writeFile(join(dir, 'cart[1].spec.js'), `
+    const {test, expect} = require('@playwright/test');
+    const selected = require('./helper');
+    test("buyer's cart", async ({}, info) => {
+      expect(info.project.name).toBe(selected);
+      expect(process.cwd()).toBe(__dirname);
+    });
+    test('excluded', async () => { throw Error('unselected title'); });
+  `);
+  const decoys = ['suite/cart1.spec.js', 'suite/Cart[1].spec.js'];
+  for (const file of decoys) await writeFile(join(f.project, file), "throw Error('wrong spec selected');");
+  const {result} = await f.start('remote-playwright', {
+    script:'suite/cart[1].spec.js', browser:'selected project', test:"buyer's cart$", reportGranularity:'test',
+  }, [], ['suite/helper.js', ...decoys]);
+  const ended = await result;
+  assert.equal(ended.code, 0, ended.log);
+  const counts = {};
+  for (const row of await f.rows()) {
+    if (row.sample_kind !== 'transaction' || row.outcome !== 'all' || row.label === 'COMBINED') continue;
+    counts[row.label] = (counts[row.label] ?? 0) + row.count;
+  }
+  assert.deepEqual(counts, {"buyer's cart":1});
+  t.diagnostic('bridge-receipt ' + JSON.stringify({
+    engine:'remote-playwright', exit:ended.code, project:'selected project', counts,
+    excluded_files:decoys, worker_alive_after_exit:f.alive(),
+  }));
+});

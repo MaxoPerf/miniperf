@@ -31,7 +31,25 @@ Install pytest-xdist on the Linux worker for parallel runs. [Worker counts and s
 
 The module settings also accept `bridge-url`, `bridge-token` and `remote-os`. Keep tokens out of checked-in files. Use one spelling per setting in each mapping.
 
-The runner uploads the named script under its basename in a unique worker directory. Execution `files` and `scenario.files` accept project-relative files or directories and retain their relative paths. Directory inputs include their contents. Symlinks, special files, escapes and collisions with runner outputs fail preparation. The limits are 16 MiB per file, 64 MiB total, 4,096 entries and 32 directory levels.
+For remote Playwright, use `browser` to select a configured Playwright project and `test` for the native `--grep` title pattern. For example, to run only the checkout test in the desktop project, use this configuration with your bridge URL.
+
+```yaml
+execution:
+  - executor: remote-playwright
+    scenario: checkout
+scenarios:
+  checkout:
+    script: suite/cart.spec.js
+    files: [suite/helper.js] # The spec imports ./helper.
+    browser: desktop        # A project in suite/playwright.config.js
+    test: 'checkout$'
+settings:
+  bridgeUrl: http://127.0.0.1:8000
+```
+
+A Playwright spec inside the project retains its relative path. MiniPerf runs it from its directory, stages adjacent `playwright.config.ts` and `playwright.config.js` files if present, and selects the literal spec path. Declare other imports under `files`. Omit either filter to keep all matching projects or titles. The remote runner sets workers to `concurrency` and repeats each test `concurrency × iterations` times. Both settings default to one and override the project's worker and repeat settings.
+
+Other scripts upload under their basename in a unique worker directory. Execution `files` and `scenario.files` accept project-relative files or directories and retain their relative paths. Directory inputs include their contents. Symlinks, special files, escapes and collisions with runner outputs fail preparation. The limits are 16 MiB per file, 64 MiB total, 4,096 entries and 32 directory levels.
 
 On a lost file response the reader requests the last accepted byte offset again. A poll reads up to 32 ranges with a 1 MiB page and stops after approximately 1 MiB. A zero-length range is the current end of the append-only report. Earlier KPI seconds become eligible for publication when a later native timestamp passes the writer’s lateness allowance. A long pause alone leaves the current second open. The runner retries transient failures of range reads and process-status queries. A process launch is issued once. Stream offsets and completed-case accounting belong to the current CLI process; resuming from a CLI restart or a replaced worker file requires a bridge identity and checkpoint protocol. Each result file is limited to 16 MiB. After the worker exits, the runner allows up to 30 seconds to drain final data and verify the exit status.
 

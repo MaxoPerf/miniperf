@@ -1,12 +1,13 @@
 import {pytestArgs} from './functional/pytest-options.js';
 import { appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { posix, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule, SampleEvent } from '@maxoperf/miniperf-sdk';
 import { createReplayReader } from './replay.js';
 import { Bridge, FileCursor } from './remote/bridge.js';
 import { relativeResource, reserved, uploadResources } from './remote/resources.js';
+import { caseFilePattern } from './functional/playwright-discovery.js';
 import { playwrightOptions } from './functional/playwright-options.js';
 import { CaseJournal, pytestReporter, playwrightReporter } from './remote/cases.js';
 
@@ -35,7 +36,7 @@ function executor(
             ...(id === 'remote-selenium' ? ['runner'] : []),
             ...(id === 'remote-pytest' ? ['additional-args'] : []),
             ...(id === 'remote-playwright'
-              ? ['report-granularity', 'reportGranularity', 'report-exclude-prefix', 'reportExcludePrefix']
+              ? ['browser', 'test', 'report-granularity', 'reportGranularity', 'report-exclude-prefix', 'reportExcludePrefix']
               : []),
           ].includes(k),
       );
@@ -74,7 +75,6 @@ function executor(
       const remoteOS = settings['remote-os'] ?? process.env.REMOTE_OS;
       if (remoteOS !== undefined && (typeof remoteOS !== 'string' || remoteOS.toLowerCase() !== 'linux'))
         throw new Error('Remote native executors require a Linux worker');
-      const scriptName = basename(script);
       const python = id === 'remote-pytest' || id === 'remote-selenium',
         playwright = id === 'remote-playwright',
         jmeter = id === 'remote-jmeter';
@@ -90,7 +90,17 @@ function executor(
         ...(typeof config.scenarioName === 'string' ? { scenarioRef: config.scenarioName } : {}),
         executor: id,
       };
-      const options = playwright ? playwrightOptions(scenario, config) : undefined;
+      const options = playwright ? playwrightOptions(scenario, { ...config, concurrency: config.concurrency ?? 1 }) : undefined;
+      if (options) {
+        if (!options.args.includes('--repeat-each')) options.args.push('--repeat-each', '1');
+        for (const [key, flag] of [['browser', '--project'], ['test', '--grep']] as const) {
+          const value = scenario[key];
+          if (value === undefined) continue;
+          if (typeof value !== 'string' || !value.trim() || /\p{Cc}/u.test(value))
+            throw new Error(`remote-playwright ${key} requires a nonempty string without control characters`);
+          options.args.push(flag + '=' + value);
+        }
+      }
       const reporting = options?.explicit ? options : undefined;
       const journal = new CaseJournal(playwright ? 'playwright-json' : 'junit-xml', identity, reporting);
       const cursor = new FileCursor();
@@ -162,7 +172,7 @@ function executor(
           };
           const upload = (path: string, data: Buffer) => bridge.upload(remote + '/' + path, data, context.signal);
           await mkdir(remote);
-          const directory = await uploadResources(
+          const { directory, scriptName } = await uploadResources(
             project,
             script,
             files,
@@ -175,16 +185,19 @@ function executor(
             throw new Error('remote-junit requires a test JAR or a compiled class directory');
           if (python) await upload('miniperf_cases.py', Buffer.from(pytestReporter));
           if (playwright) await upload('miniperf_cases.cjs', Buffer.from(playwrightReporter(!!reporting)));
-          const working = playwright && directory ? remote + '/' + scriptName : remote;
-          const entry = quote(remote + '/' + scriptName),
+          const path = remote + '/' + scriptName;
+          const working = playwright ? (directory ? path : posix.dirname(path)) : remote;
+          const entry = quote(path),
             report = quote(remote + '/' + reportName);
           let nativeCommand: string;
           if (jmeter) nativeCommand = `jmeter -n -t ${entry} -l ${report} -Jjmeter.save.saveservice.autoflush=true`;
           else if (python)
             nativeCommand = `python -m pytest -p miniperf_cases${selection} ${entry} --junitxml=${report}`;
           else if (playwright) {
+            // Playwright treats bare file arguments as case-insensitive regular expressions.
+            const spec = directory ? '' : quote('/' + caseFilePattern(path) + '/');
             const args = options?.args.map(quote).join(' ') ?? '';
-            nativeCommand = `env PLAYWRIGHT_JSON_OUTPUT_NAME=${report} npx --no-install playwright test ${directory ? '' : entry} --reporter=${quote(remote + '/miniperf_cases.cjs,json')} ${args}`;
+            nativeCommand = `env PLAYWRIGHT_JSON_OUTPUT_NAME=${report} npx --no-install playwright test ${spec} --reporter=${quote(remote + '/miniperf_cases.cjs,json')} ${args}`;
           } else
             nativeCommand = `java -jar ${quote(remote + '/' + scenario['console-jar'])} execute --class-path ${entry} --scan-class-path --reports-dir ${quote(remote)} --disable-ansi-colors`;
           // Record the actual engine exit status for a separate, explicit final verdict.

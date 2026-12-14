@@ -28,6 +28,7 @@ export function failedTransactions(options:ExternalOptions,credentials:unknown[]
   }
   const cases:Transaction[]=[];
   const resources=new Map<string,Map<string,Resource>>();
+  const transactionUrls=new Map<string,Map<string,number>>();
   let final:Promise<void>|undefined;
   let bytes=0;
   let overflow=false;
@@ -37,6 +38,7 @@ export function failedTransactions(options:ExternalOptions,credentials:unknown[]
     overflow=true;
     cases.length=0;
     resources.clear();
+    transactionUrls.clear();
     return false;
   }
   const warn=()=> (options.warning??options.output??console.warn)('Could not write failed_transactions.json');
@@ -53,6 +55,31 @@ export function failedTransactions(options:ExternalOptions,credentials:unknown[]
       }else row.errors.push(failure(message,null,1));
       if(reserve(row))cases.push(row);
       return;
+    }
+    if(event.sampleKind==='transaction' && Array.isArray(event.failedTransactionUrls) &&
+        (event.outcome==='failed_error_code' || event.kind==='replay-unclassified') &&
+        event.error && typeof event.error==='object' && 'code' in event.error && 'message' in event.error){
+      const {code,message}=event.error;
+      if(typeof code==='string' && typeof message==='string' && typeof event.label==='string'){
+        // Match the exact error identity used by the result aggregator. A repeated
+        // URL counts again on the next parent, never twice on this one.
+        const key=JSON.stringify([event.label,code,message].map(redactEvidenceText));
+        let counts=transactionUrls.get(key);
+        const seen=new Set<string>();
+        for(const entry of event.failedTransactionUrls){
+          if(typeof entry!=='string' || !/^https?:\/\/[^\s"'<>]+$/i.test(entry))continue;
+          const url=safe(entry);
+          if(seen.has(url))continue;
+          seen.add(url);
+          if(!counts){
+            if(!reserve(key))return;
+            counts=new Map();
+            transactionUrls.set(key,counts);
+          }
+          if(!counts.has(url) && !reserve([url,1]))return;
+          counts.set(url,(counts.get(url)??0)+1);
+        }
+      }
     }
     if(!Array.isArray(event.failedEmbeddedResources))return;
     const label=safe(event.label);
@@ -76,7 +103,12 @@ export function failedTransactions(options:ExternalOptions,credentials:unknown[]
         const msg=safe(message);
         const asserted=message.includes('AssertionError')?count:assertions.get(JSON.stringify([code,message]))??0;
         if(asserted)row.assertions.push({name:'assert::'+row.label,failureMessage:msg,failures:asserted});
-        if(count>asserted)row.errors.push(failure(msg,safe(code)||null,count-asserted));
+        if(count>asserted){
+          const error=failure(msg,safe(code)||null,count-asserted);
+          const counts=transactionUrls.get(JSON.stringify([label,code,message]));
+          if(counts)error.urls=Object.fromEntries(counts);
+          row.errors.push(error);
+        }
       }
       rows.push(row);
     }

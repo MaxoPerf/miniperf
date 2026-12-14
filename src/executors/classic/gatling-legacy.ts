@@ -1,6 +1,6 @@
 import { stat, writeFile } from 'node:fs/promises';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
-import type { GatlingRequest } from './gatling-log.js';
+import { GatlingTextLog, type GatlingRequest } from './gatling-log.js';
 
 // A source-file launcher lets the same JDK discover and run a simulation.
 // Inspect the input archive only, without initializing unrelated classes.
@@ -70,33 +70,12 @@ export async function legacyArgs(
 export function parseGatling395(data: Buffer): GatlingRequest[] {
   const rows: GatlingRequest[] = [];
   const lines = new TextDecoder('utf-8', { fatal: true }).decode(data).split(/\r?\n/);
-  const header = lines.shift()?.split('\t');
-  if (header?.[0] !== 'RUN' || header.at(-1) !== '3.9.5') throw Error('Expected Gatling 3.9.5 text log');
+  const reader = new GatlingTextLog('3.9.5');
   for (const line of lines) {
     if (!line) continue;
-    const [kind, group, label, from, to, status, ...rest] = line.split('\t');
-    if (kind === 'USER' || kind === 'GROUP') continue;
-    const start = Number(from),
-      end = Number(to);
-    if (
-      kind !== 'REQUEST' ||
-      !label ||
-      !/^\d+$/.test(from) ||
-      !/^\d+$/.test(to) ||
-      !Number.isSafeInteger(start) ||
-      !Number.isSafeInteger(end) ||
-      end < start ||
-      !['OK', 'KO'].includes(status)
-    )
-      throw Error('Invalid Gatling 3.9.5 request record');
-    rows.push({
-      label,
-      groups: group ? group.split(',') : [],
-      timestampMs: end,
-      elapsedMs: end - start,
-      passed: status === 'OK',
-      message: rest.join('\t'),
-    });
+    const row = reader.read(line);
+    if (row) rows.push(row);
   }
+  reader.finish();
   return rows;
 }

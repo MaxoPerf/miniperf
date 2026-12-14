@@ -1,6 +1,6 @@
 import { lstat, open, opendir, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, posix, relative, resolve, sep } from 'node:path';
 import { MAX_FILE } from './bridge.js';
 
 export const reserved = new Set([
@@ -34,8 +34,14 @@ export async function uploadResources(
   mkdir: (path: string) => Promise<void>,
   upload: (path: string, data: Buffer) => Promise<void>,
 ) {
-  const scriptName = basename(script);
+  let scriptName = basename(script);
   if (!relativeResource(scriptName) || reserved.has(scriptName)) throw new Error('Invalid or reserved script name');
+  // The declared helper paths are project-relative. Keep the spec and its
+  // adjacent configs alongside those helpers without uploading the whole suite.
+  if (id === 'remote-playwright' && (await lstat(script)).isFile()) {
+    const path = relative(project, script).split(sep).join('/');
+    if (relativeResource(path)) scriptName = path;
+  }
   const root = await realpath(project);
   const paths = new Map<string, string>();
   let total = 0;
@@ -82,8 +88,8 @@ export async function uploadResources(
       const found = await lstat(config).catch((e) => {
         if (e.code !== 'ENOENT') throw e;
       });
-      if (found) await visit(config, name, false);
+      if (found) await visit(config, posix.join(posix.dirname(scriptName), name), false);
     }
   }
-  return directory;
+  return { directory, scriptName };
 }

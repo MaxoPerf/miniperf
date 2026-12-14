@@ -69,6 +69,42 @@ For mixed Selenium directories, specify `runner` on the execution. Without an ov
 
 For JUnit, pass class or method names with `runItems: ["demo.BookTest#checkout"]`. Select tags with `includeCategories` and `excludeCategories`. Add dependencies with `additionalClasspath`. Source compilation and repeated suites require a JDK. Each iteration finishes before the duration limit is checked. For JVM tests, set `modules.junit.consoleJar`, `modules.testng.testngClasspath` and `modules.testng.testClass` as needed. The same options accept `console-jar`, `testng-classpath` and `test-class`. Class names and paths stay literal.
 
+### Compile a Java suite for one run
+
+Use a JDK with `java`, `javac` and `jar` from the same installation. Put TestNG 7.10.2 and its dependencies on `CLASSPATH` as described in the [TestNG source guide](testng-source.md). Save this class as `src/demo/BookTest.java`.
+
+```java
+package demo;
+
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
+public class BookTest {
+    @Test public void checkout() {
+        Assert.assertEquals(2 * 15, 30);
+    }
+}
+```
+
+Save the following as `books.yaml` and run `miniperf -n books.yaml`. The selection uses the fully qualified class name. Expect a single passing method.
+
+```yaml
+execution:
+  - executor: testng
+    scenario: books
+    iterations: 1
+scenarios:
+  books:
+    script: src  # Directory containing demo/BookTest.java.
+modules:
+  testng:
+    testClass: demo.BookTest
+    workingDir: unit  # Private build directory for this execution.
+    jarName: books.jar
+```
+
+Source compilation normally uses `classes/compiled.jar` under a temporary run directory. Both JUnit and TestNG accept `workingDir` and `jarName` (also `working-dir` and `jar-name`). Give each a single name without path separators. The archive is temporary and the next compilation builds a fresh copy. Selecting a source class rebuilds it even when an older class file sits beside it. To use precompiled bytecode, point the scenario at a JAR or a directory containing only compiled classes. Keep your tests outside the runner helper names `MiniPerfJUnit` and `io.miniperf.testng.SuiteRunner`.
+
 For a bridge project, the executor names are `remote-jmeter`, `remote-selenium`, `remote-junit`, `remote-pytest` and `remote-playwright`. Loopback protocol fixtures exercised the bridge contract. Live provider qualification is open. [Bridge setup and accepted input modes](remote.md)
 
 Use the same result filter across engines. Unknown outcomes can still have measured latency. A case with known failure and missing duration can still affect a failure criterion. Choosing the passed population keeps only measurements whose outcome has been established. [Result semantics](results.md) · [Functional input and output details](functional-capabilities.json) · [Which workloads can grow and drain](live-control.md) · [Native tool installation](native-tools.md)
@@ -308,6 +344,40 @@ ApacheBench uses the first request and requires GET. Keep-alive defaults to enab
 ## Share a target across generated requests
 
 For a portable JMeter, k6 or Locust request list, set `default-address` on the scenario to a lowercase HTTP or HTTPS origin with an optional port, such as `https://library.example:8443`. Leave off the trailing slash. Use paths like `/api/books` or absolute URLs on that same origin. Omit the setting for standalone absolute URLs and for portable script scenarios. See the [URL rules and loopback example](journeys.md#share-an-origin-across-requests).
+
+## Set HTTP defaults and upload files with JMeter
+
+For a local generated workload, save a small text file named `note.txt` beside `upload.yaml`. Use a local test server that accepts a multipart POST at `/upload` and a raw PUT at `/note`. Run `miniperf -n upload.yaml`.
+
+```yaml
+execution:
+  - executor: jmeter
+    scenario: upload
+    iterations: 1
+scenarios:
+  upload:
+    defaultAddress: http://127.0.0.1:8080
+    httpDefaults: standard
+    retrieveResources: false  # Keep traffic to the two authored requests.
+    requests:
+      - url: /upload
+        method: POST
+        body: { title: Forest }
+        uploadFiles:
+          - { param: attachment, path: note.txt, mimeType: text/plain }
+      - url: /note
+        method: PUT
+        headers: { Content-Type: text/plain }
+        bodyFile: note.txt
+```
+
+The standard profile enables the cache, cookie and DNS managers, with 30-second connect and response timeouts. Cache resets each iteration. Each thread retains its cookies. The DNS manager sets the JMeter JVM's `sun.net.inetaddr.ttl` to zero. Disable managers independently with `storeCache`, `storeCookie` and `useDnsCacheMgr` on the root scenario. Without the profile, the managers remain off unless enabled individually.
+
+**Check resource destinations before enabling this profile.** Standard mode also fetches embedded resources with four concurrent downloads. A page can link to other hosts. Use `retrieveResources: false` to disable these requests or set `retrieveResourcesRegex` to filter URLs and `concurrentPoolSize` to adjust the pool. In standard mode included HTTP scenarios inherit these options, `timeout` and `contentEncoding`. Local values take precedence. Individual requests can override timeout and character encoding.
+
+A POST accepts multiple named files and optional form fields. A PUT uses the first upload as the raw entity and ignores its parameter name and any remaining files. Supply `mimeType` for the exact media type. Common extensions have built-in defaults and unknown extensions use `application/octet-stream`. A nonempty upload list takes precedence over `bodyFile`. Without uploads an inline body takes precedence, including an empty string. GET ignores `bodyFile`. POST, PUT, PATCH and DELETE stream the original file bytes.
+
+Use literal local file paths. Relative paths resolve from the project directory and configuration search paths. Upload only files you intend to send. These options apply to generated JMeter HTTP workloads. They do not add local file uploads to managed portable projects.
 
 ## Check generated JMeter responses
 
@@ -638,7 +708,7 @@ Expect one passed request taking 40 ms and zero transactions. Check the count on
 
 | Explicit `dataFormat` | Completed input | `inspect` tier |
 | --- | --- | --- |
-| `gatling-binary` | Gatling 3.13 binary `simulation.log` with request records. Failures lack a reliable category. | `request` |
+| `gatling-binary` | Gatling 3.13 and 3.14 binary `simulation.log` with request records. Failures lack a reliable category. | `request` |
 | `grinder-log` | One worker’s CSV `-data.log` with `Test`, `Start time (ms since Epoch)`, `Test time` and `Errors`. Labels use the test number. | `transaction` |
 | `locust-requests` | MiniPerf’s local Locust listener `samples.jsonl`. Exchange records add no samples. Worker summaries lack individual timings. | `request` |
 | `tsung-log` | HTTP protocol `.dump` with 13 semicolon-separated fields per newline-terminated record. Interval statistics in `tsung.log` lack these records. | `request` |
@@ -676,7 +746,7 @@ Run `miniperf inspect --formats --json` and look under `producers` for the same 
 | `apiritif` | `iterations.ldjson`, `junit.xml` | `apiritif-ldjson`, `junit-xml` | Use the iteration stream for generated tests. Wrapper XML loses iteration detail. |
 | `external` | `stdout.log`, `stderr.log` | No direct reader | Use a report in a known format. Exit status cannot establish per-request outcomes. |
 | `external-results-loader` | `manifest JSON`, `functional LDJSON` | `manifest-v1`, `functional-ldjson` | Input formats. A manifest combines completed worker reports. |
-| `gatling` | `simulation.log` | `gatling-text`, `gatling-binary` | Use text for 3.9.5 and binary for 3.13. Group summaries are not additional requests. |
+| `gatling` | `simulation.log` | `gatling-text`, `gatling-binary` | Use text for 3.3–3.12 and binary for 3.13–3.14. Use matching host byte order for binary UTF-16. Text replay preserves 3.10 requests without assuming connection times. Group summaries are not additional requests. |
 | `grinder` | `*-data.log` | `grinder-log` | Without sibling label logs, names fall back to Test N. |
 | `jmeter` | `samples.jtl` | `jmeter-csv`, `jmeter-xml` | Check the content. Missing assertion evidence can leave CSV failures unclassified. |
 | `journey` | `maxoperf-kpis.ldjson`, `maxoperf-errors.ldjson` | `miniperf-ldjson` | Host aggregates only. Use errorsFile for the error stream. Raw SDK events and AI traces are separate. |

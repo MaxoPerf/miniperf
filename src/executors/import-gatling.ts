@@ -8,7 +8,7 @@ function safeText(value: string): string {
 }
 
 /**
- * Read one finished Gatling 3.13 simulation.log. The live decoder validates
+ * Read one finished Gatling 3.13 or 3.14 simulation.log. The live decoder validates
  * the complete bounded file before any observation reaches aggregation.
  * Binary records have neither a generated-simulation marker nor a reliable
  * failure category, so use the same semantics as authored native requests.

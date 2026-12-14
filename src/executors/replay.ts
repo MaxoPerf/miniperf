@@ -1,3 +1,4 @@
+import { GatlingTextLog } from './classic/gatling-log.js';
 import {isRemoteFormat} from './import-remote.js';
 import {createNativeImport,detectedReaders,nativeReportFormats} from './import-snapshot.js';
 import {functionalReplay} from './functional/replay.js';
@@ -64,7 +65,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
   if(typeof config.scenarioId !== 'string' || !config.scenarioId) throw new Error('Replay requires scenarioId');
   const project=typeof config.projectDir === 'string'?config.projectDir:process.cwd();
   const scenarioId=config.scenarioId, scenarioRef=typeof config.scenarioName==='string'?config.scenarioName:undefined;
-  let path:string|undefined, identity='', offset=0, pending='', format:Format|undefined, header:string[]|undefined, decoder=new StringDecoder('utf8'), seen=0, lastChange=Date.now(), gatlingLegacy=false, paused=false, paceMs=0;
+  let path:string|undefined, identity='', offset=0, pending='', format:Format|undefined, header:string[]|undefined, decoder=new StringDecoder('utf8'), seen=0, lastChange=Date.now(), gatling=new GatlingTextLog(), paused=false, paceMs=0;
   // JMeter's allThreads is a JVM-wide gauge. Labels and thread groups on the
   // same source share it; independently registered files and named engines do not.
   const selectedFormat=config['data-format']??scenario['data-format'];
@@ -114,7 +115,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
     const trimmed=first.trimStart();
     if(trimmed.startsWith('<?xml')||trimmed.startsWith('<testResults'))return 'xml';
     if(first.startsWith('starttime\tseconds\tctime\tdtime\tttime\twait'))return 'ab';
-    if(first.startsWith('RUN\t')||first.includes('\tRUN\t'))return 'gatling';
+    if(first.startsWith('RUN\t')||first.startsWith('ASSERTION\t'))return 'gatling';
     if(trimmed.startsWith('{'))return jsonFormat(first);
     if(first.startsWith('metric_name,') && ['timestamp','metric_value'].every(k=>splitCsv(first).includes(k)))return 'k6-csv';
     if(/timestamp/i.test(first)&&/elapsed/i.test(first))return 'csv';
@@ -195,39 +196,17 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
     }
     if(format==='ab') {if(!header){header=[];return;} const f=line.split('\t'); if(f.length<6)throw new Error('Invalid AB row');await send(ctx,event(numeric(f[1],'seconds')*1000,'N/A',numeric(f[4],'duration'),'unknown',{connectMs:numeric(f[2],'connect'),latencyMs:numeric(f[5],'latency')}));return;}
     if (format === 'gatling') {
-      const fields = line.split('\t');
-      if (fields[0] === 'RUN') {
-        const version = fields.at(-1) ?? '';
-        const match = /^(\d+)\.(\d+)/.exec(version);
-        if (!match) throw new Error('Unknown Gatling log version');
-        const major = Number(match[1]), minor = Number(match[2]);
-        gatlingLegacy = major < 3 || (major === 3 && minor < 4);
-        // The text reader recognizes these v3 layouts and includes their requests in avg-ct.
-        // Version 3.10 has no layout in the reference reader.
-        countOmittedConnect = externalReplayCriteria && /^3\.\d+(?:\.\d+)?$/.test(version) && minor >= 1 && minor !== 10;
-        return;
-      }
-      // GROUP records summarize their child requests. Only REQUEST rows count.
-      if (fields[0] !== 'REQUEST') return;
-      const request = gatlingLegacy ? fields.slice(2) : fields.slice(1);
-      if (request.length < 5) throw new Error('Invalid Gatling request');
-      const [group, label, from, to, status, message = 'request failed'] = request;
-      if (!label || (status !== 'OK' && status !== 'KO')) throw new Error('Invalid Gatling request');
-      const groups = group ? group.split(',', 100001) : [];
-      if (groups.length > 100000) throw new Error('Invalid Gatling group count');
-      const start = numeric(from,'start'), end = numeric(to,'end');
-      if (end < start) throw new Error('Invalid Gatling request duration');
-      const failed = status !== 'OK';
+      const row = gatling.read(line);
+      if (!row) return;
+      const message = row.message || 'request failed';
       const code = /\b(?:found|actually)\s+(\d{3})\b/i.exec(message)?.[1];
-      const sample = event(end,gatlingText(label),end-start,failed ? 'unknown' : 'passed',{
-        groups: groups.map(gatlingText),
-        ...(failed && {
+      const sample = event(row.timestampMs,gatlingText(row.label),row.elapsedMs,row.passed ? 'passed' : 'unknown',{
+        groups: row.groups.map(gatlingText),
+        ...(!row.passed && {
           failureObserved:true, error:{code:code ?? 'N/A',message:gatlingText(message)}, ...(code ? {responseCode:code} : {}),
         }),
       });
-      if (countOmittedConnect && /^\d+$/.test(from) && /^\d+$/.test(to) && (status === 'OK' || status === 'KO')) {
-        omittedReplayConnect.add(sample);
-      }
+      if (externalReplayCriteria && gatling.countOmittedConnect) omittedReplayConnect.add(sample);
       await send(ctx,sample);
       return;
     }
@@ -249,6 +228,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
         const exchange=capture ? jmeterFailedExchange(sample) : undefined;
         if (exchange && !exchange.label) exchange.label='N/A';
         await send(ctx,event(sample.timestampMs,sample.label || 'N/A',sample.elapsedMs,failed?(assertion?'failed_assertion':'unknown'):'passed',{
+          ...(sample.failedTransactionUrls && {failedTransactionUrls:sample.failedTransactionUrls}),
           ...(sample.failedEmbeddedResources && {failedEmbeddedResources:sample.failedEmbeddedResources}),
           ...(failed && {failureObserved:true,error:{code:sample.code,message:sample.replayFailure ?? sample.message ?? 'unknown error'}}),
           ...(sample.code && {responseCode:sample.code}),...(exchange && {evidenceAvailability:'available'}),
@@ -276,6 +256,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       }
     }
     if(final&&pending.trim()){const line=pending.replace(/\r$/,'');pending='';await processRecord(line,ctx);}
+    if(final && format==='gatling') gatling.finish();
     if(k6Format()) await flushK6(ctx,final);
   }
   return {
@@ -328,7 +309,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
           await drain(ctx,true);
         } else if(format==='k6-csv') await flushK6(ctx,true);
         if(k6Format()) k6=new K6Results();
-        offset=0;pending='';format=undefined;xml=undefined;header=undefined;countOmittedConnect=false;gatlingLegacy=false;decoder=new StringDecoder('utf8');
+        offset=0;pending='';format=undefined;xml=undefined;header=undefined;countOmittedConnect=false;gatling=new GatlingTextLog();decoder=new StringDecoder('utf8');
       }
       identity=id;
       if(st.size>offset){lastChange=Date.now(); const handle=await open(path,'r');try {const buffer=Buffer.alloc(65536);while(offset<st.size){if(ctx.signal.aborted)throw ctx.signal.reason??new Error('Replay aborted');const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,st.size-offset),offset);if(!bytesRead)break;offset+=bytesRead;pending+=decoder.write(buffer.subarray(0,bytesRead));if(Buffer.byteLength(pending)>MAX_PENDING)throw new Error('Replay buffer limit exceeded');await drain(ctx,false,final);if(firstChunkOnly)break;}}finally{await handle.close();}}

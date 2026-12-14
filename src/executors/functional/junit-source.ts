@@ -1,6 +1,7 @@
+import {javaArchive, jdkTool, checkJavaHelper} from './java-archive.js';
 import {execFile} from 'node:child_process';
 import {lstat, mkdir, readFile, readdir, writeFile} from 'node:fs/promises';
-import {basename, delimiter, dirname, join, resolve, sep} from 'node:path';
+import {basename, delimiter, join, resolve, sep} from 'node:path';
 import {promisify} from 'node:util';
 import {durationMs} from '../../plan.js';
 import {readJUnitCases, type FunctionalCase} from './readers.js';
@@ -140,7 +141,7 @@ export async function prepareJunit(dir:string, script:string, cwd:string, java:s
     const info=await lstat(dep);
     if (!info.isFile()&&!info.isDirectory()) throw Error('Invalid JUnit dependency');
   }
-  const javac=dirname(java)==='.'?'javac':join(dirname(java),process.platform==='win32'?'javac.exe':'javac');
+  const javac=jdkTool(java,cwd,'javac');
   async function build(files:string[], output:string, cp:string[], version:string) {
     await mkdir(output);
     try {
@@ -157,7 +158,9 @@ export async function prepareJunit(dir:string, script:string, cwd:string, java:s
   if (input.isDirectory()) {
     const files=await tree(entry,signal);
     // Existing compiled projects may keep the original sources beside bytecode.
-    if (files.compiled) roots.push(entry);
+    // Selecting a source class or requesting an archive must never run stale sibling bytecode.
+    const rebuild=files.sources.length && (settings.testClass!==undefined || settings['jar-name']!==undefined || settings['working-dir']!==undefined);
+    if (files.compiled && !rebuild) roots.push(entry);
     else {
       sources=files.sources;
       roots.push(...files.jars.filter(file=>file!==jar).map(path));
@@ -174,9 +177,9 @@ export async function prepareJunit(dir:string, script:string, cwd:string, java:s
     }
   }
   if (sources.length) {
-    const classes=join(dir,'classes');
-    await build(sources,classes,[jar,...roots,...deps],target);
-    roots.unshift(classes);
+    const suite=javaArchive(dir,settings);
+    await build(sources,suite.classes,[jar,...roots,...deps],target);
+    roots.unshift(...await suite.pack(java,cwd,signal));
   }
   if (!roots.length) throw Error('JUnit requires Java sources, compiled classes or a JAR');
   if (!selectors.length) {
@@ -190,6 +193,7 @@ export async function prepareJunit(dir:string, script:string, cwd:string, java:s
   const repeated=iterations>1 || (iterations===0 && hold>0);
   let args=[...properties,'-jar',jar,...consoleArgs];
   if (repeated) {
+    for (const root of roots) await checkJavaHelper(root,'MiniPerfJUnit',signal);
     const source=join(dir,'MiniPerfJUnit.java'), helper=join(dir,'runner');
     await writeFile(source,repeat);
     await build([source],helper,[jar],'1.8');

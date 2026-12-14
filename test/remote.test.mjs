@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { remoteExecutors } from '../dist/executors/remote.js';
@@ -156,4 +156,42 @@ test('CLI resolves bridge scope in order and refuses missing or failed discovery
       });
     assert.deepEqual(calls,levels.slice(0,offset+1).map(level=>'/'+level+'/info'));
   }
+});
+
+test('remote Playwright startup preserves the suite layout and selects exactly one spec, project and title', async t => {
+  const fixture = await serverFixture(), dir = await mkdtemp(join(tmpdir(), 'remote-playwright-'));
+  t.after(() => new Promise(resolve => fixture.server.close(resolve)));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  await mkdir(join(dir, 'suite'));
+  const spec = 'suite/cart[1].spec.js';
+  const files = ['suite/helper.js', 'suite/playwright.config.js', 'suite/playwright.config.ts'];
+  for (const file of [...files, 'suite/unlisted.js']) await writeFile(join(dir, file), 'module.exports = {}');
+  await writeFile(join(dir, spec), "require('./helper');");
+  const scenario = {script:spec, browser:'selected project', test:"buyer's cart$", files:[files[0]]};
+  const context = ctx([]);
+  const create = scenario => remoteExecutors['remote-playwright'].create({
+    scenario, scenarioId, projectDir:dir, moduleSettings:{'bridge-url':fixture.url},
+  }, context);
+  for (const invalid of [{browser:[]}, {test:'  '}, {browser:'a\nb'}, {test:null}])
+    assert.throws(() => create({...scenario, ...invalid}), /requires a nonempty string/);
+  assert.deepEqual(fixture.calls, []);
+  const instance = create(scenario);
+  t.after(() => instance.postProcess(context));
+  await instance.prepare(context);
+  await instance.startup(context);
+  assert.equal(await instance.check(context), true);
+  const commands = fixture.calls.filter(c => c.path === '/command').map(c => JSON.parse(c.body));
+  const launch = commands.find(c => c.command.startsWith('sh '));
+  const root = launch.workingDir;
+  assert.match(root, /^\/fixture\/miniperf-[a-f0-9-]+$/);
+  assert.equal(launch.command, "sh '" + root + "/run.sh'");
+  assert.ok(commands.some(c => c.command === 'ps -p 42 -o pid=' && c.workingDir === root));
+  const uploads = fixture.calls.filter(c => c.path === '/upload');
+  assert.deepEqual(uploads.map(c => c.params.path).sort(),
+    [spec,...files,'miniperf_cases.cjs','run.sh'].map(file => root + '/' + file).sort());
+  const wrapper = uploads.find(c => c.params.path.endsWith('/run.sh')).body;
+  assert.ok(wrapper.includes("cd '" + root + "/suite' || exit 1"));
+  assert.ok(wrapper.includes("playwright test '/^" + root + "/suite/cart\\[1\\]\\.spec\\.js$/'"));
+  assert.ok(wrapper.includes("'--project=selected project' '--grep=buyer'\\''s cart$'"));
+  assert.ok(wrapper.includes("'--workers' '1' '--repeat-each' '1'"));
 });

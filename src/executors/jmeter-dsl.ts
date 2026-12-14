@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { extname, resolve } from 'node:path';
 import {workloadJmeterRequest,workloadJmeterAssertion,workloadTransaction} from '../workload-keys.js';
 import {YamlKeyConflict} from '../yaml-spelling.js';
 import {jmeterProtocolHandlers} from '../builtin-modules.js';
@@ -178,17 +178,21 @@ export function jmeterRequestTree(scenario: Obj, catalog: Obj = {}, options: Jme
   const name = Object.keys(catalog).find(key => catalog[key] === scenario);
   const initial = scenario.variables === undefined ? '' : element('Arguments','ArgumentsPanel','Variables',variableArguments(scenario.variables));
   // Session managers belong to the thread group. Included scenarios cannot replace them.
-  const {'store-cache':cache, 'store-cookie':cookies, 'use-dns-cache-mgr':dns, ...root} = scenario;
-  if (scenario.protocol !== undefined && scenario.protocol !== 'http' && [cache,cookies,dns].some(v=>v !== undefined))
+  const {'store-cache':cache, 'store-cookie':cookies, 'use-dns-cache-mgr':dns, 'http-defaults':profile, ...root} = scenario;
+  if (profile !== undefined && profile !== 'standard') throw new Error('JMeter http-defaults must be standard');
+  const standard=profile==='standard';
+  if (scenario.protocol !== undefined && scenario.protocol !== 'http' && [cache,cookies,dns,profile].some(v=>v !== undefined))
     throw new Error('Session managers require an HTTP scenario');
   let managers = '';
-  if (flag(cache,false,'store-cache')) managers += element('CacheManager','CacheManagerGui','Cache',
+  if (flag(cache,standard,'store-cache')) managers += element('CacheManager','CacheManagerGui','Cache',
     bool('clearEachIteration',true) + bool('useExpires',true));
-  if (flag(cookies,false,'store-cookie')) managers += element('CookieManager','CookiePanel','Cookies',
+  if (flag(cookies,standard,'store-cookie')) managers += element('CookieManager','CookiePanel','Cookies',
     bool('CookieManager.clearEachIteration',false) + prop('CookieManager.implementation','org.apache.jmeter.protocol.http.control.HC4CookieHandler'));
-  if (flag(dns,false,'use-dns-cache-mgr')) managers += element('DNSCacheManager','DNSCachePanel','DNS',
+  if (flag(dns,standard,'use-dns-cache-mgr')) managers += element('DNSCacheManager','DNSCachePanel','DNS',
     '<collectionProp name="DNSCacheManager.servers"/>' + bool('DNSCacheManager.clearEachIteration',false) + bool('DNSCacheManager.isCustomResolver',false));
-  return initial + managers + scenarioTree(root, catalog, name ? [name] : [], scenario.headers, undefined, options);
+  // Existing projects opt in to embedded requests and persistent HTTP state.
+  const defaults = standard ? {timeout:'30s','retrieve-resources':true,...root} : root;
+  return initial + managers + scenarioTree(defaults, catalog, name ? [name] : [], scenario.headers, undefined, options, standard);
 }
 
 export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inputs: JmeterCsvInputs & Pick<JmeterTreeOptions,"protocolHandlers"|"mqttMinimumChecks"|"requireGrpcDescriptor"> & {protocolArtifactsDir?: string}) {
@@ -212,22 +216,68 @@ export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inpu
   return sources.length ? xml.replace(/<\?miniperf-csv (\d+)\?>/g,(_,i:string)=>dataSets[Number(i)]!) : xml;
 }
 
-// JMeter streams an unnamed file as the complete POST entity. Inlining its
-// contents here would decode binary bytes and expand literal JMeter expressions.
-function bodyUpload(file:unknown, method:string, options:JmeterTreeOptions):string {
-  if (method !== 'POST') throw new Error('JMeter body-file requires POST');
+// Keep file bytes out of XML. JMeter streams a single unnamed file verbatim,
+// while named files become multipart form parts.
+function localFile(file:unknown, field:string, options:JmeterTreeOptions):string {
   if (typeof file !== 'string' || !file || /[\x00-\x1f]|\$\{/.test(file))
-    throw new Error('JMeter body-file requires a literal local path');
+    throw new Error(`JMeter ${field} requires a literal local path`);
   for (const dir of [options.projectDir ?? process.cwd(),...options.fileSearchPaths ?? []]) {
     const path = resolve(dir,file);
     const stat = statSync(path,{throwIfNoEntry:false});
     if (!stat) continue;
     if (!stat.isFile() || /[\x00-\x1f]|\$\{/.test(path)) break;
-    return '<elementProp name="HTTPsampler.Files" elementType="HTTPFileArgs"><collectionProp name="HTTPFileArgs.files">'
-      + '<elementProp name="" elementType="HTTPFileArg">' + prop('File.path',path) + prop('File.paramname','')
-      + prop('File.mimetype','') + '</elementProp></collectionProp></elementProp>';
+    return path;
   }
-  throw new Error('JMeter body-file requires an existing regular file');
+  throw new Error(`JMeter ${field} requires an existing regular file`);
+}
+
+const mimeTypes = new Map(Object.entries({
+  '.txt':'text/plain','.csv':'text/csv','.json':'application/json','.pdf':'application/pdf',
+  '.png':'image/png','.gif':'image/gif','.jpg':'image/jpeg','.jpeg':'image/jpeg',
+  '.zip':'application/zip','.xml':'application/xml','.html':'text/html','.svg':'image/svg+xml',
+}));
+
+function fileArguments(method:string, body:unknown, file:unknown, uploads:unknown, options:JmeterTreeOptions):string {
+  const part=(path:string,param:string,mime:string)=>'<elementProp name="" elementType="HTTPFileArg">'
+    + prop('File.path',path) + prop('File.paramname',param) + prop('File.mimetype',mime) + '</elementProp>';
+  let items:string;
+  if (uploads!==undefined && !Array.isArray(uploads)) throw new Error('JMeter upload-files must be a list');
+  if (uploads?.length) {
+    if (method!=='POST' && method!=='PUT') throw new Error('JMeter upload-files requires POST or PUT');
+    if (body!=null && !(method==='POST' && isObject(body)))
+      throw new Error('JMeter upload-files can only be combined with POST form fields');
+    // PUT is a raw entity. Only its first file is selected or opened.
+    items=(method==='PUT' ? uploads.slice(0,1) : uploads).map(item=>{
+      if (!isObject(item)) throw new Error('JMeter upload-files requires file mappings');
+      only(item,['param','path','mime-type'],'upload-files');
+      const path=localFile(item.path,'upload-files',options);
+      const param=method==='POST' ? text(item.param,'upload-files param') : '';
+      if (/[\x00-\x1f\x7f"\\]|\$\{/.test(param)) throw new Error('Invalid upload-files param');
+      const mime=item['mime-type']===undefined ? mimeTypes.get(extname(path).toLowerCase()) ?? 'application/octet-stream' : item['mime-type'];
+      if (typeof mime!=='string' || !/^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/.test(mime))
+        throw new Error('Invalid upload-files mime-type');
+      return part(path,param,mime);
+    }).join('');
+  } else {
+    if (body!=null || file===undefined || method==='GET') return '';
+    if (!['POST','PUT','PATCH','DELETE'].includes(method)) throw new Error('JMeter body-file requires an HTTP entity method');
+    items=part(localFile(file,'body-file',options),'','');
+  }
+  return '<elementProp name="HTTPsampler.Files" elementType="HTTPFileArgs"><collectionProp name="HTTPFileArgs.files">'
+    + items + '</collectionProp></elementProp>';
+}
+
+const defaultKeys=['timeout','content-encoding','retrieve-resources','retrieve-resources-regex','concurrent-pool-size'];
+function embeddedResources(scenario:Obj):string {
+  const retrieve=flag(scenario['retrieve-resources'],false,'retrieve-resources');
+  const pool=scenario['concurrent-pool-size']===undefined ? 4 : scenario['concurrent-pool-size'];
+  if (typeof pool!=='number' || !Number.isSafeInteger(pool) || pool<1 || pool>2147483647)
+    throw new Error('JMeter concurrent-pool-size must be a positive integer');
+  const filter=scenario['retrieve-resources-regex'];
+  if (filter!==undefined && typeof filter!=='string') throw new Error('JMeter retrieve-resources-regex must be a string');
+  if (!retrieve) return scenario['retrieve-resources']===false ? bool('HTTPSampler.image_parser',false) : '';
+  return bool('HTTPSampler.image_parser',true) + bool('HTTPSampler.concurrentDwn',true)
+    + prop('HTTPSampler.concurrentPool',pool) + (filter ? prop('HTTPSampler.embedded_url_re',filter) : '');
 }
 
 function formArguments(body:Obj):string {
@@ -240,12 +290,13 @@ function formArguments(body:Obj):string {
   }).join('').replace(/\r/g,'&#13;');
 }
 
-function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown, options: JmeterTreeOptions): string {
+function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown, options: JmeterTreeOptions, inheritDefaults:boolean): string {
   const grpc=scenario.protocol === 'grpc';
-  only(scenario,[...(grpc ? grpcDefaults : []),...(scenario.protocol === 'rte' ? ['rte-protocol','rte-server','rte-config'] : []),...(Object.hasOwn(jmeterProtocolHandlers,String(scenario.protocol)) ? ['protocol'] : []),...(scenario.protocol === undefined || scenario.protocol === 'http' ? ['keepalive','timeout','retrieve-resources'] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
+  only(scenario,[...(grpc ? grpcDefaults : []),...(scenario.protocol === 'rte' ? ['rte-protocol','rte-server','rte-config'] : []),...(Object.hasOwn(jmeterProtocolHandlers,String(scenario.protocol)) ? ['protocol'] : []),...(scenario.protocol === undefined || scenario.protocol === 'http' ? ['keepalive',...defaultKeys] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
   if (!Array.isArray(scenario.requests) || !scenario.requests.length) throw new Error('Generated scenario requires requests');
   // The selected scenario initializes variables and global headers for this thread group.
   // Includes have their own sampler defaults and share the thread's current variables.
+  const resources=embeddedResources(scenario);
   const address = scenario['default-address'] ?? inheritedAddress;
   const parseRequest = parseHttpRequest({'default-address':address, headers:rootHeaders});
   const parentSamples = flag(scenario['force-parent-sample'],false,'force-parent-sample');
@@ -271,7 +322,7 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
       if (redirects !== undefined) throw new Error('follow-redirects is unsupported for gRPC');
       return grpcSampler(leaf,scenario,options,children);
     }
-    const {keepalive, timeout, assert, protocol:handler, 'body-file':bodyFile, body, ...http}=leaf;
+    const {keepalive, timeout, assert, protocol:handler, 'body-file':bodyFile,'upload-files':uploads,'content-encoding':charset,body, ...http}=leaf;
     if (handler !== undefined && handler !== 'http' && handler !== 'https')
       throw new Error('JMeter HTTP request protocol must be http or https');
     const form = isObject(body) ? body : undefined;
@@ -285,17 +336,21 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
     const url = new URL(request.url);
     const restore = (value:string) => value.replace(new RegExp(marker+'(\\d+)z','g'), (_,i:string) => variables[Number(i)]!);
     if (handler === 'https' && url.protocol !== 'https:') throw new Error('JMeter https protocol requires an HTTPS URL');
-    const upload = body == null && bodyFile !== undefined ? bodyUpload(bodyFile,request.method,options) : '';
+    const upload=fileArguments(request.method,body,bodyFile,uploads,options);
+    const inherited=charset===undefined ? scenario['content-encoding'] : charset;
+    const encoding=inherited===undefined && form ? 'UTF-8' : inherited;
+    if (encoding!==undefined && (typeof encoding!=='string' || !/^[a-zA-Z0-9][a-zA-Z0-9+._:-]*$/.test(encoding)))
+      throw new Error('JMeter content-encoding must be a charset name');
     const arg = form ? formArguments(form) : request.body === undefined ? '' : `<elementProp name="" elementType="HTTPArgument">${bool('HTTPArgument.always_encode',false)}${prop('Argument.value',request.body)}${prop('Argument.metadata','=')}</elementProp>`;
     const timeoutMs=timeout===undefined && scenario.timeout===undefined ? undefined : Math.floor(durationMs(timeout ?? scenario.timeout));
     const props = `<elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments">${arg}</collectionProp></elementProp>`
-      + upload + (form ? prop('HTTPSampler.contentEncoding','UTF-8') : '')
+      + upload + (encoding ? prop('HTTPSampler.contentEncoding',encoding) : '')
       + (request.body === undefined ? '' : bool('HTTPSampler.postBodyRaw',true))
       + prop('HTTPSampler.domain',restore(url.hostname)) + prop('HTTPSampler.port',url.port) + prop('HTTPSampler.protocol',url.protocol.slice(0,-1))
       + prop('HTTPSampler.path',restore(url.pathname + url.search)) + prop('HTTPSampler.method',request.method)
       + bool('HTTPSampler.follow_redirects',flag(redirects,followRedirects,'follow-redirects'))
       + bool('HTTPSampler.use_keepalive',flag(keepalive ?? scenario.keepalive,true,'keepalive'))
-      + (scenario['retrieve-resources']===undefined ? '' : bool('HTTPSampler.image_parser',flag(scenario['retrieve-resources'],false,'retrieve-resources')))
+      + resources
       + (timeoutMs===undefined ? '' : prop('HTTPSampler.connect_timeout',timeoutMs)+prop('HTTPSampler.response_timeout',timeoutMs));
     const headers = Object.entries(request.headers).map(([name,value]) =>
       `<elementProp name="" elementType="Header">${prop('Header.name',name)}${prop('Header.value',value)}</elementProp>`).join('');
@@ -331,8 +386,11 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
         const target = text(request['include-scenario'],'include-scenario');
         if (ancestry.includes(target)) throw new Error('Recursive JMeter include-scenario: ' + [...ancestry,target].join(' -> '));
         if (!Object.hasOwn(catalog,target)) throw new Error(`Unknown JMeter include-scenario: ${target}`);
-        const child = mapping(catalog[target],`scenarios.${target}`);
-        return element('GenericController','LogicControllerGui',target,'',scenarioTree(child,catalog,[...ancestry,target],rootHeaders,address,options));
+        const child = {...mapping(catalog[target],`scenarios.${target}`)};
+        if (inheritDefaults && (child.protocol===undefined || child.protocol==='http')) {
+          for (const key of defaultKeys) if (scenario[key]!==undefined && !Object.hasOwn(child,key)) child[key]=scenario[key];
+        }
+        return element('GenericController','LogicControllerGui',target,'',scenarioTree(child,catalog,[...ancestry,target],rootHeaders,address,options,inheritDefaults));
       }
       if ('set-variables' in request) {
         only(request,['set-variables'],'set-variables');

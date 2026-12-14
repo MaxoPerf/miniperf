@@ -1,3 +1,4 @@
+import {javaArchive, jdkTool, checkJavaHelper} from './java-archive.js';
 import {execFile} from 'node:child_process';
 import {mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile} from 'node:fs/promises';
 import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
@@ -64,11 +65,12 @@ public class SuiteRunner implements ITestListener, IConfigurationListener {
     }
 }`;
 
-async function listFiles(root:string, suffix:string):Promise<string[]> {
+async function listFiles(root:string, suffix:string, signal:AbortSignal):Promise<string[]> {
+  signal.throwIfAborted();
   const result:string[] = [];
   for (const entry of await readdir(root,{withFileTypes:true})) {
     const path = join(root,entry.name);
-    if (entry.isDirectory()) result.push(...await listFiles(path,suffix));
+    if (entry.isDirectory()) result.push(...await listFiles(path,suffix,signal));
     else if (entry.isFile() && entry.name.endsWith(suffix)) result.push(path);
   }
   return result.sort();
@@ -158,7 +160,7 @@ async function nativeCases(report:string):Promise<FunctionalCase[]> {
 }
 
 export async function prepareTestng(dir:string, script:string, cwd:string, java:string,
-  settings:Record<string,unknown>, scenario:Record<string,unknown>, load:Record<string,unknown>, signal:AbortSignal) {
+  settings:Record<string,unknown>, scenario:Record<string,unknown>, load:Record<string,unknown>, signal:AbortSignal, allowDirectClass=false) {
   const iterations = load.iterations ?? 0;
   if (typeof iterations !== 'number' || !Number.isSafeInteger(iterations) || iterations < 0) throw new Error('Invalid TestNG iteration count');
   const hold = Math.ceil(durationMs(load['hold-for']));
@@ -171,23 +173,36 @@ export async function prepareTestng(dir:string, script:string, cwd:string, java:
   const deps = [...entries,...additionalClasspath(settings['additional-classpath']),...additionalClasspath(scenario['additional-classpath'])];
   if (!deps.length) throw new Error('Provide TestNG and its dependencies on CLASSPATH or in additional-classpath');
   const isDir = (await stat(script)).isDirectory();
-  const sources = isDir ? await listFiles(script,'.java') : script.endsWith('.java') ? [script] : [];
-  const classes = join(dir,'classes'), support = join(dir,'runner');
-  const root = sources.length ? classes : script;
+  const sources = isDir ? await listFiles(script,'.java',signal) : script.endsWith('.java') ? [script] : [];
+  const archive = sources.length ? javaArchive(dir,settings) : undefined;
+  const support = join(dir,'runner');
+  const root = archive?.classes ?? script;
   const selected = typeof settings.testClass === 'string' ? [settings.testClass] : undefined;
   const jar = !isDir && script.endsWith('.jar') && !selected ? script : '';
-  const prepared = !sources.length && isDir && !selected ? await listFiles(script,'.class') : undefined;
+  const prepared = !sources.length && isDir && !selected ? await listFiles(script,'.class',signal) : undefined;
   if (!sources.length && !jar && !selected && !prepared?.length)
     throw new Error('TestNG requires Java sources, compiled classes or a JAR');
-  const cp = [root,...deps.map(path => resolve(cwd,path))].join(delimiter);
+  const dependencies = deps.map(path => resolve(cwd,path));
+  let cp = [root,...dependencies].join(delimiter);
   const target = String(settings['compile-target-java'] ?? '1.8');
-  const javac = dirname(java) === '.' ? 'javac' : join(dirname(java), process.platform === 'win32' ? 'javac.exe' : 'javac');
+  const javac = jdkTool(java,cwd,'javac');
   const compiler = async (out:string, files:string[], version:string) => {
     await mkdir(out);
     try { await compile(javac,['-encoding','UTF-8','-source',version,'-target',version,'-cp',cp,'-d',out,...files],{cwd,signal,maxBuffer:1024*1024}); }
     catch (error) { signal.throwIfAborted(); throw new Error('TestNG compilation failed: ' + String((error as {stderr?:string}).stderr || (error as Error).message).slice(0,4096)); }
   };
-  if (sources.length) await compiler(classes,sources,target);
+  if (archive) {
+    await compiler(root,sources,target);
+    cp = [...await archive.pack(java,cwd,signal),...dependencies].join(delimiter);
+  }
+  // Single selected classes retain TestNG's native exit status and XML
+  // reports. In a source directory always load the fresh archive first.
+  if (allowDirectClass && selected) {
+    const classpath = archive ? cp : settings.testngClasspath + delimiter + script;
+    return {args:['-cp',classpath,'org.testng.TestNG','-d',join(dir,'testng'),'-testclass',selected[0]!],
+      readCases:undefined};
+  }
+  await checkJavaHelper(root,'io.miniperf.testng.SuiteRunner',signal);
   const helper = join(dir,'SuiteRunner.java');
   await writeFile(helper,runner);
   await compiler(support,[helper],'1.8');
@@ -201,7 +216,7 @@ export async function prepareTestng(dir:string, script:string, cwd:string, java:
   if (suite) await stat(suite);
   // Let TestNG apply suite selectors or discover a JAR without loading unrelated classes first.
   const names = suite || jar ? [] : selected ??
-    (prepared ?? await listFiles(root,'.class')).filter(path => !['package-info.class','module-info.class'].includes(basename(path)))
+    (prepared ?? await listFiles(root,'.class',signal)).filter(path => !['package-info.class','module-info.class'].includes(basename(path)))
       .map(path => relative(root,path).slice(0,-6).split(sep).join('.'));
   const report = join(dir,'testng-results.tsv');
   return {args:['-cp',[support,cp].join(delimiter),'io.miniperf.testng.SuiteRunner',report,String(iterations),String(hold),suite,jar,...names],

@@ -81,6 +81,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
   function create(execution:Execution, load:Record<string,unknown>, executor:typeof requestedExecutor): LifecycleInstance | Promise<LifecycleInstance> {
     if (executor === 'testng' && typeof execution.scenario.script !== 'string') throw new Error('TestNG requires scenario.script');
     const wrappedTestng = executor === 'testng' && (requestedExecutor === 'selenium' || String(execution.scenario.script).endsWith('.java') ||
+      typeof execution.moduleSettings?.testngClasspath !== 'string' ||
       !execution.moduleSettings?.testClass || (load.iterations !== undefined && load.iterations !== 1) || load['hold-for'] !== undefined || load['testng-xml'] !== undefined);
     const generated = (executor === 'apiritif' || executor === 'selenium') && !execution.scenario.script;
     const python = executor === 'pytest' || executor === 'selenium' || executor === 'apiritif';
@@ -165,7 +166,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         if (mocha) mochaIterations=await prepareMochaIterations(dir,cwd,script,mocha,{scenarioId,scenarioRef:execution.scenarioName,executor:requestedExecutor});
         if (pytestCase) await preparePytestSelection(dir);
         if (executor === 'junit') junit = await prepareJunit(dir,script,cwd,command,settings,execution.scenario,load,context.signal);
-        if (wrappedTestng) testng = await prepareTestng(dir,script,cwd,command,settings,execution.scenario,load,context.signal);
+        if (executor === 'testng') testng = await prepareTestng(dir,script,cwd,command,settings,execution.scenario,load,context.signal,!wrappedTestng);
         if (executor === 'apiritif' && execution.captureErrorBodies === true && !apiritifCapture)
           await context.emit({kind:'diagnostic',timestamp:Date.now(),executor,scenarioId,message:'Apiritif transport evidence requires a POSIX worker pipe'});
         if (scheduledDotnet || (settings.testFilter === undefined && await standaloneAssembly(executor,script))) {
@@ -233,7 +234,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
       },
       async startup(context) {
         if (context.signal.aborted) throw context.signal.reason;
-        const args = junit ? junit.args : testng ? testng.args : dotnet ? dotnet.args : python ? [...pytestOptions, pytestCase?.selector ?? script, ...(apiritifCapture ? ['-p',apiritifPlugin] : []), ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : executor === 'testng' ? ['-cp', `${settings.testngClasspath as string}${delimiter}${script}`, 'org.testng.TestNG', '-d', join(dir, 'testng'), '-testclass', settings.testClass as string] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter', 'json,' + metricsReporter + ',' + isolationReporter] : [script,...playwright!.args,'--reporter', 'json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaIterations ? mochaIterations.args : mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json'), ...newmanArgs];
+        const args = junit ? junit.args : testng ? testng.args : dotnet ? dotnet.args : python ? [...pytestOptions, pytestCase?.selector ?? script, ...(apiritifCapture ? ['-p',apiritifPlugin] : []), ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter', 'json,' + metricsReporter + ',' + isolationReporter] : [script,...playwright!.args,'--reporter', 'json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaIterations ? mochaIterations.args : mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json'), ...newmanArgs];
         const base = python || robot ? await pythonChildEnvironment(command,cwd,process.env,context.signal) : process.env;
         context.signal.throwIfAborted();
         const childEnv = generated && executor==='selenium'
@@ -280,7 +281,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
           if (junit) {
             if (result.code !== 0 && result.code !== 1) throw new Error(`JUnit exited ${result.code ?? result.signal}: ${failure.trim()}`);
             cases.push(...await junit.readCases());
-          } else if (testng) {
+          } else if (testng?.readCases) {
             if (result.code !== 0) throw new Error(`TestNG exited ${result.code ?? result.signal}: ${failure.trim()}`);
             const completed=await testng.readCases();
             if(execution.artifactsDir && resolve(execution.artifactsDir)!==cwd)

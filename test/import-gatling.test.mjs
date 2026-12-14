@@ -67,7 +67,7 @@ test('Gatling import retains ordinary error detail without inferring an HTTP cod
 
 test('Gatling import rejects empty or malformed final files before yielding any sample', () => {
   const badVersion = Buffer.from(log);
-  badVersion.write('3.14.0', badVersion.indexOf('3.13.5'));
+  badVersion.write('3.15.0', badVersion.indexOf('3.13.5'));
   const badStatus = Buffer.from(log);
   badStatus[badStatus.indexOf('Browse') + 6 + 1 + 8] = 2;
   const badTime = Buffer.from(log);
