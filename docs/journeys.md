@@ -1863,6 +1863,10 @@ The default Locust deadline is ten seconds. Local runs stop at the first limit. 
 
 Before requesting a managed run on a development MaxoPerf installation, check that the certified worker advertises `miniperf-locust-v1` and supports every other executor in the plan. Replace loopback addresses with authorized targets reachable from the workers. Review the new revision before [uploading](#exchange-projects-with-maxoperf) and [registering](#register-and-launch-a-managed-revision) with `--workers 2`. Local inspection gives no assurance of hosted availability.
 
+## Pin a native HTTP driver
+
+Add `driver: k6`, `jmeter`, `locust` or `gatling` alongside `executor: http` in one execution record. Keep the scenario to literal requests and runtime AI checks, with fixed users and iterations. Compile the project, review the target and use `--allow-generated` for local execution. The [bookstore walkthrough](../site/guides/native-api.md) covers provider selection, the decision limit and packing for MaxoPerf.
+
 ## Prepare a report without sending test traffic
 
 Run `miniperf project report RESULTS_DIRECTORY --output report.json` against a completed native journey or external results import. Journey reports retain schema version 1. Imported reports use version 2 with `executor: external-results-loader` and permit a request-only report without creating parent samples. Both are untrusted. Add `--json` for machine-readable output. The SDK equivalent is `await externalReport(directory)`. The reader verifies the local KPI and error files, reconciles the outcome counts and emits per-second buckets with hashed labels. It omits raw messages, recordings and model responses. Hashed labels can still be correlated across reports.

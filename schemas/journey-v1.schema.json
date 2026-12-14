@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.14.0",
+  "$id": "urn:miniperf:journey-project:1.15.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -182,11 +182,57 @@
       "$ref": "#/$defs/projectHooks"
     },
     "execution": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/execution"
-      },
-      "minItems": 1
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/execution"
+          },
+          "minItems": 1
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "scenario": {
+                "type": "string",
+                "minLength": 1
+              },
+              "executor": {
+                "const": "http"
+              },
+              "driver": {
+                "type": "string",
+                "enum": [
+                  "k6",
+                  "jmeter",
+                  "locust",
+                  "gatling"
+                ]
+              },
+              "concurrency": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "iterations": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "scenario",
+              "executor",
+              "driver"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 1
+        }
+      ],
+      "description": "Use one HTTP execution with fixed iterations to run a native API driver."
     },
     "scenarios": {
       "type": "object",

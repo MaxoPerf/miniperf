@@ -28,6 +28,34 @@ scenarios:
 
 A runtime assertion reads the preceding response. Append a second `ai` step with a different ID to ask another question about the same body. That doubles the maximum decision count to 12 while the request count stays at six. Use exact comparisons for stable fields. Reserve model calls for cases that need interpretation.
 
+## Keep the engine choice in the project
+
+To use the same engine locally and on an eligible MaxoPerf worker, copy `api.yaml` to `books.yaml` and replace only its execution block. Keep the bookstore steps above.
+
+```yaml
+execution:
+  - executor: http       # Keep the HTTP step language.
+    driver: k6           # Or jmeter, locust or gatling.
+    scenario: books
+    concurrency: 2
+    iterations: 3        # Six requests and up to six AI decisions.
+```
+
+Start the bookstore and local model described below and install the chosen engine. Review the plan before allowing generated code to run.
+
+```sh
+miniperf plan books.yaml --explain
+miniperf compile books.yaml
+miniperf run books.yaml --frozen --allow-generated --runtime-provider local \
+  --runtime-model local --runtime-endpoint http://127.0.0.1:8080/v1 --output results
+```
+
+The driver runs the HTTP requests. Model calls produce separate AI receipts. They can slow down the next request, but their time and count stay out of request metrics. The local report uses schema v3 and names the driver. To use the accountless service, check `miniperf plan books.yaml --check-free` and review what leaves your machine before replacing the local provider, endpoint and model options with `--runtime-provider maxoperf`.
+
+For a managed run, replace the loopback target with an authorized URL reachable from the worker. Compile again, test that version locally and inspect `miniperf project pack books.yaml --json` before upload. The worker must support the requested driver and have an approved runtime AI binding. A different or missing assignment stops the run before traffic.
+
+Use one HTTP scenario with fixed users and iterations, literal requests, redirects disabled and at least one runtime assertion. Keep users × iterations × assertions at or below 30. Omit tunnels, hooks and external variables. Omit `driver` to use the built-in HTTP runner, or use the following export workflow on the original `api.yaml` to edit the generated scripts.
+
 ## Check the cost before sending traffic
 
 ```sh

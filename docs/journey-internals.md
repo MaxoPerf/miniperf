@@ -81,6 +81,12 @@ The registry dispatches a declared `resource` using MCP `resources/read` before 
 
 [Hook dispatch](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/hooks.ts) wraps run, user, iteration, transaction, step, request, tool, decision and browser phases. Project after-hooks run during cleanup. Scenario after-hooks also run on failure. Local step and transaction after-hooks run on success. Use teardown for unconditional cleanup. Keep it idempotent and avoid depending on a live browser after cancellation. A cleanup error can accompany the original failure.
 
+## Trace a native HTTP driver
+
+`nativeProjection` validates the expanded scenario, matches each assertion to its prepared path and passes a literal plan to the native generator. Duplicate instructions retain distinct identities. `nativeDemand` limits the whole run to 30 decisions. A managed worker verifies the assigned engine, uses the supervisor broker and receives only its shard’s decision budget. A local launch requires explicit approval for generated code.
+
+`executeNativeJourney` orders completed samples by request time before sealing second buckets, including on failure. AI verdicts are separate receipts. Local v3 reports label the driver and contain only request metrics. The upload is untrusted visualization data. Managed samples keep the assigned HTTP scenario identity. Neither a prompt nor its evaluation time belongs in a request bucket.
+
 ## Results and exchanges
 
 The resolver validates the runtime action after applying mode overrides and flow arguments. This happens while reading the project, before any scenario can ask a compiler for actions. The low-level compiler repeats the check for callers that supply steps directly. Each runtime `type` step needs a string input. Variables can still resolve at execution. The worker checks the same rules when unpacking older archives, before it requests provider work. The original source stays unchanged on failure.

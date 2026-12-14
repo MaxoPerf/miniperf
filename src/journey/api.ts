@@ -1,3 +1,5 @@
+import {nativeProjection} from './native-projection.js';
+import {nativeDemand} from './native-journey.js';
 import {isDeepStrictEqual} from 'node:util';
 import {resourceReview} from './resource-review.js';
 import {prepareDatasets} from './variables.js';
@@ -82,6 +84,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     }
   }
   signal.throwIfAborted();
+  if(!preview&&nativeProjection(bundle))nativeDemand(bundle.plans[0]);
   batch.commit();
   return generated;
 }
@@ -129,7 +132,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
       ...(mode==='type'?{input:'worker'}:{}),...(mode==='read'?{variable:'worker'}:{})});
   }
   const executions=plans.map((plan,index)=>({
-    name:plan.name,executor:plan.executor,browsers:plan.browsers,concurrency:plan.concurrency,
+    name:plan.name,executor:plan.executor,...(plan.driver&&{driver:plan.driver}),browsers:plan.browsers,concurrency:plan.concurrency,
     users:plan.concurrency*plan.browsers.length,...plan.pacing,
     browser:browserUsers.has(plan)||permissions.includes('tools')||permissions.includes('hooks'),
     runtime:!!plan.runtimeNodes?.size,decisions:estimates[index],
@@ -201,6 +204,13 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // workers must never invoke local tunnel factories.
   const tunnels=options.assignment&&options.tunnels!==undefined?parseTunnelOrigins(options.tunnels):options.tunnels;
   const assignment=options.assignment?await bindAssignment(bundle,options.assignment):undefined;
+  if(bundle.plans.some(plan=>plan.driver)){
+    if(!assignment&&!options.allowGenerated)
+      throw Error('Review the native HTTP plan and use --allow-generated to launch the selected driver');
+    if(options.debug||options.trustTools||options.profile||options.tunnels||Object.keys(options.env??{}).length||
+       Object.keys(options.secrets??{}).length)
+      throw Error('Native HTTP drivers require literal requests without debug, tools, tunnels or external bindings');
+  }
   const grant=assignment?.resourceGrant;
   const localOverrides=!options.frozen||options.trustTools||options.provider||options.runtimeProvider||
     options.freeRuntime||options.compileProvider||options.browsers||options.directives||options.profile||options.allowGenerated||

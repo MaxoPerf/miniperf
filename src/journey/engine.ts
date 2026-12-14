@@ -1,3 +1,5 @@
+import {nativeProjection} from './native-projection.js';
+import {executeNativeJourney} from './native-journey.js';
 import {resourceReview} from './resource-review.js';
 import {runtimeTools} from './runtime-tools.js';
 import {scriptAccess} from './script-vars.js';
@@ -213,7 +215,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     signal=AbortSignal.any([signal,AbortSignal.timeout(remaining)]);
   }
   await mkdir(options.directory,{recursive:true});
+  const native=nativeProjection(bundle);
   const writer=await LdjsonWriter.create({directory:options.directory,
+    ...(native&&{flushIntervalMs:0,maxBufferedSamples:decisionsPerRun*10000}),
     runnerId:assignment?.runnerId,kpiFormat:assignment?'managed-v1':'saved'});
   const receipts:string[]=[];
   let failed=0,completed=0;
@@ -457,6 +461,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const state={run,tunnel:options.tunnel??{},config:vars.config,shared:vars.shared.values,env:options.env??{},secret:options.secrets??{}};
   const hooks=lifecycle(project,root,signal,runTools,()=>state,()=>({run}));
   try {
+    if(native){
+      options.onExecutionStart?.();
+      return await executeNativeJourney(plans[0],native,assignment,options,writer,receipts);
+    }
     if(assignment?.shared){
       if(!assignment.partition)throw Error('Missing shared worker partition');
       const hash=coordinationDigest(bundle);

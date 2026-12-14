@@ -198,6 +198,48 @@ async function saved(t,samples,executor='external-results-loader'){
   return {directory,kpi,rows};
 }
 
+test('normalized native HTTP drivers retain measured requests under their own v3 provenance',async t=>{
+  for(const executor of ['k6','jmeter','locust','gatling']){
+    const samples=[0.25,2.5,3.5,4.125].map((elapsedMs,i)=>({
+      elapsedMs,label:'cart',stepLabel:'private-route',
+      ...(i===3&&{outcome:'failed_error_code',error:{code:'503',message:'private-failure'}}),
+    }));
+    const {directory,kpi,rows}=await saved(t,samples,executor);
+    const report=await externalReport(directory);
+    assert.equal(report.schemaVersion,3);
+    assert.equal(report.executor,executor);
+    assert.equal(report.trusted,false);
+    assert.equal(report.provenance,'external');
+    assert.equal(report.transaction.count,0);
+    assert.equal(report.step.count,0);
+    assert.deepEqual(report.request,{count:4,passed:3,failedAssertion:0,failedErrorCode:1,
+      rtHist:{0:1,2:1,4:2},p95Ms:4,p99Ms:4});
+    assert.deepEqual(report.buckets.map(b=>[b.kind,b.sumRtMs]),[['request',4.125],['request',6.25]]);
+    if(executor==='k6')assert.equal(report.contentSha256,'b117b6935c6528e65ce268c4b2fa9ab791dff8d4ad04251ab26f4b7149080736');
+    assert.doesNotMatch(JSON.stringify(report),/private|cart|503/);
+    await writeFile(kpi,lines(rows.filter(row=>row.label==='COMBINED')));
+    await assert.rejects(externalReport(directory));
+  }
+});
+
+test('v3 requires a single normalized HTTP scenario, valid authored request IDs and measured outcomes',async t=>{
+  const normal={label:'cart',stepLabel:'step-1'};
+  for(const change of [
+    {label:'route'},{stepLabel:''},{stepLabel:'https://example.test'},{stepLabel:'a'.repeat(129)},
+    {scenarioRef:'elsewhere'},{bytes:333},{sampleKind:'step'},{sampleKind:'transaction',stepLabel:''},
+    {outcome:'failed_assertion',error:{code:'200',message:'private'}},
+    {scenarioId:'other',scenarioRef:'other',label:'other'},{executor:'jmeter'},
+  ]){
+    const {directory}=await saved(t,[normal,{...normal,timestampMs:2000,...change}],'k6');
+    await assert.rejects(externalReport(directory),JSON.stringify(change));
+  }
+  const literal={...normal,label:'COMBINED',scenarioId:'COMBINED',scenarioRef:'COMBINED'};
+  const {directory}=await saved(t,[literal,{...literal,stepLabel:'item.lookup'}],'k6');
+  const report=await externalReport(directory);
+  assert.equal(report.request.count,2);
+  assert.equal(new Set(report.buckets.map(row=>row.step)).size,2);
+});
+
 test('standalone requests retain fractional totals and rounded histogram bins without synthetic parents',async t=>{
   const root=await mkdtemp(join(process.cwd(),'.local-report-'));
   t.after(()=>rm(root,{recursive:true,force:true}));

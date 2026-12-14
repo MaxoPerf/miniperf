@@ -76,8 +76,12 @@ export function dependencyHashes(bundle:Project,plan:Journey) {
 // Keep the lock fingerprint for the historical iteration default.
 export function compilationInputs(bundle:Project,plan:Journey){
   const lifetime=plan.scenario.variablesLifetime??bundle.project.variablesLifetime;
-  return {dependencyHashes:dependencyHashes(bundle,plan),
-    dependencies:lifetime==='virtualUser'?{variablesLifetime:lifetime}:undefined};
+  const variables=lifetime==='virtualUser'?{variablesLifetime:lifetime}:undefined;
+  const dependencies=plan.driver?{
+    ...variables,driver:plan.driver,users:plan.concurrency,iterations:plan.pacing.iterations,
+    headers:bundle.project.headers,scenarioHeaders:plan.scenario.headers,
+  }:variables;
+  return {dependencyHashes:dependencyHashes(bundle,plan),dependencies};
 }
 
 /** Identical bytes for independent supervisor inspection and worker admission. */

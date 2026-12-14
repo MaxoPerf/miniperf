@@ -90,6 +90,7 @@ Generated from the offline catalog. Versions describe data formats, independent 
 | inference-request | 1.0.0 | miniperf-sdk | `sha256:33cd1397c7f6ae53a862fabd4b9190adb894dcb32dc6bbf11f054445bae1e605` | Initial reviewed inference request. SDK version 1.0 uses a combined 64 KiB UTF-8 prompt and context budget. |
 | inference-event | 1.0.0 | miniperf-sdk | `sha256:595b2d182de4b01037bb4266b4bc054128874106d46e19a1cd720715dd7352d9` | Initial SDK text, tool proposal and completion events. The enclosing request selects the version. |
 | inference-failure | 1.0.0 | miniperf-sdk | `sha256:d287ca74ca1a2fb00fe2243a217c1a4a0aa8820c1056d598cbc24b5487f66fb6` | Initial enumerable code of a serialized SDK InferenceFailure. |
+| journey-project | 1.15.0 | miniperf | `sha256:8550800457ef33b2d5732996ee6020ccd45c9b3e9051144c082dd40c6743e949` | Run a fixed HTTP scenario with k6, JMeter, Locust or Gatling. |
 | journey-project | 1.14.0 | miniperf | `sha256:6e3da4d5d8a56f65f66e206a6b04d00fbba71c686d4635c4c5a5956101b74772` | Allow reviewed waits and key presses to use ordered locator lists or named page elements. |
 | journey-project | 1.13.0 | miniperf | `sha256:0b960cbd48b80941c6854f4ecd7b8a1b8c8bde358bba271290810e21b8e08d70` | Bind MCP servers to named tunnel origins and fixed paths. |
 | journey-project | 1.12.0 | miniperf | `sha256:bbe2f86079769b43ed4d3e89365305bf6d0e5759a326dd0fee7fa6e710a3f80d` | Bind a named method to a fixed MCP text resource. |

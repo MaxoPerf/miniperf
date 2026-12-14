@@ -1,3 +1,4 @@
+import {nativeApiEngines} from '../journey/project.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {fallbackPress,fallbackWait,generatedKinds,locators,maxCompiledActions} from '../journey/twin.js';
 import { archiveSchema, lockSchema, locatorLockSchema, originalLockSchema } from '../journey/artifacts.js';
@@ -419,7 +420,28 @@ function formLocatorSchema(){
   compiled.description='Use ordered locators or a named page target for reviewed waits and key presses. A press dispatches once.';
   return schema;
 }
+function nativeApiSchema(){
+  const schema=formLocatorSchema();
+  schema.$id='urn:miniperf:journey-project:1.15.0';
+  const properties=schema.properties as Shape;
+  // Preserve the complete legacy array grammar. A native driver is a separate,
+  // fixed schedule and cannot be mixed into browser or timed executions.
+  const fixed=object({
+    scenario:string,executor:{const:'http'},driver:values(...nativeApiEngines()),
+    concurrency:execution.properties.concurrency,iterations:integer,
+  },['scenario','executor','driver']);
+  properties.execution={
+    anyOf:[properties.execution,{...list(fixed),minItems:1,maxItems:1}],
+    description:'Use one HTTP execution with fixed iterations to run a native API driver.',
+  };
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.15.0' as const,
+    changes:'Run a fixed HTTP scenario with k6, JMeter, Locust or Gatling.',
+    schema:nativeApiSchema(),
+  },
   {
     kind:'project', version:'1.14.0' as const,
     changes:'Allow reviewed waits and key presses to use ordered locator lists or named page elements.',

@@ -86,6 +86,10 @@ Generated Apiritif requests reuse connections per virtual user. Set
 the default HTTP success check unless the scenario deliberately handles
 error responses. Use a positive `http-code` check for an expected 404.
 
+## Preserve the selected HTTP driver
+
+For a frozen project with `execution[].driver`, preserve that key beside `executor: http`. Inspect the plan without an executor override. Check fixed users × iterations × runtime assertions ≤ 30, literal targets and disabled redirects. Get approval for generated code, traffic and model disclosure before a local `run --frozen --allow-generated`. If a worker rejects the driver, report the mismatch. Never switch engines to make a run pass. Compare v3 request metrics with the separate AI receipts.
+
 ## Diagnose native API verdicts
 
 Use the SDK's `sample` callback on `runNativeApi` to collect measured application requests by step ID. Read model outcomes through `runtime.onReceipt`. Do not count control calls as application traffic or infer missing durations from totals. A clean HTTP status alone cannot certify an AI assertion. Check the final `ok` value and handle a rejected run.

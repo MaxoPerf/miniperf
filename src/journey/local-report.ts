@@ -68,7 +68,8 @@ const duration=z.number().nonnegative().max(2147483647);
 const text=z.string().min(1).max(4096);
 const kind=z.enum(['transaction','step','request']);
 const shared={
-  schema_version:z.literal(1),executor:z.enum(['journey','external-results-loader']),timestamp:z.int().nonnegative().max(8640000000000),
+  schema_version:z.literal(1),executor:z.enum(['journey','external-results-loader','k6','jmeter','locust','gatling']),
+  timestamp:z.int().nonnegative().max(8640000000000),
   scenario_id:text,scenario_ref:text,label:text,
 };
 const number=z.number().nonnegative();
@@ -146,10 +147,16 @@ function requestBin(ms:number) {
 
 function validate(row:Row) {
   const transaction=row.sample_kind==='transaction';
-  const request=row.executor==='external-results-loader'&&row.sample_kind==='request';
-  if(row.executor==='journey'){
+  const request=row.executor!=='journey'&&row.sample_kind==='request';
+  if(row.executor!=='external-results-loader'){
     check(row.scenario_id===row.scenario_ref && !Object.keys(replayFields).some(key=>Object.hasOwn(row,key)),
       'inconsistent journey dimensions');
+    if(row.executor!=='journey'){
+      check(request && row.outcome!=='failed_assertion' &&
+        row.scenario_id.trim() && row.scenario_id.length<=128 && !/[\x00-\x1f\x7f]/.test(row.scenario_id) &&
+        !row.scenario_id.includes('${') && (row.label===row.scenario_id||row.label==='COMBINED') &&
+        /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(row.step_label),'invalid native HTTP request');
+    }
   }else nativeMetrics(row);
   check(!transaction || row.step_label==='','inconsistent dimensions');
   if(!request)check([row.min_rt_ms,row.max_rt_ms,row.sum_rt_ms].every(Number.isSafeInteger),'expected integer timings');
@@ -243,7 +250,7 @@ function reconcile(whole:Row,parts:Row[]) {
     sum+=row.sum_rt_ms;
     add(hist,row.rt_hist);
   }
-  const request=whole.executor==='external-results-loader'&&whole.sample_kind==='request';
+  const request=whole.executor!=='journey'&&whole.sample_kind==='request';
   if(request)check(same(whole.sumsq_rt_ms,parts.reduce((s,p)=>s+p.sumsq_rt_ms,0))&&
       whole.min_rt_ms===Math.min(...parts.map(p=>p.min_rt_ms))&&whole.max_rt_ms===Math.max(...parts.map(p=>p.max_rt_ms)),
     'inconsistent request timing rollup');
@@ -341,18 +348,23 @@ function build({metrics,failures}:{metrics:Buffer;failures:Buffer}) {
     if(!missing.count) missingErrors.delete(id);
   }
   check(!missingErrors.size,'missing error evidence');
+  check(executor!==undefined,'no measurements');
+  const native=executor!=='journey'&&executor!=='external-results-loader';
+  if(native)check(scenarios.size===1,'mixed native scenarios');
   const selected:Segment[]=[];
   for(const group of rollups.values()) {
     const combined=group.find(r=>r.label==='COMBINED');
     check(combined,'missing COMBINED evidence');
     const named=group.filter(r=>r!==combined);
+    if(native)check(named.length||combined.scenario_id==='COMBINED','missing native scenario label');
     if(named.length) reconcile(combined,named);
     // A literal transaction named COMBINED has no second copy in the writer.
     for(const row of named.length?named:[combined]) if(row.outcome!=='all') selected.push(row);
   }
   const tier=(kind:Row['sample_kind'])=>summarize(selected.filter(r=>r.sample_kind===kind));
   const transaction=tier('transaction'),step=tier('step'),request=tier('request');
-  const standalone=executor==='external-results-loader'&&!transaction.count&&!step.count&&request.count>0;
+  const standalone=executor!=='journey'&&!transaction.count&&!step.count&&request.count>0;
+  if(native)check(new Set(selected.map(r=>r.step_label)).size<=10000,'too many native request IDs');
   check(transaction.count||standalone,'no transactions or standalone requests');
   const buckets=selected.map(r=>({
     timestamp:r.timestamp,kind:r.sample_kind,scenario:hash(r.scenario_id),transaction:hash([r.scenario_id,r.label]),
@@ -371,9 +383,11 @@ function build({metrics,failures}:{metrics:Buffer;failures:Buffer}) {
     }
     for(const n of balance.values()) check(n>=0,'request without a matching step');
   }
-  const source=executor==='external-results-loader'
-    ?{schemaVersion:2,provenance:'external',trusted:false,executor} as const
-    :{schemaVersion:1,provenance:'external',trusted:false} as const;
+  const source=executor==='journey'
+    ?{schemaVersion:1,provenance:'external',trusted:false} as const
+    :executor==='external-results-loader'
+      ?{schemaVersion:2,provenance:'external',trusted:false,executor} as const
+      :{schemaVersion:3,provenance:'external',trusted:false,executor} as const;
   const report={...source,transaction,step,request,buckets};
   const portable={...report,contentSha256:hash(report)};
   check(Buffer.byteLength(JSON.stringify(portable))<=8*1024*1024,'portable report exceeds 8 MiB');

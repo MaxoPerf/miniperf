@@ -30,7 +30,13 @@ export function positive(value:unknown, where:string, max=Number.MAX_SAFE_INTEGE
 export function only(value:Fields, allowed:string[], where:string) {
   for (const key of Object.keys(value)) if (!allowed.includes(key)) throw Error(where+': unsupported option '+key);
 }
+export function nativeApiEngines(){return ['k6','jmeter','locust','gatling'] as const;}
+export type NativeApiEngine=ReturnType<typeof nativeApiEngines>[number];
+export function isNativeApiEngine(value:unknown):value is NativeApiEngine {
+  return nativeApiEngines().some(engine=>engine===value);
+}
 export interface Journey {
+  driver?:NativeApiEngine;
   loopFiles?:LoopFiles;
   runtimeNodes?:Map<object,import('./runtime-step.js').RuntimeNode>;
   name:string; executor:string; scenarioId?:string; flowPins:Pins; pageUses?:ReturnType<typeof resolveFlows>['pageUses']; otherFiles?:Set<string>; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
@@ -78,16 +84,22 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const scenarios=fields(project.scenarios,'scenarios');
   const plans:Journey[]=[];
   const cache={files:new Map(),remaining:16*1024*1024};
-  const execution=project.execution??Object.keys(scenarios).map(scenario=>({scenario}));
-  for(const entry of list(execution,'execution')) {
+  const execution=list(project.execution??Object.keys(scenarios).map(scenario=>({scenario})),'execution');
+  for(const entry of execution) {
     const row=fields(entry,'execution entry');
     only(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver'],'execution');
     const name=row.scenario;
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw Error('Unknown or empty scenario');
+    const driver=isNativeApiEngine(row.driver)?row.driver:undefined;
+    if(driver&&(row.executor!=='http'||execution.length!==1||Object.keys(scenarios).length!==1||
+       row.duration!==undefined||timingKeys.some(key=>Object.hasOwn(row,key))))
+      throw Error('A native API driver requires one executor: http scenario with fixed iterations');
     if(selected!==undefined && selected!==name) continue;
     if(row.executor!==undefined && (typeof row.executor!=='string'||!['browser','http','journey'].includes(row.executor))) throw Error('Use the native script entry point for external executors');
-    if(row.driver!==undefined && !['playwright','native'].includes(String(row.driver))) throw Error('Unsupported journey driver');
+    if(!driver&&row.driver!==undefined&&row.driver!=='playwright'&&row.driver!=='native')throw Error('Unsupported journey driver');
     const scenario=fields(scenarios[name],name);
+    if(driver&&(browserOverride!==undefined||project.browser!==undefined||scenario.browser!==undefined||scenario.browsers!==undefined))
+      throw Error('Native API drivers cannot select a browser');
     checkSourceActions(doc,file,lines,name);
     only(scenario,['variablesLifetime','flowSnapshot','steps','headers','variables','browser','browsers','hooks','ai','directives','instructions'],name);
     for(const layer of [project,scenario]){
@@ -119,7 +131,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       channels.add(normalized==='edge'?'msedge':normalized);
     }
     if(!channels.size||channels.size!==browsers.length) throw new BrowserSelectionError('Expected distinct browser names. Choose Edge or msedge once.');
-    plans.push({loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
+    plans.push({...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing:parsePacing(row)});
   }
   if(!plans.length) throw Error('No matching execution');
   return {project,root,plans,file,dependencies};
@@ -163,9 +175,9 @@ export function explainProject(bundle:Project,showGuidance=false,profile?:string
 }
 
 export function summarizeProject(bundle:Project) {
-  return bundle.plans.map(({name,browsers,concurrency,pacing,steps})=>{
+  return bundle.plans.map(({name,driver,browsers,concurrency,pacing,steps})=>{
     let shared=false;
     const count=countSteps(steps,row=>{shared ||= Object.keys(sharedFields).some(key=>Object.hasOwn(row,key));});
-    return {name,browsers,concurrency,...pacing,steps:count,...coordination(bundle.project,shared)};
+    return {name,...(driver&&{driver}),browsers,concurrency,...pacing,steps:count,...coordination(bundle.project,shared)};
   });
 }

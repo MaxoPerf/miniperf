@@ -7,7 +7,7 @@ import {fstatSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {Socket} from 'node:net';
 import {parseScenarioManifest} from '../scenario-manifest.js';
-import type {Project} from './project.js';
+import {isNativeApiEngine,type NativeApiEngine,type Project} from './project.js';
 
 // Supplied only by the trusted supervisor after project and destination review.
 export interface ResourceGrant {
@@ -42,9 +42,12 @@ export function takeResourceGrant(){
   }catch{throw Error('Invalid managed MCP resource grant');}
 }
 
-export interface Assignment {resourceGrant?:ResourceGrant;shared?:SharedBinding;trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
+export interface Assignment {nativeApiEngine?:NativeApiEngine;resourceGrant?:ResourceGrant;shared?:SharedBinding;trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
 
 function validate(assignment:Assignment) {
+  if(assignment.nativeApiEngine!==undefined&&(!isNativeApiEngine(assignment.nativeApiEngine)||
+     assignment.shared!==undefined||assignment.resourceGrant!==undefined||assignment.trace!==undefined))
+    throw Error('Invalid or incompatible managed native API engine');
   if(assignment.shared!==undefined)validateShared(assignment.shared);
   const epoch=assignment.releasedAtUnixMs;
   if(epoch!==undefined&&(!Number.isSafeInteger(epoch)||epoch<=0||epoch>Date.now()+60000))
@@ -127,6 +130,8 @@ export async function readManagedSecrets(signal:AbortSignal):Promise<Record<stri
 
 export function assignmentFromEnv():Assignment|undefined {
   const {MAXOPERF_RUN_ID:runId,MAXOPERF_RUNNER_ID:runnerId,MAXOPERF_SCENARIO_MANIFEST:manifestPath}=process.env;
+  const nativeApiEngine=process.env.MAXOPERF_NATIVE_API_ENGINE;
+  delete process.env.MAXOPERF_NATIVE_API_ENGINE;
   const path=process.env.MAXOPERF_SHARED_SOCKET,token=process.env.MAXOPERF_SHARED_TOKEN;
   const tlsFile=process.env.MAXOPERF_SHARED_TLS_FILE;
   const fd=process.env.MAXOPERF_SHARED_FD;
@@ -134,8 +139,9 @@ export function assignmentFromEnv():Assignment|undefined {
   delete process.env.MAXOPERF_SHARED_TLS_FILE;
   delete process.env.MAXOPERF_SHARED_SOCKET;
   delete process.env.MAXOPERF_SHARED_TOKEN;
-  if(runId===undefined&&runnerId===undefined&&manifestPath===undefined&&path===undefined&&token===undefined&&tlsFile===undefined&&fd===undefined) return;
+  if(nativeApiEngine===undefined&&runId===undefined&&runnerId===undefined&&manifestPath===undefined&&path===undefined&&token===undefined&&tlsFile===undefined&&fd===undefined) return;
   const assignment={runId:runId??'',runnerId:runnerId??'',manifestPath:manifestPath??''};
+  if(nativeApiEngine!==undefined)Object.assign(assignment,{nativeApiEngine});
   if(fd!==undefined){
     if(fd!=='4'||path!==undefined||token!==undefined||tlsFile!==undefined)
       throw Error('Invalid shared coordinator descriptor or conflicting binding');
@@ -163,8 +169,12 @@ export function assignmentFromEnv():Assignment|undefined {
 
 // Bind to execution order, even when two executions reference the same scenario.
 export async function bindAssignment({plans,project}:Project,input:Assignment) {
-  const {runId,runnerId,manifestPath,releasedAtUnixMs}=input;
+  const {runId,runnerId,manifestPath,releasedAtUnixMs,nativeApiEngine}=input;
   validate(input);
+  if(plans.some(plan=>plan.driver!==nativeApiEngine)||
+     (nativeApiEngine&&(!input.broker||plans.length!==1||plans[0].executor!=='http'||
+       !plans[0].resolution.some(step=>step.mode==='runtime'))))
+    throw Error('Native API execution requires a matching HTTP driver and runtime broker');
   const resourceGrant=input.resourceGrant===undefined?undefined:parseResourceGrant(input.resourceGrant);
   if(resourceGrant&&(resourceGrant.runId!==runId||resourceGrant.runnerId!==runnerId||
     input.partition||input.shared||input.broker))throw Error('Incompatible managed MCP resource grant');
@@ -192,7 +202,7 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
     }
   }
   await bindManifest(plans,manifestPath);
-  return {runId,runnerId,partition,shared,releasedAtUnixMs,broker:input.broker,trace,...(resourceGrant&&{resourceGrant})};
+  return {runId,runnerId,partition,shared,releasedAtUnixMs,broker:input.broker,trace,...(nativeApiEngine&&{nativeApiEngine}),...(resourceGrant&&{resourceGrant})};
 }
 
 export async function bindManifest(plans:Project['plans'],manifestPath:string){
