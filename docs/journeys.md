@@ -1614,7 +1614,7 @@ scenarios:
 
 **Check the load before running.** Portable generated k6 requires `loadSource: yaml` on the execution and positive integer `concurrency` and `iterations`. Three users share 3 × 4 = 12 iterations. Each iteration calls both endpoints, giving 24 requests against this fixture. Omitting `loadSource` keeps the older local budget of four iterations total and prevents packing. See [k6 scheduling](executors.md#count-generated-k6-requests).
 
-For portable generated k6, use a URL string for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials and execution `env`. Limit substitutions to the CSV query values below. For an authored k6 script, put `script` in the scenario. Its execution may omit `loadSource` or set it to `yaml`. Declare [CSV inputs](#package-csv-inputs-for-k6-and-jmeter) explicitly.
+For portable generated k6, use a URL string for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials and execution `env`. Limit substitutions to the CSV query values below. For an authored k6 script, put `script` in the scenario. For a fixed iteration count, its execution may omit `loadSource` or set it to `yaml`. For [timed scripts](#package-a-timed-native-k6-script), use `loadSource: yaml`. Declare [CSV inputs](#package-csv-inputs-for-k6-and-jmeter) explicitly.
 
 ### Use CSV query values with k6
 
@@ -1730,7 +1730,7 @@ Both plans have room for one worker. Expect two planned iterations. A different 
 
 ### Choose the CSV declaration
 
-For native k6, the execution can include `loadSource: yaml` to make the schedule explicit. Give the scenario a single `script` key pointing to an adjacent JavaScript file. The packer does not discover files by evaluating `open()` or following imports. A missing declaration can produce a package that fails when the script runs.
+For native k6, set `loadSource: yaml` on the execution. It is optional for a fixed iteration count and required for a timed script. Give the scenario a single `script` key pointing to an adjacent JavaScript file. The packer does not discover files by evaluating `open()` or following imports. A missing declaration can produce a package that fails when the script runs.
 
 ```yaml
 execution:
@@ -1772,6 +1772,35 @@ A JMeter mapping accepts `path`, string `delimiter` and `variableNames`, and boo
 - Every worker receives the complete dataset. The worker split divides the workload without partitioning CSV rows. JMeter threads share a sequential cursor within one process. A separate worker starts its own cursor. The k6 lab uses each virtual user's `__ITER`. Repeated IDs are possible even with `loop: false` on JMeter.
 - For local execution, start `node examples/load-lab/server.mjs` and run `npx miniperf -n examples/load-lab/k6.yaml` or `npx miniperf -n examples/load-lab/jmeter.yaml` in another terminal. Check the server log for both IDs. Stop the fixture with Ctrl+C.
 - The lab binds only to loopback. Before a remote run, change the target in `k6.js` or the JMeter request to an authorized endpoint reachable from every worker. Check the response format and local run again. Review the new revision and use a deployment that supports these assets.
+
+## Package a timed native k6 script
+
+Use a native `.js` file for a time-based load. The [timed book lookup](../site/guides/k6.md#run-a-timed-native-k6-script) reuses the script and CSV above. Copy [k6.yaml](../examples/load-lab/k6.yaml) to `examples/load-lab/timed.yaml` and replace its execution list with this one.
+
+```yaml
+execution:
+  - executor: k6
+    scenario: books
+    loadSource: yaml
+    concurrency: 4
+    holdFor: 6s # Includes the ramp. Remove iterations entirely.
+    rampUp: 2s
+    files: [items.csv]
+```
+
+Use whole-second strings from `1s` to `864000s` for `holdFor`. The optional `rampUp` defaults to `0s` and cannot exceed either `86400s` or the hold. Keep the scenario to `script: k6.js`. Generated k6 request lists and portable HTTP exports still need iterations.
+
+Pack from the directory containing `examples`. Replace `REVISION` with the full preview hash and choose a new output file.
+
+```sh
+miniperf project pack examples/load-lab/timed.yaml --json
+miniperf project pack examples/load-lab/timed.yaml --revision REVISION --output timed.json
+miniperf project inspect timed.json --revision REVISION --frozen --workers 2 --json
+```
+
+Expect `iterations: null` in the timed plan execution and `totalIterations: null` in each worker execution. Each worker gets two users, `durationMs: 6000` and `rampMs: 2000`. The ramp leaves four seconds at the target. Use observed results to count completed requests.
+
+Before [registration](#register-and-launch-a-managed-revision), confirm timed k6 support on the target deployment. Check the script and all files, replace loopback with an authorized reachable target, then retest and repack. MaxoPerf placement allows up to 86,400 seconds **including overhead**. Leave time for startup and completion. Review the limit, user count and cost estimate before authorizing a launch.
 
 ## Package a JMeter terminal session
 

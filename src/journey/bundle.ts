@@ -164,6 +164,20 @@ export function validateGatlingRequests(scenario:Record<string,unknown>,name:str
   return {dataset,columns};
 }
 
+function k6Timing(row:Record<string,unknown>) {
+  const fail=():never=>{throw Error('Timed native k6 requires loadSource: yaml, holdFor: 1s–864000s, optional rampUp: 0s–86400s within holdFor and no iterations.');};
+  function seconds(input:unknown,max:number) {
+    if(typeof input!=='string'||!/^(?:0|[1-9]\d{0,5})s$/.test(input))return fail();
+    const value=Number(input.slice(0,-1));
+    return value<=max?value:fail();
+  }
+  if(row['load-source']!=='yaml'||Object.hasOwn(row,'iterations'))fail();
+  const hold=seconds(row['hold-for'],864000);
+  const ramp=row['ramp-up']===undefined?0:seconds(row['ramp-up'],86400);
+  if(!hold||ramp>hold)fail();
+  return {durationMs:hold*1000,rampMs:ramp*1000};
+}
+
 // Standard load files share the portable manifest with journeys. Read only
 // explicitly referenced scripts and datasets, never the surrounding directory or a module.
 export function loadProject(source:Buffer,entry:string){
@@ -189,7 +203,9 @@ export function loadProject(source:Buffer,entry:string){
     ('dataSources' in (sources[row.scenario] as object)||'data-sources' in (sources[row.scenario] as object)));
   const gatlingRequests=config.execution.some((row:unknown)=>isObject(row)&&row.executor==='gatling'&&
     typeof row.scenario==='string'&&isObject(sources[row.scenario])&&'requests' in (sources[row.scenario] as object));
-  if(generated||queryData||jmeterRte||gatlingRequests){
+  const timed=config.execution.some((row:unknown)=>isObject(row)&&
+    ['holdFor','hold-for','rampUp','ramp-up'].some(key=>Object.hasOwn(row,key)));
+  if(generated||queryData||jmeterRte||gatlingRequests||timed){
     const ambiguous=():never=>{throw Error('Use unambiguous portable step YAML with string keys, quoted literals and no aliases or tags.');};
     if(doc.warnings.length)ambiguous();
     visit(doc,{
@@ -258,6 +274,7 @@ export function loadProject(source:Buffer,entry:string){
     for(const column of columns)all.add(column);
     datasets.set(dataset,{columns:all,engine});
   }
+  const timedScripts=new Set<string>();
   const executions=[];
   let users=0;
   if(!record(config.scenarios)||!Array.isArray(config.execution)||Object.keys(config).some(k=>k!=='execution'&&k!=='scenarios'&&k!=='modules')||
@@ -265,22 +282,27 @@ export function loadProject(source:Buffer,entry:string){
   for(const row of config.execution){
     const name=row?.scenario;
     if(typeof name!=='string'||!name||name.trim()!==name||name.length>256||
-      Object.keys(row).some(k=>!['scenario','executor','iterations','concurrency','env','load-source','files'].includes(k))||names.has(name)||!Object.hasOwn(config.scenarios,name)||
-      ![row.concurrency,row.iterations].every(n=>Number.isSafeInteger(n)&&n>0))invalid();
-    users+=row.concurrency;
-    if(users>10000||!Number.isSafeInteger(row.concurrency*row.iterations))invalid();
-    executions.push({
-      name:name as string, executor:(row.executor??'jmeter') as 'jmeter'|'k6'|'locust'|'gatling',
-      users:row.concurrency as number, concurrency:row.concurrency as number, iterations:row.iterations as number,
-      browsers:[],browser:false,runtime:false,tunnels:[],durationMs:null,rampMs:0,arrivalRate:null,
-    });
-    names.add(name);
+      Object.keys(row).some(k=>!['scenario','executor','iterations','concurrency','env','load-source','files','hold-for','ramp-up'].includes(k))||names.has(name)||!Object.hasOwn(config.scenarios,name)||
+      !Number.isSafeInteger(row.concurrency)||row.concurrency<1)invalid();
     const scenario=config.scenarios[name];
     if(!record(scenario))return invalid();
+    const nativeK6=row.executor==='k6'&&Object.hasOwn(scenario,'script');
+    const timing=Object.hasOwn(row,'hold-for')||Object.hasOwn(row,'ramp-up')
+      ? nativeK6?k6Timing(row):invalid() : undefined;
+    if(!timing&&(!Number.isSafeInteger(row.iterations)||row.iterations<1||
+      !Number.isSafeInteger(row.concurrency*row.iterations)))invalid();
+    users+=row.concurrency;
+    if(users>10000)invalid();
+    executions.push({
+      name:name as string, executor:(row.executor??'jmeter') as 'jmeter'|'k6'|'locust'|'gatling',
+      users:row.concurrency as number, concurrency:row.concurrency as number, iterations:timing?null:row.iterations as number,
+      browsers:[],browser:false,runtime:false,tunnels:[],durationMs:timing?.durationMs??null,rampMs:timing?.rampMs??0,arrivalRate:null,
+    });
+    names.add(name);
     // A sibling named ^terminal could delete the terminal scenario during
     // the local configuration merge, even if the sibling uses another engine.
-    if((jmeterRte||gatlingRequests)&&(modifier(name)||/\$\{|\p{Cc}/u.test(name)))
-      throw Error('Portable '+(jmeterRte?'RTE':'Gatling')+' requires literal scenario names without configuration modifiers.');
+    if((jmeterRte||gatlingRequests||timed)&&(modifier(name)||/\$\{|\p{Cc}/u.test(name)))
+      throw Error('Portable '+(jmeterRte?'RTE':gatlingRequests?'Gatling':'k6')+' requires literal scenario names without configuration modifiers.');
     if(scenario.protocol==='rte'){
       if((row.executor!==undefined&&row.executor!=='jmeter')||row.env!==undefined||
           row.files!==undefined||row['load-source']!==undefined)
@@ -304,7 +326,6 @@ export function loadProject(source:Buffer,entry:string){
       if(dataset)queryDataset(dataset,columns,'Gatling');
       continue;
     }
-    const nativeK6=row.executor==='k6'&&Object.hasOwn(scenario,'script');
     const generatedK6=row.executor==='k6'&&!nativeK6&&row['load-source']==='yaml';
     if(row.files!==undefined&&!nativeK6)invalid();
     if(row['load-source']!==undefined&&(row.executor!=='k6'||row['load-source']!=='yaml'))invalid();
@@ -314,6 +335,7 @@ export function loadProject(source:Buffer,entry:string){
           Object.keys(scenario).length!==1)return invalid();
       if(row.env!==undefined)strings(row.env,true);
       asset(path);
+      if(timing)timedScripts.add(path);
       if(row.files!==undefined)csv(row.files,false);
     }else{
       const origin=portableOrigin(scenario?.['default-address']);
@@ -350,7 +372,7 @@ export function loadProject(source:Buffer,entry:string){
   }
   if(names.size!==Object.keys(config.scenarios).length)invalid();
   const maxWorkers=Math.min(...executions.map(e=>e.concurrency));
-  return {assets,datasets,plan:{version:2 as const,...(jmeterRte?{jmeterRte:true as const}:{}),...(csvEngines.has('Locust')?{locustCsv:true as const}:{}),
+  return {assets,datasets,timedScripts,plan:{version:2 as const,...(jmeterRte?{jmeterRte:true as const}:{}),...(csvEngines.has('Locust')?{locustCsv:true as const}:{}),
     ...(csvEngines.has('k6')?{k6Csv:true as const}:{}),...(csvEngines.has('Gatling')?{gatlingCsv:true as const}:{}),users,maxWorkers,permissions:[],executions}};
 }
 
@@ -370,6 +392,8 @@ export function bundleJourney(file:string) {
       const bytes=name===entry?source:readBundleFile(root,name,remaining,uses);
       if(bytes.includes(0)||!Buffer.from(bytes.toString('utf8')).equals(bytes))throw Error('Expected UTF-8 project file: '+name);
       if(uses.size||/\$\{(?:secret|env)\./.test(bytes.toString('utf8')))throw Error('Load archives do not support journey bindings.');
+      if(load.timedScripts.has(name)&&/^\s*\/\/ MiniPerf portable k6 v[12]\s*(?:$|\n)/.test(bytes.toString('utf8')))
+        throw Error('Generated portable k6 scripts require an iteration count instead of a timed schedule.');
       const data=load.datasets.get(name);
       if(data)queryRows(bytes.toString('utf8'),data.columns,data.engine);
       if(name!==entry)remaining-=bytes.length;

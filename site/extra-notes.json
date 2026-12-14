@@ -58,7 +58,7 @@
   "examples/load-lab/k6.yaml": {
     "title": "Drive a k6 script with YAML load settings",
     "why": "Keep assertions and data selection in JavaScript while changing the workload size from the project file.",
-    "read": "The loadSource field gives YAML control of concurrency and iterations. One user makes two passes through k6.js. The script indexes items.csv with the current iteration number and checks the response body.",
+    "read": "The loadSource field gives YAML control of concurrency and iterations. One user makes two passes through k6.js. The script indexes items.csv with the current iteration number and checks the response body. The commented alternative replaces the iteration count with a six-second run including a two-second ramp.",
     "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Review k6.js and keep items.csv beside it. MiniPerf can download k6 on first use. Look for two passing transactions, one for atlas and one for novel. The script requires every check to pass.",
     "command": "miniperf -n -o settings.artifacts-dir=./artifacts/k6 examples/load-lab/k6.yaml"
   },

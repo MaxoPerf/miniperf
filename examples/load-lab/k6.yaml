@@ -8,6 +8,9 @@ execution:
     loadSource: yaml  # MiniPerf passes the load settings to the script.
     concurrency: 1
     iterations: 2     # One reader makes two lookups.
+    # Timed alternative: remove iterations, set concurrency to 4 and uncomment both lines.
+    # holdFor: 6s     # Total time, including the ramp.
+    # rampUp: 2s      # Four seconds remain at the target load.
     files: [items.csv]  # Include the CSV when packaging this script.
 scenarios:
   books:

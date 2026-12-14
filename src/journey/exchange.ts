@@ -98,9 +98,10 @@ export function previewLoadWorkers(plan:FrozenPlan,count:number){
     plan.executions.some(row=>row.concurrency<count))
     throw Error('Choose between 1 and '+plan.maxWorkers+' workers. Every scenario needs a user on every worker.');
   return Array.from({length:count},(_,index)=>{
-    const executions=plan.executions.map(({name,executor,concurrency,iterations})=>{
+    const executions=plan.executions.map(({name,executor,concurrency,iterations,durationMs,rampMs})=>{
       const users=Math.floor(concurrency/count)+Number(index<concurrency%count);
-      return {name,executor,users,totalIterations:users*iterations};
+      return iterations===null ? {name,executor,users,totalIterations:null,durationMs,rampMs}
+        : {name,executor,users,totalIterations:users*iterations};
     });
     return {index,users:executions.reduce((sum,row)=>sum+row.users,0),executions};
   });

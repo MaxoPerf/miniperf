@@ -405,7 +405,7 @@ execution:
 | `hold-for: 5s` | `--vus 3 --duration 5s` |
 | `ramp-up: 2s` and `hold-for: 5s` | `--stage 2s:3 --stage 3s:3` |
 
-With either explicit load source, remove native schedule flags such as `--vus`, `--stage`, `--duration` and `--iterations` from `modules.k6.cmdline`. Conflicts stop preparation before traffic starts. For this adapter the hold includes the ramp. Timed runs ignore iterations. Durations round down to whole seconds. A positive duration below one second or a negative second stage fails before launch. The run log prints the schedule arguments MiniPerf generates and warns about ignored or rounded settings. YAML `throughput` and `steps` have no native shortcut. Define those profiles in the script and select script scheduling.
+With either explicit load source, remove native schedule flags such as `--vus`, `--stage`, `--duration` and `--iterations` from `modules.k6.cmdline`. Conflicts stop preparation before traffic starts. For this adapter the hold includes the ramp. The local adapter ignores iterations on a timed run and rounds durations down to whole seconds. A [portable timed script](journeys.md#package-a-timed-native-k6-script) requires exact seconds and rejects an iteration count. A positive duration below one second or a negative second stage fails before launch. The run log prints the schedule arguments MiniPerf generates and warns about ignored or rounded settings. YAML `throughput` and `steps` have no native shortcut. Define those profiles in the script and select script scheduling.
 
 For a native script with no `load-source`, a literal `externally-controlled` anywhere in the entry file, even in a comment, leaves scheduling to k6. Otherwise MiniPerf uses YAML shortcuts, defaulting to one iteration per configured virtual user.
 
@@ -419,7 +419,12 @@ Change the reviewed source and compile again to adjust concurrency or iterations
 
 The [book lookup](../examples/load-lab/k6.yaml) puts `files: [items.csv]` on its k6 execution alongside `iterations`. Keep the script and CSV beside the YAML. The [script](../examples/load-lab/k6.js) uses `open('./items.csv')` to read the declared file. Each virtual user starts its own row sequence and each worker has the entire dataset. Plan for duplicate rows across users and workers.
 
-For portable native scripts, set positive integer `concurrency` and `iterations` and either specify `loadSource: yaml` or leave the key out. Keep `loadSource: script` for local runs. Only native k6 scripts accept `files` in portable load projects. See [package review and remote target checks](journeys.md#package-csv-inputs-for-k6-and-jmeter).
+For a portable native script, set positive integer `concurrency`. Choose one schedule.
+
+- **Counted.** Set positive integer `iterations`. Use `loadSource: yaml` or omit the key.
+- **Timed.** Set `loadSource: yaml`, remove `iterations` and provide `holdFor`. An optional `rampUp` uses part of that time. In the [timed book lookup](../site/guides/k6.md#run-a-timed-native-k6-script), four users with a 6s hold and a 2s ramp produce `--stage 2s:4 --stage 4s:4`.
+
+Keep `loadSource: script` for local runs. Only native k6 scripts accept `files` in portable load projects. See [package review and remote target checks](journeys.md#package-csv-inputs-for-k6-and-jmeter).
 
 ### Count generated k6 requests
 

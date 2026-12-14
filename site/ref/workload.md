@@ -203,7 +203,7 @@ Bare numbers mean seconds. Use `250ms`, `1.5s`, `2m30s`, `1h` or `1d` for explic
 | Portable HTTP export to JMeter | One iteration is one pass through the resolved HTTP steps per user. Each worker builds its own JMX and uses a pinned helper for correlation. |
 | Portable HTTP export to k6 | Scripts marked `MiniPerf portable k6 v2` keep the configured iterations per user. Each worker receives a share of the users. Recompile both files after editing the source schedule. Earlier v1 exports keep their shared count. |
 | Generated k6 requests | With `loadSource: yaml`, explicitly set positive integer concurrency and iterations. Their product is the shared total. Omit timing, throughput, steps, control options and conflicting native flags or environment settings. Without a load source, iterations are already the shared total, default one. A hold can replace that count. |
-| Native k6 | With `loadSource: script`, remove YAML load fields. With `yaml`, a finite run shares concurrency times iterations. A hold **includes** the ramp. A 2s ramp and 5s hold give 2s climbing and 3s steady. Timed runs ignore iterations. With no source, the literal `externally-controlled` anywhere in the entry file selects script ownership. |
+| Native k6 | With `loadSource: script`, remove YAML load fields. With `yaml`, a finite run shares concurrency times iterations. A hold **includes** the ramp. A 2s ramp and 5s hold give 2s climbing and 3s steady. Local timed runs ignore iterations. Portable timed scripts reject them. With no source, the literal `externally-controlled` anywhere in the entry file selects script ownership. |
 | Portable HTTP export to Locust | Each user repeats all resolved HTTP steps for every iteration. Keep the schedule fixed without overrides. |
 | Local Locust HTTP request list | Concurrency times iterations limits individual client requests across users. A redirect chain consumes one slot. With no duration, the deadline is 10s. With no limits, budget one request per user. A positive ramp plus hold gives a deadline rounded down to seconds. The first limit reached wins. |
 | Portable HTTP export to Gatling | Each user repeats the complete HTTP sequence. Use a fixed schedule without overrides. |
@@ -228,6 +228,22 @@ For a timed JMeter run, replace the example's execution list using this overlay.
 Generated local JMeter rounds positive rates to three decimal places and needs a positive whole-second schedule. Its timer excludes distributed and live-controlled runs. Generated Gatling uses whole requests per second and supports millisecond ramps. Locust rejects throughput. For native k6, put arrival rates in the script.
 
 For local live control of generated JMeter or k6, use a positive hold, no iterations and `liveControl: {maxVus: 8}` with an appropriate initial concurrency. Generated k6 also supports finite `cohortControl` separately. Choose only one mode. Linux is the exercised platform. A requested change can take time while current work finishes.
+
+## Timed native k6 packages
+
+Use `executor: k6` and a scenario containing only `script`, naming an adjacent `.js` file. Put the schedule and any `files` declarations on the execution.
+
+| Key | Portable timing rule |
+| --- | --- |
+| `loadSource` | Required value `yaml`. |
+| `concurrency` | Positive integer. The load plan supports up to 10,000 users in total. |
+| `holdFor` | Required. Whole-second string `1s` through `864000s`. |
+| `rampUp` | Optional. Whole-second string `0s` through `86400s`, at most `holdFor`. Defaults to `0s`. |
+| `iterations` | Omit entirely. Generated request lists and portable k6 API exports still use counts. |
+
+Use `60s` for one minute. Bare numbers, fractions, leading zeroes and other units fail packaging. The aliases `load-source`, `hold-for` and `ramp-up` also work. Choose one spelling per key.
+
+Frozen inspection gives each worker the full `durationMs` and `rampMs`, a share of the users and `totalIterations: null`. A 6s hold with a 2s ramp leaves 4s at target load. The [managed time limit](guide-cloud-scale.html#budget-time-for-a-native-k6-script) includes overhead and tops out at 24 hours. See the [timed example](guide-k6.html#run-a-timed-native-k6-script).
 
 ## Scenario fields
 

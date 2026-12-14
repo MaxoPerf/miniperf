@@ -68,6 +68,14 @@ The JMeter and native k6 lab plans can be packed as supplied for offline inspect
 
 Use `execution` and `scenarios` at the root. A [JMeter terminal session](../../docs/journeys.md#package-a-jmeter-terminal-session) also requires exactly `modules: {jmeter: {protocolHandlers: {rte: rte}}}`. Keep local tool settings outside this file. Managed load plans cannot use runtime AI, workspace secret references, tunnel references or public environment bindings.
 
+## Budget time for a native k6 script
+
+For a [timed k6 script](k6.md#run-a-timed-native-k6-script), use `loadSource: yaml` and `holdFor` without `iterations`. The ramp fits inside the hold. Two workers split the users and each runs the entire schedule. Check the duration and ramp in the frozen inspection. A timed workload has no fixed request budget.
+
+MaxoPerf registration uses `--seconds` for the overall execution limit, at most 86,400 seconds. Leave room for startup, coordination and in-flight work to finish. A 24-hour hold leaves no margin. Longer holds can pack locally but cannot fit this managed limit.
+
+Confirm that the target deployment and worker image support timed k6 scripts. Review the script, destination, worker count, time limit and estimated virtual user hours before approval. Obtain separate launch approval for the exact revision and placement. If the time limit is too short, change the schedule or registration and review it again.
+
 ## Upload and register without sending traffic
 
 Set `MAXOPERF_ORIGIN` to the HTTPS API origin without a path. Supply `MAXOPERF_ACCOUNT_ID`, `MAXOPERF_PROJECT_ID` and a bearer token in `MAXOPERF_TOKEN` through your environment. Use a fresh project entry name. Keep the same Bash session for the remaining commands.
@@ -129,7 +137,7 @@ miniperf "${stop[@]}" --apply --confirm "$STOP_CONFIRM" --json
 
 No. The current managed path cannot launch 10 million simultaneous virtual users. The example below estimates total request volume.
 
-Distinguish total requests, requests per second and concurrent users. **A portable load plan accepts up to 100 execution rows and 10,000 concurrent users in total.** Each row requires positive integer concurrency and iterations. A managed load registration uses one region and a 1 to 86,400 second execution limit. Worker count cannot exceed the smallest scenario’s concurrency. Plan quotas, active runs, per-worker limits and available capacity can lower these ceilings.
+Distinguish total requests, requests per second and concurrent users. **A portable load plan accepts up to 100 execution rows and 10,000 concurrent users in total.** Each row requires positive integer concurrency. Use an iteration count except for [timed native k6 scripts](#budget-time-for-a-native-k6-script). A managed load registration uses one region and a 1 to 86,400 second execution limit. Worker count cannot exceed the smallest scenario’s concurrency. Plan quotas, active runs, per-worker limits and available capacity can lower these ceilings.
 
 For one request per iteration, 600 JMeter users and 400 k6 users with 10,000 iterations each budget 10 million requests. That arithmetic gives no throughput guarantee. At a sustained 1,000 requests per second the workload would need about 2 hours 47 minutes, well beyond the example's ten-minute cap. Redirects, script branches, failures and time limits change the actual counts.
 
