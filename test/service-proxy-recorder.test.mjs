@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer, get} from 'node:http';
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp, mkdir, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -13,26 +13,36 @@ const bin=process.env.MINIPERF_RECORDER_TEST_CLI ?? resolve('dist/cli.js');
 const pytest=process.env.MINIPERF_TEST_PYTEST;
 const native={skip:process.platform!=='linux' || !pytest ? 'requires Linux and MINIPERF_TEST_PYTEST' : false, timeout:30000};
 const api='/api/latest/proxy';
-async function listen(t,handler) {
+async function listen(servers,handler) {
   const server=createServer(handler);
   server.listen(0,'127.0.0.1'); await once(server,'listening');
-  t.after(()=>{server.closeAllConnections(); return new Promise(done=>server.close(done));});
+  servers.push(server);
   return 'http://127.0.0.1:'+server.address().port;
 }
 async function fixture(t, options={}) {
-  const dir=await mkdtemp(join(tmpdir(),'miniperf-recorder-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-recorder-'));
+  const servers=[];
+  t.after(async()=>{
+    // Stop accepting connections before destroying open sockets. Even a locked
+    // file on Windows must not leave the HTTP listeners keeping the test alive.
+    await Promise.all(servers.map(server=>new Promise(done=>{
+      server.close(done);
+      server.closeAllConnections();
+    })));
+    await rm(dir,{recursive:true,force:true,maxRetries:3});
+  });
   const artifacts=join(dir,'artifacts'); await mkdir(artifacts);
   const targetRequests=[], recorded=[], calls=[], driverRequests=[];
   let active=options.existing==='active', acquired=Boolean(options.existing);
-  const target=await listen(t,(req,res)=>{targetRequests.push(req.url);if(options.browser)res.setHeader('content-type','text/html');res.end(options.browser ? '<title>Recorded</title>' : 'owned target');});
-  const proxy=await listen(t,(req,res)=>{
+  const target=await listen(servers,(req,res)=>{targetRequests.push(req.url);if(options.browser)res.setHeader('content-type','text/html');res.end(options.browser ? '<title>Recorded</title>' : 'owned target');});
+  const proxy=await listen(servers,(req,res)=>{
     if (req.url.includes('/session') || req.url.endsWith('/status')) driverRequests.push(req.url);
     if (!active || req.url!==(options.browser?'http://browser.invalid':target)+'/record-me') {res.writeHead(403);res.end();return;}
     recorded.push(req.url);
     const outgoing=get(target+'/record-me',upstream=>{res.writeHead(upstream.statusCode);upstream.pipe(res);});
     outgoing.on('error',()=>{res.writeHead(502);res.end();});
   });
-  const peer=await listen(t,async(req,res)=>{
+  const peer=await listen(servers,async(req,res)=>{
     const chunks=[];for await (const chunk of req) chunks.push(chunk);
     calls.push({path:req.url,method:req.method,body:Buffer.concat(chunks).toString(),auth:req.headers.authorization,key:req.headers['x-api-key']});
     const info={host:'127.0.0.1',port:new URL(proxy).port,status:active?'active':'stopped',...(options.authProxy && {username:'fixture-user'})};
@@ -186,11 +196,41 @@ test('conflicting recorder options fail before the CLI contacts the recorder',na
   assert.deepEqual(await readdir(f.artifacts),[]);
 });
 
+async function browserFixture(t) {
+  let child;
+  // node:test runs after hooks in registration order. A running Windows
+  // process holds its cwd open, so stop the whole tree before fixture cleanup.
+  t.after(async()=>{
+    if (!child?.pid || child.exitCode!==null || child.signalCode!==null) return;
+    const closed=once(child,'close');
+    const log=await readFile(join(f.dir,'selenium-phase.log'),'utf8').catch(()=>undefined);
+    const remote=log?.split(/\r?\n/).filter(line=>line.startsWith('selenium.webdriver.remote.remote_connection:')) ?? [];
+    const commands=remote.filter(line=>/:(POST h|GET ht|DELETE)$/.test(line));
+    const replies=remote.filter(line=>line.endsWith(':Remote'));
+    t.diagnostic('Recorder CLI still running. '+
+      'apiCalls='+f.calls.length+' active='+f.active()+' recorded='+f.recorded.length+
+      ' target='+f.targetRequests.length+' driverViaProxy='+f.driverRequests.length+
+      ' pytestLog='+(log!==undefined)+' commands='+commands.length+' replies='+replies.length);
+    if (child.exitCode!==null || child.signalCode!==null) return;
+    if (process.platform==='win32') {
+      const stop=spawnSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,timeout:5000});
+      if (stop.status!==0) t.diagnostic('taskkill failed with '+(stop.error?.code ?? stop.status));
+    }
+    if (child.exitCode===null && child.signalCode===null) child.kill();
+    await closed;
+  });
+  const f=await fixture(t,{browser:true});
+  return {...f,launch(args,env) {
+    child=spawn(process.execPath,args,{cwd:f.dir,env});
+    return child;
+  }};
+}
+
 const {MINIPERF_TEST_SELENIUM_PYTEST:selenium,MINIPERF_TEST_CHROME:chrome,MINIPERF_TEST_CHROMEDRIVER:driver}=process.env;
 test('generated Selenium sends Chrome through the recorder without proxying driver commands',{
   skip:!selenium||!chrome||!driver,timeout:60000
 },async t=>{
-  const f=await fixture(t,{browser:true});
+  const f=await browserFixture(t);
   const file=join(f.dir,'browser.yml');
   await writeFile(file,stringify({
     services:[{module:'proxy2jmx'}],settings:{artifactsDir:f.artifacts},
@@ -199,11 +239,12 @@ test('generated Selenium sends Chrome through the recorder without proxying driv
     execution:[{executor:'selenium',scenario:'shopping',iterations:1}],
     scenarios:{shopping:{browser:'Chrome',requests:[{label:'shop',url:'http://browser.invalid/record-me',actions:['assertTitle(Recorded)']}]}}
   }));
-  const child=spawn(process.execPath,[bin,'-n',file],{cwd:f.dir,env:{...process.env,HOME:f.dir,
-    HTTP_PROXY:'',http_proxy:'',HTTPS_PROXY:'',https_proxy:'',NO_PROXY:'',no_proxy:'',ALL_PROXY:'',all_proxy:'',PYTEST_DISABLE_PLUGIN_AUTOLOAD:'1'}});
+  const child=f.launch([bin,'-n',file],{...process.env,HOME:f.dir,
+    // Prefix only. Keep URLs, request data, session identifiers and responses out of diagnostics.
+    PYTEST_ADDOPTS:'--log-file=selenium-phase.log --log-file-level=DEBUG --log-file-format=%(name)s:%(message).6s',
+    HTTP_PROXY:'',http_proxy:'',HTTPS_PROXY:'',https_proxy:'',NO_PROXY:'',no_proxy:'',ALL_PROXY:'',all_proxy:'',PYTEST_DISABLE_PLUGIN_AUTOLOAD:'1'});
   const closed=once(child,'close');let output='';
   child.stdout.on('data',v=>output+=v);child.stderr.on('data',v=>output+=v);
-  t.after(async()=>{if(child.exitCode===null && child.signalCode===null){child.kill();await closed;}});
   const [code]=await closed;
   assert.equal(code,0,output);
   assert.deepEqual(f.driverRequests,[]);
@@ -230,3 +271,20 @@ test('Selenium keeps user proxy exclusions and ignores inherited recording addre
   assert.equal(env.no_proxy,env.NO_PROXY);
   assert.equal(base.no_proxy,'internal');
 });
+
+test('generated Selenium teardown releases a stalled CLI before removing its working directory',
+  {timeout: 10000}, async t => {
+    const hooks=[], diagnostics=[];
+    const f=await browserFixture({after:fn=>hooks.push(fn), diagnostic:value=>diagnostics.push(value)});
+    // Run cleanup as node:test does on cancellation, without waiting for the CLI.
+    const child=f.launch(['-e','setTimeout(()=>{},30000)'],process.env);
+    t.after(()=>{if(child.exitCode===null && child.signalCode===null) child.kill();});
+    await once(child,'spawn');
+    await writeFile(join(f.dir,'selenium-phase.log'),
+      'selenium.webdriver.remote.remote_connection:POST h\nprivate-fixture-value\n');
+    for (const hook of hooks) await hook();
+    assert.ok(child.exitCode!==null || child.signalCode!==null);
+    assert.match(diagnostics.join(' '),/commands=1/);
+    assert.doesNotMatch(diagnostics.join(' '),/private-fixture-value/);
+    await assert.rejects(readdir(f.dir),{code:'ENOENT'});
+  });

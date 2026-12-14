@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -44,6 +44,10 @@ finally:
     p.wait(timeout=5)
 `],{stdio:'inherit',timeout:30000});
 console.log('Windows worker termination closed the browser job and stopped the detached child.');
+// Record only version numbers. A hosted runner update can change either binary.
+const chromeVersions = readdirSync(dirname(chrome)).filter(name=>/^\d+\.\d+\.\d+\.\d+$/.test(name));
+const driverVersion = execFileSync(driver,['--version'],{encoding:'utf8',timeout:5000}).match(/\d+\.\d+\.\d+\.\d+/)?.[0];
+console.log(JSON.stringify({chromeVersions,driverVersion,node:process.version}));
 const root = fileURLToPath(new URL('../../',import.meta.url));
 execFileSync(process.execPath,['--test','--test-name-pattern=^generated Selenium',
   '--test-reporter='+pathToFileURL(join(root,'scripts/ci/require-all-tests.mjs')).href,join(root,'test/service-proxy-recorder.test.mjs')],{
