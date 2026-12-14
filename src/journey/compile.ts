@@ -230,15 +230,23 @@ function unsafeInstruction(clause:string){
 }
 
 export function assertSafePrompt(input:string, where:string) {
-  const plain = input.replace(new RegExp(secretReference,'g'),'');
-  // Keep wrapped input instructions together, including CRLF source text.
-  const lines=input.replace(/\b(type|enter|fill|into|in|to|with|using)\s+/gi,'$1 ')
-    .split(/\r?\n(?![\t ]*(?:into|in|to|with|using)\b)/i);
+  checkPrompts([input],where);
+}
+
+function checkPrompts(prompts:string[],where:string) {
+  // Normalize all wrapping *inside* each authored string for validation only.
+  // Across distinct directives retain boundaries unless the author split a
+  // typing phrase. The provider receives those fragments joined by whitespace.
+  const text=prompts.map(prompt=>prompt.trim().replace(/\s+/g,' ')).join('\n');
+  const plain=text.replace(new RegExp(secretReference,'g'),'');
+  const instructions=text.replace(/\b(type|enter|fill|into|in|to|with|using|the|css|api|access|private|session)\n/gi,'$1 ')
+    .split(/\n(?![ \t]*(?:into|in|to|with|using)\b)/i);
+  const unsafeTyping=instructions.some(instruction=>{
+    const clauses=instruction.split(/\b(?:type|enter|fill)\b(?!\})/i);
+    return clauses.length>1&&clauses.some(unsafeInstruction);
+  });
   if (/\b(?:bearer|basic)\s+\S+|\b(?:authorization|token|password|passwd|pwd|passcode|secret|api[-_ ]?key|cookie)\s*[:=]\s*\S+|https?:\/\/[^\s/]*@|https?:\/\/\S*[?#]/i.test(plain) ||
-      lines.some(line=>{
-        const clauses=line.split(/\b(?:type|enter|fill)\b(?!\})/i);
-        return clauses.length>1&&clauses.some(unsafeInstruction);
-      })) {
+      unsafeTyping) {
     throw Error(where+': use a secret reference for sensitive instructions');
   }
 }
@@ -572,6 +580,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       // A mode switch must never dispatch the old action. Keep it only for exact
       // source, prefix and dependency matches when the author restores that mode.
       if(cached&&(mode==='runtime'||pinnedAction)) inactive.push(cached);
+      const directives = ai.directives ?? [];
+      if (!Array.isArray(directives) || directives.some(d=>typeof d!=='string')) throw Error(where+': invalid directives');
+      const prompts=[...directives,instruction];
+      if(runtimeKind||!pinnedAction)checkPrompts(prompts,where);
       if (runtimeKind) {
         if(stopped&&target?.child!==undefined)throw Error(where+': compiled action is inactive in runtime mode');
         const {compiled:_,...runtime}=ai;
@@ -606,10 +618,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         materialize.push(()=>result.push(active));
         continue;
       }
-      const directives = ai.directives ?? [];
-      if (!Array.isArray(directives) || directives.some(d=>typeof d!=='string')) throw Error(where+': invalid directives');
-      const guidance=[...directives,instruction].join('\n');
-      assertSafePrompt(guidance,where);
+      const guidance=prompts.join('\n');
       const scheduledActions=scheduledCall(instruction,ai.tools,options.projectTools,where);
       if(scheduledActions&&options.live&&!options.trustTools)
         throw Error(where+': review live tool calls before enabling --trust-tools');

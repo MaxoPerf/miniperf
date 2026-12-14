@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parse,stringify} from 'yaml';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
-import {compileSteps,lockPath,publishCompilation} from '../dist/journey/compile.js';
+import {assertSafePrompt,compileSteps,lockPath,publishCompilation} from '../dist/journey/compile.js';
 
 function setup(t){
   const root=mkdtempSync(join(tmpdir(),'mp-lock-'));
@@ -193,4 +193,45 @@ test('public input and multiple exact named secrets can share one prompt',async 
   assert.deepEqual(prompts,[[...directives,instruction].join('\n')]);
   assert.deepEqual(parse(read()).scenarios.shop.steps[0].actions,actions);
   await compileSteps(steps,{...options,frozen:true});
+});
+
+for(const whitespace of ['\n','\r\n','\t',' \n  \t','\u2028']){
+  test('sensitive typing policy survives wrapping at every word boundary '+JSON.stringify(whitespace),()=>{
+    for(const sentence of [
+      'Type "DUMMY_ONLY" into the password field',
+      'Enter DUMMY_ONLY into CSS #password',
+      'Fill the API key input with "DUMMY_ONLY"',
+      'Type "Reader" into #name then enter DUMMY_ONLY in the session id field and '+named,
+      named+' and fill CSS #password using DUMMY_ONLY'
+    ]){
+      for(const match of sentence.matchAll(/ /g)){
+        const wrapped=sentence.slice(0,match.index)+whitespace+sentence.slice(match.index+1);
+        assert.throws(()=>assertSafePrompt(wrapped,'test'),
+          e=>/secret reference/.test(e.message)&&!e.message.includes('DUMMY_ONLY'));
+        assertSafePrompt(wrapped.replace('DUMMY_ONLY','${secret.LOGIN_2}'),'test');
+        assertSafePrompt(wrapped.replace(/password|API\s+key|session\s+id/gi,'nickname'),'test');
+      }
+    }
+  });
+}
+
+test('wrapped sensitive instructions and directives fail before provider or runtime handoff',async t=>{
+  const {options,lock}=setup(t);
+  let calls=0;
+  const provider=async()=>{calls++;return [{click:{css:'#ok'}}];};
+  const onRuntimeStep=()=>{calls++;};
+  for(const mode of ['auto','compile-on-run','runtime']){
+    for(const [instruction,directives] of [
+      ['Type "DUMMY_ONLY" into the\npassword field',[named]],
+      [named,['Enter DUMMY_ONLY into CSS\r\n#password']],
+      ['into #password',['Type "DUMMY_ONLY"']],
+      ['#password',['Type "DUMMY_ONLY" into','CSS']],
+      ['DUMMY_ONLY',['Password:']]
+    ]){
+      await assert.rejects(compileSteps([{ai:{instruction,directives,mode}}],{...options,provider,onRuntimeStep}),
+        e=>/secret reference/.test(e.message)&&!e.message.includes('DUMMY_ONLY'));
+      assert.equal(calls,0);
+      assert.equal(existsSync(lock),false);
+    }
+  }
 });
