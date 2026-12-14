@@ -1,4 +1,4 @@
-import {workloadTransaction} from '../workload-keys.js';
+import {workloadJmeterAssertion,workloadTransaction} from '../workload-keys.js';
 import {jmeterProtocolHandlers} from '../builtin-modules.js';
 import { markupExtractors } from './load/jmeter-markup.js';
 import { mqttSampler, type MqttCheckResults } from './load/jmeter-mqtt.js';
@@ -6,7 +6,7 @@ import { rteSampler, rteServer } from './load/jmeter-rte.js';
 import { grpcDefaults, grpcSampler } from './load/jmeter-grpc.js';
 import { element, bool, prop, escapeJmx } from './load/jmeter-elements.js';
 export { escapeJmx } from './load/jmeter-elements.js';
-import { durationMs, mapping } from '../plan.js';
+import { durationMs, isObject, mapping } from '../plan.js';
 import { prepareJmeterCsv, type JmeterCsvInputs } from './load/jmeter-csv.js';
 import { parseHttpRequest } from './load/http-requests.js';
 
@@ -25,6 +25,40 @@ function flag(value: unknown, fallback: boolean, name: string): boolean {
   if (value === undefined) return fallback;
   if (typeof value !== 'boolean') throw new Error(`${name} must be boolean`);
   return value;
+}
+
+function responseAssertions(input: unknown): string {
+  if (input === undefined) return '';
+  if (!Array.isArray(input)) throw new Error('JMeter assert must be a list');
+  const checks = input.map(item => {
+    const rule: Obj = isObject(item) ? workloadJmeterAssertion(item) : {contains:item};
+    only(rule,['subject','contains','regexp','not','assume-success'],'JMeter assertion');
+    const subject = rule.subject === undefined ? 'body' : rule.subject;
+    if (subject !== 'body' && subject !== 'headers' && subject !== 'http-code')
+      throw new Error('JMeter assertion subject must be body, headers or http-code');
+    const field = subject === 'body' ? 'data' : subject === 'headers' ? 'headers' : 'code';
+    const values = Array.isArray(rule.contains) ? rule.contains : [rule.contains];
+    if (!values.length) throw new Error('JMeter assert.contains requires at least one value');
+    const patterns = values.map((value,index) => {
+      if (!(typeof value === 'string' && value.length || typeof value === 'number' && Number.isFinite(value)))
+        throw new Error('JMeter assert.contains requires nonempty strings or finite numbers');
+      return prop(String(index),value).replace(/\r/g,'&#13;');
+    }).join('');
+    // ResponseAssertion uses CONTAINS (regex), SUBSTRING (literal) and a NOT bit.
+    const type = (flag(rule.regexp,true,'assert.regexp') ? 2 : 16) | (flag(rule.not,false,'assert.not') ? 4 : 0);
+    return {subject,field,patterns,type,assume:flag(rule['assume-success'],false,'assert.assume-success')};
+  });
+  // JMeter resets the sample verdict on assume-success. Reset once, before
+  // any check, so a later successful assertion cannot erase an earlier failure.
+  const assume = checks.some(check => check.assume);
+  return checks.map(({subject,field,patterns,type},i) =>
+    element('ResponseAssertion','AssertionGui','Check ' + subject,
+      // JMeter's native property name is spelled "Asserion".
+      '<collectionProp name="Asserion.test_strings">' + patterns + '</collectionProp>'
+      + prop('Assertion.test_field','Assertion.response_' + field)
+      + bool('Assertion.assume_success',assume && i === 0)
+      + prop('Assertion.custom_message','MiniPerf ' + subject + ' assertion failed')
+      + '<intProp name="Assertion.test_type">' + type + '</intProp>')).join('');
 }
 
 function matchNumber(value: unknown, fallback: number): number | string {
@@ -176,7 +210,7 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
       if (redirects !== undefined) throw new Error('follow-redirects is unsupported for gRPC');
       return grpcSampler(leaf,scenario,options,children);
     }
-    const {keepalive, timeout, ...http}=leaf;
+    const {keepalive, timeout, assert, ...http}=leaf;
     const raw = text(http.url,'Request URL');
     // URL resolves relative paths and escapes braces. Keep JMeter expressions intact until sampler execution.
     let marker = 'miniperfvariable';
@@ -199,7 +233,7 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
     const headers = Object.entries(request.headers).map(([name,value]) =>
       `<elementProp name="" elementType="Header">${prop('Header.name',name)}${prop('Header.value',value)}</elementProp>`).join('');
     const headerManager = headers ? element('HeaderManager','HeaderPanel','Headers',`<collectionProp name="HeaderManager.headers">${headers}</collectionProp>`) : '';
-    return element('HTTPSamplerProxy','HttpTestSampleGui',request.label,props,headerManager + children);
+    return element('HTTPSamplerProxy','HttpTestSampleGui',request.label,props,headerManager + children + responseAssertions(assert));
   }
 
   function compile(list: unknown, name: string): string {

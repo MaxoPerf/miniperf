@@ -38,6 +38,10 @@ export function captureEnabled(settings: Record<string, unknown>): boolean {
 export async function createRunOutput(directory: string, settings: Record<string, unknown>, criteria?: RunCriteria, runnerId:string=randomUUID(), replay=false, managed=false, sources?: readonly ResultSource[]) {
   const evidenceEnabled = captureEnabled(settings);
   const aggregate = new ResultAggregator(runnerId);
+  // Offline inputs can start out of order. Hold interval exports before even
+  // the first sample, while leaving observation-only live tails streaming.
+  aggregate.replayPending = sources?.some(source =>
+    source.executor === 'external-results-loader' && source.policy !== 'reader') ?? replay;
   const writer = await LdjsonWriter.create({directory, runnerId, sources, allowUntimed:!managed, kpiFormat:managed ? 'managed-v1' : 'saved', flushIntervalMs:replay ? 0 : undefined, onClosedSecond:criteria?.reports().length ? second => criteria.closeSecond(second) : undefined});
   const evidencePath = join(directory, `maxoperf-error-bodies.${randomUUID()}.json`);
   const evidence = createEvidenceStore({path:evidencePath, runnerId, enabled:evidenceEnabled, publishIntervalMs:10000});
@@ -73,6 +77,7 @@ export async function createRunOutput(directory: string, settings: Record<string
         const observed=shareableObservation({...sample,outcome:'unclassified' as const});
         observed.timestampMs = await writer.add(observed); aggregate.addHistorical(observed); criteria?.add(observed, countsUnmeasuredReplayConnect(event));
       } else if (event.kind === 'replay-untimed') {
+        aggregate.replayPending = true;
         if (managed) throw new Error('Managed v1 output does not support untimed observations');
         const problems = validate('scenario-kpi-untimed',inferVersion('scenario-kpi-untimed',event.row),event.row);
         if (problems.length) throw new Error(`Invalid untimed replay: ${problems.join('; ')}`);
@@ -82,6 +87,7 @@ export async function createRunOutput(directory: string, settings: Record<string
         if (old && canonical(old) !== canonical(row)) throw new Error('Conflicting untimed replay rows');
         if (!old) { reserveReplay(row); replayUntimed.set(key,row); }
       } else if (event.kind === 'replay-aggregate' || event.kind === 'replay-error') {
+        aggregate.replayPending = true;
         captureRow(event.row,event.kind==='replay-aggregate'?'kpi':'error');
       } else if (event.kind === 'failed-exchange') {
         if (!isObject(event.evidence)) throw new Error('Failed exchange event requires evidence');
@@ -105,6 +111,7 @@ export async function createRunOutput(directory: string, settings: Record<string
             replayBytes = 0;
           }
         } finally { try { await writer.finalize(); } finally { await evidence.finish(); } }
+        aggregate.replayPending = false;
       })();
       return done;
     },

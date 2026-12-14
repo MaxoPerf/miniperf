@@ -1,0 +1,31 @@
+# Local generated HTTP checks. Start node examples/load-lab/server.mjs first.
+execution:
+  - executor: jmeter
+    scenario: books
+    concurrency: 1
+    iterations: 1
+scenarios:
+  books:
+    defaultAddress: http://127.0.0.1:8787
+    requests:
+      - url: /?item=atlas
+        label: Find atlas
+        assert:
+          - subject: http-code
+            contains: 200
+          - subject: headers
+            contains: 'Content-Type: text/html'
+            regexp: false
+          - contains: ['<h1>Books</h1>', '<p id="item">atlas</p>']
+            regexp: false  # Match both strings literally.
+          - contains: 'out of stock'
+            not: true
+      - url: /missing
+        label: Missing book
+        assert:
+          - subject: http-code
+            contains: '^404$'
+            assumeSuccess: true  # Replace the normal HTTP verdict with this check.
+reporting:
+  - module: passfail
+    criteria: ['fail>0']  # Fail the run if either request fails.

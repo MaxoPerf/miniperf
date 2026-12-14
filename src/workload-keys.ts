@@ -186,6 +186,8 @@ export function workloadReporter<T extends {module:string}>(input:T):T {
 // Transaction options are scoped to controller mappings. Request bodies
 // and arbitrary nested payloads may use the same keys as literal data.
 export function workloadTransaction(input:Row):Row {return normalize(input,transaction) as Row;}
+// Assertion options apply only inside a generated JMeter HTTP sampler.
+export function workloadJmeterAssertion(input:Row):Row {return normalize(input,{keys:['assume-success']}) as Row;}
 export function workloadExecution(input:unknown):unknown {return normalize(input,execution);}
 export function workloadKeys(input:Row,previous?:Row):Row {return normalize(input,grammar(input,previous),0,previous) as Row;}
 

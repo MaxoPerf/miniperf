@@ -27,6 +27,13 @@
     "verify": "This starts local traffic. Start node examples/load-lab/server.mjs in another terminal first. Use a JDK and the populated offline Gatling 3.13.5 Maven bundle from the guide. Expect six lookups. Each must return 200 and show the selected item.",
     "command": "miniperf -n -o settings.artifactsDir=gatling-out examples/load-lab/gatling.yaml"
   },
+  "examples/load-lab/jmeter-assertions.yaml": {
+    "title": "Check a book and an expected 404 with JMeter",
+    "why": "A missing book is a valid result when you expect it. Check the response before deciding whether the run succeeded.",
+    "read": "Find atlas checks the HTTP status, content type and body. Missing book uses assumeSuccess to replace the default HTTP failure with an explicit 404 check. The passfail rule fails the run if either sample fails.",
+    "verify": "Start node examples/load-lab/server.mjs in another terminal. With Java and JMeter available, expect two transactions and zero failures. Change 404 to 410 and repeat to see one failure and exit code 3.",
+    "command": "miniperf examples/load-lab/jmeter-assertions.yaml"
+  },
   "examples/load-lab/jmeter-live.yaml": {
     "title": "Resize a JMeter test while recycling its data",
     "why": "Keep a small catalog busy long enough to observe changes in active readers without running out of input rows.",

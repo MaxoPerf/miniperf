@@ -18,6 +18,12 @@ const lanes = [
   {file:'test/cloud-upload.test.mjs',pattern:'^cloud CLI hands native JMeter',min:2},
   {file:'test/converter-native-reentry.test.mjs',min:2},
   {file:'test/load.test.mjs',pattern:'^(k6 |jmeter |JMeter |aborting a running k6|generated k6|native execution receives configured|captured native failure|concurrent generated k6|native k6 capture|CLI process delivers generated k6|interrupting a generated k6)',min:19},
+  // The Gatling and Locust cases run in their own JVM and Python profiles.
+  {file:'test/compat-correlated-http.test.mjs',pattern:'^(jmeter correlates|unsupported correlated YAML)',min:2},
+  {file:'test/compat-jmeter-native-plan.test.mjs',min:3,supportedJdk:true},
+  {file:'test/jmeter-response-assertions.test.mjs',min:4},
+  {file:'test/compat-k6-arguments.test.mjs',min:1},
+  {file:'test/compat-k6-results.test.mjs',min:2},
   {file:'test/jmeter-portable-load.test.mjs',min:5},
   {file:'test/jmeter-baseline.test.mjs',min:3},
   {file:'test/jmeter-throughput.test.mjs',min:2},
@@ -108,9 +114,13 @@ try {
   }
   const archivePins=[['MINIPERF_NATIVE_K6_ARCHIVE',process.arch==='x64'?'c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589':'6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe246655b1f'],['MINIPERF_NATIVE_JMETER_ARCHIVE','f68efc17fe060f698c48a6abe2599a933927486bda2924dbe14c74895318ddde']];
   for(const [name,expected] of archivePins) { const hash=createHash('sha256'); for await(const chunk of createReadStream(process.env[name]))hash.update(chunk); if(hash.digest('hex')!==expected)throw new Error(`Native archive digest mismatch for ${name}`); }
+  // The opaque sampler fixture compiles and packages Java. Do not pick up
+  // the incompatible runtime that CI also installs for negative tests.
+  const jdk = process.env.MINIPERF_JAVA_GOOD_HOME;
+  const jdkEnv = {...process.env, JAVA_HOME:jdk, PATH:jdk+'/bin:'+process.env.PATH};
   for(const lane of lanes) {
     const args=['--test','--test-concurrency=1',...(lane.pattern?['--test-name-pattern',lane.pattern]:[]),lane.file];
-    const result=spawnSync(process.execPath,args,{env:process.env,encoding:'utf8',timeout:300000,maxBuffer:20*1024*1024});
+    const result=spawnSync(process.execPath,args,{env:lane.supportedJdk ? jdkEnv : process.env,encoding:'utf8',timeout:300000,maxBuffer:20*1024*1024});
     process.stdout.write(result.stdout ?? ''); process.stderr.write(result.stderr ?? '');
     const passed=Number(/^# pass (\d+)$/m.exec(result.stdout ?? '')?.[1] ?? -1);
     const skipped=Number(/^# skipped (\d+)$/m.exec(result.stdout ?? '')?.[1] ?? -1);

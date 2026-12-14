@@ -29,6 +29,8 @@ JMeter accepts both `1.75` and `"1.75"`. It uses up to three decimal places. Use
 Generated Gatling accepts millisecond ramps. Numeric `1.75` selects 1 request per second. Quoted `"1.75"` and targets that truncate to zero fail validation. For native k6 scripts, configure pacing in the script. The default shortcut mode warns when it ignores a positive YAML throughput target.
 
 
+For a local JMX file, set `concurrency` to scale the enabled standard thread groups in proportion to their original sizes. For example, groups of 1 and 3 threads with `concurrency: 10` run with 2 and 8 threads. Each group rounds independently, with ties going to the even integer. Each positive group keeps at least one thread. MiniPerf warns if the resulting total differs from your target. Leave concurrency in the script for distributed runs, plugin thread groups or dynamic thread counts.
+
 On an authored JMX, a positive integer `iterations` sets the main loop count of each enabled standard thread group. The runner creates a private temporary JMX beside the source to preserve relative file lookups, and removes it during cleanup. The input directory must permit creation of that temporary file. Setup groups, teardown groups and nested loops retain their authored counts.
 
 In local sessions, each directly launched JMeter, k6, Locust or Molotov workload receives an absolute `GRACEFUL` path in the run's artifact directory. The paths start as absent. At shutdown the runner creates the last workload's marker, keeps it visible to shell shutdown hooks, and removes it before shell post-processing. Multiple concurrent executions therefore receive distinct paths. A hook can check its own workload's path without polling the other paths.
@@ -235,6 +237,37 @@ ApacheBench uses the first request and requires GET. Keep-alive defaults to enab
 ## Share a target across generated requests
 
 For a portable JMeter, k6 or Locust request list, set `default-address` on the scenario to a lowercase HTTP or HTTPS origin with an optional port, such as `https://library.example:8443`. Leave off the trailing slash. Use paths like `/api/books` or absolute URLs on that same origin. Omit the setting for standalone absolute URLs and for portable script scenarios. See the [URL rules and loopback example](journeys.md#share-an-origin-across-requests).
+
+## Check generated JMeter responses
+
+Run [the assertion example](../examples/load-lab/jmeter-assertions.yaml) from the repository root with Java and JMeter available. In one terminal start the local Books server.
+
+```sh
+node examples/load-lab/server.mjs
+```
+
+In a second terminal, run two requests and inspect the results.
+
+```sh
+miniperf -n -o settings.artifacts-dir=./artifacts/checks examples/load-lab/jmeter-assertions.yaml
+miniperf inspect ./artifacts/checks --plain
+```
+
+Expect two transactions and zero failures. The first request checks the HTTP status, response headers and HTML. The second requests a missing path and expects HTTP 404. The lab server only logs requests to `/`, so use the report to verify both transactions.
+
+```yaml
+# On an individual generated HTTP request
+assert:
+  - subject: http-code
+    contains: '^404$'
+    assumeSuccess: true
+```
+
+JMeter normally treats HTTP 404 as a failure even when a pattern matches its status. Use `assumeSuccess` only with an explicit expected status. MiniPerf resets the original HTTP verdict once before checking the list, so a later check cannot erase an earlier failure.
+
+To exercise a failure, change the expected status to `'^410$'` in a copy. Expect one failed transaction and exit code `3` from the example's `passfail` rule. Without a failure criterion, a completed JMeter process can exit successfully with failed samples. Inspect the results even when the command succeeds.
+
+These checks run on local generated JMeter HTTP requests. Frozen load bundles reject `requests[].assert`. For a managed test that checks an exact status, use a [portable JMeter API project](#export-a-portable-jmeter-api-project). Keep body and header assertions in the local test until you can preserve them in the target format.
 
 ## Run a Locust request list
 

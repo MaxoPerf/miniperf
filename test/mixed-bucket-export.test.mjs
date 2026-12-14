@@ -43,6 +43,39 @@ test('public CLI reports the same independent mixed samples to saved inspection,
   assert.match(points.find(line=>line.includes('transaction=COMBINED,')),/ count=2,avg=0\.08,/);
 });
 
+test('Influx checks wait for offline replay reconciliation but keep streaming a live tail',async t=>{
+  const {createRunOutput}=await import('../dist/run-output.js');
+  const {createInfluxReporter}=await import('../dist/services/influx.js');
+  for(const policy of ['reader','unrestricted']) {
+    const dir=await mkdtemp(join(tmpdir(),'mixed-replay-check-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    const sources=[{executor:'external-results-loader',scenarioId:'cart',policy}];
+    const out=await createRunOutput(dir,{},undefined,'local',true,false,sources);
+    t.after(()=>out.finish());
+    const requests=[];
+    let now=3000;
+    const reporter=createInfluxReporter({},{database:'results',measurement:'fixture'},out.aggregate,async(url,init)=>{
+      requests.push(init);return new Response(null,{status:204});
+    },[],()=>now);
+    await reporter.prepare();
+    await out.accept({...native('pay',10),kind:'observation',timestamp:1000});
+    await reporter.check();
+    if(policy==='reader'){
+      assert.match(requests[1].body,/transaction=pay,status=all count=1,/);
+    }else{
+      // A check can land before the second reader starts, or after it stages a row.
+      assert.deepEqual(requests.map(r=>r.method),['GET']);
+      await out.accept({kind:'replay-aggregate',timestamp:1000,row:record('pay','one',3,20)});
+      now+=30000;
+      await reporter.check();
+      assert.deepEqual(requests.map(r=>r.method),['GET']);
+    }
+    await out.finish();
+    await reporter.flush();
+    assert.deepEqual(requests.map(r=>r.method),['GET','POST']);
+    if(policy==='unrestricted')assert.match(requests[1].body,/transaction=pay,status=all count=4,avg=0\.0175 /);
+  }
+});
+
 test('buckets match exact scope across mixed tiers, labels, runners and independent historical outcomes',()=>{
   const results=new ResultAggregator();
   results.add(native('pay',10));results.add(native('COMBINED',7,{timestampMs:2000}));
@@ -120,6 +153,7 @@ test('saved writer separates unpartitioned input from the actual local runner an
     await out.accept({...native('pay',elapsedMs),kind:'observation',timestamp:1000});
     await out.accept({kind:'replay-aggregate',timestamp:1000,row});
     await assert.rejects(out.finish(),message);
+    assert.deepEqual(out.aggregate.reportingIntervals(),[], 'failed reconciliation must not publish partial points');
     assert.equal(await readFile(out.writer.kpiPath,'utf8'),'');
   }
 });

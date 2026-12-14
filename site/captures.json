@@ -528,6 +528,14 @@
     "output": "Original run COMPLETED · exit 0\nall transactions 6, known failures 0, p95 78 ms, p99 78 ms\nbooks (gatling): 6 transactions, p95 78 ms, p99 78 ms, known failures 0",
     "png": "6116a1e516aec2faae569cd365cefc8c508e162627c977fc400c875dd9d2761d"
   },
+  "example-load-lab-jmeter-assertions-yaml": {
+    "caption": "JMeter checked the book response and accepted the expected 404. Both samples passed.",
+    "command": "miniperf -n -o settings.artifactsDir=results jmeter-assertions.yaml > run.log 2>&1\nminiperf inspect results --plain",
+    "exit": 0,
+    "gif": "848e6ef72c0eeb2a00e6a80b58b86c20a0de6861fc8a69b40dd8a4b27653e453",
+    "output": "Original run COMPLETED · exit 0\nall transactions 2, known failures 0, p95 110 ms, p99 110 ms\nLatest second 1 VU, 1 passed, 0 failed, avg 0.001 s | All-run avg 0.056 s, 0% failures\nbooks (jmeter): 2 transactions, p95 110 ms, p99 110 ms, known failures 0",
+    "png": "7ce61982e41539e6d5ae3fb839e0cfc685088fe8d890d513ed3ee5e2cc880b5c"
+  },
   "example-load-lab-jmeter-live-yaml": {
     "caption": "One JMeter reader recycled the two book IDs throughout the timed run.",
     "command": "miniperf -n -o settings.artifactsDir=jmeter-live-out jmeter-live.yaml > run.log 2>&1\nminiperf inspect jmeter-live-out --plain | grep -v \"^Latest second\"",

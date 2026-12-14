@@ -199,7 +199,7 @@ Bare numbers mean seconds. Use `250ms`, `1.5s`, `2m30s`, `1h` or `1d` for explic
 | Engine and input | Count and time behavior |
 | --- | --- |
 | Generated JMeter | One thread and one full loop by default. Iterations count loops per thread. Ramp and hold use whole seconds. A hold caps runtime at ramp plus hold. Without iterations, a positive ramp or hold selects timed looping. With iterations and just a ramp, threads finish their loops. |
-| Native JMX | Keep concurrency, ramp, hold and throughput in the script. An iteration override patches enabled standard thread groups in a prepared copy, disables their schedulers and leaves nested loops intact. |
+| Native JMX | For local runs, `concurrency` scales enabled standard groups with literal thread counts. A 1 to 3 split becomes 2 and 8 for a target of 10. Groups round independently to the nearest integer with ties to even and at least one thread per positive group. Check warnings for a different total. Keep distributed concurrency, ramp, hold and throughput in the script. An iteration override patches enabled standard thread groups in a prepared copy, disables their schedulers and leaves nested loops intact. |
 | Portable HTTP export to JMeter | One iteration is one pass through the resolved HTTP steps per user. Each worker builds its own JMX and uses a pinned helper for correlation. |
 | Portable HTTP export to k6 | Scripts marked `MiniPerf portable k6 v2` keep the configured iterations per user. Each worker receives a share of the users. Recompile both files after editing the source schedule. Earlier v1 exports keep their shared count. |
 | Generated k6 requests | With `loadSource: yaml`, explicitly set positive integer concurrency and iterations. Their product is the shared total. Omit timing, throughput, steps, control options and conflicting native flags or environment settings. Without a load source, iterations are already the shared total, default one. A hold can replace that count. |
@@ -315,8 +315,40 @@ Generated k6 and Gatling with `loadSource: yaml` accept `requests`, `defaultAddr
 | `body-file` | Locust loads a local UTF-8 file when body is absent. Gatling reads a file only with `modules.gatling.miniperfReadBodyFiles: true`. |
 | `timeout`, `think-time`, `follow-redirects` | Override applicable scenario defaults for JMeter and Locust. Gatling supports per-request think time and redirects. |
 | `keepalive` | Generated JMeter HTTP request override. |
-| `assert` | Locust supports a list of checks using `subject`, `contains`, `not` and `regexp` on body, headers or HTTP code. Local Gatling without `loadSource` supports body and HTTP code. Generated JMeter HTTP rejects this key. Use a native JMX assertion when needed. |
+| `assert` | Locust supports a list of checks using `subject`, `contains`, `not` and `regexp` on body, headers or HTTP code. Local Gatling without `loadSource` supports body and HTTP code. Local generated JMeter HTTP supports the checks below. |
 | `extract-regexp`, `extract-jsonpath`, `extract-css-jquery`, `extract-xpath` | JMeter response extractors. Map an output variable to an expression or detailed options. |
+
+## Generated JMeter HTTP assertions
+
+Put `assert` on an individual request. JMeter evaluates every entry against that request’s response. A string entry searches the body as a regular expression.
+
+```yaml
+# One entry in scenarios.books.requests
+- url: http://127.0.0.1:8787/?item=atlas
+  label: Find atlas
+  assert:
+    - subject: http-code
+      contains: 200
+    - subject: headers
+      contains: 'Content-Type: text/html'
+      regexp: false
+    - contains: ['<h1>Books</h1>', 'atlas']  # Both must appear.
+      regexp: false
+    - contains: 'out of stock'
+      not: true
+```
+
+| Check key | Meaning |
+| --- | --- |
+| `subject` | `body` by default, `headers` for response headers or `http-code` for the HTTP status. |
+| `contains` | Required. A nonempty string, finite number or nonempty list of either. Numbers become text. Each pattern must match. |
+| `regexp` | Defaults to true for JMeter regular expression searches. Set false for literal substring searches. Use `'^200$'` for an exact code. |
+| `not` | Defaults to false. With true, none of the listed patterns may match. |
+| `assumeSuccess` or `assume-success` | Defaults to false. When enabled on any entry, clear the HTTP failure once before evaluating all checks. Pair it with an explicit status such as `{subject: http-code, contains: '^404$', assumeSuccess: true}`. |
+
+The [runnable example](examples-load-lab-jmeter-assertions-yaml.html) adds a `passfail` rule to fail the run on a failed sample. Ordinary mismatch summaries use the subject instead of printing matched values. The generated plan and captured exchanges may still contain private data.
+
+Frozen load bundles reject this request field. Portable JMeter API `steps` support an explicit `request.status` for exact status checks. They do not carry this body or header assertion list.
 
 ## Transactions, control flow and data
 

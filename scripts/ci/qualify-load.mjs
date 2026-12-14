@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 
 const profiles = {
   classic: [
+    ['compat-sample-meaning', '^(a request cap|native classic mixed KPIs)', 2],
     ['import-siege', '^real Siege live observations', 1],
     ['import-vegeta', '^native Vegeta encode output', 1],
     ['classic-ab', '^ab executes loopback', 1],
@@ -18,6 +19,8 @@ const profiles = {
     ['native-load-cli', '^CLI launches native (ab|siege|tsung|vegeta|external) ', 5],
   ],
   python: [
+    ['compat-sample-meaning', '^native python mixed KPIs', 1],
+    ['compat-correlated-http', '^Locust supports CSV query values', 1],
     ['import-locust', '^offline import matches a real MiniPerf Locust', 1],
     ['import-molotov', '^real Molotov replay', 1],
     ['load', '^(molotov native scenario|molotov honors two processes|locust native script)', 3],
@@ -30,6 +33,7 @@ const profiles = {
     ['native-load-cli', '^CLI launches native (locust|molotov) ', 2],
   ],
   jvm: [
+    ['compat-correlated-http', '^gatling correlates', 1],
     ['import-grinder', '^offline replay matches the live reader after the real Grinder', 1],
     ['classic-gatling', '^native Gatling', 1],
     ['gatling-ko', '^native Gatling KO', 4],

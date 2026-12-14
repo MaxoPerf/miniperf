@@ -17,6 +17,7 @@ import { recordingEnvironment, recordingProxy } from '../services/proxy-recorder
 import { bindRampJmeter } from '../services/jmx-rampup.js';
 import { MqttCheckResults } from './load/jmeter-mqtt.js';
 import { prepareJmeterProtocolPlugins } from './load/jmeter-protocol-plugins.js';
+import {jmeterConcurrency} from './load/jmeter-concurrency.js';
 import {jmeterIterations} from './load/jmeter-iterations.js';
 import { urlWorkload, type LocalUrlFeedback } from './load/jmeter-url-shorthand.js';
 import { jmeterThroughputPlugin, jmeterCommonPlugin, jmeterConcurrencyPlugin, type JmeterPluginFile } from './load/jmeter-plugins.js';
@@ -168,7 +169,7 @@ class NativeLoad implements LifecycleInstance {
   private dir = '';
   private samplePath = '';
   private script = '';
-  private iterationPlan?:string;
+  private preparedPlan?:string;
   private native = false;
   private readonly k6Results = new K6Results();
   private portableK6 = false;
@@ -387,7 +388,7 @@ class NativeLoad implements LifecycleInstance {
       if (typeof script !== 'string' || !script) throw new Error('Native script must be a nonempty path');
       const extra = Object.keys(scenario).filter(key => key !== 'script');
       if (extra.length) throw new Error(`Unsupported native scenario fields: ${extra.join(', ')}`);
-      if (this.id === 'jmeter' && ['concurrency','hold-for','ramp-up','throughput'].some(k => this.config[k] !== undefined)) throw new Error('Native script load overrides are unsupported; configure the native script directly');
+      if (this.id === 'jmeter' && (['hold-for','ramp-up','throughput'].some(k => this.config[k] !== undefined) || (this.servers.length && this.config.concurrency !== undefined))) throw new Error('Native script load overrides are unsupported; configure the native script directly');
       const projectDir = typeof this.config.projectDir === 'string' ? this.config.projectDir : (this.owner.provenance?.source ?? process.cwd());
       this.script = isAbsolute(script) ? script : resolve(projectDir, script); this.native = true;
       const source = await readFile(this.script);
@@ -420,15 +421,24 @@ class NativeLoad implements LifecycleInstance {
           message:schedule.length?'Native k6 schedule '+schedule.join(' '):'Native k6 schedule supplied by the script'});
       }
       if (this.id === 'jmeter') {
-        await this.prepareJmeterPlugins('',settings,[],source.toString('utf8'));
-        if(this.config.iterations!==undefined) {
-          const count=integer(this.config.iterations,1,'iterations');
-          const xml=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(source);
-          const modified=jmeterIterations(xml,count);
+        const {iterations,concurrency}=this.config;
+        let modified:string|undefined;
+        if(iterations!==undefined || concurrency!==undefined) {
+          modified=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(source);
+          if(concurrency!==undefined) {
+            const result=jmeterConcurrency(modified,concurrency);
+            modified=result.xml;
+            if(result.total!==concurrency) await this.owner.emit({kind:'diagnostic',timestamp:Date.now(),executor:'jmeter',
+              severity:'warning',message:`JMeter concurrency requested ${concurrency} threads, independent group rounding assigned ${result.total}`});
+          }
+          if(iterations!==undefined) modified=jmeterIterations(modified,integer(iterations,1,'iterations'));
+        }
+        await this.prepareJmeterPlugins('',settings,[],modified ?? source.toString('utf8'));
+        if(modified!==undefined) {
           // The native engine resolves CSV, includes and script-defined paths against its JMX directory.
           const path=join(dirname(this.script),`.miniperf-${randomUUID()}.jmx`);
           const file=await open(path,'wx',0o600);
-          this.iterationPlan=path;
+          this.preparedPlan=path;
           try { await file.writeFile(modified); } finally { await file.close(); }
           this.script=path;
         }
@@ -701,7 +711,7 @@ class NativeLoad implements LifecycleInstance {
       if (this.done && !this.drained) { this.drained=true; await this.drain(context, true); }
       if (this.done) await this.finishEvidence(context, true);
     } finally {
-      if(this.iterationPlan) await rm(this.iterationPlan,{force:true});
+      if(this.preparedPlan) await rm(this.preparedPlan,{force:true});
       if (this.pythonWorkDir) await rm(this.pythonWorkDir, {recursive:true, force:true});
     }
   }

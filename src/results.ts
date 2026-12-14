@@ -164,6 +164,8 @@ export class ResultAggregator {
   private readonly replayConcurrency = new ReplayConcurrency();
   private gaugeSequence = 0;
   rampDurationMs = 0;
+  /** Staged replay rows can change any transaction label and second until finalization. */
+  replayPending = false;
   private firstTransactionMs = Infinity;
   get cumulativeStartMs(): number | undefined {
     return this.rampDurationMs && Number.isFinite(this.firstTransactionMs)
@@ -477,6 +479,7 @@ export class ResultAggregator {
 
   /** Influx and hosted interval formats identify a transaction by label and second. */
   reportingIntervals(allLabels=false): Interval[] {
+    if (this.replayPending) return [];
     const result:Interval[] = [];
     for (const {scope,fresh,retained,errors} of this.populations(b => b.sampleKind === 'transaction'
       ? JSON.stringify([b.timestampMs,allLabels ? null : b.label]) : undefined)) {
