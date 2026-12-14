@@ -17,7 +17,7 @@ const token='z'.repeat(43);
 const base='/v1/miniperf/runtime/';
 const privateValues=/private-(account|token|key|header|body)/;
 
-async function fixture(t,concurrency=1,iterations=1){
+async function fixture(t,concurrency=1,iterations=1,driver){
   const cwd=await mkdtemp(join(tmpdir(),'api-free-'));
   t.after(()=>rm(cwd,{recursive:true,force:true}));
   const calls=[];
@@ -46,8 +46,8 @@ async function fixture(t,concurrency=1,iterations=1){
   t.after(()=>{server.closeAllConnections();server.close();});
   const origin='http://127.0.0.1:'+server.address().port;
   await writeFile(join(cwd,'api.yaml'),stringify({
-    version:1,execution:[{executor:'http',scenario:'books',concurrency,iterations}],
-    scenarios:{books:{steps:[{id:'lookup',request:{url:origin+'/book',status:200}},
+    version:1,execution:[{executor:'http',...(driver&&{driver}),scenario:'books',concurrency,iterations}],
+    scenarios:{books:{steps:[{id:'lookup',request:{url:origin+'/book',status:200,followRedirects:false}},
       {id:'checked',ai:{mode:'runtime',action:'assert',instruction:'  '+instruction+'  '}}]}}
   }));
   // A regression that ignores --runtime-endpoint must never contact the hosted service.
@@ -65,7 +65,7 @@ async function fixture(t,concurrency=1,iterations=1){
   async function cli(command,engine,...flags){
     const {stdout,stderr}=await promisify(execFile)(process.execPath,[
       '--import','data:text/javascript,'+encodeURIComponent(guard),resolve('dist/cli.js'),
-      command,'api.yaml','--executor',engine,...flags,'--json'
+      command,'api.yaml',...(driver?[]:['--executor',engine]),...flags,'--json'
     ],{cwd,timeout:80000,env});
     assert.doesNotMatch(stdout+stderr,privateValues);
     assert.ok(!(stdout+stderr).includes(token));
@@ -113,6 +113,27 @@ test('native free runs reject excessive budgets and provider overrides before an
 });
 
 for(const [engine,binary] of Object.entries(engines)){
+  test(engine+' frozen driver checks free capacity and runs without account credentials',
+    {skip:!process.env['MINIPERF_'+binary],timeout:90000},async t=>{
+    const {calls,cli,endpoint}=await fixture(t,1,1,engine);
+    await cli('compile',engine);
+    assert.deepEqual(calls,[]);
+    const plan=await cli('plan',engine,'--check-free',...endpoint);
+    assert.equal(plan.freeRuntime.initialDecisions,1);
+    const result=await cli('run',engine,'--frozen','--allow-generated','--runtime-provider','maxoperf',...endpoint);
+    assert.equal(result.completed,1);
+    assert.equal(result.failed,0);
+    anonymous(calls);
+    assert.deepEqual(calls.map(c=>[c.method,c.url]),[
+      ['GET',base+'allowance'],['POST',base+'admit'],['GET','/book'],['POST',base+'evaluate'],['POST',base+'cancel']
+    ]);
+    const [,admit,app,evaluate]=calls;
+    const manifest=JSON.parse(admit.raw);
+    assert.deepEqual(manifest.steps,[sha(['api-assert',instruction])]);
+    assert.ok(!JSON.stringify(app).includes(token));
+    assert.deepEqual(JSON.parse(evaluate.raw).observation.response,{status:200,body:'{"state":"scheduled"}'});
+  });
+
   test(engine+' sends only redacted API evidence to the anonymous evaluator and excludes control calls',
     {skip:!process.env['MINIPERF_'+binary],timeout:90000},async t=>{
     const {calls,run}=await fixture(t);

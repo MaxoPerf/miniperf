@@ -309,6 +309,40 @@ To use the SDK, pass the expanded YAML to `previewApiIntent`. It returns the exp
 
 With `executor: http`, place `mode: runtime` and a short `ai` question on a step immediately following a request. Consecutive questions reuse the response. A new step list starts without evidence. Only assertions are supported. The SDK calls `runtimeProvider.decideApi(instruction, evidence, signal)` and expects a version 2 assertion with the same observation ID. The [bookstore walkthrough](guide-native-api.html) runs the same YAML directly and through four load engines.
 
+## Freeze the HTTP driver for local and managed runs
+
+Set `driver` on the single HTTP execution to keep the engine selection with the test. Choose `k6`, `jmeter`, `locust` or `gatling`. Use fixed concurrency and iterations. Each user consumes one decision per runtime assertion per iteration, up to 30 decisions for the whole run.
+
+```yaml
+# Save as books.yaml. Use the local bookstore from the native API guide.
+version: 1
+execution:
+  - executor: http
+    driver: k6        # Run the requests through the installed engine.
+    scenario: books
+    concurrency: 1
+    iterations: 1
+scenarios:
+  books:
+    steps:
+      - request:      # Check the direct response before any evaluation.
+          url: http://127.0.0.1:8787/?item=atlas
+          status: 200
+          followRedirects: false
+      - mode: runtime
+        ai: Is this book available for immediate delivery?
+```
+
+Compile locally and check the anonymous allowance before sharing any response. Start the [bookstore](guide-native-api.html) first. Review the target, the generated code permission and the disclosure below before running.
+
+```sh
+miniperf compile books.yaml
+miniperf plan books.yaml --check-free --json
+miniperf run books.yaml --frozen --allow-generated --runtime-provider maxoperf
+```
+
+A successful run records one HTTP request and a separate AI receipt. A managed worker needs its own approved AI binding and a target it can reach. Use `--executor` on an unpinned project for a separate, editable script export.
+
 ## Free runtime for native API assertions
 
 Use the [native API guide’s `api.yaml` and local bookstore](guide-native-api.html). Each of the six requests has one runtime assertion. Choose `k6`, `jmeter`, `locust` or `gatling` and keep that choice for both commands.
