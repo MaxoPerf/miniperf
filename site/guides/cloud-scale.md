@@ -60,8 +60,8 @@ The [load lab](../../examples/load-lab/server.mjs) uses a separate YAML per exec
 | [jmeter.yaml](../../examples/load-lab/jmeter.yaml) | Keep the generated requests and `dataSources`. Change the loopback origin in the absolute URL and retain `?item=${item}`. Omit `defaultAddress` for this substitution. JMX and live control stay local. |
 | [k6.yaml](../../examples/load-lab/k6.yaml) | Keep `loadSource: yaml` and `files: [items.csv]` on the execution. Change the loopback URL inside [k6.js](../../examples/load-lab/k6.js). Choose a service that returns the item ID in the HTML expected by the script. |
 | [Generated k6 lookups](k6.md#use-one-csv-row-per-k6-iteration) | Keep `loadSource: yaml` on the execution and `dataSources: [books.csv]` on the scenario. Omit `dataOffset`. Managed workers advance one row per iteration. |
-| [locust.yaml](../../examples/load-lab/locust.yaml) | Replace the Python script and live timing with [generated requests](../../examples/mixed-load/locust.yaml), concurrency and fixed iterations. For [CSV lookups](locust.md#search-a-catalog-with-one-csv-row-per-request), use `dataSources: [items.csv]` and `?item=${csv.item}`. Omit `dataOffset` and verify the Locust worker capability. |
-| [Gatling](../../examples/load-lab/gatling.yaml) | Use a [flat request list](gatling.md#pack-a-generated-gatling-request-list) with `loadSource: yaml`, fixed users and iterations, `dataSources: [items.csv]` and `/?item=${csv.item}`. Remove local feeder settings, assertions, cache and think time options. Verify the worker supports Gatling CSV. |
+| [locust.yaml](../../examples/load-lab/locust.yaml) | Replace the Python script and live timing with [generated requests](../../examples/mixed-load/locust.yaml), concurrency and either iterations or a [time budget](#time-a-locust-or-gatling-request-list). For [CSV lookups](locust.md#search-a-catalog-with-one-csv-row-per-request), use `dataSources: [items.csv]` and `?item=${csv.item}`. Omit `dataOffset` and verify the Locust worker capability. |
+| [Gatling](../../examples/load-lab/gatling.yaml) | Use a [flat request list](gatling.md#pack-a-generated-gatling-request-list) with `loadSource: yaml`, concurrency, [a time budget](#time-a-locust-or-gatling-request-list) or iterations, `dataSources: [items.csv]` and `/?item=${csv.item}`. Remove local feeder settings, assertions, cache and think time options. Verify the worker supports Gatling CSV. |
 | [Playwright](../../examples/load-lab/playwright.yaml) and [Selenium](../../examples/load-lab/selenium.yaml) | These executor scripts run locally. Reauthor supported browser or HTTP behavior as a native journey for managed replay. |
 
 The JMeter and native k6 lab plans can be packed as supplied for offline inspection. Each uses one user, so inspect with `--workers 1`. The [data file](../../examples/load-lab/items.csv) must sit beside the YAML. Each worker receives the complete file and reads it independently. With more than one worker, the same book can appear on each worker. The lab server listens only on loopback. Review the changed target and repack before uploading.
@@ -74,7 +74,7 @@ Choose a time budget when you want to measure throughput over a period. Save thi
 
 ```yaml
 execution:
-  - executor: jmeter # Required for a portable timed plan
+  - executor: jmeter # Name the engine explicitly for timed requests
     scenario: catalog
     concurrency: 4 # Two users on each of two workers
     rampUp: 1s
@@ -95,6 +95,40 @@ miniperf project inspect timed.json --revision REVISION --frozen --workers 2 --j
 ```
 
 Check both workers for `durationMs: 4000`, `rampMs: 1000` and `totalIterations: null`. The duration limits the run. The server response time determines how many requests complete. To use CSV data, follow the [JMeter guide](jmeter.md#package-the-generated-requests) and enable recycling if the data should last for the whole run.
+
+## Time a Locust or Gatling request list
+
+Save `search.yaml` beside [items.csv](../../examples/load-lab/items.csv). Use the same ramp plus hold as JMeter. Omit `iterations`. Start with explicit HTTP `requests`. Scripts and exported API `steps` cannot use this schedule.
+
+```yaml
+execution:
+  - executor: locust # For Gatling use executor: gatling and uncomment the next line.
+    # loadSource: yaml
+    scenario: search
+    concurrency: 4
+    rampUp: 1s
+    holdFor: 3s # Four seconds in total on each worker.
+scenarios:
+  search:
+    dataSources: [items.csv] # Public data only. Each worker gets the entire file.
+    requests:
+      - url: http://127.0.0.1:8787/?item=${csv.item}
+        label: Find book
+```
+
+Preview the package offline. Replace `REVISION` with the hash from the first command. Use a fresh archive name after switching engines.
+
+```sh
+miniperf project pack search.yaml --json
+miniperf project pack search.yaml --revision REVISION --output search.json
+miniperf project inspect search.json --revision REVISION --frozen --workers 2 --json
+```
+
+Expect two users per worker, `durationMs: 4000`, `rampMs: 1000` and `totalIterations: null`. Each worker starts with the first CSV row and cycles independently. [Locust](locust.md#search-a-catalog-with-one-csv-row-per-request) advances per request. [Gatling](gatling.md#pack-a-generated-gatling-request-list) advances per iteration and reuses the row throughout that iteration. For a single fixed URL, remove `dataSources` and replace `${csv.item}` with `atlas`.
+
+Gatling stops starting requests at the shared deadline and waits for active requests to finish. Locust can cancel an active request per user. Compare completed samples with server arrivals when checking the final second.
+
+Before a managed run, replace loopback with an authorized reachable target, repack and review the new revision. Confirm worker support for the engine, timing and CSV. Leave `dataOffset` and failed-exchange capture off for CSV.
 
 ## Budget time for a native k6 script
 
@@ -169,7 +203,7 @@ miniperf "${stop[@]}" --apply --confirm "$STOP_CONFIRM" --json
 
 No. The current managed path cannot launch 10 million simultaneous virtual users. The example below estimates total request volume.
 
-Distinguish total requests, requests per second and concurrent users. **A portable load plan accepts up to 100 execution rows and 10,000 concurrent users in total.** Each row requires positive integer concurrency. Use an iteration count except for [timed JMeter requests](#budget-time-for-jmeter) and [timed native k6 scripts](#budget-time-for-a-native-k6-script). Managed load registration supports one region or an ordered set of AWS regions and a 1 to 86,400 second execution limit. Worker count cannot exceed the smallest scenario’s concurrency. Plan quotas, active runs, per-worker limits and available capacity can lower these ceilings.
+Distinguish total requests, requests per second and concurrent users. **A portable load plan accepts up to 100 execution rows and 10,000 concurrent users in total.** Each row requires positive integer concurrency. Use an iteration count except for timed [JMeter requests](#budget-time-for-jmeter), [Locust or Gatling requests](#time-a-locust-or-gatling-request-list) and [native k6 scripts](#budget-time-for-a-native-k6-script). Managed load registration supports one region or an ordered set of AWS regions and a 1 to 86,400 second execution limit. Worker count cannot exceed the smallest scenario’s concurrency. Plan quotas, active runs, per-worker limits and available capacity can lower these ceilings.
 
 For one request per iteration, 600 JMeter users and 400 k6 users with 10,000 iterations each budget 10 million requests. That arithmetic gives no throughput guarantee. At a sustained 1,000 requests per second the workload would need about 2 hours 47 minutes, well beyond the example's ten-minute cap. Redirects, script branches, failures and time limits change the actual counts.
 

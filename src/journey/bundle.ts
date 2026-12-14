@@ -133,16 +133,17 @@ function literalHeaders(headers:unknown,engine:string) {
 
 // Keep one interpretation of the flat request list for local generation and
 // cloud review. The worker may add a shard offset after admission.
-export function validateGatlingRequests(scenario:Record<string,unknown>,name:string,users:number,iterations:number) {
-  const invalid=():never=>{throw Error('Use literal generated Gatling requests, unique labels and fixed concurrency and iterations.');};
+export function validateGatlingRequests(scenario:Record<string,unknown>,name:string,users:number,iterations:number|null) {
+  const invalid=():never=>{throw Error('Use literal generated Gatling requests, unique labels, fixed concurrency and either iterations or a timed schedule.');};
   if(!name||name.trim()!==name||name.length>256||modifier(name)||expression(name,'Gatling')||/\p{Cc}/u.test(name)||
-    !Number.isSafeInteger(users)||users<1||users>10000||!Number.isSafeInteger(iterations)||iterations<1||
-    users*iterations>2147483647||Object.keys(scenario).some(key=>!['requests','headers','default-address','data-sources','data-offset'].includes(key))||
+    !Number.isSafeInteger(users)||users<1||users>10000||
+    (iterations!==null&&(!Number.isSafeInteger(iterations)||iterations<1||users*iterations>2147483647))||
+    Object.keys(scenario).some(key=>!['requests','headers','default-address','data-sources','data-offset'].includes(key))||
     !Array.isArray(scenario.requests)||!scenario.requests.length)return invalid();
   const origin=portableOrigin(scenario['default-address']);
   const dataset=scenario['data-sources']===undefined?undefined:querySource(scenario['data-sources'],'Gatling');
   const offset=scenario['data-offset'];
-  if(offset!==undefined&&(!dataset||typeof offset!=='number'||!Number.isSafeInteger(offset)||offset<0))invalid();
+  if(offset!==undefined&&(iterations===null||!dataset||typeof offset!=='number'||!Number.isSafeInteger(offset)||offset<0))invalid();
   const columns=new Set<string>(),labels=new Set<string>();
   if(scenario.headers!==undefined){
     if(!isObject(scenario.headers))return invalid();
@@ -164,21 +165,23 @@ export function validateGatlingRequests(scenario:Record<string,unknown>,name:str
   return {dataset,columns};
 }
 
-function loadTiming(row:Record<string,unknown>,engine:'jmeter'|'k6') {
+export function loadTiming(row:Record<string,unknown>,engine:'jmeter'|'locust'|'gatling'|'k6') {
+  const yaml=engine==='k6'||engine==='gatling';
   const fail=():never=>{throw Error(engine==='k6'
     ? 'Timed native k6 requires loadSource: yaml, holdFor: 1s–864000s, optional rampUp: 0s–86400s within holdFor and no iterations.'
-    : 'Timed JMeter requires HTTP requests, holdFor: 1s–864000s, optional rampUp: 0s–86400s and at most 864000s combined. Omit iterations and loadSource.');};
+    : 'Timed '+engine+' requires HTTP requests, holdFor: 1s–864000s, optional rampUp: 0s–86400s and at most 864000s combined. Omit iterations. '+
+      (yaml?'Set loadSource: yaml.':'Omit loadSource.'));};
   function seconds(input:unknown,max:number) {
     if(typeof input!=='string'||!/^(?:0|[1-9]\d{0,5})s$/.test(input))return fail();
     const value=Number(input.slice(0,-1));
     return value<=max?value:fail();
   }
   if(Object.hasOwn(row,'iterations')||
-    (engine==='k6'?row['load-source']!=='yaml':Object.hasOwn(row,'load-source')))fail();
+    (yaml?row['load-source']!=='yaml':Object.hasOwn(row,'load-source')))fail();
   const hold=seconds(row['hold-for'],864000);
   const ramp=row['ramp-up']===undefined?0:seconds(row['ramp-up'],86400);
-  // Generated JMeter schedules the ramp before the hold. Native k6 includes it.
-  const duration=engine==='jmeter'?ramp+hold:hold;
+  // Generated requests ramp before the hold. Native k6 includes the ramp in the hold.
+  const duration=engine==='k6'?hold:ramp+hold;
   if(!hold||duration>864000||ramp>duration)fail();
   return {durationMs:duration*1000,rampMs:ramp*1000};
 }
@@ -230,7 +233,7 @@ export function loadProject(source:Buffer,entry:string){
      (jmeterRte&&!isDeepStrictEqual(config.modules,{jmeter:{'protocol-handlers':{rte:'rte'}}})))
     throw Error('Register only modules.jmeter.protocolHandlers.rte: rte and only for portable JMeter RTE scenarios.');
   const assets=new Set<string>(),names=new Set<string>();
-  const invalid=():never=>{throw Error('Use named JMeter or Locust requests, portable JMeter, Locust or Gatling steps, a local k6 .js file or generated k6 or Gatling requests with load-source: yaml. Set concurrency and iterations, or use holdFor for native k6 and explicit JMeter HTTP requests.');};
+  const invalid=():never=>{throw Error('Use named JMeter or Locust requests, portable JMeter, Locust or Gatling steps, a local k6 .js file or generated k6 or Gatling requests with load-source: yaml. Set concurrency and iterations, or use holdFor for native k6 scripts or explicit JMeter, Locust or Gatling HTTP requests.');};
   const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
   const paths=new Map([[entry.toLowerCase(),entry]]);
   function asset(path:string){
@@ -295,10 +298,13 @@ export function loadProject(source:Buffer,entry:string){
     let timing;
     if(Object.hasOwn(row,'hold-for')||Object.hasOwn(row,'ramp-up')){
       if(nativeK6)timing=loadTiming(row,'k6');
-      // RTE is a plan-level capability, including when a sibling uses it.
-      else if(row.executor==='jmeter'&&!jmeterRte&&Object.hasOwn(scenario,'requests'))
-        timing=loadTiming(row,'jmeter');
-      else return invalid();
+      else {
+        const engine=row.executor;
+        // The RTE capability covers every JMeter row, even HTTP siblings.
+        if(!Object.hasOwn(scenario,'requests')||!(engine==='gatling'||engine==='locust'||(engine==='jmeter'&&!jmeterRte)))
+          return invalid();
+        timing=loadTiming(row,engine);
+      }
     }
     if(!timing&&(!Number.isSafeInteger(row.iterations)||row.iterations<1||
       !Number.isSafeInteger(row.concurrency*row.iterations)))invalid();
@@ -333,7 +339,7 @@ export function loadProject(source:Buffer,entry:string){
     }
     if(row.executor==='gatling'){
       if(row['load-source']!=='yaml'||row.files!==undefined||row.env!==undefined||Object.hasOwn(scenario,'data-offset'))return invalid();
-      const {dataset,columns}=validateGatlingRequests(scenario,name,row.concurrency,row.iterations);
+      const {dataset,columns}=validateGatlingRequests(scenario,name,row.concurrency,timing?null:row.iterations);
       if(dataset)queryDataset(dataset,columns,'Gatling');
       continue;
     }

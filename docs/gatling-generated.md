@@ -48,7 +48,7 @@ Each generated run compiles under its own temporary directory, removed after fin
 
 ## Run a portable request list
 
-Set `loadSource: yaml` on a Gatling execution for fixed iterations and a flat HTTP list. Save `search.yaml` beside [items.csv](../examples/load-lab/items.csv). Start `node examples/load-lab/server.mjs` from the repository root and run `miniperf -n search.yaml` from the directory containing both files.
+Set `loadSource: yaml` on a Gatling execution for a flat HTTP list. Save `search.yaml` beside [items.csv](../examples/load-lab/items.csv). Start `node examples/load-lab/server.mjs` from the repository root and run `miniperf -n search.yaml` from the directory containing both files.
 
 ```yaml
 execution:
@@ -68,9 +68,11 @@ scenarios:
 
 Check the server for four GETs. Each book appears once under `q` and once under `item`. Use raw public values. MiniPerf encodes the cell and inserts it as the whole query value. For a fixed URL, remove `dataSources` and replace both placeholders with literal titles.
 
-Preview the files with `miniperf project pack search.yaml --json`. See [frozen review and worker offsets](journeys.md#package-generated-gatling-requests) before sharing.
+To measure throughput, replace `iterations: 1` with `rampUp: 1s` and `holdFor: 3s`. Gatling starts both users over one second. They share a four-second deadline, so later users run for less time. Gatling waits for the last active requests to finish. A final iteration can stop between the two GETs.
 
-The options below apply when you omit `loadSource`. Use this local mode for Gatling expressions such as `#{item}`, custom feeders, checks and timed schedules. The portable list uses a smaller set of request fields and disables failed-exchange capture.
+Review the files with `miniperf project pack search.yaml --json`. See [frozen review and worker offsets](journeys.md#package-generated-gatling-requests) before sharing.
+
+The options below apply when you omit `loadSource`. Use this local mode for Gatling expressions such as `#{item}`, custom feeders, checks and throughput limits. The portable list uses a smaller set of request fields and disables failed-exchange capture.
 
 ## Request and load options
 
@@ -204,7 +206,7 @@ Each extractor accepts a nonempty string `default` for a missing match. With an 
 
 ## Results
 
-For `loadSource: yaml`, inspect the request tier with `miniperf inspect ARTIFACT_DIRECTORY --tier=request --plain`. Each label should have one measurement per scheduled iteration.
+For `loadSource: yaml`, inspect the request tier with `miniperf inspect ARTIFACT_DIRECTORY --tier=request --plain`. For fixed runs, expect one measurement per label per scheduled iteration. For timed runs, compare completed request counts and elapsed time.
 
 With `loadSource` omitted, each HTTP request record in a generated request list contributes one transaction with its native completion timestamp, duration, label and verdict. This makes request failures visible to transaction-based pass/fail criteria. A generated check name identifies authored assertion failures. The pinned native default status check identifies HTTP-code failures and their observed code. Other KO reasons remain observed failures with an unknown class. The log carries overall elapsed time and the first native failure message. It supplies no failed-exchange body or separate connection/first-byte timing. Raw Java simulations continue to report the native request tier.
 

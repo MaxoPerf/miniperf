@@ -1947,6 +1947,12 @@ console.table(workers.map(({ index, groupIndex, users, executions }) => ({
 
 Both previews run offline. They leave the package unchanged. For a managed load, [register the ordered AWS regions](#register-load-across-aws-regions) explicitly. Review that placement separately before approving a run.
 
+## Time a portable HTTP request list
+
+For JMeter, Locust or Gatling, choose an explicit executor and replace `iterations` with `holdFor`. Keep `concurrency`. Only Gatling in this group needs `loadSource: yaml`. Use whole seconds, for example `rampUp: 1s` and `holdFor: 3s`. Each worker runs the full four seconds. Check for `rampMs: 1000`, `durationMs: 4000` and `totalIterations: null` in the worker inspection.
+
+Timed workers each cycle through their own copy of the CSV from row one. Use fixed iterations for predictable offsets. Gatling waits for the current request to finish at the deadline. Locust can cancel an active request per user. Budget extra time for setup and shutdown in the managed run limit. See the [two-worker walkthrough](../site/guides/cloud-scale.md#time-a-locust-or-gatling-request-list).
+
 ## Package generated Gatling requests
 
 Start with the [two-user Gatling example](gatling-generated.md#run-a-portable-request-list). Its `search.yaml` and `items.csv` are the entire project. Run the first command from their directory and substitute the returned hash for `REVISION`. Pick a new archive filename.
@@ -1965,9 +1971,9 @@ Expect `plan.gatlingCsv: true` for CSV input. The preview reads the frozen files
 | 1 | Both users together | 2 | 0 |
 | 2 | One user each | 1 | 0 and 1 |
 
-A worker starts at the number of users assigned to earlier workers multiplied by `iterations`. It reuses one row for all requests in an iteration and wraps at the end of the file. The [four-row walkthrough](../site/guides/gatling.md#pack-a-generated-gatling-request-list) shows how the offsets change with two iterations per user.
+With fixed iterations, a worker starts at the number of users assigned to earlier workers multiplied by `iterations`. It reuses one row for all requests in an iteration and wraps at the end of the file. The [four-row walkthrough](../site/guides/gatling.md#pack-a-generated-gatling-request-list) shows how the offsets change with two iterations per user.
 
-- Set `executor: gatling` and `loadSource: yaml`. Choose 1–10,000 users and a positive integer iteration count. Their product must be at most 2,147,483,647. Omit timing, live control, execution overrides and scripts.
+- Set `executor: gatling` and `loadSource: yaml`. Choose 1–10,000 users and either a [time budget](#time-a-portable-http-request-list) or a positive integer iteration count. For fixed runs, users times iterations must fit within 2,147,483,647. Omit live control, execution overrides and scripts.
 - Use a flat `requests` list of URL strings or mappings with `url` and optional `method`, `label`, `headers` and string `body`. Choose GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Keep labels unique, including defaults such as `request-1` for the first item. Omit assertions and transaction groups.
 - For CSV, set scenario `dataSources: [items.csv]` and use a whole query value such as `?item=${csv.item}`. Include one adjacent public UTF-8 CSV with unique ASCII identifier headers. Keep data raw for URL encoding. Leave out `files`, feeder mappings, native expressions and custom offsets.
 
@@ -1999,7 +2005,7 @@ To try the example locally, install [Locust](executors.md#run-a-locust-request-l
 
 ### Choose portable Locust settings
 
-- Set `executor: locust`, a unique scenario name, and positive integer `concurrency` and `iterations` on each execution. A load plan accepts up to 100 executions and 10,000 users in total. Every worker needs at least one user per scenario.
+- Set `executor: locust`, a unique scenario name, and positive integer `concurrency`. Choose positive integer `iterations` or a [time budget](#time-a-portable-http-request-list). A load plan accepts up to 100 executions and 10,000 users in total. Every worker needs at least one user per scenario.
 - Give the scenario a nonempty `requests` list. Use an absolute HTTP or HTTPS URL or a [path under `defaultAddress`](#share-an-origin-across-requests) for a GET, or a mapping with `url` and optional `method`, `label`, `body`, and `headers`. Omit credentials and fragments from URLs. Choose GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS.
 - Use nonblank labels, text bodies, and string header values. Keep header names unique regardless of case. Avoid leading whitespace and line breaks in values. Leave credentials, cookies and environment settings out of the project. Limit substitutions to the CSV query values below.
 - Keep Python scripts, assertions and custom timing in a [local Locust configuration](executors.md#run-a-locust-request-list). Portable Locust accepts only generated request lists. Add JMeter and k6 as separate executions in the same load plan.
@@ -2008,7 +2014,7 @@ To try the example locally, install [Locust](executors.md#run-a-locust-request-l
 
 For a generated `requests` list, set `dataSources: [books.csv]` or `data-sources: [books.csv]` on the scenario. Put one public UTF-8 CSV next to the YAML and use a whole query value such as `?q=${csv.title}`. MiniPerf URL-encodes each raw title. [Run the local example](executors.md#rotate-search-terms-in-generated-locust-requests) and remove any local `dataOffset` before packing. Review the CSV in the package and disable error body capture. Locust master mode cannot use this input.
 
-Each worker shares a cursor among its users. Managed execution assigns contiguous request positions. For example, two workers with three requests each start at offsets 0 and 3. With four rows, the first worker draws rows 1, 2, 3 and the second draws 4, 1, 2. Completion order can differ. Use at least one row per planned request if you need to avoid cycling.
+Each worker shares a cursor among its users. With fixed iterations, managed execution assigns contiguous request positions. For example, two workers with three requests each start at offsets 0 and 3. With four rows, the first worker draws rows 1, 2, 3 and the second draws 4, 1, 2. Completion order can differ. Use at least one row per planned request if you need to avoid cycling.
 
 The default Locust deadline is ten seconds. Local runs stop at the first limit. A managed run that ends below its request budget fails even if Locust exits successfully. Reduce the budget if the target needs more time.
 

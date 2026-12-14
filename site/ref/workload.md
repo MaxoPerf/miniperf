@@ -207,7 +207,7 @@ Bare numbers mean seconds. Use `250ms`, `1.5s`, `2m30s`, `1h` or `1d` for explic
 | Portable HTTP export to Locust | Each user repeats all resolved HTTP steps for every iteration. Keep the schedule fixed without overrides. |
 | Local Locust HTTP request list | Concurrency times iterations limits individual client requests across users. A redirect chain consumes one slot. With no duration, the deadline is 10s. With no limits, budget one request per user. A positive ramp plus hold gives a deadline rounded down to seconds. The first limit reached wins. |
 | Portable HTTP export to Gatling | Each user repeats the complete HTTP sequence. Use a fixed schedule without overrides. |
-| Generated Gatling with `loadSource: yaml` | Each user repeats a flat request list. Set positive integer concurrency and iterations with a product at most 2,147,483,647. Caching and redirect following are off. |
+| Generated Gatling with `loadSource: yaml` | Each user repeats a flat request list. Set positive integer concurrency. Fixed runs require positive integer iterations with `concurrency × iterations ≤ 2,147,483,647`. For timed runs use ramp plus hold. Caching and redirect following are off. |
 | Generated Gatling without `loadSource` | Defaults to one user and one full chain. Each user repeats its chain. A time cap is ramp plus hold. With a time cap and no iteration count, users repeat until the cap. HTTP caching can reduce network traffic. |
 | Playwright and pytest | Playwright derives workers from concurrency and repeats each test concurrency times iterations. Pytest uses xdist for multiple workers. Module and class grouping can leave workers idle. |
 
@@ -254,6 +254,14 @@ Use an explicit `executor: jmeter` with HTTP `requests` and a positive integer `
 
 Frozen inspection shows the **sum** in `durationMs` and the ramp alone in `rampMs`. Each worker runs the entire schedule with its assigned users. See the [two-worker example](guide-cloud-scale.html#budget-time-for-jmeter). Use fixed iteration counts for portable steps and terminal plans. Keep terminal scenarios out of packages containing timed JMeter requests.
 
+## Timed Locust and Gatling packages
+
+Use an explicit `executor: locust` or `executor: gatling` with a flat list of HTTP `requests` and positive integer `concurrency`. Gatling requires `loadSource: yaml`. Locust requires that key to be absent. Leave out `iterations`, `files`, `env`, scripts and API `steps`.
+
+Use `holdFor: 3s` and optionally `rampUp: 1s` for a four-second run. As with JMeter, the hold follows the ramp. Write whole seconds with an `s` suffix and no leading zeroes. The hold is 1–864,000 seconds, the ramp 0–86,400 seconds and the sum at most 864,000 seconds. The aliases `hold-for` and `ramp-up` also work.
+
+Even and weighted splits divide the users. Every worker runs the full schedule with `totalIterations: null`. A CSV is optional. Each worker starts at the first row and wraps independently. See the [timed CSV example](guide-cloud-scale.html#time-a-locust-or-gatling-request-list).
+
 ## Timed native k6 packages
 
 Use `executor: k6` and a scenario containing only `script`, naming an adjacent `.js` file. Put the schedule and any `files` declarations on the execution.
@@ -264,7 +272,7 @@ Use `executor: k6` and a scenario containing only `script`, naming an adjacent `
 | `concurrency` | Positive integer. The load plan supports up to 10,000 users in total. |
 | `holdFor` | Required. Whole-second string `1s` through `864000s`. |
 | `rampUp` | Optional. Whole-second string `0s` through `86400s`, at most `holdFor`. Defaults to `0s`. |
-| `iterations` | Omit entirely. Generated request lists and portable k6 API exports still use counts. |
+| `iterations` | Omit entirely. Generated k6 request lists and portable k6 API exports still use counts. |
 
 Use `60s` for one minute. Bare numbers, fractions, leading zeroes and other units fail packaging. The aliases `load-source`, `hold-for` and `ramp-up` also work. Choose one spelling per key.
 
@@ -288,14 +296,14 @@ Choose `script` or `requests` for standard workloads. Portable JMeter, Locust an
 | `storeCache`, `storeCookie`, `useDnsCacheMgr` | JMeter root HTTP session managers, all off by default. Cache clears each iteration. Cookies persist across iterations. Gatling supports `storeCache` and enables caching by default. |
 | `variables`, `properties` | JMeter initializes thread variables from scalar values. Properties configure the engine separately. Keep native property names literal. |
 | `dataSources` | List of input files or source mappings. CSV options and assignment depend on the engine. |
-| `dataOffset` | Local generated k6, Gatling or Locust scenario with CSV only. Zero-based starting position. Defaults to 0. |
+| `dataOffset` | Zero-based starting row for local CSV requests. Defaults to 0. Supported by generated k6, fixed-iteration Gatling and Locust. |
 | `protocol` | Generated JMeter defaults to HTTP. MQTT, gRPC and registered RTE handlers use their own sampler fields and prerequisites. |
 | `forceParentSample` | JMeter transaction default, false. An individual transaction may override it. |
 | `reportGranularity`, `reportExcludePrefix` | Playwright measurement selection and step filtering. Granularity accepts `auto`, `test`, `step` or `step-leaf`. |
 
 ## HTTP request fields
 
-Generated k6 and Gatling with `loadSource: yaml` accept `requests`, `defaultAddress` and `headers` at scenario level, plus `dataSources` and a local `dataOffset` for CSV input. Use only the first five fields for a portable Gatling request. Keep the list flat and use a string body. Keep native request keys such as `think-time` in their exact spelling.
+Generated k6 and Gatling with `loadSource: yaml` accept `requests`, `defaultAddress` and `headers` at scenario level, plus `dataSources` and a local `dataOffset` for CSV input. Omit `dataOffset` for timed Gatling and all portable projects. Keep the list flat and use a string body. Keep native request keys such as `think-time` in their exact spelling.
 
 | Request key | Use |
 | --- | --- |
@@ -383,7 +391,7 @@ For generated k6, Gatling with `loadSource: yaml` or Locust, use scenario `dataS
 | Size | 1–100,000 data rows. At most 1,000,000 cells including the header. |
 | Headers | Unique case-sensitive ASCII identifiers. Start with a letter or underscore, then use letters, digits or underscores. Exclude private names such as `email`, `phone` and `auth`, plus `constructor`, `prototype` and `__proto__`. |
 | URL | Use at least one column and keep all query names public. Each reference must fill a whole query value, for example `/search?q=${csv.title}` under `defaultAddress`. Match header case exactly. MiniPerf encodes raw cells. Keep references out of paths, query names, labels, headers and bodies. |
-| Local offset | `dataOffset` or `data-offset` accepts a nonnegative safe integer. Omit both when packing a portable project. |
+| Local offset | `dataOffset` or `data-offset` accepts a nonnegative safe integer. Omit both for timed Gatling and when packing a portable project. |
 | Restrictions | Local CSV runs disable failed-exchange capture and retain request observations. Managed runs reject `captureErrorBodies: true`. Omit recording proxies. Keep the CSV public. The package includes the entire file. |
 
 ### CSV input for generated k6 requests
@@ -392,11 +400,11 @@ Use `loadSource: yaml` on the execution, plus positive integer `concurrency` and
 
 ### CSV input for generated Gatling requests
 
-Set `loadSource: yaml` (alias `load-source: yaml`), `concurrency` and `iterations`. Keep default module settings. Omit scripts, `files`, timing, throughput, live control and native feeder expressions. All requests in an iteration share a row. Here `i` counts iterations from zero across users on a worker. The managed offset is the number of users assigned to earlier workers times the iteration count. Omit `dataOffset` when packing and verify `plan.gatlingCsv: true` in the frozen inspection. See [one and two workers](guide-gatling.html#pack-a-generated-gatling-request-list).
+Set `loadSource: yaml` (alias `load-source: yaml`), `concurrency` and either `iterations` or a [time budget](#timed-locust-and-gatling-packages). Keep default module settings. Omit scripts, `files`, throughput, live control and native feeder expressions. All requests in an iteration share a row. Here `i` counts iterations from zero across users on a worker. With fixed iterations the managed offset is the number of users assigned to earlier workers times the iteration count. Timed workers start at offset zero. Omit `dataOffset` when packing and verify `plan.gatlingCsv: true` in the frozen inspection. See [one and two workers](guide-gatling.html#pack-a-generated-gatling-request-list).
 
 ### CSV input for generated Locust requests
 
-Omit Locust master mode. Here `i` counts client requests across all users on a worker, starting at zero. Each request consumes one row, even if it uses several columns. Managed offsets count preceding workers’ request budgets. See the [catalog walkthrough](guide-locust.html#search-a-catalog-with-one-csv-row-per-request).
+Omit Locust master mode. Here `i` counts client requests across all users on a worker, starting at zero. Each request consumes one row, even if it uses several columns. With fixed iterations, managed offsets count preceding workers’ request budgets. [Timed workers](#timed-locust-and-gatling-packages) start at offset zero. See the [catalog walkthrough](guide-locust.html#search-a-catalog-with-one-csv-row-per-request).
 
 ## Portable JMeter API projects
 

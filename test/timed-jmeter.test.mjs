@@ -70,7 +70,7 @@ test('timed JMeter accepts whole seconds and a ramp longer than the hold within 
 
 test('timed JMeter requires explicit HTTP requests and unambiguous bounded scheduling',()=>{
   for(const change of [
-    {executor:undefined},{executor:'locust'},{loadSource:'yaml'},{loadSource:null},{iterations:1},{iterations:null},
+    {executor:undefined},{executor:'unknown'},{loadSource:'yaml'},{loadSource:null},{iterations:1},{iterations:null},
     {holdFor:undefined},{holdFor:undefined,iterations:1},{holdFor:'0s'},{holdFor:'864001s'},
     {holdFor:'864000s',rampUp:'1s'},{rampUp:'86401s'},{concurrency:0},{env:{}},{files:['books.csv']},
     {'hold-for':'11s'},{'ramp-up':'3s'},

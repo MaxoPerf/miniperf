@@ -70,7 +70,7 @@ test('timed wrappers reject ambiguous ownership, invalid seconds and other workl
     ...['1ms','1m',1,null,' 1s','1s ','1.0s','-1s','01s','1S','+1s'].flatMap(value=>[{holdFor:value},{rampUp:value}]),
   ])assert.throws(()=>plan(change),Error,JSON.stringify(change));
   for(const executor of ['jmeter','gatling','locust','k6']){
-    assert.throws(()=>plan({executor},{requests:['https://shop.invalid']}));
+    if(executor!=='gatling')assert.throws(()=>plan({executor},{requests:['https://shop.invalid']}));
     if(executor!=='k6')assert.throws(()=>plan({executor,loadSource:undefined}));
   }
 });

@@ -10,12 +10,9 @@ function queryValue(value:string) {
 
 // The portable validator checks the authored origin and query placeholders before
 // URL resolution. Keep the template separate from the data even in the JVM.
-export async function gatlingRequests(config:Fields, scenario:Fields, offset:number) {
-  const {iterations,concurrency,projectDir} = config;
-  if (typeof iterations !== 'number' || !Number.isSafeInteger(iterations) || iterations < 1 ||
-      typeof concurrency !== 'number' || !Number.isSafeInteger(concurrency) || concurrency < 1 ||
-      iterations * concurrency > 2147483647 || !Number.isSafeInteger(offset) || offset < 0)
-    throw Error('Invalid portable Gatling iteration budget');
+export async function gatlingRequests(config:Fields, scenario:Fields, offset:number,
+    schedule:{iterations:number}|{durationMs:number;rampMs:number}) {
+  const {concurrency,projectDir} = config;
   if (!Array.isArray(scenario.requests) || !scenario.requests.length)
     throw Error('Portable Gatling requires requests');
 
@@ -46,7 +43,7 @@ export async function gatlingRequests(config:Fields, scenario:Fields, offset:num
   });
   const files:Record<string,string> = {
     'MiniPerfSimulation.java':simulation,
-    'rows.txt':JSON.stringify({iterations,concurrency,start,rows,actions}),
+    'rows.txt':JSON.stringify({...schedule,concurrency,start,rows,actions}),
   };
   return {files,ids};
 }
@@ -58,6 +55,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gatling.javaapi.core.ChainBuilder;
 import io.gatling.javaapi.core.Simulation;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 import static io.gatling.javaapi.core.CoreDsl.*;
 import static io.gatling.javaapi.http.HttpDsl.*;
@@ -96,9 +94,25 @@ public class MiniPerfSimulation extends Simulation {
         action = action.body(ByteArrayBody(request.get("body").textValue().getBytes(StandardCharsets.UTF_8)));
       flow = flow.exec(action);
     }
-    var users = scenario("MiniPerf").repeat(plan.get("iterations").intValue()).on(flow);
-    setUp(users.injectOpen(atOnceUsers(plan.get("concurrency").intValue())))
-        .protocols(http.disableWarmUp().disableCaching().disableFollowRedirect().disableUrlEncoding());
+    var protocol = http.disableWarmUp().disableCaching().disableFollowRedirect().disableUrlEncoding();
+    int concurrency = plan.get("concurrency").intValue();
+    if (plan.has("durationMs")) {
+      long ramp = plan.get("rampMs").longValue();
+      // A hard maxDuration can stop the stats writer while responses are
+      // still arriving. Share a monotonic deadline across staggered users.
+      // Check it between actions and let the last request finish.
+      long duration = Duration.ofMillis(plan.get("durationMs").longValue()).toNanos();
+      var started = new AtomicLong();
+      var users = scenario("MiniPerf").exec(s -> {
+        started.compareAndSet(0L, System.nanoTime());
+        return s;
+      }).asLongAs(s -> System.nanoTime() - started.get() < duration, true).on(flow);
+      var injection = ramp == 0 ? atOnceUsers(concurrency) : rampUsers(concurrency).during(Duration.ofMillis(ramp));
+      setUp(users.injectOpen(injection)).protocols(protocol);
+    } else {
+      var users = scenario("MiniPerf").repeat(plan.get("iterations").intValue()).on(flow);
+      setUp(users.injectOpen(atOnceUsers(concurrency))).protocols(protocol);
+    }
   }
 }
 `;

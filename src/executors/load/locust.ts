@@ -203,6 +203,10 @@ def _initialize(runner, **kw):
         if type(runner) is not LocalRunner:
             raise SystemExit('Locust CSV requires a local runner')
     if not _limit:
+        # Locust arms --run-time with spawn_later before yielding to the hub.
+        # Refresh gevent's cached time so imports don't consume the load window.
+        from gevent import get_hub
+        get_hub().loop.update_now()
         return
     from locust.clients import HttpSession
     from locust.contrib.fasthttp import FastHttpSession

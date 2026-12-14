@@ -41,7 +41,7 @@ Look for `books (locust)` with a positive request count and `known failures 0`. 
 
 ## Search a catalog with one CSV row per request
 
-For a fixed request list, MiniPerf can generate the Locust client from YAML. All users on a worker share one position in the file. Use this approach when each lookup should advance the search term. The Python example above gives each reader a separate position.
+For a request list, MiniPerf can generate the Locust client from YAML. All users on a worker share one position in the file. Use this approach when each lookup should advance the search term. The Python example above gives each reader a separate position.
 
 Keep the Books server running. In a new directory save these public test titles as `books.csv`. The server logs each URL, so use synthetic data only.
 
@@ -80,4 +80,6 @@ Use raw CSV values. MiniPerf encodes the plus signs and ampersand so the server 
 
 To start at the second title locally, add `dataOffset: 1` under `search` beside `dataSources` and choose a fresh output directory. With more readers the worker still advances once per request. Concurrent requests can reach the server out of order.
 
-Remove `dataOffset` before running `miniperf project pack search.yaml --json`. Check that the manifest includes the YAML and CSV. Replace the loopback target with an authorized address reachable by the workers and review the new revision before [managed execution](cloud-scale.md). Managed workers receive consecutive starting offsets based on their request budgets. Rows repeat when the budget exceeds the dataset. Leave error body capture and Locust master mode off for this scenario.
+Remove `dataOffset` before running `miniperf project pack search.yaml --json`. Check that the manifest includes the YAML and CSV. Replace the loopback target with an authorized address reachable by the workers and review the new revision before [managed execution](cloud-scale.md). With fixed iterations, managed workers receive consecutive starting offsets based on their request budgets. Rows repeat when the budget exceeds the dataset. Leave error body capture and Locust master mode off for this scenario.
+
+For a [timed request list](cloud-scale.md#time-a-locust-or-gatling-request-list), replace `iterations: 3` with `rampUp: 1s` and `holdFor: 3s`. Omit `loadSource`. Each worker cycles from the first CSV row for four seconds. The request count depends on response time.
