@@ -24,6 +24,18 @@ export function k6RequestSource(steps:ReturnType<typeof apiNativePlan>['steps'])
   };
 }
 
+// Pair an extraction verdict with its HTTP observation in both exports.
+export const k6Rate = "import { Rate } from 'k6/metrics';\nconst extraction = new Rate('miniperf_extract');";
+export const k6Extract = `    if (step.extract) {
+      let passed = false;
+      try {
+        bindings.extract(response, step.extract);
+        passed = true;
+      } finally {
+        extraction.add(passed, tags);
+      }
+    }`;
+
 export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:number):Record<string,string>{
   const {users,iterations,scenario}=plan;
   if(!Number.isSafeInteger(users)||users<1||!Number.isSafeInteger(iterations)||iterations<1||
@@ -37,7 +49,7 @@ export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:numb
   const ids=steps.flatMap(step=>step.checks);
   const bridge=ids.length>0;
   const afterStatus=[
-    ...(correlate?['if (step.extract) bindings.extract(response, step.extract);']:[]),
+    ...(correlate?[k6Extract.trimStart()]:[]),
     ...(bridge?['for (const id of step.checks) evaluate(id, response, exec.vu.iterationInScenario, scenario);']:[]),
   ].map(line=>'\n    '+line).join('');
   const guard=bridge?`
@@ -52,7 +64,7 @@ export function k6ApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs:numb
 import http from 'k6/http';
 import exec from 'k6/execution';
 import { check, fail } from 'k6';
-${bridge?"import { evaluate, runtimeThresholds } from './runtime.js';\n":''}${correlate?"import { createCorrelation } from './correlation.js';\n":''}
+${bridge?"import { evaluate, runtimeThresholds } from './runtime.js';\n":''}${correlate?"import { createCorrelation } from './correlation.js';\n"+k6Rate:''}
 const scenario = ${JSON.stringify(scenario)};
 // k6 restricts scenario names to ASCII letters, digits, underscores and dashes.
 const nativeName = /^[A-Za-z0-9_-]+$/.test(scenario) ? scenario : 'miniperf';
@@ -80,14 +92,21 @@ function verifySettings() {
 export default function () {
   if (exec.vu.iterationInScenario === 0) verifySettings();${correlate?'\n  const bindings = createCorrelation();':''}
   for (const step of steps) {
+    const tags = { name: step.id, miniperf_scenario: scenario };${correlate?`
+    const metadata = exec.vu.metrics.metadata;
+    if (step.extract) metadata.miniperf_portable_v1 = 'extract:' + exec.scenario.iterationInTest + ':' + step.id;
+    try {` : ''}
     const response = ${send}, {
       redirects: 0,${headerOption}
-      tags: { name: step.id, miniperf_scenario: scenario },
+      tags,
       responseCallback: http.expectedStatuses(step.status),
       responseType: step.checks.length || step.extract ? 'text' : 'none',
     }${bodyArgument});
     if (!check(response, { [step.id + ' HTTP ' + step.status]: r => r.status === step.status }))
-      fail('Unexpected HTTP status for ' + step.id);${afterStatus}
+      fail('Unexpected HTTP status for ' + step.id);${afterStatus}${correlate?`
+    } finally {
+      delete metadata.miniperf_portable_v1;
+    }` : ''}
   }
 }
 `;

@@ -279,3 +279,36 @@ test('indexed approval preserves numeric path segments and reuses an existing ex
     }
   }
 });
+
+test('approval binds normalized public headers and reuses an equivalent authored selector', () => {
+  const visits=recordings();
+  for(const [producer] of visits){
+    producer.responseHeaders={'X-Order-Id':JSON.parse(producer.body).order.id};
+    producer.body='';
+  }
+  for(const yaml of [source,source.replace('method: POST','method: POST\n          extract: {existing: {header: X-Order-ID}}')]){
+    const {digest,candidates}=discoverApiCorrelation(yaml,visits);
+    assert.deepEqual(candidates.map(c=>c.path),['header:x-order-id']);
+    const {yaml:locked}=approveApiCorrelation(yaml,visits,digest,[candidates[0].id]);
+    assert.doesNotMatch(locked,/r-111|r-222/);
+    const [create,read]=requests(locked);
+    const names=Object.keys(create.extract);
+    assert.equal(names.length,1);
+    if(yaml!==source)assert.deepEqual(names,['existing']);
+    assert.equal(create.extract[names[0]].header.toLowerCase(),'x-order-id');
+    assert.equal(read.query.orderId,'${'+names[0]+'}');
+    const edited=structuredClone(visits);
+    edited[0][0].responseHeaders['X-Order-Id']='rotated';
+    assert.throws(()=>approveApiCorrelation(yaml,edited,digest,[candidates[0].id]),/Stale/);
+  }
+});
+
+test('native extract rejects malformed headers and private or split credential names',()=>{
+  for(const header of ['X-ID','X-Session-Id','X-ses-sion-id','X-a-uth-id','x-book-jwt-id','x-private-key-id',
+    'x-pwd-id','x-csrf-id','Set-Cookie','Authorization','X-A-B-C-D-Id','x-order-id\n',null,42]){
+    const yaml=source.replace('method: POST','method: POST\n          extract: '+JSON.stringify({order:{header}}));
+    assert.throws(()=>apiNativePlan(yaml),/header/);
+  }
+  const extra=source.replace('method: POST','method: POST\n          extract: {order: {header: X-Order-ID, default: unsafe}}');
+  assert.throws(()=>apiNativePlan(extra),/header/);
+});

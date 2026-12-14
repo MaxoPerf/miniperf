@@ -8,7 +8,7 @@ type Payload = { headers?: Record<string, string>; body?: string };
 const maxBytes = 32768;
 const reserved =
   /^(?:host|connection|keep-alive|content-length|content-encoding|transfer-encoding|accept-encoding|upgrade|expect|te|trailer|origin|referer|forwarded|via|x-real-ip|x-original-url|x-rewrite-url|x-(?:http-)?method(?:-override)?|proxy-.*|sec-.*|x-forwarded-.*)$/i;
-const privateField =
+export const privateField =
   /password|passwd|passcode|secret|token|authorization|cookie|credential|(?:api|private|access)[-_ ]?key|session|signature|email|phone|(?:^|[-_ ])(?:auth|pwd|key|csrf|xsrf|jwt)(?:$|[-_ ])/i;
 const credential = /\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_\w{30,}|sk-[\w-]{25,})|-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer|basic)\s+\S+|\beyJ[\w-]*\.[\w-]*\.[\w-]*|https?:\/\/[^\s/]*@|\b(?:password|passwd|passcode|token|authorization|secret|api[-_ ]?key|cookie)\s*[:=]/i;
 

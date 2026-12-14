@@ -141,3 +141,14 @@ scenarios:
   assert.equal(existsSync(k6+'.started'),true,allowed.stderr);
   assert.match(allowed.stderr,/k6 exited 42/);
 });
+
+test('AI sees only public canonical header paths and may only select reviewed IDs',async t=>{
+  const candidate={...order,path:'header:x-order-id',ambiguous:false};
+  const {provider,calls}=await chat(t,[{ids:[candidate.id]}]);
+  assert.deepEqual(await provider.selectCorrelation([candidate],signal),[candidate.id]);
+  assert.deepEqual(JSON.parse(calls[0].messages[1].content),{candidates:[candidate]});
+  for(const path of ['header:Authorization','header:x-session-id','header:x-creden-tial-id','header:X-Order-Id','header:x-order-id=private']){
+    await assert.rejects(async()=>provider.selectCorrelation([{...candidate,path}],signal));
+  }
+  assert.equal(calls.length,1);
+});

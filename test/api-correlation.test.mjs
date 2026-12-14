@@ -181,3 +181,107 @@ test('array traversal never revives hidden paths or discloses private echoes thr
   const echoes=['one','two'].map(v=>recording(v,[[{[secret]:v}]]));
   assert.deepEqual(discoverApiCorrelation(project,echoes).candidates,[]);
 });
+
+function headerVisit(value,name='X-Order-Id',body='') {
+  return [
+    {...row(read,body),responseHeaders:{[name]:value}},
+    row(add,'','&item='+encodeURIComponent(value)),
+  ];
+}
+
+test('response headers correlate across casing and non-JSON responses without recording values in the review',()=>{
+  const visits=[headerVisit('first+id','X-Order-ID'),headerVisit('second/id','x-order-id','Created')];
+  const result=discoverApiCorrelation(yaml,visits);
+  assert.deepEqual(result.candidates,[{
+    id:result.candidates[0]?.id,producer:'read',path:'header:x-order-id',consumer:'add',parameter:'item',ambiguous:false,
+  }]);
+  assert.match(result.candidates[0].id,/^c-[a-f0-9]{64}$/);
+  assert.doesNotMatch(JSON.stringify(result),/first|second|Created/);
+  const changed=structuredClone(visits);
+  changed[0][0].responseHeaders['Content-Type']='application/json';
+  const review=discoverApiCorrelation(yaml,changed);
+  assert.deepEqual(review.candidates,result.candidates);
+  assert.notEqual(review.digest,result.digest);
+  changed[0][0].responseHeaders={'content-type':'application/json','x-order-id':'first+id'};
+  assert.deepEqual(discoverApiCorrelation(yaml,changed),review);
+  assert.equal(discoverApiCorrelation(yaml,recordings).digest,'8a445cdeb03261c179273985683ab45d7380aeac528be4a2bab4af3bf969dcf9');
+});
+
+test('header and JSON matches stay ambiguous and require a rotating value from the same origin in every visit',()=>{
+  const visits=['red','blue'].map(v=>headerVisit(v,'X-Order-Id',JSON.stringify({order:v})));
+  const review=discoverApiCorrelation(yaml,visits);
+  assert.deepEqual(review.candidates.map(c=>[c.path,c.ambiguous]),[['$.order',true],['header:x-order-id',true]]);
+  const first=headerVisit('first');
+  for(const other of [first,headerVisit('second','X-Book-Id'),recording('second',{})])
+    assert.deepEqual(discoverApiCorrelation(yaml,[first,other]).candidates,[]);
+  const elsewhere='https://other.test';
+  const foreign=visits.map(([a,b])=>[a,{...b,url:b.url.replace(base,elsewhere)}]);
+  assert.deepEqual(discoverApiCorrelation(yaml.replace(base+'/cart',elsewhere+'/cart'),foreign).candidates,[]);
+  const bound=plan([
+    {id:'read',request:{...read.request,extract:{known:'$.order'}}},
+    {id:'add',request:{...add.request,query:{item:'${known}'}}},
+  ]);
+  assert.deepEqual(discoverApiCorrelation(bound,visits).candidates,[]);
+});
+
+test('private response header values cannot reappear in JSON, header names or other public headers',()=>{
+  const secret='HiddenCanary';
+  for(const name of ['Authorization','Set-Cookie','X-Order-Token','X-Other']){
+    const visits=['red','blue'].map(v=>{
+      const visit=headerVisit(v,'X-'+secret+'-Id',JSON.stringify({['sku_'+secret]:v}));
+      visit[0].responseHeaders[name]=name==='Authorization'?'Bearer '+secret:
+        name==='Set-Cookie'?'sid='+secret+'; Path=/':secret;
+      return visit;
+    });
+    assert.deepEqual(discoverApiCorrelation(yaml,visits).candidates,[]);
+  }
+  for(const name of ['X-Order-Token','X-Other','Authorization']){
+    const visits=['red','blue'].map(v=>{
+      const visit=headerVisit(v,'X-Order-Id',JSON.stringify({echo:v}));
+      visit[0].responseHeaders[name]=v;
+      return visit;
+    });
+    assert.deepEqual(discoverApiCorrelation(yaml,visits).candidates,[]);
+  }
+});
+
+test('response header mappings reject ambiguous, malformed and executable input without disclosing data',()=>{
+  let called=false;
+  const getter={get 'X-Order-Id'(){called=true;return 'PRIVATE';}};
+  const proxy=new Proxy({},{ownKeys(){called=true;return [];}});
+  const bad=(responseHeaders,body='')=>assert.throws(
+    ()=>discoverApiCorrelation(yaml,[headerVisit('one'),[{...row(read,body),responseHeaders},row(add)]]),
+    e=>!e.message.includes('PRIVATE'),
+  );
+  for(const headers of [
+    null,undefined,'PRIVATE',[],new Map(),Object.create({}),getter,proxy,
+    {'X-Order-Id':123},{'X-Order-Id':['PRIVATE']},{'X-Order-Id':'PRIVATE','x-order-id':'two'},
+    {'Bad Name':'PRIVATE'},{'X-Order-Id':'PRIVATE\r\nX-Key: other'},{[Symbol('PRIVATE')]:'one'},
+    Object.defineProperty({},'X-Order-Id',{value:'PRIVATE'}),
+  ])bad(headers);
+  for(const body of ['{"id":"PRIVATE"','{"id":"PRIVATE","id":"other"}'])
+    bad({'X-Order-Id':'two'},body);
+  assert.equal(called,false);
+});
+
+test('header discovery accepts 1–4096 visible ASCII characters excluding commas and screens private values',()=>{
+  for(const length of [1,4096]){
+    const visits=['a','b'].map(c=>headerVisit(c.repeat(length)));
+    assert.deepEqual(discoverApiCorrelation(yaml,visits).candidates.map(c=>c.path),['header:x-order-id']);
+  }
+  for(const value of ['', 'a,b','space here','a\tb','é','x'.repeat(4097),'a@example.org','${env.FIRST}']){
+    const visits=[headerVisit('first'),headerVisit(value)];
+    assert.deepEqual(discoverApiCorrelation(yaml,visits).candidates,[]);
+  }
+});
+
+test('recorded response headers count against per-response and aggregate inspection bounds',()=>{
+  const visit=headerVisit('id');
+  visit[0].responseHeaders=Object.fromEntries(Array.from({length:129},(_,i)=>['X-Test-'+i,'ok']));
+  assert.throws(()=>discoverApiCorrelation(yaml,[visit,visit]),/recording/);
+  visit[0].responseHeaders={'X-Order-Id':'a'.repeat(32768)};
+  assert.throws(()=>discoverApiCorrelation(yaml,[visit,visit]),/recording/);
+  const steps=Array.from({length:65},(_,i)=>({...read,request:{...read.request},id:'read'+i}));
+  const full=steps.map(s=>({...row(s),responseHeaders:{'X-Long':'a'.repeat(32000)}}));
+  assert.throws(()=>discoverApiCorrelation(plan(steps),[full,full]),/2 MiB/);
+});

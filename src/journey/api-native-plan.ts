@@ -1,4 +1,4 @@
-import {nativePayload} from './api-native-payload.js';
+import {nativePayload,privateField} from './api-native-payload.js';
 import {isScalar,LineCounter,parseDocument,visit} from 'yaml';
 import {redactProviderText} from '../assistant/provider.js';
 import {redactEvidenceText} from '../evidence.js';
@@ -22,7 +22,7 @@ export interface ApiNativePlan {
     status:number;
     headers?:Record<string,string>;
     body?:string;
-    extract?:Record<string,(string|number)[]>;
+    extract?:Record<string,(string|number)[]|{header:string}>;
     query?:Record<string,string>;
     assertions:Array<{id:string;instruction:string}>;
   }>;
@@ -33,6 +33,20 @@ const privateName=/password|passwd|passcode|secret|token|authorization|cookie|cr
 export function apiCorrelationKey(value:string):boolean {
   return typeof value==='string'&&/^[A-Za-z_]\w{0,63}$/.test(value)&&!Object.hasOwn(Object.prototype,value)&&
     value!=='prototype'&&value!=='toJSON'&&!privateName.test(value);
+}
+
+// A response ID crosses into a URL, so never allow arbitrary header capture.
+export function apiCorrelationHeader(value:unknown):string|undefined {
+  if(typeof value!=='string'||!/^x-(?:[a-z][a-z0-9]{0,30}-){1,3}id$/i.test(value))return;
+  const parts=value.split('-').slice(1,-1);
+  if([...parts,parts.join('')].some(part=>privateName.test(part)||privateField.test(part)))return;
+  return value.toLowerCase();
+}
+
+export function headerSelector(value:unknown) {
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==1)return;
+  const header=apiCorrelationHeader(Object.getOwnPropertyDescriptor(value,'header')?.value);
+  if(header)return {header};
 }
 
 export function apiCorrelationSegment(value:unknown):value is string|number {
@@ -115,9 +129,9 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
     result.extract=Object.fromEntries(extract.map(([name,value])=>{
       if(!apiCorrelationVariable(name))throw Error(where+'.extract requires public, non-reserved variable names');
       if(origins.has(name))throw Error(where+'.extract has a duplicate variable definition');
-      const path=apiCorrelationPath(value);
+      const path=apiCorrelationPath(value)??headerSelector(value);
       if(!path)
-        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id');
+        throw Error(where+'.extract requires a JSON path with 1–16 public fields or array indices, e.g. $.orders[0].id, or a public ID header such as {header: X-Order-Id}');
       origins.set(name,target.origin);
       return [name,path];
     }));

@@ -1,4 +1,4 @@
-import { apiCorrelationKey, apiCorrelationSegment, apiCorrelationVariable, type apiNativePlan } from '../../journey/api-native-plan.js';
+import { headerSelector, apiCorrelationKey, apiCorrelationSegment, apiCorrelationVariable, type apiNativePlan } from '../../journey/api-native-plan.js';
 import { validateNativePayload } from '../../journey/api-native-payload.js';
 import { bool, element, prop } from './jmeter-elements.js';
 import { jmeterCorrelationPlugin } from './jmeter-correlation-plugin.js';
@@ -114,12 +114,14 @@ function sampler(step: Plan['steps'][number], origins: Map<string, string>) {
     const entries = Object.entries(extract);
     if (!entries.length) throw Error('Empty JMeter extraction');
     for (const [name, keys] of entries) {
-      if (!apiCorrelationVariable(name) || origins.has(name) || !Array.isArray(keys) ||
-          keys.length < 1 || keys.length > 16 || !Array.from(keys).every(apiCorrelationSegment))
+      const valid = Array.isArray(keys)
+        ? keys.length >= 1 && keys.length <= 16 && Array.from(keys).every(apiCorrelationSegment)
+        : !!headerSelector(keys);
+      if (!apiCorrelationVariable(name) || origins.has(name) || !valid)
         throw Error('Invalid JMeter extraction');
       origins.set(name, target.origin);
     }
-    correlation.push(tree('JSR223Assertion', 'TestBeanGUI', 'Extract JSON values', [
+    correlation.push(tree('JSR223Assertion', 'TestBeanGUI', entries.some(([,v])=>!Array.isArray(v)) ? 'Extract response values' : 'Extract JSON values', [
       prop('scriptLanguage', 'groovy'),
       prop('parameters', JSON.stringify(Object.fromEntries(entries))),
       prop('filename', pluginDir + 'correlation.groovy'),

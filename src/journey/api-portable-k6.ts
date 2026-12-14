@@ -1,7 +1,7 @@
 import { redactEvidenceText } from '../evidence.js';
 import { redactResultText } from '../ldjson.js';
 import { perUserK6Header } from '../executors/load/k6-results.js';
-import { k6RequestSource } from '../executors/load/k6-api-export.js';
+import { k6RequestSource, k6Extract, k6Rate } from '../executors/load/k6-api-export.js';
 import { k6CorrelationPlugin } from '../executors/load/k6-correlation-plugin.js';
 import { apiNativePlan, type ApiNativePlan } from './api-native-plan.js';
 import { checkContent } from './bundle.js';
@@ -16,7 +16,7 @@ import { check, fail } from 'k6';
 `;
   return `${perUserK6Header}
 // Run through MiniPerf with load.yaml or directly with k6 run main.js.
-${correlate ? "import { Rate } from 'k6/metrics';\nconst extraction = new Rate('miniperf_extract');" : ''}
+${correlate ? k6Rate : ''}
 ${prelude}
 const scenario = ${JSON.stringify(scenario)};
 const steps = ${JSON.stringify(requests, null, 2)};
@@ -64,15 +64,7 @@ function request(step${correlate ? ', bindings' : ''}) {
     }${bodyArgument});
     if (!check(response, { [step.id + ' HTTP ' + step.status]: r => r.status === step.status }))
       fail('Unexpected HTTP status for ' + step.id);${correlate ? `
-    if (step.extract) {
-      let passed = false;
-      try {
-        bindings.extract(response, step.extract);
-        passed = true;
-      } finally {
-        extraction.add(passed, tags);
-      }
-    }` : ''}
+${k6Extract}` : ''}
   } finally {
     delete metadata.miniperf_portable_v1;
   }

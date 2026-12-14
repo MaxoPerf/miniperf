@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {types} from 'node:util';
 import {redactProviderText} from '../assistant/provider.js';
 import {redactEvidenceText} from '../evidence.js';
-import {apiCorrelationKey,apiNativePlan,type ApiNativePlan} from './api-native-plan.js';
+import {apiCorrelationHeader,apiCorrelationKey,apiNativePlan,type ApiNativePlan} from './api-native-plan.js';
 
 export interface ApiCorrelationCandidate {
   id:string;
@@ -40,7 +40,10 @@ function text(value:unknown,limit:number):string {
   return value;
 }
 export function publicText(value:string){
-  return value.length>0 && value.length<=1024 && !/[\x00-\x1f\x7f]|\$\{/.test(value) &&
+  return publicValue(value,1024);
+}
+function publicValue(value:string,limit:number){
+  return value.length>0 && value.length<=limit && !/[\x00-\x1f\x7f]|\$\{/.test(value) &&
     !credential.test(value) && redactProviderText(redactEvidenceText(value))===value;
 }
 function origin(url:string){
@@ -108,6 +111,42 @@ function leaves(body:string,privateValues:Set<string>):Values {
   return found;
 }
 
+// Canonicalize only header names. Preserve every value (including excluded
+// fields) in the review digest without copying any value into the candidates.
+function responseHeaders(value:unknown,found:Values,hidden:Set<string>){
+  check(value && typeof value==='object' && !types.isProxy(value) &&
+    [Object.prototype,null].includes(Object.getPrototypeOf(value)));
+  const keys=Reflect.ownKeys(value);
+  check(keys.length<=128);
+  const headers:Values=new Map();
+  let bytes=0;
+  for(const key of keys){
+    check(typeof key==='string' && key.length<=128 && /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key));
+    const name=key.toLowerCase();
+    check(!headers.has(name),'Duplicate API correlation response header');
+    const raw=text(field(value,key),32768);
+    bytes+=name.length+Buffer.byteLength(raw);
+    check(bytes<=32768 && !/[\x00-\x08\x0a-\x1f\x7f]/.test(raw));
+    headers.set(name,raw);
+  }
+  const sorted=[...headers.keys()].sort().map(name=>{
+    const raw=headers.get(name)!;
+    const eligible=apiCorrelationHeader(name);
+    if(eligible && publicText(name) && /^[\x21-\x2b\x2d-\x7e]{1,4096}$/.test(raw) && publicValue(raw,4096))
+      found.set('header:'+eligible,raw);
+    else {
+      hidden.add(raw);
+      hidden.add(raw.trim().replace(/^(?:bearer|basic)\s+/i,''));
+      if(name==='set-cookie'){
+        const cookie=raw.split(';',1)[0];
+        hidden.add(cookie.slice(cookie.indexOf('=')+1).trim());
+      }
+    }
+    return [name,raw];
+  });
+  return {bytes,sorted};
+}
+
 /** Pure discovery over ordered, complete recordings. No captured value is
  * included in a candidate, even when several producers match a parameter. */
 export function discoverApiCorrelation(yaml:string,recordings:unknown){
@@ -122,13 +161,16 @@ export function discoverApiCorrelation(yaml:string,recordings:unknown){
   const runs=array(recordings,2,16).map(run=>array(run,steps.length,steps.length).map((entry,index)=>{
     const step=steps[index];
     check(entry && typeof entry==='object' && !types.isProxy(entry) &&
-      [Object.prototype,null].includes(Object.getPrototypeOf(entry)) && Reflect.ownKeys(entry).length===4);
+      [Object.prototype,null].includes(Object.getPrototypeOf(entry)));
+    const hasHeaders=Object.hasOwn(entry,'responseHeaders');
+    check(Reflect.ownKeys(entry).length===(hasHeaders?5:4));
     check(field(entry,'id')===step.id && field(entry,'status')===step.status,'API recording order or status differs from plan');
     const url=text(field(entry,'url'),8192),body=text(field(entry,'body'),32768);
-    remaining-=Buffer.byteLength(url)+Buffer.byteLength(body);
-    check(remaining>=0,'API correlation recordings exceed 2 MiB');
-    hash.update(JSON.stringify([step.id,url,step.status,body]));
     const observation={parameters:parameters(step,url,privateValues),leaves:leaves(body,privateValues)};
+    const headers=hasHeaders?responseHeaders(field(entry,'responseHeaders'),observation.leaves,privateValues):undefined;
+    remaining-=Buffer.byteLength(url)+Buffer.byteLength(body)+(headers?.bytes??0);
+    check(remaining>=0,'API correlation recordings exceed 2 MiB');
+    hash.update(JSON.stringify([step.id,url,step.status,body,...(headers?[headers.sorted]:[])]));
     check(privateValues.size<=512,'Too many private API fields');
     return observation;
   }));
@@ -140,8 +182,10 @@ export function discoverApiCorrelation(yaml:string,recordings:unknown){
   let examined=0;
   // Check metadata, too. A server may echo credentials in a field name,
   // or concatenate one with a public identifier under an innocuous key.
-  const exposed=(value:string)=>{
-    for(const secret of privateValues)if(secret && value.includes(secret))return true;
+  // Header names are lowercased before appearing in candidate metadata.
+  const folded=new Set(Array.from(privateValues,v=>v.toLowerCase()));
+  const exposed=(value:string,values=privateValues)=>{
+    for(const secret of values)if(secret && value.includes(secret))return true;
     return false;
   };
   for(const [i,step] of steps.entries()){
@@ -158,7 +202,8 @@ export function discoverApiCorrelation(yaml:string,recordings:unknown){
       const matches=key && earlier.get(key);
       if(!matches || runs.some(run=>exposed(run[i].parameters.get(parameter)!)))continue;
       check((examined+=matches.length)<=128,'Too many API correlation candidates');
-      const safe=matches.filter(m=>!exposed(m.path));
+      const safe=matches.filter(m=>m.path.startsWith('header:')
+        ? !exposed(m.path.slice('header:'.length),folded) : !exposed(m.path));
       for(const {producer,path} of safe){
         const consumer=step.id;
         const id='c-'+digest(JSON.stringify([producer,path,consumer,parameter]));

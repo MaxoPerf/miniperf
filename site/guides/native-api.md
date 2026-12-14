@@ -153,7 +153,7 @@ const provider = createJourneyProvider({
 
 The bridge matches the scenario and step to a reviewed instruction, then records the user, iteration and outcome. The 5-second provider deadline leaves time for the 10-second plugin deadline. A busy bridge rejects excess work. Use a separate budget per worker and keep the total within your approved limit. Exclude k6 samples tagged `miniperf_internal` when measuring application latency.
 
-Native export supports one fixed HTTP scenario, literal URLs, explicit status codes and GET, POST, PUT or DELETE requests. Redirects are disabled. Keep response bodies to 32 KiB of UTF-8 text or JSON. For JSON extraction and query reuse, see [automatic correlation](#correlation). Shared flows can combine supported HTTP requests and response assertions. Use a separate journey for browser actions. Compiling these files does not upload them or start a cloud run.
+Native export supports one fixed HTTP scenario, literal URLs, explicit status codes and GET, POST, PUT or DELETE requests. Redirects are disabled. Keep response bodies to 32 KiB of UTF-8 text or JSON. For public response headers, JSON extraction and same-origin query reuse, see [automatic correlation](#correlation). Shared flows can combine supported HTTP requests and response assertions. Use a separate journey for browser actions. Compiling these files does not upload them or start a cloud run.
 
 ## Use a plugin in an existing script
 
@@ -189,6 +189,10 @@ miniperf compile generated/reviewed.yaml --executor jmeter --output jmeter-revie
 ```
 
 Check the direct URL, method, status and disabled redirects in `reviewed.yaml`. MiniPerf rejects changes to those values. The last two commands work offline. For another engine, change `jmeter` to `locust` or `gatling` and choose a new directory. A runtime assertion still needs a runtime provider at execution time.
+
+## Read a public ID from a response header
+
+For k6, JMeter, Locust and Gatling, both native and portable compilation accept `order: {header: X-Order-Id}` beside JSON paths under `request.extract`. On a later request to the same origin, use `ref: '${order}'` under `request.query`. See the [loopback exercise](#correlation) for an example that discovers `header:x-order-id` from two visits.
 
 ## Package a deterministic JMeter test
 

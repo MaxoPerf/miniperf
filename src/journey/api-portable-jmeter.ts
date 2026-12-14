@@ -35,7 +35,7 @@ function resolvedScenario(plan: ApiNativePlan, executor: Executor) {
     request: {
       ...request,
       ...(extract && {extract: Object.fromEntries(Object.entries(extract).map(([name, path]) =>
-        [name, '$' + path.map(key => typeof key === 'number' ? '[' + key + ']' : '.' + key).join('')]))}),
+        [name, !Array.isArray(path) ? path : '$' + path.map(key => typeof key === 'number' ? '[' + key + ']' : '.' + key).join('')]))}),
       ...(query && {query: Object.fromEntries(Object.entries(query).map(([key, variable]) =>
         [key, '${' + variable + '}']))}),
     },
@@ -53,7 +53,7 @@ function checkData(scenario: unknown, executor: Executor) {
       if (remaining < 0) invalid();
       return;
     }
-    if (!value || typeof value !== 'object' || depth > 4 || types.isProxy(value)) invalid();
+    if (!value || typeof value !== 'object' || depth > 5 || types.isProxy(value)) invalid();
     const array = Array.isArray(value);
     const proto = Object.getPrototypeOf(value);
     if (array ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) invalid();

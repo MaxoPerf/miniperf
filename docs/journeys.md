@@ -1273,17 +1273,17 @@ scenarios:
           status: 200
 ```
 
-Prefer `extract` and `query` for new tests. Native API export also accepts `request.extract-jsonpath` (or `request.extractJsonpath`) and `request.params`. The same rules apply to both forms.
+Prefer `extract` and `query` for new tests. Native API export also accepts `request.extract-jsonpath` (or `request.extractJsonpath`) and `request.params`. These spellings support the same JSON paths and variable references.
 
 - To combine nonempty maps, use distinct names. MiniPerf reads `extract-jsonpath` before `extract` and `params` before `query`, regardless of YAML order. Choose one spelling of `extract-jsonpath`.
-- Use plain JSON path strings and unique variable names. Extractor option objects are unsupported.
+- Use plain strings for JSON paths and unique variable names. For a public response header, use `extract` with a `header` mapping.
 - Use whole variable references from earlier requests on the same origin. Keep fixed parameters in the URL. Query names must be unique across both maps and the URL, ignoring case.
 
 Start at `$` and use 1–16 segments. Each public identifier or array index counts once. Indexes are zero-based integers from 0 to 65535 without leading zeros. For a root array, `$[1][0].sku` selects the second group, then its first item, then the string field `sku`. Use fixed positions only when the service guarantees ordering. An absent index or a non-string value fails extraction.
 
 For automatic discovery, copy `orders.yaml` to `unbound.yaml` and remove the entire `extract` and `query` blocks. Explicit bindings take precedence. Record 2–16 complete visits to the same endpoints. Save a JSON array of visits in `visits.json`. Each visit is an ordered array of objects with `id`, full `url`, numeric `status` and response `body` as a string. Keep these files private.
 
-Discovery considers public paths up to 128 characters and nonempty string values up to 1,024 characters. The string at the same path must match the later query value on every visit and change across visits. Check the producer, index, consumer and parameter before approving. If several paths match, compare another visit where their values differ.
+For JSON, discovery considers public paths up to 128 characters and nonempty string values up to 1,024 characters. The string at the same path must match the later query value on every visit and change across visits. Check the producer, index, consumer and parameter before approving. If several paths match, compare another visit where their values differ.
 
 ```sh
 miniperf plan unbound.yaml --correlate visits.json --output order-review.json
@@ -1295,6 +1295,53 @@ miniperf plan order-review/api.yaml --executor k6
 ```
 
 The approved YAML reads a fresh ID on each iteration. Keep the generated `correlation.lock.json` with that file. Repeat discovery and approval if the inputs change.
+
+## Reuse a public response header and a JSON value
+
+Save `receipt.yaml`. The first request returns an order ID in `X-Order-Id` and a line ID in the JSON body. The second sends both as query parameters on the same origin.
+
+```yaml
+version: 1
+execution:
+  - {executor: http, scenario: receipt}
+scenarios:
+  receipt:
+    steps:
+      - id: issue
+        request:
+          method: POST
+          url: http://127.0.0.1:8789/issue
+          status: 201
+          extract:
+            order: {header: X-Order-Id}  # Read one public response header
+            line: '$.lines[0].id'        # Read the first line from JSON
+      - id: verify
+        request:
+          url: http://127.0.0.1:8789/verify
+          query:
+            ref: '${order}'
+            item: '${line}'
+          status: 200
+```
+
+Use `request.extract` for header mappings. Only public `X-…-Id` names qualify. Between `X-` and `-Id`, use one to three hyphen-separated segments of 1–31 ASCII letters or digits, each starting with a letter. Names match case-insensitively. The response must contain exactly one matching value of 1–4096 visible ASCII bytes without spaces or commas. Missing or duplicate values stop the dependent request. Sensitive names are rejected. Never put secrets in these fields or query strings.
+
+Compile offline to fresh directories. Each pair uses the same extraction rules.
+
+```sh
+for engine in k6 jmeter locust gatling; do
+  miniperf compile receipt.yaml --executor "$engine" --output "native-$engine"
+  miniperf compile receipt.yaml --executor "$engine" --portable --output "load-$engine"
+done
+```
+
+For discovery, copy `receipt.yaml` to `discover.yaml` and remove both the `extract` and `query` blocks. The optional `responseHeaders` field on a recording row maps public header names to strings. Record each name once, without case variants. For example, record only `responseHeaders: {"X-Order-Id": ref}` on the `issue` row, where `ref` is the actual response value. Save 2–16 visits with rotating values in `receipts.json`.
+
+```sh
+miniperf plan discover.yaml --correlate receipts.json --output receipts-review.json
+```
+
+Review `header:x-order-id` → `ref` and `$.lines[0].id` → `item`. The prefix `header:` appears in the candidate path. Keep the `{header: X-Order-Id}` mapping in YAML.
 
 ## Retry a busy HTTP endpoint
 

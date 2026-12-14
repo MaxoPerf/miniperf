@@ -24,11 +24,11 @@ export async function k6ApiLaunch(host:NativeApiHost):Promise<NativeApiCounts>{
   let iterations=0,statusChecks=0,runtimeFailures=0,verified=true;
   const reader=new K6Results();
   const counts={requests:0,failed:0};
-  const flush=()=>reader.flush(async row=>{
+  const flush=(final=false)=>reader.flush(async row=>{
     if(!('outcome' in row))throw Error('Unclassified k6 request');
     if(row.outcome!=='passed')counts.failed++;
     counts.requests++;
-  },true);
+  },final);
   const input=createReadStream(path,{encoding:'utf8',signal});
   const lines=createInterface({input,crlfDelay:Infinity});
   try {
@@ -59,7 +59,7 @@ export async function k6ApiLaunch(host:NativeApiHost):Promise<NativeApiCounts>{
       // Counts need no concurrency gauge correlation. Bound memory even for a burst within one second.
       if(++n%4096===0)await flush();
     }
-    await flush();
+    await flush(true);
   } catch {
     signal.throwIfAborted();
     // JSON parser diagnostics can reproduce private portions of the native output.

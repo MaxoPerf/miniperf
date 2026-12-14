@@ -55,10 +55,10 @@ miniperf run direct.yaml --executor k6 --allow-generated
 
 Expect two requests and zero failures. That completes the manual path. The rest of the guide starts with a separate file and finds the mapping for you.
 
-Prefer `extract` and `query` for new tests. Native API export also accepts `request.extract-jsonpath` (or `request.extractJsonpath`) and `request.params`. The same rules apply to both forms.
+Prefer `extract` and `query` for new tests. Native API export also accepts `request.extract-jsonpath` (or `request.extractJsonpath`) and `request.params`. These spellings support the same JSON paths and variable references.
 
 - To combine nonempty maps, use distinct names. MiniPerf reads `extract-jsonpath` before `extract` and `params` before `query`, regardless of YAML order. Choose one spelling of `extract-jsonpath`.
-- Use plain JSON path strings and unique variable names. Extractor option objects are unsupported.
+- Use plain strings for JSON paths and unique variable names. For a public response header, use `extract` with a `header` mapping.
 - Use whole variable references from earlier requests on the same origin. Keep fixed parameters in the URL. Query names must be unique across both maps and the URL, ignoring case.
 
 ## Discover a mapping from two visits
@@ -88,7 +88,7 @@ scenarios:
 
 ## Record two visits
 
-Save this as `record.mjs`. Each inner array represents one real visit. The four fields per observation are the step ID, complete request URL, response status and response body as a string. The order and statuses must match the test. Use only approved fixture data. Store recordings locally and exclude them from source control.
+Save this as `record.mjs`. Each inner array represents one real visit. The four required fields per observation are the step ID, complete request URL, response status and response body as a string. The order and statuses must match the test. Use only approved fixture data. Store recordings locally and exclude them from source control.
 
 ```js
 import {writeFile} from 'node:fs/promises';
@@ -126,7 +126,7 @@ miniperf plan shop.yaml --correlate visits.json --compile-provider local \
   --compile-endpoint http://127.0.0.1:8080/v1 --compile-model local --output ai-review.json
 ```
 
-The provider sees candidate IDs, step names, JSON paths, parameter names and ambiguity flags. Review those names for sensitive information. MiniPerf keeps recorded URLs, bodies and values local. A model can recommend candidate IDs or abstain. It cannot supply code or approve the result. Inspect the selected mapping even if both reviewers agree.
+The provider sees candidate IDs, step names, JSON paths or header names, parameter names and ambiguity flags. Review those names for sensitive information. MiniPerf keeps recorded URLs, bodies and values local. A model can recommend candidate IDs or abstain. It cannot supply code or approve the result. Inspect the selected mapping even if both reviewers agree.
 
 ## Approve a mapping and run it
 
@@ -186,7 +186,7 @@ await observe('lookup', '/lookup?ref=' + encodeURIComponent(orders[0].id), 'GET'
 
 Start the modified store with `node store.mjs`. In another terminal, run `node record.mjs` to capture two real visits. Keep the store running for replay. The following review works offline.
 
-Discovery considers public paths up to 128 characters and nonempty string values up to 1,024 characters. The string at the same path must match the later query value on every visit and change across visits. Check the producer, index, consumer and parameter before approving. If several paths match, compare another visit where their values differ.
+For JSON, discovery considers public paths up to 128 characters and nonempty string values up to 1,024 characters. The string at the same path must match the later query value on every visit and change across visits. Check the producer, index, consumer and parameter before approving. If several paths match, compare another visit where their values differ.
 
 ```sh
 miniperf plan unbound.yaml --correlate visits.json --output order-review.json
@@ -206,15 +206,107 @@ miniperf run orders.yaml --executor k6 --allow-generated
 miniperf run order-review/api.yaml --executor k6 --allow-generated
 ```
 
+## Reuse a public response header and a JSON value
+
+Save `receipt.yaml`. The first request returns an order ID in `X-Order-Id` and a line ID in the JSON body. The second sends both as query parameters on the same origin.
+
+```yaml
+version: 1
+execution:
+  - {executor: http, scenario: receipt}
+scenarios:
+  receipt:
+    steps:
+      - id: issue
+        request:
+          method: POST
+          url: http://127.0.0.1:8789/issue
+          status: 201
+          extract:
+            order: {header: X-Order-Id}  # Read one public response header
+            line: '$.lines[0].id'        # Read the first line from JSON
+      - id: verify
+        request:
+          url: http://127.0.0.1:8789/verify
+          query:
+            ref: '${order}'
+            item: '${line}'
+          status: 200
+```
+
+Use `request.extract` for header mappings. Only public `X-…-Id` names qualify. Between `X-` and `-Id`, use one to three hyphen-separated segments of 1–31 ASCII letters or digits, each starting with a letter. Names match case-insensitively. The response must contain exactly one matching value of 1–4096 visible ASCII bytes without spaces or commas. Missing or duplicate values stop the dependent request. Sensitive names are rejected. Never put secrets in these fields or query strings.
+
+Compile offline to fresh directories. Each pair uses the same extraction rules.
+
+```sh
+for engine in k6 jmeter locust gatling; do
+  miniperf compile receipt.yaml --executor "$engine" --output "native-$engine"
+  miniperf compile receipt.yaml --executor "$engine" --portable --output "load-$engine"
+done
+```
+
+To capture real visits, save this as `receipts.mjs` and start `node receipts.mjs` in a fresh directory alongside the YAML. The recorder saves only the selected public header.
+
+```js
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {writeFile} from 'node:fs/promises';
+import {once} from 'node:events';
+
+const base = 'http://127.0.0.1:8789';
+const pending = new Map();
+const server = createServer((req, res) => {
+  const {pathname, searchParams} = new URL(req.url, base);
+  res.setHeader('content-type', 'application/json');
+  if (pathname === '/issue' && req.method === 'POST') {
+    const order = randomUUID(), id = randomUUID();
+    pending.set(order, id);
+    res.setHeader('X-Order-Id', order);
+    return res.writeHead(201).end(JSON.stringify({lines: [{id}]}));
+  }
+  const ref = searchParams.get('ref');
+  const ok = pathname === '/verify' && pending.get(ref) === searchParams.get('item');
+  if (ok) pending.delete(ref);
+  res.writeHead(ok ? 200 : 404).end(JSON.stringify({ok}));
+}).listen(8789, '127.0.0.1');
+await once(server, 'listening');
+
+const visits = [];
+for (let i = 0; i < 2; i++) {
+  const first = await fetch(base + '/issue', {method: 'POST', redirect: 'error'});
+  const body = await first.text();
+  const ref = first.headers.get('X-Order-Id');
+  const item = JSON.parse(body).lines[0].id;
+  const last = await fetch(base + '/verify?' + new URLSearchParams({ref, item}), {redirect: 'error'});
+  if (!last.ok) throw Error('Lookup failed');
+  visits.push([
+    {id: 'issue', url: first.url, status: first.status, body, responseHeaders: {'X-Order-Id': ref}},
+    {id: 'verify', url: last.url, status: last.status, body: await last.text()}
+  ]);
+}
+await writeFile('receipts.json', JSON.stringify(visits), {mode: 0o600, flag: 'wx'});
+console.log('Ready for replay');
+```
+
+When the recorder prints `Ready for replay`, run `miniperf run receipt.yaml --executor k6 --allow-generated` in another terminal. Stop the service with Ctrl+C afterward.
+
+For discovery, copy `receipt.yaml` to `discover.yaml` and remove both the `extract` and `query` blocks. The optional `responseHeaders` field on a recording row maps public header names to strings. Record each name once, without case variants. Use 2–16 visits with rotating values in `receipts.json`.
+
+```sh
+miniperf plan discover.yaml --correlate receipts.json --output receipts-review.json
+```
+
+Review `header:x-order-id` → `ref` and `$.lines[0].id` → `item`. The prefix `header:` appears in the candidate path. Keep the `{header: X-Order-Id}` mapping in YAML.
+
 ## Automate a reviewed selection
 
-Use `--json` on the plan command to emit a machine-readable review. Automation can pass the returned `digest` directly to `--approve-correlation` and the selected candidate's full `id` to `--accept-correlation`. Numeric choices require a saved JSON review. Both forms resolve the same mappings. The native helpers are available independently in the [public plugin collection](https://github.com/MaxoPerf/load-testing-plugins/tree/81cc313348c5858104ce87bd9b57f52e7b1a8ce4).
+Use `--json` on the plan command to emit a machine-readable review. Automation can pass the returned `digest` directly to `--approve-correlation` and the selected candidate's full `id` to `--accept-correlation`. Numeric choices require a saved JSON review. Both forms resolve the same mappings. The native helpers are available independently in the [public plugin collection](https://github.com/MaxoPerf/load-testing-plugins/tree/5ed870c5d29947c32b9da34752c12f311466c771).
 
 ## Diagnose a missing or incorrect mapping
 
-- **No candidates** — compare two to sixteen visits in the same order. Check that the identifier changes, the producer comes first, and both requests have the same origin. Use string values at a stable path through object keys and array indexes. Numeric IDs, headers and body substitutions fall outside this native rule.
-- **Failed extraction** — check response status, JSON shape and encoding. Use a nonempty string up to 4,096 UTF-8 bytes from a JSON response no larger than 32 KiB. A failed extraction must stop dependent requests for that iteration.
-- **Too many candidates** — narrow discovery to a smaller scenario. The comparison accepts up to 256 requests per visit, 2 MiB of combined URLs and bodies and 128 candidates.
+- **No candidates** — compare two to sixteen visits in the same order. Check that the identifier changes, the producer comes first, and both requests have the same origin. Use strings at stable JSON paths or include an eligible public ID header in `responseHeaders`. Numeric IDs and body substitutions fall outside this native rule.
+- **Failed extraction** — check response status, JSON shape and encoding. For JSON, use a nonempty string up to 4,096 UTF-8 bytes from a response no larger than 32 KiB. A failed extraction must stop dependent requests for that iteration.
+- **Too many candidates** — narrow discovery to a smaller scenario. The comparison accepts up to 256 requests per visit, 2 MiB of URLs, bodies and recorded headers combined, and 128 candidates.
 - **Sensitive data** — keep credentials and personal information out of query strings. The target, proxies or third-party logs may save the full URL. Protect the original recordings separately.
 
 ## Review with a local agent

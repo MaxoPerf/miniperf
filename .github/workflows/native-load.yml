@@ -72,7 +72,7 @@ jobs:
           "$bin/locust" --version
           "$bin/molotov" --version
           printf 'MINIPERF_LOCUST_PATH=%s/locust\nMINIPERF_MOLOTOV_PATH=%s/molotov\n' "$bin" "$bin" >> "$GITHUB_ENV"
-      - run: node --test test/locust-{portable-load,runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-native-run,api-correlation-cli}.test.mjs
+      - run: node --test test/locust-{portable-load,runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-native-run,api-correlation-cli,api-header-correlation}.test.mjs
       - run: node scripts/ci/qualify-load.mjs python
       - run: node --test test/load-python-install.test.mjs
 
@@ -122,7 +122,7 @@ jobs:
       - name: Verify native JVM tool distributions
         shell: bash
         run: bash scripts/ci/install-jvm-load.sh
-      - run: MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" node --test test/gatling-{portable-load,runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-native-run,api-correlation-cli}.test.mjs
+      - run: MINIPERF_GATLING_PATH="$RUNNER_TEMP/scala-maven/apache-maven-3.9.9/bin/mvn" node --test test/gatling-{portable-load,runtime-plugin,api-export,api-launch,api-payload,correlation}.test.mjs test/{api-native-run,api-correlation-cli,api-header-correlation}.test.mjs
       - run: node scripts/ci/qualify-load.mjs jvm
 
   phantom-replay:
