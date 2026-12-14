@@ -34,6 +34,7 @@ import type {HistoricalKpiRow} from './kpi-rows.js';
 import { ResultAggregator, type HistoricalErrorRow, type SampleObservation } from './results.js';
 import { loadExecutors } from './executors/load.js';
 import { functionalExecutors } from './executors/functional.js';
+import { seleniumRunnerSettings, type SeleniumRunner } from './executors/functional/selenium-dispatch.js';
 import { loadPlugins, runtimePluginCapabilities } from './plugins.js';
 import { durationMs, mapping, type RunPlan } from './plan.js';
 import { runSchedule, type ScheduleEntry } from './scheduler.js';
@@ -410,7 +411,6 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
           : config.scenarios;
         const moduleName = typeof execution.settings.executor === 'string' ? execution.settings.executor : execution.executor;
         const executorSettings = mapping(moduleSettings[moduleName],moduleName);
-        const delegatedTestng = adapter === functionalExecutors.selenium && execution.settings.runner === 'testng';
         const adapterConfig = {...fileInputs(execution.settings), scenario:nativeScenario, scenarioId, scenarioName:execution.settings['scenario-ref'] ?? named ?? String(scenarioId),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {scenarioCatalog} : {}),
           ...(adapter === loadExecutors.jmeter || adapter === replayExecutors['external-results-loader'] ? {functionalMode} : {}),
@@ -422,9 +422,12 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
             onJtlWatermark:(before:number)=>options.onSourceWatermark?.(index,before)} : {}),
           ...(Object.hasOwn(remoteExecutors,execution.executor) && execution.settings['bridge-url']===undefined && settings['bridge-url']!==undefined ? {'bridge-url':settings['bridge-url']} : {}),
           ...(execution.executor==='pytest' && {functionalMode}),
-          ...(adapter===functionalExecutors.selenium && {publishUrl:settings.master_publish_url,functionalMode,fileSearchPaths:options.fileSearchPaths ?? []}),
+          ...(adapter===functionalExecutors.selenium && {
+            publishUrl:settings.master_publish_url,functionalMode,fileSearchPaths:options.fileSearchPaths ?? [],
+            [seleniumRunnerSettings]:(runner:SeleniumRunner)=>mapping(moduleSettings[runner],runner),
+          }),
           ...(adapter === loadExecutors.jmeter || adapter === classicExecutors.gatling ? {fileSearchPaths:options.fileSearchPaths ?? []} : {}),
-          moduleSettings:delegatedTestng ? {...executorSettings,...mapping(moduleSettings.testng,'testng')} : executorSettings,
+          moduleSettings:executorSettings,
           // Classic process adapters validate the authored options and do not consume live-control scope.
           ...(adapter === classicExecutors[execution.executor] && !(execution.executor==='vegeta' && execution.settings['cohort-control']!==undefined)
             ? {} : {runId:options.runId, sessionId:options.sessionId, runnerId:options.runnerId}),

@@ -58,3 +58,12 @@ test('retry samples cannot hide an incomplete run or an unexpected pass',()=>{
   assert.equal(run([...retries,attempt('interrupted')]).completed,false);
   assert.throws(()=>run([{}]),/Invalid Playwright attempt/);
 });
+
+test('a dispatcher worker exit survives filtering but similar user failures remain measurable',()=>{
+  const message='Error: worker process exited unexpectedly (code=null, signal=SIGKILL)';
+  const run=(title,error)=>readPlaywrightCases(JSON.stringify({suites:[{specs:[{title,tests:[{
+    results:[{status:'failed',duration:0,startTime:new Date(100),error}]
+  }]}]}]}),playwrightOptions({reportGranularity:'test',reportExcludePrefix:'setup:'},{}));
+  assert.throws(()=>run('setup: load',{message}),/worker process exited unexpectedly/);
+  assert.equal(run('ordinary',{message,stack:'at user.spec.js:1'}).completed,true);
+});

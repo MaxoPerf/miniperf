@@ -515,6 +515,7 @@ test(
     await promisify(execFile)(process.env.MINIPERF_TEST_JAVA, [
       '-jar',
       process.env.MINIPERF_TEST_ECJ_JAR,
+      '-17',
       '-cp',
       consoleJar,
       '-d',

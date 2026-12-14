@@ -49,12 +49,12 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `tsung` | Generated HTTP session | Protocol dump records include elapsed time and status. An explicit XML plan requires text protocol dumps for this reader. |
 | `vegeta` | Rate-limited HTTP workload | Native results supply request latency, HTTP status or a transport failure. [Failed request capture](vegeta.md) can retain the measured response. |
 | `grinder` | Jython script with an instrumented Test | Native data log records durations and counts errors. An error count alone leaves its cause unknown. |
-| `selenium` | Native pytest script or generated Chrome journey | Native case reports for scripts and measured request transactions for generated journeys. The generated Chrome capture can associate a failed HTTP exchange with its transaction. |
+| `selenium` | Native suite discovery, explicit runner or generated Chrome journey | Native case reports for scripts and measured request transactions for generated journeys. The generated Chrome capture can associate a failed HTTP exchange with its transaction. |
 | `playwright` | Playwright Test project running Chromium | The JSON report carries final attempt status and measured steps. With Playwright Test 1.59.1, a single browser context can supply the first main-navigation HTTP status, connect time, latency and total response bytes. A browserless case supplies only its verdict code (200 or 500) to response-code criteria. Unavailable measurements stay absent. A case, a step and an HTTP exchange describe different populations. |
 | `apiritif` | Python test or [generated HTTP scenario](apiritif-expressions.md) | Authored tests use pytest JUnit XML. Generated requests use Apiritif’s iteration verdicts and timers. |
 | `pytest` | Python test file with pass, assertion failure, skip and setup failure | JUnit XML describes each case. Missing duration remains unavailable. |
-| `junit` | JVM test classes | Native JUnit XML reports. |
-| `testng` | Java sources or prepared test classes | MiniPerf’s TestNG listener saves a TSV under `testng-*/` in a separate artifacts directory. The direct TestNG command for prepared classes uses JUnit XML. |
+| `junit` | Java sources, compiled classes or JAR | Native JUnit XML reports per iteration. |
+| `testng` | Java sources, prepared test classes or JAR | MiniPerf’s TestNG listener saves a TSV under `testng-*/` in a separate artifacts directory. The direct TestNG command for prepared classes uses JUnit XML. |
 | `mocha` | Node test suite, including a delayed final report | Mocha JSON records the native verdict and case duration. A runtime exception can remain unclassified. |
 | `nunit`, `xunit` | .NET project or compiled test assembly | VSTest writes TRX. [Standalone and scheduled assemblies](dotnet-load.md) emit native case records. |
 | `robot` | Robot suite with variables, tags and repeated iterations | Native output XML supplies case verdicts and nested keyword timings. The transaction view counts cases. Select the step tier to inspect executed keywords. |
@@ -63,7 +63,9 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `external` | An explicit executable with an argument list | The runner preserves native process exit and output. A process that emits no measured test results produces an empty KPI stream. |
 | `external-results-loader` | Reprocess retained test results | Reads native k6 JSON points, k6 CSV with Unix-second timestamps, supported JTL CSV/XML, Gatling text logs, ApacheBench TSV and aggregate LDJSON. For other formats, [choose a snapshot reader](#replay-a-completed-native-report). Only the observations present in the input can be recovered. |
 
-For JVM tests, set `modules.junit.consoleJar`, `modules.testng.testngClasspath` and `modules.testng.testClass` as needed. The same options accept `console-jar`, `testng-classpath` and `test-class`. Class names and paths stay literal.
+For mixed Selenium directories, specify `runner` on the execution. Without an override, Java and JAR inputs take priority over Python. A sibling `testng.xml` or an explicit `testngXml` selects TestNG. Otherwise Java uses JUnit. Python, Ruby (unsupported), JavaScript, .NET and TypeScript follow in that order. Use `executor: playwright` to select Playwright explicitly.
+
+For JUnit, pass class or method names with `runItems: ["demo.BookTest#checkout"]`. Select tags with `includeCategories` and `excludeCategories`. Add dependencies with `additionalClasspath`. Source compilation and repeated suites require a JDK. Each iteration finishes before the duration limit is checked. For JVM tests, set `modules.junit.consoleJar`, `modules.testng.testngClasspath` and `modules.testng.testClass` as needed. The same options accept `console-jar`, `testng-classpath` and `test-class`. Class names and paths stay literal.
 
 For a bridge project, the executor names are `remote-jmeter`, `remote-selenium`, `remote-junit`, `remote-pytest` and `remote-playwright`. Loopback protocol fixtures exercised the bridge contract. Live provider qualification is open. [Bridge setup and accepted input modes](remote.md)
 

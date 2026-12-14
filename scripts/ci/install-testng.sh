@@ -44,6 +44,8 @@ maven() {
     "https://maven-central.storage-download.googleapis.com/maven2/$1"
 }
 
+maven org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar ecj.jar 97c566b120009c203a2fc8b291f4a9adbc171cf1ccb70f06f6b4e1828c00ce8e
+maven org/junit/platform/junit-platform-console-standalone/1.10.2/junit-platform-console-standalone-1.10.2.jar junit.jar a1de557821293ce903c213c694165fff532cf92081bac4238b9e05b35f04f43f
 maven org/testng/testng/7.10.2/testng-7.10.2.jar testng.jar 225fd56447f2e5e439db3b483a79cd9f294fad9f357f8352b12ee6a3411ebb15
 maven com/beust/jcommander/1.82/jcommander-1.82.jar jcommander.jar deeac157c8de6822878d85d0c7bc8467a19cc8484d37788f7804f039dde280b1
 maven org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar slf4j.jar a12578dde1ba00bd9b816d388a0b879928d00bab3c83c240f7013bf4196c579a
@@ -55,6 +57,8 @@ tar -xzf archives/geckodriver.tar.gz
 test -x "${JAVA_HOME:?}/bin/javac"
 {
   printf 'MINIPERF_TEST_JAVA=%s/bin/java\n' "$JAVA_HOME"
+  printf 'MINIPERF_TEST_ECJ_JAR=%s/archives/ecj.jar\n' "$root"
+  printf 'MINIPERF_TEST_JUNIT_JAR=%s/archives/junit.jar\n' "$root"
   printf 'MINIPERF_TEST_TESTNG_CP=%s/archives/testng.jar:%s/archives/jcommander.jar:%s/archives/slf4j.jar\n' "$root" "$root" "$root"
   printf 'MINIPERF_TEST_SELENIUM_JAVA_CP=%s/archives/selenium.jar\n' "$root"
   printf 'MINIPERF_TEST_FIREFOX=%s/firefox/firefox\n' "$root"

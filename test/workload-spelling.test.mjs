@@ -172,3 +172,17 @@ test('nested transaction override changes one controller without recasing user p
   assert.deepEqual(config.scenarios.shop.requests[0].do[0],{transaction:'Buy','include-timers':true,
     'force-parent-sample':true,do:[{url:'/order',body}]});
 });
+
+test('JVM selectors normalize both spellings without renaming Java properties',async()=>{
+  const properties={'run-items':'one',runItems:'two'};
+  const selectors={runItems:['Books#checkout'],includeCategories:['smoke'],excludeCategories:['slow']};
+  const source={execution:[{executor:'junit',...selectors,scenario:{script:'Books.java',...selectors,properties}}],
+    modules:{junit:{junitVersion:5,'test-class':'Books',consoleJar:'console.jar',additionalClasspath:['dep.jar'],compileTargetJava:'17'},
+      testng:{autodetectXml:false,compileTargetJava:'11',additionalClasspath:['testng.jar']}}};
+  const {config:result}=await config(source);
+  const expected={'run-items':['Books#checkout'],'include-categories':['smoke'],'exclude-categories':['slow']};
+  assert.deepEqual(result.execution[0],{executor:'junit',...expected,scenario:{script:'Books.java',...expected,properties}});
+  assert.deepEqual(result.modules.junit,{'junit-version':5,testClass:'Books',consoleJar:'console.jar','additional-classpath':['dep.jar'],'compile-target-java':'17'});
+  assert.deepEqual(result.modules.testng,{'autodetect-xml':false,'compile-target-java':'11','additional-classpath':['testng.jar']});
+  await assert.rejects(config({execution:[{executor:'junit',runItems:[],'run-items':[]}]}),/run-items.*runItems/);
+});

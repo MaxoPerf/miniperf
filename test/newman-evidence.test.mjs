@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { newmanOptions } from '../dist/executors/functional/newman-options.js';
 import { newmanExchange } from '../dist/executors/functional/newman-evidence.js';
 import { readNewmanCase } from '../dist/executors/functional/readers.js';
 
@@ -165,7 +166,6 @@ test('native Newman CLI and inspect preserve exchange bytes, scenario, final hop
 });
 
 test('Newman stages literal scopes privately and converts pacing before launch',async()=>{
-  const {newmanOptions}=await import('../dist/executors/functional/newman-options.js');
   const dir=await mkdtemp(join(tmpdir(),'newman-options-'));
   try{
     const input={environment:{values:'first','item-id':'second',itemId:'third'},
@@ -197,7 +197,11 @@ test('Newman CLI applies environment and global exports, lists and maps to every
 },async({signal})=>{
   const dir=await mkdtemp(join(tmpdir(),'newman-cli-'));
   const traffic=[];
-  const server=createServer((req,res)=>{traffic.push([req.url,req.headers['x-region']]);res.end('ok');});
+  let failSecond=false;
+  const server=createServer((req,res)=>{
+    traffic.push([req.url,req.headers['x-region']]);
+    res.end(failSecond && traffic.length===2 ? 'wrong' : 'ok');
+  });
   try {
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
@@ -208,6 +212,7 @@ test('Newman CLI applies environment and global exports, lists and maps to every
       item:[{name:'read',request:{method:'GET',url:'{{baseUrl}}/orders/{{orderId}}',
         header:[{key:'X-Region',value:'{{store-id}}'}]},
         event:[{listen:'test',script:{type:'text/javascript',exec:[
+          "pm.test('environment',()=>pm.expect(pm.environment.get('baseUrl')+'/orders/'+pm.environment.get('orderId')).to.equal(pm.request.url.toString()));",
           "pm.test('order',()=>pm.expect(pm.response.text()).to.equal(pm.globals.get('storeId')))"
         ]}}]}]
     }));
@@ -219,14 +224,49 @@ test('Newman CLI applies environment and global exports, lists and maps to every
         if(shape==='file')await writeFile(join(dir,name+'.json'),JSON.stringify({values}));
         scenario[name]=shape==='file'?name+'.json':shape==='list'?values:map;
       }
-      const config=join(dir,shape+'.yaml');
-      await writeFile(config,stringify({settings:{'artifacts-dir':join(dir,shape),'check-interval':'50ms'},
-        modules:{newman:{command:process.env.MINIPERF_TEST_NEWMAN}},
-        execution:[{executor:'newman',scenario:'orders',iterations:2}],scenarios:{orders:scenario},
-        reporting:[{module:'passfail',criteria:['fail>0']}]}));
+      // Check the private scopes used by the native command independently of the CLI verdict.
+      const stage=await mkdtemp(join(dir,'private-'));
+      const args=await newmanOptions({environment:scenario.environment,globals:scenario.globals},2,dir,stage);
+      for(const [name,map] of Object.entries(vars)){
+        const path=join(stage,name+'.json');
+        assert.equal(args[args.indexOf('--'+name)+1],path);
+        const {values}=JSON.parse(await readFile(path,'utf8'));
+        assert.deepEqual(values.map(({key,value,enabled})=>[key,value,enabled]),
+          Object.entries(map).map(([key,value])=>[key,value,true]),shape);
+        if(process.platform!=='win32')assert.equal((await stat(path)).mode&0o077,0);
+      }
+      failSecond=true;
       traffic.length=0;
-      await exec(process.execPath,[cli,'--no-system-configs','--quiet',config],{cwd:dir,signal});
-      assert.deepEqual(traffic,[['/orders/17','west'],['/orders/17','west']],shape);
+      const native=join(stage,'report.json');
+      await assert.rejects(exec(process.env.MINIPERF_TEST_NEWMAN,['run','orders.json',...args,
+        '--reporters','json','--reporter-json-export',native],{cwd:dir,signal}),error=>error.code===1);
+      const {run}=JSON.parse(await readFile(native,'utf8'));
+      assert.equal(run.error,null);
+      assert.equal(run.failures.length,1);
+      assert.deepEqual(run.executions.map(row=>row.assertions.map(a=>[a.assertion,a.error?.name])),[
+        [['environment',undefined],['order',undefined]],
+        [['environment',undefined],['order','AssertionError']],
+      ],shape);
+      const expected=[['/orders/17','west'],['/orders/17','west']];
+      assert.deepEqual(traffic,expected,shape);
+      for(const failed of [false,true]){
+        failSecond=failed;
+        const config=join(dir,shape+'.yaml');
+        const artifacts=join(dir,shape+(failed?'-failed':'-passed'));
+        await writeFile(config,stringify({settings:{'artifacts-dir':artifacts,'check-interval':'50ms'},
+          modules:{newman:{command:process.env.MINIPERF_TEST_NEWMAN}},
+          execution:[{executor:'newman',scenario:'orders',iterations:2}],scenarios:{orders:scenario},
+          reporting:[{module:'passfail',criteria:['fail>0']}]}));
+        traffic.length=0;
+        const launch=exec(process.execPath,[cli,'--no-system-configs','--quiet',config],{cwd:dir,signal});
+        if(failed)await assert.rejects(launch,error=>error.code===3);
+        else await launch;
+        assert.deepEqual(traffic,expected,shape);
+        const {summary}=JSON.parse((await exec(process.execPath,[cli,'inspect',artifacts],{signal})).stdout);
+        assert.equal(summary.count,2);
+        assert.equal(summary.outcomes.passed,failed?1:2);
+        assert.equal(summary.outcomes.failed_assertion,failed?1:0);
+      }
     }
   } finally {server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});}
 });

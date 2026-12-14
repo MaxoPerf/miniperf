@@ -44,6 +44,11 @@ export function attachPlaywrightSteps(result:any){
 }
 
 export function playwrightMeasurements(attempt:any,whole:FunctionalCase,options:PlaywrightOptions):FunctionalCase[]{
+  // The dispatcher reports a lost worker as a failed test, even with no suite errors.
+  // Never turn it into a completed measurement or hide it behind a prefix.
+  if(whole.status==='failed' && !attempt.error?.stack &&
+    /^Error: worker process exited unexpectedly \(code=(?:null|-?\d+), signal=(?:null|SIG[A-Z0-9]+)\)$/.test(whole.message??''))
+    throw Error('Playwright worker process exited unexpectedly');
   const {mode,prefix}=options;
   const excluded=(title:string)=>!!prefix&&title.startsWith(prefix);
   if(whole.status==='skipped'||excluded(whole.label))return [];

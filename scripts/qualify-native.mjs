@@ -13,7 +13,12 @@ const lanes = [
   {file:'test/import-apiritif.test.mjs',pattern:'^imports real Apiritif',min:1},
   {file:'test/import-mocha.test.mjs',pattern:'^real Mocha whole-suite',min:1},
   {file:'test/import-robot.test.mjs',pattern:'^real Robot schema',min:1},
-  {file:'test/testng-source.test.mjs',min:2},
+  {file:'test/functional-native.test.mjs',pattern:'^native (JUnit|TestNG)',min:2,supportedJdk:true},
+  {file:'test/remote-streaming.test.mjs',pattern:'^Jupiter executes',min:1,supportedJdk:true},
+  {file:'test/junit-source.test.mjs',min:4,supportedJdk:true},
+  {file:'test/junit-docs.test.mjs',min:1,supportedJdk:true},
+  {file:'test/selenium-dispatch.test.mjs',min:8,supportedJdk:true},
+  {file:'test/testng-source.test.mjs',min:5},
   {file:'test/native-tools.test.mjs',min:3},
   {file:'test/cloud-upload.test.mjs',pattern:'^cloud CLI hands native JMeter',min:2},
   {file:'test/converter-native-reentry.test.mjs',min:2},
@@ -45,11 +50,11 @@ const lanes = [
   {file:'test/mixed-final-native.test.mjs',min:2},
   {file:'test/jmeter-vegeta-tiers.test.mjs',min:1},
   {file:'test/jmeter-url-profile.test.mjs',min:2},
-  {file:'test/newman-evidence.test.mjs',min:2},
+  {file:'test/newman-evidence.test.mjs',min:7},
   {file:'test/robot-keywords.test.mjs',pattern:'^native Robot',min:1},
   {file:'test/robot-options.test.mjs',pattern:'^native Robot',min:1},
   {file:'test/robot-iterations.test.mjs',pattern:'^native Robot',min:2},
-  {file:'test/functional-pytest.test.mjs',min:3},
+  {file:'test/functional-pytest.test.mjs',min:11},
   {file:'test/service-influx.test.mjs',min:7},
   {file:'test/failed-transactions.test.mjs',min:8},
   {file:'test/pytest-options.test.mjs',min:3},
@@ -61,7 +66,8 @@ const lanes = [
   {file:'test/apiritif-expressions.test.mjs',min:3},
   {file:'test/python-browser-case-cohort.test.mjs',pattern:process.arch === 'x64' ? undefined : '^(apiritif |admission rejects)',min:process.arch === 'x64' ? 6 : 3},
   {file:'test/functional-playwright.test.mjs',min:3},
-  {file:'test/playwright-options.test.mjs',min:3},
+  {file:'test/playwright-options.test.mjs',min:4},
+  {file:'test/playwright-reporting.test.mjs',min:2},
   {file:'test/playwright-metrics.test.mjs',min:4},
   {file:'test/playwright-case-cohort.test.mjs',min:5},
   {file:'test/dotnet-control.test.mjs',min:3},
@@ -86,7 +92,7 @@ try {
     await access(path, name.endsWith('_ARCHIVE') || name.endsWith('_PACKAGES') || name.endsWith('_HOME') ? constants.R_OK : constants.X_OK);
     if((name.endsWith('_PACKAGES') || name.endsWith('_NODE_MODULES') || name.endsWith('_HOME')) && !(await stat(path)).isDirectory()) throw new Error(`${name} must be a directory`);
   }
-  for (const name of ['MINIPERF_TEST_TESTNG_CP','MINIPERF_TEST_SELENIUM_JAVA_CP']) {
+  for (const name of ['MINIPERF_TEST_ECJ_JAR','MINIPERF_TEST_JUNIT_JAR','MINIPERF_TEST_TESTNG_CP','MINIPERF_TEST_SELENIUM_JAVA_CP']) {
     if (!process.env[name]) throw new Error(`Required native qualification variable ${name} is missing`);
     for (const jar of process.env[name].split(':')) {
       if (!(await stat(jar)).isFile()) throw new Error(`${name} must contain readable JAR files`);

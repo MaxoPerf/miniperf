@@ -33,8 +33,10 @@ const rteRequest:Rule={
   },
 };
 const rteRequests:Rule={items:rteRequest};
+const jvmSelectors=['run-items','include-categories','exclude-categories'];
+const jvmCompiler=['additional-classpath','compile-target-java','testClass'];
 const scenario:Rule={fields:{requests:requestList,'data-sources':{items:{keys:['variable-names','random-order']}}},keys:[
-  ...replay,'default-address','follow-redirects','retrieve-resources','think-time','data-sources','data-offset',
+  ...replay,...jvmSelectors,'default-address','follow-redirects','retrieve-resources','think-time','data-sources','data-offset',
   'report-granularity','report-exclude-prefix','additional-args','additional-classpath','console-jar',
   'force-parent-sample','generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime',
   'retrieve-resources-regex','rte-config','rte-protocol','rte-server','skip-on-failure','store-cache','store-cookie','auto-assert-ok','use-dns-cache-mgr',
@@ -42,7 +44,7 @@ const scenario:Rule={fields:{requests:requestList,'data-sources':{items:{keys:['
 const control:Rule={keys:['max-vus','plugins-dir']};
 const execution:Rule={
   keys:['hold-for','ramp-up','start-at','scenario-id','scenario-ref','load-source','live-control','cohort-control',
-    ...replay,'results-timeout','wait-for-file','bridge-url','fail-on-error','rc-file','testng-xml'],
+    ...replay,...jvmSelectors,'results-timeout','wait-for-file','bridge-url','fail-on-error','rc-file','testng-xml'],
   fields:{'live-control':control,'cohort-control':control,scenario},
 };
 const settings:Rule={keys:['default-executor','artifacts-dir','check-interval','captureErrorBodies',
@@ -92,7 +94,7 @@ const modules:Rule={fields:{
   mocha:{keys:[...cacheKeys,'caseIsolation']},newman:cachedTool,pytest:{keys:[...cacheKeys,'caseIsolation']},robot:cachedTool,
   playwright:{keys:['caseIsolation']},apiritif:{keys:['caseIsolation']},
   selenium:{keys:['caseIsolation','chromeBinary','driverPath','noSandbox','generate-flow-markers']},
-  junit:{keys:['consoleJar']},testng:{keys:['testngClasspath','testClass']},
+  junit:{keys:[...jvmCompiler,'consoleJar','junit-version']},testng:{keys:[...jvmCompiler,'testngClasspath','autodetect-xml']},
   nunit:{keys:['testFilter']},xunit:{keys:['testFilter']},
 }};
 const root:Rule={

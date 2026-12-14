@@ -124,3 +124,69 @@ public class Shop {
   assert.equal(transactions.length,4);
   assert.equal(transactions.filter(e=>e.outcome==='failed_assertion').length,2);
 });
+
+test('TestNG runs precompiled JAR cases with a separate dependency and XML method and group selection',
+  {skip:(!java || !testng) && 'Set MINIPERF_TEST_JAVA and MINIPERF_TEST_TESTNG_CP', timeout:90000}, async t=>{
+  const {cwd,run}=await fixture(t);
+  const tool=name=>join(dirname(java),process.platform==='win32'?name+'.exe':name);
+  const classes=join(cwd,'classes');
+  await mkdir(classes);
+  await writeFile(join(cwd,'Stock.java'),'package deps; public class Stock { public static int quantity() { return 7; } }');
+  await writeFile(join(cwd,'Cart.java'),`package shop;
+import org.testng.annotations.Test;
+public class Cart {
+  @Test(groups="smoke") public void reserve() { if (deps.Stock.quantity()!=7) throw new AssertionError(); }
+  @Test(groups="smoke") public void release() {}
+  @Test(groups="other") public void cancel() {}
+}`);
+  const opts={cwd,signal:t.signal};
+  await exec(tool('javac'),['-proc:none','-cp',testng,'-d',classes,'Stock.java','Cart.java'],opts);
+  await exec(tool('jar'),['cf','dependency.jar','-C',classes,'deps'],opts);
+  await exec(tool('jar'),['cf','orders.jar','-C',classes,'shop'],opts);
+  await writeFile(join(cwd,'selected.xml'),`<suite name="local"><test name="selected">
+    <classes><class name="shop.Cart"><methods><include name="reserve"/></methods></class></classes>
+  </test></suite>`);
+  const selected=await run('selected','classes',{iterations:3,'testng-xml':'selected.xml'});
+  assert.equal(selected.code,0,selected.output);
+  assert.deepEqual(selected.labels,['reserve']);
+  assert.equal(selected.count,3);
+  assert.equal(selected.failed,0);
+  await rm(classes,{recursive:true});
+  await writeFile(join(cwd,'smoke.xml'),`<suite name="local"><test name="group">
+    <groups><run><include name="smoke"/></run></groups>
+    <classes><class name="shop.Cart"/></classes>
+  </test></suite>`);
+  const options={scenario:{'additional-classpath':['dependency.jar']}};
+  const group=await run('group','orders.jar',{iterations:2,'testng-xml':'smoke.xml'},options);
+  assert.equal(group.code,0,group.output);
+  assert.deepEqual(group.labels.sort(),['release','reserve']);
+  assert.equal(group.count,4);
+  assert.equal(group.failed,0);
+  const all=await run('all','orders.jar',{iterations:2},options);
+  assert.equal(all.code,0,all.output);
+  assert.deepEqual(all.labels.sort(),['cancel','release','reserve']);
+  assert.equal(all.count,6);
+  assert.equal(all.failed,0);
+});
+
+test('explicit TestNG runner compiles only Java in a mixed-language directory and rejects Ruby alone',
+  {skip:(!java || !testng) && 'Set MINIPERF_TEST_JAVA and MINIPERF_TEST_TESTNG_CP', timeout:60000}, async t=>{
+  const {cwd,run}=await fixture(t);
+  const src=join(cwd,'mixed');
+  await mkdir(src);
+  await writeFile(join(src,'spec.rb'),'raise "unexpected Ruby execution"');
+  const ruby=await run('unsupported','mixed');
+  assert.equal(ruby.code,1,ruby.output);
+  assert.match(ruby.output,/TestNG requires Java/);
+  assert.equal(ruby.count,0);
+  await writeFile(join(src,'test_wrong.py'),'raise AssertionError("unexpected Python execution")');
+  await mkdir(join(src,'nested'));
+  await writeFile(join(src,'nested','Inventory.java'),
+    'package shop; public class Inventory { @org.testng.annotations.Test public void count() {} }');
+  const mixed=await run('override','mixed',{iterations:2});
+  assert.equal(mixed.code,0,mixed.output);
+  assert.deepEqual(mixed.labels,['count']);
+  assert.equal(mixed.count,2);
+  assert.equal(mixed.failed,0);
+  assert.deepEqual(await readdir(join(src,'nested')),['Inventory.java']);
+});

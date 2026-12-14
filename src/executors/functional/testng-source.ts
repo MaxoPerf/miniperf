@@ -41,8 +41,8 @@ public class SuiteRunner implements ITestListener, IConfigurationListener {
         long count = Long.parseLong(args[1]), hold = Long.parseLong(args[2]);
         if (count == 0) count = hold == 0 ? 1 : Long.MAX_VALUE;
         List<Class<?>> classes = new ArrayList<>();
-        if (args[3].isEmpty())
-            for (int i = 4; i < args.length; i++)
+        if (args[3].isEmpty() && args[4].isEmpty())
+            for (int i = 5; i < args.length; i++)
                 classes.add(Class.forName(args[i], false, SuiteRunner.class.getClassLoader()));
         try (PrintWriter report = new PrintWriter(args[0], "UTF-8")) {
             SuiteRunner listener = new SuiteRunner(report);
@@ -52,8 +52,9 @@ public class SuiteRunner implements ITestListener, IConfigurationListener {
                 suite.setUseDefaultListeners(false);
                 suite.setVerbose(0);
                 suite.addListener((ITestNGListener)listener);
-                if (args[3].isEmpty()) suite.setTestClasses(classes.toArray(new Class<?>[0]));
-                else suite.setTestSuites(Collections.singletonList(args[3]));
+                if (!args[3].isEmpty()) suite.setTestSuites(Collections.singletonList(args[3]));
+                else if (!args[4].isEmpty()) suite.setTestJar(args[4]);
+                else suite.setTestClasses(classes.toArray(new Class<?>[0]));
                 suite.run();
                 if (hold > 0 && (System.nanoTime() - start) / 1000000 >= hold) break;
             }
@@ -173,7 +174,11 @@ export async function prepareTestng(dir:string, script:string, cwd:string, java:
   const sources = isDir ? await listFiles(script,'.java') : script.endsWith('.java') ? [script] : [];
   const classes = join(dir,'classes'), support = join(dir,'runner');
   const root = sources.length ? classes : script;
-  if (!sources.length && typeof settings.testClass !== 'string') throw new Error('TestNG requires Java sources or a prepared testClass');
+  const selected = typeof settings.testClass === 'string' ? [settings.testClass] : undefined;
+  const jar = !isDir && script.endsWith('.jar') && !selected ? script : '';
+  const prepared = !sources.length && isDir && !selected ? await listFiles(script,'.class') : undefined;
+  if (!sources.length && !jar && !selected && !prepared?.length)
+    throw new Error('TestNG requires Java sources, compiled classes or a JAR');
   const cp = [root,...deps.map(path => resolve(cwd,path))].join(delimiter);
   const target = String(settings['compile-target-java'] ?? '1.8');
   const javac = dirname(java) === '.' ? 'javac' : join(dirname(java), process.platform === 'win32' ? 'javac.exe' : 'javac');
@@ -194,10 +199,11 @@ export async function prepareTestng(dir:string, script:string, cwd:string, java:
     try { await stat(adjacent); suite = adjacent; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   }
   if (suite) await stat(suite);
-  const names = typeof settings.testClass === 'string' ? [settings.testClass] : suite ? [] :
-    (await listFiles(classes,'.class')).filter(path => !['package-info.class','module-info.class'].includes(basename(path)))
-      .map(path => relative(classes,path).slice(0,-6).split(sep).join('.'));
+  // Let TestNG apply suite selectors or discover a JAR without loading unrelated classes first.
+  const names = suite || jar ? [] : selected ??
+    (prepared ?? await listFiles(root,'.class')).filter(path => !['package-info.class','module-info.class'].includes(basename(path)))
+      .map(path => relative(root,path).slice(0,-6).split(sep).join('.'));
   const report = join(dir,'testng-results.tsv');
-  return {args:['-cp',[support,cp].join(delimiter),'io.miniperf.testng.SuiteRunner',report,String(iterations),String(hold),suite,...names],
+  return {args:['-cp',[support,cp].join(delimiter),'io.miniperf.testng.SuiteRunner',report,String(iterations),String(hold),suite,jar,...names],
     readCases:() => nativeCases(report)};
 }

@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { cpus, tmpdir } from 'node:os';
 import { functionalExecutors } from '../dist/executors/functional.js';
 
 const pytest = process.env.MINIPERF_TEST_PYTEST ?? 'pytest';
@@ -79,33 +79,62 @@ test('native pytest runtime exception remains a known unclassified failure', {sk
  const {events,error}=await run("def test_runtime(): raise RuntimeError('broken runtime')\n");assert.ok(error);const event=events.find(e=>e.kind==='replay-unclassified');assert.equal(event?.failureObserved,true);assert.equal(event?.outcome,'unclassified');assert.equal(events.filter(e=>e.kind==='observation' && e.outcome==='failed_assertion').length,0);
 });
 
-test('two pytest workers partition modules without duplicating cases', {skip:!process.env.MINIPERF_TEST_PYTEST}, async t=>{
-  const dir=await mkdtemp(join(tmpdir(),'pytest-workers-'));
-  t.after(()=>rm(dir,{recursive:true,force:true}));
-  const {readFile}=await import('node:fs/promises');
-  for(const name of ['one','two']){
-    await writeFile(join(dir,'test_'+name+'.py'),`import os, pytest
+for (const functionalMode of [true, false]) for (const concurrency of [1, 2]) {
+  const mode = functionalMode ? 'functional' : 'KPI';
+  test(`pytest ${mode} mode runs both modules exactly once with ${concurrency} worker${concurrency === 1 ? '' : 's'}`, {
+    skip: !process.env.MINIPERF_TEST_PYTEST && 'Set MINIPERF_TEST_PYTEST to run the native pytest suite',
+    timeout: 30000,
+  }, async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'pytest-workers-'));
+    t.after(() => rm(dir, {recursive:true, force:true}));
+    const modules = ['test_one', 'test_two'];
+    for (const name of modules) {
+      await writeFile(join(dir, name + '.py'), `import os, pytest
 @pytest.fixture
 def unavailable():
     raise RuntimeError('setup')
 def test_pass():
-    with open('${name}.txt','a') as f: f.write(os.getenv('PYTEST_XDIST_WORKER','missing')+'\\n')
+    with open('${name}.txt','a') as f: f.write(os.getenv('PYTEST_XDIST_WORKER','local')+'\\n')
 @pytest.mark.skip(reason='disabled')
 def test_skip(): pass
 def test_setup(unavailable): pass
 `);
-  }
-  const events=[];
-  const ctx={signal:t.signal,emit:async e=>events.push(e),reportFailure:()=>{}};
-  const instance=await functionalExecutors.pytest.create({scenario:{script:dir},settings:{concurrency:2,iterations:1},
-    projectDir:dir,moduleSettings:{command:pytest},functionalMode:true},ctx);
-  try{
-    await instance.prepare(ctx);
-    await instance.startup(ctx);
-    while(!await instance.check(ctx))await new Promise(r=>setTimeout(r,20));
-  } finally {await instance.shutdown(ctx);await instance.postProcess(ctx);}
-  const workers=await Promise.all(['one','two'].map(name=>readFile(join(dir,name+'.txt'),'utf8')));
-  assert.deepEqual(workers.sort(),['gw0\n','gw1\n']);
-  assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status).sort(),
-    ['broken','broken','passed','passed','skipped','skipped']);
-});
+    }
+    const events = [];
+    const ctx = {signal:t.signal, emit:async e => events.push(e), reportFailure:() => {}};
+    const instance = await functionalExecutors.pytest.create({
+      scenario:{script:dir}, settings:{concurrency, iterations:1},
+      projectDir:dir, moduleSettings:{command:pytest}, functionalMode,
+    }, ctx);
+    try {
+      await instance.prepare(ctx);
+      await instance.startup(ctx);
+      const drain = async () => {
+        while (!await instance.check(ctx)) await new Promise(resolve => setTimeout(resolve, 20));
+      };
+      if (functionalMode) {
+        await drain();
+        assert.deepEqual(events.filter(e => e.kind === 'diagnostic').map(e => e.nativeExitCode), [1]);
+      } else {
+        await assert.rejects(drain(), /pytest exited 1:/);
+      }
+    } finally {
+      await instance.shutdown(ctx);
+      await instance.postProcess(ctx);
+    }
+    const workers = await Promise.all(modules.map(name => readFile(join(dir, name + '.txt'), 'utf8')));
+    assert.deepEqual(workers.map(id => id.trim()).sort(), concurrency === 1 ? ['local','local'] :
+      cpus().length < 2 ? ['gw0','gw0'] : ['gw0','gw1']);
+    // loadscope changes delivery order. Keep the module in each identity so
+    // running one module twice cannot disguise a missing module.
+    const cases = events.filter(e => e.kind === 'functional-case');
+    assert.deepEqual(cases.map(e => [e.label, e.status]).sort(), modules.flatMap(name => [
+      [name + '::test_pass', 'passed'], [name + '::test_setup', 'broken'], [name + '::test_skip', 'skipped'],
+    ]));
+    const samples = events.filter(e => e.kind === 'observation' || e.kind === 'replay-unclassified');
+    assert.deepEqual(samples.map(e => [e.label, e.kind, e.outcome, e.failureObserved]).sort(), modules.flatMap(name => [
+      [name + '::test_pass', 'observation', 'passed', undefined],
+      [name + '::test_setup', 'replay-unclassified', 'unclassified', true],
+    ]));
+  });
+}
