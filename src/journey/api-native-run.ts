@@ -1,3 +1,4 @@
+import {admitFreeApiRuntime,type FreeRuntimeOptions} from './free-runtime.js';
 import {requestEchoes} from './api-request-echoes.js';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -16,6 +17,7 @@ export interface NativeApiRunOptions {
   signal:AbortSignal;
   allowGenerated:boolean;
   timeoutMs?:number;
+  freeRuntime?:FreeRuntimeOptions & {maxCalls:number};
   runtime?:Pick<ApiBridgeOptions,'provider'|'allowRuntime'|'maxCalls'|'onReceipt'|'secrets'|'timeoutMs'>;
 }
 
@@ -50,17 +52,33 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
   if(!Number.isSafeInteger(timeout)||timeout<1||timeout>2147483647)throw Error('Invalid run deadline');
   const signal=AbortSignal.any([options.signal,AbortSignal.timeout(timeout)]);
   signal.throwIfAborted();
-  const runtime=options.runtime;
-  const {summary,files,steps,plan}=compileNativeApi(yaml,executor,Math.max(10000,(runtime?.timeoutMs??5000)+2000));
+  const {runtime,freeRuntime}=options;
+  if(freeRuntime!==undefined){
+    if(runtime!==undefined)throw Error('Choose either runtime or freeRuntime, not both');
+    if(!freeRuntime||!Number.isSafeInteger(freeRuntime.maxCalls)||freeRuntime.maxCalls<1||freeRuntime.maxCalls>30)
+      throw Error('Free API runtime requires --runtime-budget from 1 to 30');
+    if(freeRuntime.onUsage!==undefined&&typeof freeRuntime.onUsage!=='function')
+      throw Error('Invalid free runtime usage callback');
+  }
+  const bridgeTimeout=freeRuntime?18000:runtime?.timeoutMs??5000;
+  const {summary,files,steps,plan}=compileNativeApi(yaml,executor,Math.max(10000,bridgeTimeout+2000));
+  let provider=runtime?.provider;
   if(summary.runtimeCalls){
-    if(!runtime?.allowRuntime||!Number.isSafeInteger(runtime.maxCalls)||summary.runtimeCalls>runtime.maxCalls)
-      throw Error('Review the plan and authorize all runtime calls with --runtime-provider and --runtime-budget');
+    if(freeRuntime){
+      if(summary.runtimeCalls>freeRuntime.maxCalls)
+        throw Error('Planned API runtime calls exceed the authorized free --runtime-budget');
+    }else{
+      if(runtime?.allowRuntime!==true||!Number.isSafeInteger(runtime.maxCalls)||summary.runtimeCalls>runtime.maxCalls)
+        throw Error('Review the plan and authorize all runtime calls with --runtime-provider and --runtime-budget');
+      if(typeof provider?.decideApi!=='function')throw Error('Invalid runtime provider');
+    }
     if(summary.users>256)throw Error('Live API runs support at most 256 concurrent users per bridge');
-  }else if(runtime)throw Error('No API runtime assertions in this plan');
+  }else if(runtime||freeRuntime)throw Error('No API runtime assertions in this plan');
   // Runtime evidence accepts 128 secrets, including the bridge's own grant.
-  const secrets=runtime?[...requestEchoes(plan.steps,127,runtime.secrets)]:[];
+  const secrets=summary.runtimeCalls?[...requestEchoes(plan.steps,127,runtime?.secrets)]:[];
   const cwd=await mkdtemp(join(tmpdir(),'miniperf-api-'));
   let bridge:Awaited<ReturnType<typeof startApiRuntimeBridge>>|undefined;
+  let revoke:(()=>Promise<void>)|undefined;
   let passed=0,failed=0,errors=0;
   const checks=new Map<string,{passed:number;failed:number}>();
   function runtimeThreshold(){
@@ -81,8 +99,22 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
   try{
     for(const [name,text] of Object.entries(files))
       await writeFile(join(cwd,name),text,{mode:0o600,flag:'wx',signal});
-    if(runtime)bridge=await startApiRuntimeBridge({
-      ...runtime,secrets,steps,signal,timeoutMs:runtime.timeoutMs??5000,
+    if(freeRuntime){
+      signal.throwIfAborted();
+      const session=await admitFreeApiRuntime(steps,summary.runtimeCalls,freeRuntime,signal);
+      // Start revocation immediately on abort, even if a native process is
+      // still draining. The finally block awaits the same cancellation.
+      let closing:Promise<void>|undefined;
+      revoke=()=>closing??=session.close().catch(()=>{
+        process.emitWarning('Free runtime session closure was not confirmed. It will expire automatically.');
+      });
+      signal.addEventListener('abort',revoke,{once:true});
+      signal.throwIfAborted();
+      provider=session.provider;
+    }
+    if(summary.runtimeCalls&&!provider)throw Error('Missing API runtime provider');
+    if(provider)bridge=await startApiRuntimeBridge({
+      provider,allowRuntime:true,secrets,steps,signal,timeoutMs:bridgeTimeout,
       maxCalls:summary.runtimeCalls,maxCallsPerUser:summary.runtimeCalls/summary.users,parallelism:summary.users,
       onReceipt:r=>{
         if(r.outcome==='passed')passed++;
@@ -93,7 +125,7 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
           check[r.outcome==='passed'?'passed':'failed']++;
           checks.set(r.stepId,check);
         }
-        runtime.onReceipt?.(r);
+        runtime?.onReceipt?.(r);
       }
     });
     const counts=await launch[executor as keyof typeof launch]({
@@ -105,6 +137,13 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
     return {summary,observed:counts,runtime:{passed,failed,errors},ok};
   }finally{
     try{await bridge?.close();}
-    finally{await rm(cwd,{recursive:true,force:true});}
+    finally{
+      try{
+        if(revoke){
+          signal.removeEventListener('abort',revoke);
+          await revoke();
+        }
+      }finally{await rm(cwd,{recursive:true,force:true});}
+    }
   }
 }

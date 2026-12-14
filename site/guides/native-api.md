@@ -73,6 +73,23 @@ The same command works with `jmeter`, `locust` and `gatling` in place of `k6`. U
 
 Keep `--executor` on both plan and run to select the same engine. A plain journey plan uses the journey runtime, which budgets follow-up decisions. Native exports check direct responses once per assertion. The CLI launches a fresh export and cleans up its temporary files. Export separately to inspect and extend the source.
 
+## Check a response without an account
+
+Use the same bookstore and YAML. With a MaxoPerf API that offers free evaluation, first check whether its daily allowance covers all six calls.
+
+```sh
+miniperf plan api.yaml --executor k6 --check-free --json
+```
+
+Look for `freeRuntime.code` equal to `available` and `freeRemaining` of at least six. A check reserves nothing. Review the target and use only public test data. The evaluator receives the instruction, HTTP status and masked response body. Masking cannot guarantee that every sensitive value is removed.
+
+```sh
+miniperf run api.yaml --executor k6 --allow-generated \
+  --runtime-provider maxoperf --runtime-budget 6
+```
+
+Pick the same engine for both commands. For a self-hosted API, add `--runtime-endpoint ORIGIN` to both. The default origin is `https://app.maxoperf.com`. This path needs no API key or workspace. The test runs locally and shares its daily decision allowance with visual checks. A free run can request at most 30 decisions. For larger loads, select a provider explicitly or use compiled checks.
+
 ## Build a custom host or test offline
 
 Install k6 on your path. In the same project, run `npm init -y` and `npm install @maxoperf/miniperf` so your script can import the SDK. Save the following as `check.mjs`. It compiles from the same YAML in memory, writes a fresh copy of the exact scripts it reviewed and removes that copy after the run. The server listens only on loopback.

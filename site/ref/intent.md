@@ -304,3 +304,22 @@ Save as `books.yaml`. Run `miniperf plan books.yaml --executor k6 --json` or cal
 | `runtimeCalls` | 6 | Up to six decisions across the responses. |
 
 To use the SDK, pass the expanded YAML to `previewApiIntent`. It returns the expected YAML and the compile call count. For provider verification, use `materializeApiIntent` with an approved provider, then review the resulting HTTP steps. The [native API guide](guide-native-api.html) covers all four executors, shared flows and runtime budgets.
+
+## Free runtime for native API assertions
+
+Use the [native API guide’s `api.yaml` and local bookstore](guide-native-api.html). Each of the six requests has one runtime assertion. Choose `k6`, `jmeter`, `locust` or `gatling` and keep that choice for both commands.
+
+```sh
+miniperf plan api.yaml --executor k6 --check-free --json
+```
+
+The check sends an anonymous GET without project data and reserves nothing. Require `freeRuntime.code` to be `available` and at least six free decisions. Browser and API checks share daily capacity. Set `--runtime-budget` to cover the full `runtimeCalls` count. Both must fit within 30 decisions.
+
+Approve the target and data sharing before running. The evaluator receives the instruction, response status and redacted body. Use only public data. The load engine runs locally without launching a fleet. Omit API keys, model overrides and AI tools.
+
+```sh
+miniperf run api.yaml --executor k6 --allow-generated \
+  --runtime-provider maxoperf --runtime-budget 6 --json
+```
+
+Add `--runtime-endpoint ORIGIN` to both commands to replace `https://app.maxoperf.com` with a trusted HTTPS or loopback HTTP origin. SDK callers pass `{signal, allowGenerated: true, freeRuntime: {origin, maxCalls: 6}}` to `runNativeApi(yaml, 'k6', options)`.

@@ -27,7 +27,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --correlate FILE      Compare JSON, public headers, redirects, form and text fields across recordings
   --approve-correlation REVIEW  Use a saved review.json or input digest
   --accept-correlation ID  Choose a review number or candidate ID (repeatable)
-  --runtime-budget N    Authorize up to N live API decisions for run --executor
+  --runtime-budget N    Authorize N API decisions with run --executor (free maximum 30)
   --explain             Show modes, guidance sources and estimated runtime decisions
   --check-free          Check MaxoPerf allowance with plan, without sending the project
   --show-guidance       Include raw guidance text with --explain
@@ -55,7 +55,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --provider NAME       Use the same provider for both phases
   --compile-provider NAME  Compiler only, with --compile-model, --compile-endpoint, --compile-api-key-env
   --runtime-provider NAME  Evaluator only, with --runtime-model, --runtime-endpoint, --runtime-api-key-env
-  --runtime-provider maxoperf  Use free accountless visual evaluation
+  --runtime-provider maxoperf  Use free accountless visual or API evaluation
   --stream              Receive HTTP model replies as SSE for a shared provider
   --compile-stream      Stream only the compiler provider
   --runtime-stream      Stream only the evaluator provider
@@ -97,7 +97,7 @@ export async function journeyCommand(command:string,args:string[]) {
     tunnel:{...str,multiple:true},expose:{...str,multiple:true},secret:{...str,multiple:true},env:{...str,multiple:true}
   }});
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
-      Object.keys(v).some(name=>!['check-free','runtime-endpoint','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
+      Object.keys(v).some(name=>!['check-free','executor','runtime-endpoint','scenario','browsers','profile','directive','explain','show-guidance','json','plain','help'].includes(name))))
     throw Error('Use --check-free with a local journey plan and optional --runtime-endpoint');
   if(v['evaluate-runtime']&&(command!=='compile'||!v.live)) throw Error('Use --evaluate-runtime with compile --live');
   if(v['suggest-pages']&&(command!=='compile'||!v.live||!v.json)) throw Error('Use --suggest-pages with compile --live --json');
@@ -150,6 +150,17 @@ export async function journeyCommand(command:string,args:string[]) {
     throw Error('Use --portable with plan or compile --executor k6, jmeter, locust or gatling');
   if(v['runtime-budget']!==undefined&&(command!=='run'||v.executor===undefined))
     throw Error('Use --runtime-budget with run --executor');
+  const onUsage=(usage:{remaining:number;freeRemaining:number;resetAt:string})=>
+    console.error(v.json?JSON.stringify({runtimeAI:usage}):'Free decisions remaining '+usage.freeRemaining+' · run remaining '+usage.remaining+' · reset '+usage.resetAt);
+  function printAllowance(freeRuntime:Awaited<ReturnType<typeof freeRuntimeAllowance>>&ReturnType<typeof runtimeDemand>){
+    const {code,remaining,freeRemaining,resetAt,initialDecisions,peakDemand}=freeRuntime;
+    console.log('Free decisions remaining '+freeRemaining+' · per-run limit '+remaining+' · reset '+resetAt+' · no reservation');
+    const available=Math.min(remaining,freeRemaining);
+    if(code==='exhausted') console.log('Free runtime allowance exhausted. Choose another runtime provider or retry after reset.');
+    else if(initialDecisions!==null&&initialDecisions>available) console.log('Initial demand exceeds the available decisions. Reduce the workload or compile repeated checks.');
+    else if(peakDemand===null) console.log('Decision demand is unknown. Check the duration and loop bounds.');
+    else if(peakDemand>available) console.log('Follow-up decisions may exceed the available allowance.');
+  }
   if(v.executor!==undefined&&command==='run'){
     const allowed=['executor','allow-generated','runtime-budget','runtime-provider','runtime-model',
       'runtime-endpoint','runtime-api-key-env','runtime-stream','json'];
@@ -159,6 +170,8 @@ export async function journeyCommand(command:string,args:string[]) {
     if(assignmentFromEnv()||!v['allow-generated'])
       throw Error('Use local run --executor with --allow-generated after reviewing the plan');
     const config=role('runtime-');
+    const free=config?.provider==='maxoperf';
+    if(free&&(config.key||config.model||config.stream))throw Error('Free runtime does not accept a model or API key, or streaming');
     const budget=v['runtime-budget'];
     if(config?!budget||!/^([1-9]\d{0,4}|100000)$/.test(budget):budget!==undefined)
       throw Error('Set --runtime-provider and --runtime-budget (1–100000) together');
@@ -171,9 +184,10 @@ export async function journeyCommand(command:string,args:string[]) {
       const key=config?.key;
       const apiKey=key?bindings([key])[key]:undefined;
       if(key&&!apiKey)throw Error('Empty provider key binding');
-      const runtime=config?{allowRuntime:true,maxCalls:Number(budget),secrets:apiKey?[apiKey]:[],
+      const freeRuntime=free?{origin:config.endpoint,maxCalls:Number(budget),onUsage}:undefined;
+      const runtime=config&&!free?{allowRuntime:true,maxCalls:Number(budget),secrets:apiKey?[apiKey]:[],
         provider:createProvider({...config,apiKey,signal,inheritAgentKey:false})}:undefined;
-      const result=await runNativeApi(expandNativeApi(await readApiFile(file,16*1024*1024),dirname(file)).yaml,v.executor,{signal,allowGenerated:true,runtime});
+      const result=await runNativeApi(expandNativeApi(await readApiFile(file,16*1024*1024),dirname(file)).yaml,v.executor,{signal,allowGenerated:true,runtime,freeRuntime});
       console.log(v.json?JSON.stringify(result):[
         result.ok?'PASS':'FAIL',v.executor,result.observed.requests+' requests',
         result.observed.failed+' failed samples',result.runtime.passed+'/'+result.summary.runtimeCalls+' runtime checks passed'
@@ -183,7 +197,7 @@ export async function journeyCommand(command:string,args:string[]) {
   }
   if(v.executor!==undefined){
     if(!['plan','compile'].includes(command)||assignmentFromEnv()||
-       Object.keys(v).some(k=>!['executor','json','portable',...(command==='compile'?['output','compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-stream']:[])].includes(k)))
+       Object.keys(v).some(k=>!['executor','json','portable',...(v['check-free']?['check-free','runtime-endpoint']:[]),...(command==='compile'?['output','compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-stream']:[])].includes(k)))
       throw Error('Use --executor with local plan or compile, optional --json and compile --output DIR');
     if(command==='compile'&&!v.output?.trim())throw Error('Use --output DIR for a new native project directory');
     if(v.output){
@@ -224,12 +238,15 @@ export async function journeyCommand(command:string,args:string[]) {
       for(const [name,source] of Object.entries(files))
         writeFileSync(join(directory,name),source,{mode:0o600,flag:'wx'});
     }
-    console.log(v.json?JSON.stringify(compileCalls?{...summary,compileCalls}:summary):[
+    const freeRuntime=v['check-free']?{...await freeRuntimeAllowance({origin:v['runtime-endpoint']}),
+      initialDecisions:summary.runtimeCalls,peakDemand:summary.runtimeCalls}:undefined;
+    console.log(v.json?JSON.stringify({...summary,...(compileCalls?{compileCalls}:{}),...(freeRuntime?{freeRuntime}:{})}):[
       ...(compileCalls?[compileCalls+' planned compile calls · no provider contacted']:[]),
       summary.executor+' · '+summary.scenario+' · '+summary.users+' users × '+summary.iterations+' iterations',
       summary.requests+' planned requests · up to '+summary.runtimeCalls+' runtime decisions',
       (v.output?'Wrote ':'Would write ')+summary.files.join(', ')
     ].join('\n'));
+    if(!v.json&&freeRuntime)printAllowance(freeRuntime);
     return 0;
   }
   if(v.output!==undefined&&command!=='run')
@@ -300,15 +317,7 @@ export async function journeyCommand(command:string,args:string[]) {
     }
     const budget=summary[0]?.runtimeAI?.runBudget??(estimates.some(e=>e.perIteration!==0)?sharedBudget(estimates):undefined);
     if(!v.json&&budget) console.log('Shared runtime AI limit · '+budget.decisionsPerRun+' decisions per run · '+budget.status);
-    if(!v.json&&freeRuntime){
-      const {code,remaining,freeRemaining,resetAt,initialDecisions,peakDemand}=freeRuntime;
-      console.log('Free decisions remaining '+freeRemaining+' · per-run limit '+remaining+' · reset '+resetAt+' · no reservation');
-      const available=Math.min(remaining,freeRemaining);
-      if(code==='exhausted') console.log('Free runtime allowance exhausted. Choose another runtime provider or retry after reset.');
-      else if(initialDecisions!==null&&initialDecisions>available) console.log('Initial demand exceeds the available decisions. Reduce the workload or compile repeated checks.');
-      else if(peakDemand===null) console.log('Decision demand is unknown. Check the duration and loop bounds.');
-      else if(peakDemand>available) console.log('Follow-up decisions may exceed the available allowance.');
-    }
+    if(!v.json&&freeRuntime)printAllowance(freeRuntime);
     return 0;
   }
   const ipcOptions=takeControlOptions(command==='run'&&!assignment);
@@ -336,8 +345,7 @@ export async function journeyCommand(command:string,args:string[]) {
     const settings={...selection,tunnels:tunnelOrigins??(v.tunnel||v.expose?cliTunnels(v.tunnel,v.expose):undefined),signal,trustTools:v['trust-tools'],secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:bindings(v.secret),
       env:v.preview?{}:publicEnv??bindings(v.env),
       frozen:v.frozen,provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
-      freeRuntime:free?{origin:runtime.endpoint,onUsage:(usage:{remaining:number;freeRemaining:number;resetAt:string})=>
-        console.error(v.json?JSON.stringify({runtimeAI:usage}):'Free decisions remaining '+usage.freeRemaining+' · run remaining '+usage.remaining+' · reset '+usage.resetAt)}:undefined,
+      freeRuntime:free?{origin:runtime.endpoint,onUsage}:undefined,
       providerId:source?[source.provider,source.model].filter(Boolean).join('/'):undefined};
     if(command==='compile'){
       const {steps,scenarios,suggestions}=await compileJourney(file,{

@@ -3193,6 +3193,40 @@ The client first sends a fresh run identifier and hashes of up to 256 distinct r
 
 With `--json`, usage events go to stderr and the run summary goes to stdout. `remaining` is the run budget and `freeRemaining` is the currently available free capacity. Daily capacity is shared by clients at the same network address and subject to a global limit. `resetAt` is UTC. The client closes its short-lived session when the run finishes. If capacity runs out, wait for the reset or explicitly select another evaluator. MiniPerf never buys additional capacity, retries a decision or switches providers on your behalf.
 
+### Check HTTP responses with the same free allowance
+
+Use the [native API guide’s `api.yaml` and loopback bookstore](../site/guides/native-api.md). Two users run three iterations with one response assertion each. Select the same executor for both commands. Use `k6`, `jmeter`, `locust` or `gatling` on a POSIX host with that engine installed.
+
+```sh
+miniperf plan api.yaml --executor k6 --check-free --json
+```
+
+Expect six requests and six potential runtime calls. The allowance check sends only an anonymous GET. Browser and API decisions share the same daily allowance. Check that `freeRuntime.code` is `available` and `freeRemaining` covers the plan. The check reserves nothing. Set a positive integer budget that covers **all** planned runtime calls across users and iterations. Both the budget and the call count must be at most 30.
+
+Start the bookstore and approve the target, generated traffic and evidence sharing before running. The evaluator receives the instruction, HTTP status and redacted response body. The evaluator receives no response headers. Redaction can miss sensitive content, so use public test data. This runs locally without a fleet launch. Omit keys, model overrides and AI tools.
+
+```sh
+miniperf run api.yaml --executor k6 --allow-generated \
+  --runtime-provider maxoperf --runtime-budget 6 --json
+```
+
+Both commands use `https://app.maxoperf.com` by default. To select a different trusted API, add `--runtime-endpoint ORIGIN` to **both** commands. Use HTTPS or loopback HTTP. For the SDK equivalent, run this alternative once after the same review. Running both versions consumes another six decisions if all checks execute.
+
+```js
+import {readFile} from 'node:fs/promises';
+import {runNativeApi} from '@maxoperf/miniperf';
+
+const yaml = await readFile('api.yaml', 'utf8');
+const origin = 'https://app.maxoperf.com';
+const result = await runNativeApi(yaml, 'k6', {
+  signal: AbortSignal.timeout(60000),
+  allowGenerated: true,
+  freeRuntime: {origin, maxCalls: 6}
+});
+console.log(result.observed, result.runtime);
+if (!result.ok) process.exitCode = 1;
+```
+
 ## Reach a local application through a named tunnel
 
 For a managed run, [register an active workspace tunnel](#register-workspace-tunnels). The following commands configure local execution.

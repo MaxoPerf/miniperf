@@ -45,6 +45,7 @@
     "LICENSE",
     "docs",
     "site/guides/import-results.md",
+    "site/guides/native-api.md",
     "agent-skill",
     "examples",
     "packages/sdk/README.md"
