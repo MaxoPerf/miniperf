@@ -154,6 +154,19 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     return reply.action==='accept'&&reply.content?.confirm===true;
   },extra.signal)));
   server.registerTool('project_manifest',{description:'Review project revision, file size and binding counts locally. Returns no source or filenames.',inputSchema:{path:z.string().min(1)}},async ({path})=>wrap(()=>service.projectManifest(path)));
+  const workerCount=z.number().int().min(1).max(10000);
+  server.registerTool('project_inspect',{
+    description:'Inspect a frozen load bundle in the workspace offline. Optionally verify revision and preview workers by count or ordered workerGroups of {count, weight}. Execution order follows the YAML. No scenario names, source, uploads or test runs.',
+    annotations:{readOnlyHint:true,openWorldHint:false},
+    inputSchema:z.object({
+      path:z.string().min(1).max(512),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      workers:workerCount.optional(),
+      workerGroups:z.array(z.object({count:workerCount,weight:z.number().positive().max(1000000)}).strict()).min(1).max(100).optional(),
+    }).strict()
+  },async ({path,revision,workers,workerGroups},extra)=>wrap(async()=>{
+    if(workers!==undefined&&workerGroups!==undefined)throw Error('Choose either workers or workerGroups.');
+    return service.inspectLoadBundle(path,revision,workers??workerGroups,extra.signal);
+  }));
   server.registerTool('results_export_preview',{description:'Check an existing journey report and summarize external results without uploading or executing a test.',inputSchema:{path:z.string().min(1)}},async ({path})=>wrap(()=>service.externalSummary(path)));
   server.registerTool('project_validate',{description:'Validate a workspace configuration without running it.',inputSchema:{path:z.string().min(1)}}, async ({path})=>wrap(()=>service.validate(path)));
   server.registerTool('project_create',{description:'Create one new native YAML journey at the workspace root after explicit approval. Never overwrites an existing file.',inputSchema:{path:z.string().min(1),content:z.string().max(1_048_576)}},async ({path,content},extra)=>wrap(()=>service.createJourney(path,content,async summary=>{

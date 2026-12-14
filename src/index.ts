@@ -18,6 +18,7 @@ export {planJourney,compileJourney,runJourney} from './journey/api.js';
 export {toolCatalog as inspectJourneyTools} from './journey/tool-catalog.js';
 export {createProvider as createJourneyProvider,type JourneyProviderOptions} from './journey/provider.js';
 export {editJourney,inspectJourney} from './journey/edits.js';
+export type {WorkerGroup} from './journey/worker-groups.js';
 export {previewLoadWorkers,previewJourneyBundle,packJourney,inspectJourneyBundle,inspectFrozenJourneyBundle,diffJourneyBundle,unpackJourney} from './journey/exchange.js';
 export {externalReport,type ExternalReport,type ExternalLoaderReport} from './journey/local-report.js';
 

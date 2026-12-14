@@ -1,3 +1,4 @@
+import type {WorkerGroup} from '../journey/worker-groups.js';
 import {canPackageApi} from '../portable-executors.js';
 import {expandNativeApi} from '../journey/api-native-flows.js';
 import {InvalidActionSequence,InvalidRuntimeAction} from '../journey/twin.js';
@@ -416,6 +417,23 @@ export class AssistantService {
       return {revision,fileCount:assets.length,bytes:assets.reduce((n,f)=>n+f.size,0),
         secretCount:bindings.secret.length,environmentCount:bindings.env.length};
     } catch {throw Error('Cannot preview this workspace project. Review it locally with project pack.');}
+  }
+  async inspectLoadBundle(path:string,revision:string|undefined,distribution:number|readonly WorkerGroup[]|undefined,signal:AbortSignal){
+    const {inspectFrozenJourneyBundle,previewLoadWorkers}=await import('../journey/exchange.js');
+    let inspected;
+    try {
+      inspected=await inspectFrozenJourneyBundle(await this.path(path,true),revision,signal);
+    } catch {throw Error('Cannot inspect this workspace bundle. Check its path, contents and revision locally.');}
+    const {plan}=inspected;
+    if(plan.version!==2)throw Error('Expected a frozen JMeter, Locust, Gatling or k6 load bundle.');
+    // Execution order identifies scenarios without disclosing user-authored names.
+    const summary={revision:inspected.revision,fileCount:inspected.assets.length,users:plan.users,maxWorkers:plan.maxWorkers,
+      executions:plan.executions.map(({executor,users,iterations,durationMs,rampMs})=>({executor,users,iterations,durationMs,rampMs}))};
+    if(distribution===undefined)return summary;
+    const workers=previewLoadWorkers(plan,distribution).map(({executions,...worker})=>({
+      ...worker,executions:executions.map(({name:_,...execution})=>execution)
+    }));
+    return {...summary,workers};
   }
   async externalSummary(path:string){
     try {

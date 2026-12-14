@@ -409,6 +409,8 @@ With either explicit load source, remove native schedule flags such as `--vus`, 
 
 For a native script with no `load-source`, a literal `externally-controlled` anywhere in the entry file, even in a comment, leaves scheduling to k6. Otherwise MiniPerf uses YAML shortcuts, defaulting to one iteration per configured virtual user.
 
+For [weighted inspection](journeys.md#preview-weighted-worker-groups), MiniPerf divides the users of each execution among groups, then among their workers. For example, a group of two workers sharing seven k6 users at three iterations each gets budgets of 12 and 9 iterations. A timed script keeps the full schedule on each worker. Group weights apply only to offline planning.
+
 ### Preserve per-user API repetitions
 
 Use `miniperf compile reviewed.yaml --executor k6 --portable --output load` for a deterministic HTTP journey. Keep `main.js` with `load.yaml`. The generated v2 script uses k6's `per-vu-iterations` executor. A fast user cannot consume another user's remaining iterations. A managed worker receives only its assigned users. For example, two workers sharing three users with two iterations each execute four and two iterations respectively.

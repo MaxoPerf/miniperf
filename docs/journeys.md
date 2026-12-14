@@ -1913,6 +1913,34 @@ console.table(workers.map(({ index, users }) => ({ index, users })));
 
 To run in a development MaxoPerf installation with distributed load support, replace both loopback targets, review the new revision and [upload the project](#exchange-projects-with-maxoperf). Use `--workers 2` at registration. The CLI requests a synchronized start. A certified distributed worker image is required. Review the five users and the traffic budget before confirming. The worker applies the YAML schedule to k6. Keep the schedule in YAML and omit competing schedule options from the script. This path does not support runtime AI or live pause.
 
+### Preview weighted worker groups
+
+To compare two ways to divide the same load, copy [k6.yaml](../examples/load-lab/k6.yaml) to `examples/load-lab/weighted.yaml`. Set `concurrency: 11` and `iterations: 3`. Keep the script and CSV beside the YAML. Run the first command and replace `REVISION` with the resulting hash.
+
+```sh
+miniperf project pack examples/load-lab/weighted.yaml --json
+miniperf project pack examples/load-lab/weighted.yaml --revision REVISION --output weighted.json
+miniperf project inspect weighted.json --revision REVISION --frozen --workers 3 --json
+miniperf project inspect weighted.json --revision REVISION --frozen --worker-groups '[{"count":2,"weight":2},{"count":1,"weight":1}]' --json
+```
+
+The flat preview assigns `[4, 4, 3]` users. With weights of 2 and 1 the groups receive seven and four users. The first group divides seven users across two workers. The second keeps four on one worker. That gives `[4, 3, 4]` users and `[12, 9, 12]` iterations. A group's `count` changes how many workers share its allocation. Its `weight` applies once to the whole group.
+
+Use the same groups with the SDK. Set the `REVISION` environment variable to the reviewed hash first.
+
+```js
+import { inspectFrozenJourneyBundle, previewLoadWorkers } from '@maxoperf/miniperf';
+
+const { plan } = await inspectFrozenJourneyBundle('weighted.json', process.env.REVISION);
+const groups = [{ count: 2, weight: 2 }, { count: 1, weight: 1 }];
+const workers = previewLoadWorkers(plan, groups);
+console.table(workers.map(({ index, groupIndex, users, executions }) => ({
+  index, groupIndex, users, iterations: executions[0].totalIterations
+})));
+```
+
+Both previews run offline. They leave the package unchanged. MaxoPerf registration still accepts a single `--region` and `--workers N`. Review that placement separately before approving a run.
+
 ## Package generated Gatling requests
 
 Start with the [two-user Gatling example](gatling-generated.md#run-a-portable-request-list). Its `search.yaml` and `items.csv` are the entire project. Run the first command from their directory and substitute the returned hash for `REVISION`. Pick a new archive filename.

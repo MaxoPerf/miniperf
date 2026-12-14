@@ -229,6 +229,25 @@ Generated local JMeter rounds positive rates to three decimal places and needs a
 
 For local live control of generated JMeter or k6, use a positive hold, no iterations and `liveControl: {maxVus: 8}` with an appropriate initial concurrency. Generated k6 also supports finite `cohortControl` separately. Choose only one mode. Linux is the exercised platform. A requested change can take time while current work finishes.
 
+## Weighted worker inspection
+
+Choose one option when inspecting a frozen load bundle. Use `--workers N` to divide each execution evenly across workers or `--worker-groups` to divide users between groups first.
+
+```sh
+miniperf project inspect weighted.json --revision REVISION --frozen --worker-groups '[{"count":2,"weight":2},{"count":1,"weight":1}]' --json
+```
+
+| Field | Meaning |
+| --- | --- |
+| `count` | Positive integer. Total workers cannot exceed 10,000 or `plan.maxWorkers`. |
+| `weight` | Relative share for the whole group. Supply a positive number up to 1,000,000. Fractions are valid. |
+| `workers[].groupIndex` | Zero-based position in the supplied group list. |
+| `workers[].index` | Worker number across all groups, starting at zero. |
+
+Supply 1–100 groups with only `count` and `weight`. For each execution, MiniPerf rounds group shares down, then assigns leftover users in order of largest fractional remainder. Ties go to earlier groups. Within a group, workers split users evenly and earlier workers take the extras. Inspection fails if any worker would get zero users for any execution. Reduce that group’s worker count or increase its weight.
+
+Use `previewLoadWorkers(plan, groups)` in the SDK with the same array of objects. The [11-reader example](guide-k6.html#compare-weighted-worker-groups-offline) shows how grouping changes rounding. Inspection is local and offline. Register managed load with a single region and a worker count.
+
 ## Timed native k6 packages
 
 Use `executor: k6` and a scenario containing only `script`, naming an adjacent `.js` file. Put the schedule and any `files` declarations on the execution.

@@ -6,7 +6,7 @@ import {parse} from 'yaml';
 import {join} from 'node:path';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {ElicitRequestSchema} from '@modelcontextprotocol/sdk/types.js';
-import {compileJourney,previewJourneyBundle} from '@maxoperf/miniperf';
+import {compileJourney,packJourney,previewJourneyBundle} from '@maxoperf/miniperf';
 import {runAssistantCommand} from '../dist/assistant/cli.js';
 import {createMcpServer} from '../dist/mcp.js';
 import {Client} from './mcp-client.mjs';
@@ -167,4 +167,62 @@ test('CLI and local MCP report scheduled calls and partial exclusions without ex
   assert.match(messages[0],/compilerNamespacesOmitted/);
   assert.doesNotMatch(JSON.stringify({messages,result,review}),/private-|warehouse|inventory/);
   await assert.rejects(readFile(join(workspace,'release','private-locator.mjs')),{code:'ENOENT'});
+});
+
+test('read-only project_inspect previews frozen load workers without exposing or executing source',async t=>{
+  const workspace=await mkdtemp(join(tmpdir(),'mini-load-'));
+  t.after(()=>rm(workspace,{recursive:true,force:true}));
+  const file=join(workspace,'private-load.yaml');
+  await writeFile(file,`execution:
+  - {executor: k6, scenario: private-cart, concurrency: 9, loadSource: yaml, holdFor: 4s, rampUp: 1s}
+  - {executor: jmeter, scenario: private-read, concurrency: 6, iterations: 3}
+scenarios:
+  private-cart: {script: private-script.js}
+  private-read: {requests: ['https://private-host.invalid/private-request']}
+`);
+  await writeFile(join(workspace,'private-script.js'),'throw Error("private-executed")');
+  const {revision}=previewJourneyBundle(file);
+  const bundle=join(workspace,'bundle.json');
+  await packJourney(file,bundle,revision);
+  const original=await readFile(bundle,'utf8');
+  const client=await connect(t,workspace);
+  const tool=(await client.listTools()).tools.find(tool=>tool.name==='project_inspect');
+  assert.equal(tool?.annotations?.readOnlyHint,true);
+  async function inspect(args={},fail=false){
+    const reply=await client.callTool({name:'project_inspect',arguments:{path:'bundle.json',...args}});
+    const output=JSON.stringify(reply);
+    assert.doesNotMatch(output,/private-|base64|bindings|assets/);
+    assert.ok(!output.includes(workspace));
+    assert.equal(!!reply.isError,fail,output);
+    if(!fail)return JSON.parse(reply.content[0].text);
+  }
+  assert.deepEqual(await inspect(),{revision,fileCount:2,users:15,maxWorkers:6,executions:[
+    {executor:'k6',users:9,iterations:null,durationMs:4000,rampMs:1000},
+    {executor:'jmeter',users:6,iterations:3,durationMs:null,rampMs:0},
+  ]});
+  const flat=await inspect({revision,workers:2});
+  assert.deepEqual(flat.workers.map(w=>w.users),[8,7]);
+  assert.ok(flat.workers.every(w=>!Object.hasOwn(w,'groupIndex')));
+  const workerGroups=[{count:2,weight:2},{count:1,weight:1}];
+  const grouped=await inspect({workerGroups});
+  assert.deepEqual(grouped.workers,[0,0,1].map((groupIndex,index)=>({
+    index,groupIndex,users:5,executions:[
+      {executor:'k6',users:3,totalIterations:null,durationMs:4000,rampMs:1000},
+      {executor:'jmeter',users:2,totalIterations:6},
+    ],
+  })));
+  const weighted=await inspect({workerGroups:[{count:1,weight:2},{count:1,weight:1}]});
+  assert.deepEqual(weighted.workers.map(w=>w.users),[10,5]);
+  await symlink(bundle,join(workspace,'link.json'));
+  await symlink(workspace,join(workspace,'linked'));
+  await writeFile(join(workspace,'invalid.json'),'private-malformed');
+  for(const args of [
+    {workers:0},{workers:1.5},{workers:7},{workers:2,workerGroups},{workerGroups:[]},
+    {workerGroups:[{count:1,weight:0}]},{workerGroups:[{count:1,weight:1,extra:true}]},
+    {workerGroups:[{count:2,weight:1},{count:1,weight:100}]},{revision:'f'.repeat(64)},
+    ...[bundle,'../bundle.json','link.json','linked/bundle.json','invalid.json','missing.json'].map(path=>({path}))
+  ])await inspect(args,true);
+  assert.equal(await readFile(bundle,'utf8'),original);
+  await writeFile(bundle,original.replace(revision,'0'.repeat(64)));
+  await inspect({},true);
 });

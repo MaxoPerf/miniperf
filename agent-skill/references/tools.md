@@ -70,6 +70,13 @@ Check a compiled journey offline. Return source and frozen revisions, counts and
 Inputs · `path*`
 <!-- contract 490f42a83605dc95bba62516fadb424547f1738c6cbc302a4f93781d7a5cc680 -->
 
+### `project_inspect`
+
+Inspect a frozen load bundle in the workspace offline. Optionally verify revision and preview workers by count or ordered workerGroups of {count, weight}. Execution order follows the YAML. No scenario names, source, uploads or test runs.
+
+Inputs · `path*`, `revision`, `workers`, `workerGroups`
+<!-- contract ee3b150ec1d67c55aee4598a667d5272000e84f34193e71b7b84489c0f709489 -->
+
 ### `project_manifest`
 
 Review project revision, file size and binding counts locally. Returns no source or filenames.

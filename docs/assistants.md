@@ -102,6 +102,24 @@ For `invalid_guidance`, inspect the reported key or list item. Use `instruction`
 
 For `invalid_runtime_action`, check the effective mode on the step and its parent flow, call and scenario. Omit `action` for a visual assertion. Choose `act`, `read` or `type` explicitly for other operations. For `type`, supply a string `input`. If the step should compile, set `mode: auto` on that step. Avoid guessing an interaction from a visual assertion. A failed validation grants no write permission.
 
+### Review a frozen load without starting it
+
+Use `project_inspect` on a [packed load project](journeys.md#preview-weighted-worker-groups) in the MCP workspace. For example, to check how 11 virtual users split across two groups, send this tool call.
+
+```json
+{
+  "name": "project_inspect",
+  "arguments": {
+    "path": "bundle.json",
+    "workerGroups": [{"count": 2, "weight": 2}, {"count": 1, "weight": 1}]
+  }
+}
+```
+
+For a single execution, expect `workers[].users` of 4, 3 and 4. Both first workers belong to group 0. For a flat comparison, replace `workerGroups` with `"workers": 3`. That yields 4, 4 and 3. Omit both fields for a summary. Supply `revision` with the reviewed SHA-256 to reject a different bundle.
+
+The tool reads JMeter, Locust, Gatling and k6 load bundles. It returns counts, schedules and the revision. Execution order matches YAML order. Scenario names, file contents and bindings stay private. The tool does not launch workers or reserve cloud capacity.
+
 ### Check free runtime decisions
 
 Give the agent permission to read an allowance at one trusted API origin. The permission is independent of test execution, browser control and project transfer.

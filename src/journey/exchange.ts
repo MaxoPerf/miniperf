@@ -7,6 +7,8 @@ import {dirname,join,resolve} from 'node:path';
 import {parseArgs} from '../cli-options.js';
 import type {z} from 'zod';
 import {source} from './artifacts.js';
+import {parseStrictJson} from './strict-json.js';
+import {partitionUsers,type WorkerGroup} from './worker-groups.js';
 import {bundleJourney,loadProject} from './bundle.js';
 import {externalReport} from './local-report.js';
 import {publish} from './starter.js';
@@ -92,18 +94,23 @@ export async function inspectFrozenJourneyBundle(path:string,revision?:string,si
 type FrozenPlan=Awaited<ReturnType<typeof inspectFrozenJourneyBundle>>['plan'];
 
 /** Project the assignment for every worker without materializing scripts or sending traffic. */
-export function previewLoadWorkers(plan:FrozenPlan,count:number){
+export function previewLoadWorkers(plan:FrozenPlan,countOrGroups:number|readonly WorkerGroup[]){
   if(plan.version!==2)throw Error('Use --workers with a frozen JMeter, Locust, Gatling or k6 load project.');
+  const shares=typeof countOrGroups==='number'?undefined:
+    plan.executions.map(row=>partitionUsers(row.concurrency,countOrGroups));
+  const count=typeof countOrGroups==='number'?countOrGroups:shares![0]?.length;
   if(!Number.isSafeInteger(count)||count<1||count>10000||count>plan.maxWorkers||
     plan.executions.some(row=>row.concurrency<count))
     throw Error('Choose between 1 and '+plan.maxWorkers+' workers. Every scenario needs a user on every worker.');
+  const groupIndices=typeof countOrGroups==='number'?undefined:
+    countOrGroups.flatMap(({count},index)=>Array<number>(count).fill(index));
   return Array.from({length:count},(_,index)=>{
-    const executions=plan.executions.map(({name,executor,concurrency,iterations,durationMs,rampMs})=>{
-      const users=Math.floor(concurrency/count)+Number(index<concurrency%count);
+    const executions=plan.executions.map(({name,executor,concurrency,iterations,durationMs,rampMs},row)=>{
+      const users=shares?shares[row][index]:Math.floor(concurrency/count)+Number(index<concurrency%count);
       return iterations===null ? {name,executor,users,totalIterations:null,durationMs,rampMs}
         : {name,executor,users,totalIterations:users*iterations};
     });
-    return {index,users:executions.reduce((sum,row)=>sum+row.users,0),executions};
+    return {index,...(groupIndices&&{groupIndex:groupIndices[index]}),users:executions.reduce((sum,row)=>sum+row.users,0),executions};
   });
 }
 
@@ -187,7 +194,8 @@ miniperf project import-mcp [project.yaml] [--from .mcp.json] [--server NAME --m
 miniperf project tools [project.yaml] [--connect NAMESPACE --trust-tools]
 miniperf project freeze [project.yaml] [--output NEW_DIRECTORY --revision SHA256] [--json]
 miniperf project pack [project.yaml] [--output FILE --revision SHA256]
-miniperf project inspect BUNDLE [--frozen [--revision SHA256] [--workers N]]
+miniperf project inspect BUNDLE [--frozen [--revision SHA256] [--workers N | --worker-groups JSON]]
+  Group example: --worker-groups '[{"count":2,"weight":2},{"count":1,"weight":1}]'
 miniperf project activate BUNDLE [project.yaml] [--scenario NAME] [--show-source] [--apply --revision SHA256 --backup NEW_FILE]
 miniperf project report RESULTS_DIRECTORY [--output FILE]
 miniperf project diff BUNDLE [project.yaml]
@@ -207,7 +215,8 @@ export async function exchangeCommand(args:string[]){
   if(args[0]==='import-mcp') return (await import('./import-mcp.js')).importMcp(args.slice(1));
   if(args[0]==='tools') return (await import('./tool-catalog.js')).toolCommand(args.slice(1));
   const {positionals:[action,path,local,...extra],values,tokens}=parseArgs({args,allowPositionals:true,tokens:true,options:{
-    workers:{type:'string'},backup:{type:'string'},frozen:{type:'boolean'},element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
+    workers:{type:'string'},'worker-groups':{type:'string'},workerGroups:{type:'string'},
+    backup:{type:'string'},frozen:{type:'boolean'},element:{type:'string'},only:{type:'string'},'show-source':{type:'boolean'},apply:{type:'boolean'},scenario:{type:'string'},restore:{type:'string'},
     json:{type:'boolean'},help:{type:'boolean',short:'h'},output:{type:'string',short:'o'},revision:{type:'string'}
   }});
   if(!action||values.help){console.log(help);return 0;}
@@ -216,6 +225,10 @@ export async function exchangeCommand(args:string[]){
   if(extra.length||local!==undefined&&action!=='diff'&&action!=='activate'||output===''||revision==='') throw Error(help);
   if(values.frozen&&action!=='inspect') throw Error(help);
   if(values.workers!==undefined&&(!values.frozen||!path||output||!/^[1-9]\d*$/.test(values.workers)))throw Error(help);
+  const groups=values['worker-groups']??values.workerGroups;
+  if(groups!==undefined&&(!values.frozen||!path||output||values.workers!==undefined||
+    tokens.filter(t=>t.kind==='option'&&(t.name==='worker-groups'||t.name==='workerGroups')).length!==1))
+    throw Error('Use --worker-groups once with project inspect --frozen, without --workers.');
   if(action==='activate'){
     const {apply,backup,scenario}=values;
     if(!path||output||values.element!==undefined||values.only!==undefined||values.restore!==undefined||
@@ -267,9 +280,16 @@ export async function exchangeCommand(args:string[]){
     return 0;
   }
   if(values.frozen&&path&&!output){
+    let selection:number|readonly WorkerGroup[]|undefined;
+    if(groups!==undefined){
+      let parsed:unknown;
+      try{parsed=parseStrictJson(groups);}catch{throw Error('Supply --worker-groups as a JSON array with unique keys.');}
+      if(!Array.isArray(parsed))throw Error('Supply --worker-groups as a JSON array of count and weight objects.');
+      selection=parsed;
+    }else if(values.workers!==undefined)selection=Number(values.workers);
     const inspection=await inspectFrozenJourneyBundle(path,revision);
-    const result=values.workers===undefined?inspection:
-      {...inspection,workers:previewLoadWorkers(inspection.plan,Number(values.workers))};
+    const result=selection===undefined?inspection:
+      {...inspection,workers:previewLoadWorkers(inspection.plan,selection)};
     console.log(JSON.stringify(result,null,values.json?0:2));
     return 0;
   }

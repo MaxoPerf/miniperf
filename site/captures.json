@@ -900,9 +900,9 @@
     "caption": "A local MCP client lists the project tools exposed over standard input and output.",
     "command": "miniperf mcp --workspace . < rpc.jsonl | jq -r '.result.tools[]?.name' | grep ^project",
     "exit": 0,
-    "gif": "6f3de0396b0454d43728d98b53015c2d8f355b3d1a12fe6b203cf117e2ffa4c7",
-    "output": "project_tools\nproject_freeze_preview\nproject_manifest\nproject_validate\nproject_create\nproject_preview\nproject_apply",
-    "png": "ca5854038cdd25ad60d8614367cb64d53278257c86f7a9f679b165cb75c77d0d"
+    "gif": "4f112133d1cca49f824d12829b070ad5dbe4832eecf3a73bd76c9c57b3d77cf7",
+    "output": "project_tools\nproject_freeze_preview\nproject_manifest\nproject_inspect\nproject_validate\nproject_create\nproject_preview\nproject_apply",
+    "png": "503b3dec37232303265459c8e37d08e7897b4073c52bbc060d541ed329f40b32"
   },
   "monitor-extension": {
     "caption": "The orders queue passes at 1,000 ms. Returns reaches 1,001 ms and fails with exit 3.",
