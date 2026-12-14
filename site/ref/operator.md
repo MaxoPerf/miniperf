@@ -39,6 +39,7 @@ Start with read access. Use `tools/list` to discover the actual tools after perm
 | `--allow-free-check ORIGIN` | Expose `free_runtime_allowance` for one API host. The anonymous GET sends no project and creates no session. |
 | `--allow-cloud` | Enable cloud tools for one explicit workspace and destination. |
 | `--origin URL`, `--account ID`, `--project ID`, `--name NAME`, `--token-env VARIABLE` | Supply the entire cloud destination. Use the environment variable name for credentials. |
+| `--allow-cloud-run DIGEST` | With `--allow-cloud`, offer `cloud_run` for one billable submission. Supply the CLI review digest and approve the load in the client form. |
 | `--allow-cloud-cancel` | Also enable cancellation within that destination. |
 
 ## Author and diagnose

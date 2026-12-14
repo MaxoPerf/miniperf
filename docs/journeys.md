@@ -2860,6 +2860,40 @@ node examples/journey/cloud-agent.mjs diff examples/journey/miniperf.yaml librar
 node examples/journey/cloud-agent.mjs push examples/journey/miniperf.yaml library --apply
 ```
 
+### Launch a reviewed test from MCP
+
+An editor agent can submit one reviewed load test to MaxoPerf. This starts **billable traffic**. Use a client that supports MCP approval forms. If you only need to read a receipt, use `cloud_status` with `--allow-cloud`.
+
+1. [Register the revision](#register-and-launch-a-managed-revision) and keep the private review file in your workspace, outside the uploaded sources. This example uses a registration named `library`. Use a fresh key for a new run.
+2. Run the following command in your terminal. It calculates a local digest without contacting MaxoPerf. Read the output privately and verify the destinations, user count, workers, duration, regions, bindings and any AI evidence sharing.
+
+```bash
+miniperf cloud run library.review.json --key run-library-001 --json \
+  --origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" \
+  --name library --token-env MAXOPERF_TOKEN
+```
+
+3. Set `REVIEW_DIGEST` to the exact `confirm` value in the editor's local server environment. Start the server with the same destination. You can leave file writes disabled.
+
+```bash
+miniperf mcp --workspace "$PWD" --allow-cloud --allow-cloud-run "$REVIEW_DIGEST" \
+  --origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" \
+  --name library --token-env MAXOPERF_TOKEN
+```
+
+4. Ask the agent to call `cloud_run` with this input. Check the approval form against your local review before approving. The server checks the file and key again after confirmation.
+
+```json
+{
+  "schemaVersion": "1.0.0",
+  "path": "library.review.json",
+  "key": "run-library-001",
+  "apply": true
+}
+```
+
+5. Open `reportUrl` from the receipt to follow the run. If the response is lost, call `cloud_status` with the same input minus `apply`. A missing receipt can still mean the launch is pending. A new key can create a second billable run. Stop the launch-enabled server after the submission.
+
 ### Reproduce a run after the project changes
 
 Save the 64-character revision from the original push receipt. If a teammate updates the project, use that saved value for REVISION below. These commands compare your current files to the selected revision, inspect its contents and restore them into a new directory.

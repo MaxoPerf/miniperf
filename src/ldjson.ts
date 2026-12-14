@@ -242,7 +242,10 @@ export class LdjsonWriter {
     const populations = new Map(blended.map(row=>[dimension(row),row]));
     const segmented = bucket.aggregate.buckets().filter(row => {
       const population = populations.get(dimension(row))!;
-      return population.timingAvailable && (row.outcome==='passed' ? !population.unknownVerdicts : !population.unclassified);
+      // Saved reports can retain the known part of each failure class when all
+      // verdicts are known. Managed v1 consumers require complete class totals.
+      return population.timingAvailable && !population.unknownVerdicts &&
+        (!this.managedKpis || row.outcome === 'passed' || !population.unclassified);
     });
     const rows = [...blended.filter(row => row.timingAvailable), ...segmented];
     const sideRows = untimed.size ? bucket.aggregate.untimedBuckets().filter(row => untimed.has(

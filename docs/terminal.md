@@ -24,15 +24,18 @@ On color terminals, the status heading and selected row have visual emphasis. `N
 
 | Key | Action |
 | --- | --- |
-| Up / Down or `k` / `j` | Select a scenario by its stable ID. A scenario remains selected when its count in the new scope is zero. |
+| Tab | Switch between the scenario table and its labels. Escape returns to the scenario table after you close any detail pane. |
+| Up / Down or `k` / `j` | Select a label, or select a scenario by its stable ID. A scenario remains selected when its count in the new scope is zero. |
 | `t` | Cycle through transactions, steps and requests. Each count and percentile uses a single tier. |
 | `f` | Cycle all outcomes, passed, failed by error code and failed by assertion. |
 | `w` | Cycle whole run, latest observed second and last 30 seconds. From a pinned second, return to the whole run. |
 | `,` / `.` | Pin the previous or next observed second in the selected tier, skipping gaps. At the end, `.` resumes following the latest second. |
-| Enter or `e` | Expand the selected scenario to read the full name and error messages. Escape returns to the same row. |
+| Enter or `e` | Expand the selected scenario or label to read the full name and error messages. Escape returns to the same row. |
 | `[` / `]` | Scroll up or down one line in the detail or explanation pane. |
-| `a` | Explain the selected scenario, tier, outcome and window. Press again or Escape to close. |
+| `a` | Explain the selected scenario or label, tier, outcome and window. Press again or Escape to close. |
 | `?` | Open keyboard help. Type to filter bindings. Escape returns to the current selection. |
+
+**Find the request behind a slow checkout.** Select the checkout scenario, press `t` until the request tier appears, then press Tab. Each row shows one label's sample count, p95 and p99. The combined total is excluded. Select the slow label and press `a` to explain its results. Close the explanation with Escape, then use `f` to compare outcomes or `w` to narrow the window. Your label stays selected. Enter shows matching errors and, when available, the captured exchange for that label. Changing tiers returns you to scenarios. Extension panels opened with `p` still apply to the scenario.
 
 The latest second follows the selected tier across all outcomes. For example, switching to failed requests can show zero failures in the latest request second even when an earlier request failed. The 30-second window ends at that same observed second and includes the preceding 29 seconds. A pinned UTC second stays fixed across refreshes and tier changes. All-run and latest-second percentiles remain visible beside the selected-window results.
 

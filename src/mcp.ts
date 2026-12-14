@@ -11,8 +11,8 @@ import { comparisonOptions, resultFilter as filter } from './assistant/result-fi
 
 const text = (value:unknown) => ({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 const wrap = async (fn:()=>Promise<unknown>) => { try { return text(await fn()); } catch (error) { return {isError:true,...text({error:error instanceof Error ? error.message : 'Operation failed'})}; } };
-interface McpOptions {workspace:string; cloud?:CloudScope; allowFreeCheck?:string; allowCloudCancel?:boolean; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; httpAi?:{origin:string;model:string}; allowBrowserDebug?:string; browserScripts?:readonly string[]; debugAI?:{origin:string;model:string}; plugins?:readonly string[]}
-export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN [--allow-http-ai ORIGIN MODEL]] [--allow-browser-debug ORIGIN [--allow-browser-ai ORIGIN MODEL] [--allow-browser-scripts [--debug-asset /PATH]...]] [--allow-free-check ORIGIN] [--allow-cloud [--allow-cloud-cancel] --origin URL --account ID --project ID --name NAME --token-env VARIABLE]';
+interface McpOptions {workspace:string; cloud?:CloudScope; allowFreeCheck?:string; allowCloudCancel?:boolean; allowCloudRun?:string; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; httpAi?:{origin:string;model:string}; allowBrowserDebug?:string; browserScripts?:readonly string[]; debugAI?:{origin:string;model:string}; plugins?:readonly string[]}
+export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN [--allow-http-ai ORIGIN MODEL]] [--allow-browser-debug ORIGIN [--allow-browser-ai ORIGIN MODEL] [--allow-browser-scripts [--debug-asset /PATH]...]] [--allow-free-check ORIGIN] [--allow-cloud [--allow-cloud-cancel] [--allow-cloud-run DIGEST] --origin URL --account ID --project ID --name NAME --token-env VARIABLE]';
 function validDebugAsset(path:string){
   return path.length<=256&&/^\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:m?js|css|json)$/.test(path);
 }
@@ -28,6 +28,7 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
   const assets:string[]=[];
   let allowFreeCheck:string|undefined;
   let cloud=false,allowCloudCancel=false;
+  let allowCloudRun:string|undefined;
   let allowWrites = false, allowEvidenceDetails = false;
   for (let i=0; i<args.length; i++) {
     const flag = longOption(args[i]);
@@ -36,6 +37,11 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
       const value=args[++i];
       if(!value||value.startsWith('-'))throw new CliArgumentError(mcpUsage);
       allowFreeCheck=value;
+    }
+    else if(flag==='--allow-cloud-run'&&allowCloudRun===undefined){
+      const digest=args[++i];
+      if(!digest||!/^[a-f0-9]{64}$/.test(digest))throw new CliArgumentError(mcpUsage);
+      allowCloudRun=digest;
     }
     else if(flag==='--allow-cloud-cancel'&&!allowCloudCancel)allowCloudCancel=true;
     else if(['--origin','--account','--project','--name','--token-env'].includes(flag)){
@@ -81,13 +87,15 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
   if(httpAi&&!allowLocalRun)throw new CliArgumentError(mcpUsage);
   if(((scripts||debugAI)&&!allowBrowserDebug)||(assets.length&&!scripts))throw new CliArgumentError(mcpUsage);
   if((allowBrowserDebug||allowLocalRun!==undefined) && workspace===undefined)throw new CliArgumentError('Local run access requires an explicit --workspace');
-  if(allowCloudCancel&&!cloud)throw new CliArgumentError(mcpUsage);
+  if((allowCloudCancel||allowCloudRun)&&!cloud)throw new CliArgumentError(mcpUsage);
   if(cloud?(!workspace||Object.keys(scope).length!==5):Object.keys(scope).length>0)
     throw new CliArgumentError('Cloud access requires --allow-cloud, explicit --workspace and one complete cloud destination. '+mcpUsage);
-  return {...(httpAi&&{httpAi}),...(allowFreeCheck&&{allowFreeCheck}),...(allowCloudCancel&&{allowCloudCancel}),...(debugAI&&{debugAI}),...(scripts&&{browserScripts:assets}),...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
+  return {...(httpAi&&{httpAi}),...(allowFreeCheck&&{allowFreeCheck}),...(allowCloudCancel&&{allowCloudCancel}),...(allowCloudRun&&{allowCloudRun}),...(debugAI&&{debugAI}),...(scripts&&{browserScripts:assets}),...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
 }
 export async function createMcpServer(options: McpOptions): Promise<McpServer> {
-  const {allowLocalRun}=options;
+  const {allowLocalRun,allowCloudRun}=options;
+  if(allowCloudRun!==undefined&&(!options.workspace||!options.cloud||
+    typeof allowCloudRun!=='string'||!/^[a-f0-9]{64}$/.test(allowCloudRun)))throw new CliArgumentError(mcpUsage);
   let httpAi:McpOptions['httpAi'];
   if(options.httpAi!==undefined){
     const {origin,model}=options.httpAi??{};
@@ -204,7 +212,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
       description:name === 'skill' ? 'MiniPerf agent workflows and approvals' : 'Built-in MiniPerf tools by startup permission'},
       async uri => ({contents:[{uri:uri.href,mimeType:'text/markdown',text:await readFile(file,'utf8')}]}));
   }
-  server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,replayFormats:(await import('./executors/import-snapshot.js')).replayFormats(),writesEnabled:options.allowWrites === true,trafficControl:allowLocalRun!==undefined,hosted:false,...(httpAi?{httpAiDebug:true}:{}),...(options.allowFreeCheck?{freeRuntimeAllowance:true}:{}),...(options.allowBrowserDebug?{browserDebug:true}:{}),...(options.browserScripts?{browserScripts:true}:{}),...(options.cloud?{cloudPreview:true,cloudApply:options.allowWrites===true}:{}),evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
+  server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,replayFormats:(await import('./executors/import-snapshot.js')).replayFormats(),writesEnabled:options.allowWrites === true,trafficControl:allowLocalRun!==undefined,hosted:false,...(httpAi?{httpAiDebug:true}:{}),...(options.allowFreeCheck?{freeRuntimeAllowance:true}:{}),...(options.allowBrowserDebug?{browserDebug:true}:{}),...(options.browserScripts?{browserScripts:true}:{}),...(options.cloud?{cloudPreview:true,...(allowCloudRun&&{cloudRun:true}),cloudApply:options.allowWrites===true}:{}),evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
   server.registerPrompt('explain_results',{description:'Explain a selected result cohort using a local results summary.',argsSchema:{question:z.string()}},({question})=>({messages:[{role:'user',content:{type:'text',text:`Explain the results with precise units and state missing evidence. User question: ${question}`}}]}));
   await registerPluginTools(server,service,options.workspace,options.plugins ?? [],filter);
   if(allowLocalRun!==undefined) {
@@ -250,7 +258,7 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
   }
   if(options.cloud) {
     const {registerCloud}=await import('./assistant/cloud.js');
-    registerCloud(server,service,options.cloud,options.allowWrites===true,options.allowCloudCancel===true);
+    registerCloud(server,service,options.cloud,options.allowWrites===true,options.allowCloudCancel===true,allowCloudRun);
   }
   return server;
 }

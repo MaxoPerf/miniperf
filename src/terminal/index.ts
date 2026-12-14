@@ -20,7 +20,10 @@ export type TerminalFilter = 'all' | SampleOutcome;
 export type TerminalWindow = 'run' | 'latest' | 'last30s' | number;
 export type TerminalStatus = 'starting' | 'running' | 'stopping' | 'completed' | 'failed' | 'saved';
 export interface TerminalPanel { id: string; title: string; render(selection: PanelSelection, signal: AbortSignal): string | Promise<string>; dispose?(): void | Promise<void> }
-export interface TerminalState { hasControls?:boolean; runVerdict?:InspectionVerdict; aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; tier?: SampleKind; window?: TerminalWindow; selectedId?: string; evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceNotice?: string; evidenceError?: string; detail?: boolean; explain?:boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number }
+export interface TerminalState { hasControls?:boolean; runVerdict?:InspectionVerdict; aggregator: ResultAggregator; status: TerminalStatus; filter: TerminalFilter; tier?: SampleKind; window?: TerminalWindow; selectedId?: string;
+  /** A null label opens the first named row. Omit to show scenarios. */
+  selectedLabel?: string|null;
+  evidence?: readonly ErrorBodyItem[]; evidenceEnabled?: boolean; evidenceNotice?: string; evidenceError?: string; detail?: boolean; explain?:boolean; detailScroll?: number; evidenceIndex?: number; panelText?: string; now?: number }
 export interface TerminalControlTarget { registrationId?: string; canRefreshObservation?: boolean; actorId: string; runId: string; sessionId: string; runnerId: string; scenarioId: string; revision: number | undefined; observed?: unknown; observationError?: string; capabilities: readonly {kind: string; unit?: string; direction?: 'increase-only'}[] }
 export interface TerminalControls { refreshRevisions?():Promise<void>; refreshSnapshots?(timeoutMs?:number):Promise<void>; targets(): readonly TerminalControlTarget[]; command(actorId: string, command: ControlCommand): Promise<RegistryReceipt>; subscribe?(listener: (event: ControlEvent) => void): () => void }
 export interface TerminalOptions { runVerdict?:InspectionVerdict; initialFilter?: TerminalFilter; initialTier?: SampleKind; onExit?: (reason:'quit'|'interrupt') => void; evidenceNotice?: string; controls?: TerminalControls; aggregator: ResultAggregator; input?: NodeJS.ReadStream; output?: NodeJS.WriteStream; onStop?: () => void; evidence?: () => readonly ErrorBodyItem[]; evidenceEnabled?: boolean; panels?: readonly TerminalPanel[] }
@@ -115,7 +118,7 @@ function exchangeScope(window: TerminalWindow, filter: TerminalFilter): boolean 
 
 /** Render a read-only selection of the canonical result population. */
 export function renderTerminal(state: TerminalState, columns = 80, rows = 24): string {
-  const index = state.aggregator.scopeIndex(state.tier ?? 'transaction',state.filter);
+  const index = state.aggregator.scopeIndex(state.tier ?? 'transaction');
   return renderScope(state,index,columns,rows).text;
 }
 
@@ -134,8 +137,21 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
   const whole = aggregate.snapshot(population);
   const current = latest === undefined ? undefined : aggregate.snapshot({...population, fromMs:latest, toMs:latest+1000});
   const summary = window === 'run' ? whole : window === 'latest' && current ? current : aggregate.snapshot(scoped);
-  const detail = selected ? aggregate.snapshot({...scoped, scenarioId:selected}) : undefined;
   const first = selected ? scenarios.get(selected) : undefined;
+  // Enumerate all named labels at this tier, including those with no samples
+  // in the selected window or outcome. COMBINED is a rollup, not a sibling.
+  const byLabel = state.selectedLabel !== undefined;
+  const ids = byLabel ? [...(first?.labels ?? [])].filter(name=>name!=='COMBINED').sort() : scenarioIds;
+  const requestedLabel = state.selectedLabel ?? ids[0];
+  const label = byLabel && ids.includes(requestedLabel) ? requestedLabel : undefined;
+  const focused = byLabel ? label : selected;
+  const scenario = selected ? aggregate.snapshot({...scoped, scenarioId:selected}) : undefined;
+  const detailScope = {...scoped, scenarioId:selected, label};
+  const detail = byLabel ? (label ? aggregate.snapshot(detailScope) : undefined) : scenario;
+  function exchanges() {
+    const items = state.evidence ?? [];
+    return selectScopedEvidence(aggregate,label ? items.filter(item=>item.sample_label===label) : items,tier,state.filter,selected);
+  }
   const sampleCount = summary.selectionUnavailable ? 'samples unavailable' : `${summary.count} ${summary.count === 1 ? 'sample' : 'samples'}`;
   const cohort = state.filter === 'all' ? 'All '+tierNames[tier].toLowerCase() : names[state.filter];
   const lines = [
@@ -160,8 +176,10 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
     `No assertion-classified ${tierNames[tier].toLowerCase()}.` : `No ${tierNames[tier].toLowerCase()} match this scope.`);
   else if (!summary.timingAvailable) lines.push('Timing breakdown is unavailable for this selection.');
   const details:Array<string | ResultSummary['errors'][number]>=[`${state.explain ? 'Explain' : 'Selected scenario'} / ${field(first?.scenarioRef ?? selected ?? 'none')}`];
+  if (byLabel) details.push(label ? 'Label: '+field(label) :
+    ids.length ? 'Selected label unavailable.' : 'No named labels for this tier.');
   if (state.explain && detail && selected && first) {
-    const explanation=explainResultScope(filter=>aggregate.snapshot(filter),{...scoped,scenarioId:selected},detail);
+    const explanation=explainResultScope(filter=>aggregate.snapshot(filter),detailScope,detail);
     const samples=(n:number|null)=>n===null ? 'samples unavailable' : `${n} sample${n===1?'':'s'}`;
     const {all,passed,knownFailures,unknownVerdicts,p95DifferenceMs:delta}=explanation;
     details.push(`Selected: ${samples(explanation.selected.count)} · p95 ${ms(explanation.selected.p95Ms)}`,
@@ -180,7 +198,7 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
     else if (!state.evidenceEnabled) details.push(state.evidenceNotice ?? 'Exchange capture is off.');
     else if (first.multipleExecutors || detail.selectionUnavailable || state.evidenceError) details.push('Exchange attribution unavailable.');
     else {
-      const roles=selectScopedEvidence(aggregate,state.evidence ?? [],tier,state.filter,selected);
+      const roles=exchanges();
       if (!roles.length) details.push('No attributed exchange roles.');
       else {
         const matched=roles.filter(item=>item.evidence_match==='error_group').length;
@@ -188,9 +206,11 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
       }
     }
   } else if (detail && first) {
-    details.push(`Executor: ${first.multipleExecutors ? 'Multiple' : field(first.executor)}`,`${tierNames[tier]}: ${count(detail)}`,
+    const denominator = !byLabel || !scenario || detail.selectionUnavailable ? '' :
+      scenario.selectionUnavailable ? ' (scenario total unavailable)' : ' of '+scenario.count+' in scenario';
+    details.push(`Executor: ${first.multipleExecutors ? 'Multiple' : field(first.executor)}`,`${tierNames[tier]}: ${count(detail)}${denominator}`,
       percentiles('Window',detail));
-    if (tier !== 'transaction' && !detail.selectionUnavailable) details.push(`Known failures: ${detail.knownFailures}`);
+    if ((byLabel || tier !== 'transaction') && !detail.selectionUnavailable) details.push(`Known failures: ${detail.knownFailures}`);
     if(!detail.selectionUnavailable) for(const e of detail.errors) details.push(e);
     if(state.detail) {
       if(!exchangeScope(window,state.filter)) details.push('Exchanges require whole-run failures.');
@@ -198,7 +218,7 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
       else if(!state.evidenceEnabled) details.push(state.evidenceNotice ?? 'Exchange capture is off.');
       else if(state.evidenceError) details.push(`Exchange unavailable: ${field(state.evidenceError)}`);
       else {
-        const evidence = selectScopedEvidence(aggregate,state.evidence ?? [],tier,state.filter,selected);
+        const evidence = exchanges();
         if (!evidence.length) details.push(detail.selectionUnavailable ? 'Exchange identity is unavailable for this selection.' :
           'No captured exchange for this selection.');
         else {
@@ -221,13 +241,13 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
   // A compact layout gives the selected evidence its own space below the table.
   const tableCapacity = wide ? contentRows : Math.max(1,Math.floor(contentRows / 2));
   const visibleCount = Math.max(0,tableCapacity - 1);
-  const selectedIndex = selected === undefined ? 0 : scenarioIds.indexOf(selected);
-  const start = Math.min(Math.max(0,scenarioIds.length - visibleCount),Math.max(0,selectedIndex - Math.floor(visibleCount / 2)));
-  const table = [`${pad('Scenario',24)} ${pad('Executor',12)} ${pad('Count',11)} p95`];
-  for (const id of scenarioIds.slice(start,start + visibleCount)) {
-    const bucket = scenarios.get(id)!;
-    const stats = id === selected ? detail! : aggregate.snapshot({...scoped, scenarioId:id});
-    table.push(`${id===selected?'>':' '} ${pad(field(bucket.scenarioRef ?? id),22)} ${pad(bucket.multipleExecutors ? 'Multiple' : field(bucket.executor),12)} ${pad(count(stats),11)} ${ms(stats.selectionUnavailable ? null : stats.p95Ms)}`);
+  const selectedIndex = focused === undefined ? 0 : ids.indexOf(focused);
+  const start = Math.min(Math.max(0,ids.length - visibleCount),Math.max(0,selectedIndex - Math.floor(visibleCount / 2)));
+  const table = [`${pad(byLabel?'Label':'Scenario',24)} ${pad('Executor',12)} ${pad('Count',11)} p95`];
+  for (const id of ids.slice(start,start + visibleCount)) {
+    const bucket = byLabel ? first! : scenarios.get(id)!;
+    const stats = id === focused ? detail! : aggregate.snapshot(byLabel ? {...detailScope,label:id} : {...scoped,scenarioId:id});
+    table.push(`${id===focused?'>':' '} ${pad(field(byLabel ? id : bucket.scenarioRef ?? id),22)} ${pad(bucket.multipleExecutors ? 'Multiple' : field(bucket.executor),12)} ${pad(count(stats),11)} ${ms(stats.selectionUnavailable ? null : stats.p95Ms)}`);
   }
   // The selected scenario heading stays pinned. Clamp the live offset too so one
   // reverse keystroke works after holding the scroll key or enlarging the window.
@@ -253,22 +273,23 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
   }
   if(panel.length)lines.push('',...panel);
   const leave = ['completed','failed','saved'].includes(state.status) ? 'q exit' : 'q stop';
-  const hints = ['? help',expanded?'[ ] scroll':'a explain','↑/↓ select','f outcome','t tier','w window'];
+  const hints = ['? help',expanded?'[ ] scroll':'a explain',byLabel?'Tab scenarios':'Tab labels','↑/↓ select','f outcome','t tier','w window'];
   if (columns >= 80) hints.push('e exchange');
   if (columns >= 120) {
-    hints.push(',/. second','p panel');
     if (state.hasControls && state.status !== 'saved') hints.push('c controls');
+    hints.push(',/. second','p panel');
   }
   while (hints.length>2 && width([...hints,leave].join('  '))>columns) hints.pop();
   const footerKeys = [...hints,leave].join('  ');
   lines.push('',footerKeys);
   const footer=lines.pop()!;
-  return {scroll, text:[...lines.slice(0,rows-1),footer].map(line=>fit(line,columns)).join('\n')};
+  return {scroll, ids, focused, text:[...lines.slice(0,rows-1),footer].map(line=>fit(line,columns)).join('\n')};
 }
 
 function keyboardHelp(hasControls:boolean, query: string, status: TerminalStatus, columns: number, rows: number): string {
   const keys = [
-    '↑/↓ or k/j   Select a scenario',
+    '↑/↓ or k/j   Select a scenario or label',
+    'Tab          Switch between scenarios and their labels',
     'f            Cycle the outcome filter',
     't            Cycle transaction, step and request tiers',
     'w            Time window: whole run, latest second, last 30 seconds',
@@ -293,6 +314,8 @@ export function attachTerminal(options: TerminalOptions) {
   const styled = tty && !process.env.NO_COLOR && process.env.TERM !== 'dumb' && (output.getColorDepth?.() ?? 1) >= 4;
   let status: TerminalStatus='starting', filter: TerminalFilter=options.initialFilter ?? 'all', selectedId: string | undefined, detail=false, explain=false, panelText='';
   let tier: SampleKind = options.initialTier ?? 'transaction', window: TerminalWindow = 'run';
+  let selectedLabel:string|null|undefined;
+  let visibleOrder:string[]=[];
   let helpOpen = false, helpQuery = '';
   let panelIndex=-1, lastFrame='', confirmStop=false;
   let panelRequest: AbortController | undefined;
@@ -301,17 +324,19 @@ export function attachTerminal(options: TerminalOptions) {
     if(!tty || disposed)return;
     let base = '';
     if (!controls.open && !helpOpen) {
-      const index = options.aggregator.scopeIndex(tier,filter);
+      const index = options.aggregator.scopeIndex(tier);
       selectedId ??= [...index.scenarios.keys()].sort()[0];
       let evidence: readonly ErrorBodyItem[] | undefined, evidenceError: string | undefined;
       const scenario = selectedId ? index.scenarios.get(selectedId) : undefined;
       if ((detail || explain) && scenario && !scenario.multipleExecutors && exchangeScope(window,filter) && options.evidenceEnabled) {
         try { evidence = options.evidence?.(); } catch(error) { evidenceError=error instanceof Error ? error.message : String(error); }
       }
-      const rendered = renderScope({hasControls:Boolean(options.controls),aggregator:options.aggregator,runVerdict:options.runVerdict,status,filter,tier,window,selectedId,evidence,evidenceError,
+      const rendered = renderScope({hasControls:Boolean(options.controls),aggregator:options.aggregator,runVerdict:options.runVerdict,status,filter,tier,window,selectedId,selectedLabel,evidence,evidenceError,
         evidenceEnabled:options.evidenceEnabled,evidenceNotice:options.evidenceNotice,detail,explain,detailScroll,evidenceIndex,panelText},
         index,output.columns || 80,output.rows || 24);
       base = rendered.text;
+      visibleOrder = rendered.ids;
+      if (selectedLabel === null && rendered.focused) selectedLabel = rendered.focused;
       detailScroll = rendered.scroll;
     }
     let view = controls.open ? controls.lines(output.rows || 24).map(line=>fit(line,output.columns || 80)).join('\n') : base;
@@ -324,7 +349,7 @@ export function attachTerminal(options: TerminalOptions) {
           return `\x1b[1;${color}m${line}\x1b[0m`;
         }
         if(line.startsWith('> ')) return `\x1b[1m${line}\x1b[0m`;
-        if(line.startsWith('Scenario ') || line.startsWith('Selected scenario /')) return `\x1b[36m${line}\x1b[0m`;
+        if(line.startsWith('Scenario ') || line.startsWith('Label ') || line.startsWith('Selected scenario /')) return `\x1b[36m${line}\x1b[0m`;
         return line;
       }).join('\n') : frame;
       output.write(`\x1b[H\x1b[2J${painted}`);
@@ -377,15 +402,23 @@ export function attachTerminal(options: TerminalOptions) {
     if(value==='q'){if(status==='completed'||status==='failed'||status==='saved'){options.onExit?.('quit');}else if(status==='running'||status==='starting'){confirmStop=true;render();}return;}
     if (value === '?') { helpOpen = true; helpQuery = ''; render(); return; }
     if (['\x1b[A','k','\x1b[B','j'].includes(value)) {
-      const all = [...options.aggregator.scopeIndex(tier,filter).scenarios.keys()].sort();
+      const all = visibleOrder;
       const direction = value === '\x1b[A' || value === 'k' ? -1 : 1;
-      const index = Math.max(0, all.indexOf(selectedId ?? all[0]));
-      selectedId = all[Math.max(0, Math.min(all.length-1, index+direction))];
+      const index = Math.max(0, all.indexOf(selectedLabel ?? selectedId ?? all[0]));
+      const next = all[Math.max(0, Math.min(all.length-1, index+direction))];
+      if(selectedLabel===undefined)selectedId=next;
+      else selectedLabel=next??null;
       detailScroll = evidenceIndex = 0;
+    } else if (value === '\t') {
+      selectedLabel = selectedLabel===undefined ? null : undefined;
+      detailScroll = evidenceIndex = 0;
+      detail=explain=false;
+      closePanel();
     } else if (value === 'f') {
       filter = terminalFilters[(terminalFilters.indexOf(filter)+1) % terminalFilters.length];
       detailScroll = evidenceIndex = 0;
     } else if (value === 't') {
+      selectedLabel = undefined;
       tier = sampleKinds[(sampleKinds.indexOf(tier)+1) % sampleKinds.length];
       detailScroll = evidenceIndex = 0;
     } else if (value === 'w') {
@@ -405,8 +438,13 @@ export function attachTerminal(options: TerminalOptions) {
     else if(value==='r' && detail){evidenceIndex++;detailScroll=0;}
     else if(value===']' && (detail||explain))detailScroll++;
     else if(value==='[' && (detail||explain))detailScroll=Math.max(0,detailScroll-1);
-    else if(value==='\x1b'){detail=explain=false;closePanel();}
+    else if(value==='\x1b'){
+      if(!detail&&!explain&&selectedLabel!==undefined){selectedLabel=undefined;evidenceIndex=0;}
+      detail=explain=false;closePanel();
+    }
     else if(value==='p' && options.panels?.length){
+      // PanelSelection carries scenario totals, not a label.
+      if(selectedLabel!==undefined){selectedLabel=undefined;detail=false;detailScroll=evidenceIndex=0;}
       explain=false;
       void showPanel(options.panels[++panelIndex % options.panels.length]);
     }

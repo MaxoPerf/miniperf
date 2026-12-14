@@ -110,6 +110,12 @@ export const cloudSchemas={
     input:compileInput,
     output:z.strictObject({...compileResult,apply:z.literal(false),state:z.enum(['missing','pending','ready','failed'])})
   },
+  cloud_run:{
+    input:legacyCloudStatus.input.extend({apply:z.literal(true)}),
+    output:z.strictObject({...version,startsTest:z.boolean(),replayed:z.boolean(),
+      runId:z.string().regex(/^run-[a-f0-9]{10}$/),status:z.string().regex(/^[a-z_]{1,48}$/),
+      reportUrl:z.string().regex(/^https?:\/\/[^/?#@\s]+\/runs\/run-[a-f0-9]{10}$/)})
+  },
   cloud_cancel:{
     input:z.strictObject({...version,path:selection.path,key:z.string().regex(/^[A-Za-z0-9_-]{8,128}$/),mode:cancelMode}),
     output:z.strictObject({...version,startsTest:z.literal(false),runId:z.string().regex(/^run-[a-f0-9]{10}$/),

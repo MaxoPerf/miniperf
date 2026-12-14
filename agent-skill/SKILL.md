@@ -449,7 +449,6 @@ Pull and inspect the ready copy before registering it. Generation never starts l
 
 Use `cloud_review` with `--allow-cloud` and the registered `testId` to recheck a saved test.
 For regional load, request `schemaVersion` `1.3.0` and compare every ordered `placement.regions` entry with the approved split.
-For regional loads request `schemaVersion: "1.3.0"` and compare every ordered region, worker count and weight.
 For fixed resources compare `resourceSha256` and each `resourceReads` entry with the frozen
 plan. Check names, versions, tunnel aliases, static worker call sites and zero AI evidence
 reads. If only the digest is available, inspect that exact frozen revision before approval.
@@ -461,6 +460,10 @@ For a weighted migration, compare the anonymous `workerGroups` with local MCP `p
 For an authorized CLI launch, register the uploaded revision with `miniperf cloud register`.
 Preview `miniperf cloud run` with its review file, destination and fresh request key.
 Only after explicit approval of billable load repeat with `--apply --authorize-load --confirm DIGEST`.
+For an MCP launch the operator pins the CLI preview digest with `--allow-cloud --allow-cloud-run DIGEST`.
+Call `cloud_run` once with `schemaVersion: "1.0.0"`, the workspace-relative review `path`, the same
+`key` and `apply: true`. The operator must approve the billable load in the client form.
+Never substitute a new request key or auto-approve the form. Return only the run ID, status and report link.
 Use `cloud_status` with the original review and launch key after an uncertain response.
 Request `schemaVersion` `1.1.0` for the optional `miniPerfCaptureStatus` beside `receipt`.
 An enabled decision permits capture. Verify sample availability separately.

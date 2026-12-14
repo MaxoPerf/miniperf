@@ -61,7 +61,7 @@ Inspection allows 64 MiB each across KPI, error and untimed files, 1 MiB for the
 
 Supply one tier and one outcome filter. Without `--plain`, interactive input and output open the terminal. Redirection or a pipe returns JSON with `schema_version`, `filter`, `run_verdict`, `summary` and `evidence_retained`. Explicit selection adds `tier`. Requesting evidence adds `evidence`. A retained snapshot can have no matching exchanges.
 
-In the terminal use `t` for tier, `f` for outcome, `w` for whole run, latest second or last 30 seconds, and `,` or `.` for adjacent observed seconds. Select a scenario with the arrow keys. Press `a` to explain the scope, `e` to open exchange details, `r` for the next sample and `?` for help. Display choices leave saved rows and criteria unchanged.
+In the terminal use `t` for tier, `f` for outcome, `w` for whole run, latest second or last 30 seconds, and `,` or `.` for adjacent observed seconds. Select a scenario with the arrow keys. Press Tab for individual labels and use the arrows to select one. Escape closes details, then returns to the scenario. Press `a` to explain the scope, `e` to open exchange details, `r` for the next sample and `?` for help. Display choices leave saved rows and criteria unchanged.
 
 ## Aggregation and units
 

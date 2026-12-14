@@ -10,6 +10,9 @@ import type {AssistantService} from './service.js';
 const schemaVersion='1.0.0' as const;
 type Request=z.infer<typeof cloudSchemas.cloud_preview.input>;
 class ReviewError extends Error {}
+class LaunchUnconfirmed extends ReviewError {
+  constructor(){super('Launch already requested. Check cloud_status with the original review and key. Do not submit a new key.');}
+}
 function response(value:object){
   const structuredContent={schemaVersion,startsTest:false,...value};
   return {structuredContent,content:[{type:'text' as const,text:JSON.stringify(structuredContent)}]};
@@ -63,7 +66,7 @@ async function prepare(service:AssistantService,scope:CloudScope,input:Request,s
   return {summary,review,apply};
 }
 
-export function registerCloud(server:McpServer,service:AssistantService,scope:CloudScope,writes:boolean,allowCancel=false){
+export function registerCloud(server:McpServer,service:AssistantService,scope:CloudScope,writes:boolean,allowCancel=false,launchDigest?:string){
   scope=Object.freeze({...scope});
   const {destination}=cloudTarget(scope);
   const session=new AbortController();
@@ -81,6 +84,9 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
     busy=true;
     try{return response(await operation());}
     catch(error){
+      // An interrupted launch may already have reserved workers. Do not claim startsTest:false.
+      if(error instanceof LaunchUnconfirmed)
+        return {isError:true,content:[{type:'text' as const,text:JSON.stringify({schemaVersion,error:error.message})}]};
       return failure(error instanceof ReviewError?error.message:
         'Transfer unconfirmed. Verify the destination, permissions and workspace files before previewing again.');
     }finally{busy=false;}
@@ -178,6 +184,55 @@ export function registerCloud(server:McpServer,service:AssistantService,scope:Cl
       throw new ReviewError('Use schemaVersion 1.3.0 for regions or fixed resources. Review lookup failed. Check the saved test, configured destination and access.');
     }
   }));
+  if(launchDigest){
+    // A grant belongs to one CLI preview (destination, review and original request key).
+    // Spend it before transport so even a lost receipt cannot cause an automatic retry.
+    let submitted=false;
+    server.registerTool('cloud_run',{
+      description:'Request human confirmation for one billable managed launch. Requires the startup digest from a separately reviewed cloud run preview, the original private review JSON, its request key and apply:true. After any submission check cloud_status with the same path and key.',
+      annotations:{destructiveHint:true,readOnlyHint:false},
+      inputSchema:cloudSchemas.cloud_run.input,outputSchema:cloudSchemas.cloud_run.output
+    },async ({path,key},extra)=>exclusive(async()=>{
+      if(submitted)throw new LaunchUnconfirmed();
+      const signal=AbortSignal.any([session.signal,extra.signal,AbortSignal.timeout(300000)]);
+      try {
+        const {loadManagedReview,managedJourneys}=await import('../journey/cloud-run.js');
+        const client=managedJourneys({...destination,tokenEnv:scope['token-env']},signal);
+        const current=async()=>{
+          const review=await loadManagedReview(await service.transferPath(path,'status'));
+          if(client.preview(review,key).confirm!==launchDigest)
+            throw new ReviewError('Launch not requested. The review or key does not match the approved CLI preview.');
+          signal.throwIfAborted();
+          return review;
+        };
+        const {test}=await current();
+        const {placement,runtime}=test;
+        const reply=await server.server.elicitInput({mode:'form',
+          message:[
+            'Authorize billable load on the targets in the reviewed test?',
+            destination.origin+' · '+destination.account+' / '+destination.project+' / '+destination.name,
+            'Test '+test.testId+' · revision '+test.revision,
+            test.users+' users · '+placement.count+' '+placement.runnerSize+' workers · up to '+placement.maxDurationMs/1000+'s',
+            placement.regions?.map(r=>r.region+' ('+r.count+', weight '+r.weight+')').join(', ')??placement.region,
+            (test.browsers.join(', ')||'HTTP')+' · '+test.estimatedVuHours+' estimated VU-hours',
+            ...(runtime?['Runtime AI · '+runtime.modes.join(', ')+' · up to '+runtime.maxDecisions+' decisions · share redacted evidence']:[]),
+            'Verify targets, bindings and permissions in your private CLI preview before approving.'
+          ].join('\n'),
+          requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Authorize this billable run'}},required:['confirm']}
+        },{signal});
+        if(reply.action!=='accept'||reply.content?.confirm!==true)throw new ReviewError('Launch declined.');
+        const review=await current();
+        signal.throwIfAborted();
+        submitted=true;
+        const receipt=await client.launch(review,{key,confirm:launchDigest,authorizeLoad:true});
+        return {...receipt,reportUrl:destination.origin+'/runs/'+receipt.runId};
+      }catch(error){
+        if(submitted)throw new LaunchUnconfirmed();
+        if(error instanceof ReviewError)throw error;
+        throw new ReviewError('Launch not requested. Check the original review, key, workspace and client approval support.');
+      }
+    }));
+  }
   if(allowCancel)server.registerTool('cloud_cancel',{
     description:'Ask for human approval to cancel a managed run. Use the original review JSON and launch key. Kill may lose in-flight results.',
     annotations:{destructiveHint:true,readOnlyHint:false},

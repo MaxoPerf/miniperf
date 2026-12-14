@@ -31,6 +31,48 @@ const replacements: [RegExp, string][] = [
 // Source-side bounds can end inside a secret value, before the closing quote or XML tag.
 const partialJsonSecret = new RegExp(String.raw`("[^"\\]*${KEY}[^"\\]*"\s*:\s*)"(?:[^"\\]|\\[\s\S])*\\?$`, 'i');
 const partialXmlSecret = new RegExp(String.raw`<((?:[\w-]+:)?[\w-]*${KEY}[\w-]*)(\s[^<>]*)?>(?:<!\[CDATA\[[\s\S]*|[^<]*)$`, 'i');
+// Native readers may supply only a prefix. Walk JSON values without recursion,
+// preserving duplicate fields, whitespace and numeric spelling outside secrets.
+function jsonValueEnd(text: string, start: number): number {
+  let depth = 0, quoted = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '\\') i++;
+      else if (ch === '"') {
+        quoted = false;
+        if (!depth) return i + 1;
+      }
+    } else if (ch === '"') quoted = true;
+    else if (ch === '{' || ch === '[') depth++;
+    else if (ch === '}' || ch === ']') {
+      if (!depth) return i;
+      if (--depth === 0) return i + 1;
+    } else if (!depth && /[,\s]/.test(ch)) return i;
+  }
+  return text.length;
+}
+function redactJsonFields(text: string): string {
+  const separator = /\s*:\s*/y;
+  let kept = 0, cursor = 0, output = '';
+  while (cursor < text.length) {
+    const quote = text.indexOf('"', cursor);
+    if (quote === -1) break;
+    cursor = jsonValueEnd(text, quote);
+    separator.lastIndex = cursor;
+    if (!separator.test(text)) continue;
+    let key = text.slice(quote + 1, cursor - 1);
+    if (key.includes('\\')) {
+      try { key = JSON.parse(text.slice(quote, cursor)); } catch { continue; }
+    }
+    if (!sensitive.test(key)) continue;
+    const start = separator.lastIndex;
+    if (start === text.length) break;
+    output += text.slice(kept, start) + '"[REDACTED]"';
+    kept = cursor = jsonValueEnd(text, start);
+  }
+  return output + text.slice(kept);
+}
 function redact(text: string): string { for (const [pattern, replacement] of replacements) text = text.replace(pattern, replacement); return text; }
 export { redact as redactEvidenceText };
 function cut(buffer: Buffer, cap: number): Buffer {
@@ -65,7 +107,7 @@ export function boundedEvidenceSide(input: EvidenceSide): BodySide {
     } catch { binary = true; }
     if (text !== undefined) {
       if (length > prefix.length) text = text.replace(partialJsonSecret,'$1"[REDACTED]"').replace(partialXmlSecret,'<$1$2>[REDACTED]');
-      payload = Buffer.from(redact(text));
+      payload = Buffer.from(redact(redactJsonFields(text)));
     }
   }
   const truncated = length > BODY_CAP || (payload?.length ?? 0) > BODY_CAP;

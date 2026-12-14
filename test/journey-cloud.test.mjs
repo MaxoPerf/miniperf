@@ -239,6 +239,7 @@ async function agent(t,setup,settings={}){
   const args=[resolve('dist/cli.js'),'mcp','--workspace',root];
   if(settings.cloud!==false)args.push('--allow-cloud','--origin',origin,...target);
   if(settings.cancel)args.push('--allow-cloud-cancel');
+  if(settings.launch)args.push('--allow-cloud-run',settings.launch);
   if(settings.write!==false)args.push('--allow-writes');
   const client=new Client({name:'transfer-test',version:'1.0.0'},{capabilities:{elicitation:{form:{}}}});
   const prompts=[];
@@ -261,7 +262,7 @@ async function agent(t,setup,settings={}){
     const {validate}=await import('../dist/schemas/index.js');
     assert.equal(value.schemaVersion,args.schemaVersion??'1.0.0');
     assert.deepEqual(validate('mcp-'+name.replaceAll('_','-')+'-output',value.schemaVersion,value),[]);
-    assert.equal(value.startsTest,false);
+    assert.equal(value.startsTest,name==='cloud_run'&&!value.replayed);
     return value;
   };
   return {client,prompts,call,preview:(action='push',path='miniperf.yaml',options={})=>call('cloud_preview',{action,path,...options}),
@@ -281,6 +282,78 @@ test('MCP cloud access requires a startup destination and independent write perm
   assert.equal((await preview()).previewId,undefined);
   await call('cloud_preview',{action:'push',path:'miniperf.yaml',origin:'http://elsewhere.test'},true);
   assert.deepEqual(setup.state.calls.map(c=>c.method),['GET']);
+});
+
+test('MCP cloud_run requires a separate digest, exact CLI review and human approval for one billable submission',async t=>{
+  const {parseMcpOptions,createMcpServer}=await import('../dist/mcp.js');
+  const setup=await fixture(t);
+  const {root,origin,state,cli,target}=setup;
+  const path='cart.review.json',key='launch-0001',runId='run-0000000001';
+  const review={schemaVersion:'1.0.0',destination:{origin,account:'account-1',project:'proj-1',name:'e2e'},
+    test:{name:'e2e',revision:'a'.repeat(64),proof:'b'.repeat(64),testId:'tst-0000000001',users:2,
+      publicEnv:{SITE:'private-site'},runtime:{origins:['https://private-origin.invalid'],modes:['assert'],maxDecisions:3,shareEvidence:true},
+      browsers:['chrome'],count:1,estimatedVuHours:2,placement:{region:'us-east-1',count:1,maxDurationMs:3600000,runnerSize:'s'}}};
+  const save=()=>writeFile(join(root,path),JSON.stringify(review));
+  await save();
+  const {confirm}=await cli('run',path,'--key',key);
+  const flags=['--workspace',root,'--allow-cloud','--origin',origin,...target,'--allow-cloud-run'];
+  for(const args of [flags,[...flags,'yes'],[...flags,confirm,'--allow-cloud-run',confirm],['--allow-cloud-run',confirm]])
+    assert.throws(()=>parseMcpOptions(args));
+  await assert.rejects(createMcpServer({workspace:root,allowCloudRun:confirm}));
+  const plain=await agent(t,setup,{cancel:true});
+  assert.equal((await plain.client.listTools()).tools.some(tool=>tool.name==='cloud_run'),false);
+  let approval='deny';
+  const operator=await agent(t,setup,{write:false,launch:confirm,approve:async()=>{
+    if(approval==='replace')await writeFile(join(root,path),JSON.stringify({...review,test:{...review.test,proof:stale}}));
+    return approval!=='deny';
+  }});
+  const args={path,key,apply:true};
+  const run=(extra={},deny=true)=>operator.call('cloud_run',{...args,...extra},deny);
+  await symlink(path,join(root,'link.json'));
+  for(const extra of [{path:'link.json'},{path:'../cart.review.json'},{apply:false},{apply:undefined},
+    {project:'other'},{key:'launch-0002'},{confirm},{authorizeLoad:true}])await run(extra);
+  assert.equal(operator.prompts.length,0);
+  await run();
+  assert.equal(operator.prompts.length,1);
+  const prompt=operator.prompts[0];
+  for(const phrase of ['billable',origin,'account-1','proj-1','e2e',review.test.testId,review.test.revision,'2 users',
+    'us-east-1','3600','VU-hours','chrome','3 decisions','evidence'])assert.ok(prompt.includes(phrase),phrase);
+  for(const phrase of [review.test.proof,confirm,token,'private-origin','private-site'])assert.ok(!prompt.includes(phrase));
+  approval='replace';
+  await run();
+  await save();
+  assert.equal(state.calls.length,0);
+  approval='accept';
+  state.override=(req,res,send)=>{
+    if(state.calls.length>1)res.setHeader('idempotent-replayed','true');
+    send(state.calls.length>1?200:201,{runId,status:'allocating'});
+  };
+  const expected={schemaVersion:'1.0.0',runId,status:'allocating',reportUrl:origin+'/runs/'+runId};
+  assert.deepEqual(await run({},false),{...expected,startsTest:true,replayed:false});
+  await run();
+  assert.equal(operator.prompts.length,3);
+  assert.equal(state.calls.length,1);
+  const replay=await agent(t,setup,{launch:confirm});
+  assert.deepEqual(await replay.call('cloud_run',args),{...expected,startsTest:false,replayed:true});
+  assert.equal(state.calls.length,2);
+  assert.deepEqual(state.calls[0].body,state.calls[1].body);
+  for(const request of state.calls){
+    assert.equal(request.path,'/v1/runs');
+    assert.equal(request.headers['idempotency-key'],key);
+    assert.equal(request.headers['x-account-id'],'account-1');
+    assert.equal(request.headers.authorization,'Bearer '+token);
+    assert.equal(request.body.miniPerf.authorized,true);
+    assert.equal(request.body.miniPerf.proof,review.test.proof);
+  }
+  state.override=(_req,_res,send)=>send(503,{message:'private-response'});
+  const ambiguous=await agent(t,setup,{launch:confirm});
+  const result=await ambiguous.client.callTool({name:'cloud_run',arguments:{schemaVersion:'1.0.0',...args}});
+  assert.equal(result.isError,true);
+  assert.match(result.content[0].text,/cloud_status/);
+  assert.doesNotMatch(result.content[0].text,/private-response|startsTest/);
+  await ambiguous.call('cloud_run',args,true);
+  assert.equal(state.calls.length,3);
+  assert.equal(ambiguous.prompts.length,1);
 });
 
 test('MCP cloud_sources returns only the configured name, newest first and without source contents',async t=>{

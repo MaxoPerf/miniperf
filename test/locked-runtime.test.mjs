@@ -48,6 +48,24 @@ test('offline runtime installs the packed CLI and SDK with only pinned productio
     assert.equal(installed.packages['node_modules/'+key].integrity,integrity);
   }
   await run(process.execPath,['node_modules/@maxoperf/miniperf/dist/cli.js','--help'],{cwd:target});
+  // Check the same installed package boundary as the desktop release gate.
+  // A separately installed SDK must never make this proof pass.
+  const check=()=>run(process.execPath,[resolve('scripts/ci/desktop-bundle.mjs'),
+    receipt.packages['@maxoperf/miniperf'].file],{cwd:target});
+  await check();
+  const lock=join(target,'package-lock.json');
+  const altered=await json(lock);
+  altered.packages[cli].integrity='sha512-invalid';
+  await writeFile(lock,JSON.stringify(altered));
+  await assert.rejects(check(),error=>/different CLI archive/.test(error.stderr));
+  altered.packages[cli].integrity=receipt.packages['@maxoperf/miniperf'].integrity;
+  altered.packages['node_modules/@maxoperf/miniperf-sdk']=altered.packages[sdk];
+  await writeFile(lock,JSON.stringify(altered));
+  await assert.rejects(check(),error=>/separate SDK/.test(error.stderr));
+  delete altered.packages['node_modules/@maxoperf/miniperf-sdk'];
+  delete altered.packages[sdk].inBundle;
+  await writeFile(lock,JSON.stringify(altered));
+  await assert.rejects(check(),error=>/SDK is not bundled/.test(error.stderr));
   await writeFile(join(target,'keep'),'unrelated');
   await assert.rejects(install(),/EEXIST/);
   assert.equal(await readFile(join(target,'keep'),'utf8'),'unrelated');

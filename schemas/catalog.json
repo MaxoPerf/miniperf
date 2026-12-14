@@ -5984,6 +5984,102 @@
     "changes": "Initial version of the opt-in cloud transfer tool output."
   },
   {
+    "id": "mcp-cloud-run-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[a-zA-Z0-9_@./ -]+$"
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,128}$"
+        },
+        "apply": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "path",
+        "key",
+        "apply"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-run-input:1.0.0"
+    },
+    "digest": "sha256:4c8483b41938418585ba417f294c36abe980233c1f55faf051171f037901ffab",
+    "changes": "Initial version of the opt-in cloud transfer tool input."
+  },
+  {
+    "id": "mcp-cloud-run-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "startsTest": {
+          "type": "boolean"
+        },
+        "replayed": {
+          "type": "boolean"
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^run-[a-f0-9]{10}$"
+        },
+        "status": {
+          "type": "string",
+          "pattern": "^[a-z_]{1,48}$"
+        },
+        "reportUrl": {
+          "type": "string",
+          "pattern": "^https?:\\/\\/[^/?#@\\s]+\\/runs\\/run-[a-f0-9]{10}$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "startsTest",
+        "replayed",
+        "runId",
+        "status",
+        "reportUrl"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-run-output:1.0.0"
+    },
+    "digest": "sha256:735aae415b8750ce995dd9ce42e1f246773ea5e9a89406bcb1bf0ee019b690ee",
+    "changes": "Initial version of the opt-in cloud transfer tool output."
+  },
+  {
     "id": "mcp-cloud-cancel-input",
     "version": "1.0.0",
     "owner": "miniperf",

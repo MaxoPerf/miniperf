@@ -5,6 +5,7 @@ root="$PWD"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 node -e 'const assert = require("node:assert/strict"); assert.equal(process.platform, process.argv[1]); assert.equal(process.arch, process.argv[2])' "$1" "$2"
+bash scripts/ci/qualify-desktop-bundle.sh "$work/bundled consumer"
 mkdir -p "$work/packs" "$work/desktop consumer"
 npm pack --silent --ignore-scripts --pack-destination "$work/packs"
 npm pack --silent --ignore-scripts --workspace @maxoperf/miniperf-sdk --pack-destination "$work/packs"

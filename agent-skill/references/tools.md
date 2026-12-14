@@ -328,6 +328,15 @@ Preview managed AI generation offline. With apply true, request human approval f
 Inputs · `revision*`, `testId*`, `output*`, `maxCalls*`, `key*`, `schemaVersion*`, `apply`
 <!-- contract 3be1fe2c4f9ced88adcfc17b6575d2dea18d245ff7b2e047ac343d3d8b643c3a -->
 
+## --allow-cloud --allow-cloud-run DIGEST
+
+### `cloud_run`
+
+Request human confirmation for one billable managed launch. Requires the startup digest from a separately reviewed cloud run preview, the original private review JSON, its request key and apply:true. After any submission check cloud_status with the same path and key.
+
+Inputs · `schemaVersion*`, `path*`, `key*`, `apply*`
+<!-- contract 1a6c8df8a3f38bca5071d0ec82751220c2cfd71cd9a42fe418099117742a9c5d -->
+
 ## --allow-cloud --allow-cloud-cancel
 
 ### `cloud_cancel`

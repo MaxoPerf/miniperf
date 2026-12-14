@@ -24,6 +24,7 @@ const profiles=[
   ['--allow-free-check ORIGIN',['--allow-free-check','https://example.invalid']],
   ['--allow-cloud',cloud],
   ['--allow-cloud --allow-writes',[...cloud,'--allow-writes']],
+  ['--allow-cloud --allow-cloud-run DIGEST',[...cloud,'--allow-cloud-run','a'.repeat(64)]],
   ['--allow-cloud --allow-cloud-cancel',[...cloud,'--allow-cloud-cancel']],
 ];
 

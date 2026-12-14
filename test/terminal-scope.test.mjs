@@ -176,3 +176,104 @@ test('saved PTY opens a long scenario name, scrolls to the error suffix and retu
   assert.doesNotMatch(frames[1],/quota depleted/);
   assert.doesNotMatch(frames.at(-1),/-Tokyo|quota depleted/);
 });
+
+test('saved PTY drills into labels and retains the selected label when its count drops to zero',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-labels-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const named=(second,label,outcome,n,ms)=>population(second,'z','transaction',outcome,n,ms)
+    .map(row=>({...row,label}));
+  const data=[
+    ...population(90,'a','transaction','passed',5,4),
+    ...named(100,'read','passed',3,20),
+    ...named(100,'COMBINED','passed',3,20),
+    ...named(200,'write','failed_error_code',1,730),
+    ...named(200,'COMBINED','failed_error_code',1,730),
+  ].map(row=>JSON.stringify(row)).join('\n')+'\n';
+  const file=join(dir,'maxoperf-kpis.ldjson');
+  await writeFile(file,data);
+  const actions=[
+    {expect:['SAVED','9 samples','Selected scenario / checkout']},
+    {key:'j',expect:['Selected scenario / search','Transactions: 4']},
+    {key:'\t',expect:['> read','Label: read','Transactions: 3 of 4','Window p95 20 ms']},
+    {key:'j',expect:['> write','Label: write','Transactions: 1 of 4','Window p95 730 ms']},
+    {key:'f',expect:['Passed','Label: write','Transactions: 0 of 3','Window p95 unavailable']},
+    {resize:[160,48],expect:['> write','Selected scenario / search','Transactions: 0 of 3']},
+    {key:'a',expect:['Explain / search','Label: write','All: 1 sample · p95 730 ms','Passed: 0 samples']},
+    {key:'\x1b',expect:['Label: write','Selected scenario / search']},
+    {key:'f',expect:['Failed','Label: write','Transactions: 1 of 1']},
+    {key:',',expect:['00:01:40 UTC','Label: write','Transactions: 0 of 0']},
+    {resize:[60,18],expect:['> write','Transactions: 0 of 0','Tab scenarios']},
+    {key:'\x1b',expect:['> search','Selected scenario / search','Tab labels']},
+  ];
+  const filename=path=>fileURLToPath(new URL(path,import.meta.url));
+  const run=spawnSync('python3',[filename('fixtures/terminal-scope-pty.py'),process.execPath,filename('../dist/cli.js'),'inspect',dir],
+    {input:JSON.stringify({size:[80,24],actions}),encoding:'utf8',timeout:30000,env:{...process.env,NO_COLOR:'1'}});
+  assert.equal(run.status,0,run.stderr);
+  const frames=JSON.parse(run.stdout);
+  assert.doesNotMatch(frames.join('\n'),/COMBINED/);
+  assert.match(frames[5],/Label .*\| Selected scenario \/ search/);
+  assert.ok(frames[3].indexOf('> write')<frames[3].indexOf('Label: write'));
+  assert.equal(await readFile(file,'utf8'),data);
+});
+
+test('label scope never borrows a sibling failure, leaks a credential or fabricates historical outcomes',()=>{
+  const aggregator=new ResultAggregator();
+  const labels=['reserve','token=hidden-value'];
+  for(const [i,label] of labels.entries())aggregator.add({timestampMs:1000,scenarioId:'cart',scenarioRef:'cart',
+    executor:'http',label,sampleKind:'request',outcome:'failed_error_code',elapsedMs:40+i,
+    error:{code:'503',message:'retry '+i}});
+  const evidence=labels.map((sample_label,i)=>({scenario_id:'cart',scenario_ref:'cart',executor:'http',
+    label_id:'item-'+i,sample_label,sample_kind:'request',response_code:'503',response_message:'retry '+i,
+    role:'first',request:{method:'GET',url:null},response:{status:503,body_text:'exchange '+i,body_availability:'captured'}}));
+  const state={aggregator,evidence,evidenceEnabled:true,status:'saved',tier:'request',filter:'all',
+    detail:true,selectedId:'cart',selectedLabel:labels[1]};
+  const frame=renderTerminal(state,160,48);
+  assert.match(frame,/Requests: 1 of 2/);
+  assert.match(frame,/Error 503: retry 1/);
+  assert.match(frame,/exchange 1/);
+  assert.doesNotMatch(frame,/hidden-value|exchange 0|retry 0/);
+  const historical=new ResultAggregator();
+  historical.addHistoricalRows([population(100,'a','request','passed',5,12)[0]]);
+  const unavailable=renderTerminal({...state,aggregator:historical,filter:'passed',selectedId:'a',selectedLabel:'checkout'},100,30);
+  assert.match(unavailable,/Requests: unavailable/);
+  const stale=renderTerminal({...state,selectedLabel:'missing'},100,30);
+  assert.match(stale,/Selected label unavailable/);
+  assert.doesNotMatch(stale,/exchange [01]|Error 503/);
+  assert.match(unavailable,/Window p95 unavailable/);
+});
+
+test('live labels keep their identity on refresh and remain separate from control and extension scopes',async t=>{
+  class Input extends EventEmitter {isTTY=true;setRawMode(){}resume(){}pause(){}}
+  class Output extends EventEmitter {isTTY=true;columns=120;rows=30;frame='';write(frame){this.frame=frame;return true;}}
+  const aggregator=new ResultAggregator(),input=new Input(),output=new Output();
+  const add=label=>aggregator.add({timestampMs:1000,scenarioId:'a',scenarioRef:'shop',executor:'http',
+    label,sampleKind:'transaction',outcome:'passed',elapsedMs:32});
+  const sent=[],panels=[];
+  add('search');
+  const ui=attachTerminal({aggregator,input,output,controls:{
+    targets:()=>[{actorId:'running-other',runId:'r',sessionId:'s',runnerId:'east',scenarioId:'other',revision:4,
+      capabilities:[{kind:'concurrency',unit:'vus'}],observed:{vus:2}}],
+    command:(...args)=>{sent.push(args);},
+  },panels:[{id:'one',title:'Result',render:scope=>{panels.push(scope);return 'selected '+scope.count;}}]});
+  t.after(()=>ui.dispose());
+  ui.refresh();
+  input.emit('data','\t');
+  add('browse');add('search');
+  output.emit('resize');
+  assert.match(output.frame,/> search/);
+  assert.match(output.frame,/Transactions: 2 of 3/);
+  input.emit('data','c');
+  assert.match(output.frame,/running-other · runner east · scenario other/);
+  input.emit('data','\x1b');
+  await new Promise(resolve=>setTimeout(resolve,35));
+  assert.match(output.frame,/Label: search/);
+  input.emit('data','p');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(output.frame,/selected 3/);
+  assert.match(output.frame,/Tab labels/);
+  assert.deepEqual(panels.map(({scenarioId,count})=>[scenarioId,count]),[['a',3]]);
+  input.emit('data','\tt\t');
+  assert.match(output.frame,/No named labels for this tier/);
+  assert.doesNotMatch(output.frame,/selected 3/);
+  assert.deepEqual(sent,[]);
+});
