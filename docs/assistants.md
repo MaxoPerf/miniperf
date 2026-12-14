@@ -274,6 +274,42 @@ The tool sequence and approval decisions are scripted. This verifies the actual 
 
 With `--allow-local-run http://127.0.0.1:41417` and the local library server, call `journey_debug` on [retry.yaml](../examples/journey/retry.yaml). The approval should show `maxRequests` of 3, a delay of 200 ms and the four allowed response codes. Declining sends no traffic. The debug limit is ten GET attempts across all steps. An extra retry can exceed the limit even when the file has fewer than ten steps. The [HTTP guide](journeys.md#retry-a-busy-http-endpoint) explains the final verdict.
 
+## Check a local API response with a model
+
+Run `node examples/journey/debug-fixture.mjs` from the package root. Save `reader.yaml` in `examples/journey`. The fixture returns `{"name":"Sam"}` at `/user.json`.
+
+```yaml
+execution:
+  - executor: http
+    scenario: reader
+scenarios:
+  reader:
+    steps:
+      - request: {url: "http://127.0.0.1:8080/user.json", status: 200}
+      - mode: runtime
+        ai: Does the response identify the reader as Sam?
+```
+
+Use a client with interactive form approval. Configure it to launch this command with the actual workspace path, evaluator port and model name. The evaluator must support structured decisions at `/v1/chat/completions`. Pass its origin without the path. Use different ports on `127.0.0.1` for the HTTP fixture and evaluator.
+
+```sh
+miniperf mcp --workspace /absolute/path/to/examples/journey \
+  --allow-local-run http://127.0.0.1:8080 \
+  --allow-http-ai http://127.0.0.1:1234 local-model
+```
+
+Ask the agent to call `journey_http_ai_debug` once. The MCP `tools/call` parameters use the same arguments as `journey_debug`.
+
+```json
+{"name":"journey_http_ai_debug","arguments":{"schemaVersion":"1.0.0","path":"reader.yaml"}}
+```
+
+Check `httpAiDebug: true` in `miniperf://capabilities`. Review the target URLs, questions, model and limits in the approval form. For this file, `maxRequests` and `maxDecisions` should both be 1. The evaluator receives the question, HTTP status and masked response body. Use public fixture data and check whether your local model forwards requests. Declining sends no traffic. Editing the file during approval requires a new call.
+
+Use one HTTP execution with one scenario, one user and one iteration. Write 1–10 literal GETs and 1–10 runtime assertions. Put each question directly after its GET or another question about the same response. Omit query strings, custom headers, variables, retries, cookies and redirects. Keep each response within 32 KiB and use plain text or JSON.
+
+Read `passed`, `requests`, `decisions` and `failedAssertions` from the result. A successful example makes one GET and one decision. To test the failure path, change the expected status to 201 and approve a fresh run. The GET fails before inference, so both `decisions` and `failedAssertions` are zero. A negative model verdict increments `failedAssertions`. Each call runs once. There is no debug session to resume.
+
 ## Step through a mixed journey
 
 The local debugger allows 15 seconds for Chrome startup and five seconds for each browser action. A session expires after two minutes.

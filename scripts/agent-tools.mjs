@@ -16,6 +16,7 @@ const profiles=[
   ['--allow-writes',['--allow-writes']],
   ['--allow-evidence-details',['--allow-evidence-details']],
   ['--allow-local-run',['--allow-local-run',local]],
+  ['--allow-local-run --allow-http-ai',['--allow-local-run',local,'--allow-http-ai','http://127.0.0.1:41418','fixture']],
   ['--allow-browser-debug',browser],
   ['--allow-browser-debug --allow-browser-scripts',[...browser,'--allow-browser-scripts']],
   ['--allow-browser-debug --allow-browser-ai',[...browser,'--allow-browser-ai','http://127.0.0.1:41418','fixture']],

@@ -32,6 +32,7 @@ Start with read access. Use `tools/list` to discover the actual tools after perm
 | `--allow-writes` | Permit workspace changes through write tools. |
 | `--allow-evidence-details` | Expose retained exchange details to the client. |
 | `--allow-local-run ORIGIN` | Allow execution against the selected local origin. |
+| `--allow-http-ai ORIGIN MODEL` | With `--workspace` and `--allow-local-run`, expose `journey_http_ai_debug` for approved GETs and runtime assertions. Use a distinct `http://127.0.0.1:PORT` model origin. MiniPerf appends `/v1/chat/completions`. |
 | `--allow-browser-debug ORIGIN` | Enable interactive debugging for one origin. |
 | `--allow-browser-ai ORIGIN MODEL` | Set the inference origin and model for browser debugging. |
 | `--allow-browser-scripts`, `--debug-asset /PATH` | Authorize page scripts and list each permitted asset path. |

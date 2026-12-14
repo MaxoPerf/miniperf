@@ -573,7 +573,7 @@ Call `journey_debug` with `{"schemaVersion":"1.0.0","path":"check.yaml"}`. Revie
 
 For API extraction and Chrome actions in the same session, [step through a mixed journey](assistants.md#step-through-a-mixed-journey). This uses a separate permission and an offline browser.
 
-The debug command accepts one scenario with up to ten literal GET attempts to the configured origin, including [retries](#retry-a-busy-http-endpoint). Review `maxRequests` and each retry policy before accepting. It disables redirects and cookies, caps each response at 1 MiB and allows 15 seconds for execution. For custom headers, browser actions, inference or tools, use the CLI or Node API. The MCP run operator has a separate local workload contract.
+The debug command accepts one scenario with up to ten literal GET attempts to the configured origin, including [retries](#retry-a-busy-http-endpoint). Review `maxRequests` and each retry policy before accepting. It disables redirects and cookies, caps each response at 1 MiB and allows 15 seconds for execution. To evaluate the status and masked body with a local model, use [the separately approved HTTP assertion tool](assistants.md#check-a-local-api-response-with-a-model). For custom headers or project tools, use the CLI or Node API. The MCP run operator has a separate local workload contract.
 
 ## Keep edits reviewable
 

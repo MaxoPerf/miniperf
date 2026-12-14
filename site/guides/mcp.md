@@ -115,6 +115,44 @@ Check `valid: true`. For `project_apply`, pass the identical `path` and `content
 
 Repeat the same `journey_debug` request. Expect `passed: true` and response code `"200"`. Check that the fixture logged exactly one new GET to `/user.json`.
 
+## Ask a model about an HTTP response
+
+Keep the fixture running. Save this file as `reader.yaml` in the workspace. The status check runs before the model sees the question.
+
+```yaml
+execution:
+  - executor: http
+    scenario: reader
+scenarios:
+  reader:
+    steps:
+      - request: {url: "http://127.0.0.1:8080/user.json", status: 200}
+      - mode: runtime
+        ai: Does the response identify the reader as Sam?
+```
+
+Use a local model that supports structured responses at `/v1/chat/completions`. Replace the port and model name below with your evaluator’s settings. The fixture and evaluator must use separate HTTP ports on `127.0.0.1`. Reconnect with these server arguments.
+
+```json
+[
+  "mcp", "--workspace", "/absolute/path/to/examples/journey",
+  "--allow-local-run", "http://127.0.0.1:8080",
+  "--allow-http-ai", "http://127.0.0.1:1234", "local-model"
+]
+```
+
+> Use journey_http_ai_debug once on reader.yaml. Show me the GET, question, evaluator and evidence policy for approval. Report the verdict and counts. Stop if the tool is unavailable or the run fails.
+
+```json
+{"name":"journey_http_ai_debug","arguments":{"schemaVersion":"1.0.0","path":"reader.yaml"}}
+```
+
+Check for `httpAiDebug: true` in `miniperf://capabilities`. The form should show one GET to `/user.json` and one decision. Approve only public fixture data. The local evaluator receives the question, status and masked response body. Check whether it forwards data.
+
+A successful check returns `passed: true`, `requests: 1`, `decisions: 1` and `failedAssertions: 0`. Change the expected status to 201 and approve another call to verify that an unexpected status stops the run before inference.
+
+Use one `http` execution with 1–10 literal GETs and 1–10 runtime assertions directly following their requests. Use JSON or plain text responses up to 32 KiB. Leave out query strings, headers, variables, cookies, retries and redirects. This tool returns a summary in one call. The ordinary `journey_debug` tool runs without AI.
+
 ## Step through the browser
 
 Install Google Chrome. For this read-only debugging session, replace the server arguments and reconnect.

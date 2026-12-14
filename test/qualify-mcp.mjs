@@ -7,6 +7,7 @@ import './journey-freeze-mcp.test.mjs';
 import './journey-cloud.test.mjs';
 import './mcp-free-allowance.test.mjs';
 import './mcp-local-operator.test.mjs';
+import './mcp-http-ai-debug.test.mjs';
 
 after(async()=>{
   const {names}=await catalog();

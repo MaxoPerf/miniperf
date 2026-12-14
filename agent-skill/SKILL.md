@@ -285,6 +285,16 @@ Review every target and action in the start form.
   Review `maxRequests` including retries before approval. Only add `request.retry` for
   safe reads when the user wants extra traffic. See `examples/journey/retry.yaml`.
   Never retry writes, tool calls or inference after uncertain outcomes.
+- **HTTP runtime assertions** — With an explicit workspace, the operator can grant
+  `--allow-local-run http://127.0.0.1:8080 --allow-http-ai http://127.0.0.1:1234 local-model`.
+  Use the actual model name and a distinct loopback port serving `/v1/chat/completions`.
+  For one `executor: http` execution, use literal GETs without query strings, headers,
+  cookies, retries or redirects. Follow the GET with `mode: runtime` and
+  `ai: Does the response identify the reader as Sam?` on the same assertion step.
+  Call `journey_http_ai_debug` with `{"schemaVersion":"1.0.0","path":"reader.yaml"}`.
+  Require approval of the GETs, questions, evaluator and masked evidence sharing.
+  Report `passed`, `requests`, `decisions` and `failedAssertions`. Stop after the result.
+  If unavailable, explain the missing grant. Never substitute a different evaluator.
 - **Local journey execution** — For a user operating `miniperf run`, press
   `c` and select the intended row with `t`. Preview pause, resume or drain with
   `p`, `r` or `s`, then confirm with `y`. For automation use the SDK registry

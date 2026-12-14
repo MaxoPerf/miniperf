@@ -179,6 +179,15 @@ Poll the owned CLI process and native cohort progress.
 Inputs · `schemaVersion*`, `runId*`, `planDigest*`
 <!-- contract adf970c2f401c844baffca4c17e9d5161be94214fdbf719c5879375d22d19d48 -->
 
+## --allow-local-run --allow-http-ai
+
+### `journey_http_ai_debug`
+
+Review local GET targets, instructions and decision budget before sending response status and masked bodies to a separate local model. Requires confirmation. Returns counts and pass status only.
+
+Inputs · `schemaVersion*`, `path*`
+<!-- contract 22dc470e5a81e13bbeb2953eea27fa7900172c6e097c5ea93c6c12cc43ea45a1 -->
+
 ## --allow-browser-debug
 
 ### `journey_debug_control`

@@ -368,6 +368,12 @@ Check the receipt status and observed state. For an ambiguous response, retry th
 
 The `admitted` counter counts iterations that started. Use result files to check completed work. Timed journeys with `initialConcurrency` additionally expose [concurrency](#resize-a-journey-from-the-sdk). Query capabilities before displaying controls for other workloads.
 
+## Trace an approved HTTP assertion through MCP
+
+For [local HTTP assertions](assistants.md#check-a-local-api-response-with-a-model), `journey_http_ai_debug` takes the same workspace path and schema version as `journey_debug`. The server binds the fixture and model to distinct loopback origins at startup. The assistant service reads the file again after approval and checks a digest covering the path, source, dependencies, reviewed GETs, questions, limits and model destination.
+
+The debugger rebuilds a single-user HTTP plan from the approved fields. It disables cookies and redirects and derives assertion IDs from the scenario and step positions. It invokes the shared journey engine without loading or writing a compilation lock. The execution deadline is 60 seconds. Each model call has a 15-second timeout. Request samples count target traffic, while runtime receipts count model decisions and negative assertions. The tool removes its temporary results directory and returns a summary without response bodies.
+
 ## Verify a local model with an MCP server
 
 From a built checkout with Chrome installed, replace the endpoint and model alias below. The integration check starts a temporary local site and writes a disposable stdio server. It submits a synthetic instruction and tool data to the loopback model.

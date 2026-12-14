@@ -9,9 +9,11 @@ import type {launchBrowser} from './browser.js';
 export type Evaluator=Pick<ReturnType<typeof createProvider>,'decide'> & {supportsVision?:boolean};
 // Scoped to a reviewed revision. Never derive the broker identifier from a
 // prompt, user input, label, iterator value or generated action offset.
-export function runtimeNode(scenario:string,path:string,mode:string){
+export function runtimeNode(scenario:string,path:string,mode:string,executor='journey'){
   const key=JSON.stringify(['miniperf-runtime-v1',scenario,path,mode]);
-  return {stepId:'mp-'+createHash('sha256').update(key).digest('hex'),mode,path};
+  // Bind the type of evidence to the grant while preserving existing browser hashes.
+  const prefix=executor==='http'?'mp-api-':'mp-';
+  return {stepId:prefix+createHash('sha256').update(key).digest('hex'),mode,path};
 }
 export type RuntimeNode=ReturnType<typeof runtimeNode>;
 export type LiveReceipt=RuntimeNode & Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0] & {scenario:string};

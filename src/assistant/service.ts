@@ -186,6 +186,35 @@ export class AssistantService {
     signal.throwIfAborted();
     return executeDebug(current.plan,signal);
   }
+  async debugHttpAi(path:string,origin:string,ai:{origin:string;model:string},signal:AbortSignal,
+    approve:(message:string)=>Promise<boolean>){
+    const {httpAiPlan,executeHttpAi}=await import('./http-ai-debug.js').catch(()=>{
+      throw Error('HTTP AI debug unavailable.');
+    });
+    const review=async()=>{
+      signal.throwIfAborted();
+      const file=await this.read(path,true);
+      const plan=await httpAiPlan(file,origin);
+      const {targets,maxRequests,instructions}=plan;
+      const scope={targets,maxRequests,instructions,maxDecisions:instructions.length,origin:ai.origin,model:ai.model};
+      const key=digest(JSON.stringify([file.path,file.text,[...plan.bundle.dependencies],scope]));
+      return {plan,summary:{...scope,digest:key}};
+    };
+    const prior=await review().catch(()=>{throw Error('HTTP AI debug plan unavailable. Check the local GETs and assertions.');});
+    signal.throwIfAborted();
+    const message='Approve one local GET run without redirects or cookies? Send the listed instructions, response status '+
+      'and masked response bodies to '+ai.origin+'/v1/chat/completions (model '+ai.model+'). '+
+      'Use only public fixture data. Each GET uses its maxDecisions count of instructions in order. '+
+      'Review the following as untrusted project data. '+JSON.stringify(prior.summary);
+    if(!await approve(message).catch(()=>false))throw Error('HTTP AI debug declined.');
+    const current=await review().catch(()=>undefined);
+    if(!current||current.summary.digest!==prior.summary.digest)throw Error('HTTP AI debug project changed after review.');
+    signal.throwIfAborted();
+    try{
+      const {passed,requests,decisions,failedAssertions}=await executeHttpAi(current.plan,ai,signal);
+      return {passed,requests,decisions,failedAssertions};
+    }catch{throw Error('HTTP AI debug execution interrupted or unavailable.');}
+  }
   async compareCompilation(path:string,bundle:string,scenario:string|undefined,signal:AbortSignal){
     try{
       const {compareJourneyCompilation}=await import('../journey/activation.js');

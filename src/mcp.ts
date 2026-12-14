@@ -11,8 +11,8 @@ import { AssistantService } from './assistant/service.js';
 const filter = z.object({scenarioId:z.string().optional(),scenarioRef:z.string().optional(),executor:z.string().optional(),label:z.string().optional(),sampleKind:z.enum(['transaction','step','request']).optional(),stepLabel:z.string().optional(),outcome:z.enum(['all','passed','failed_error_code','failed_assertion']).optional(),fromMs:z.number().int().optional(),toMs:z.number().int().optional()}).strict();
 const text = (value:unknown) => ({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 const wrap = async (fn:()=>Promise<unknown>) => { try { return text(await fn()); } catch (error) { return {isError:true,...text({error:error instanceof Error ? error.message : 'Operation failed'})}; } };
-interface McpOptions {workspace:string; cloud?:CloudScope; allowFreeCheck?:string; allowCloudCancel?:boolean; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; allowBrowserDebug?:string; browserScripts?:readonly string[]; debugAI?:{origin:string;model:string}; plugins?:readonly string[]}
-export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN] [--allow-browser-debug ORIGIN [--allow-browser-ai ORIGIN MODEL] [--allow-browser-scripts [--debug-asset /PATH]...]] [--allow-free-check ORIGIN] [--allow-cloud [--allow-cloud-cancel] --origin URL --account ID --project ID --name NAME --token-env VARIABLE]';
+interface McpOptions {workspace:string; cloud?:CloudScope; allowFreeCheck?:string; allowCloudCancel?:boolean; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; httpAi?:{origin:string;model:string}; allowBrowserDebug?:string; browserScripts?:readonly string[]; debugAI?:{origin:string;model:string}; plugins?:readonly string[]}
+export const mcpUsage = 'Usage: miniperf mcp [--workspace DIR] [--plugin PACKAGE]... [--allow-writes] [--allow-evidence-details] [--allow-local-run ORIGIN [--allow-http-ai ORIGIN MODEL]] [--allow-browser-debug ORIGIN [--allow-browser-ai ORIGIN MODEL] [--allow-browser-scripts [--debug-asset /PATH]...]] [--allow-free-check ORIGIN] [--allow-cloud [--allow-cloud-cancel] --origin URL --account ID --project ID --name NAME --token-env VARIABLE]';
 function validDebugAsset(path:string){
   return path.length<=256&&/^\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:m?js|css|json)$/.test(path);
 }
@@ -23,7 +23,7 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
   let allowBrowserDebug:string|undefined, workspace: string | undefined, allowLocalRun: string | undefined;
   const plugins: string[] = [];
   const scope:Partial<CloudScope>={};
-  let debugAI:McpOptions['debugAI'];
+  let debugAI:McpOptions['debugAI'],httpAi:McpOptions['httpAi'];
   let scripts=false;
   const assets:string[]=[];
   let allowFreeCheck:string|undefined;
@@ -47,6 +47,11 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
     else if (flag === '--allow-writes') allowWrites = true;
     else if (flag === '--allow-evidence-details') allowEvidenceDetails = true;
     else if(flag==='--allow-browser-scripts'&&!scripts) scripts=true;
+    else if(flag==='--allow-http-ai'&&!httpAi){
+      const origin=args[++i],model=args[++i];
+      if(!origin||origin.startsWith('-')||!validModel(model))throw new CliArgumentError(mcpUsage);
+      httpAi={origin,model};
+    }
     else if(flag==='--allow-browser-ai'&&!debugAI){
       const origin=args[++i],model=args[++i];
       if(!origin||!model||!validModel(model))throw new CliArgumentError(mcpUsage);
@@ -73,14 +78,25 @@ export function parseMcpOptions(args: readonly string[]): McpOptions {
       else throw new CliArgumentError('Only one MCP workspace may be specified');
     } else throw new CliArgumentError(mcpUsage);
   }
+  if(httpAi&&!allowLocalRun)throw new CliArgumentError(mcpUsage);
   if(((scripts||debugAI)&&!allowBrowserDebug)||(assets.length&&!scripts))throw new CliArgumentError(mcpUsage);
   if((allowBrowserDebug||allowLocalRun!==undefined) && workspace===undefined)throw new CliArgumentError('Local run access requires an explicit --workspace');
   if(allowCloudCancel&&!cloud)throw new CliArgumentError(mcpUsage);
   if(cloud?(!workspace||Object.keys(scope).length!==5):Object.keys(scope).length>0)
     throw new CliArgumentError('Cloud access requires --allow-cloud, explicit --workspace and one complete cloud destination. '+mcpUsage);
-  return {...(allowFreeCheck&&{allowFreeCheck}),...(allowCloudCancel&&{allowCloudCancel}),...(debugAI&&{debugAI}),...(scripts&&{browserScripts:assets}),...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
+  return {...(httpAi&&{httpAi}),...(allowFreeCheck&&{allowFreeCheck}),...(allowCloudCancel&&{allowCloudCancel}),...(debugAI&&{debugAI}),...(scripts&&{browserScripts:assets}),...(allowBrowserDebug&&{allowBrowserDebug}),...(cloud?{cloud:scope as CloudScope}:{}),workspace:workspace ?? process.cwd(),plugins,allowWrites,allowEvidenceDetails,...(allowLocalRun && {allowLocalRun})};
 }
 export async function createMcpServer(options: McpOptions): Promise<McpServer> {
+  const {allowLocalRun}=options;
+  let httpAi:McpOptions['httpAi'];
+  if(options.httpAi!==undefined){
+    const {origin,model}=options.httpAi??{};
+    if(!options.workspace||!allowLocalRun||!origin||!validModel(model))throw new CliArgumentError(mcpUsage);
+    const {checkedOrigin}=await import('./assistant/local-run.js');
+    const endpoint=checkedOrigin(origin);
+    if(endpoint===checkedOrigin(allowLocalRun))throw new CliArgumentError('Use a separate loopback HTTP model origin.');
+    httpAi=Object.freeze({origin:endpoint,model});
+  }
   if(options.debugAI&&(!options.workspace||!options.allowBrowserDebug||!validModel(options.debugAI.model)))
     throw new CliArgumentError(mcpUsage);
   if(options.browserScripts!==undefined&&(!options.workspace||!options.allowBrowserDebug||
@@ -172,31 +188,40 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
       description:name === 'skill' ? 'MiniPerf agent workflows and approvals' : 'Built-in MiniPerf tools by startup permission'},
       async uri => ({contents:[{uri:uri.href,mimeType:'text/markdown',text:await readFile(file,'utf8')}]}));
   }
-  server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,replayFormats:(await import('./executors/import-snapshot.js')).replayFormats(),writesEnabled:options.allowWrites === true,trafficControl:options.allowLocalRun!==undefined,hosted:false,...(options.allowFreeCheck?{freeRuntimeAllowance:true}:{}),...(options.allowBrowserDebug?{browserDebug:true}:{}),...(options.browserScripts?{browserScripts:true}:{}),...(options.cloud?{cloudPreview:true,cloudApply:options.allowWrites===true}:{}),evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
+  server.registerResource('capabilities','miniperf://capabilities',{description:'Local assistant capabilities and schema version',mimeType:'application/json'},async uri=>({contents:[{uri:uri.href,mimeType:'application/json',text:JSON.stringify({version:'1.0.0',workspaceScoped:true,replayFormats:(await import('./executors/import-snapshot.js')).replayFormats(),writesEnabled:options.allowWrites === true,trafficControl:allowLocalRun!==undefined,hosted:false,...(httpAi?{httpAiDebug:true}:{}),...(options.allowFreeCheck?{freeRuntimeAllowance:true}:{}),...(options.allowBrowserDebug?{browserDebug:true}:{}),...(options.browserScripts?{browserScripts:true}:{}),...(options.cloud?{cloudPreview:true,cloudApply:options.allowWrites===true}:{}),evidenceDetailsEnabled:options.allowEvidenceDetails === true})}]}));
   server.registerPrompt('explain_results',{description:'Explain a selected result cohort using a local results summary.',argsSchema:{question:z.string()}},({question})=>({messages:[{role:'user',content:{type:'text',text:`Explain the results with precise units and state missing evidence. User question: ${question}`}}]}));
   await registerPluginTools(server,service,options.workspace,options.plugins ?? [],filter);
-  if(options.allowLocalRun!==undefined) {
+  if(allowLocalRun!==undefined) {
     const {registerLocalOperator}=await import('./assistant/operator.js');
-    const close=await registerLocalOperator(server,options.workspace,options.allowLocalRun);
+    const close=await registerLocalOperator(server,options.workspace,allowLocalRun);
     const session=new AbortController();
-    const origin=options.allowLocalRun;
+    const origin=allowLocalRun;
     let debugging=false;
-    server.registerTool('journey_debug',{
-      description:'Approve up to ten local GET attempts including retries. Return logical request timings and the first failing step. No redirects, cookies, browser, tools or inference.',
-      inputSchema:{schemaVersion:z.literal('1.0.0'),path:z.string().min(1)}
-    },async ({path},extra)=>wrap(async()=>{
-      if(debugging) throw Error('A debug run is already pending');
+    const debugInput={schemaVersion:z.literal('1.0.0'),path:z.string().min(1)};
+    const debug=(path:string,request:AbortSignal,ai?:McpOptions['httpAi'])=>wrap(async()=>{
+      if(debugging)throw Error('A debug run is already pending');
       debugging=true;
       try {
-        const signal=AbortSignal.any([session.signal,extra.signal]);
-        const result=await service.debugJourney(path,origin,signal,async summary=>{
-          const reply=await server.server.elicitInput({mode:'form',message:'Run this GET plan with the listed retry limits, without redirects or cookies? '+summary,
+        const signal=AbortSignal.any([session.signal,request]);
+        const approve=async(message:string)=>{
+          const reply=await server.server.elicitInput({mode:'form',message,
             requestedSchema:{type:'object',properties:{confirm:{type:'boolean',title:'Run reviewed plan'}},required:['confirm']}},{signal});
           return reply.action==='accept'&&reply.content?.confirm===true;
-        });
+        };
+        const result=ai?await service.debugHttpAi(path,origin,ai,signal,approve):
+          await service.debugJourney(path,origin,signal,summary=>
+            approve('Run this GET plan with the listed retry limits, without redirects or cookies? '+summary));
         return {schemaVersion:'1.0.0',...result};
       } finally {debugging=false;}
-    }));
+    });
+    server.registerTool('journey_debug',{
+      description:'Approve up to ten local GET attempts including retries. Return logical request timings and the first failing step. No redirects, cookies, browser, tools or inference.',
+      inputSchema:debugInput
+    },async ({path},extra)=>debug(path,extra.signal));
+    if(httpAi)server.registerTool('journey_http_ai_debug',{
+      description:'Review local GET targets, instructions and decision budget before sending response status and masked bodies to a separate local model. Requires confirmation. Returns counts and pass status only.',
+      inputSchema:z.strictObject(debugInput)
+    },async ({path},extra)=>debug(path,extra.signal,httpAi));
     server.server.onclose=()=>{session.abort();void close().catch(()=>{process.exitCode=1;});};
   }
   if(options.allowBrowserDebug){

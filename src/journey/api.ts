@@ -65,12 +65,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
       plan.runtimeNodes=nodes;
       plan.steps=await compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,
         ...snapshots[index],
-        onRuntimeStep:(step,path,mode)=>{
-          const node=runtimeNode(plan.name,path,mode);
-          // Keep the existing path hash, but bind broker permissions to the evidence type.
-          if(plan.executor==='http')node.stepId='mp-api-'+node.stepId.slice(3);
-          nodes.set(step,node);
-        },
+        onRuntimeStep:(step,path,mode)=>nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor)),
         live,onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
         provider:preview?undefined:compiler?.compile?.bind(compiler),providerId,
         toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
