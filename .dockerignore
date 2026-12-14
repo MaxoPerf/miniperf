@@ -28,3 +28,4 @@ packages/sdk/test/
 !scripts/
 !scripts/locked-runtime.mjs
 !scripts/cli-archive.mjs
+!site/guides/import-results.md

@@ -9,6 +9,7 @@ COPY packages/sdk packages/sdk
 RUN npm run build
 COPY LICENSE README.md ./
 COPY docs docs
+COPY site/guides/import-results.md site/guides/import-results.md
 COPY native/dotnet native/dotnet
 COPY schemas schemas
 COPY examples examples

@@ -44,6 +44,7 @@
     "schemas",
     "LICENSE",
     "docs",
+    "site/guides/import-results.md",
     "agent-skill",
     "examples",
     "packages/sdk/README.md"
