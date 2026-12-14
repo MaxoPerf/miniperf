@@ -1,3 +1,4 @@
+import { boundarySubjects, matchNumber } from '../executors/load/jmeter-extractor-fields.js';
 import {longOption} from '../cli-options.js';
 import {displayNames} from '../display-names.js';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -10,14 +11,141 @@ export { convertSoap, convertSwagger };
 type Kind = 'jmx2yaml'|'soapui2yaml'|'swagger2yaml';
 type Node = Record<string, any>;
 function orderedName(node:Node):string {return Object.keys(node).find(k=>k!==':@')??'';}
-function orderedChildren(node:Node):Node[] {const value=node[orderedName(node)];return Array.isArray(value)?value:[];}
+function orderedChildren(node:Node):Node[] {
+  const name = orderedName(node), value = node[name];
+  if (!Array.isArray(value)) return [];
+  // Ignore indentation between components without trimming patterns or delimiters.
+  return name === 'stringProp' ? value : value.filter(child => !Object.hasOwn(child,'#text') || text(child['#text']).trim());
+}
 function orderedAttr(node:Node,name:string):string {return String(node[':@']?.[`@_${name}`]??'');}
 function properties(nodes:Node[]):Record<string,string> {
   const result:Record<string,string>={};
   for(const node of nodes) {const name=orderedAttr(node,'name');if(name && ['stringProp','boolProp','intProp','longProp'].includes(orderedName(node))) result[name]=orderedChildren(node).map(x=>text(x['#text'])).join(''); Object.assign(result,properties(orderedChildren(node)));} return result;
 }
+function convertExtractor(request:Obj,type:string,ep:Record<string,string>,warnings:string[]) {
+  const scope:Obj = {};
+  if (ep['Sample.scope'] && ep['Sample.scope'] !== 'main') {
+    scope.scope = ep['Sample.scope'];
+    if (!['all','children','parent','variable'].includes(scope.scope)) throw new Error('Unsupported JMX extractor scope');
+    if (scope.scope === 'variable') {
+      if (ep['Scope.variable']) scope['from-variable'] = ep['Scope.variable'];
+      else {
+        warnings.push('Omitted incomplete JMX extractor scope variable');
+        delete scope.scope;
+      }
+    }
+  }
+  function add(kind:string,name:string,fields:Obj) {
+    const target = request['extract-' + kind] ??= {};
+    if (!name || name === '__proto__' || Object.hasOwn(target,name)) throw new Error('Invalid or duplicate JMX extractor name');
+    target[name] = {...fields,...scope};
+  }
+  if (type === 'JSONPostProcessor') {
+    const names = (ep['JSONPostProcessor.referenceNames'] ?? '').split(';');
+    const queries = (ep['JSONPostProcessor.jsonPathExprs'] ?? '').split(';');
+    const defaults = (ep['JSONPostProcessor.defaultValues'] ?? '').split(';');
+    // JMeter initializes omitted trailing match numbers to zero.
+    const raw = ep['JSONPostProcessor.match_numbers']?.trim();
+    const matches = raw ? raw.replace(/;+$/, '').split(';').map(m => m.trim()) : undefined;
+    if (names.length !== queries.length || queries.some(q => !q)) throw new Error('JSON extractor requires matching names and paths');
+    if (matches && matches.length > names.length) throw new Error('Too many JSON extractor match numbers');
+    names.forEach((name,n) => add('jsonpath',name,{
+      jsonpath:queries[n],default:defaults[n] ?? '',
+      ...(matches ? {'match-no':matchNumber(matches[n],0)} : {}),
+      ...(ep['JSONPostProcessor.compute_concat'] === 'true' ? {concat:true} : {}),
+    }));
+    return;
+  }
+  if (type === 'com.atlantbh.jmeter.plugins.jsonutils.jsonpathextractor.JSONPathExtractor') {
+    if (!ep.JSONPATH) throw new Error('JSON extractor requires name and path');
+    add('jsonpath',ep.VAR,{jsonpath:ep.JSONPATH,default:ep.DEFAULT || ''});
+    return;
+  }
+  const name = ep[type + '.refname'];
+  const fallback = ep[type + '.default'] ?? '';
+  if (type === 'XPathExtractor') {
+    if (!ep['XPathExtractor.xpathQuery']) throw new Error('XPath extractor requires name and expression');
+    add('xpath',name,{xpath:ep['XPathExtractor.xpathQuery'],default:fallback,
+      'validate-xml':ep['XPathExtractor.validate']==='true','ignore-whitespace':ep['XPathExtractor.whitespace']==='true',
+      'use-tolerant-parser':ep['XPathExtractor.tolerant']==='true',
+      ...(ep['XPathExtractor.namespace'] === 'true' ? {'use-namespaces':true} : {}),
+      ...(ep['XPathExtractor.matchNumber'] !== undefined ? {'match-no':matchNumber(ep['XPathExtractor.matchNumber'],-1)} : {}),
+    });
+    return;
+  }
+  if (type === 'HtmlExtractor') {
+    const expression = ep['HtmlExtractor.expr'];
+    if (!name || !expression || ep['HtmlExtractor.attribute'] === undefined) { warnings.push('Omitted incomplete JMX CSS extractor'); return; }
+    add('css-jquery',name,{expression,attribute:ep['HtmlExtractor.attribute'] ?? '',default:fallback,
+      'match-no':matchNumber(ep['HtmlExtractor.match_number'],0)});
+    return;
+  }
+  const source = ep[type + '.useHeaders'] || 'false';
+  const subject = Object.keys(boundarySubjects).find(key => boundarySubjects[key].toLowerCase() === source.toLowerCase());
+  if (type === 'RegexExtractor') {
+    if (!ep['RegexExtractor.regex']) throw new Error('Regex extractor requires name and expression');
+    if (!subject && source !== 'body') throw new Error('Unsupported regex extractor subject');
+    const target = subject === 'response-headers' ? 'headers' : subject === 'code' ? 'http-code' : subject;
+    add('regexp',name,{regexp:ep['RegexExtractor.regex'],default:fallback,
+      'match-no':matchNumber(ep['RegexExtractor.match_number'],0),template:ep['RegexExtractor.template'] || '$0$',
+      ...(target && target !== 'body' ? {subject:target} : {})});
+    return;
+  }
+  if (!subject) throw new Error('Unsupported boundary extractor subject');
+  const left = ep['BoundaryExtractor.lboundary'], right = ep['BoundaryExtractor.rboundary'];
+  if (!left || !right) throw new Error('Boundary extractor requires name and delimiters');
+  // Older Taurus generators used the regex property names inside BoundaryExtractor.
+  add('boundary',name,{left,right,subject,
+    default:ep['BoundaryExtractor.default'] ?? ep['RegexExtractor.default'] ?? '',
+    'match-no':matchNumber(ep['BoundaryExtractor.match_number'] ?? ep['RegexExtractor.match_number'],0),
+    ...(ep['BoundaryExtractor.default_empty_value']==='true' ? {'default-empty':true} : {}),
+  });
+}
+
+// Represent only argument layouts that can be emitted again without losing
+// pairs or changing the kind of request entity.
+function samplerBody(child:Node, raw:boolean, request:Obj):void {
+  const args:Node[]=[],files:Node[]=[];
+  function collect(nodes:Node[]) {
+    for(const node of nodes) {
+      const type=orderedName(node)==='elementProp' ? orderedAttr(node,'elementType') : '';
+      if(type==='HTTPArgument')args.push(node);
+      else if(type==='HTTPFileArg')files.push(node);
+      else collect(orderedChildren(node));
+    }
+  }
+  collect(orderedChildren(child));
+  if(files.length){
+    const file=properties(orderedChildren(files[0]));
+    if(files.length!==1 || args.length || raw || request.method!=='POST' ||
+        !file['File.path'] || file['File.paramname'] || file['File.mimetype'] || /\$\{/.test(file['File.path']))
+      throw new Error('Unsupported JMX file upload: expected a single unnamed POST body file');
+    request['body-file']=file['File.path'];
+    return;
+  }
+  if(!args.length)return;
+  if(raw){
+    if(args.length!==1)throw new Error('Expected one JMX raw body argument');
+    request.body=properties(orderedChildren(args[0]))['Argument.value']??'';
+    return;
+  }
+  const fields=new Map<string,string>();
+  for(const node of args){
+    const p=properties(orderedChildren(node));
+    const name=p['Argument.name']??orderedAttr(node,'name');
+    if(!name || fields.has(name))throw new Error('Empty or duplicate JMX form argument name');
+    if((p['HTTPArgument.always_encode']??'true')!=='true' || (p['Argument.metadata']??'=')!=='=' ||
+        (p['HTTPArgument.use_equals']??'true')!=='true')throw new Error('Unsupported JMX form argument encoding');
+    fields.set(name,p['Argument.value']??'');
+  }
+  request.body=Object.fromEntries(fields);
+  const order=Array.from(fields.keys());
+  if(Object.keys(request.body).some((key,i)=>key!==order[i]))
+    throw new Error('JMX form arguments cannot preserve numeric field ordering');
+}
+
 export function convertJmx(source:string,warnings:string[]=[]):Obj {
-  const parsed:Node[]=xml(source,true); const root=parsed.find(n=>orderedName(n)==='jmeterTestPlan');if(!root)throw new Error('Expected JMeter test plan');
+  const parsed:Node[]=xml(source,true,false); const root=parsed.find(n=>orderedName(n)==='jmeterTestPlan');if(!root)throw new Error('Expected JMeter test plan');
   const scenarios:Obj={},execution:Obj[]=[],globalDefaults:Obj={},globalSources:Obj[]=[],globalHeaders:Obj={};let globalCookies=false,globalCache=false,globalDns=false;
   function dataSource(node:Node):Obj {const dp=properties(orderedChildren(node));if(!dp.filename)throw new Error('CSV data source requires a filename');const item:Obj={path:dp.filename,delimiter:dp.delimiter||',',quoted:dp.quotedData==='true'};if(dp.recycle==='true')item.loop=true;else if(dp.stopThread==='true')item.loop=false;if(dp.variableNames)item['variable-names']=dp.variableNames;return item;}
   function managerHeaders(manager:Node):Obj {const result:Obj={};function scan(nodes:Node[]){for(const node of nodes){if(orderedName(node)==='elementProp' && orderedAttr(node,'elementType')==='Header'){const p=properties(orderedChildren(node));if(p['Header.name']&&p['Header.value'])result[p['Header.name']]=p['Header.value'];}else scan(orderedChildren(node));}}scan(orderedChildren(manager));return result;}
@@ -37,28 +165,35 @@ export function convertJmx(source:string,warnings:string[]=[]):Obj {
       const requests:Obj[]=[], scenarioHeaders:Obj={...globalHeaders}, dataSources:Obj[]=[...globalSources],scenarioDefaults:Obj={...globalDefaults};let cookies=globalCookies,cache=globalCache,dns=globalDns;
 
       function requestsIn(elements:Node[],depth=0) {for(let j=0;j<elements.length;j++) {const child=elements[j], type=orderedName(child);if(type==='HTTPSamplerProxy') {if(orderedAttr(child,'enabled')==='false'){j++;continue;}const c=properties(orderedChildren(child));
-        const neutral:Record<string,string[]>={'HTTPSampler.contentEncoding':[''],'HTTPSampler.DO_MULTIPART_POST':['','false'],'HTTPSampler.embedded_url_re':[''],'HTTPSampler.connect_timeout':['','0'],'HTTPSampler.response_timeout':['','0'],'HTTPSampler.monitor':['','false'],'HTTPArgument.use_equals':['','true']};
-        const forbidden=Object.keys(c).filter(k=>!(k in neutral && neutral[k].includes(c[k]))&&!['HTTPSampler.protocol','HTTPSampler.domain','HTTPSampler.port','HTTPSampler.path','HTTPSampler.method','HTTPSampler.follow_redirects','HTTPSampler.auto_redirects','HTTPSampler.use_keepalive','HTTPSampler.postBodyRaw','Argument.value','Argument.name','Argument.metadata','HTTPArgument.always_encode'].includes(k));if(forbidden.length)throw new Error(`Unsupported sampler properties: ${forbidden.join(', ')}`);
+        const neutral:Record<string,string[]>={'HTTPSampler.contentEncoding':['','UTF-8','utf-8'],'HTTPSampler.DO_MULTIPART_POST':['','false'],'HTTPSampler.embedded_url_re':[''],'HTTPSampler.connect_timeout':['','0'],'HTTPSampler.response_timeout':['','0'],'HTTPSampler.monitor':['','false'],'HTTPArgument.use_equals':['','true']};
+        const forbidden=Object.keys(c).filter(k=>!(k in neutral && neutral[k].includes(c[k]))&&!['HTTPSampler.protocol','HTTPSampler.domain','HTTPSampler.port','HTTPSampler.path','HTTPSampler.method','HTTPSampler.follow_redirects','HTTPSampler.auto_redirects','HTTPSampler.use_keepalive','HTTPSampler.postBodyRaw','Argument.value','Argument.name','Argument.metadata','HTTPArgument.always_encode','File.path','File.paramname','File.mimetype'].includes(k));if(forbidden.length)throw new Error(`Unsupported sampler properties: ${forbidden.join(', ')}`);
         const domain=c['HTTPSampler.domain']??'',protocol=c['HTTPSampler.protocol']??'',port=c['HTTPSampler.port']??'',path=c['HTTPSampler.path']??'';const url=domain?`${protocol||'http'}://${domain}${port?':'+port:''}${path.startsWith('/')?'':'/'}${path}`:(path||'/');
         const request:Obj={url,method:c['HTTPSampler.method']||'GET',label:orderedAttr(child,'testname')||url,'follow-redirects':c['HTTPSampler.follow_redirects']==='true'};
-        const argumentsList:Node[]=[];function collectArgs(nodes:Node[]){for(const node of nodes){if(orderedName(node)==='elementProp' && orderedAttr(node,'elementType')==='HTTPArgument')argumentsList.push(node);else collectArgs(orderedChildren(node));}}collectArgs(orderedChildren(child));
-        if(argumentsList.length){if(c['HTTPSampler.postBodyRaw']==='true')request.body=properties(orderedChildren(argumentsList[0]))['Argument.value']??'';else request.body=Object.fromEntries(argumentsList.map(node=>[orderedAttr(node,'name'),properties(orderedChildren(node))['Argument.value']??'']));}
+        samplerBody(child,c['HTTPSampler.postBodyRaw']==='true',request);
+        if(Object.keys(c).some(key=>key.startsWith('File.')) && !request['body-file'])
+          throw new Error('Unsupported JMX file argument layout');
+        if(c['HTTPSampler.contentEncoding'] && typeof request.body!=='object')
+          throw new Error('Unsupported sampler properties: HTTPSampler.contentEncoding');
         const assertions:Obj[]=[];if(elements[j+1] && orderedName(elements[j+1])==='hashTree') {
           const nested=orderedChildren(elements[j+1]);for(let k=0;k<nested.length;k++){const a=nested[k], type=orderedName(a);if(type==='hashTree')continue;if(type==='HeaderManager'){if(orderedAttr(a,'enabled')!=='false')request.headers={...request.headers,...managerHeaders(a)};continue;}if(type==='DurationAssertion'){if(orderedAttr(a,'enabled')!=='false'){const duration=properties(orderedChildren(a))['DurationAssertion.duration'];if(!/^\d+$/.test(duration??''))throw new Error('Invalid duration assertion');request.timeout=`${duration}ms`;}continue;}
           if(['RegexExtractor','JSONPostProcessor','XPathExtractor','BoundaryExtractor','HtmlExtractor','com.atlantbh.jmeter.plugins.jsonutils.jsonpathextractor.JSONPathExtractor'].includes(type)) {
-            if(orderedAttr(a,'enabled')==='false')continue;const ep=properties(orderedChildren(a));if(ep['Sample.scope'] && ep['Sample.scope']!=='main')warnings.push(`Omitted JMX extractor scope ${ep['Sample.scope']}`);
-            if(type==='RegexExtractor'){const name=ep['RegexExtractor.refname'],expr=ep['RegexExtractor.regex'];if(!name||!expr)throw new Error('Regex extractor requires name and expression');(request['extract-regexp']??={})[name]={regexp:expr,default:ep['RegexExtractor.default']||'','match-no':/^\d+$/.test(ep['RegexExtractor.match_number']??'')?Number(ep['RegexExtractor.match_number']):0,template:ep['RegexExtractor.template']||'$0$'};}
-            else if(type==='JSONPostProcessor'){const names=(ep['JSONPostProcessor.referenceNames']??'').split(';'),queries=(ep['JSONPostProcessor.jsonPathExprs']??'').split(';'),defaults=(ep['JSONPostProcessor.defaultValues']??'').split(';');if(!names[0]||!queries[0]||names.length!==queries.length)throw new Error('JSON extractor requires matching names and paths');for(let n=0;n<names.length;n++)(request['extract-jsonpath']??={})[names[n]]={jsonpath:queries[n],default:defaults[n]??''};}
-            else if(type==='com.atlantbh.jmeter.plugins.jsonutils.jsonpathextractor.JSONPathExtractor'){if(!ep.VAR||!ep.JSONPATH)throw new Error('JSON extractor requires name and path');(request['extract-jsonpath']??={})[ep.VAR]={jsonpath:ep.JSONPATH,default:ep.DEFAULT||''};}
-            else if(type==='XPathExtractor'){const name=ep['XPathExtractor.refname'],expr=ep['XPathExtractor.xpathQuery'];if(!name||!expr)throw new Error('XPath extractor requires name and expression');(request['extract-xpath']??={})[name]={xpath:expr,default:ep['XPathExtractor.default']||'','validate-xml':ep['XPathExtractor.validate']==='true','ignore-whitespace':ep['XPathExtractor.whitespace']==='true','use-tolerant-parser':ep['XPathExtractor.tolerant']==='true'};}
-            else if(type==='HtmlExtractor'){const name=ep['HtmlExtractor.refname'],expr=ep['HtmlExtractor.expr'],attribute=ep['HtmlExtractor.attribute'];if(!name||!expr||!attribute){warnings.push('Omitted incomplete JMX CSS extractor');continue;}(request['extract-css-jquery']??={})[name]={expression:expr,attribute,default:ep['HtmlExtractor.default']||'','match-no':/^\d+$/.test(ep['HtmlExtractor.match_number']??'')?Number(ep['HtmlExtractor.match_number']):0};}
-            else {const name=ep['BoundaryExtractor.refname'],left=ep['BoundaryExtractor.lboundary'],right=ep['BoundaryExtractor.rboundary'];if(!name||!left||!right)throw new Error('Boundary extractor requires name and delimiters');const subjects:Record<string,string>={'false':'body',unescaped:'body-unescaped',as_document:'body-as-document','true':'response-headers',request_headers:'request-headers',url:'url',code:'code',message:'message'};(request['extract-boundary']??={})[name]={left,right,default:ep['BoundaryExtractor.default']||'','match-no':/^\d+$/.test(ep['BoundaryExtractor.match_number']??'')?Number(ep['BoundaryExtractor.match_number']):0,subject:subjects[(ep['BoundaryExtractor.useHeaders']??'false').toLowerCase()]??'body'};}
+            if (orderedAttr(a,'enabled') !== 'false') convertExtractor(request,type,properties(orderedChildren(a)),warnings);
             continue;
           }if(type!=='ResponseAssertion')throw new Error(`Unsupported sampler child: ${type}`);if(orderedAttr(a,'enabled')==='false')continue;
             const ap=properties(orderedChildren(a)); const collection=orderedChildren(a).find(n=>orderedAttr(n,'name')==='Asserion.test_strings');const contains=collection?orderedChildren(collection).filter(n=>orderedName(n)==='stringProp').map(n=>orderedChildren(n).map(x=>text(x['#text'])).join('')):[];
-            const raw=Number(ap['Assertion.test_type']);const invert=![1,2,8,16].includes(raw),rule=invert?raw-4:raw;if(!contains.length||![1,2,8,16].includes(rule)||ap['Assertion.assume_success']===undefined)throw new Error('Unsupported response assertion');
-            const subject=({'Assertion.response_data':'body','Assertion.response_headers':'headers','Assertion.response_code':'http-code'} as Record<string,string>)[ap['Assertion.test_field']]??'body';
-            assertions.push({contains:rule===8?contains.map(v=>'^'+v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$'):contains,subject,not:invert,'assume-success':ap['Assertion.assume_success']==='true',regexp:rule===1||rule===8});
+            const raw = Number(ap['Assertion.test_type']);
+            const invert = [5,6,12,20].includes(raw), rule = invert ? raw-4 : raw;
+            const subjects:Record<string,string> = {
+              'Assertion.response_data':'body','Assertion.response_headers':'headers','Assertion.response_code':'http-code',
+            };
+            const field = ap['Assertion.test_field'] ?? 'Assertion.response_data';
+            if (!contains.length || ![1,2,8,16].includes(rule) || !Object.hasOwn(subjects,field)
+              || !['true','false'].includes(ap['Assertion.assume_success'] ?? 'false')
+              || !['main','parent'].includes(ap['Assertion.scope'] ?? ap['Sample.scope'] ?? 'main'))
+              throw new Error('Unsupported response assertion');
+            const subject = subjects[field];
+            assertions.push({contains,subject,not:invert,'assume-success':ap['Assertion.assume_success']==='true',
+              regexp:rule===1 || rule===2,...(rule===1 || rule===8 ? {whole:true} : {})});
           }
         } if(assertions.length)request.assert=assertions;requests.push(request);j++;
       } else if(['JSR223Sampler','BeanShellSampler'].includes(type) && !properties(orderedChildren(child))[type==='JSR223Sampler'?'script':'BeanShellSampler.query']) {if(orderedAttr(child,'enabled')!=='false')warnings.push(`Omitted JMX ${type}: no equivalent was generated`);if(elements[j+1] && orderedName(elements[j+1])==='hashTree')j++;} else if(omitted.has(type)) {if(orderedAttr(child,'enabled')!=='false')warnings.push(`Omitted JMX ${type}: no equivalent was generated`);if(elements[j+1] && orderedName(elements[j+1])==='hashTree')j++;} else if(type==='ConfigTestElement') {if(orderedAttr(child,'enabled')!=='false')Object.assign(scenarioDefaults,httpDefaults(child));if(!elements[j+1]||orderedName(elements[j+1])!=='hashTree')throw new Error('HTTP defaults missing hashTree');j++;} else if(type==='CSVDataSet') {if(orderedAttr(child,'enabled')!=='false'){dataSources.push(dataSource(child));}if(!elements[j+1]||orderedName(elements[j+1])!=='hashTree')throw new Error('CSV data source missing hashTree');j++;} else if(['HeaderManager','CookieManager','CacheManager','DNSCacheManager'].includes(type)) {if(depth>0)throw new Error('Nested managers are not yet supported');if(!elements[j+1]||orderedName(elements[j+1])!=='hashTree')throw new Error('Manager missing hashTree');if(orderedChildren(elements[j+1]).length)throw new Error('Unsupported manager children');if(orderedAttr(child,'enabled')!=='false'){if(type==='HeaderManager')Object.assign(scenarioHeaders,managerHeaders(child));else if(type==='CookieManager')cookies=true;else if(type==='DNSCacheManager')dns=true;else cache=true;}j++;} else if(['WhileController','LoopController','TransactionController','OnceOnlyController','ForeachController'].includes(type)) {const subtree=elements[j+1];if(!subtree||orderedName(subtree)!=='hashTree')throw new Error('Controller missing hashTree');if(orderedAttr(child,'enabled')!=='false'){const props=properties(orderedChildren(child)),start=requests.length;requestsIn(orderedChildren(subtree),depth+1);const children=requests.splice(start);let block:Obj;

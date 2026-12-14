@@ -407,6 +407,11 @@ Redacted snippets can still contain private data. Use `results_export_preview` o
 the results directory to check an external summary before sharing.
 
 `miniperf assistant explain --results artifacts/maxoperf-kpis.ldjson` works offline.
+To reproduce an MCP `results_explain` selection, pass the same tier, outcome, scenario,
+labels, executor and time window. For example, add `--tier request --filter failed_assertion`
+to isolate assertion failures. Check `results.evidence.filter` and compare the selected,
+all and passed populations. A missing count is unknown. Never report it as zero.
+See the [CLI and MCP filter table](../docs/assistants.md) for all nine fields.
 For `miniperf assistant author` or `miniperf assistant diagnose`, preview any provider
 request and review its destination and context. Only send the approved request with
 `--send --approve-digest DIGEST`. For a provider to see KPI totals during diagnosis

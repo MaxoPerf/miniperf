@@ -397,7 +397,7 @@ function hasJourneyFeature(project:unknown,field:'driver'|'formLocator'|'toolTun
   return Object.values(project.scenarios).some(s=>record(s)&&(files(s)||visit(s.steps, aiMode(s) ?? inherited)));
 }
 export function inferVersion(id: string, value: unknown): Version {
-  if (id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
+  if (id.startsWith('mcp-cloud-') || id === 'native-control-registration' || id === 'inspect-summary' || id === 'scenario-kpi' || id === 'scenario-error') return minimumVersion(id, value);
   if (controlSchemas.some(s=>s.id===id) && validate(id,'1.0.0',value).length && !validate(id,'1.1.0',value).length) return '1.1.0';
   if (id === 'inference-request' && (value as Partial<InferenceRequest>|null)?.version !== '1.0') throw new Error('Unsupported inference request version');
   if(id==='journey-project'||id==='journey-lock'||id==='journey-bundle')return minimumVersion(id,value);
@@ -407,6 +407,10 @@ export function inferVersion(id: string, value: unknown): Version {
   return minimumVersion(id, value);
 }
 export function minimumVersion(id: string, value: unknown): Version {
+  if (id.startsWith('mcp-cloud-') && value && typeof value === 'object' && 'schemaVersion' in value) {
+    if (typeof value.schemaVersion !== 'string') throw new Error('Unsupported MCP cloud schema version');
+    return entryFor(id, value.schemaVersion).version;
+  }
   if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1) {
     const hasCodes = (r:unknown) => !!r && typeof r === 'object' && 'response_code_counts' in r;
     if (hasCodes(value) || ('outcome_segments' in value && Array.isArray(value.outcome_segments) && value.outcome_segments.some(hasCodes))) return '1.5.0';
@@ -460,6 +464,17 @@ export function minimumVersion(id: string, value: unknown): Version {
   return item.request?.body_availability !== undefined || item.response?.body_availability !== undefined ? '1.1.0' : '1.0.0';
 }
 
+// The cloud protocol grew from one literal to a union, then a string enum.
+// Only these exact shapes prove that every former choice remains available.
+function widensLiteralVersions(before: Schema, after: Schema): boolean {
+  if (after.type !== 'string' || Object.keys(after).length !== 2 || !Array.isArray(after.enum)) return false;
+  const choices = new Set(after.enum);
+  if (!after.enum.every(v => typeof v === 'string') || choices.size !== after.enum.length) return false;
+  const literals = Object.keys(before).length === 1 && Array.isArray(before.anyOf) ? before.anyOf : [before];
+  return literals.length > 0 && choices.size > literals.length && literals.every(literal =>
+    literal?.type === 'string' && Object.keys(literal).length === 2 && choices.has(literal.const));
+}
+
 /** Compare published schemas conservatively: unknown constraint changes require manual review. */
 export function checkCompatibility(before: Schema, after: Schema, oldVersion: string, newVersion: string, change: string): string[] {
   const errors: string[] = [];
@@ -489,6 +504,10 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
     }
   }
   const walk = (a: Schema, b: Schema, path: string) => {
+    if (path === '$/schemaVersion' && widensLiteralVersions(a, b)) {
+      additive = true;
+      return;
+    }
     // A union retaining the entire former shape accepts every old document.
     if(Object.keys(b).every(k=>k==='anyOf'||k==='description')&&Array.isArray(b.anyOf)&&b.anyOf.some(x=>same(x,a))){
       additive=true;
@@ -512,7 +531,7 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
       if (same(a[key], b[key])) continue;
       if (['title', 'description', 'examples', 'default', '$id', 'x-since', 'deprecated'].includes(key)) {
         if (key === 'default') { errors.push(`${path} default changed`); breaking = true; }
-        else metadata = true;
+        else if (key !== '$id') metadata = true;
       } else if (key === 'items' && a[key] && b[key] && typeof a[key] === 'object' && typeof b[key] === 'object') walk(a[key] as Schema, b[key] as Schema, `${path}/*`);
       // A closed method declaration can gain optional fields. Recurse so changes
       // to existing parameter types, required keys or constraints still fail.
@@ -551,6 +570,7 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
   if (additive || metadata || breaking) {
     if (!change.trim()) errors.push('Change record required');
     if (next[0] !== old[0] || next[1] < old[1] || (next[1] === old[1] && next[2] <= old[2])) errors.push('Version must increase within the same major');
+    if (!additive && !breaking && metadata && next[1] !== old[1]) errors.push('Metadata change requires a patch bump');
     if (additive && next[1] <= old[1]) errors.push('Additive change requires a minor bump');
   } else if (oldVersion !== newVersion) errors.push('Unchanged schema must retain its version');
   return errors;

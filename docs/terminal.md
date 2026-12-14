@@ -14,7 +14,7 @@ Plain output includes both transaction summaries during execution and in `minipe
 Latest second 2 VUs, 1 passed, 1 failed, avg 0.150 s | All-run avg 0.150 s, 50% failures
 ```
 
-The latest second is the most recent observed transaction second, even when your filter matches no transactions in it. The all-run average weights each transaction equally. A configured ramp exclusion affects the all-run summary. The failure percentage rounds down to a whole percent. Both summaries follow the selected outcome. Switch to `all` before using the rate to diagnose a failed run.
+The latest second is the most recent observed transaction second, even when your filter matches no transactions in it. The all-run average weights each transaction equally. A configured ramp exclusion affects the all-run summary. Failure rates use up to two decimal places. One failure in 101 displays as `0.99%`. Rates between zero and `0.01%` display as `<0.01%`, and rates between `99.99%` and `100%` display as `>99.99%`. Both summaries follow the selected outcome. Switch to `all` before using the rate to diagnose a failed run.
 
 With no samples, the counts and failure percentage are zero. Missing timings and virtual user measurements appear as `unavailable`. If a saved report lacks some verdicts, the terminal shows the unknown count and withholds the failure rate. Reading the summary leaves the underlying outcomes available to other reporters.
 
@@ -29,14 +29,18 @@ On color terminals, the status heading and selected row have visual emphasis. `N
 | `f` | Cycle all outcomes, passed, failed by error code and failed by assertion. |
 | `w` | Cycle whole run, latest observed second and last 30 seconds. From a pinned second, return to the whole run. |
 | `,` / `.` | Pin the previous or next observed second in the selected tier, skipping gaps. At the end, `.` resumes following the latest second. |
+| Enter or `e` | Expand the selected scenario to read the full name and error messages. Escape returns to the same row. |
+| `[` / `]` | Scroll up or down one line in the detail or explanation pane. |
 | `a` | Explain the selected scenario, tier, outcome and window. Press again or Escape to close. |
 | `?` | Open keyboard help. Type to filter bindings. Escape returns to the current selection. |
 
 The latest second follows the selected tier across all outcomes. For example, switching to failed requests can show zero failures in the latest request second even when an earlier request failed. The 30-second window ends at that same observed second and includes the preceding 29 seconds. A pinned UTC second stays fixed across refreshes and tier changes. All-run and latest-second percentiles remain visible beside the selected-window results.
 
-Press `a` in the results view to compare the same scenario and time window across all samples and passing samples. Each p95 comes from its own merged histogram. The explanation also shows the selected cohort’s known failures and any unavailable verdicts. For whole-run failure scopes with exchange capture enabled, it counts retained error-group and related-sample roles. Several roles can refer to one exchange. In saved runs, `--show-evidence` enables these role counts. The action runs locally and shows no request or response content. Use `[` and `]` to scroll the detail pane.
+Press `a` in the results view to compare the same scenario and time window across all samples and passing samples. Each p95 comes from its own merged histogram. The explanation also shows the selected cohort’s known failures and any unavailable verdicts. For whole-run failure scopes with exchange capture enabled, it counts retained error-group and related-sample roles. Several roles can refer to one exchange. In saved runs, `--show-evidence` enables these role counts. The action runs locally and shows no request or response content.
 
-Press `e` to open a captured exchange for a whole-run failure in the selected tier when capture is enabled. Captures carry scenario, executor and label identity. A narrower time window, the passed filter or a scenario shared by multiple executors leaves exchange details unavailable. Press `p` to cycle extension panels. Press `q` to stop an active run, then `y` to confirm or `n` or Escape to cancel. Ctrl-C requests a stop immediately.
+When a scenario name or error ends in `…`, press Enter. The detail pane wraps long lines below the table on compact terminals and beside it at 120 columns or wider. The first line of the heading stays visible as you scroll. You can read error messages even when exchange capture is off.
+
+For whole-run failures, the expanded pane also shows a captured exchange when enabled. Captures carry scenario, executor and label identity. A narrower time window, the passed filter or a scenario shared by multiple executors leaves exchange details unavailable. Press `p` to cycle extension panels. Press `q` to stop an active run, then `y` to confirm or `n` or Escape to cancel. Ctrl-C requests a stop immediately.
 
 ## Diagnose a slow extension panel
 

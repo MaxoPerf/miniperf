@@ -14,7 +14,11 @@ type Rule = {
 // request payloads, environment variables and plugin options are literal.
 const replay=['data-file','data-file-pattern','data-format','errors-file','phantom-full-log'];
 const transaction={keys:['force-parent-sample','include-timers']};
-const controller:Rule={...transaction};
+const jmeterRequest={
+  keys:['body-file','extract-boundary'],
+  fields:{'extract-boundary':{values:{keys:['match-no','from-variable','default-empty']}}},
+};
+const controller:Rule={...jmeterRequest,keys:[...transaction.keys,...jmeterRequest.keys]};
 const requestList:Rule={items:controller};
 // The terminal protocol owns these keys only in its sampler tree. Field
 // labels, variable maps and extractor result names are authored data.
@@ -36,7 +40,7 @@ const rteRequests:Rule={items:rteRequest};
 const jvmSelectors=['run-items','include-categories','exclude-categories'];
 const jvmCompiler=['additional-classpath','compile-target-java','testClass'];
 const scenario:Rule={fields:{requests:requestList,'data-sources':{items:{keys:['variable-names','random-order']}}},keys:[
-  ...replay,...jvmSelectors,'default-address','follow-redirects','retrieve-resources','think-time','data-sources','data-offset',
+  ...replay,...jvmSelectors,'test-case','default-address','follow-redirects','retrieve-resources','think-time','data-sources','data-offset',
   'report-granularity','report-exclude-prefix','additional-args','additional-classpath','console-jar',
   'force-parent-sample','generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime',
   'retrieve-resources-regex','rte-config','rte-protocol','rte-server','skip-on-failure','store-cache','store-cookie','auto-assert-ok','use-dns-cache-mgr',
@@ -146,7 +150,8 @@ function field(rule:Rule,name:string,owner:unknown) {
     if(branch||loop)return {name,next:rteRequests};
   }
   // Keep the public grammar snapshot acyclic.
-  const next=rule===controller && key==='do' ? requestList : rule.fields && Object.hasOwn(rule.fields,canonical) ? rule.fields[canonical] : rule.values;
+  const nested=rule===controller && (key==='do' || key==='then' || key==='else' || key==='once');
+  const next=nested ? requestList : rule.fields && Object.hasOwn(rule.fields,canonical) ? rule.fields[canonical] : rule.values;
   return {name:modifier+canonical,next};
 }
 
@@ -154,7 +159,8 @@ function normalize(input:unknown,rule?:Rule,depth=0,base?:unknown):unknown {
   if (!rule || !input || typeof input!=='object') return input;
   if(rule===rteRequest && ++depth>=64)throw Error('Recursive or deeply nested RTE request');
   if(rule===controller){
-    if(!Object.hasOwn(input,'transaction'))return input;
+    if(!['transaction','if','loop','while','foreach','once'].some(key=>Object.hasOwn(input,key)))
+      return normalize(input,jmeterRequest,depth,base);
     if(++depth>=64)throw Error('Recursive or deeply nested transaction');
   }
   if (Array.isArray(input)) return rule.items ? input.map((item,i)=>normalize(item,rule.items,depth,Array.isArray(base)?base[i]:undefined)) : input;
@@ -191,6 +197,7 @@ export function workloadReporter<T extends {module:string}>(input:T):T {
 // Transaction options are scoped to controller mappings. Request bodies
 // and arbitrary nested payloads may use the same keys as literal data.
 export function workloadTransaction(input:Row):Row {return normalize(input,transaction) as Row;}
+export function workloadJmeterRequest(input:Row):Row {return normalize(input,jmeterRequest) as Row;}
 // Assertion options apply only inside a generated JMeter HTTP sampler.
 export function workloadJmeterAssertion(input:Row):Row {return normalize(input,{keys:['assume-success']}) as Row;}
 export function workloadExecution(input:unknown):unknown {return normalize(input,execution);}

@@ -109,3 +109,14 @@ scenarios:
     yaml.replaceAll('shop','^shop'),
   ])assert.throws(()=>loadProject(Buffer.from(source),'load.yaml'));
 });
+
+test('managed JMeter accepts inline bodies but never resolves worker-local body files',()=>{
+  const post={method:'POST',url:requests[0]};
+  for(const timing of [{},{holdFor:undefined,rampUp:undefined,iterations:1}]){
+    const submit=fields=>plan(timing,{requests:[{...post,...fields}]});
+    assert.doesNotThrow(()=>submit({body:'book'}));
+    for(const key of ['body-file','bodyFile']){
+      assert.throws(()=>submit({[key]:'private.txt'}),Error,key);
+    }
+  }
+});

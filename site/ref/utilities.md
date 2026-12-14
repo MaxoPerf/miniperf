@@ -78,16 +78,37 @@ execution:
 | --- | --- |
 | Thread count and thread-group loops | Numeric values become `concurrency` and `iterations`. Missing values default to one. Unsupported values, including a thread-group loop count of `-1`, warn and fall back to one. |
 | Ramp and scheduler | A missing ramp or a value of one produces `60s`. For an enabled scheduler with numeric duration, `hold-for` subtracts the source ramp, except that the one-second default subtracts zero. Check both times before replay. |
-| HTTP samplers | URL, method, label, redirect setting, request headers and raw or named form bodies. GET is the default. Raw bodies use the first argument. Duplicate form names collapse into one mapping entry. |
+| HTTP samplers | The URL includes the sampler’s scheme when a domain is present. GET is the default. Check the label, redirects and request headers. A raw body takes one argument. |
+| Form fields | Named HTTP arguments become a `body` mapping. Conversion rejects empty or duplicate names, numeric keys that would reorder fields, and nonstandard argument encoding. |
+| File POST | A single unnamed file with no per-file MIME type becomes `body-file`. Conversion records the path only. Check it from the output project and set the request’s `Content-Type` header. Conversion rejects multipart uploads, files combined with form fields and paths containing JMeter expressions. |
 | HTTP defaults and managers | Plan-level defaults, headers and data sources can carry into thread scenarios. Cookie, cache and DNS managers become `store-cookie`, `store-cache` and `use-dns-cache-mgr`. Review custom policies separately. |
 | CSV Data Set | Path, delimiter, quoting, variable names and recycle or stop-thread behavior. Check relative paths if the output moves. |
 | Controllers | If, While, Loop, Transaction, Once Only and ForEach preserve nested requests. A nested Loop count of `-1` becomes `forever`. Generic controllers contribute their children in order. |
-| Assertions | Response checks cover body, headers and HTTP code, including supported negated checks. A duration assertion becomes a request timeout, which can interrupt a slow request. |
-| Extractors | Regular expression, JSONPath, XPath, boundary and CSS extraction. Nondefault scope is omitted with a warning. Incomplete CSS definitions are skipped. Missing required fields in other extractors can stop conversion. |
+| Assertions | Body, response headers and HTTP code support Contains, Matches, Substring and Equals, including negation. Matches and Equals use `whole: true`. Substring and Equals use `regexp: false`. Unsupported combinations fail conversion. A duration assertion becomes a request timeout, which can interrupt a slow request. |
+| Extractors | Regex, JSONPath, XPath, boundary and CSS retain match numbers and supported scopes. If a variable source is missing, the converter warns and drops the scope. Incomplete CSS definitions are skipped with a warning. Unknown scopes fail conversion. |
+
+A JSON extractor with several semicolon-separated variable names and paths becomes one `extract-jsonpath` entry per variable. Check that the names and paths pair up. Missing trailing match numbers default to zero. Extra or invalid match numbers stop conversion. For boundary extractors, native `BoundaryExtractor` default and match properties take priority over legacy `RegexExtractor` properties. See the [JMeter workload examples](ref-workload.html#jmeter-forms-and-file-uploads).
 
 **Review every omitted group and controller.** Stepping and Ultimate thread groups lose their entire workload. Conversion fails if no supported groups remain. Duplicate group names leave two execution entries pointing to the last scenario with that name.
 
 Critical Section, Include, Interleave, Module, Random, Random Order, Recording, Runtime, Switch and Throughput wrappers lose their control behavior. Their embedded children are visited in order. This can turn a choice into several requests. Debug samplers and many listeners are omitted with warnings. Unsupported sampler properties, unknown sampler children and nested managers can fail conversion. Keep the original JMX when its plugins or controller semantics are essential.
+
+## Run a SoapUI case locally
+
+Review the XML and any embedded scripts before running a project. Save this file beside `shop.xml` as `find.yaml`, then run `miniperf find.yaml`.
+
+```yaml
+execution:
+  - executor: k6
+    scenario: catalog
+    iterations: 1  # Use this schedule for the selected HTTP case.
+scenarios:
+  catalog:
+    script: shop.xml
+    testCase: Find book  # Exact case name. test-case is also accepted.
+```
+
+Omit the selector to run the project interface. Local execution stops before traffic if an explicit case is missing or ambiguous, the selected request list is empty or conversion reports omissions. Use the converter below to inspect those warnings. Choose an executor that supports the converted steps, including JMeter for Groovy.
 
 ## soapui2yaml
 

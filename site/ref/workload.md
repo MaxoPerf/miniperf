@@ -311,12 +311,39 @@ Generated k6 and Gatling with `loadSource: yaml` accept `requests`, `defaultAddr
 | `method` | Defaults to GET. Locust and portable Gatling lists accept GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS. |
 | `label` | Stable display name for result grouping. JMeter and k6 fall back to the authored URL. Portable Gatling requires unique labels and assigns missing ones by position, starting at `request-1`. Avoid embedding customer identifiers. |
 | `headers` | Map of header names to strings. Quote numbers and boolean-like strings. |
-| `body` | Use a string for JMeter and k6. For JSON, send serialized text and a matching content type. Locust also accepts a mapping. Local Gatling without `loadSource` also supports JSON and form mappings. |
-| `body-file` | Locust loads a local UTF-8 file when body is absent. Gatling reads a file only with `modules.gatling.miniperfReadBodyFiles: true`. |
+| `body` | JMeter and k6 accept a string. For JSON, send serialized text and a matching content type. JMeter also accepts a mapping for forms or query fields. Locust accepts mappings too. Local Gatling without `loadSource` also supports JSON and form mappings. |
+| `bodyFile` or `body-file` | Generated JMeter sends a local file as the entire POST body. Locust loads a local UTF-8 file when body is absent. Gatling reads a file only with `modules.gatling.miniperfReadBodyFiles: true`. |
+| `protocol` | On a JMeter HTTP request, omit this or use `http` or `https`. The resolved URL supplies the scheme. `http` accepts HTTPS URLs without downgrading them. `https` rejects a plain HTTP URL. |
 | `timeout`, `think-time`, `follow-redirects` | Override applicable scenario defaults for JMeter and Locust. Gatling supports per-request think time and redirects. |
 | `keepalive` | Generated JMeter HTTP request override. |
 | `assert` | Locust supports a list of checks using `subject`, `contains`, `not` and `regexp` on body, headers or HTTP code. Local Gatling without `loadSource` supports body and HTTP code. Local generated JMeter HTTP supports the checks below. |
+| `extractBoundary` or `extract-boundary` | JMeter extracts text between two literal delimiters. See the example below. |
 | `extract-regexp`, `extract-jsonpath`, `extract-css-jquery`, `extract-xpath` | JMeter response extractors. Map an output variable to an expression or detailed options. |
+
+## JMeter forms and file uploads
+
+Put these entries in a local JMeter scenario’s `requests` list. Set `defaultAddress` to an HTTPS server you control and place a public test file named `sample.bin` beside the workload.
+
+```yaml
+# A GET mapping becomes a query string.
+- url: /search
+  body: {q: "red & blue"}
+- url: /orders
+  method: POST
+  body:  # UTF-8 application/x-www-form-urlencoded
+    book title: "Café + A&B"
+    page: 2
+    note: ""
+- url: /upload
+  method: POST
+  protocol: https  # Reject a plain HTTP target.
+  headers: {Content-Type: application/octet-stream}
+  bodyFile: sample.bin  # Send the file bytes unchanged.
+```
+
+Form names are literal and nonempty. Use one string, finite number or boolean per field. For example, the search request sends `/search?q=red+%26+blue`. An inline `body` mapping or string, even `""`, takes precedence over `bodyFile`.
+
+For a file POST, omit `body` and use a literal path to an existing regular file. MiniPerf tries the project directory and then the configured search paths. JMeter streams the complete file without evaluating expressions inside it. Multipart fields and dynamic file paths are unsupported. Review paths before running converted plans.
 
 ## Generated JMeter HTTP assertions
 
@@ -343,6 +370,7 @@ Put `assert` on an individual request. JMeter evaluates every entry against that
 | `subject` | `body` by default, `headers` for response headers or `http-code` for the HTTP status. |
 | `contains` | Required. A nonempty string, finite number or nonempty list of either. Numbers become text. Each pattern must match. |
 | `regexp` | Defaults to true for JMeter regular expression searches. Set false for literal substring searches. Use `'^200$'` for an exact code. |
+| `whole` | Defaults to false. Set true to match the entire subject. For literal equality use `{subject: http-code, contains: 200, whole: true, regexp: false}`. |
 | `not` | Defaults to false. With true, none of the listed patterns may match. |
 | `assumeSuccess` or `assume-success` | Defaults to false. When enabled on any entry, clear the HTTP failure once before evaluating all checks. Pair it with an explicit status such as `{subject: http-code, contains: '^404$', assumeSuccess: true}`. |
 
@@ -380,7 +408,27 @@ scenarios:
 | `include-scenario` | Invoke another named scenario. Recursive references fail. The root supplies global headers and thread variables. |
 | `set-variables` | Assign a scalar mapping to the current thread. Right-hand sides are read before any values change. |
 
+### Extract matches for a later request
+
+For a response containing `sku=a;sku=b;`, this JMeter request list reads both values and then requests `/items/a` and `/items/b` in the same thread.
+
+```yaml
+- url: /source
+  extractBoundary:
+    sku:
+      left: "sku="
+      right: ";"
+      matchNo: -1  # Store sku_1, sku_2 and any further matches.
+- foreach: item in sku
+  do:
+    - url: "/items/${item}"  # Use one extracted value per request.
+```
+
+Boundary extraction requires nonempty `left` and `right`. The default `subject` is `body`. Other subjects are `body-unescaped`, `body-as-document`, `response-headers`, `request-headers`, `url`, `code` and `message`. Use `matchNo: 1` for the first match (default), `0` for a random match or `-1` for all. To read a thread variable use `scope: variable` with `fromVariable: source`. Use `default: ""` with `defaultEmpty: true` to clear the variable on a miss.
+
 For JMeter extractors, `default` falls back to `NOT_FOUND`. Regex uses `regexp`, default capture group 1 and `match-no: 1`. JSONPath uses `jsonpath` and defaults to match 0. CSS uses `expression`, optional `attribute` and match 0. XPath uses `xpath` and match -1. Specify match 1 for the first result. With `scope: variable`, supply `from-variable`.
+
+### CSV input
 
 For JMeter CSV, use `dataSources` entries with `path`, optional `delimiter`, comma-separated `variableNames`, `quoted`, `loop` and `randomOrder`. Without explicit names the first row supplies them. A shared cursor allocates one row per thread iteration. Looping defaults on for load mode and off for functional mode. With `loop: false`, an exhausted file can stop a thread before its iteration budget. Random order needs the native plugin.
 

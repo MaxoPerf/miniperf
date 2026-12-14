@@ -10,7 +10,9 @@ import type { ControlCommand } from '../control.js';
 import type { RegistryReceipt, ControlEvent } from '../controls/registry.js';
 import { sampleKinds, type ResultAggregator, type ResultFilter, type ResultSummary, type SampleKind, type SampleOutcome } from '../results.js';
 import { selectScopedEvidence } from '../selected-evidence.js';
-import { bodyAvailability } from '../evidence.js';
+import { stripVTControlCharacters } from 'node:util';
+import { redactResultText } from '../ldjson.js';
+import { bodyAvailability, redactEvidenceText } from '../evidence.js';
 import type { ErrorBodyItem } from '../schemas/index.js';
 
 export type TerminalFilter = 'all' | SampleOutcome;
@@ -31,14 +33,57 @@ function observedText(value: unknown): string {
 }
 export const terminalFilters: readonly TerminalFilter[] = ['all','passed','failed_error_code','failed_assertion'];
 const names: Record<SampleOutcome,string> = {passed:'Passed',failed_error_code:'Failed — by error code',failed_assertion:'Failed — by assertion'};
-const safe = (value: unknown) => displayNames(String(value ?? '')).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
-const width = (s: string) => [...s].reduce((n,c) => n + (/\p{Mark}/u.test(c) ? 0 : /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff01-\uff60\u{1f300}-\u{1faff}]/u.test(c) ? 2 : 1),0);
-function fit(value: unknown, limit: number): string {
-  const s = safe(value); if (limit <= 0) return ''; if(width(s)<=limit) return s;
-  let result=''; for (const char of s) { if (width(result + char) > limit-1) break; result += char; }
-  return result+'…';
+const safe = (value:unknown) => displayNames(stripVTControlCharacters(String(value ?? '')))
+  .replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu,' ');
+// Apply both result and exchange protections to the entire field before a
+// viewport boundary can separate a credential from its name.
+const field = (value:string) => redactResultText(redactEvidenceText(safe(value)));
+
+const graphemes = new Intl.Segmenter(undefined,{granularity:'grapheme'});
+const ascii = /^[\x20-\x7e]*$/;
+function cells(cluster:string):number {
+  if (/^[\p{Mark}\p{Default_Ignorable_Code_Point}]+$/u.test(cluster)) return 0;
+  if (/[\p{Emoji_Presentation}\uFE0F\u20E3]/u.test(cluster)) return 2;
+  return /^[\u1100-\u115f\u2329\u232a\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u.test(cluster)?2:1;
 }
-const pad = (s: string,n: number) => fit(s,n) + ' '.repeat(Math.max(0,n-width(fit(s,n))));
+function width(text:string):number {
+  if(ascii.test(text))return text.length;
+  let length=0;
+  for(const {segment} of graphemes.segment(text))length+=cells(segment);
+  return length;
+}
+
+function* wrap(text:string,limit:number):Generator<string> {
+  if(!text || limit<1){yield '';return;}
+  if(ascii.test(text)){
+    for(let start=0;start<text.length;start+=limit)yield text.slice(start,start+limit);
+    return;
+  }
+  let start=0,used=0;
+  for(const {segment,index} of graphemes.segment(text)){
+    const size=cells(segment);
+    if(used+size>limit && used){yield text.slice(start,index);start=index;used=0;}
+    used+=size;
+  }
+  yield text.slice(start);
+}
+
+function fit(value:unknown,limit:number):string {
+  const text=safe(value);
+  if(limit<=0)return '';
+  if(ascii.test(text))return text.length<=limit ? text : text.slice(0,limit-1)+'…';
+  let used=0,cut=0;
+  for(const {segment,index} of graphemes.segment(text)){
+    used+=cells(segment);
+    if(used>limit)return text.slice(0,cut)+'…';
+    if(used<limit)cut=index+segment.length;
+  }
+  return text;
+}
+function pad(text:string,limit:number):string {
+  const fitted=fit(text,limit);
+  return fitted+' '.repeat(Math.max(0,limit-width(fitted)));
+}
 const ms = (value: number | null) => value === null ? 'unavailable' : `${value} ms`;
 const tierNames = { transaction:'Transactions', step:'Steps', request:'Requests' } as const;
 
@@ -114,7 +159,7 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
   else if (!summary.count) lines.push(state.filter==='failed_assertion' ?
     `No assertion-classified ${tierNames[tier].toLowerCase()}.` : `No ${tierNames[tier].toLowerCase()} match this scope.`);
   else if (!summary.timingAvailable) lines.push('Timing breakdown is unavailable for this selection.');
-  const details=[`${state.explain ? 'Explain' : 'Selected scenario'} / ${first?.scenarioRef ?? selected ?? 'none'}`];
+  const details:Array<string | ResultSummary['errors'][number]>=[`${state.explain ? 'Explain' : 'Selected scenario'} / ${field(first?.scenarioRef ?? selected ?? 'none')}`];
   if (state.explain && detail && selected && first) {
     const explanation=explainResultScope(filter=>aggregate.snapshot(filter),{...scoped,scenarioId:selected},detail);
     const samples=(n:number|null)=>n===null ? 'samples unavailable' : `${n} sample${n===1?'':'s'}`;
@@ -143,15 +188,15 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
       }
     }
   } else if (detail && first) {
-    details.push(`Executor: ${first.multipleExecutors ? 'Multiple' : first.executor}`,`${tierNames[tier]}: ${count(detail)}`,
+    details.push(`Executor: ${first.multipleExecutors ? 'Multiple' : field(first.executor)}`,`${tierNames[tier]}: ${count(detail)}`,
       percentiles('Window',detail));
     if (tier !== 'transaction' && !detail.selectionUnavailable) details.push(`Known failures: ${detail.knownFailures}`);
-    if(!detail.selectionUnavailable && detail.errors.length) details.push(...detail.errors.map(e=>`Error ${e.code}: ${e.message} (${e.count})`));
+    if(!detail.selectionUnavailable) for(const e of detail.errors) details.push(e);
     if(state.detail) {
       if(!exchangeScope(window,state.filter)) details.push('Exchanges require whole-run failures.');
       else if(first.multipleExecutors) details.push('Exchange identity is unavailable for this selection.');
       else if(!state.evidenceEnabled) details.push(state.evidenceNotice ?? 'Exchange capture is off.');
-      else if(state.evidenceError) details.push(`Exchange unavailable: ${state.evidenceError}`);
+      else if(state.evidenceError) details.push(`Exchange unavailable: ${field(state.evidenceError)}`);
       else {
         const evidence = selectScopedEvidence(aggregate,state.evidence ?? [],tier,state.filter,selected);
         if (!evidence.length) details.push(detail.selectionUnavailable ? 'Exchange identity is unavailable for this selection.' :
@@ -159,10 +204,10 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
         else {
           const item = evidence[(state.evidenceIndex ?? 0) % evidence.length];
           const relation = item.evidence_match === 'error_group' ? 'Matching error group' : 'Related sample';
-          details.push(`${relation} · ${item.role}: ${item.request.method} ${item.request.url ?? 'URL unavailable'}`,`Response status: ${item.response.status ?? 'unavailable'}`);
+          details.push(`${relation} · ${item.role}: ${field(item.request.method)} ${redactEvidenceText(safe(item.request.url ?? 'URL unavailable'))}`,`Response status: ${item.response.status ?? 'unavailable'}`);
           for (const [label, side] of [['Request',item.request],['Response',item.response]] as const) {
             const available=bodyAvailability(side);details.push(`${label} body: ${available}${side.body_truncated?' · truncated':''}${side.body_encoding==='base64'?' · base64':''}`);
-            if(side.body_text) { for(const line of side.body_text.split('\n')) { const chunk=Math.max(10,columns>=120?Math.floor(columns*.4):columns-2); let part=''; for(const char of safe(line)) { if(width(part+char)>chunk && part){details.push(part);part='';} part+=char; } details.push(part); } }
+            if(side.body_text) for(const line of side.body_text.split('\n'))details.push(line);
           }
         }
       }
@@ -182,23 +227,33 @@ function renderScope(state: TerminalState, index: ReturnType<ResultAggregator['s
   for (const id of scenarioIds.slice(start,start + visibleCount)) {
     const bucket = scenarios.get(id)!;
     const stats = id === selected ? detail! : aggregate.snapshot({...scoped, scenarioId:id});
-    table.push(`${id===selected?'>':' '} ${pad(bucket.scenarioRef ?? id,22)} ${pad(bucket.multipleExecutors ? 'Multiple' : bucket.executor,12)} ${pad(count(stats),11)} ${ms(stats.selectionUnavailable ? null : stats.p95Ms)}`);
+    table.push(`${id===selected?'>':' '} ${pad(field(bucket.scenarioRef ?? id),22)} ${pad(bucket.multipleExecutors ? 'Multiple' : field(bucket.executor),12)} ${pad(count(stats),11)} ${ms(stats.selectionUnavailable ? null : stats.p95Ms)}`);
   }
   // The selected scenario heading stays pinned. Clamp the live offset too so one
   // reverse keystroke works after holding the scroll key or enlarging the window.
   const detailRows = wide ? contentRows : Math.max(0,contentRows-table.length-1);
-  const maxScroll = Math.max(0,details.length - Math.max(2,detailRows));
-  const scroll = state.detail || state.explain ? Math.min(maxScroll,Math.max(0,state.detailScroll ?? 0)) : 0;
-  details.splice(1,scroll);
+  const left=Math.floor(columns*.56), right=wide?columns-left-3:columns;
+  const viewport:string[]=[];
+  const expanded=state.detail || state.explain;
+  const requested=expanded ? Math.max(0,state.detailScroll ?? 0) : 0;
+  // Only measure through the requested page. The overview keeps its compact rows.
+  page: for(const item of details){
+    const line=typeof item==='string'?item:`Error ${field(item.code)}: ${field(item.message)} (${item.count})`;
+    for(const row of expanded ? wrap(safe(line),right) : [fit(line,right)]){
+      viewport.push(row);
+      if(viewport.length>=requested+detailRows)break page;
+    }
+  }
+  const scroll = Math.min(requested,Math.max(0,viewport.length - Math.max(2,detailRows)));
+  viewport.splice(1,scroll);
   if (wide) {
-    const left=Math.floor(columns*.56), right=columns-left-3;
-    for(let i=0;i<Math.min(contentRows,Math.max(table.length,details.length));i++) lines.push(`${pad(table[i]??'',left)} | ${fit(details[i]??'',right)}`);
+    for(let i=0;i<Math.min(contentRows,Math.max(table.length,viewport.length));i++) lines.push(`${pad(table[i]??'',left)} | ${viewport[i]??''}`);
   } else {
-    lines.push(...table,'',...details.slice(0,detailRows));
+    lines.push(...table,'',...viewport.slice(0,detailRows));
   }
   if(panel.length)lines.push('',...panel);
   const leave = ['completed','failed','saved'].includes(state.status) ? 'q exit' : 'q stop';
-  const hints = ['? help','a explain','↑/↓ select','f outcome','t tier','w window'];
+  const hints = ['? help',expanded?'[ ] scroll':'a explain','↑/↓ select','f outcome','t tier','w window'];
   if (columns >= 80) hints.push('e exchange');
   if (columns >= 120) {
     hints.push(',/. second','p panel');
@@ -219,7 +274,7 @@ function keyboardHelp(hasControls:boolean, query: string, status: TerminalStatus
     'w            Time window: whole run, latest second, last 30 seconds',
     ', / .        View the previous or next observed second',
     'a            Explain the selected scope',
-    'e or Enter   Open or close exchange detail',
+    'e or Enter   Open or close detail and exchanges',
     'r            Next captured sample',
     '[ / ]        Scroll the selected detail pane',
     'p            Cycle extension panels',

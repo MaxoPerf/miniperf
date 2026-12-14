@@ -1,5 +1,7 @@
 import {PNG} from 'pngjs';
 import {test} from 'node:test';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {evaluateRuntime} from '../dist/journey/runtime.js';
@@ -56,6 +58,66 @@ test('type and read stay local; click is idempotent and evidence is masked',nati
   assert.deepEqual(receipts.map(r=>r.reasonCode),['typed','read','clicked']);
   assert.doesNotMatch(JSON.stringify(receipts),/local-input|pngBase64|private data/);
   await assert.rejects(evaluateRuntime(step('act'),page,choose,signal,opts), /BUDGET_EXCEEDED/);
+});
+
+test('a submitted action redirected to another origin stays uncertain on same-page redelivery',native,async t=>{
+  async function listen(handler) {
+    const server=createServer(handler);
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    t.after(()=>{server.closeAllConnections();server.close()});
+    return 'http://127.0.0.1:'+server.address().port;
+  }
+  let submissions=0, decisions=0;
+  const destination=await listen((_,res)=>res.end('Received'));
+  const origin=await listen((req,res)=>{
+    if(req.method==='POST' && req.url==='/purchase'){
+      submissions++;
+      res.writeHead(303,{location:destination+'/received'}).end();
+    }else if(req.url==='/'){
+      res.writeHead(200,{'content-type':'text/html'}).end(
+        '<form method="post" action="/purchase"><button>Purchase</button></form>');
+    }else res.writeHead(404).end();
+  });
+  const browser=await chromium.launch({executablePath});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await page.goto(origin);
+  const receipts=[];
+  const opts={invocationId:'redirected-order',requiredOrigin:origin,budget:{remaining:3},onReceipt:r=>receipts.push(r)};
+  const click=(action=step('act'))=>evaluateRuntime(action,page,async(_,e)=>{
+    decisions++;
+    return select(e,'Purchase');
+  },t.signal,opts);
+  const uncertain={message:'RUNTIME_AI_ACTION_UNCERTAIN'};
+  await Promise.all([assert.rejects(click(),uncertain),assert.rejects(click(),uncertain)]);
+  assert.equal(page.url(),destination+'/received');
+  // Return to a dispatchable form to prove that the ledger prevents a second submission.
+  await page.goto(origin);
+  await assert.rejects(click(),uncertain);
+  await assert.rejects(click({...step('act'),instruction:'A different order'}),{message:'RUNTIME_AI_NOT_AUTHORIZED'});
+  assert.equal(submissions,1);
+  assert.equal(decisions,1);
+  assert.equal(opts.budget.remaining,2);
+  assert.deepEqual(receipts.map(r=>[r.invocationId,r.outcome,r.reasonCode,r.decisions]),
+    [['redirected-order','operational_failure',uncertain.message,1]]);
+});
+
+// A failed fence release used to produce an uncertainty error with a passing receipt.
+test('a failed release after a real click produces one operational failure and never resends',native,async t=>{
+  const page=await shop(t);
+  const receipts=[];
+  let releases=0;
+  const opts={invocationId:'release-failure',onReceipt:r=>receipts.push(r),
+    acquire:()=>()=>{releases++;throw Error('private fence error')}};
+  const click=()=>evaluateRuntime(step('act'),page,async(_,e)=>select(e,'Purchase'),t.signal,opts);
+  await assert.rejects(click(),{message:'RUNTIME_AI_ACTION_UNCERTAIN'});
+  await assert.rejects(click(),{message:'RUNTIME_AI_ACTION_UNCERTAIN'});
+  assert.equal(await page.evaluate(()=>window.count),1);
+  assert.equal(releases,1);
+  assert.deepEqual(receipts.map(r=>[r.outcome,r.reasonCode,r.decisions]),
+    [['operational_failure','RUNTIME_AI_ACTION_UNCERTAIN',1]]);
+  assert.doesNotMatch(JSON.stringify(receipts),/private fence error/);
 });
 
 test('rejects stale decisions, out-of-mode actions, stale nodes and cancelled dispatch',native,async t=>{

@@ -7,16 +7,16 @@ import { randomUUID } from 'node:crypto';
 import { ActiveControlRegistry, FileRevisionStore } from './controls/registry.js';
 import { serveControlIpc } from './controls/ipc.js';
 import { bindScenarioManifest } from './scenario-manifest.js';
-import { statSync } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { defaultConfigLayers, ensurePersonalConfig, expandShorthands, type Arguments } from './arguments.js';
 import { createEarlyLogger, createRunArtifacts, saveProviderReports, type RunArtifacts } from './artifacts.js';
 import {cloudPreflight} from './services/hosted.js';
-import { compileConfig } from './config.js';
+import { compileConfig, merge } from './config.js';
 import { defaults } from './defaults.js';
 import { lintConfig } from './lint.js';
-import { compilePlan, mapping } from './plan.js';
+import { compilePlan, mapping, type RunPlan } from './plan.js';
 import { createRunOutput, captureEnabled } from './run-output.js';
 import { attachTerminal, terminalFilters, type TerminalPanel, type TerminalFilter } from './terminal/index.js';
 import { attachPlainTerminal } from './terminal/plain.js';
@@ -24,6 +24,61 @@ import {beginSavedVerdict} from './saved-verdict.js';
 import type {RunVerdict} from './schemas/run-verdict.js';
 import { RunCriteria, CriteriaExit } from './run-criteria.js';
 import { KeyboardInterrupt, runSession, resolveBuiltinPlan, resultSources } from './session.js';
+
+// Inline scripts already have effective names here. Keep each shared definition
+// and its execution references in sync without changing the execution schedule.
+async function expandSoapProjects(config:Record<string,unknown>, plan:RunPlan,
+    findScript:(name:string)=>string|undefined, signal:AbortSignal) {
+  if(plan.provisioning!=='local' || plan.services.some(service=>service.module==='install-checker'))return;
+  const rows=Array.isArray(config.execution)?config.execution:[config.execution];
+  const scenarios=mapping(config.scenarios,'scenarios');
+  const names=new Map<string,string>();
+  for(const [index,entry] of plan.executions.entries()) {
+    if(!['jmeter','gatling','k6','locust','ab','siege','tsung','vegeta','apiritif','selenium'].includes(entry.executor))continue;
+    const script=entry.scenario.script;
+    if(typeof script!=='string' || !/\.xml$/i.test(script))continue;
+    const row=mapping(rows[index],'execution');
+    const original=row.scenario;
+    if(typeof original!=='string')continue;
+    let name=names.get(original);
+    if(!name) {
+      const file=findScript(script);
+      // A native XML file may be supplied later by a preparation service.
+      if(!file)continue;
+      const limit=16*1024*1024;
+      const chunks:Buffer[]=[];
+      for await(const chunk of createReadStream(file,{end:limit,signal}))chunks.push(chunk);
+      const data=Buffer.concat(chunks);
+      if(!data.includes('<con:soapui-project'))continue;
+      if(data.length>limit)throw Error('SoapUI project exceeds 16 MiB');
+      const source=new TextDecoder('utf-8',{fatal:true}).decode(data);
+      const selector=entry.scenario['test-case'];
+      if(selector!==undefined && (typeof selector!=='string'||!selector.trim()))throw Error('SoapUI test-case must be a nonempty string');
+      const {convertSoap}=await import('./converters/soap.js');
+      const warnings:string[]=[];
+      const converted=convertSoap(source,selector,warnings);
+      if(warnings.length)throw Error('SoapUI conversion omitted project content. Review the project with soapui2yaml before running.');
+      if(selector!==undefined && converted.execution.length===1)throw Error('SoapUI project has no matching executable test-case. Check the case name.');
+      if(selector!==undefined && converted.execution.length>2)throw Error('SoapUI test-case is ambiguous. Use a unique case name.');
+      // The converter lists the project interface first, then matching cases.
+      const [project,...cases]=converted.execution as {scenario:string}[];
+      const base=(selector===undefined ? project : cases[0]).scenario;
+      if(!base || ['__proto__','prototype','constructor'].includes(base) || cases.some(e=>e.scenario===project.scenario))
+        throw Error('SoapUI project and case names must be distinct and valid scenario names');
+      const target=converted.scenarios[base];
+      if(!target.requests.length)throw Error('SoapUI project has no interface requests. Specify test-case.');
+      merge(target,entry.scenario);
+      delete target.script;
+      delete target['test-case'];
+      name=base;
+      for(let n=1;Object.hasOwn(scenarios,name);n++)name=base+'-'+n;
+      scenarios[name]=target;
+      names.set(original,name);
+    }
+    entry.scenario=mapping(scenarios[name],'converted SoapUI scenario');
+    row.scenario=entry.settings.scenario=name;
+  }
+}
 
 export async function runCli(options: Arguments, version: string): Promise<number> {
   const ipcOptions=takeControlOptions();
@@ -90,6 +145,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       }
     };
     let plan = resolveBuiltinPlan(compilePlan(config,findScript),config,line=>artifacts!.write('warning',line));
+    await expandSoapProjects(config,plan,findScript,controller.signal);
     artifacts.capture('effective',config);
     if (process.env.MAXOPERF_SCENARIO_MANIFEST) plan = await bindScenarioManifest(plan, process.env.MAXOPERF_SCENARIO_MANIFEST);
     const checkingTools = plan.services.some(service => service.module === 'install-checker');

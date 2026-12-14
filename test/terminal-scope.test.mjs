@@ -150,3 +150,29 @@ test('shipped inspect CLI scopes all three tiers and observed windows in a resiz
   }
   assert.equal(await readFile(kpis,'utf8'),data);
 });
+
+test('saved PTY opens a long scenario name, scrolls to the error suffix and returns to the selected row',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-detail-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const scenario_ref='checkout-'+ '界'.repeat(50)+'-Tokyo';
+  const kpis=population(100,'a','transaction','failed_error_code',1,30).map(row=>({...row,scenario_ref}));
+  await writeFile(join(dir,'maxoperf-kpis.ldjson'),kpis.map(JSON.stringify).join('\n')+'\n');
+  const error={schema_version:1,timestamp:100,scenario_id:'a',scenario_ref,executor:'browser',source_kind:'error',
+    aggregation:'1s',label:'checkout',responseCode:'503',responseMessage:'again '.repeat(205)+'quota depleted',
+    success:false,sample_count:1,throughput:1,fail:1,elapsed:0,avg_rt:0,errorType:'error'};
+  await writeFile(join(dir,'maxoperf-errors.ldjson'),JSON.stringify(error)+'\n');
+  const actions=[
+    {expect:['SAVED','> checkout-']},
+    {key:'\r',expect:['-Tokyo','Error 503']},
+    {key:']'.repeat(35),expect:['quota depleted','Selected scenario / checkout-']},
+    {resize:[160,48],expect:['-Tokyo','quota depleted']},
+    {key:'\x1b',expect:['> checkout-','? help']},
+  ];
+  const filename=path=>fileURLToPath(new URL(path,import.meta.url));
+  const run=spawnSync('python3',[filename('fixtures/terminal-scope-pty.py'),process.execPath,filename('../dist/cli.js'),'inspect',dir],
+    {input:JSON.stringify({size:[80,24],actions}),encoding:'utf8',timeout:30000,env:{...process.env,NO_COLOR:'1'}});
+  assert.equal(run.status,0,run.stderr);
+  const frames=JSON.parse(run.stdout);
+  assert.doesNotMatch(frames[1],/quota depleted/);
+  assert.doesNotMatch(frames.at(-1),/-Tokyo|quota depleted/);
+});

@@ -1,0 +1,97 @@
+[
+  {
+    "id": "mcp-cloud-sources-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        }
+      },
+      "required": [
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-sources-input:1.0.0"
+    },
+    "digest": "sha256:500e6297ae18bfe22b1b0f2899ff31070542c5056e3f108cd712b9d0c4a09cf3",
+    "changes": "Initial version of the opt-in cloud transfer tool input."
+  },
+  {
+    "id": "mcp-cloud-sources-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "sources": {
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$"
+              },
+              "revision": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "sequence": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 1000
+              },
+              "createdAt": {
+                "type": "string",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              }
+            },
+            "required": [
+              "name",
+              "revision",
+              "sequence",
+              "createdAt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        }
+      },
+      "required": [
+        "sources",
+        "schemaVersion",
+        "startsTest"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-cloud-sources-output:1.0.0"
+    },
+    "digest": "sha256:a610f4334853656c2bfecb246e4954281fab98f9210ca51a73313cf59026910e",
+    "changes": "Initial version of the opt-in cloud transfer tool output."
+  }
+]

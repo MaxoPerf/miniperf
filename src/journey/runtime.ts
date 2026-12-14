@@ -192,7 +192,7 @@ async function inference(decide: Decide, instruction:string, evidence:unknown, s
 
 const invocations=new WeakMap<Page,Map<string,{fingerprint:string,result:Promise<unknown>}>>();
 
-/** Deduplicate deliveries for one browser session, including indeterminate writes. */
+/** Deduplicate explicit invocation IDs on this Page, including indeterminate writes. */
 export async function evaluateRuntime(ai:Record<string,unknown>,page:Page,decide:Decide,signal:AbortSignal,options:RuntimeOptions={}):Promise<unknown>{
   const {instruction,input}=ai;
   const mode=ai.action;
@@ -311,10 +311,14 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
                 if(new URL(page.url()).origin!==parsed.origin)throw new RuntimeFailure('ACTION_UNCERTAIN');
                 reasonCode=mode==='type'?'typed':'clicked';
               }
-              signal.throwIfAborted();
-              outcome='passed';
-              return value;
-            }finally{release?.();actionMs+=performance.now()-start}
+            }finally{
+              actionMs+=performance.now()-start;
+              release?.();
+            }
+            // The fence must close successfully before the action can be reported as passed.
+            signal.throwIfAborted();
+            outcome='passed';
+            return value;
           }finally{await target.dispose().catch(()=>{})}
         }finally{await fresh.handle.dispose().catch(()=>{})}
       }finally{await before.handle.dispose().catch(()=>{})}

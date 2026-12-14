@@ -548,6 +548,6 @@ export class AssistantService {
       {category:'assertion', count:counts.failed_assertion},
       {category:'error_code', count:counts.failed_error_code}
     ].filter(group => group.count > 0);
-    return {...result, providerSummary:{samples:summary.count, failures, p95Ms:summary.p95Ms, p99Ms:summary.p99Ms}};
+    return {...result, providerSummary:{samples:result.explanation.selected.count, failures, p95Ms:summary.p95Ms, p99Ms:summary.p99Ms}};
   }
 }

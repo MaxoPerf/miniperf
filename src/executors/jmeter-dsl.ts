@@ -1,6 +1,9 @@
-import {workloadJmeterAssertion,workloadTransaction} from '../workload-keys.js';
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import {workloadJmeterRequest,workloadJmeterAssertion,workloadTransaction} from '../workload-keys.js';
 import {YamlKeyConflict} from '../yaml-spelling.js';
 import {jmeterProtocolHandlers} from '../builtin-modules.js';
+import { boundarySubjects, matchNumber } from './load/jmeter-extractor-fields.js';
 import { markupExtractors } from './load/jmeter-markup.js';
 import { mqttSampler, type MqttCheckResults } from './load/jmeter-mqtt.js';
 import { rteSampler, rteServer } from './load/jmeter-rte.js';
@@ -33,7 +36,7 @@ function responseAssertions(input: unknown): string {
   if (!Array.isArray(input)) throw new Error('JMeter assert must be a list');
   const checks = input.map(item => {
     const rule: Obj = isObject(item) ? workloadJmeterAssertion(item) : {contains:item};
-    only(rule,['subject','contains','regexp','not','assume-success'],'JMeter assertion');
+    only(rule,['subject','contains','regexp','whole','not','assume-success'],'JMeter assertion');
     const subject = rule.subject === undefined ? 'body' : rule.subject;
     if (subject !== 'body' && subject !== 'headers' && subject !== 'http-code')
       throw new Error('JMeter assertion subject must be body, headers or http-code');
@@ -45,8 +48,10 @@ function responseAssertions(input: unknown): string {
         throw new Error('JMeter assert.contains requires nonempty strings or finite numbers');
       return prop(String(index),value).replace(/\r/g,'&#13;');
     }).join('');
-    // ResponseAssertion uses CONTAINS (regex), SUBSTRING (literal) and a NOT bit.
-    const type = (flag(rule.regexp,true,'assert.regexp') ? 2 : 16) | (flag(rule.not,false,'assert.not') ? 4 : 0);
+    // Keep MATCHES and EQUALS distinct from searching for a substring.
+    const regex = flag(rule.regexp,true,'assert.regexp');
+    const base = flag(rule.whole,false,'assert.whole') ? (regex ? 1 : 8) : (regex ? 2 : 16);
+    const type = base | (flag(rule.not,false,'assert.not') ? 4 : 0);
     return {subject,field,patterns,type,assume:flag(rule['assume-success'],false,'assert.assume-success')};
   });
   // JMeter resets the sample verdict on assume-success. Reset once, before
@@ -62,19 +67,13 @@ function responseAssertions(input: unknown): string {
       + '<intProp name="Assertion.test_type">' + type + '</intProp>')).join('');
 }
 
-function matchNumber(value: unknown, fallback: number): number | string {
-  if (value === undefined) return fallback;
-  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= -1) return value;
-  if (typeof value === 'string' && /^(?:-1|\d+|\$\{[\w.-]+\})$/.test(value)) return value;
-  throw new Error('Invalid extractor match-no');
-}
-
-function extractors(raw: unknown, kind: 'regexp' | 'jsonpath'): string {
-  const subjects: Record<string,string> = {body:'body', headers:'true', 'http-code':'code', url:'URL'};
+function extractors(raw: unknown, kind: 'regexp' | 'jsonpath' | 'boundary'): string {
+  const subjects: Record<string,string> = {...boundarySubjects, body:'body', headers:'true', 'http-code':'code'};
   return Object.entries(mapping(raw, `extract-${kind}`)).map(([name,value]) => {
     const cfg: Obj = typeof value === 'string' ? {[kind]:value} : mapping(value, `extract-${kind}.${name}`);
-    only(cfg, [kind,'match-no','default','scope','from-variable',...(kind==='regexp' ? ['subject','template'] : ['concat'])], `extract-${kind}`);
-    const expression = text(cfg[kind], kind);
+    const fields = kind === 'boundary' ? ['left','right','subject','default-empty']
+      : kind === 'regexp' ? ['regexp','subject','template'] : ['jsonpath','concat'];
+    only(cfg, [...fields,'match-no','default','scope','from-variable'], `extract-${kind}`);
     const fallback = cfg.default ?? 'NOT_FOUND';
     if (typeof fallback !== 'string') throw new Error('Extractor default must be a string');
     const scope = cfg.scope;
@@ -82,6 +81,19 @@ function extractors(raw: unknown, kind: 'regexp' | 'jsonpath'): string {
     if (cfg['from-variable'] !== undefined && scope !== 'variable') throw new Error('from-variable requires variable scope');
     const scopeProps = (scope === undefined ? '' : prop('Sample.scope',String(scope)))
       + (scope === 'variable' ? prop('Scope.variable',text(cfg['from-variable'],'from-variable')) : '');
+    if (kind === 'boundary') {
+      const subject = text(cfg.subject ?? 'body','boundary subject');
+      if (!Object.hasOwn(boundarySubjects,subject)) throw new Error('Unsupported boundary extractor subject');
+      const props = prop('BoundaryExtractor.useHeaders',boundarySubjects[subject])
+        + prop('BoundaryExtractor.refname',name)
+        + prop('BoundaryExtractor.lboundary',text(cfg.left,'left'))
+        + prop('BoundaryExtractor.rboundary',text(cfg.right,'right'))
+        + prop('BoundaryExtractor.default',fallback)
+        + (flag(cfg['default-empty'],false,'default-empty') ? bool('BoundaryExtractor.default_empty_value',true) : '')
+        + prop('BoundaryExtractor.match_number',matchNumber(cfg['match-no'],1)) + scopeProps;
+      return element('BoundaryExtractor','BoundaryExtractorGui',`Get ${name}`,props);
+    }
+    const expression = text(cfg[kind], kind);
     if (kind === 'jsonpath') {
       const props = prop('JSONPostProcessor.referenceNames',name) + prop('JSONPostProcessor.jsonPathExprs',expression)
         + prop('JSONPostProcessor.match_numbers',matchNumber(cfg['match-no'],0))
@@ -200,6 +212,34 @@ export async function prepareJmeterRequestTree(scenario: Obj, catalog: Obj, inpu
   return sources.length ? xml.replace(/<\?miniperf-csv (\d+)\?>/g,(_,i:string)=>dataSets[Number(i)]!) : xml;
 }
 
+// JMeter streams an unnamed file as the complete POST entity. Inlining its
+// contents here would decode binary bytes and expand literal JMeter expressions.
+function bodyUpload(file:unknown, method:string, options:JmeterTreeOptions):string {
+  if (method !== 'POST') throw new Error('JMeter body-file requires POST');
+  if (typeof file !== 'string' || !file || /[\x00-\x1f]|\$\{/.test(file))
+    throw new Error('JMeter body-file requires a literal local path');
+  for (const dir of [options.projectDir ?? process.cwd(),...options.fileSearchPaths ?? []]) {
+    const path = resolve(dir,file);
+    const stat = statSync(path,{throwIfNoEntry:false});
+    if (!stat) continue;
+    if (!stat.isFile() || /[\x00-\x1f]|\$\{/.test(path)) break;
+    return '<elementProp name="HTTPsampler.Files" elementType="HTTPFileArgs"><collectionProp name="HTTPFileArgs.files">'
+      + '<elementProp name="" elementType="HTTPFileArg">' + prop('File.path',path) + prop('File.paramname','')
+      + prop('File.mimetype','') + '</elementProp></collectionProp></elementProp>';
+  }
+  throw new Error('JMeter body-file requires an existing regular file');
+}
+
+function formArguments(body:Obj):string {
+  return Object.entries(body).map(([name,value])=>{
+    if (!name || !(typeof value==='string' || typeof value==='boolean' || typeof value==='number' && Number.isFinite(value)))
+      throw new Error('JMeter form bodies require named scalar fields');
+    return '<elementProp name="'+escapeJmx(name)+'" elementType="HTTPArgument">'
+      + prop('Argument.name',name) + prop('Argument.value',String(value)) + bool('HTTPArgument.always_encode',true)
+      + bool('HTTPArgument.use_equals',true) + prop('Argument.metadata','=') + '</elementProp>';
+  }).join('').replace(/\r/g,'&#13;');
+}
+
 function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], rootHeaders: unknown, inheritedAddress: unknown, options: JmeterTreeOptions): string {
   const grpc=scenario.protocol === 'grpc';
   only(scenario,[...(grpc ? grpcDefaults : []),...(scenario.protocol === 'rte' ? ['rte-protocol','rte-server','rte-config'] : []),...(Object.hasOwn(jmeterProtocolHandlers,String(scenario.protocol)) ? ['protocol'] : []),...(scenario.protocol === undefined || scenario.protocol === 'http' ? ['keepalive','timeout','retrieve-resources'] : []),'requests','default-address','headers','variables','force-parent-sample','think-time','follow-redirects','data-sources'],'generated scenario');
@@ -216,11 +256,11 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
     if (protocol==='rte' && !options.protocolHandlers?.includes(protocol)) throw new Error('RTE requires protocol-handlers.rte registration');
     if (options.protocolHandlers && !options.protocolHandlers.includes(protocol)) throw new Error(`An inline JMeter alias requires protocol-handlers.${protocol}`);
 
-    const {['extract-regexp']:regex, ['extract-jsonpath']:json, ['extract-css-jquery']:css, ['extract-xpath']:xpath,
-      ['follow-redirects']:redirects, ['think-time']:think, ...leaf} = input;
+    const {['extract-boundary']:boundary, ['extract-regexp']:regex, ['extract-jsonpath']:json, ['extract-css-jquery']:css, ['extract-xpath']:xpath,
+      ['follow-redirects']:redirects, ['think-time']:think, ...leaf} = workloadJmeterRequest(input);
     const delay = Math.floor(durationMs(think ?? scenario['think-time']));
     const children = (delay ? element('ConstantTimer','ConstantTimerGui','Think-Time',prop('ConstantTimer.delay',delay)) : '')
-      + extractors(regex,'regexp') + extractors(json,'jsonpath')
+      + extractors(boundary,'boundary') + extractors(regex,'regexp') + extractors(json,'jsonpath')
       + markupExtractors('extract-css-jquery',css) + markupExtractors('extract-xpath',xpath);
     if (protocol==='mqtt') {
       if (redirects!==undefined) throw new Error('follow-redirects is unsupported for MQTT');
@@ -231,19 +271,25 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
       if (redirects !== undefined) throw new Error('follow-redirects is unsupported for gRPC');
       return grpcSampler(leaf,scenario,options,children);
     }
-    const {keepalive, timeout, assert, ...http}=leaf;
+    const {keepalive, timeout, assert, protocol:handler, 'body-file':bodyFile, body, ...http}=leaf;
+    if (handler !== undefined && handler !== 'http' && handler !== 'https')
+      throw new Error('JMeter HTTP request protocol must be http or https');
+    const form = isObject(body) ? body : undefined;
     const raw = text(http.url,'Request URL');
     // URL resolves relative paths and escapes braces. Keep JMeter expressions intact until sampler execution.
     let marker = 'miniperfvariable';
     while ((raw + String(address ?? '')).toLowerCase().includes(marker)) marker += 'x';
     const variables: string[] = [];
     const masked = raw.replace(/\$\{[^{}]+\}/g, value => `${marker}${variables.push(value)-1}z`);
-    const request = parseRequest({...http, url:masked, label:http.label === undefined ? raw : http.label}, index);
+    const request = parseRequest({...http, body:form ? undefined : body, url:masked, label:http.label === undefined ? raw : http.label}, index);
     const url = new URL(request.url);
     const restore = (value:string) => value.replace(new RegExp(marker+'(\\d+)z','g'), (_,i:string) => variables[Number(i)]!);
-    const arg = request.body === undefined ? '' : `<elementProp name="" elementType="HTTPArgument">${bool('HTTPArgument.always_encode',false)}${prop('Argument.value',request.body)}${prop('Argument.metadata','=')}</elementProp>`;
+    if (handler === 'https' && url.protocol !== 'https:') throw new Error('JMeter https protocol requires an HTTPS URL');
+    const upload = body == null && bodyFile !== undefined ? bodyUpload(bodyFile,request.method,options) : '';
+    const arg = form ? formArguments(form) : request.body === undefined ? '' : `<elementProp name="" elementType="HTTPArgument">${bool('HTTPArgument.always_encode',false)}${prop('Argument.value',request.body)}${prop('Argument.metadata','=')}</elementProp>`;
     const timeoutMs=timeout===undefined && scenario.timeout===undefined ? undefined : Math.floor(durationMs(timeout ?? scenario.timeout));
     const props = `<elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments">${arg}</collectionProp></elementProp>`
+      + upload + (form ? prop('HTTPSampler.contentEncoding','UTF-8') : '')
       + (request.body === undefined ? '' : bool('HTTPSampler.postBodyRaw',true))
       + prop('HTTPSampler.domain',restore(url.hostname)) + prop('HTTPSampler.port',url.port) + prop('HTTPSampler.protocol',url.protocol.slice(0,-1))
       + prop('HTTPSampler.path',restore(url.pathname + url.search)) + prop('HTTPSampler.method',request.method)

@@ -2,8 +2,35 @@ import {longOption} from '../cli-options.js';
 import { hostedUsage, runHostedCommand } from './hosted-cli.js';
 import {previewInference,sendInference} from './inference-plugin.js';
 import {displayNames} from '../display-names.js';
+import { resultFilter } from './result-filter.js';
+import type { ResultFilter } from '../results.js';
 import { AssistantService } from './service.js';
 import { previewProviderRequest, sendProviderRequest, type ProviderOptions } from './provider.js';
+
+const selections = {
+  '--scenario-id':'scenarioId', '--scenario-ref':'scenarioRef', '--executor':'executor', '--label':'label',
+  '--step-label':'stepLabel', '--tier':'sampleKind', '--sample-kind':'sampleKind',
+  '--filter':'outcome', '--outcome':'outcome', '--exclude-failed-transactions':'outcome',
+  '--from-ms':'fromMs', '--to-ms':'toMs',
+} as const satisfies Record<string,keyof ResultFilter>;
+
+function selection(values:Record<string,string>): ResultFilter {
+  const filter:Record<string,unknown> = {};
+  for (const [option,field] of Object.entries(selections)) {
+    const value = values[option];
+    if (value === undefined) continue;
+    if (!values['--results']) throw Error(option+' requires --results PATH');
+    if (field in filter) throw Error('Repeated result selection for '+field);
+    if (field === 'fromMs' || field === 'toMs') {
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value)%1000)
+        throw Error(option+' requires nonnegative epoch milliseconds aligned to a whole second');
+      filter[field] = Number(value);
+    } else filter[field] = option === '--exclude-failed-transactions' ? 'passed' : value;
+  }
+  const parsed = resultFilter.safeParse(filter);
+  if (!parsed.success) throw Error('Choose --tier transaction|step|request and --filter all|passed|failed_error_code|failed_assertion');
+  return parsed.data;
+}
 
 type IO = {stdout?: (text:string)=>void; stderr?: (text:string)=>void; signal?:AbortSignal; env?:NodeJS.ProcessEnv};
 /** Scriptable entrypoint; outbound requests are always preceded by a digest-bound preview. */
@@ -15,21 +42,30 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
     if (operation === 'hosted') return await runHostedCommand(args,out,io.env ?? process.env,io.signal);
     if (!operation || longOption(operation) === '--help') {
       out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH [--include-result-summary]] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--plugin PACKAGE --provider namespace:id] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
+      out('Result selection: [--tier transaction|step|request] [--filter all|passed|failed_error_code|failed_assertion] [--scenario-id ID] [--scenario-ref NAME] [--executor NAME] [--label LABEL] [--step-label LABEL] [--from-ms INCLUSIVE] [--to-ms EXCLUSIVE]\n');
       out('Usage: miniperf assistant freeze --file PATH [--output DIR --revision SHA256 --apply --confirm]\n');
       out(hostedUsage);
       return 0;
     }
     if (!['author','diagnose','explain','freeze'].includes(operation)) throw new Error('Unknown assistant operation');
-    const flags = new Set(['--send','--apply','--confirm','--include-result-summary']);
+    const flags = new Set(['--send','--apply','--confirm','--include-result-summary','--exclude-failed-transactions']);
     const allowed = operation==='freeze'
       ? new Set(['--file','--output','--revision','--apply','--confirm'])
-      : new Set(['--plugin','--provider','--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--context','--mode','--approve-digest','--api-key-env',...flags]);
+      : new Set(['--plugin','--provider','--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--context','--mode','--approve-digest','--api-key-env',...Object.keys(selections),...flags]);
     const values:Record<string,string> = {};
     for (let i=0;i<args.length;i++) {
-      const key=longOption(args[i]!);
+      const arg=longOption(args[i]!);
+      const eq=arg.indexOf('=');
+      const key=eq < 0 ? arg : arg.slice(0,eq);
       if (!allowed.has(key) || key in values) throw new Error(`Unknown or repeated assistant option ${key}`);
-      if (flags.has(key)) values[key]='true';
-      else { const value=args[++i]; if (value === undefined || value.startsWith('--')) throw new Error(`Missing value for ${key}`); values[key]=value; }
+      if (flags.has(key)) {
+        if (eq >= 0) throw Error(key+' takes no value');
+        values[key]='true';
+      } else {
+        const value=eq < 0 ? args[++i] : arg.slice(eq+1);
+        if (value === undefined || (eq < 0 && value.startsWith('--'))) throw Error('Missing value for '+key);
+        values[key]=value;
+      }
     }
     const service = await AssistantService.create(workspace,{allowWrites:values['--apply']==='true'});
     if(operation==='freeze'){
@@ -45,13 +81,14 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       }
       return 0;
     }
+    const filter = selection(values);
     const includeSummary = values['--include-result-summary'] === 'true';
     if (includeSummary && (!values['--results'] || !values['--endpoint'] || operation === 'author')) {
       throw new Error('--include-result-summary requires diagnose or explain, --results and an explicit provider');
     }
     let summaryContext: string | undefined;
     if (values['--results']) {
-      const report = await service.results(values['--results'], {}, includeSummary);
+      const report = await service.results(values['--results'], filter, includeSummary);
       if ('providerSummary' in report) summaryContext = JSON.stringify(report.providerSummary);
       const result = {evidence:report.evidence, summary:report.summary, explanation:report.explanation};
       out(`${JSON.stringify({operation,results:result})}\n`);

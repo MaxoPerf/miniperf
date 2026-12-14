@@ -1,0 +1,27 @@
+[
+  {
+    "id": "journey-project",
+    "version": "1.10.0",
+    "value": {
+      "version": 1,
+      "browser": {
+        "name": "chrome"
+      },
+      "scenarios": {
+        "library": {
+          "steps": [
+            {
+              "go": "http://127.0.0.1:41417/forest"
+            },
+            {
+              "ai": {
+                "mode": "runtime",
+                "instruction": "Ensure page shows a picture of a book with a forest cover"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

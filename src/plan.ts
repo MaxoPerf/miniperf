@@ -77,8 +77,12 @@ export function compilePlan(config: ObjectConfig, findScript?:FindScript): RunPl
   }
   const provisioning = config.provisioning ?? 'local';
   if (typeof provisioning !== 'string') throw new Error('provisioning must name a provider');
-  const provider=modules[provisioning];
-  const localRun=isObject(provider) && typeof provider.class==='string' ? builtinClasses[provider.class]==='local' : provisioning==='local';
+  // Select load semantics by implementation, but index provider maps by the authored alias.
+  const implementation=(id:string)=>{
+    const entry=modules[id];
+    return isObject(entry) && typeof entry.class==='string' ? builtinClasses[entry.class] : builtinClasses[id] ?? id;
+  };
+  const localRun=implementation(provisioning)==='local';
   const raw = config.execution;
   const executions = (Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).map((input, index): ExecutionPlan => {
     const entry = mapping(input, `execution[${index}]`);
@@ -91,7 +95,8 @@ export function compilePlan(config: ObjectConfig, findScript?:FindScript): RunPl
       if(Object.hasOwn(byProvider,provisioning) && byProvider[provisioning]===null) throw new Error('concurrency must be a positive integer');
       runtime.concurrency=Object.hasOwn(byProvider,provisioning) ? byProvider[provisioning] : undefined;
     }
-    if(localRun && (executor==='gatling' || executor==='jmeter') && isObject(runtime.throughput)) {
+    const engine=implementation(executor);
+    if(localRun && (engine==='gatling' || engine==='jmeter') && isObject(runtime.throughput)) {
       const rates=runtime.throughput;
       if(!Object.hasOwn(rates,provisioning) || rates[provisioning]==null) throw new Error(`Missing throughput for ${provisioning}`);
       runtime.throughput=rates[provisioning];

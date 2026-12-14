@@ -7,8 +7,8 @@ import { z } from 'zod';
 import { CliArgumentError } from './arguments.js';
 import { registerPluginTools } from './mcp-plugins.js';
 import { AssistantService } from './assistant/service.js';
+import { resultFilter as filter } from './assistant/result-filter.js';
 
-const filter = z.object({scenarioId:z.string().optional(),scenarioRef:z.string().optional(),executor:z.string().optional(),label:z.string().optional(),sampleKind:z.enum(['transaction','step','request']).optional(),stepLabel:z.string().optional(),outcome:z.enum(['all','passed','failed_error_code','failed_assertion']).optional(),fromMs:z.number().int().optional(),toMs:z.number().int().optional()}).strict();
 const text = (value:unknown) => ({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 const wrap = async (fn:()=>Promise<unknown>) => { try { return text(await fn()); } catch (error) { return {isError:true,...text({error:error instanceof Error ? error.message : 'Operation failed'})}; } };
 interface McpOptions {workspace:string; cloud?:CloudScope; allowFreeCheck?:string; allowCloudCancel?:boolean; allowWrites?:boolean; allowEvidenceDetails?:boolean; allowLocalRun?:string; httpAi?:{origin:string;model:string}; allowBrowserDebug?:string; browserScripts?:readonly string[]; debugAI?:{origin:string;model:string}; plugins?:readonly string[]}

@@ -52,6 +52,33 @@ test('plain output identifies combined executors and matches interactive tail la
   assert.equal(plainSummary(aggregate,'all'),'all transactions 100, known failures 2, p95 10 ms, p99 800 ms');
 });
 
+test('compact, wide and plain activity distinguish rare outcomes from zero and total failure',async()=>{
+  const {ResultAggregator}=await import('../dist/results.js');
+  const {plainActivity,plainSummary}=await import('../dist/terminal/plain.js');
+  const {renderTerminal}=await import('../dist/terminal/index.js');
+  for(const [passed,failed,rate] of [
+    [100,1,'0.99'],[1,2,'66.67'],[9999,1,'0.01'],[1,9999,'99.99'],
+    [10000,1,'<0.01'],[1,10000,'>99.99'],[100000,1,'<0.01'],[1,100000,'>99.99'],
+  ]) {
+    const aggregator=new ResultAggregator();
+    for(const [count,outcome,timestamp] of [[failed,'failed_assertion',1],[passed,'passed',2]]) {
+      const row={schema_version:1,source_kind:'kpi',timestamp,scenario_id:'cart',executor:'fixture',label:'pay',
+        sample_kind:'transaction',count,sum_rt_ms:count*40,sumsq_rt_ms:count*1600,min_rt_ms:40,max_rt_ms:40,rt_hist:{40:count}};
+      aggregator.addHistoricalRows([{...row,outcome:'all'},{...row,outcome}]);
+    }
+    const expected=rate+'% failures';
+    assert.ok(plainSummary(aggregator,'all').includes('transactions '+(passed+failed)+', known failures '+failed+','));
+    const plain=plainActivity(aggregator,'all');
+    assert.ok(plain.includes(expected),plain);
+    assert.ok(plain.includes(passed+' passed, 0 failed'),plain);
+    for(const [width,height] of [[80,24],[160,48]]) {
+      const frame=renderTerminal({status:'saved',filter:'all',aggregator},width,height);
+      assert.ok(frame.includes(expected),frame);
+      assert.ok(frame.includes((passed+failed)+' samples'),frame);
+    }
+  }
+});
+
 test('live, final and saved console summaries keep every observer independent of registration order',async t=>{
   const {ResultAggregator}=await import('../dist/results.js');
   const {attachPlainTerminal,plainActivity}=await import('../dist/terminal/plain.js');

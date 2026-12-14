@@ -4,6 +4,16 @@ function average(summary:ResultSummary|undefined):string {
   return summary?.avgRtSeconds==null ? 'avg unavailable' : 'avg '+summary.avgRtSeconds.toFixed(3)+' s';
 }
 
+function failureRate({count,knownFailures,unknownVerdicts}:ResultSummary):string {
+  if(unknownVerdicts)return 'failure rate unavailable';
+  if(!knownFailures)return '0% failures';
+  if(knownFailures===count)return '100% failures';
+  // Reserve 0% and 100% for exact outcomes, even at very high volumes.
+  const rate=100*knownFailures/count;
+  const percent=rate<0.01 ? '<0.01' : rate>99.99 ? '>99.99' : Number(rate.toFixed(2));
+  return percent+'% failures';
+}
+
 /** A read-only view over the same snapshots used by the terminal percentiles.
  * Never overwrite state buckets or infer a pass from missing outcome data. */
 export function activity(aggregate:ResultAggregator,latest:number|undefined,current:ResultSummary|undefined,whole:ResultSummary){
@@ -12,7 +22,5 @@ export function activity(aggregate:ResultAggregator,latest:number|undefined,curr
   const unknown=current?.unknownVerdicts ? ', '+current.unknownVerdicts+' unknown' : '';
   const recent=current?.selectionUnavailable ? 'unavailable' :
     users+', '+(current?.outcomes.passed??0)+' passed, '+(current?.knownFailures??0)+' failed'+unknown+', '+average(current);
-  const failures=whole.unknownVerdicts ? 'failure rate unavailable' :
-    (whole.count ? Math.floor(100*whole.knownFailures/whole.count) : 0)+'% failures';
-  return {recent,total:whole.selectionUnavailable ? 'unavailable' : average(whole)+', '+failures};
+  return {recent,total:whole.selectionUnavailable ? 'unavailable' : average(whole)+', '+failureRate(whole)};
 }

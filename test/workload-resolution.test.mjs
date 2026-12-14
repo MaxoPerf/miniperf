@@ -40,3 +40,34 @@ test('native JMX iteration changes affect enabled main loops and preserve inner,
   for(const untouched of [setup,disabled,nested]) assert.ok(changed.includes(untouched));
   assert.throws(()=>jmeterIterations(source.replaceAll('<ThreadGroup>','<PluginThreadGroup>').replaceAll('</ThreadGroup>','</PluginThreadGroup>'),3),/Unsupported thread group/);
 });
+
+test('local throughput selects the authored provisioning key for direct and aliased load engines',()=>{
+  const modules={
+    laptop:{class:'bzt.modules.provisioning.Local'},
+    pressure:{class:'bzt.modules.gatling.GatlingExecutor'},
+    transactions:{class:'bzt.modules.jmeter.JMeterExecutor'},
+  };
+  const names=['gatling','jmeter','pressure','transactions',modules.pressure.class,modules.transactions.class];
+  const cfg={provisioning:'laptop',modules,settings:{'default-executor':'pressure'},
+    execution:[...names,undefined].map(executor=>({executor,scenario:{},concurrency:{laptop:4,local:9},
+      throughput:{laptop:2,local:8,cloud:11}}))};
+  const original=structuredClone(cfg);
+  const plan=compilePlan(cfg);
+  assert.deepEqual(plan.executions.map(e=>e.executor),[...names,'pressure']);
+  for(const execution of plan.executions){
+    assert.equal(execution.settings.concurrency,4);
+    assert.equal(execution.settings.throughput,2,execution.executor);
+  }
+  assert.deepEqual(cfg,original);
+  for(const throughput of [{local:3},{laptop:null}])
+    assert.throws(()=>compilePlan({...cfg,execution:{scenario:{},throughput}}),/Missing throughput for laptop/);
+});
+
+test('throughput maps remain intact for other implementations, plugins and hosted plans',()=>{
+  const throughput={cloud:9};
+  const modules={jmeter:{class:'bzt.modules.k6.K6Executor'},gatling:{class:'bzt.modules.jmeter.RemoteJmeterExecutor'}};
+  const execution=['jmeter','gatling','custom:runner'].map(executor=>({executor,scenario:{},throughput}));
+  for(const row of compilePlan({modules,execution}).executions)assert.deepEqual(row.settings.throughput,throughput);
+  const hosted=compilePlan({provisioning:'cloud',execution});
+  for(const row of hosted.executions)assert.deepEqual(row.settings.throughput,throughput);
+});

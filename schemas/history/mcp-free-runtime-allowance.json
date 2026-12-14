@@ -1,0 +1,88 @@
+[
+  {
+    "id": "mcp-free-runtime-allowance-input",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "MCP client"
+    ],
+    "consumers": [
+      "local MCP server"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        }
+      },
+      "required": [
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-free-runtime-allowance-input:1.0.0"
+    },
+    "digest": "sha256:da994379e256c2613683dde000acb36950f7e47237f2ea7127b13359d6d2a9a2",
+    "changes": "Initial version of the opt-in local operator tool input."
+  },
+  {
+    "id": "mcp-free-runtime-allowance-output",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "local MCP server"
+    ],
+    "consumers": [
+      "MCP client"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "startsTest": {
+          "type": "boolean",
+          "const": false
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "available",
+            "exhausted"
+          ]
+        },
+        "freeRemaining": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "remaining": {
+          "type": "number",
+          "const": 30
+        },
+        "resetAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "startsTest",
+        "code",
+        "freeRemaining",
+        "remaining",
+        "resetAt"
+      ],
+      "additionalProperties": false,
+      "$id": "urn:miniperf:mcp-free-runtime-allowance-output:1.0.0"
+    },
+    "digest": "sha256:c6d674df4693b26e37d82e7fb4dc09c2362cb455647167b5afd8401e4de65c8d",
+    "changes": "Initial version of the opt-in local operator tool output."
+  }
+]

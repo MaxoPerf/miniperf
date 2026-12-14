@@ -177,3 +177,39 @@ test('exchange scrolling stops at the last full page and clamps on resize',t=>{
   assert.match(frame,/Response status: 503/);
   assert.match(frame,/payload line 23/);
 });
+
+test('detail wraps redacted labels and errors without splitting wide or combining graphemes',()=>{
+  const aggregator=new ResultAggregator();
+  const cluster='👩🏽‍💻界e\u0301🇯🇵';
+  const scenarioRef='x'.repeat(20)+'👩🏽‍💻'+cluster.repeat(15)+' end-name';
+  const message='\x1b[2J\u202e'+cluster.repeat(85)+' token=private-key end-error';
+  aggregator.add({...sample(10,'failed_error_code'),scenarioRef,error:{code:'503',message}});
+  const state={aggregator,status:'saved',filter:'all',detail:true};
+  for (const [columns,rows] of [[60,18],[80,24],[120,32],[160,48]]) {
+    const frames=[0,5,999].map(detailScroll=>renderTerminal({...state,detailScroll},columns,rows));
+    for (const frame of frames) {
+      assert.ok(frame.split('\n').length<=rows);
+      assert.match(frame,/Selected scenario \/ /);
+      assert.doesNotMatch(frame,/\x1b|\u202e|private-key/);
+      for(const line of frame.split('\n')) {
+        const cells=line.replaceAll('👩🏽‍💻','##').replaceAll('界','##').replaceAll('e\u0301','e').replaceAll('🇯🇵','##');
+        assert.doesNotMatch(cells,/[👩🏽‍💻🇯🇵\u0301]/u);
+        assert.ok([...cells].length<=columns,line);
+      }
+    }
+    const compact=frame=>frame.split('\n').map(line=>columns>=120?line.split(' | ').at(-1):line).join('');
+    assert.ok(compact(frames[0]).includes(scenarioRef));
+    assert.match(compact(frames.at(-1)),/end-error \(1\)/);
+    assert.ok(compact(renderTerminal({...state,detail:false,explain:true},columns,rows)).includes(scenarioRef));
+  }
+});
+
+test('sensitive values are masked before detail wrapping even at a row boundary',()=>{
+  const aggregator=new ResultAggregator();
+  aggregator.add({...sample(10,'failed_error_code'),scenarioRef:'token=hidden-value',
+    error:{code:'503',message:'x'.repeat(62)+' Authorization: Bearer private-key'}});
+  for (const detail of [false,true]) {
+    const frame=renderTerminal({aggregator,status:'saved',filter:'all',detail},80,24);
+    assert.doesNotMatch(frame,/hidden-value|private|hidden|key/);
+  }
+});

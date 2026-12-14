@@ -176,9 +176,33 @@ The example returns the selected p95, budget and comparison in `structuredConten
 
 Writes are disabled unless the server is launched with `--allow-writes`. Applying a preview requires the same file, proposed content, base digest and preview ID, the client's explicit `confirmed` flag, and an MCP form elicitation accepted by the user. Clients without form elicitation cannot apply. The review digest binds the canonical primary path, its current bytes, the proposed bytes, and the paths and contents of the included files used by the proposal. Changing any reviewed input requires a fresh preview. The preview redacts sensitive lines and URLs, so inspect the actual proposed content independently before approving. The filesystem checks do not provide an OS-level sandbox against a concurrently malicious local process changing parent directories; run the server with the operating-system permissions appropriate to the workspace.
 
+### Explain a result window
+
 Press `a` in the live or saved terminal to explain the current result scope. The terminal, `assistant explain --results` and the MCP `results_explain` tool share the deterministic comparison. The returned `explanation` includes the selected, all-sample and passed-only counts and histogram p95 values, the difference in milliseconds, and available failure counts. Unavailable selections and p95 values are `null`. The terminal’s action requires no provider or network access.
 
 The scriptable built-in interface supports `miniperf assistant author`, `diagnose`, and `explain`. `--results PATH` reads a local KPI file. `author --file PATH` validates the existing project. `author --file PATH --content YAML` prints a validated preview; a separate invocation requires `--apply --confirm --base-digest DIGEST` and the same proposed content to apply it. No traffic is generated.
+
+For example, compare the failed assertions on a checkout request with all outcomes and successful requests in the same minute. Replace the scenario name, label and timestamps with values from your KPI file.
+
+```sh
+miniperf assistant explain --results artifacts/maxoperf-kpis.ldjson \
+  --tier request --filter failed_assertion --scenario-ref checkout --label 'Submit order' \
+  --from-ms 1700000000000 --to-ms 1700000060000
+```
+
+The same selection works with `diagnose`. Options combine by intersection. Check `results.evidence.filter` in the local JSON output to see the equivalent MCP `results_explain` filter. Only the outcome changes between `explanation.selected`, `explanation.all` and `explanation.passed`.
+
+| CLI option | MCP filter field | Selection |
+| --- | --- | --- |
+| `--tier` or `--sample-kind` | `sampleKind` | `transaction` (default), `request` or `step` |
+| `--filter` or `--outcome` | `outcome` | `all` (default), `passed`, `failed_assertion` or `failed_error_code` |
+| `--scenario-id`, `--scenario-ref` | `scenarioId`, `scenarioRef` | Exact scenario ID and reference, respectively |
+| `--executor`, `--label`, `--step-label` | `executor`, `label`, `stepLabel` | Exact matches, including case |
+| `--from-ms`, `--to-ms` | `fromMs`, `toMs` | Include the start and exclude the end. Use nonnegative epoch milliseconds divisible by 1000. Omit either bound to leave that side open. |
+
+Use each field once. `--exclude-failed-transactions` is shorthand for `--filter passed`. Both `-tier=request` and `--tier request` work. Use `--label=--example` for a label that starts with two dashes.
+
+### Review a provider request
 
 Select a provider with `--endpoint`, `--model` and `--prompt`. Use a loopback endpoint for `--mode local` or HTTPS for `--mode byo`. For example, to review a request to your own endpoint, set `MODEL_URL` to its base URL including the API version and `MODEL_NAME` to a model it serves.
 
@@ -196,7 +220,7 @@ miniperf "${request[@]}" --send --approve-digest "$REVIEWED_DIGEST"
 
 Changing the endpoint or payload requires a new digest. The client reads an OpenAI-compatible chat completion stream, stops at the first `[DONE]` marker and closes the connection. A stream that stalls or ends without that marker fails. Discard partial text after cancellation or failure. MiniPerf makes no automatic provider substitution.
 
-To ask the model about a specific KPI artifact, combine `diagnose` or `explain` with `--results PATH --include-result-summary` and an explicit provider. The preview shows the exact outbound message. The summary contains the transaction sample count, nonzero failure categories and counts, and p95/p99 in milliseconds. An unavailable breakdown or timing is `null`. The generated summary excludes paths, scenario names, sample labels, free-text errors and raw evidence. The preview also shows any context supplied with `--context`. Omitting `--include-result-summary` keeps the KPI data out of the provider request.
+To ask the model about a specific KPI artifact, combine `diagnose` or `explain` with `--results PATH --include-result-summary` and an explicit provider. The preview shows the exact outbound message. The summary contains the selected sample count, nonzero failure categories and counts, and p95/p99 in milliseconds. An unavailable count, breakdown or timing is `null`. The generated summary excludes paths, scenario names, sample labels, free-text errors and raw evidence. The preview also shows any context supplied with `--context`. Omitting `--include-result-summary` keeps the KPI data out of the provider request.
 
 ```sh
 miniperf assistant diagnose --results artifacts/maxoperf-kpis.ldjson --include-result-summary \
