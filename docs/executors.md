@@ -51,7 +51,7 @@ On Linux, interrupting a running JMeter workload requests native shutdown so a h
 | `grinder` | Jython script with an instrumented Test | Native data log records durations and counts errors. An error count alone leaves its cause unknown. |
 | `selenium` | Native suite discovery, explicit runner or generated Chrome journey | Native case reports for scripts and measured request transactions for generated journeys. The generated Chrome capture can associate a failed HTTP exchange with its transaction. |
 | `playwright` | Playwright Test project running Chromium | The JSON report carries final attempt status and measured steps. With Playwright Test 1.59.1, a single browser context can supply the first main-navigation HTTP status, connect time, latency and total response bytes. A browserless case supplies only its verdict code (200 or 500) to response-code criteria. Unavailable measurements stay absent. A case, a step and an HTTP exchange describe different populations. |
-| `apiritif` | Python test or [generated HTTP scenario](apiritif-expressions.md) | Authored tests use pytest JUnit XML. Generated requests use Apiritif’s iteration verdicts and timers. |
+| `apiritif` | Python test file, directory or [generated HTTP scenario](apiritif-expressions.md) | Authored tests use pytest JUnit XML. Generated requests use Apiritif’s iteration verdicts and timers. |
 | `pytest` | Python test file with pass, assertion failure, skip and setup failure | JUnit XML describes each case. Missing duration remains unavailable. |
 | `junit` | Java sources, compiled classes or JAR | Native JUnit XML reports per iteration. |
 | `testng` | Java sources, prepared test classes or JAR | MiniPerf’s TestNG listener saves a TSV under `testng-*/` in a separate artifacts directory. The direct TestNG command for prepared classes uses JUnit XML. |
@@ -86,6 +86,34 @@ actions:
 ```
 
 You can combine `{by: css, value: ".plan"}` and older `{id: tier}` entries. Reads and assertions keep the first attached match, even if its text is wrong. When multiple targets are listed, clicks and typing skip hidden or disabled controls. A dispatched click is never repeated. A negative wait requires all alternatives to clear the condition. Keep shadow paths separate from ordinary alternatives.
+
+## Capture the viewport after a fallback click
+
+On a local test page with a cart button, try the ID first and a CSS selector second. Replace the URL with your page and save this as `cart.yaml`. Run `miniperf cart.yaml` with Chrome, ChromeDriver, pytest and Selenium installed.
+
+```yaml
+execution:
+  - executor: selenium
+    scenario: cart
+modules:
+  selenium:
+    headless: true
+scenarios:
+  cart:
+    browser: Chrome
+    requests:
+      - label: Open cart
+        url: http://localhost:8080/books  # Your test page.
+        actions:
+          - type: click
+            locators:  # First ready match wins. Only one click is sent.
+              - {id: cart}
+              - {css: "button.cart"}
+          - screenshot(cart.png)  # Capture before the assertion.
+          - assertTitle(Cart)
+```
+
+Look for `cart.png` under `selenium-screenshots-*` in the run artifacts. Use `screenshot` for an automatic name. Choose unique PNG filenames without directories. An assertion stops the remaining actions in its transaction. Set `skipOnFailure: true` on the scenario to skip later transactions as well. Screenshots include visible page data. Use a test account and review captures before sharing.
 
 ## Run pytest with multiple workers
 

@@ -9,6 +9,7 @@ function isElementCommand(value:string): value is ElementCommand {
 }
 type BrowserAction =
   | PublishAction
+  | {kind:'screenshot'; name?:string}
   | {kind: 'go' | 'openWindow' | 'assertTitle' | 'hostAssertion' | 'scriptEval' | 'assertEval'; value: string}
   | {kind:'storeEval'; value:string;variable:string}
   | {kind:'editContent'; value:string;locators:Locator[]}
@@ -106,6 +107,14 @@ function fromFields(action: Record<string, unknown>, hostAction?: string): Brows
   const locators = action.shadow ? [{shadow: action.shadow}] : action.locators;
   if (isElementCommand(kind)) return {kind, locators: parseLocators(locators)};
   switch (kind) {
+    case 'screenshot': {
+      if (hostAction) return unsupported();
+      if (param == null || param === '') return {kind};
+      if (typeof param !== 'string' || !/^[a-z0-9_-][a-z0-9_.-]{0,119}\.png$/i.test(param)
+        || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(param))
+        throw new Error('Expected a fixed Selenium screenshot PNG file name');
+      return {kind, name:param};
+    }
     case 'go': return navigation(param);
     case 'asserttitle': return {kind: 'assertTitle', value: stringArgument(param)};
     case 'storetitle': return {kind: 'storeTitle', variable: destination(param)};
@@ -131,9 +140,10 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
   if (isObject(raw) && Object.hasOwn(raw, 'type')) return fromFields(raw, hostAction);
   const pair = typeof raw === 'string' ? [raw, undefined] : isObject(raw) && Object.keys(raw).length === 1 ? Object.entries(raw)[0] : [];
   if (typeof pair[0] !== 'string') return unsupported();
-  const match = /^(go|assertTitle|storeTitle|storeString|click|submit|doubleClick|contextClick|mouseDown|mouseUp|mouseMove|mouseOver|mouseOut|pauseFor|keys|type|assertText|assertValue|storeText|storeValue|select|waitFor)(?:By(ID|Name|CSS|XPath|LinkText|Shadow))?(?:\(([\s\S]*)\))?$/i.exec(pair[0]);
+  const match = /^(go|screenshot|assertTitle|storeTitle|storeString|click|submit|doubleClick|contextClick|mouseDown|mouseUp|mouseMove|mouseOver|mouseOut|pauseFor|keys|type|assertText|assertValue|storeText|storeValue|select|waitFor)(?:By(ID|Name|CSS|XPath|LinkText|Shadow))?(?:\(([\s\S]*)\))?$/i.exec(pair[0]);
   if (!match) return unsupported();
   const [, type, by, inner = ''] = match;
+  if (type.toLowerCase() === 'screenshot' && (by || (inner && pair[1] != null))) return unsupported();
   const argument = unquote(inner);
   if (by) {
     if (!argument) return unsupported();
@@ -145,7 +155,7 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
     return fromFields({type, locators: [{[by.toLowerCase()]: argument}], ...(pair[1] !== undefined && !isElementCommand(type.toLowerCase()) && {param: pair[1]})});
   }
   if (type.toLowerCase() === 'storestring') return fromFields({type, param: pair[1], value: argument});
-  return fromFields({type, param: pair[1] ?? argument});
+  return fromFields({type, param: pair[1] ?? argument}, hostAction);
 }
 
 export function seleniumScenario(scenario: Record<string, unknown>, hostAction?: string, moduleMarkers?: unknown) {
@@ -166,6 +176,7 @@ export function seleniumScenario(scenario: Record<string, unknown>, hostAction?:
   const stop = scenario['skip-on-failure'];
   if (stop !== undefined && typeof stop !== 'boolean' && typeof stop !== 'string') throw new Error('Invalid Selenium skip-on-failure option');
   const stopAfterFailure = stop === true || (typeof stop === 'string' && stop.trim().toLowerCase() === 'true');
+  const screenshots = new Set<string>();
   const transactions = (scenario.requests as unknown[]).map((request, index) => {
     if (typeof request === 'string') return {label: request, actions: [navigation(request)]};
     const actions: BrowserAction[] = [];
@@ -175,7 +186,15 @@ export function seleniumScenario(scenario: Record<string, unknown>, hostAction?:
     if (request.url !== undefined) actions.push(navigation(request.url));
     if (request.actions !== undefined) {
       if (!Array.isArray(request.actions)) throw new Error('Selenium actions must be a list');
-      for (const action of request.actions) actions.push(parseAction(action, hostAction));
+      for (const raw of request.actions) {
+        const action = parseAction(raw, hostAction);
+        if (action.kind === 'screenshot' && action.name) {
+          const key = action.name.toLowerCase();
+          if (screenshots.has(key)) throw new Error('Duplicate Selenium screenshot name');
+          screenshots.add(key);
+        }
+        actions.push(action);
+      }
     }
     if (!request.url && !request.actions) throw new Error('Empty Selenium request');
     return {label: String(request.label ?? request.url ?? 'None'), actions};

@@ -114,7 +114,6 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
       return seleniumFeederRun(sources, options, Number(load.concurrency ?? 1), Number(load.iterations ?? 1),
         async (feederRow,ctx) => functionalExecutors.selenium.create({...execution, scenario, [seleniumRow]:feederRow, settings:{...load,concurrency:1,iterations:1}},ctx));
     }
-    if (executor === 'apiritif' && !generated && !(execution.scenario.script as string).endsWith('.py')) throw new Error(`${executor} currently supports Python pytest scripts only`);
     const settings = execution.moduleSettings ?? {};
     if (settings.command !== undefined && typeof settings.command !== 'string') throw new Error('command must be a string');
     if (settings.command !== undefined && settings.path !== undefined && isFunctionalTool(executor)) throw new Error('Specify either command or path for the functional executor');
@@ -154,6 +153,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     return {
       async prepare(context) {
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
+        if (executor === 'apiritif' && !generated && !script.endsWith('.py') && !(await stat(script)).isDirectory())
+          throw new Error('Apiritif requires a Python pytest script or directory');
         if (executor === 'newman') {
           newmanArgs = await newmanOptions(execution.scenario,load.iterations,cwd,dir);
           await prepareNewmanReporter(dir,execution.captureErrorBodies !== false);
@@ -217,7 +218,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             if (usesPublisher) publishEnvironment = {MINIPERF_SELENIUM_PUBLISH_ENDPOINT:typeof execution.publishUrl === 'string' ? execution.publishUrl : ''};
             const publisherCommand=usesPublisher ? [process.execPath,fileURLToPath(new URL('./functional/selenium-publisher-worker.js',import.meta.url))] : undefined;
             const templateVariables = Object.keys(journey.variables).filter(key => !Object.hasOwn(execution[seleniumRow]?.variables ?? {}, key));
-            const payload = JSON.stringify(JSON.stringify({...journey, templateVariables, variables:{...journey.variables,...execution[seleniumRow]?.variables}, feederIteration:execution[seleniumRow]?.iteration, publisherCommand, scenarioName:execution.scenarioName ?? scenarioId, transactionPath:seleniumTransactions.path, chromeBinary:settings.chromeBinary ?? null, driverPath:driverPath ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
+            const payload = JSON.stringify(JSON.stringify({...journey, screenshotRoot:execution.artifactsDir, templateVariables, variables:{...journey.variables,...execution[seleniumRow]?.variables}, feederIteration:execution[seleniumRow]?.iteration, publisherCommand, scenarioName:execution.scenarioName ?? scenarioId, transactionPath:seleniumTransactions.path, chromeBinary:settings.chromeBinary ?? null, driverPath:driverPath ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
             await writeFile(script, seleniumScript(payload));
           } else {
             apiritifRun = await prepareApiritif(dir, execution.scenario, Number(load.concurrency ?? 1), Number(load.iterations ?? 1));

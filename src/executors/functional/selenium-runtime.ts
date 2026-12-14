@@ -144,7 +144,39 @@ POINTER_COMMANDS = {'doubleclick': 'double_click', 'contextclick': 'context_clic
                     'mousemove': 'move_to_element', 'mouseover': 'move_to_element',
                     'mouseout': 'move_to_element_with_offset'}
 
-def run_actions(driver, actions, variables, timeout, host_assert, start_values, initial_names):
+def save_screenshot(driver, root, name):
+    import tempfile
+    import uuid
+    if not name:
+        name = 'screenshot-' + uuid.uuid4().hex + '.png'
+    if not root or not os.path.isdir(root) or os.path.islink(root):
+        raise RuntimeError('Selenium screenshot requires a private artifact directory')
+    try:
+        if not re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]{0,119}\.[Pp][Nn][Gg]', name):
+            raise ValueError()
+        data = driver.get_screenshot_as_png()
+        if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+            raise ValueError()
+        # Keep names literal and each worker in its own mode-0700 directory.
+        folder = getattr(driver, '_miniperf_screenshots', None)
+        if folder is None:
+            folder = driver._miniperf_screenshots = tempfile.mkdtemp(prefix='selenium-screenshots-', dir=root)
+        if os.path.islink(folder) or os.path.realpath(folder) != os.path.join(os.path.realpath(root), os.path.basename(folder)):
+            raise ValueError()
+        def exclusive(path, flags):
+            if os.open not in os.supports_dir_fd:
+                return os.open(path, flags, 0o600)
+            directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                return os.open(name, flags, 0o600, dir_fd=directory)
+            finally:
+                os.close(directory)
+        with open(os.path.join(folder, name), 'xb', opener=exclusive) as stream:
+            stream.write(data)
+    except Exception:
+        raise RuntimeError('Cannot save Selenium screenshot') from None
+
+def run_actions(driver, actions, variables, timeout, host_assert, start_values, initial_names, screenshot_root=None):
     for action in actions:
         kind = action['kind']
         if kind == 'testData':
@@ -157,7 +189,9 @@ def run_actions(driver, actions, variables, timeout, host_assert, start_values, 
             continue
         encode = js_value if kind in ('scriptEval','storeEval','assertEval') else html_value if kind == 'editContent' else str
         value = resolve_variables(action['value'], variables, encode) if 'value' in action else None
-        if kind == 'pauseFor':
+        if kind == 'screenshot':
+            save_screenshot(driver, screenshot_root, action.get('name'))
+        elif kind == 'pauseFor':
             time.sleep(action['seconds'])
         elif kind == 'reset':
             for name in action['names']:
@@ -312,7 +346,7 @@ def run_journey(driver, config, host_assert, capture):
             try:
                 if markers:
                     markers.send('start', markers.start_fields(label))
-                run_actions(driver, transaction['actions'], variables, config['timeout'], host_assert, start_values, initial_names)
+                run_actions(driver, transaction['actions'], variables, config['timeout'], host_assert, start_values, initial_names, config.get('screenshotRoot'))
             except Exception as failure:
                 if private and not (isinstance(failure,KeyError) and str(failure.args[0]).startswith('MAXOPERF_RUNTIME__')):
                     failure = AssertionError('Selenium assertion failed') if isinstance(failure,AssertionError) else RuntimeError('Selenium action failed')

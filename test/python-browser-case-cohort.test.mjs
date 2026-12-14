@@ -81,11 +81,13 @@ for (const executor of Object.keys(commands)) {
     const release = name => { respond(name,held.get(name)); held.delete(name); };
     const ctx = {signal:new AbortController().signal,emit:async e => events.push(e),reportFailure(){},registerControl:c => {controls=c;}};
     const config = {...scope,projectDir:dir,scenario:{script:'test_suite.py'},moduleSettings:{command,caseIsolation:true}};
-    const module = await functionalExecutors[executor].create(config,ctx);
+    let module;
     let revision=0;
     const apply = target => controls.apply({...scope,kind:'concurrency',target,revision:++revision,
       previousRevision:revision-1,correlationId:'target-'+revision,deadlineMs:15000},ctx.signal);
     try {
+      // Some callers create the lifecycle before the suite exists.
+      module = await functionalExecutors[executor].create(config,ctx);
       await writeFile(join(dir,'test_suite.py'),suite(executor,'http://127.0.0.1:'+server.address().port+'/case'));
       await module.prepare(ctx);
       await module.startup(ctx);
@@ -135,7 +137,7 @@ for (const executor of Object.keys(commands)) {
     } finally {
       hold=false;
       for (const [name,res] of held) respond(name,res);
-      await module.shutdown(ctx); await module.postProcess(ctx);
+      await module?.shutdown(ctx); await module?.postProcess(ctx);
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve)); await rm(dir,{recursive:true,force:true});
     }
@@ -274,4 +276,29 @@ def test_original(request):
       } finally { await runner.shutdown(ctx); await runner.postProcess(ctx); }
     }
   } finally { await rm(dir,{recursive:true,force:true}); }
+});
+
+test('authored Apiritif directory runs nested Python modules and ignores non-test files', {
+  skip:!commands.apiritif,timeout:30000,
+},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'apiritif-directory-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const suite=await mkdtemp(join(dir,'cases-'));
+  const nested=await mkdtemp(join(suite,'nested-'));
+  await writeFile(join(suite,'test_cart.py'),'import apiritif\ndef test_cart(): pass\n');
+  await writeFile(join(nested,'test_book.py'),'import apiritif\ndef test_book(): pass\n');
+  await writeFile(join(suite,'notes.txt'),'not an executable');
+  const events=[];
+  const ctx={signal:t.signal,emit:async e=>events.push(e),reportFailure(){}};
+  const module=await functionalExecutors.apiritif.create({...scope,projectDir:dir,scenario:{script:suite},moduleSettings:{command:commands.apiritif}},ctx);
+  try {
+    await module.prepare(ctx);
+    await module.startup(ctx);
+    await until(()=>module.check(ctx));
+  } finally {await module.shutdown(ctx);await module.postProcess(ctx);}
+  const cases=events.filter(e=>e.kind==='functional-case');
+  assert.equal(cases.length,2);
+  assert.ok(cases.every(e=>e.executor==='apiritif' && e.status==='passed'));
+  assert.ok(cases.some(e=>e.label.includes('test_cart')));
+  assert.ok(cases.some(e=>e.label.includes('test_book')));
 });

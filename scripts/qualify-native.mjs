@@ -11,6 +11,7 @@ if (process.arch === 'x64') paths.push('MINIPERF_TEST_SELENIUM_PYTEST','MINIPERF
 paths.push('MINIPERF_REAL_BRIDGE_PYTHON','MINIPERF_TEST_JAVA','MINIPERF_TEST_FIREFOX','MINIPERF_TEST_GECKODRIVER');
 const lanes = [
   {file:'test/import-apiritif.test.mjs',pattern:'^imports real Apiritif',min:1},
+  {file:'test/mocha-case-cohort.test.mjs',min:4},
   {file:'test/import-mocha.test.mjs',pattern:'^real Mocha whole-suite',min:1},
   {file:'test/import-robot.test.mjs',pattern:'^real Robot schema',min:1},
   {file:'test/functional-native.test.mjs',pattern:'^native (JUnit|TestNG)',min:2,supportedJdk:true},
@@ -64,7 +65,7 @@ const lanes = [
   {file:'test/apiritif-sessions.test.mjs',min:5},
   {file:'test/apiritif-assertions.test.mjs',min:6},
   {file:'test/apiritif-expressions.test.mjs',min:3},
-  {file:'test/python-browser-case-cohort.test.mjs',pattern:process.arch === 'x64' ? undefined : '^(apiritif |admission rejects)',min:process.arch === 'x64' ? 6 : 3},
+  {file:'test/python-browser-case-cohort.test.mjs',pattern:process.arch === 'x64' ? undefined : '^(apiritif |authored Apiritif |admission rejects)',min:process.arch === 'x64' ? 7 : 4},
   {file:'test/functional-playwright.test.mjs',min:3},
   {file:'test/playwright-options.test.mjs',min:4},
   {file:'test/playwright-reporting.test.mjs',min:2},
@@ -84,6 +85,12 @@ if (process.arch === 'x64') lanes.push(
   {file:'test/selenium-transactions.test.mjs',min:2},
   {file:'test/selenium-markers.test.mjs',min:4},
   {file:'test/selenium-feeders.test.mjs',min:2},
+  {file:'test/selenium-native-fallback.test.mjs',min:3},
+  {file:'test/selenium-screenshot.test.mjs',min:3},
+  {file:'test/selenium-docs.test.mjs',min:1},
+  {file:'test/selenium-shadow.test.mjs',min:2},
+  {file:'test/selenium-patch-values.test.mjs',min:2},
+  {file:'test/selenium-publisher.test.mjs',min:2},
 );
 try {
   if (process.platform !== 'linux' || !['x64','arm64'].includes(process.arch)) throw new Error('Native qualification currently supports Linux x64 and arm64 profiles only');

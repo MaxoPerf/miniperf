@@ -7,7 +7,13 @@ export type SeleniumRunner = typeof explicit[number] | 'playwright';
 export const seleniumRunnerSettings = Symbol('Selenium delegate module settings');
 
 async function scriptTypes(script: string, signal?: AbortSignal): Promise<Set<string>> {
-  const stat = await lstat(script);
+  // The host can materialize Python suites between create() and prepare().
+  // Keep discovery for existing paths, including directories named *.py.
+  const stat = await lstat(script).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' && extname(script) === '.py') return undefined;
+    throw error;
+  });
+  if (!stat) return new Set(['.py']);
   if (stat.isFile()) return new Set([extname(script).toLowerCase()]);
   if (!stat.isDirectory()) throw Error('Selenium script must be a regular file or directory');
 
