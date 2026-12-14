@@ -466,8 +466,14 @@ For `application/x-www-form-urlencoded`, use `extract: {order: {form: orderId}}`
 
 Read `replayFormats` in `miniperf://capabilities` or run `miniperf inspect --formats --json`. Choose a matching reader for the original file. Provide `dataFormat` for explicit readers and check the snapshot limits. Run the loader offline, inspect the correct sample tier and retain the original verdict. Inspect the external report and project revision before requesting upload. Missing measurements stay unavailable.
 
-For multiple completed worker files from one scenario, choose `dataFormat: manifest-v1` with a project-relative JSON `dataFile`. Check `replayFormats.manifest.formats` for the installed readers. The 17 snapshot formats can mix with `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. Require individual timestamped samples. Import aggregate LDJSON and Phantom separately. Omit patterns, sidecars, `tail` and nested manifests.
+For multiple completed worker files from one scenario, choose `dataFormat: manifest-v1` with a project-relative JSON `dataFile`. Check `replayFormats.manifest.formats` for the installed readers. The 17 snapshot formats can mix with `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. Require individual timestamped samples. Import aggregate LDJSON and Phantom separately. Omit scenario-level `dataFilePattern`, sidecars, `tail` and nested manifests.
 
-Set `version: 1` and a `shards` array of 1–64 unique `worker` IDs with `file` paths relative to the index. Set `format` per shard or inherit the index default. Allow up to 256 KiB for the index and a combined 16 MiB and 100,000 events for worker files. Add `offsetMs` only for known clock differences. Check for copied reports before replay. Distinct workers with identical contents both count. Inspect each sample tier separately.
+Set `version: 1` and a `shards` array with 1–64 unique `worker` IDs. Set `format` per worker or inherit the index default. Choose exactly one index-relative source per worker.
+
+- `"file": "report.csv"` for one complete report.
+- `"files": ["part-1.csv", "part-2.csv"]` for raw segments in listed order.
+- `"pattern": "nested/part-*.csv"` for ASCII lexical order. Check for gaps before importing. If expected names are known, list them in `files` so missing parts stop the import. Use `*` only in the filename. Match visible names using only `[A-Za-z0-9._-]`. Scan limit is 4,096 entries per directory.
+
+Segments join byte for byte, even mid-record. Keep one header and avoid overlaps. MiniPerf does no deduplication. Limit the index to 256 KiB and all workers combined to 256 segments, 16 MiB and 100,000 events. Add `offsetMs` only for known clock differences. Inspect each sample tier separately.
 
 When a run must use only installed tools and verified local caches, set `MINIPERF_DISABLE_DOWNLOADS=1`. Missing or corrupt dependencies stop preparation. This does not block traffic from the workload itself.

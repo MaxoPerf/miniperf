@@ -1,4 +1,4 @@
-import {readShards,maxWorkers,maxManifestBytes,maxShardBytes} from './import-shards.js';
+import {readShards,maxWorkers,maxParts,maxDirectoryEntries,sources,maxManifestBytes,maxShardBytes} from './import-shards.js';
 import {importSiege} from './import-siege.js';
 import {importSelenium} from './import-selenium.js';
 import {importRobot} from './import-robot.js';
@@ -59,7 +59,7 @@ type CompletedReader=(format:string,data:Buffer,ctx:LifecycleContext)=>Promise<v
 export function replayFormats(){
   return {
     detected:Object.keys(detectedReaders),
-    manifest:{format:'manifest-v1',maxWorkers,maxManifestBytes,maxBytes,maxEvents,formats:[...manifestFormats]},
+    manifest:{format:'manifest-v1',maxWorkers,maxParts,maxDirectoryEntries,sources:[...sources],maxManifestBytes,maxBytes,maxEvents,formats:[...manifestFormats]},
     explicit:['manifest-v1','functional-ldjson','phantom-phout',...nativeReportFormats],
     snapshots:{formats:[...nativeReportFormats],maxBytes,maxEvents},
   };

@@ -196,7 +196,7 @@ export async function runInspect(args:string[]):Promise<number> {
     const explicit=formats.explicit.filter(name=>!completed.has(name)&&name!==formats.manifest.format);
     console.log(plain?[
       'external-results-loader · dataFormat',
-      'manifest-v1 · up to '+formats.manifest.maxWorkers+' workers · '+formats.manifest.formats.length+' formats · declare each worker format',
+      'manifest-v1 · up to '+formats.manifest.maxWorkers+' workers · '+formats.manifest.formats.length+' formats\n  Worker input: '+formats.manifest.sources.join(' or ')+' (up to '+formats.manifest.maxParts+' total parts)',
       section('Detected automatically for a single file · also valid in a manifest',formats.detected.filter(member)),
       section('Specify explicitly · also valid in a manifest',explicit.filter(member)),
       section('Completed snapshots · also valid in a manifest · 16 MiB · 100,000 events',formats.snapshots.formats),

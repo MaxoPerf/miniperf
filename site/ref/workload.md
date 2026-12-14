@@ -162,11 +162,21 @@ Executions can overlap. Set `modules.local.sequential: true` for one active exec
 
 ## Replay completed worker reports
 
-Set `dataFormat: manifest-v1` and `dataFile` to a project-relative JSON index. Use `version: 1` and a `shards` array of 1–64 unique workers. Each entry supplies `worker`, a `file` relative to the index directory and a `format` unless inherited from the index. Optional `offsetMs` adds an integer clock correction of up to one day in either direction.
+Set `dataFormat: manifest-v1` and `dataFile` to a project-relative JSON index. Use `version: 1` and a `shards` array of 1–64 unique workers. Each entry requires a `worker` ID. Set `format` on each entry or provide a default on the index. Optional `offsetMs` adds an integer clock correction of up to one day in either direction.
+
+Each worker needs exactly one input relative to the index directory.
+
+| JSON field | Example | Read order |
+| --- | --- | --- |
+| `file` | `"east.csv"` | One completed report. |
+| `files` | `["start.csv","end.csv"]` | Nonempty list in the given order. |
+| `pattern` | `"nested/part-*.csv"` | ASCII lexical order. Use `*` only in the filename. Match visible names using `[A-Za-z0-9._-]`. A directory scan permits up to 4,096 entries. |
+
+Segments form one byte stream per worker and may split a record. MiniPerf neither inserts separators nor removes duplicate rows or headers. Include only one header per CSV stream. See [Replay a split report](guide-import-results.html#replay-a-split-report).
 
 Choose a format from `manifest.formats` in `miniperf inspect --formats --json`. These include all 17 native snapshot formats plus `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. See the [mixed JMeter and k6 example](guide-import-results.html#combine-jmeter-csv-and-k6-json).
 
-Use individual timestamped samples. Omit `tail`, `dataFilePattern`, sidecars and nested manifests. MiniPerf aggregate LDJSON and Phantom reports require separate imports. The index limit is 256 KiB. Worker files share limits of 16 MiB and 100,000 events.
+Use individual timestamped samples. Omit `tail`, `dataFilePattern`, sidecars and nested manifests. MiniPerf aggregate LDJSON and Phantom reports require separate imports. The index limit is 256 KiB. All workers share limits of 256 segments, 16 MiB and 100,000 events. Each file counts as one segment, including every pattern match.
 
 ## Load profiles by engine
 

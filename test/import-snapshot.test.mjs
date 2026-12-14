@@ -84,6 +84,7 @@ test('CLI and SDK agree on replay formats and reject unknown or mismatched forma
   const plain=(await run('--formats','--plain')).stdout;
   assert.equal(plain.match(/locust-requests/g)?.length,1);
   assert.match(plain,/manifest-v1 .*24 formats/);
+  assert.match(plain,/file or files or pattern .*256 total parts/);
   const [members,...single]=plain.split('Single file only');
   for(const name of formats.manifest.formats)assert.ok(members.includes(name),name);
   assert.ok(single.join('').includes('miniperf-ldjson'));

@@ -494,11 +494,21 @@ Replay uses the same bytes even if the file is replaced. Each check emits at mos
 
 ### Merge completed worker reports
 
-Set `dataFormat: manifest-v1` and point `dataFile` at a project-relative version 1 JSON index of at most 256 KiB. Each item in `shards` names a unique `worker` and a `file` under the index directory. Set `format` on each shard or inherit the index default. The 16 MiB and 100,000 event limits apply to the entire set of 1–64 worker files.
+Set `dataFormat: manifest-v1` and point `dataFile` at a project-relative JSON index with `version: 1`. Give each of the 1–64 entries in `shards` a unique `worker` ID. Set `format` per worker or inherit the index default. Choose exactly one source per worker, relative to the index directory.
 
-Choose `format` from `replayFormats().manifest.formats`. All 17 snapshot formats above work alongside `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. See [how to combine JMeter and k6](../site/guides/import-results.md#combine-jmeter-csv-and-k6-json). Use only completed files with individual timestamped samples. Omit patterns, sidecars, `tail` and nested manifests. Import MiniPerf aggregate LDJSON and Phantom files separately.
+| Source in the JSON entry | Read order |
+| --- | --- |
+| `"file": "report.csv"` | One complete report |
+| `"files": ["part-1.csv", "part-2.csv"]` | Segments in the listed order |
+| `"pattern": "nested/part-*.csv"` | Matches in ASCII lexical order. Pad numbers so `part-02.csv` precedes `part-10.csv`. |
 
-MiniPerf adds each optional `offsetMs` to the recorded clock before merging. Ties follow manifest order and then file order. Each event carries `workerId` and retains any original reader ID as `nativeWorkerId`. Saved totals combine workers by scenario, label and sample tier. Inspect requests and transactions separately when mixing formats. Only include disjoint measurements. A copied file under a different worker counts again.
+MiniPerf joins each worker’s raw bytes before parsing, even if a split falls inside a record. It adds no separators and removes no duplicates. Include the CSV header only once. Give independently generated reports separate worker IDs.
+
+Use `*` only in the filename. Patterns match visible names containing only `[A-Za-z0-9._-]`. MiniPerf scans at most 4,096 entries per directory. The index may be up to 256 KiB. Across all workers, use at most 256 segments, 16 MiB and 100,000 events.
+
+Choose `format` from `replayFormats().manifest.formats`. All 17 snapshot formats above work alongside `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. See [how to combine JMeter and k6](../site/guides/import-results.md#combine-jmeter-csv-and-k6-json). Use only completed files with individual timestamped samples. Omit scenario-level `dataFilePattern`, sidecars, `tail` and nested manifests. Import MiniPerf aggregate LDJSON and Phantom files separately.
+
+MiniPerf adds each optional `offsetMs` to the recorded clock before merging. Ties follow manifest order and then file order. Each event carries `workerId` and retains any original reader ID as `nativeWorkerId`. Saved totals combine workers by scenario, label and sample tier. Inspect requests and transactions separately when mixing formats. A copied file under a different worker counts again.
 
 ### Review before sharing
 

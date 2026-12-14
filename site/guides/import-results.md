@@ -241,10 +241,50 @@ Expect two requests and zero failures. MiniPerf adds each clock offset before so
 
 - List 1–64 unique workers. Each shard needs a `format`, either its own or the top-level default. MiniPerf never guesses a shard’s format.
 - Choose one of the 17 snapshot formats above, `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` or `functional-ldjson`. Check `manifest.formats` in `miniperf inspect --formats --json` for the installed list.
-- Use finished files with individual timestamped samples. Import MiniPerf aggregate LDJSON and Phantom files separately. Omit nested manifests, patterns, sidecars and `tail`.
+- Use finished files with individual timestamped samples. Import MiniPerf aggregate LDJSON and Phantom files separately. Omit nested manifests, sidecars, `tail` and execution-level `dataFilePattern`. A worker can use `pattern` inside the index.
 - Set `offsetMs` or `offset-ms` to an integer from −86,400,000 to 86,400,000. Omit it for a synchronized clock.
 - Use regular files that stay unchanged during replay. Keep the manifest inside the project and shards inside the manifest directory. Symlinks, path escapes, repeated paths and hard links to the same file are rejected. Distinct workers may submit identical bytes in separate files.
-- Keep the manifest within 256 KiB. All worker files together must fit within 16 MiB and 100,000 events.
+- Keep the manifest within 256 KiB. All workers together can have up to 256 file segments, 16 MiB of data and 100,000 events.
+
+## Replay a split report
+
+Choose exactly one input per worker. Use `file` for one complete report, `files` for parts in the order you list them, or `pattern` when filenames determine the order. The paths start in the directory containing the JSON index.
+
+Run this example in a fresh directory. East has one file. West splits a CSV row in the middle of the word `Checkout`. North stores its header and data in numbered files.
+
+```bash
+mkdir nested
+header='timeStamp,elapsed,label,responseCode,success'
+printf '%s\n' "$header" '1710000000000,40,Checkout,200,true' > east.csv
+printf '%s\n%s' "$header" '1710000000100,50,Check' > west-start.csv
+printf '%s\n' 'out,200,true' > west-end.csv
+printf '%s\n' "$header" > nested/part-01.csv
+printf '%s\n' '1710000000200,60,Checkout,200,true' > nested/part-02.csv
+
+cat > split.json <<'DATA'
+{"version":1,"format":"jmeter-csv","shards":[
+  {"worker":"east","file":"east.csv"},
+  {"worker":"west","files":["west-start.csv","west-end.csv"]},
+  {"worker":"north","pattern":"nested/part-*.csv"}
+]}
+DATA
+cat > split.yaml <<'YAML'
+settings:
+  artifactsDir: split-results
+execution:
+  - executor: external-results-loader
+    dataFormat: manifest-v1
+    dataFile: split.json  # Each worker contributes one report.
+YAML
+miniperf -n -q split.yaml &&
+miniperf inspect split-results --tier=transaction --plain
+```
+
+Expect three transactions, zero failures and p95 of 60 ms. MiniPerf joins each worker’s raw bytes before parsing. It inserts no newlines, removes no repeated headers and counts duplicate samples. Include the CSV header only once per worker.
+
+If you know which parts to expect, list them in `files`. MiniPerf stops if a listed part is missing. A pattern can match `part-01.csv` and `part-03.csv` without detecting that `part-02.csv` was already missing when the scan began.
+
+Use `*` only in the filename. Patterns skip hidden names and must match at least one file. A matching name containing anything outside ASCII letters, digits, dots, underscores and hyphens stops the import. Matches sort in ASCII order, so pad numbers with zeros to keep `part-02.csv` before `part-10.csv`. Keep each scanned directory within 4,096 entries, including unrelated files.
 
 ## Combine JMeter CSV and k6 JSON
 
