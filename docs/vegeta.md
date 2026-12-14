@@ -34,6 +34,8 @@ Check the reported source. An explicit `path`, `MINIPERF_VEGETA_PATH` or Vegeta 
 
 ## Read the results
 
+The final summary for this test reports two samples on the request tier. When a run includes transactions, MiniPerf summarizes those first and keeps individual requests available for inspection.
+
 With Vegeta 12.13.0, each native result contributes one timed request. HTTP responses carry their measured status. A transport failure carries its error verdict and a null HTTP status. Vegeta supplies the request method and URL, response headers, and response bytes. Its result has no request headers or request body.
 
 Set `settings.captureErrorBodies: true` to retain examples of failed requests. The shared evidence store redacts sensitive headers, query strings and text, stores binary prefixes in base64 and limits retained payloads to 64 KiB. It keeps first, last and recent examples per measured error group. The adapter stages generated targets and the native result file in a private temporary directory and removes them when the run finishes or fails. With capture disabled, Vegeta receives `-max-body=0`.

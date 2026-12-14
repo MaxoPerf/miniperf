@@ -23,6 +23,7 @@ const lanes = [
   {file:'test/native-tools.test.mjs',min:3},
   {file:'test/native-vegeta-tools.test.mjs',min:3},
   {file:'test/vegeta-prewarm.test.mjs',min:1},
+  {file:'test/final-stats-tiers.test.mjs',min:4},
   {file:'test/install-aliases.test.mjs',min:5},
   {file:'test/functional-prewarm.test.mjs',min:4},
   {file:'test/cloud-upload.test.mjs',pattern:'^cloud CLI hands native JMeter',min:2},

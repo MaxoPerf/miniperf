@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Reporter, SampleEvent } from '@maxoperf/miniperf-sdk';
 import type { BuiltinOptions } from '../services.js';
-import type { ResultAggregator, ResultSummary } from '../results.js';
+import type { ResultAggregator, ResultSummary, SampleKind } from '../results.js';
 import type { CloudFinalReport } from './hosted.js';
 import { parseCsvRows } from '../csv.js';
 import { shareableText } from '../artifacts.js';
@@ -43,22 +43,32 @@ interface Stats {
   labels: Row[];
   duration: number | null;
   cloud?: CloudFinalReport;
+  tier?: SampleKind;
 }
 
-function localRow(label: string, results: ResultAggregator, levels:readonly number[]): Row {
-  const data = results.snapshot(label ? {label} : {});
+function localRow(label: string, results: ResultAggregator, levels:readonly number[], sampleKind: SampleKind): Row {
+  const data = results.snapshot({sampleKind, label:label || undefined});
   return {
     ...data,
-    concurrency: results.reportConcurrency(data,label),
-    label,
+    concurrency: sampleKind === 'transaction' ? results.reportConcurrency(data,label) : data.concurrency,
+    label: sampleKind === 'transaction' ? label : shareableText(label),
     passed: data.outcomes.passed,
-    messages: [...new Set(data.errors.map((e) => e.message))],
+    messages: [...new Set(data.errors.map((e) => sampleKind === 'transaction' ? e.message : shareableText(e.message)))],
     percentiles: histogramPercentiles(data.rtHist,levels),
   };
 }
 
 function summaries(results: ResultAggregator, levels:readonly number[]): Stats {
-  const { scenarios, observedSeconds } = results.scopeIndex('transaction');
+  // Choose one population before ramp exclusions. Never substitute child
+  // requests for transactions that were recorded but filtered out.
+  let tier: SampleKind = 'transaction';
+  let index = results.scopeIndex(tier);
+  for (const fallback of ['request', 'step'] as const) {
+    if (index.observedSeconds.length) break;
+    tier = fallback;
+    index = results.scopeIndex(tier);
+  }
+  const { scenarios, observedSeconds } = index;
   const labels = new Set<string>();
   for (const scenario of scenarios.values())
     for (const label of scenario.labels) {
@@ -66,10 +76,10 @@ function summaries(results: ResultAggregator, levels:readonly number[]): Stats {
     }
   const named = [...labels]
     .sort()
-    .map((label) => localRow(label,results,levels))
+    .map((label) => localRow(label,results,levels,tier))
     .filter((row) => row.count);
   const duration = observedSeconds.length ? (observedSeconds.at(-1)! - observedSeconds[0]!) / 1000 : null;
-  return { summary: localRow('',results,levels), labels: named, duration };
+  return { tier, summary: localRow('',results,levels,tier), labels: named, duration };
 }
 const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
@@ -301,15 +311,16 @@ export function createFinalStats(spec: Record<string, unknown>, options: Builtin
       const stats = cloud ? cloudStats(cloud) : summaries(options.results,options.percentiles ?? defaultPercentiles);
       const { summary, labels } = stats;
       if (!cloud && !summary?.count) {
-        options.output('No samples recorded');
+        options.output(stats.duration === null ? 'No samples recorded' : 'No samples matched the reporting window');
         return;
       }
       if (spec.summary !== false && summary?.count) {
+        const tier = stats.tier && stats.tier !== 'transaction' ? ` (${stats.tier} tier)` : '';
         const rate = ((summary.knownFailures * 100) / summary.count).toFixed(2);
         options.output(
           summary.unknownVerdicts
-            ? `Samples count: ${summary.count}, ${summary.knownFailures} known failures, ${summary.unknownVerdicts} verdict${summary.unknownVerdicts === 1 ? '' : 's'} unavailable`
-            : `Samples count: ${summary.count}, ${rate}% failures`,
+            ? `Samples count: ${summary.count}, ${summary.knownFailures} known failures, ${summary.unknownVerdicts} verdict${summary.unknownVerdicts === 1 ? '' : 's'} unavailable${tier}`
+            : `Samples count: ${summary.count}, ${rate}% failures${tier}`,
         );
       } else if (spec.summary !== false && cloud) options.output('Cloud total unavailable');
       if (spec.percentiles !== false && summary) {
