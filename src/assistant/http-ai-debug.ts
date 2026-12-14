@@ -60,7 +60,7 @@ export function httpAiPlan(file:{path:string;text:string},allowedOrigin:string){
         if(!/^\/[a-zA-Z0-9_./-]*$/.test(new URL(url).pathname))throw Error();
         const target={url:checked.url,status};
         targets.push({...target,maxDecisions:0});
-        return {request:{...target,followRedirects:false,...(!driver&&{cookies:false})}};
+        return {request:{...target,followRedirects:false,cookies:false}};
       }
       if(!targets.length)throw Error();
       const text=typeof s.ai==='string'?s.ai:s.ai.instruction;

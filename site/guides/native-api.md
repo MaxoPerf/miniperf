@@ -41,7 +41,7 @@ execution:
     iterations: 3        # Six requests and up to six AI decisions.
 ```
 
-Start the bookstore and local model described below and install the chosen engine. Review the plan before allowing generated code to run.
+Start the bookstore and local model described below and install the chosen engine. Confirm that the first line names the selected engine before allowing generated code to run. In JSON output, check `scenarios[0].driver`.
 
 ```sh
 miniperf plan books.yaml --explain
@@ -54,7 +54,7 @@ The driver runs the HTTP requests. Model calls produce separate AI receipts. The
 
 For a managed run, replace the loopback target with an authorized URL reachable from the worker. Compile again, test that version locally and inspect `miniperf project pack books.yaml --json` before upload. The worker must support the requested driver and have an approved runtime AI binding. A different or missing assignment stops the run before traffic.
 
-Use one HTTP scenario with fixed users and iterations, literal requests, redirects disabled and at least one runtime assertion. Keep users × iterations × assertions at or below 30. Omit tunnels, hooks and external variables. Omit `driver` to use the built-in HTTP runner, or use the following export workflow on the original `api.yaml` to edit the generated scripts.
+Use one HTTP scenario with fixed users and iterations, literal requests, redirects disabled and at least one runtime assertion. Keep users × iterations × assertions at or below 30. To prevent a response cookie from reaching a later request, set `cookies: false` on every request. Partial isolation fails validation. Omit tunnels, hooks and external variables. Omit `driver` to use the built-in HTTP runner, or use the following export workflow on the original `api.yaml` to edit the generated scripts.
 
 ## Check the cost before sending traffic
 

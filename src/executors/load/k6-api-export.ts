@@ -97,7 +97,7 @@ export default function () {
     if (step.extract) metadata.miniperf_portable_v1 = 'extract:' + exec.scenario.iterationInTest + ':' + step.id;
     try {` : ''}
     const response = ${send}, {
-      redirects: 0,${headerOption}
+      redirects: 0,${plan.isolateCookies?' jar: new http.CookieJar(),':''}${headerOption}
       tags,
       responseCallback: http.expectedStatuses(step.status),
       responseType: step.checks.length || step.extract ? 'text' : 'none',

@@ -62,7 +62,7 @@ async function fixture(t){
       command:process.execPath,cwd:workspace,stderr:'pipe',
       args:[resolve('dist/cli.js'),'mcp','--workspace',workspace,'--allow-local-run',target,
         ...(ai?['--allow-http-ai',provider,model]:[])],
-      env:{PATH:process.env.PATH,HOME:workspace,
+      env:{PATH:process.env.PATH,HOME:workspace,TMPDIR:workspace,
         ...Object.fromEntries(Object.entries(process.env).filter(([key])=>
           /^MINIPERF_(K6_PATH|LOCUST_PATH|JMETER_PATH|GATLING_(PROJECT|PATH|JAVA_HOME|MAVEN_REPOSITORY))$|^JAVA_HOME$/.test(key))),OPENAI_API_KEY:'private-api-key',MAXOPERF_TOKEN:'private-token',
         MAXOPERF_ACCOUNT_ID:'private-account'}
@@ -212,13 +212,14 @@ for(const driver of ['k6','jmeter','locust','gatling']){
   test('MCP runs reviewed local HTTP AI assertions on '+driver,
     {skip:posix.skip||!available,timeout:90000},async t=>{
       const {connect,reviews,requests,evaluations,get,project,save}=await fixture(t);
-      const doc=project(get(),check(first),check(second));
+      const doc=project(get(),check(first),get('/pickup',{cookies:false}),check(second));
       doc.execution[0].driver=driver;
       await save(doc);
       const {report}=await connect();
-      assert.deepEqual(await report(),{schemaVersion,passed:true,requests:1,decisions:2,failedAssertions:0});
+      assert.deepEqual(await report(),{schemaVersion,passed:true,requests:2,decisions:2,failedAssertions:0});
       assert.ok(reviews[0].includes('Launch generated '+driver+' code'));
-      assert.equal(requests.length,1);
+      assert.deepEqual(requests.map(r=>r.url),['/order','/pickup']);
+      assert.ok(requests.every(r=>!r.headers.cookie));
       assert.equal(evaluations.length,2);
       assert.doesNotMatch(JSON.stringify({requests,evaluations,reviews}),privateData);
     });

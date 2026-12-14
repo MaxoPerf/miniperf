@@ -126,7 +126,7 @@ class Journey(HttpUser):
             completed += 1
 
     def run_steps(self, iteration):${correlated ? '\n        variables = {}' : ''}
-        for step in plan["steps"]:
+        for step in plan["steps"]:${plan.isolateCookies?'\n            self.client.cookies.clear()':''}
             with self.client.request(step["method"], step["url"], name=step["id"],${correlated ? `
                                      params=query(step.get("query", {}), variables),` : ''}${payload}
                                      allow_redirects=False, catch_response=True, timeout=30) as response:

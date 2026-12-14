@@ -131,3 +131,17 @@ test('native projection refuses unsupported journey semantics instead of strippi
     assert.throws(()=>nativeProjection(bundle));
   }
 });
+
+test('cookie isolation applies to every native runtime request or fails before export',async t=>{
+  const prepare=await fixture(t);
+  const isolated={request:{...get.request,cookies:false}};
+  const frozen=await prepare(source([isolated,check,isolated,check]));
+  assert.equal(apiNativePlan(nativeProjection(frozen)).isolateCookies,true);
+  for(const steps of [[get,isolated,check],[isolated,get,check]]){
+    const bundle=await prepare(source(steps));
+    assert.throws(()=>nativeProjection(bundle),/cookies: false/);
+  }
+  const doc=source([isolated]);
+  delete doc.execution[0].driver;
+  assert.throws(()=>apiNativePlan(stringify(doc)),/runtime assertion/);
+});

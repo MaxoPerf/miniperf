@@ -33,7 +33,7 @@ export function gatlingApiExport(plan:ReturnType<typeof apiNativePlan>,timeoutMs
       if(!Number.isInteger(status)||status<100||status>599)throw Error('Invalid Gatling HTTP status');
       const checks=ids.length?', '+literal(assertions.map(a=>a.id).join(',')):'';
       const bindings=correlate?', '+literal(JSON.stringify({extract,query})):'';
-      return `    flow = flow.exec(request(${literal(id)}, ${literal(method)}, ${literal(url)}, ${status}${content}${checks}${bindings}));`;
+      return `    flow = flow${plan.isolateCookies?'.exec(flushCookieJar())':''}.exec(request(${literal(id)}, ${literal(method)}, ${literal(url)}, ${status}${content}${checks}${bindings}));`;
     });
     parts.push(`  private static ChainBuilder part${parts.length}(ChainBuilder flow) {
 ${lines.join('\n')}

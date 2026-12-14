@@ -16,6 +16,7 @@ export type ResponseSelector={header:string}|{location:string}|{form:string}|{te
 
 export interface ApiNativePlan {
   scenario:string;
+  isolateCookies?:boolean;
   users:number;
   iterations:number;
   steps:Array<{
@@ -154,7 +155,7 @@ function correlation(spec:Fields,url:string,where:string,origins:Map<string,stri
 
 function request(value:unknown,where:string,origins:Map<string,string>,...defaults:unknown[]) {
   const spec=fields(value,where);
-  only(spec,['method','url','status','followRedirects','extract-jsonpath','extract','params','query','headers','body','json'],where);
+  only(spec,['method','url','status','cookies','followRedirects','extract-jsonpath','extract','params','query','headers','body','json'],where);
   if(spec.followRedirects!==undefined&&spec.followRedirects!==false)
     throw Error(where+'.followRedirects must be false. Native API exports check the direct response.');
   const {method='GET',url,status}=spec;
@@ -231,6 +232,7 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
   if(!actions.length||actions.length>10000)throw Error('API plan requires 1–10000 steps');
   if(!Number.isSafeInteger(users*iterations*actions.length))
     throw Error('Total step count must be a safe integer');
+  let isolated=0;
   const steps:ApiNativePlan['steps']=[];
   const ids=new Set<string>();
   const origins=new Map<string,string>();
@@ -247,8 +249,15 @@ export function apiNativePlan(yaml:string):ApiNativePlan {
       latest.assertions.push({id,instruction:assertion(step,where)});
     }else{
       only(step,['id','request'],where);
+      const cookies=fields(step.request,where+'.request').cookies;
+      if(cookies!==undefined){
+        if(cookies!==false)throw Error(where+'.request.cookies must be false when specified');
+        isolated++;
+      }
       steps.push({id,...request(step.request,where+'.request',origins,project.headers,source.headers),assertions:[]});
     }
   }
-  return {scenario,users,iterations,steps};
+  if(isolated&&(isolated!==steps.length||!steps.some(s=>s.assertions.length)))
+    throw Error('Native cookie isolation requires cookies: false on every request and a runtime assertion');
+  return {scenario,users,iterations,steps,...(isolated&&{isolateCookies:true})};
 }

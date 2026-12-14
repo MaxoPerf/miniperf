@@ -294,7 +294,7 @@ export async function journeyCommand(command:string,args:string[]) {
       (s.iterations===null?'':' × '+quantity(s.iterations,'iteration'))+
       (s.rampMs?' · ramp '+s.rampMs+' ms':'')+
       (s.durationMs?' · duration '+s.durationMs+' ms':'')+
-      (s.arrivalRate?' · '+s.arrivalRate+' starts/s':'')+' · '+(http?'HTTP journey':s.browsers.join(', ')));
+      (s.arrivalRate?' · '+s.arrivalRate+' starts/s':'')+' · '+(http?'HTTP journey'+(s.driver?' · '+s.driver:''):s.browsers.join(', ')));
       if(s.coordination) console.log('  Shared state · use one managed worker or an explicit SDK coordinator across partitions');
       if(s.tunnels?.length) console.log('  Required tunnels · '+s.tunnels.join(', '));
       const estimate=s.runtimeAI??estimates[index];
