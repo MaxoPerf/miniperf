@@ -1,9 +1,11 @@
-import {monitorChunks} from './monitor-response.js';
+import {monitorChunks,monitorJson} from './monitor-response.js';
 import { setTimeout as pause } from 'node:timers/promises';
 import { durationMs, isObject } from '../plan.js';
 
 type Mapping = Record<string, unknown>;
 type Window = { from: number; to: number };
+const apmTimeoutMs = 15000;
+const pollIntervalMs = 300;
 const datadogSites = ['datadoghq.com', 'datadoghq.eu', 'us3.datadoghq.com', 'us5.datadoghq.com', 'ap1.datadoghq.com', 'ddog-gov.com'];
 
 // Errors outside this class (including fetch, JSON and abort reasons) may contain private data.
@@ -122,7 +124,7 @@ function transport(signal: AbortSignal) {
       check(remaining >= 0, 'APM response size limit exceeded');
       content += decoder.decode(chunk, { stream: true });
     }
-    return complete(JSON.parse(content + decoder.decode()));
+    return complete(monitorJson(content + decoder.decode()));
   };
 }
 type Request = ReturnType<typeof transport>;
@@ -250,7 +252,8 @@ function dqlRecords(result: Mapping, add: Add) {
     check(Array.isArray(notifications));
     for (const note of notifications) {
       const { severity, notificationType } = object(note);
-      check(severity !== 'ERROR' && !(severity === 'WARNING' && /LIMIT|PARTIAL|TRUNCAT/.test(String(notificationType))),
+      const warning = severity === 'WARN' || severity === 'WARNING';
+      check(severity !== 'ERROR' && !(warning && /LIMIT|PARTIAL|TRUNCAT/.test(String(notificationType))),
         'Partial Dynatrace DQL response');
     }
   }
@@ -284,12 +287,18 @@ async function dql(request: Request, add: Add, base: string, query: string, { fr
   const headers = { Authorization: 'Bearer ' + token };
   let body = await request(url + ':execute', headers, {
     query, defaultTimeframeStart: new Date(from).toISOString(), defaultTimeframeEnd: new Date(to).toISOString(),
-    requestTimeoutMilliseconds: 7500, maxResultRecords: 100,
+    requestTimeoutMilliseconds: apmTimeoutMs / 2, maxResultRecords: 100,
   }, true);
+  // QueryExecuteResponse issues the token. QueryPollResponse can report
+  // progress and preview records without echoing it, even across many polls.
+  let tokenId = body.requestToken;
+  let polls = 0;
   while (body.state === 'RUNNING' || body.state === 'NOT_STARTED') {
-    const id = text(body.requestToken, 8192, 'DQL request token');
-    await pause(300, undefined, { signal });
+    check(++polls <= apmTimeoutMs / pollIntervalMs, 'APM query timed out');
+    const id = text(tokenId, 8192, 'DQL request token');
+    await pause(pollIntervalMs, undefined, { signal });
     body = await request(url + ':poll?request-token=' + encodeURIComponent(id), headers, undefined, true);
+    if (body.requestToken !== undefined) tokenId = body.requestToken;
   }
   check(body.state === 'SUCCEEDED', 'Dynatrace DQL query failed');
   dqlRecords(complete(body.result), add);
@@ -298,7 +307,7 @@ async function dql(request: Request, add: Add, base: string, query: string, { fr
 export function apmSource(kind: string, config: Mapping): (signal: AbortSignal) => Promise<number> {
   const settings = options(kind, config);
   return async signal => {
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(apmTimeoutMs)]);
     try {
       deadline.throwIfAborted();
       const request = transport(deadline);

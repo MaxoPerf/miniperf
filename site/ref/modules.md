@@ -121,7 +121,7 @@ Each requires `query` (up to 8,192 characters) and `queryKeyEnv`. Use a provider
 | Source | Settings | Protocol |
 | --- | --- | --- |
 | `datadog` | `apiKeyEnv` names the API key. `queryKeyEnv` names the application key. Sites are `datadoghq.com` (default), `datadoghq.eu`, `us3.datadoghq.com`, `us5.datadoghq.com`, `ap1.datadoghq.com` and `ddog-gov.com`. | Metrics v1 `/api/v1/query`. Include tags and grouping in the query, for example `max:queue.lag{queue:orders} by {host}`. |
-| `dynatrace` | Provide the environment ID as `site` or set `endpoint`. For a classic token use a metric selector and optional `entitySelector`. | Classic Metrics v2, 1m resolution, up to 20 pages. A platform token starting with `dt0s16.` selects DQL on the apps host. Supply a time series query with filters in DQL. Omit `entitySelector`, `from:`, `to:` and `timeframe:`. MiniPerf polls pending queries every 300ms with a 100-record limit. |
+| `dynatrace` | Provide the environment ID as `site` or set `endpoint`. For a classic token use a metric selector and optional `entitySelector`. | Classic Metrics v2, 1m resolution, up to 20 pages. A platform token starting with `dt0s16.` selects DQL on the apps host. Supply a time series query with filters in DQL. Omit `entitySelector`, `from:`, `to:` and `timeframe:`. MiniPerf polls pending queries every 300ms for up to 50 polls within the shared deadline. It ignores intermediate records and rejects truncation. Limit the final result to 100 records. |
 | `newRelic` | `site` is `US` (default) or `EU`. Supply `accountId` as a positive integer or digit string up to 2147483647 and a New Relic user key via `queryKeyEnv`. | NerdGraph NRQL. Omit `SINCE` and `UNTIL`. MiniPerf adds the poll window and defaults to `TIMESERIES 1 minute`. Facets, numeric selections and percentile fields can produce multiple series. The CLI grant uses `new-relic`. |
 
 #### Local and SSH commands
@@ -131,7 +131,7 @@ Both sources require POSIX and a trusted `command` array of 1–128 strings, up 
 | Source | Configuration and behavior |
 | --- | --- |
 | `command` | Absolute executable path or a command name on `/usr/bin:/bin`. Runs locally without shell expansion, in `/` with `LC_ALL=C`, the fixed PATH and no inherited application variables. |
-| `ssh` | Requires `host`, `user`, an absolute local `knownHosts` file and an absolute remote executable. `port` defaults to 22. Supply an absolute local `identity` file or use the agent socket in `SSH_AUTH_SOCK`. MiniPerf invokes `/usr/bin/ssh` in batch mode with strict host key checks and no forwarding. The remote POSIX login shell must support the quoted arguments and `/usr/bin/timeout`. Connections can be reused with a 15s idle limit. No SSH config, bastion or local fallback. |
+| `ssh` | Requires `host`, `user`, an absolute local `knownHosts` file and an absolute remote executable. `port` defaults to 22. Supply an absolute local `identity` file or use the agent socket in `SSH_AUTH_SOCK`. MiniPerf invokes `/usr/bin/ssh` in batch mode with strict host key checks and no forwarding. The remote host needs a POSIX login shell, `/bin/sh` and GNU `/usr/bin/timeout`. The client keeps the channel open so disconnection signals cancellation. The remote timeout also bounds a lost connection. Connections can be reused with a 15s idle limit. No SSH config, bastion or local fallback. |
 
 Return one finite number on standard output or set `field` to read one top-level numeric JSON property. Dots are literal. A nonzero exit, timeout, invalid result or more than 64 KiB of combined stdout and stderr invalidates the poll. Standard error never supplies a measurement.
 
@@ -142,11 +142,14 @@ Put `criteria` beside the source lists under the same `monitoring` service. Matc
 | Rule option | Meaning |
 | --- | --- |
 | `for` | Optional positive duration. Trigger only after consecutive matching observations span this time. A nonmatch or gap resets the pending duration. |
+| `grace` | Duration from the first valid sample, default 0s. Earlier readings do not enter the calculation. Required evidence and gap checks still apply. |
+| `window` and `reducer` | Supply both for a rolling calculation. The positive duration excludes the left boundary and includes the evaluation instant. Choose `min`, `max`, `mean` or a nearest-rank percentile `p1` through `p100`. A partial window counts. More than 4,096 observations per check in the window makes evidence unavailable. |
+| `when` | `always` checks each observation (default). `end` checks the last reading or the window ending at run completion. Recovery is possible before that point. Omit `for` and `policy: stop` with `end`. |
 | `maxGap` | Optional positive duration. A longer gap between observations or between the last sample and the end makes evidence unavailable. Leave headroom for poll time as well as the interval. |
 | `required` | Defaults to `true`. No samples, a failed collection, invalid or late samples or an excessive gap trigger the policy even without a threshold breach. `false` tolerates missing evidence while still checking observed values. |
 | `policy` | `fail` (default) finishes the workload and fails the verdict. `stop` requests an early stop and fails. `warn` emits a warning without failing the check. A triggered criterion stays triggered after recovery. A failing criterion gives CLI exit code 3. |
 
-The ten query and command sources report a gap on a failed poll and warn. Ordinary polling resumes at the next interval unless the run stops. A valid zero counts as evidence. Query windows and reducers operate within one poll. The `for` duration spans local observations across polls.
+The ten query and command sources report a gap on a failed poll and warn. Ordinary polling resumes at the next interval unless the run stops. A valid zero counts as evidence. A source reducer combines series within one poll. A criterion reducer combines observations across polls. JSON inputs with duplicate keys invalidate the poll. The `for` duration spans local observations across polls.
 
 ## Aggregation and pass criteria
 

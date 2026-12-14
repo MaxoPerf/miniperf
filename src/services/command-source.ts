@@ -1,3 +1,5 @@
+import { monitorJson } from './monitor-response.js';
+import { isObject } from '../plan.js';
 import { spawn } from 'node:child_process';
 import { existsSync, lstatSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -44,14 +46,8 @@ function measurement(bytes: Buffer, field?: string): number {
     if (field === undefined) {
       if (numeric.test(text) && Number.isFinite(Number(text))) return Number(text);
     } else {
-      const row = JSON.parse(text);
-      if (
-        row &&
-        typeof row === 'object' &&
-        !Array.isArray(row) &&
-        Object.hasOwn(row, field) &&
-        Number.isFinite(row[field])
-      )
+      const row = monitorJson(text);
+      if (isObject(row) && Object.hasOwn(row, field) && typeof row[field] === 'number' && Number.isFinite(row[field]))
         return row[field];
     }
   } catch {
@@ -61,20 +57,23 @@ function measurement(bytes: Buffer, field?: string): number {
 }
 
 // Never include native errors, stdout, stderr, argv or signal reasons in diagnostics.
-function execute(args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal, label: string): Promise<Buffer> {
+function execute(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  signal: AbortSignal,
+  label: string,
+  keepInput = false,
+): Promise<Buffer> {
   const cancelled = () => new DOMException(label + ' canceled', 'AbortError');
   const failed = () => Error(label + ' failed to start');
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(cancelled());
     let child;
     try {
-      child = spawn(args[0], args.slice(1), {
-        cwd: '/',
-        env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        shell: false,
-        detached: true,
-      });
+      const options = { cwd: '/', env, shell: false, detached: true };
+      child = keepInput
+        ? spawn(args[0], args.slice(1), options)
+        : spawn(args[0], args.slice(1), { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch {
       return reject(failed());
     }
@@ -92,6 +91,7 @@ function execute(args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal, la
     const stop = (error: Error) => {
       failure ??= error;
       killGroup();
+      child.stdin?.destroy();
       child.stdout.destroy();
       child.stderr.destroy();
     };
@@ -143,7 +143,6 @@ function sshSource(config: Record<string, unknown>, command: string[], timeoutMs
     '-F',
     '/dev/null',
     '-T',
-    '-n',
     '-oBatchMode=yes',
     '-oPreferredAuthentications=publickey',
     '-oStrictHostKeyChecking=yes',
@@ -163,10 +162,21 @@ function sshSource(config: Record<string, unknown>, command: string[], timeoutMs
     '-p',
     String(port),
   ];
-  // SSH transports a single string. Quote each argument for the POSIX login
-  // shell and bound the remote process even if the SSH client disconnects.
-  const quoted = command.map((arg) => "'" + arg.replaceAll("'", "'\\''") + "'").join(' ');
-  const remote = 'exec /usr/bin/timeout --kill-after=1s -- ' + timeoutMs / 1000 + 's ' + quoted;
+  // timeout gives this invocation its own process group and a hard deadline.
+  // Keep the SSH input channel open only for the watcher. EOF means the
+  // collector went away, even if the remote diagnostic has no output.
+  const watch = `exec 3<&0
+    (read -r unused <&3; kill -KILL 0) &
+    watcher=$!
+    "$@" </dev/null 3<&-
+    status=$?
+    kill "$watcher" 2>/dev/null
+    wait "$watcher" 2>/dev/null
+    exit "$status"`;
+  // The login shell receives one string. Only the fixed script is code. The
+  // diagnostic is supplied as individually quoted positional arguments.
+  const quoted = [watch, 'monitor', ...command].map((arg) => "'" + arg.replaceAll("'", "'\\''") + "'").join(' ');
+  const remote = `exec /usr/bin/timeout --signal=KILL -- ${timeoutMs / 1000}s /bin/sh -c ${quoted}`;
   let directory: string | undefined, credentials: string | undefined;
   const disconnect = async () => {
     if (!directory) return;
@@ -221,6 +231,7 @@ function sshSource(config: Record<string, unknown>, command: string[], timeoutMs
         env,
         signal,
         'SSH monitoring command',
+        true,
       );
     } catch (error) {
       await disconnect();

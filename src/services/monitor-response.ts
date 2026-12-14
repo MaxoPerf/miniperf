@@ -1,3 +1,12 @@
+import {parseStrictJson} from '../journey/strict-json.js';
+
+// Large range queries can exceed the default journey limit. The transport
+// separately bounds each body. Never silently overwrite a duplicate measurement.
+export function monitorJson(raw:string):unknown {
+  try {return parseStrictJson(raw, 262144);}
+  catch {throw new SyntaxError('Invalid monitoring response');}
+}
+
 /** Cancel a stalled response body directly. A fetch can already have fulfilled
  * once headers arrived, while the provider has yet to finish a single sample. */
 export async function* monitorChunks(body:ReadableStream<Uint8Array>,signal:AbortSignal){

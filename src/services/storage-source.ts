@@ -1,4 +1,4 @@
-import {monitorChunks} from './monitor-response.js';
+import {monitorChunks,monitorJson} from './monitor-response.js';
 import {z} from 'zod';
 import {parseCsvRows} from '../csv.js';
 import {durationMs, isObject} from '../plan.js';
@@ -122,15 +122,20 @@ function elasticPoll(c:z.infer<typeof elastic>,base:string,window:number){
     const values=row.sample.values;
     check(isObject(values));
     const [key,...other]=Object.keys(values);
-    check(!other.length && /^\d+(?:\.\d+)?$/.test(key) && Number(key)===c.percentile);
+    // Small percentile keys can use Java's scientific notation (e.g. 1.0E-4).
+    const numeric=c.percentile===0 ? /^0(?:\.0+)?$/ : /^\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?$/;
+    check(!other.length && numeric.test(key) && Number(key)===c.percentile);
     return sample(Object.values(values)[0]);
   }
   return async(signal:AbortSignal)=>{
     const auth=c['api-key-env'] && 'ApiKey '+credential(c['api-key-env']);
-    const result=JSON.parse(await request(url,signal,auth,body));
-    const shards=result?._shards, total=result?.hits?.total;
-    check(result?.timed_out===false && !result.terminated_early && !result.error && shards?.failed===0
-      && Number.isSafeInteger(shards.total) && shards.total>0 && shards.successful===shards.total && total?.relation==='eq'
+    const result=monitorJson(await request(url,signal,auth,body));
+    check(isObject(result) && isObject(result.hits));
+    const shards=result._shards, total=result.hits.total;
+    check(result.timed_out===false && !result.terminated_early && !result.error
+      && isObject(shards) && shards.failed===0 && typeof shards.total==='number'
+      && Number.isSafeInteger(shards.total) && shards.total>0 && shards.successful===shards.total
+      && isObject(total) && total.relation==='eq' && typeof total.value==='number'
       && Number.isSafeInteger(total.value) && total.value>=0,'Incomplete or partial Elasticsearch response');
     if(!grouped && !total.value && c.aggregation==='count')return 0;
     const rows=result.aggregations;
@@ -140,11 +145,18 @@ function elasticPoll(c:z.infer<typeof elastic>,base:string,window:number){
     check(isObject(groups) && groups.sum_other_doc_count===0 && groups.doc_count_error_upper_bound===0
       && Array.isArray(groups.buckets),'Incomplete or partial Elasticsearch buckets');
     const seen=new Set<string>();
-    return reduce(groups.buckets.map(bucket=>{
+    let memberships=0;
+    const values=groups.buckets.map(bucket=>{
       check(typeof bucket.key==='string' || Number.isFinite(bucket.key));
       unique(seen,String(bucket.key));
-      return measure(bucket,bucket.doc_count);
-    }),c.reducer);
+      const value=measure(bucket,bucket.doc_count);
+      memberships+=bucket.doc_count;
+      return value;
+    });
+    // Multi-valued fields can contribute more than one term per hit. Fewer
+    // memberships than hits proves some documents disappeared from the rollup.
+    check(total.value>0 && memberships>=total.value,'Incomplete or partial Elasticsearch buckets');
+    return reduce(values,c.reducer);
   };
 }
 
@@ -159,7 +171,8 @@ function influxPoll(c:z.infer<typeof influx>,base:string,window:number){
     const url=base+'/query?'+new URLSearchParams({db:c.database,epoch:'ms',q});
     return async(signal:AbortSignal)=>{
       const auth=c['username-env'] && 'Basic '+Buffer.from(credential(c['username-env'])+':'+credential(c['password-env']!)).toString('base64');
-      const data=JSON.parse(await request(url,signal,auth));
+      const data=monitorJson(await request(url,signal,auth));
+      check(isObject(data) && Array.isArray(data.results),'Empty or partial InfluxDB result');
       const [result]=data.results;
       check(!data.error && !data.partial && data.results.length===1 && !result.error && !result.partial
         && !result.messages?.length && Array.isArray(result.series),'Empty or partial InfluxDB result');

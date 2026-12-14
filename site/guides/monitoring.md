@@ -134,6 +134,26 @@ To tolerate brief spikes on a longer test, replace the criterion with this one. 
 
 A reading at or below 1s resets a pending breach. Once triggered, a failure survives recovery. A failed poll, stale response or missing measurement can independently trigger this required check, even before 15 seconds. Check the endpoint, query, units, clock and credential binding. A failed poll leaves no numeric CSV row. Use `policy: warn` for an advisory check or `required: false` only when missing evidence is acceptable. See [monitoring sources and criteria](library/ref-modules.html#monitoring-sources) for all ten adapters, supported query dialects and limits.
 
+### Check whether the queue recovered
+
+For a two-minute workload, replace the previous criterion with this one. Keep the Prometheus source polling every five seconds. Its `max` reducer takes the slowest queue replica at each poll. The criterion then averages those readings across the final 30 seconds.
+
+```yaml
+    criteria:
+      - source: queue
+        metric: lag
+        above: 1s       # A mean of exactly one second passes.
+        grace: 10s      # Ignore startup values after the first valid reading.
+        window: 30s     # Keep readings in the last 30 seconds.
+        reducer: mean
+        when: end       # Let a temporary backlog clear before deciding.
+        maxGap: 12s     # A stopped collector must not look like recovery.
+```
+
+If the last six readings are 2s, 2s, 0.5s, 0.5s, 0.5s and 0.5s, the mean is 1s and the test passes. Change either 2s reading to 3s and it fails. Remove `when: end` to check the rolling mean on **every** observation, including the first after startup. A partial window is enough. Add `for: 15s` in that mode to require a sustained breach.
+
+A failed required poll still fails the check during startup. An empty final window also fails. To check a saved configuration without polling, use the local MCP tool `project_validate`. It returns built-in source types, counts and the number of criteria. Review private queries and commands in your editor.
+
 ## Monitor a real target
 
 Start with one [Graphite series](../../docs/monitoring-graphite.md) whose units and source you know. Change the address, label and metrics together. Use a reachable read-only endpoint. Graphite reports the last non-null reading in the selected window. Check its freshness separately. Use the [ServerAgent guide](../../docs/monitoring-server-agent.md) for a TCP peer on a trusted network. Confirm the peer's units before setting any limit.

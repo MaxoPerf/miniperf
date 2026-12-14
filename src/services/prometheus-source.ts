@@ -1,4 +1,4 @@
-import {monitorChunks} from './monitor-response.js';
+import {monitorChunks,monitorJson} from './monitor-response.js';
 import { durationMs, isObject } from '../plan.js';
 
 const fields = new Set(['endpoint', 'query', 'token-env', 'tenant', 'reducer', 'max-age', 'range', 'step']);
@@ -73,7 +73,7 @@ async function read(url: URL, headers: Record<string, string>, signal: AbortSign
       chunks.push(chunk);
     }
     checkActive(signal);
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, bytes)));
+    return monitorJson(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, bytes)));
   } catch (error) {
     checkActive(signal);
     if (error instanceof QueryFailure) throw error;
@@ -107,18 +107,14 @@ function reduce(values: number[], reducer: unknown) {
 
 function measurement(body: unknown, window: Window | undefined, end: number, maxAge: number, reducer: unknown) {
   if (!isObject(body) || body.status !== 'success' || !isObject(body.data)) throw Error('Monitoring query failed');
-  const { data, warnings } = body;
+  const { data } = body;
   const partial = () => Error('Monitoring query returned partial data');
-  if (
-    (warnings !== undefined && (!Array.isArray(warnings) || warnings.length)) ||
-    body.error ||
-    body.errorType ||
-    body.isPartial ||
-    body.partial ||
-    data.isPartial ||
-    data.partial
-  )
-    throw partial();
+  function incomplete(record: Record<string, unknown>) {
+    const { warnings } = record;
+    return (warnings !== undefined && (!Array.isArray(warnings) || warnings.length)) ||
+      record.error || record.errorType || record.isPartial || record.partial || record.isTruncated || record.truncated;
+  }
+  if (incomplete(body) || incomplete(data)) throw partial();
   const { resultType, result } = data;
   const now = Date.now() / 1000;
   function fresh(sample: ReturnType<typeof point>) {
@@ -138,9 +134,11 @@ function measurement(body: unknown, window: Window | undefined, end: number, max
       !isObject(series.metric) ||
       Object.values(series.metric).some((v) => typeof v !== 'string') ||
       'histogram' in series ||
-      'histograms' in series
+      'histograms' in series ||
+      (window ? 'value' : 'values') in series
     )
       throw Error('Invalid monitoring series');
+    if (incomplete(series)) throw partial();
     const metric = series.metric;
     const key = JSON.stringify(
       Object.keys(metric)

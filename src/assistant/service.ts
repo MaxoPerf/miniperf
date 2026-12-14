@@ -20,6 +20,9 @@ import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:p
 import { compileConfig } from '../config.js';
 import { captureEnabled } from '../run-output.js';
 import { compilePlan, isObject } from '../plan.js';
+import { MonitorCriteria } from '../monitor-criteria.js';
+import { signalKinds } from '../services/monitor-signals.js';
+import { workloadService } from '../workload-keys.js';
 import { lintConfig } from '../lint.js';
 import { ResultAggregator, type ResultFilter, type ResultSummary } from '../results.js';
 import { summarizeKpiRows, type HistoricalKpiRow, type HistoricalSummary } from '../kpi-rows.js';
@@ -41,6 +44,17 @@ function redact(value: unknown, key = ''): unknown {
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k,v]) => [k,queryKey.test(key)&&privateQuery(k)?'[REDACTED]':redact(v,k)]));
   return value;
 }
+// Queries, command arguments and SDK options can contain arbitrary private data.
+// Describe only built-in kinds and counts. Keep user-supplied keys out of tool responses.
+function describeService(service: ReturnType<typeof compilePlan>['services'][number]) {
+  if (service.module !== 'monitoring') return service;
+  const normalized = workloadService(service);
+  const sources = [...signalKinds, 'local', 'graphite', 'server-agent'].flatMap(kind => {
+    const items = normalized[kind];
+    return Array.isArray(items) && items.length ? [{kind, count: items.length}] : [];
+  });
+  return {module: 'monitoring', sources, criteriaCount: Array.isArray(service.criteria) ? service.criteria.length : 0};
+}
 // Preserve the reviewed layout. Quoted keys, compact JSON and multiline values
 // cannot be identified safely by matching individual source lines.
 function maskPreview(text:string):string {
@@ -59,7 +73,7 @@ function maskPreview(text:string):string {
       Pair(_,pair){
         if(!isScalar(pair.key)||typeof pair.key.value!=='string')return;
         const key=pair.key.value;
-        if(secretKey.test(key))hide(pair.value);
+        if(secretKey.test(key) || ['services', 'modules', 'env'].includes(key)) hide(pair.value);
         if(!queryKey.test(key))return;
         if(isMap(pair.value)){
           for(const {key:name,value} of pair.value.items)
@@ -183,9 +197,11 @@ export class AssistantService {
       if (problems.length) return {validation: {valid:false, diagnostics:redact(problems) as unknown[]}};
       if (isObject(config.settings)) captureEnabled(config.settings);
       const plan = compilePlan(config);
+      // Parse criteria without opening a connection, loading plugins or starting commands.
+      new MonitorCriteria(plan.services, 0, () => {});
       if (!plan.executions.length) return {validation:{valid:false, diagnostics:[{message:'At least one execution is required'}]}};
       const baseDigest = digest(JSON.stringify([file.path, digest(file.text), digest(proposed), [...inputs]]));
-      return {baseDigest, validation:{valid:true, diagnostics:[], plan:redact(plan)}};
+      return {baseDigest, validation:{valid:true, diagnostics:[], plan:redact({...plan, services:plan.services.map(describeService)})}};
     } catch (error) {
       if (error instanceof InvalidRuntimeAction || error instanceof InvalidActionSequence || error instanceof ActionConflict || error instanceof InvalidGuidance || error instanceof YamlKeyConflict || error instanceof DatasetExhausted) {
         return {validation:{valid:false, diagnostics:[error.diagnostic]}};

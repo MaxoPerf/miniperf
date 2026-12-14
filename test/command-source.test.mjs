@@ -91,7 +91,7 @@ test('each poll executes a fresh argument vector with a fixed cwd and minimal en
 test('command failures reject stale or ambiguous values and never leak stdout, stderr or argv', posix, async () => {
   for (const text of ['', ' ', '0x10', '1e1000', 'NaN', '1\n2', '1 seconds', '"7"'])
     await assert.rejects(run(print(text)), /numeric|number|output/i);
-  for (const text of ['{}', '[]', '{"lag":null}', '{"lag":"1"}', '{"lag":true}', '{"lag":1e400}', 'private-test-value'])
+  for (const text of ['{}', '[]', '{"lag":null}', '{"lag":"1"}', '{"lag":true}', '{"lag":1e400}', '{"lag":1001,"lag":0}', 'private-test-value'])
     await assert.rejects(run(print(text), 'lag'), (error) => !String(error.stack).includes('private-test-value'));
   for (const [command, expected] of [
     [['/private-test-value'], /start/i],

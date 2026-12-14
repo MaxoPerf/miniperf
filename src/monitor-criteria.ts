@@ -5,7 +5,28 @@ import { workloadService } from './workload-keys.js';
 
 const operators = { above: '>', below: '<', 'at-least': '>=', 'at-most': '<=' } as const;
 type Operator = keyof typeof operators;
-const keys = new Set(['source', 'metric', ...Object.keys(operators), 'for', 'max-gap', 'required', 'policy']);
+const keys = new Set([
+  'source',
+  'metric',
+  ...Object.keys(operators),
+  'for',
+  'max-gap',
+  'required',
+  'policy',
+  'window',
+  'reducer',
+  'grace',
+  'when',
+]);
+const units = new Set<MonitoringSample['unit']>([
+  'percent',
+  'bytes/s',
+  'count',
+  'ratio',
+  'seconds',
+  'milliseconds',
+  'unspecified',
+]);
 type Verdict = { rule: number; message: string };
 type Service = RunPlan['services'][number];
 
@@ -58,8 +79,38 @@ function parseRule(service: Service, input: unknown) {
     throw new TypeError('Monitor required must be boolean');
   const policy = input.policy === undefined ? 'fail' : input.policy;
   if (policy !== 'warn' && policy !== 'fail' && policy !== 'stop') throw new TypeError('Invalid monitor policy');
-  const name = `Monitor ${redactResultText(source)}.${redactResultText(metric)} ${operators[op]} ${raw}${sustained ? ' for ' + input.for : ''}`;
-  return { source, metric, op, threshold, maxGap, sustained, policy, required: input.required !== false, name };
+  const grace = input.grace === undefined ? 0 : duration(input.grace, false).milliseconds;
+  const when = input.when === undefined ? 'always' : input.when;
+  if (when !== 'always' && when !== 'end') throw new TypeError('Invalid monitor evaluation time');
+  if (when === 'end' && (sustained || policy === 'stop'))
+    throw new TypeError('An end monitor check cannot use for or stop');
+  const window = input.window === undefined ? 0 : duration(input.window, true).milliseconds;
+  const reducer = input.reducer;
+  if (
+    window
+      ? typeof reducer !== 'string' || !/^(?:min|max|mean|p(?:[1-9]\d?|100))$/.test(reducer)
+      : reducer !== undefined
+  )
+    throw new TypeError('Monitor window requires a matching reducer (min, max, mean, p1 to p100)');
+  let name = `Monitor ${redactResultText(source)}.${redactResultText(metric)} ${operators[op]} ${raw}${sustained ? ' for ' + input.for : ''}`;
+  if (window) name += ' (' + reducer + ' over ' + input.window + ')';
+  if (grace) name += ' after ' + input.grace;
+  if (when === 'end') name += ' at end';
+  return {
+    source,
+    metric,
+    op,
+    threshold,
+    maxGap,
+    sustained,
+    policy,
+    grace,
+    end: when === 'end',
+    window,
+    reducer,
+    required: input.required !== false,
+    name,
+  };
 }
 
 interface Entry {
@@ -67,12 +118,41 @@ interface Entry {
   rule: number;
   config: ReturnType<typeof parseRule>;
   last?: MonitoringSample;
+  firstTime?: number;
+  points?: { time: number; value: number }[];
   since?: number;
   message?: string;
   unavailable?: boolean;
 }
 
-// Keep one timestamp and observation per check, independent of the session's rolling display buffer.
+// Use the recorded clock for both live and replayed checks. The left edge is
+// exclusive so adjacent windows do not share the observation on their boundary.
+function expire(entry: Entry, time: number) {
+  const points = entry.points!;
+  let expired = 0;
+  while (expired < points.length && time - points[expired].time >= entry.config.window) expired++;
+  if (expired) points.splice(0, expired);
+}
+
+function aggregate(entry: Entry) {
+  if (!entry.points) return entry.last!.value;
+  const values = entry.points.map((point) => point.value);
+  const reducer = entry.config.reducer;
+  if (reducer === 'min') return Math.min(...values);
+  if (reducer === 'max') return Math.max(...values);
+  if (reducer === 'mean') {
+    // Averaging identical readings must preserve exact threshold equality.
+    // Avoid overflow for large finite values on opposite sides of zero.
+    return values.reduce((mean, value, i) => {
+      const delta = value - mean;
+      return Number.isFinite(delta) ? mean + delta / (i + 1) : mean * (i / (i + 1)) + value / (i + 1);
+    });
+  }
+  const rank = Number(String(reducer).slice(1));
+  return values.sort((a, b) => a - b)[Math.ceil((rank * values.length) / 100) - 1];
+}
+
+// Only rolling checks retain a bounded history, independent of the session's display buffer.
 export class MonitorCriteria {
   private readonly entries: Entry[] = [];
   constructor(
@@ -89,7 +169,12 @@ export class MonitorCriteria {
         const normalized = workloadService(spec);
         for (const rule of normalized.criteria as unknown[]) {
           const config = parseRule(normalized, rule);
-          this.entries.push({ service, rule: offset + this.entries.length + 1, config });
+          this.entries.push({
+            service,
+            rule: offset + this.entries.length + 1,
+            config,
+            points: config.window ? [] : undefined,
+          });
         }
       });
   }
@@ -103,11 +188,16 @@ export class MonitorCriteria {
     if (config.policy === 'stop') this.stop({ rule, message: entry.message });
   }
 
+  private missing(e: Entry, reason: string) {
+    e.since = undefined;
+    if (e.points) e.points.length = 0;
+    this.trigger(e, 'evidence unavailable (' + reason + ')', true);
+  }
+
   gap(source: string, metric: string, service: number) {
     for (const e of this.entries)
       if (e.service === service && e.config.source === source && e.config.metric === metric) {
-        e.since = undefined;
-        this.trigger(e, 'evidence unavailable (collection gap)', true);
+        this.missing(e, 'collection gap');
       }
   }
 
@@ -123,49 +213,81 @@ export class MonitorCriteria {
         ts < 0 ||
         !Number.isSafeInteger(time) ||
         !Number.isFinite(value) ||
+        !units.has(unit) ||
         (typeof c.threshold !== 'number' && unit !== 'milliseconds' && unit !== 'seconds') ||
         (previous && (previous.unit !== unit || ts < previous.ts))
       ) {
-        e.since = undefined;
-        this.trigger(e, 'evidence unavailable (invalid or late sample)', true);
+        this.missing(e, 'invalid or late sample');
         continue;
       }
       // A cached poll has the same timestamp. It cannot extend a sustained breach.
       if (previous && previous.ts === ts && previous.value === value) continue;
       if (previous && time - Math.round(previous.ts * 1000) > c.maxGap) {
-        e.since = undefined;
-        this.trigger(e, 'evidence unavailable (maximum gap exceeded)', true);
+        this.missing(e, 'maximum gap exceeded');
+        if (e.message) continue;
       }
       e.last = { ...sample };
-      const bound =
-        typeof c.threshold === 'number'
-          ? c.threshold
-          : unit === 'seconds'
-            ? c.threshold.seconds
-            : c.threshold.milliseconds;
-      const matches =
-        c.op === 'above'
-          ? value > bound
-          : c.op === 'below'
-            ? value < bound
-            : c.op === 'at-least'
-              ? value >= bound
-              : value <= bound;
-      if (!matches) {
-        e.since = undefined;
-        continue;
+      e.firstTime ??= time;
+      if (time - e.firstTime < c.grace) continue;
+      if (e.points) {
+        expire(e, time);
+        if (e.points.length >= 4096) {
+          this.missing(e, 'monitor window exceeds 4096 observations');
+          continue;
+        }
+        e.points.push({ time, value });
       }
-      e.since ??= time;
-      if (time - e.since >= c.sustained) this.trigger(e, `observed ${value} ${unit} at ${ts}`);
+      if (!c.end) this.evaluate(e);
     }
+  }
+
+  private evaluate(e: Entry) {
+    const c = e.config;
+    const { ts, unit } = e.last!;
+    const time = Math.round(ts * 1000);
+    const value = aggregate(e);
+    if (!Number.isFinite(value)) return this.missing(e, 'invalid monitor aggregate');
+    const bound =
+      typeof c.threshold === 'number'
+        ? c.threshold
+        : unit === 'seconds'
+          ? c.threshold.seconds
+          : c.threshold.milliseconds;
+    const matches =
+      c.op === 'above'
+        ? value > bound
+        : c.op === 'below'
+          ? value < bound
+          : c.op === 'at-least'
+            ? value >= bound
+            : value <= bound;
+    if (!matches) {
+      e.since = undefined;
+      return;
+    }
+    e.since ??= time;
+    if (time - e.since >= c.sustained) this.trigger(e, `observed ${value} ${unit} at ${ts}`);
+  }
+
+  private finishRule(e: Entry, endMs?: number) {
+    if (!e.last) return this.missing(e, 'no samples');
+    const time = Math.round(e.last.ts * 1000);
+    const end = endMs ?? time;
+    if (end - time > e.config.maxGap) return this.missing(e, 'stale final sample');
+    if (time - e.firstTime! < e.config.grace) return this.missing(e, 'no samples after grace');
+    if (!e.config.end) return;
+    if (!Number.isFinite(end) || end < time) return this.missing(e, 'invalid end time');
+    if (e.points) {
+      expire(e, end);
+      if (!e.points.length) return this.missing(e, 'empty final window');
+    }
+    this.evaluate(e);
   }
 
   finish(endMs?: number): Verdict | undefined {
     let first: Verdict | undefined;
     for (const e of this.entries) {
-      if (!e.last) this.trigger(e, 'evidence unavailable (no samples)', true);
-      else if (endMs !== undefined && endMs - Math.round(e.last.ts * 1000) > e.config.maxGap)
-        this.trigger(e, 'evidence unavailable (stale final sample)', true);
+      if (!e.message) this.finishRule(e, endMs);
       if (e.message && e.config.policy !== 'warn') first ??= { rule: e.rule, message: e.message };
     }
     return first;

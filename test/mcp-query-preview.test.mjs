@@ -85,3 +85,33 @@ test('project_preview does not expose an alias target or malformed current YAML'
     'params: [[token, PRIVATE-before]]\n---\nquery: [[token, PRIVATE-after]]',
   ])assert.match((await preview(before,compact)).diff,/public-order/);
 });
+
+test('monitor previews expose kinds and counts but hide arbitrary values and validate thresholds',async t=>{
+  const {preview,call}=await fixture(t);
+  const content=`execution:
+  - executor: external-results-loader
+    dataFile: input.jtl
+settings:
+  env: {QUEUE: PRIVATE-queue}
+services:
+  - module: monitoring
+    command:
+      - label: queue
+        metric: lag
+        unit: milliseconds
+        command: [/usr/bin/printf, PRIVATE-command]
+    prometheus:
+      - query: PRIVATE-expression
+    newRelic:
+      - query: PRIVATE-nrql
+    criteria:
+      - {source: queue, metric: lag, above: 1s}
+`;
+  const result=await preview(content.replace('PRIVATE-command','PRIVATE-old'),content);
+  const summary={module:'monitoring',sources:[{kind:'prometheus',count:1},{kind:'new-relic',count:1},{kind:'command',count:1}],criteriaCount:1};
+  assert.deepEqual(result.plan.services,[summary]);
+  assert.deepEqual((await call('project_validate',{})).plan.services,[summary]);
+  const invalid=await call('project_preview',{content:content.replace('above: 1s','above: PRIVATE-invalid')});
+  assert.equal(invalid.valid,false);
+  assert.equal(invalid.previewId,undefined);
+});

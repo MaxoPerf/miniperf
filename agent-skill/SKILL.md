@@ -2,7 +2,8 @@
 name: miniperf
 description: >
   Author, validate, compile, run and debug MiniPerf YAML journeys and load tests,
-  explain saved KPIs, or exchange reviewed projects with MaxoPerf. Use with the
+  review monitoring sources and failure criteria, explain saved KPIs, or exchange
+  reviewed projects with MaxoPerf. Use with the
   MiniPerf CLI or its workspace-scoped local MCP server.
 ---
 
@@ -202,11 +203,29 @@ draw from worker-local stripes and may exhaust a stripe during execution.
 
 ## Check workload signals
 
+For a read-only review, open `miniperf://skill` in the default MCP session. Check
+`tools/list` for `project_validate`. On a workload cleared for the client to read,
+call it with `{"path":"run.yaml"}`. For an approved draft of that file, use
+`project_preview` with the same path and proposed `content`. Keep secrets out of both.
+
+In `plan.services`, find each `monitoring` entry. Report built-in collector counts
+from `sources` (each has `kind` and `count`) and the rule count from `criteriaCount`.
+Two Prometheus entries mean two configured collectors. Neither has been polled.
+Custom sources can be absent from this inventory. Keep queries, command arguments
+and raw plan output private. If these summary fields are absent, treat the server
+as unverified and avoid sharing its output.
+
+Validation checks workload structure and criteria offline. It cannot confirm provider
+settings, credentials, reachability or a passing measurement. Do not start a run,
+load plugins or grant command access to answer an inventory question.
+Reserve `--allow-monitor` for a separately approved workload run.
+
 Use a `monitoring` service under `services` in a workload with `execution`. Keep reusable definitions and their `criteria` together in an `includedConfigs` file. Review merged settings, every endpoint, executable, argument and SSH host key file. Bind secrets by process variable **name** with fields such as `tokenEnv`. Keep values out of YAML, `settings.env`, overrides and logs.
 
 - For `prometheus`, `mimir`, `loki`, `influxdb`, `elasticsearch`, `datadog`, `dynatrace`, `newRelic`, `command` and `ssh`, give each entry one unique `label` and `metric` pair. Confirm the returned unit. Specify a `reducer` for multiple series. Preserve literal tags and query syntax.
 - Require explicit approval for each trusted kind that uses credentials, executes commands, connects over SSH or runs a custom collector. Repeat `--allow-monitor KIND` (or `-allow-monitor KIND`) as needed. A grant covers every matching entry. Use `new-relic` for `newRelic`. No grant is needed for an unauthenticated loopback query. Never retry a denied operation with broader permissions or switch an SSH check to a local command.
 - For queue lag, set `label: queue`, `metric: lag` and the real `unit` (`milliseconds` or `seconds`). A criterion of `{source: queue, metric: lag, above: 1s}` allows 1,000 ms and fails at 1,001 ms. `for` requires consecutive observations spanning the duration. `maxGap` bounds gaps and final sample age. Required missing evidence triggers the policy. Do not silently relax the threshold or disable the requirement.
+- Distinguish a source `reducer` across series from a criterion `reducer` over time. Pair a criterion’s `window` with `min`, `max`, `mean` or `p1` through `p100`. Use `grace` to skip initial observations. For a check that permits recovery, use `when: end` without `for` or `policy: stop`.
 - A failed check exits 3 even with successful requests. `policy: stop` requests an early failure, `fail` finishes the workload and `warn` is advisory. Verify `miniperf-verdict.json` and the diagnostic. With `logging: true`, inspect `monitor-queue-lag.csv` for actual measurements. A missing row is not zero. Replaying a request file with a monitor polls the current source, so never present it as historical monitor evidence.
 
 ## Review browser scripts
