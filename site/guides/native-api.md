@@ -46,7 +46,7 @@ Planning and export work offline. Each output directory must be new. Use `--json
 | Locust | `locustfile.py` and `requests.json` | `miniperf_runtime.py` | Use `locust -f locustfile.py --headless --only-summary` locally. |
 | Gatling | `MiniPerfSimulation.java` | `MiniPerfRuntime.java` | Copy both files into your Gatling project's test source directory and run the simulation there. |
 
-**Start the bridge first** when launching a native script directly with a runtime companion. The MiniPerf CLI handles this for you with `run --executor`. The engine's process needs the two temporary environment values from the host below. Never paste them into the script. Keep the generated schedule intact. To run without a bridge, remove the entire AI step and compile again to a fresh directory. Only the HTTP status check remains.
+**Start the bridge first** when launching a native script directly with a runtime companion. The MiniPerf CLI handles this for you with `run --executor`. The engine's process needs the temporary environment values from the host below. Never paste them into the script. Keep the generated schedule intact. To run without a bridge, remove the entire AI step and compile again to a fresh directory. Only the HTTP status check remains.
 
 ## Run directly with your own model
 
@@ -142,6 +142,7 @@ try {
   await once(server, 'listening');
   for (const [name, text] of Object.entries(files)) await writeFile(cwd + '/' + name, text);
   bridge = await startApiRuntimeBridge({
+    protocol: 2, // Require a matching attempt ID on every verdict.
     signal: controller.signal, provider, steps, allowRuntime: true,
     parallelism: 2, maxCalls: 6, maxCallsPerUser: 3, timeoutMs: 5000,
     onReceipt: r => receipts.push(r)
@@ -183,13 +184,15 @@ const provider = createJourneyProvider({
 });
 ```
 
+The CLI and `runNativeApi` select protocol 2 automatically. Each engine sends a unique attempt ID and checks it on the response. A missing, duplicate or mismatched ID stops the sample from passing. If you start the bridge yourself, pass `protocol: 2` and forward `bridge.environment` to the child process. Older scripts use the SDK default of protocol 1. Regenerate those scripts before enabling protocol 2. A running bridge accepts only its selected protocol.
+
 The bridge matches the scenario and step to a reviewed instruction, then records the user, iteration and outcome. The 5-second provider deadline leaves time for the 10-second plugin deadline. A busy bridge rejects excess work. Use a separate budget per worker and keep the total within your approved limit. Exclude k6 samples tagged `miniperf_internal` when measuring application latency.
 
 Native export supports one fixed HTTP scenario, literal URLs, explicit status codes and GET, POST, PUT or DELETE requests. Redirects are disabled. Keep response bodies to 32 KiB of UTF-8 text or JSON. For public response headers, JSON extraction and same-origin query reuse, see [automatic correlation](#correlation). Shared flows can combine supported HTTP requests and response assertions. Use a separate journey for browser actions. Compiling these files does not upload them or start a cloud run.
 
 ## Use a plugin in an existing script
 
-You can add a single assertion to a hand-written script. The [public plugin collection](https://github.com/MaxoPerf/load-testing-plugins/tree/7be45f5d45ba6710474cba04d0fa89213f6c2c64) includes the generators, Docker builds and native examples for [k6](https://github.com/MaxoPerf/load-testing-plugins/tree/7be45f5d45ba6710474cba04d0fa89213f6c2c64/k6/ai-runtime), [JMeter](https://github.com/MaxoPerf/load-testing-plugins/tree/7be45f5d45ba6710474cba04d0fa89213f6c2c64/jmeter/ai-runtime), [Locust](https://github.com/MaxoPerf/load-testing-plugins/tree/7be45f5d45ba6710474cba04d0fa89213f6c2c64/locust/ai-runtime) and [Gatling](https://github.com/MaxoPerf/load-testing-plugins/tree/7be45f5d45ba6710474cba04d0fa89213f6c2c64/gatling/ai-runtime). Use the [bridge contract](https://github.com/MaxoPerf/load-testing-plugins/blob/7be45f5d45ba6710474cba04d0fa89213f6c2c64/specs/ai-runtime.md) to supply your own decision host. Keep native failure checks enabled. In particular, never pass `--no-thresholds` to k6.
+You can add a single assertion to a hand-written script. The [public plugin collection](https://github.com/MaxoPerf/load-testing-plugins/tree/cab5e63f9581e0ade2eb6f54e2c1ed8f61f3840f) includes the generators, Docker builds and native examples for [k6](https://github.com/MaxoPerf/load-testing-plugins/tree/cab5e63f9581e0ade2eb6f54e2c1ed8f61f3840f/k6/ai-runtime), [JMeter](https://github.com/MaxoPerf/load-testing-plugins/tree/cab5e63f9581e0ade2eb6f54e2c1ed8f61f3840f/jmeter/ai-runtime), [Locust](https://github.com/MaxoPerf/load-testing-plugins/tree/cab5e63f9581e0ade2eb6f54e2c1ed8f61f3840f/locust/ai-runtime) and [Gatling](https://github.com/MaxoPerf/load-testing-plugins/tree/cab5e63f9581e0ade2eb6f54e2c1ed8f61f3840f/gatling/ai-runtime). Use the [bridge contract](https://github.com/MaxoPerf/load-testing-plugins/blob/cab5e63f9581e0ade2eb6f54e2c1ed8f61f3840f/specs/ai-runtime.md) to supply your own decision host. Keep native failure checks enabled. In particular, never pass `--no-thresholds` to k6.
 
 ## Compile an HTTP instruction once
 

@@ -21,6 +21,10 @@ test('native execution rejects incomplete or excessive grants before spawning',a
   if(process.platform==='win32')return;
   await assert.rejects(runNativeApi(yaml,'k6',base),/runtime-budget/);
   await assert.rejects(runNativeApi(yaml,'k6',{...base,runtime:{allowRuntime:true,maxCalls:3}}),/runtime-budget/);
+  const secrets=Array.from({length:127},(_,i)=>'unique-value-'+i);
+  await assert.rejects(runNativeApi(yaml,'k6',{...base,runtime:{
+    allowRuntime:true,maxCalls:4,secrets,provider:{decideApi(){assert.fail('unexpected evaluation');}}
+  }}),/echo protection limit/);
   await assert.rejects(runNativeApi(yaml,'k6',{...base,signal:AbortSignal.abort()}),{name:'AbortError'});
 });
 

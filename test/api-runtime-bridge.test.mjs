@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createServer} from 'node:http';
+import {createServer,request} from 'node:http';
 import {once} from 'node:events';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -27,6 +27,107 @@ async function fixture(t,overrides={}){
     body:JSON.stringify({...response,...changes})});
   return {calls,receipts,controller,bridge,send};
 }
+
+const attemptHeader='x-miniperf-attempt';
+const first='0123456789abcdef'.repeat(2),second='f'.repeat(32);
+function post(bridge,attempt,{path='/v2/evaluate',input=response,raw,method='POST',trailers}={}){
+  const {MINIPERF_RUNTIME_PORT:port,MINIPERF_RUNTIME_TOKEN:token}=bridge.environment;
+  return new Promise((resolve,reject)=>{
+    const req=request({host:'127.0.0.1',port,path,method,headers:{
+      authorization:'Bearer '+token,'content-type':'application/json',
+      ...(attempt!==undefined&&{'X-MiniPerf-Attempt':attempt}),
+      ...(trailers&&{trailer:attemptHeader,'transfer-encoding':'chunked'}),
+    }},res=>{
+      let text='';
+      res.on('data',chunk=>{text+=chunk;});
+      res.on('error',reject);
+      res.on('end',()=>resolve({status:res.statusCode,attempt:res.headersDistinct[attemptHeader],text}));
+    });
+    req.on('error',reject);
+    if(trailers)req.addTrailers(trailers);
+    req.end(raw??JSON.stringify(input));
+  });
+}
+
+test('bridge protocol is explicit and never falls back to another endpoint',async t=>{
+  for(const protocol of [0,null,'2',3])await assert.rejects(fixture(t,{protocol}),/protocol/i);
+  for(const options of [{},{protocol:1}]){
+    const {bridge,calls,send}=await fixture(t,options);
+    assert.deepEqual(Object.keys(bridge.environment).sort(),['MINIPERF_RUNTIME_PORT','MINIPERF_RUNTIME_TOKEN']);
+    assert.equal((await post(bridge,first)).status,400);
+    assert.equal((await post(bridge,first,{path:'/evaluate'})).status,400);
+    assert.equal(calls.length,0);
+    assert.equal((await send()).status,200);
+  }
+  const {bridge,calls,receipts}=await fixture(t,{protocol:2});
+  assert.equal(bridge.environment.MINIPERF_RUNTIME_PROTOCOL,'2');
+  for(const [attempt,options] of [
+    [undefined],[''],[first.toUpperCase()],[first+'0'],[first.slice(1)],['z'.repeat(32)],
+    [[first,first]],[[first,second]],[first,{trailers:{[attemptHeader]:second}}],
+    [first,{path:'/evaluate'}],[first,{path:'/v2/evaluate?x=1'}],[first,{method:'PUT'}],
+    [first,{input:{...response,attempt:first}}],
+    [first,{raw:JSON.stringify(response).replace('"vu":1','"vu":2,"vu":1')}],
+    [first,{raw:JSON.stringify(response).replace('"vu":1','"\\u0076u":2,"vu":1')}],
+  ]){
+    const result=await post(bridge,attempt,options);
+    assert.equal(result.status,400);
+    assert.equal(result.attempt,undefined);
+  }
+  assert.deepEqual([calls.length,receipts.length],[0,0]);
+  const result=await post(bridge,first,{input:{...response,body:'echo '+first}});
+  assert.deepEqual(result,{status:200,attempt:[first],text:'{"outcome":"pass"}'});
+  assert.equal(calls.length,1);
+  assert.equal(receipts[0].observationId,calls[0].evidence.observationId);
+  assert.ok(!JSON.stringify({calls,receipts,result:result.text}).includes(first));
+});
+
+test('v2 binds each attempt and observation once, including while a verdict is pending',async t=>{
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  const {bridge,receipts}=await fixture(t,{protocol:2,provider:{
+    async decideApi(_,e){started.resolve();await release.promise;return {...decision(e),outcome:'fail'};}
+  }});
+  const pending=post(bridge,first);
+  await Promise.race([started.promise,pending.then(()=>assert.fail('provider did not start'))]);
+  const other={input:{...response,vu:2}};
+  try{
+    for(const [attempt,options] of [[first],[second],[first,other]]){
+      const result=await post(bridge,attempt,options);
+      assert.equal(result.status,409);
+      assert.equal(result.attempt,undefined);
+    }
+  }finally{release.resolve();}
+  assert.deepEqual(await pending,{status:200,attempt:[first],text:'{"outcome":"fail"}'});
+  assert.equal((await post(bridge,first,other)).status,409);
+  assert.deepEqual(await post(bridge,second,other),{status:200,attempt:[second],text:'{"outcome":"fail"}'});
+  assert.deepEqual(receipts.map(r=>r.vu),[1,2]);
+});
+
+test('v2 never echoes failed attempts or retries them under another identity',async t=>{
+  const {bridge,receipts}=await fixture(t,{protocol:2,provider:{
+    async decideApi(_,e){return {...decision(e),observationId:'stale'};}
+  }});
+  assert.deepEqual(await post(bridge,first),{status:502,attempt:undefined,text:'{}'});
+  assert.equal((await post(bridge,first,{input:{...response,iteration:1}})).status,409);
+  assert.deepEqual(receipts.map(r=>r.outcome),['operational_failure']);
+});
+
+test('out-of-order v2 verdicts echo only their own attempt', {timeout:4000},async t=>{
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  const {bridge,receipts}=await fixture(t,{protocol:2,provider:{
+    async decideApi(_,e){
+      if(e.response.status===200){started.resolve();await release.promise;return decision(e);}
+      return {...decision(e),outcome:'fail'};
+    }
+  }});
+  const pending=post(bridge,first);
+  await started.promise;
+  try{
+    const other=await post(bridge,second,{input:{...response,vu:2,status:404}});
+    assert.deepEqual(other,{status:200,attempt:[second],text:'{"outcome":"fail"}'});
+  }finally{release.resolve();}
+  assert.deepEqual(await pending,{status:200,attempt:[first],text:'{"outcome":"pass"}'});
+  assert.deepEqual(receipts.map(r=>[r.vu,r.outcome]),[[2,'assertion_failed'],[1,'passed']]);
+});
 
 test('bridge enforces grants, immutable instructions, budgets and one call per observation',async t=>{
   await assert.rejects(fixture(t,{allowRuntime:false}),/grant/);

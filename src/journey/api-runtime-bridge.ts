@@ -3,6 +3,7 @@ import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
 import {once} from 'node:events';
 import {z} from 'zod';
 import {evaluateApiRuntime,type ApiRuntimeOptions,type ApiRuntimeReceipt} from './api-runtime.js';
+import {parseStrictJson} from './strict-json.js';
 
 const stepId=/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/;
 const scenario=/^[^\x00-\x1f\x7f]{1,128}$/;
@@ -14,6 +15,8 @@ const requestSchema=z.object({
 }).strict();
 type Identity=Omit<z.infer<typeof requestSchema>,'status'|'body'>;
 export interface ApiBridgeOptions extends Omit<ApiRuntimeOptions,'userBudget'|'budget'> {
+  /** v2 requires a fresh attempt header. Each listener speaks just one version. */
+  protocol?:1|2;
   steps:readonly {scenario:string;stepId:string;instruction:string}[];
   maxCalls:number;
   maxCallsPerUser:number;
@@ -26,8 +29,10 @@ const key=(...parts:(string|number)[])=>JSON.stringify(parts);
 /** One ephemeral loopback listener per trusted native process. The host owns the
  * reviewed instructions and the provider. A plugin only supplies observations. */
 export async function startApiRuntimeBridge(options:ApiBridgeOptions){
-  const {parallelism,maxCalls,maxCallsPerUser,signal}=options;
+  const {parallelism,maxCalls,maxCallsPerUser,signal,protocol=1}=options;
   signal.throwIfAborted();
+  if(protocol!==1&&protocol!==2)throw Error('Invalid runtime bridge protocol');
+  const path=protocol===2?'/v2/evaluate':'/evaluate';
   if(options.allowRuntime!==true||typeof options.provider?.decideApi!=='function'||
     !bounded(parallelism,256)||!bounded(maxCalls,100000)||!bounded(maxCallsPerUser,maxCalls)||
     !bounded(options.timeoutMs??20000,20000)||!options.steps.length)throw Error('Invalid runtime grant or budget');
@@ -41,17 +46,26 @@ export async function startApiRuntimeBridge(options:ApiBridgeOptions){
   const token=randomBytes(32).toString('base64url'),expected=Buffer.from('Bearer '+token);
   const stop=new AbortController(),budget={remaining:maxCalls};
   const users=new Map<string,{remaining:number}>(),seen=new Set<string>();
+  const attempts=new Set<string>();
   const pending=new Set<Promise<void>>();
   const policy={provider:options.provider,allowRuntime:true,budget,timeoutMs:options.timeoutMs,
     secrets:[token,...(options.secrets??[])]};
   async function handle(req:IncomingMessage,res:ServerResponse){
+    const attemptsSent=req.headersDistinct['x-miniperf-attempt'];
+    const attempt=attemptsSent?.[0];
     const reply=(status:number,outcome?:'pass'|'fail')=>{
-      if(!res.destroyed&&!res.writableEnded)res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'})
+      if(!res.destroyed&&!res.writableEnded)res.writeHead(status,{
+        'Content-Type':'application/json','Cache-Control':'no-store',
+        ...(status===200&&outcome&&attempt?{'X-MiniPerf-Attempt':attempt}:{}),
+      })
         .end(JSON.stringify(outcome?{outcome}:{}));
     };
     const auth=Buffer.from(req.headers.authorization??'');
     if(auth.length!==expected.length||!timingSafeEqual(auth,expected)||req.headers.origin!==undefined)return reply(403);
-    if(req.method!=='POST'||req.url!=='/evaluate'||req.headers['content-type']?.split(';')[0]!=='application/json')return reply(400);
+    if(req.method!=='POST'||req.url!==path||req.headers['content-type']?.split(';')[0]!=='application/json')return reply(400);
+    if(protocol===2){
+      if(attemptsSent?.length!==1||!attempt||!/^[a-f0-9]{32}$/.test(attempt))return reply(400);
+    }else if(attemptsSent!==undefined)return reply(400);
     if(stop.signal.aborted||pending.size>=parallelism)return reply(503);
     const buffers:Buffer[]=[];
     let size=0;
@@ -59,22 +73,28 @@ export async function startApiRuntimeBridge(options:ApiBridgeOptions){
       if((size+=chunk.length)>131072)return reply(413);
       buffers.push(chunk);
     }
-    const input=requestSchema.safeParse(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(buffers))));
+    if(req.trailersDistinct['x-miniperf-attempt'])return reply(400);
+    const raw=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(buffers));
+    const input=requestSchema.safeParse(protocol===2?parseStrictJson(raw):JSON.parse(raw));
     if(!input.success)return reply(400);
     const {status,body,...identity}=input.data;
     const instruction=instructions.get(key(identity.scenario,identity.stepId));
     if(!instruction)return reply(403);
     const user=key(identity.scenario,identity.vu);
-    const attempt=key(user,identity.iteration,identity.stepId);
-    if(seen.has(attempt))return reply(409);
+    const observation=key(user,identity.iteration,identity.stepId);
+    if(seen.has(observation)||(attempt&&attempts.has(attempt)))return reply(409);
     if(seen.size>=maxCalls||budget.remaining<1)return reply(429);
     const userBudget=users.get(user)??{remaining:maxCallsPerUser};
     if(userBudget.remaining<1)return reply(429);
     users.set(user,userBudget);
-    seen.add(attempt);
+    // Reserve both identities before yielding. A failed provider call may
+    // already have incurred cost, so neither identity can be used again.
+    seen.add(observation);
+    if(attempt)attempts.add(attempt);
     const disconnect=new AbortController();
     res.once('close',()=>disconnect.abort());
     const receipt=await evaluateApiRuntime(instruction,{status,body},{...policy,userBudget,
+      secrets:attempt?[...policy.secrets,attempt]:policy.secrets,
       signal:AbortSignal.any([signal,stop.signal,disconnect.signal])});
     options.onReceipt?.({...identity,...receipt});
     if(receipt.outcome==='operational_failure')return reply(receipt.reasonCode==='RUNTIME_AI_TIMEOUT'?504:502);
@@ -100,10 +120,11 @@ export async function startApiRuntimeBridge(options:ApiBridgeOptions){
       server.closeAllConnections();
       await closed;
       await Promise.allSettled([...pending]);
-      users.clear();seen.clear();
+      users.clear();seen.clear();attempts.clear();
     })();
   }
   if(signal.aborted){await close();signal.throwIfAborted();}
   signal.addEventListener('abort',abort,{once:true});
-  return {environment:{MINIPERF_RUNTIME_PORT:String(port),MINIPERF_RUNTIME_TOKEN:token},close};
+  return {environment:{MINIPERF_RUNTIME_PORT:String(port),MINIPERF_RUNTIME_TOKEN:token,
+    ...(protocol===2?{MINIPERF_RUNTIME_PROTOCOL:'2' as const}:{})},close};
 }

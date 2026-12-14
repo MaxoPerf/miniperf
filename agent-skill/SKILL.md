@@ -86,6 +86,10 @@ Generated Apiritif requests reuse connections per virtual user. Set
 the default HTTP success check unless the scenario deliberately handles
 error responses. Use a positive `http-code` check for an expected 404.
 
+## Diagnose native API verdicts
+
+Use `runNativeApi` or the CLI to manage the bridge. For a custom host, pair freshly generated plugins with `startApiRuntimeBridge({protocol: 2, ...options})` and pass the returned environment to the engine only. A missing or mismatched attempt echo means the decision is unverified. Check the installed plugin and host versions before retrying. Never downgrade automatically.
+
 ## Diagnose native process failures
 
 Check the native exit status, both output channels and the finalized test report. Treat missing reports as incomplete execution. Do not retry a test automatically after a process failure. Review excerpts for secrets before sharing. For NUnit and xUnit, check whole-second timing and use an iteration bound when fractional durations round down to zero. A remote bridge must report a valid Linux root before any upload. Keep the selected endpoint when troubleshooting discovery.

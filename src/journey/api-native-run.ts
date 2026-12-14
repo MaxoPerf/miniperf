@@ -74,8 +74,8 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
     }
     if(summary.users>256)throw Error('Live API runs support at most 256 concurrent users per bridge');
   }else if(runtime||freeRuntime)throw Error('No API runtime assertions in this plan');
-  // Runtime evidence accepts 128 secrets, including the bridge's own grant.
-  const secrets=summary.runtimeCalls?[...requestEchoes(plan.steps,127,runtime?.secrets)]:[];
+  // Runtime evidence accepts 128 secrets, including the bridge grant and attempt ID.
+  const secrets=summary.runtimeCalls?[...requestEchoes(plan.steps,126,runtime?.secrets)]:[];
   const cwd=await mkdtemp(join(tmpdir(),'miniperf-api-'));
   let bridge:Awaited<ReturnType<typeof startApiRuntimeBridge>>|undefined;
   let revoke:(()=>Promise<void>)|undefined;
@@ -114,6 +114,7 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
     }
     if(summary.runtimeCalls&&!provider)throw Error('Missing API runtime provider');
     if(provider)bridge=await startApiRuntimeBridge({
+      protocol:2,
       provider,allowRuntime:true,secrets,steps,signal,timeoutMs:bridgeTimeout,
       maxCalls:summary.runtimeCalls,maxCallsPerUser:summary.runtimeCalls/summary.users,parallelism:summary.users,
       onReceipt:r=>{

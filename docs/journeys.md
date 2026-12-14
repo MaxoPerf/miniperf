@@ -3209,6 +3209,8 @@ With `--json`, usage events go to stderr and the run summary goes to stdout. `re
 
 ### Check HTTP responses with the same free allowance
 
+For native runtime assertions, `runNativeApi` checks that each verdict matches the current attempt. No additional YAML is needed. The bridge reserves two of the 128 redaction slots for its token and the attempt ID. If request values and explicit secrets exceed the remaining 126 slots, execution stops before the engine starts.
+
 Use the [native API guide’s `api.yaml` and loopback bookstore](../site/guides/native-api.md). Two users run three iterations with one response assertion each. Select the same executor for both commands. Use `k6`, `jmeter`, `locust` or `gatling` on a POSIX host with that engine installed.
 
 ```sh
