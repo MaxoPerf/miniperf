@@ -13,6 +13,7 @@ export * from './control.js';
 export * from './criteria.js';
 export * from './kpi-rows.js';
 export * from './controls/registry.js';
+export { explainResults } from './assistant/service.js';
 export { evaluateRuntimeAssertion, type RuntimeAssertionOptions, type RuntimeAssertionReceipt, type RuntimeObservation } from './assistant/runtime-assertion.js';
 export {planJourney,compileJourney,runJourney} from './journey/api.js';
 export {toolCatalog as inspectJourneyTools} from './journey/tool-catalog.js';

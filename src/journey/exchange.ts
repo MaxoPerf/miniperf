@@ -136,8 +136,10 @@ async function inspectArchive(path:string,revision:string|undefined,signal:Abort
     signal.throwIfAborted();
     if(load)return {...summary,plan:load.plan};
     const {inspectFrozenPlan}=await import('./api.js');
-    const plan=await inspectFrozenPlan(join(project,summary.entry),signal,brokerNodes);
-    return {...summary,plan};
+    const inspection:{journeyEvidenceEligible?:true}|undefined=
+      summary.bindings.env.length||summary.bindings.secret.length?undefined:{};
+    const plan=await inspectFrozenPlan(join(project,summary.entry),signal,brokerNodes,inspection);
+    return {...summary,plan,...inspection};
   } finally {await rm(root,{recursive:true,force:true});}
 }
 

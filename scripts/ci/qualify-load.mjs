@@ -39,6 +39,7 @@ const profiles = {
     ['gatling-basic-http', '^portable Gatling sends', 1],
     ['classic-gatling', '^native Gatling', 1],
     ['gatling-ko', '^native Gatling KO', 4],
+    ['gatling-portable-evidence', '^portable (Gatling retains|capture honors)', 3],
     ['gatling-body-cli', '^generated Gatling ', 3],
     ['gatling-correlation', '^generated Gatling ', 7],
     ['gatling-feeders-cli', '^generated Gatling ', 3],

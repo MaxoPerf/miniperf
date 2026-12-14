@@ -107,10 +107,10 @@ Inputs · `path*`
 
 ### `results_explain`
 
-Compute a bounded filtered summary from local sample observations.
+Compute a filtered KPI summary. Set includeResultComparison to return a separate aggregate-only comparison of selected, all and passed samples. No provider call.
 
-Inputs · `path*`, `filter`
-<!-- contract a3bd7cb063ce310f4381943d3b74ffac5639ad5a65b3ccbf9290830779cc33d5 -->
+Inputs · `path*`, `filter`, `includeResultComparison`
+<!-- contract 8e750828c341d9b2ca5e199efc235e84baa2b7b08e584c58501d0bcf8b1c9106 -->
 
 ### `results_export_preview`
 

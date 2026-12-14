@@ -176,7 +176,71 @@ def save_screenshot(driver, root, name):
     except Exception:
         raise RuntimeError('Cannot save Selenium screenshot') from None
 
-def run_actions(driver, actions, variables, timeout, host_assert, start_values, initial_names, screenshot_root=None):
+def ready_for_action(driver, element, kind):
+    if kind in ('type', 'keys', 'submit'):
+        tag = element.tag_name
+        field = element.get_attribute('type') if tag == 'input' else None
+        if (kind == 'submit' and (tag == 'form' or field == 'hidden')) or (kind != 'submit' and field == 'file'):
+            return element.is_enabled()
+    if not element.is_displayed():
+        return False
+    if kind in ('mousemove', 'mouseover', 'mouseout'):
+        return True
+    if not element.is_enabled():
+        return False
+    return driver.execute_script("""
+        const el = arguments[0];
+        el.scrollIntoView({block:'center', inline:'center'});
+        const rect = el.getBoundingClientRect();
+        const hit = el.getRootNode().elementFromPoint(rect.left+rect.width/2, rect.top+rect.height/2);
+        return Boolean(hit && (el.contains(hit) || (hit.tagName === 'LABEL' && hit.control === el)));
+    """, element)
+
+def wait_for_action(driver, element, locate, kind, seconds):
+    # Only readiness is repeatable. Hand the element to Selenium once, even
+    # when the readiness deadline expires and native behavior must decide.
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            if ready_for_action(driver, element, kind):
+                return element
+        except StaleElementReferenceException:
+            pass
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return element
+        time.sleep(min(remaining, 0.1))
+        element = locate(max(0, deadline - time.monotonic()))
+
+def read_value(target, read, seconds, relocate=None, expected=None, message=None):
+    # A mismatch never selects a different alternative. Rebind a replaced DOM
+    # node only when its original selector is unambiguous.
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            actual = read(target)
+        except StaleElementReferenceException:
+            remaining = deadline - time.monotonic()
+            if not relocate or remaining <= 0:
+                raise
+            target = relocate(remaining)
+            continue
+        if expected is None or actual == expected:
+            return actual
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AssertionError(message)
+        time.sleep(min(0.1, remaining))
+
+def dom_attribute(element, attribute):
+    actual = element.get_dom_attribute(attribute)
+    if actual is None:
+        raise ValueError('Selenium attribute was not found')
+    if attribute.lower() in ('href', 'src', 'action'):
+        return element.get_property(attribute.lower())
+    return actual
+
+def run_actions(driver, actions, variables, timeout, host_assert, start_values, initial_names, screenshot_root=None, auto_wait=0):
     for action in actions:
         kind = action['kind']
         if kind == 'testData':
@@ -199,6 +263,19 @@ def run_actions(driver, actions, variables, timeout, host_assert, start_values, 
                     variables[name] = start_values[name]
                 elif name not in initial_names:
                     variables.pop(name, None)
+        elif kind == 'setCookie':
+            driver.add_cookie({'name':action['cookie'], 'value':value, 'path':'/'})
+        elif kind == 'storeCookie':
+            cookie = driver.get_cookie(action['cookie'])
+            if cookie is None:
+                raise ValueError('Selenium cookie was not found')
+            variables[action['variable']] = cookie['value']
+        elif kind == 'storeStorage':
+            area = {'local':'localStorage', 'session':'sessionStorage'}[action['area']]
+            stored = driver.execute_script('return window[arguments[0]].getItem(arguments[1]);', area, action['key'])
+            if stored is None:
+                raise ValueError('Selenium storage key was not found')
+            variables[action['variable']] = stored
         elif kind == 'storeUrl':
             url = driver.current_url
             if 'queryParam' in action:
@@ -228,26 +305,32 @@ def run_actions(driver, actions, variables, timeout, host_assert, start_values, 
         elif kind == 'storeString':
             variables[action['variable']] = value
         elif kind == 'assertTitle':
-            if driver.title != value:
-                raise AssertionError('Selenium title assertion failed')
+            read_value(driver, lambda page: page.title, auto_wait, expected=value, message='Selenium title assertion failed')
         else:
             locators = [(entry['by'], resolve_variables(entry['selector'], variables))
                         for entry in action['locators']]
             shadow = len(locators) == 1 and locators[0][0] == 'shadow'
-            if shadow:
-                driver.implicitly_wait(timeout)
+            def locate(seconds):
+                if not shadow:
+                    return find_element(driver, locators, seconds, kind)
+                driver.implicitly_wait(seconds)
                 try:
-                    if kind == 'waitFor':
-                        wait_for_shadow(driver, action['condition'], locators[0][1], action['timeout'])
-                        continue
-                    element = find_shadow_element(driver, locators[0][1])
+                    return find_shadow_element(driver, locators[0][1])
                 finally:
                     driver.implicitly_wait(0)
-            else:
-                if kind == 'waitFor':
+            if kind == 'waitFor':
+                if shadow:
+                    driver.implicitly_wait(timeout)
+                    try:
+                        wait_for_shadow(driver, action['condition'], locators[0][1], action['timeout'])
+                    finally:
+                        driver.implicitly_wait(0)
+                else:
                     wait_for(driver, action['condition'], locators, action['timeout'])
-                    continue
-                element = find_element(driver, locators, timeout, kind)
+                continue
+            element = locate(timeout)
+            if auto_wait and kind in (*POINTER_COMMANDS, 'click', 'type', 'keys', 'submit', 'select', 'editContent'):
+                element = wait_for_action(driver, element, locate, kind, auto_wait)
             if kind == 'click':
                 if shadow:
                     driver.execute_script('arguments[0].click()', element)
@@ -269,12 +352,18 @@ def run_actions(driver, actions, variables, timeout, host_assert, start_values, 
             elif kind == 'select':
                 Select(element).select_by_visible_text(value)
             else:
-                attribute = 'innerText' if kind in ('storeText', 'assertText') else 'value'
-                actual = element.get_attribute(attribute)
-                if kind in ('storeText', 'storeValue'):
-                    variables[action['variable']] = actual
-                elif actual.strip() != value.strip():
-                    raise AssertionError('Selenium element assertion failed')
+                retry = locate if len(locators) == 1 else None
+                if kind == 'storeAttribute':
+                    read = lambda node: dom_attribute(node, action['attribute'])
+                else:
+                    attribute = 'innerText' if kind in ('storeText', 'assertText') else 'value'
+                    read = lambda node: node.get_attribute(attribute)
+                if kind in ('storeText', 'storeValue', 'storeAttribute'):
+                    variables[action['variable']] = read_value(element, read, auto_wait, retry)
+                else:
+                    read_value(element, lambda node: read(node).strip(), auto_wait, retry,
+                               value.strip(), 'Selenium element assertion failed')
+
 class FlowMarkers:
     def __init__(self, driver, scenario):
         self.driver = driver
@@ -337,7 +426,8 @@ def run_journey(driver, config, host_assert, capture):
         markers.iteration = config['feederIteration']
     with open(config['transactionPath'], 'w', encoding='utf-8') as report:
         for index, transaction in enumerate(config['transactions']):
-            label = resolve_variables(transaction['label'], variables)
+            label = resolve_variables(transaction['label'], variables,
+                                      (lambda _: '[REDACTED]') if config.get('privateValues') else str)
             for secret in sorted(mask_values,key=len,reverse=True):
                 label = label.replace(secret,'[REDACTED]')
             started = time.time_ns() / 1e6
@@ -346,7 +436,7 @@ def run_journey(driver, config, host_assert, capture):
             try:
                 if markers:
                     markers.send('start', markers.start_fields(label))
-                run_actions(driver, transaction['actions'], variables, config['timeout'], host_assert, start_values, initial_names, config.get('screenshotRoot'))
+                run_actions(driver, transaction['actions'], variables, config['timeout'], host_assert, start_values, initial_names, config.get('screenshotRoot'), config.get('autoWait', 0))
             except Exception as failure:
                 if private and not (isinstance(failure,KeyError) and str(failure.args[0]).startswith('MAXOPERF_RUNTIME__')):
                     failure = AssertionError('Selenium assertion failed') if isinstance(failure,AssertionError) else RuntimeError('Selenium action failed')
@@ -373,7 +463,7 @@ def run_journey(driver, config, host_assert, capture):
         raise first_error
 
 def has_runtime_values(config):
-    return 'MAXOPERF_RUNTIME__' in json.dumps([config['variables'],config['transactions']])
+    return config.get('privateValues', False) or 'MAXOPERF_RUNTIME__' in json.dumps([config['variables'],config['transactions']])
 
 class FailedResponses:
     def __init__(self, private=False):

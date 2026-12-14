@@ -41,14 +41,14 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
     const [operation,...args] = argv;
     if (operation === 'hosted') return await runHostedCommand(args,out,io.env ?? process.env,io.signal);
     if (!operation || longOption(operation) === '--help') {
-      out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH [--include-result-summary]] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--plugin PACKAGE --provider namespace:id] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
+      out('Usage: miniperf assistant <author|diagnose|explain> [--results PATH [--include-result-summary|--include-result-comparison]] [--file PATH [--content YAML]] [--endpoint URL --model NAME --prompt TEXT] [--mode local|byo] [--plugin PACKAGE --provider namespace:id] [--context TEXT] [--send --approve-digest SHA256] [--api-key-env NAME]\n');
       out('Result selection: [--tier transaction|step|request] [--filter all|passed|failed_error_code|failed_assertion] [--scenario-id ID] [--scenario-ref NAME] [--executor NAME] [--label LABEL] [--step-label LABEL] [--from-ms INCLUSIVE] [--to-ms EXCLUSIVE]\n');
       out('Usage: miniperf assistant freeze --file PATH [--output DIR --revision SHA256 --apply --confirm]\n');
       out(hostedUsage);
       return 0;
     }
     if (!['author','diagnose','explain','freeze'].includes(operation)) throw new Error('Unknown assistant operation');
-    const flags = new Set(['--send','--apply','--confirm','--include-result-summary','--exclude-failed-transactions']);
+    const flags = new Set(['--send','--apply','--confirm','--include-result-summary','--include-result-comparison','--exclude-failed-transactions']);
     const allowed = operation==='freeze'
       ? new Set(['--file','--output','--revision','--apply','--confirm'])
       : new Set(['--plugin','--provider','--results','--file','--content','--base-digest','--endpoint','--model','--prompt','--context','--mode','--approve-digest','--api-key-env',...Object.keys(selections),...flags]);
@@ -83,14 +83,19 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
     }
     const filter = selection(values);
     const includeSummary = values['--include-result-summary'] === 'true';
-    if (includeSummary && (!values['--results'] || !values['--endpoint'] || operation === 'author')) {
-      throw new Error('--include-result-summary requires diagnose or explain, --results and an explicit provider');
+    const includeComparison = values['--include-result-comparison'] === 'true';
+    if (includeSummary && includeComparison) throw Error('Choose --include-result-summary or --include-result-comparison');
+    if ((includeSummary || includeComparison) && (!values['--results'] || !values['--endpoint'] || operation === 'author')) {
+      const option = includeComparison ? '--include-result-comparison' : '--include-result-summary';
+      throw new Error(option+' requires diagnose or explain, --results and an explicit provider');
     }
     let summaryContext: string | undefined;
     if (values['--results']) {
-      const report = await service.results(values['--results'], filter, includeSummary);
+      const report = await service.results(values['--results'], filter, includeSummary ? 'summary' : includeComparison ? 'comparison' : undefined);
       if ('providerSummary' in report) summaryContext = JSON.stringify(report.providerSummary);
-      const result = {evidence:report.evidence, summary:report.summary, explanation:report.explanation};
+      if (report.comparison) summaryContext = JSON.stringify(report.comparison);
+      const result = {evidence:report.evidence, summary:report.summary, explanation:report.explanation,
+        ...(report.comparison && {comparison:report.comparison})};
       out(`${JSON.stringify({operation,results:result})}\n`);
     }
     if (values['--file'] && values['--content'] === undefined && operation === 'author') {

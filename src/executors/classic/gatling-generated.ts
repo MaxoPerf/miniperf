@@ -20,6 +20,15 @@ export function generatedFailure(message: string) {
   if (status) return {outcome:'failed_error_code' as const, responseCode:status, error:{code:status,message}};
 }
 
+// Keep evidence and aggregate errors on the same privacy-safe signature.
+export function portableFailure(message:string) {
+  const failure = generatedFailure(message);
+  const code = failure?.responseCode;
+  return {outcome:failure?.outcome ?? 'failed_error_code', ...(code && {responseCode:code}),
+    error:{code:code ?? '',message:failure?.outcome === 'failed_assertion'
+      ? 'Gatling request assertion failed' : 'Gatling HTTP request failed'}};
+}
+
 // Pin the same Java toolchain components as Gatling's 3.13.5 standalone Maven bundle.
 export const gatlingPom = `<project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion><groupId>local.miniperf</groupId><artifactId>simulation</artifactId><version>1</version>

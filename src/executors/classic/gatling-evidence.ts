@@ -2,12 +2,12 @@ import { open, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LifecycleContext } from '@maxoperf/miniperf-sdk';
 import { emitFailedExchange, type ExchangeScope } from '../load/failed-exchange.js';
-import { generatedFailure } from './gatling-generated.js';
+import { generatedFailure, portableFailure } from './gatling-generated.js';
 
 // A dedicated file prevents the native HTTP dump (including Gatling's Session) reaching Maven output.
 // The Logback JSON encoder frames one complete event independently of newlines inside HTTP bodies.
-const logging = `<configuration>
-  <appender name="console" class="ch.qos.logback.core.ConsoleAppender"><encoder><pattern>%level %logger - %msg%n</pattern></encoder></appender>
+const logging = (portable:boolean) => `<configuration>
+  ${portable ? '' : '<appender name="console" class="ch.qos.logback.core.ConsoleAppender"><encoder><pattern>%level %logger - %msg%n</pattern></encoder></appender>'}
   <appender name="file" class="ch.qos.logback.core.rolling.RollingFileAppender">
     <file>\${MINIPERF_GATLING_CAPTURE_DIR}/ko.jsonl</file>
     <rollingPolicy class="ch.qos.logback.core.rolling.FixedWindowRollingPolicy">
@@ -24,10 +24,10 @@ const logging = `<configuration>
     <queueSize>1024</queueSize><discardingThreshold>0</discardingThreshold><neverBlock>true</neverBlock><appender-ref ref="file"/>
   </appender>
   <logger name="io.gatling.http.engine.response" level="DEBUG" additivity="false"><appender-ref ref="async"/></logger>
-  <root level="WARN"><appender-ref ref="console"/></root>
+  ${portable ? '<root level="OFF"/>' : '<root level="WARN"><appender-ref ref="console"/></root>'}
 </configuration>\n`;
 
-export async function stageKoLogging(project: string, resources: string, env: NodeJS.ProcessEnv) {
+export async function stageKoLogging(project: string, resources: string, env: NodeJS.ProcessEnv, portable=false) {
   if (env.JAVA_OPTS?.trim() || ['JAVA_TOOL_OPTIONS','JDK_JAVA_OPTIONS','_JAVA_OPTIONS','MAVEN_OPTS','GATLING_JAVA_OPTS']
     .some(key=>env[key]?.includes('logback.configurationFile'))) return false;
   for (const dir of [project, join(project,'src/test/resources'), join(project,'src/main/resources')]) {
@@ -37,7 +37,7 @@ export async function stageKoLogging(project: string, resources: string, env: No
     });
     if (names.some(name=>/^logback[\w.-]*\.xml$/i.test(name))) return false;
   }
-  await writeFile(join(resources,'logback-test.xml'), logging, {mode:0o600});
+  await writeFile(join(resources,'logback-test.xml'), logging(portable), {mode:0o600,flag:'wx'});
   return true;
 }
 
@@ -64,6 +64,16 @@ function textBody(text: string | undefined, headers: Record<string,string>) {
   return text;
 }
 
+// The generated portable Java DSL sends UTF-8 bytes. Gatling prints these as
+// Base64, sometimes truncated. Never publish an incomplete or binary decode.
+function byteArrayText(payload:string) {
+  const encoded = /^ByteArrayRequestBody\{content \(Base64\)=([A-Za-z0-9+/]*={0,2})\}$/.exec(payload)?.[1];
+  if (encoded === undefined) return;
+  const bytes = Buffer.from(encoded,'base64');
+  if (bytes.toString('base64') !== encoded) return;
+  return bytes.toString('utf8');
+}
+
 export function parseKoDump(line: string) {
   let event;
   try { event = JSON.parse(line); } catch { return; }
@@ -76,10 +86,13 @@ export function parseKoDump(line: string) {
   const response = /^HTTP response:\n([\s\S]*?)<{25}\n?$/.exec(parts[3]);
   if (!failure || failure[2].includes(': KO ') || !request || !response) return;
   const reqBoundary = request[3].indexOf('\nbody:');
-  const reqHeaders = readHeaders(reqBoundary < 0 ? request[3] : request[3].slice(0,reqBoundary));
+  // The HTTP header list already carries Cookie. Drop Gatling's additional
+  // cookie jar dump, which may contain fields from earlier requests.
+  const headerBlock = reqBoundary < 0 ? request[3] : request[3].slice(0,reqBoundary);
+  const reqHeaders = readHeaders(headerBlock.replace(/\ncookies:(?:\n\t[^\r\n]*)+$/, ''));
   if (!reqHeaders) return;
   const reqPayload = reqBoundary < 0 ? '' : request[3].slice(reqBoundary+6);
-  const reqBody = /^StringChunksRequestBody\{charset=UTF-8, content=([\s\S]*)\}$/.exec(reqPayload)?.[1];
+  const reqBody = /^StringChunksRequestBody\{charset=UTF-8, content=([\s\S]*)\}$/.exec(reqPayload)?.[1] ?? byteArrayText(reqPayload);
   let status: number|null = null;
   let responseHeaders: Record<string,string> = {};
   let responseBody: string|null = null;
@@ -106,7 +119,8 @@ const eventLimit = 1024 * 1024;
 
 export class GatlingEvidence {
   private cursors = new Map<string, Cursor>();
-  constructor(private readonly dir: string, private readonly scope: ExchangeScope) {}
+  constructor(private readonly dir: string, private readonly scope: ExchangeScope,
+    private readonly portableLabels?:ReadonlySet<string>) {}
 
   async drain(context: LifecycleContext) {
     for (const name of ['ko.1.jsonl','ko.jsonl']) {
@@ -135,7 +149,18 @@ export class GatlingEvidence {
             if (newline === -1) break;
             if (!cursor.oversized) {
               const data = parseKoDump(Buffer.concat(cursor.pending).toString('utf8'));
-              if (data) await emitFailedExchange(context,this.scope,data);
+              if (data && !this.portableLabels) await emitFailedExchange(context,this.scope,data);
+              else if (data && this.portableLabels?.has(data.label)) {
+                // A server can echo transformed query values in any field.
+                // Keep only route and outcome metadata for these exchanges.
+                const query = data.url.indexOf('?');
+                const {error} = portableFailure(data.message);
+                await emitFailedExchange(context,this.scope,{
+                  ...data, ...error, sampleKind:'request',
+                  ...(query >= 0 && {url:data.url.slice(0,query)+'?[REDACTED]',
+                    requestHeaders:{}, responseHeaders:{}, requestBody:null, responseBody:null}),
+                });
+              }
             }
             cursor.pending=[]; cursor.length=0; cursor.oversized=false;
             start=newline+1;

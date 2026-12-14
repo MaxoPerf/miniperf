@@ -112,6 +112,7 @@ class Gatling implements LifecycleInstance {
     await mkdir(root, {recursive:true});
     this.dir = await mkdtemp(join(root, 'gatling-'));
     this.project = project;
+    const dynamic = fixed && (scenario['data-sources'] !== undefined || fixed.files['MiniPerfCorrelation.java'] !== undefined);
     if (staged) {
       this.stagedProject = await mkdtemp(join(tmpdir(), 'miniperf-gatling-'));
       let pom = gatlingPom;
@@ -121,7 +122,12 @@ class Gatling implements LifecycleInstance {
         if (/["\r\n]/.test(this.stagedProject)) throw Error('Unsupported Gatling staging directory');
         this.env.JAVA_TOOL_OPTIONS = '-Djava.io.tmpdir="' + this.stagedProject + '"';
         this.budget = fixed.budget;
-        await stagePortableGatling(this.stagedProject,fixed.files);
+        const capture = this.config.captureErrorBodies === true && !dynamic;
+        if (await stagePortableGatling(this.stagedProject,fixed.files,capture ? project : undefined)) {
+          this.env.MINIPERF_GATLING_CAPTURE_DIR = this.stagedProject;
+          this.evidence = new GatlingEvidence(this.stagedProject,{executor:'gatling',scenarioId:this.config.scenarioId,
+            scenarioRef:fixed.budget.name},fixed.budget.ids);
+        }
       } else if (legacy && standaloneInput) {
         const jars=await stageJars([standaloneInput],project,this.stagedProject,scenario,settings,context.signal);
         this.legacy=await legacyArgs(project,settings.path ?? process.env.MINIPERF_GATLING_PATH,this.stagedProject,jars,this.className,join(this.dir,'results'),this.bufferSize);
@@ -154,7 +160,7 @@ class Gatling implements LifecycleInstance {
       this.project = basename(this.binary) === 'mvnw' && this.binary.includes(sep) ? dirname(this.binary) : this.stagedProject;
     }
     if (this.config.captureErrorBodies === true && !this.evidence)
-      await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'gatling',message:fixed ? 'Portable Gatling request observations do not include failed-exchange bodies' : generated ? 'Gatling failed-exchange capture unavailable with custom JVM logging' : 'Gatling native result logs do not contain failed-exchange bodies for authored simulations'});
+      await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'gatling',message:dynamic ? 'Gatling failed-exchange capture unavailable for CSV or correlated requests to protect dynamic values' : generated ? 'Gatling failed-exchange capture unavailable with custom JVM logging' : 'Gatling native result logs do not contain failed-exchange bodies for authored simulations'});
   }
   async startup(context: LifecycleContext) {
     if (context.signal.aborted) throw context.signal.reason ?? new Error('Run aborted');

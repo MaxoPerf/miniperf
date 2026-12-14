@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -44,10 +44,18 @@ async function fixture(t, source) {
     scenario:{script:'cases.robot'}, scenarioName:'cart', projectDir:dir, settings:{iterations:2},
     moduleSettings:{command,cmdline:'--output=NONE --log=NONE'},
   },ctx);
-  async function run() {
+  async function run({ stopWhen } = {}) {
     try {
       await task.prepare(ctx);
       await task.startup(ctx);
+      if (stopWhen) {
+        // Leave completed cases queued until the shutdown drain.
+        while (!await stat(join(dir, stopWhen)).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+          return null;
+        })) await sleep(20,undefined,{signal:t.signal});
+        return;
+      }
       while (!await task.check(ctx)) await sleep(20,undefined,{signal:t.signal});
     } finally {
       await task.shutdown(ctx);
@@ -93,4 +101,28 @@ Interrupted
   await assert.rejects(run(), /without completing the suite loop/);
   assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.label),['Cases::Completed']);
   assert.deepEqual(events.filter(e=>e.sampleKind==='transaction').map(e=>e.outcome),['passed']);
+});
+
+test('native Robot shutdown drains only cases completed before cancellation', native, async t => {
+  const {run,events} = await fixture(t, `*** Settings ***
+Library    OperatingSystem
+
+*** Test Cases ***
+Completed
+    No Operation
+Failed
+    Fail    Execution terminated by signal
+Interrupted
+    Create File    started
+    Sleep    60s
+Never started
+    Fail    must not be reported
+`);
+  await run({stopWhen:'started'});
+  assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>[e.label,e.status,e.message]),[
+    ['Cases::Completed','passed',undefined],
+    ['Cases::Failed','failed','Execution terminated by signal'],
+  ]);
+  assert.deepEqual(events.filter(e=>e.sampleKind==='transaction').map(e=>e.outcome),['passed','failed_assertion']);
+  assert.deepEqual(events.filter(e=>e.sampleKind==='step').map(e=>e.stepLabel),['No Operation','Fail']);
 });

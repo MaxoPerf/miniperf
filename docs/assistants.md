@@ -202,6 +202,36 @@ The same selection works with `diagnose`. Options combine by intersection. Check
 
 Use each field once. `--exclude-failed-transactions` is shorthand for `--filter passed`. Both `-tier=request` and `--tier request` work. Use `--label=--example` for a label that starts with two dashes.
 
+### Compare the same samples in Node.js and MCP
+
+Install the library in your project with `npm install @maxoperf/miniperf`. In a Node.js module, pass a workspace directory, a KPI path relative to it and the same filter as MCP. The default response contains `evidence`, `summary` and `explanation`. This read-only operation needs no model or network access.
+
+```js
+import { explainResults } from '@maxoperf/miniperf';
+
+const report = await explainResults(
+  process.cwd(),
+  'artifacts/maxoperf-kpis.ldjson',
+  {sampleKind: 'request', outcome: 'passed'},
+  {includeResultComparison: true},
+);
+console.log(report.comparison);
+```
+
+For the equivalent MCP call, pass these arguments to `results_explain`.
+
+```json
+{
+  "path": "artifacts/maxoperf-kpis.ldjson",
+  "filter": {"sampleKind": "request", "outcome": "passed"},
+  "includeResultComparison": true
+}
+```
+
+The optional `comparison` object gives the sample kind and outcome, counts and p95 for the selected, all and passed samples, and the selected failure breakdown. `p95DifferenceMs` is all-sample p95 minus passed-only p95. For example, 80 ms minus 15 ms gives 65 ms. If either percentile is missing, the difference is `null`. Only the separate `comparison` field excludes paths, labels, timestamps and free text. Review it before sharing it. The full report includes your file path and filter.
+
+Each KPI file must fit within 1 MiB and 10,000 rows. Keep any associated `miniperf-untimed` file beside the original. A path outside the workspace or invalid filter fails the operation. Correct the path or selection and retry without rerunning the test.
+
 ### Review a provider request
 
 Select a provider with `--endpoint`, `--model` and `--prompt`. Use a loopback endpoint for `--mode local` or HTTPS for `--mode byo`. For example, to review a request to your own endpoint, set `MODEL_URL` to its base URL including the API version and `MODEL_NAME` to a model it serves.
@@ -220,12 +250,20 @@ miniperf "${request[@]}" --send --approve-digest "$REVIEWED_DIGEST"
 
 Changing the endpoint or payload requires a new digest. The client reads an OpenAI-compatible chat completion stream, stops at the first `[DONE]` marker and closes the connection. A stream that stalls or ends without that marker fails. Discard partial text after cancellation or failure. MiniPerf makes no automatic provider substitution.
 
-To ask the model about a specific KPI artifact, combine `diagnose` or `explain` with `--results PATH --include-result-summary` and an explicit provider. The preview shows the exact outbound message. The summary contains the selected sample count, nonzero failure categories and counts, and p95/p99 in milliseconds. An unavailable count, breakdown or timing is `null`. The generated summary excludes paths, scenario names, sample labels, free-text errors and raw evidence. The preview also shows any context supplied with `--context`. Omitting `--include-result-summary` keeps the KPI data out of the provider request.
+To ask the model about a specific KPI artifact, combine `diagnose` or `explain` with `--results PATH --include-result-summary` and an explicit provider. The preview shows the exact outbound message. The summary contains the selected sample count, nonzero failure categories and counts, and p95/p99 in milliseconds. An unavailable count, breakdown or timing is `null`. The generated summary excludes paths, scenario names, sample labels, free-text errors and raw evidence. The preview also shows any context supplied with `--context`. With neither result-sharing flag, the client leaves KPI data out of the provider request.
 
 ```sh
 miniperf assistant diagnose --results artifacts/maxoperf-kpis.ldjson --include-result-summary \
   --endpoint http://127.0.0.1:8080/v1 --model local \
   --prompt 'Which failure category was observed? Reply only with the category in the report.'
+```
+
+For a comparison, use `--include-result-comparison` instead of `--include-result-summary`. This previews only the `comparison` object as generated context. The same approval rules apply. Review the computed value in `results.comparison` before relying on a model's interpretation.
+
+```sh
+miniperf assistant explain --results artifacts/maxoperf-kpis.ldjson --filter passed \
+  --include-result-comparison --endpoint http://127.0.0.1:8080/v1 --model local \
+  --prompt 'What is the value of "p95DifferenceMs"? Reply with the exact key and value.'
 ```
 
 ### MaxoPerf hosted authoring and diagnosis
@@ -258,7 +296,7 @@ If a client cannot launch the server, check that `miniperf` is on its PATH and t
 
 A separate runtime action gate is available for future adapters. It requires an injected scope authorizer and executor, an allowed action kind and a finite action budget; mutating actions also require confirmation. A timeout or interruption after dispatch produces an uncertain receipt, and repeating the same action ID returns that receipt rather than executing again. This gate has only fixture tests: it is not connected to a browser, a model, or the managed runtime receipt system.
 
-The native-model integration test starts a loopback `llama-server` with greedy decoding and a fixed seed. Set `MINIPERF_LLAMA_SERVER` and `MINIPERF_LLAMA_MODEL`, build, then run `node --test test/assistant-local-model.test.mjs`. With llama.cpp b13146 and SmolLM2-135M-Instruct Q4_K_M, the CLI produced a three-iteration JSON edit, validated and explicitly applied it, distinguished assertion failures from error-code failures in two KPI fixtures, and reported the computed p95 of 80 ms. The model file SHA-256 was `2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d`. These checks cover one constrained edit and two seeded populations. [Model revision](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/09816acd5d99df7be770d85ea30822623dab342c).
+The native-model integration test starts a loopback `llama-server` with greedy decoding and a fixed seed. Set `MINIPERF_LLAMA_SERVER` and `MINIPERF_LLAMA_MODEL`, build, then run `node --test test/assistant-local-model.test.mjs`. With llama.cpp b13146 and SmolLM2-135M-Instruct Q4_K_M, the CLI produced a three-iteration JSON edit, validated and explicitly applied it, distinguished assertion failures from error-code failures in two KPI fixtures, and reported the computed p95 of 80 ms. For a selected one-second window the model also returned the computed 65 ms difference between all and passed-only p95. The model file SHA-256 was `2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d`. These checks cover one constrained edit and two seeded populations. [Model revision](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/09816acd5d99df7be770d85ea30822623dab342c).
 
 ## Inspect one failed request
 

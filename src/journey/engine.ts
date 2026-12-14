@@ -1,3 +1,4 @@
+import {journeyEvidence,safeJourneyLabel,type FailurePreview} from './http-evidence.js';
 import {nativeProjection} from './native-projection.js';
 import {executeNativeJourney} from './native-journey.js';
 import {resourceReview} from './resource-review.js';
@@ -99,6 +100,8 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
   const permissions=new Set<string>();
   const browserUsers=new Set<Journey>();
   const apiUsers=new Set<Journey>();
+  let explicitHttp=false;
+  let eligible=!project.datasets&&!Object.hasOwn(project.variables??{},'shared');
   function requireTrust(kind:string,message:string){
     permissions.add(kind);
     if(!options.trustTools&&!(kind==='tools'&&options.resourceReads)) throw Error(message);
@@ -107,6 +110,7 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
   if(project.hooks) permissions.add('hooks');
   validateHooks(project.hooks,'project');
   for(const plan of plans) {
+    if(plan.driver||plan.loopFiles?.size||!safeJourneyLabel(plan.name))eligible=false;
     if(plan.scenario.hooks) permissions.add('hooks');
     validateHooks(plan.scenario.hooks,'scenario');
     const opts=browserConfiguration(project,plan.scenario).options;
@@ -123,6 +127,11 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
         scriptAccess(s);
         if(s.hooks) permissions.add('hooks');
         if(s.ai!==undefined||s.call!==undefined)options.inspectToolStep?.(s);
+        if(s.ai!==undefined||s.transaction!==undefined&&!safeJourneyLabel(s.transaction))eligible=false;
+        if(s.request!==undefined){
+          explicitHttp=true;
+          if(!safeJourneyLabel(s.label??s.id??'Step'))eligible=false;
+        }
         const httpAssertion=plan.executor==='http'&&s.ai!==undefined;
         if(!httpAssertion&&requiresBrowser(s)) browserUsers.add(plan);
         if(!httpAssertion)precedingRequest=s.request!==undefined;
@@ -184,7 +193,8 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
   }
   if(options.coordinated&&(permissions.has('hooks')||permissions.has('tools')))
     throw Error('Shared coordinator requires a project without hooks or tools');
-  return {predicates,sharedSteps,total,permissions:[...permissions].sort(),browserUsers,apiUsers};
+  const journeyEvidenceEligible=explicitHttp&&eligible&&!permissions.size&&!sharedSteps.size;
+  return {predicates,sharedSteps,total,permissions:[...permissions].sort(),browserUsers,apiUsers,journeyEvidenceEligible};
 }
 
 export async function executeProject(bundle:Project,options:RunOptions,assignment?:Omit<import('./managed.js').Assignment,'manifestPath'>,
@@ -202,11 +212,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
   const grant=assignment?.resourceGrant;
   const review=grant?resourceReview():undefined;
-  const {predicates,sharedSteps,total,permissions,apiUsers}=checkProject({project,plans},{
+  const {predicates,sharedSteps,total,permissions,apiUsers,journeyEvidenceEligible}=checkProject({project,plans},{
     resourceReads:!!grant,inspectToolStep:review?.visit,
     trustTools:options.trustTools,evaluator:!!assignment?.broker||typeof provider?.decide==='function',
     apiEvaluator:!!assignment?.broker||typeof provider?.decideApi==='function',workers:partition.count,coordinated:!!assignment?.shared
   });
+  if(assignment?.captureErrorBodies&&!journeyEvidenceEligible)
+    throw Error('Managed capture requires deterministic HTTP request steps without data sources, shared state or privileged actions');
   if(grant){
     const checked=review?.inspect(project,permissions);
     const remaining=grant.expiresAtMs-Date.now();
@@ -219,6 +231,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const writer=await LdjsonWriter.create({directory:options.directory,
     ...(native&&{flushIntervalMs:0,maxBufferedSamples:decisionsPerRun*10000}),
     runnerId:assignment?.runnerId,kpiFormat:assignment?'managed-v1':'saved'});
+  const exchanges=assignment?.captureErrorBodies?journeyEvidence(options.directory,assignment.runnerId):undefined;
   const receipts:string[]=[];
   let failed=0,completed=0;
   async function user(plan:Journey,id:number,browserName:string,pacer:ReturnType<typeof createPacer>,index:number,retire?:AbortSignal,started?:()=>void) {
@@ -254,11 +267,11 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts,trace));
       } finally {opening=false;}
     }
-    async function measure(kind:SampleObservation['sampleKind'],label:string,stepLabel:string|undefined,fn:()=>Promise<unknown>) {
+    async function measure(kind:SampleObservation['sampleKind'],label:string,stepLabel:string|undefined,fn:(onFailure?: (item:FailurePreview)=>void)=>Promise<unknown>) {
       const start=performance.now();
-      let error:unknown,code:string|undefined;
+      let error:unknown,code:string|undefined,preview:FailurePreview|undefined;
       try {
-        const result=await fn();
+        const result=await fn(exchanges&&kind==='request'?item=>{preview=item;}:undefined);
         if(kind==='request') code=String(fields(result,'response').status);
         return result;
       } catch(e) {
@@ -275,6 +288,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           ...(error!==undefined?{error:{code:code??'STEP_FAILED',message:'Journey action failed'}}:{})
         };
         await writer.add(sample);
+        if(preview)exchanges?.record(sample,preview);
         options.sample?.(sample);
       }
     }
@@ -328,9 +342,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 }
                 evidence=data;
               }:undefined;
-              const response=await hooks.phase('Request',()=>measure('request',transaction,label,async()=>{
+              const response=await hooks.phase('Request',()=>measure('request',transaction,label,async onFailure=>{
                 const step=fields(scope.step,'step');
-                return checkedRequest(spec,{headers:mergeRequestHeaders(...headers.map(resolve)),headerOverrides:step.headers,
+                return checkedRequest(spec,{onFailure,headers:mergeRequestHeaders(...headers.map(resolve)),headerOverrides:step.headers,
                   signal,cookies,trace,maxResponseBytes:options.maxResponseBytes},context,step,capture);
               })) as Awaited<ReturnType<typeof checkedRequest>>;
               if(capture&&!evidence)unsafe=true;
@@ -534,14 +548,19 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   } catch(error) {
     // A server can echo transformed credentials in arbitrary fields, including
     // object keys and queue names. Never forward dynamic diagnostics to a worker log.
-    if(managedSecrets){
+    if(managedSecrets||exchanges){
+      if(exchanges&&error instanceof Error&&'status' in error&&typeof error.status==='number'&&
+         Number.isInteger(error.status)&&error.status>=100&&error.status<=599)
+        throw Error('Managed journey request failed (HTTP '+error.status+'). Check the failed step in the results.');
       const kind=error instanceof Error&&error.name==='AssertionError'?'assertion':'action';
       throw Error('Managed journey '+kind+' failed. Check the failed step and response code in the results.');
     }
     throw Error(vars.redact(error instanceof Error?error.message:'Journey failed'));
   } finally {
     coordinator?.disconnect();
-    try {await runTools?.close();} finally {await writer.finalize();}
+    try {await runTools?.close();} finally {
+      try {await writer.finalize();} finally {await exchanges?.finish();}
+    }
     if(trace) await writeFile(join(options.directory,'apm-trace-applied.jsonl'),trace.confirmation(),{flag:'wx',mode:0o600})
       .catch(()=>process.emitWarning('Could not write managed trace confirmation'));
     if(receipts.length) await writeFile(join(options.directory,run.id+'.ai.ldjson'),receipts.join('\n')+'\n',{flag:'wx',mode:0o600});

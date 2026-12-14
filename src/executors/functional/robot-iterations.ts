@@ -64,6 +64,7 @@ from robot.output.outputfile import OutputFile
 from robot.output.xmllogger import XmlLogger
 
 directory = Path(__file__).parent
+stop = directory / 'stop'
 config = json.loads((directory / 'iterations.json').read_text(encoding='utf-8'))
 # The wrapper uses its listener's count to decide whether it executed tests.
 # A caller can replace that listener. The independent XML still records native events.
@@ -97,6 +98,11 @@ class CaseOutput(OutputFile):
         self.stream.close()
         self.stream = None
         self.logger = self.real_logger = self.idle
+        # The parent creates this marker before signalling the process. Robot
+        # calls end_test even for interrupted and never-started cases on SIGTERM.
+        # Leave earlier published files available for the final drain.
+        if stop.exists():
+            return
         self.published += 1
         os.replace(pending, directory / f'case-{self.published}.xml')
 
@@ -111,12 +117,12 @@ options = {'listener': counter, **config['options']}
 started = int(time.time())
 iteration = published = 0
 pending = directory / 'case.pending.xml'
-while not (directory / 'stop').exists():
+while not stop.exists():
     iteration += 1
     output = CaseOutput(published)
     LOGGER.register_logger(output)
     code = run(config['script'], **options)
-    if (directory / 'stop').exists():
+    if stop.exists():
         break
     # Robot reserves 1..250 for completed cases when statusrc is enabled.
     if code > 250:
@@ -128,7 +134,7 @@ while not (directory / 'stop').exists():
         break
     if config['holdSeconds'] and int(time.time()) - started > config['holdSeconds']:
         break
-if not (directory / 'stop').exists():
+if not stop.exists():
     if not counter.tests:
         sys.exit('Robot wrapper result listener received no test cases')
     if counter.tests != published:

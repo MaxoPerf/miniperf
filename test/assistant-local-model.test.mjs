@@ -88,6 +88,14 @@ test('a local native model drafts a bounded edit and reports measured failures a
     if (category==='assertion') {
       const report = await ask('explain','Report p95Ms in milliseconds only.',args,summary);
       assert.deepEqual(report.match(/(?<![A-Za-z])\b\d+\b/g),['80']);
+      const comparison = {
+        p95DifferenceMs:65,sampleKind:'transaction',outcome:'passed',
+        selected:{count:17,p95Ms:15},all:{count:20,p95Ms:80},passed:{count:17,p95Ms:15},
+        failures:{assertion:0,errorCode:0,unclassified:0},knownFailures:0,unknownVerdicts:0,
+      };
+      const difference = await ask('explain','What is the value of "p95DifferenceMs"? Reply with the exact key and value.',
+        ['--results',args[1],'--include-result-comparison','--filter','passed','--from-ms','1000','--to-ms','2000'],comparison);
+      assert.deepEqual(difference.match(/(?<![A-Za-z])\b\d+\b/g),['65']);
     }
   }
 });

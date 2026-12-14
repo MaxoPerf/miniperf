@@ -174,3 +174,11 @@ The local store keeps first, last and up to five recent samples per runner, scen
 | 130, 143 | Interactive saved inspection interrupted by SIGINT or SIGTERM, respectively. |
 
 A terminated load can retain partial measurements with `status: interrupted`, `reason: termination`, `signal: SIGTERM` and a null saved exit code. For automation, record the run process result separately and check the requested tier has samples before interpreting a zero failure count.
+
+## Failed requests in managed journeys
+
+For a frozen, single-worker journey, MaxoPerf can collect failed explicit HTTP steps when the test enables capture and the selected image is certified for journey evidence. Browser navigation and page subrequests are outside this scope. Check the request tier for the final response after retries and redirects. A failed assertion on HTTP 200 keeps status 200.
+
+The worker omits URLs and headers, masks request bodies and keeps only approved response status fields or a standard HTTP error phrase. A redaction marker means the original content was withheld. An empty body and a failure before any response are different cases. The CLI cannot grant itself access by changing the uploaded YAML.
+
+This path excludes AI runtime, shared workers, data files, secrets, environment bindings, tunnels and tools. Load capture has a separate image requirement. For local portable Gatling, query parameters, CSV and correlated inputs also limit what can be retained.

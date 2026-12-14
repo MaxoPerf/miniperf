@@ -48,7 +48,8 @@ Use `miniperf assistant author`, `diagnose` or `explain` with the input appropri
 | Flags | Meaning |
 | --- | --- |
 | `--file PATH`, `--content YAML`, `--base-digest SHA256` | Select a project file, proposed content and the expected base when editing. |
-| `--results PATH`, `--include-result-summary` | Read a local KPI file. Opt into including only the selected metrics in the provider request. |
+| `--results PATH` | Read a workspace KPI file locally. |
+| `--include-result-summary` or `--include-result-comparison` | Preview selected metrics or compare selected, all and passed counts and p95. Use only one. Sending still needs approval. |
 | `--tier`, `--filter` | Select `transaction` (default), `request` or `step` and `all` (default), `passed`, `failed_assertion` or `failed_error_code`. Aliases are `--sample-kind` and `--outcome`. |
 | `--scenario-id`, `--scenario-ref`, `--executor`, `--label`, `--step-label` | Require an exact match for each supplied value. |
 | `--from-ms`, `--to-ms` | Start inclusive, end exclusive. Use UTC epoch milliseconds aligned to whole seconds. |

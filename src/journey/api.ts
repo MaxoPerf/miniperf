@@ -103,14 +103,14 @@ export async function inspectJourneyCoordinationDigest(file:string,manifestPath:
 }
 
 export type BrokerNode={id:string;mode:string;instruction:string;refs:string[];input?:string;variable?:string};
-export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNodes?:BrokerNode[]){
+export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNodes?:BrokerNode[],inspection?:{journeyEvidenceEligible?:true}){
   const bundle=readProject(file);
   const {plans,project}=bundle;
   await prepare(bundle,{signal,frozen:true});
   const estimates=plans.map(estimateRuntime);
   // Record the permissions an actual run would need. No providers or tools are created.
   const review=resourceReview();
-  const {total,sharedSteps,permissions,browserUsers}=checkProject(bundle,{
+  const {total,sharedSteps,permissions,browserUsers,journeyEvidenceEligible}=checkProject(bundle,{
     workers:1,trustTools:true,evaluator:true,inspectToolStep:review.visit
   });
   if(plans.some(plan=>plan.executor==='http'&&plan.runtimeNodes?.size&&browserUsers.has(plan)))
@@ -139,6 +139,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
     ...(plan.runtimeNodes?.size?{runtimeSteps:[...plan.runtimeNodes.values()]}:{}),
     tunnels:tunnelNames(bundle,plan)
   }));
+  if(inspection&&journeyEvidenceEligible&&!executions.some(e=>e.tunnels.length||e.runtime))inspection.journeyEvidenceEligible=true;
   const requirement=coordination(project,sharedSteps.size>0);
   const localOnly=Boolean(project.hooks||project.tools||project.mcp);
   const ceiling=executions.reduce((limit,e)=>Math.min(limit,e.users),10000);
@@ -220,6 +221,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // debug callbacks receive the entire scope and live AI can observe the page.
   const runtime=bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='runtime'));
   function checkRuntimeAccess(runtime:boolean){
+    if(assignment?.captureErrorBodies&&(overrides||assignment.broker||runtime||assignment.shared||assignment.nativeApiEngine||
+       tunnels||grant||Object.keys(options.env??{}).length||Object.keys(options.secrets??{}).length))
+      throw Error('Managed capture requires isolated frozen HTTP steps without external bindings or runtime AI');
     if(runtime&&assignment?.partition&&(!assignment.broker||assignment.releasedAtUnixMs===undefined))
       throw Error('Partitioned runtime AI requires a managed broker and shared release time');
     if(assignment?.shared&&overrides)throw Error('Shared coordinator requires isolated frozen replay');
@@ -234,6 +238,11 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
   }
   checkRuntimeAccess(runtime);
+  if(assignment?.captureErrorBodies){
+    const {bindings}=previewJourneyBundle(path);
+    if(bindings.env.length||bindings.secret.length||bundle.plans.some(plan=>tunnelNames(bundle,plan).length))
+      throw Error('Managed capture does not support project bindings');
+  }
   // Generated steps replace AI grants. A frozen local replay may no longer
   // need the compiler's server. Managed assignments always validate up front.
   const sourceTools=assignment?new Set<string>():new Set(bundle.plans.flatMap(plan=>[...toolTunnelNames(bundle.project,plan)]));

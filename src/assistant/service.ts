@@ -10,6 +10,7 @@ import {isMap,isNode,isScalar,isSeq,parseDocument,visit} from 'yaml';
 import {privateField} from '../journey/api-native-payload.js';
 import {explainProject,parseProject,summarizeProject} from '../journey/project.js';
 import {compileSteps} from '../journey/compile.js';
+import {comparisonOptions,resultFilter} from './result-filter.js';
 import {explainResultScope} from './result-explanation.js';
 import { isUntimedMarker, parseUntimedSidecar, reconcileUntimed, sidecarPath, type UntimedMarker } from '../untimed.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -517,7 +518,10 @@ export class AssistantService {
     const meta = metadata(item,index);
     return {item:{...meta,request:{...meta.request,...snippet(item.request)},response:{...meta.response,...snippet(item.response)}}};
   }
-  async results(path:string, filter:ResultFilter = {}, includeProviderSummary = false) {
+  async results(path:string, filter:ResultFilter = {}, context?:'summary'|'comparison') {
+    const parsed = resultFilter.safeParse(filter);
+    if (!parsed.success) throw Error('Invalid result filter');
+    filter = parsed.data;
     const file = await this.read(path);
     if (file.text && !file.text.endsWith('\n')) throw new Error('Incomplete final LDJSON record');
     const lines = file.text.split('\n').filter(line => line.trim());
@@ -540,8 +544,17 @@ export class AssistantService {
     // Both outcome maps contain only fixed verdict names and aggregate counts.
     const safeSummary = {...redact(summary) as Record<string, unknown>, outcomes:summary.outcomes,
       ...('knownOutcomes' in summary && {knownOutcomes:summary.knownOutcomes})};
-    const result = {evidence:{path,filter}, summary:safeSummary, explanation:explainResultScope(query,filter,summary)};
-    if (!includeProviderSummary) return result;
+    const explanation = explainResultScope(query,filter,summary);
+    // Keep the outbound comparison limited to fixed enums and measured values.
+    const comparison = context === 'comparison' ? {
+      p95DifferenceMs:explanation.p95DifferenceMs,
+      sampleKind:filter.sampleKind ?? 'transaction', outcome:filter.outcome ?? 'all',
+      selected:explanation.selected, all:explanation.all, passed:explanation.passed,
+      failures:explanation.failures, knownFailures:explanation.knownFailures,
+      unknownVerdicts:explanation.unknownVerdicts,
+    } : undefined;
+    const result = {evidence:{path,filter}, summary:safeSummary, explanation, ...(comparison && {comparison})};
+    if (context !== 'summary') return result;
     // Keep file paths, sample labels, free text and unknown legacy outcomes out of the model input.
     const counts = 'unclassified' in summary && (summary.unclassified > 0 || summary.selectionUnavailable) ? null : summary.outcomes;
     const failures = counts === null ? null : [
@@ -550,4 +563,13 @@ export class AssistantService {
     ].filter(group => group.count > 0);
     return {...result, providerSummary:{samples:result.explanation.selected.count, failures, p95Ms:summary.p95Ms, p99Ms:summary.p99Ms}};
   }
+}
+
+/** Read a workspace KPI file with the same scope as results_explain. No provider or network access. */
+export async function explainResults(workspace:string, path:string, filter:ResultFilter = {},
+  options:{includeResultComparison?:boolean} = {}) {
+  const parsed = comparisonOptions.safeParse(options);
+  if (!parsed.success) throw Error('Invalid result comparison options');
+  const service = await AssistantService.create(workspace);
+  return service.results(path, filter, parsed.data.includeResultComparison ? 'comparison' : undefined);
 }

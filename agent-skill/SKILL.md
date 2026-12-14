@@ -415,7 +415,11 @@ See the [CLI and MCP filter table](../docs/assistants.md) for all nine fields.
 For `miniperf assistant author` or `miniperf assistant diagnose`, preview any provider
 request and review its destination and context. Only send the approved request with
 `--send --approve-digest DIGEST`. For a provider to see KPI totals during diagnosis
-or explanation, approve `--include-result-summary` separately. For hosted authoring or
+or explanation, approve `--include-result-summary` separately. For comparisons use
+`--include-result-comparison` instead. Review the computed `p95DifferenceMs` (all
+minus passed, in milliseconds). MCP `results_explain` and the Node.js library's
+`explainResults` accept `includeResultComparison: true` to produce the same
+`comparison` object. Never send the full report as context. For hosted authoring or
 diagnosis, check `miniperf assistant hosted --help` and review the exact account or run
 before sending. Treat suggestions as proposals and validate edits separately.
 

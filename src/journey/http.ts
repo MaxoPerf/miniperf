@@ -1,3 +1,4 @@
+import {failurePreview,type FailurePreview} from './http-evidence.js';
 import {requestEchoes} from './api-request-echoes.js';
 import {privateField} from './api-native-payload.js';
 import {parseStrictJson} from './strict-json.js';
@@ -11,7 +12,7 @@ import type {BrowserContext} from 'playwright-core';
 import {resolvedDuration} from './variables.js';
 import type {TraceSession} from './trace.js';
 
-type Context = {trace?:TraceSession; headerOverrides?:unknown; maxResponseBytes?:number; headers: Record<string,string|null>; signal: AbortSignal; cookies: Map<string,string>};
+type Context = {onFailure?:(item:FailurePreview)=>void; trace?:TraceSession; headerOverrides?:unknown; maxResponseBytes?:number; headers: Record<string,string|null>; signal: AbortSignal; cookies: Map<string,string>};
 const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
 const queryFields = z.union([fields,z.array(z.tuple([z.string().min(1),value])).min(1)]);
@@ -490,12 +491,16 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
         text=new TextDecoder().decode(Buffer.concat(chunks));
       }
       const details=spec.retry?{attempts}:{};
+      const failed=()=>ctx.onFailure?.(failurePreview(method,body!=null&&String(body)!=='',status,response.headers.get('content-type'),text));
+      let extracted;
       try {
-        return {status,...details,body:text,headers:Object.fromEntries(response.headers),extracted:inspect(spec,status,response.headers,text,url.href)};
+        extracted=inspect(spec,status,response.headers,text,url.href);
       } catch(error) {
-        if(error instanceof AssertionError) Object.assign(error,details);
+        if(error instanceof AssertionError){Object.assign(error,details);failed();}
         throw error;
       }
+      if(ctx.onFailure&&status>=400&&!expectsStatus(spec))failed();
+      return {status,...details,body:text,headers:Object.fromEntries(response.headers),extracted};
     }
     await response.body?.cancel();
     if (hop++>=20) throw Error('HTTP redirect limit exceeded');

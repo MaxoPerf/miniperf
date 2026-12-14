@@ -8,3 +8,5 @@ export const resultFilter = z.strictObject({
   outcome:z.enum(['all','passed','failed_error_code','failed_assertion']).optional(),
   fromMs:z.number().int().optional(), toMs:z.number().int().optional(),
 });
+
+export const comparisonOptions = z.strictObject({includeResultComparison:z.boolean().optional()});

@@ -1016,6 +1016,41 @@ Generated Chrome journeys can read a reserved `${MAXOPERF_RUNTIME__NAME}` from t
 
 In structured browser actions, `scriptEval`, `assertEval` and `storeEval` preserve an authored expression and encode its substituted data. `editContent` preserves literal markup and inserts substituted values as text. `openWindow` opens an HTTP(S) URL and selects the new window. These actions require a locally trusted journey and are unavailable with a managed assertion host. The `maxoperfVar` operations `storeUrl` and `reset` read the current URL (or a named query parameter) and restore iteration-start variables named in `maxoperf-start-variable-names`. A reset removes newly assigned variables and preserves dataset variables.
 
+### Reuse a browser value in generated Selenium
+
+The classic Selenium executor uses structured actions. This fragment assumes a test page containing a checkout link. The locator list tries the ID first and the CSS selector second. Replace the URL with a test site you control.
+
+```yaml
+execution:
+  - executor: selenium
+    scenario: shop
+scenarios:
+  shop:
+    maxoperfAutoWait: 2  # Seconds to wait for readiness before an interaction.
+    requests:
+      - label: Open checkout
+        url: https://shop.example/cart
+        actions:
+          - type: maxoperfVar
+            value: null  # The operation and output name belong in param.
+            param:
+              op: storeAttribute
+              attribute: href
+              variable: checkoutUrl
+              locators: [{id: checkout}, {css: 'a.checkout'}]
+          - type: go
+            param: '${checkoutUrl}'  # Reuse the value in this iteration.
+```
+
+| Operation | Fields in `param` alongside `op` |
+| --- | --- |
+| `storeStorage` | `area` (`local` or `session`), `key`, `variable` |
+| `storeCookie` | `cookie`, `variable` |
+| `setCookie` | `cookie`, `value` |
+| `storeAttribute` | `locators`, `attribute`, `variable` |
+
+These operations and `maxoperfSensitiveVariables` enable conservative masking of substituted label values, suppress detailed failure text and disable browser network body capture. Keep credentials out of URLs. Automatic waits also retry read-only title, text and value checks. A dispatched click runs once. Locator fallback resolves a missing element. A mismatched assertion on an element already found fails on that element.
+
 ## Diagnose a failed functional test process
 
 Check the native exit status and the test report together. A lost test process can exit before it writes a report. MiniPerf keeps separate `STDOUT` and `STDERR` excerpts in the process error so verbose progress logs cannot hide the error channel. Nonempty channels share an 8,192-character budget. Each can use up to 4,096 characters plus any unused space from the other. The runner marks shortened excerpts with `[truncated]`.

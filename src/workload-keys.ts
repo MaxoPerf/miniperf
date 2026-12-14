@@ -43,6 +43,7 @@ const scenario:Rule={fields:{requests:requestList,'data-sources':{items:{keys:['
   ...replay,...jvmSelectors,'test-case','default-address','follow-redirects','retrieve-resources','think-time','data-sources','data-offset',
   'report-granularity','report-exclude-prefix','additional-args','additional-classpath','console-jar',
   'force-parent-sample','generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime',
+  'maxoperf-sensitive-variables','maxoperf-auto-wait',
   'retrieve-resources-regex','rte-config','rte-protocol','rte-server','skip-on-failure','store-cache','store-cookie','auto-assert-ok','use-dns-cache-mgr',
 ]};
 const control:Rule={keys:['max-vus','plugins-dir']};

@@ -14,6 +14,10 @@ type BrowserAction =
   | {kind:'storeEval'; value:string;variable:string}
   | {kind:'editContent'; value:string;locators:Locator[]}
   | {kind:'storeUrl'; variable:string;queryParam?:string}
+  | {kind:'storeStorage'; area:'local'|'session'; key:string; variable:string}
+  | {kind:'storeCookie'; cookie:string; variable:string}
+  | {kind:'setCookie'; cookie:string; value:string}
+  | {kind:'storeAttribute'; locators:Locator[]; attribute:string; variable:string}
   | {kind:'reset'; names:string[]}
   | {kind: 'storeTitle'; variable: string}
   | {kind: 'storeString'; variable: string; value: string}
@@ -64,6 +68,23 @@ function navigation(value: unknown): {kind: 'go'; value: string} {
 function structuredVariable(action: Record<string, unknown>): BrowserAction {
   const param = action.param;
   if (Object.keys(action).length !== 3 || action.value !== null || !isObject(param)) return unsupported();
+  const {op,cookie,area,key,attribute} = param;
+  if ((op === 'storeCookie' || op === 'setCookie') && Object.keys(param).length === 3 &&
+      typeof cookie === 'string' && cookie.length > 0 && cookie.length <= 256 && !/[\s;=,]|\$\{/.test(cookie)) {
+    return op === 'setCookie'
+      ? {kind:op,cookie,value:stringArgument(param.value)}
+      : {kind:op,cookie,variable:destination(param.variable)};
+  }
+  if (op === 'storeStorage' && Object.keys(param).length === 4 && (area === 'local' || area === 'session') &&
+      typeof key === 'string' && key.length > 0 && key.length <= 8192 && !key.includes('${')) {
+    return {kind:op,area,key,variable:destination(param.variable)};
+  }
+  if (op === 'storeAttribute' && Object.keys(param).length === 4 &&
+      typeof attribute === 'string' && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(attribute)) {
+    const locators = parseLocators(param.locators);
+    if (locators.length > 1 && locators.some(locator=>locator.by==='shadow')) return unsupported();
+    return {kind:op,attribute,locators,variable:destination(param.variable)};
+  }
   if (param.op === 'reset' && Object.keys(param).length === 2 && Array.isArray(param.names)
     && param.names.every(name => typeof name === 'string' && variableName.test(name))) {
     return {kind: 'reset', names: param.names};
@@ -159,7 +180,7 @@ function parseAction(raw: unknown, hostAction?: string): BrowserAction {
 }
 
 export function seleniumScenario(scenario: Record<string, unknown>, hostAction?: string, moduleMarkers?: unknown, moduleSkip?: unknown) {
-  const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'data-sources', 'skip-on-failure', 'generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime'].includes(key));
+  const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'data-sources', 'skip-on-failure', 'generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime','maxoperf-sensitive-variables','maxoperf-auto-wait'].includes(key));
   if (unknown.length) throw new Error(`Unsupported generated scenario option: ${unknown.join(', ')}`);
   if (scenario.browser !== undefined && String(scenario.browser).toLowerCase() !== 'chrome') {
     throw new Error('Generated Selenium journeys require Chrome');
@@ -172,6 +193,12 @@ export function seleniumScenario(scenario: Record<string, unknown>, hostAction?:
   const names = scenario['maxoperf-start-variable-names'] ?? [];
   if (!Array.isArray(names) || !names.every(name => typeof name === 'string' && variableName.test(name))) throw new Error('Invalid Selenium start variable names');
   if (scenario['maxoperf-variables-lifetime'] !== undefined && scenario['maxoperf-variables-lifetime'] !== 'iteration') throw new Error('Unsupported Selenium variable lifetime');
+  const sensitive = scenario['maxoperf-sensitive-variables'];
+  if (sensitive !== undefined && (!Array.isArray(sensitive) || !sensitive.every(name => typeof name === 'string' && variableName.test(name))))
+    throw new Error('Invalid Selenium sensitive variable names');
+  const autoWait = scenario['maxoperf-auto-wait'];
+  if (autoWait !== undefined && (typeof autoWait !== 'number' || !Number.isFinite(autoWait) || autoWait < 0))
+    throw new Error('Selenium auto-wait must be a non-negative number of seconds');
   const timeout = durationMs(scenario.timeout ?? 30) / 1000;
   const stop = Object.hasOwn(scenario, 'skip-on-failure') ? scenario['skip-on-failure'] : moduleSkip;
   if (stop !== undefined && typeof stop !== 'boolean' && typeof stop !== 'string') throw new Error('Invalid Selenium skip-on-failure option');
@@ -201,5 +228,10 @@ export function seleniumScenario(scenario: Record<string, unknown>, hostAction?:
   });
   const markers = scenario['generate-flow-markers'] ?? moduleMarkers ?? false;
   if (typeof markers !== 'boolean') throw new Error('Selenium generate-flow-markers must be a boolean');
-  return {variables, startNames:names, timeout, stopAfterFailure, transactions, markers};
+  // Captured values may propagate through other variables. Keep every derived
+  // label and failed exchange private, even after the original name is reset.
+  const privateValues = !!sensitive?.length || transactions.some(tx=>tx.actions.some(action=>
+    ['storeStorage','storeCookie','setCookie','storeAttribute'].includes(action.kind)));
+  return {variables, startNames:names, timeout, stopAfterFailure, transactions, markers,
+    ...(privateValues && {privateValues}), ...(autoWait !== undefined && {autoWait})};
 }

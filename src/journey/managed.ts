@@ -42,9 +42,11 @@ export function takeResourceGrant(){
   }catch{throw Error('Invalid managed MCP resource grant');}
 }
 
-export interface Assignment {nativeApiEngine?:NativeApiEngine;resourceGrant?:ResourceGrant;shared?:SharedBinding;trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
+export interface Assignment {captureErrorBodies?:boolean;nativeApiEngine?:NativeApiEngine;resourceGrant?:ResourceGrant;shared?:SharedBinding;trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
 
 function validate(assignment:Assignment) {
+  if(assignment.captureErrorBodies!==undefined&&typeof assignment.captureErrorBodies!=='boolean')
+    throw Error('Invalid managed capture option');
   if(assignment.nativeApiEngine!==undefined&&(!isNativeApiEngine(assignment.nativeApiEngine)||
      assignment.shared!==undefined||assignment.resourceGrant!==undefined||assignment.trace!==undefined))
     throw Error('Invalid or incompatible managed native API engine');
@@ -140,7 +142,10 @@ export function assignmentFromEnv():Assignment|undefined {
   delete process.env.MAXOPERF_SHARED_SOCKET;
   delete process.env.MAXOPERF_SHARED_TOKEN;
   if(nativeApiEngine===undefined&&runId===undefined&&runnerId===undefined&&manifestPath===undefined&&path===undefined&&token===undefined&&tlsFile===undefined&&fd===undefined) return;
-  const assignment={runId:runId??'',runnerId:runnerId??'',manifestPath:manifestPath??''};
+  const capture=process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE;
+  delete process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE;
+  if(capture!==undefined&&capture!=='0'&&capture!=='1')throw Error('Invalid managed capture option');
+  const assignment={...(capture==='1'&&{captureErrorBodies:true}),runId:runId??'',runnerId:runnerId??'',manifestPath:manifestPath??''};
   if(nativeApiEngine!==undefined)Object.assign(assignment,{nativeApiEngine});
   if(fd!==undefined){
     if(fd!=='4'||path!==undefined||token!==undefined||tlsFile!==undefined)
@@ -169,7 +174,7 @@ export function assignmentFromEnv():Assignment|undefined {
 
 // Bind to execution order, even when two executions reference the same scenario.
 export async function bindAssignment({plans,project}:Project,input:Assignment) {
-  const {runId,runnerId,manifestPath,releasedAtUnixMs,nativeApiEngine}=input;
+  const {runId,runnerId,manifestPath,releasedAtUnixMs,nativeApiEngine,captureErrorBodies}=input;
   validate(input);
   if(plans.some(plan=>plan.driver!==nativeApiEngine)||
      (nativeApiEngine&&(!input.broker||plans.length!==1||plans[0].executor!=='http'||
@@ -202,7 +207,7 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
     }
   }
   await bindManifest(plans,manifestPath);
-  return {runId,runnerId,partition,shared,releasedAtUnixMs,broker:input.broker,trace,...(nativeApiEngine&&{nativeApiEngine}),...(resourceGrant&&{resourceGrant})};
+  return {runId,runnerId,partition,shared,releasedAtUnixMs,captureErrorBodies,broker:input.broker,trace,...(nativeApiEngine&&{nativeApiEngine}),...(resourceGrant&&{resourceGrant})};
 }
 
 export async function bindManifest(plans:Project['plans'],manifestPath:string){

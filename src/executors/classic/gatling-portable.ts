@@ -3,7 +3,8 @@ import {isAbsolute, join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import type {LifecycleContext} from '@maxoperf/miniperf-sdk';
 import {defaults} from '../../defaults.js';
-import {generatedFailure} from './gatling-generated.js';
+import {stageKoLogging} from './gatling-evidence.js';
+import {portableFailure} from './gatling-generated.js';
 import type {GatlingRequest} from './gatling-log.js';
 
 type Fields = Record<string,unknown>;
@@ -64,7 +65,7 @@ export async function portableGatling(config:Fields, scenario:Fields, settings:F
   return {files,budget,binary,repository,env};
 }
 
-export async function stagePortableGatling(stage:string, files:Record<string,string>) {
+export async function stagePortableGatling(stage:string, files:Record<string,string>, captureProject?:string) {
   const java = join(stage,'src/test/java');
   const resources = join(stage,'src/test/resources');
   await mkdir(java,{recursive:true});
@@ -73,12 +74,15 @@ export async function stagePortableGatling(stage:string, files:Record<string,str
   await writeFile(join(resources,'gatling.conf'),'gatling.data.enableAnalytics = false\n',options);
   if (files['rows.txt'] !== undefined)
     await writeFile(join(resources,'rows.txt'),files['rows.txt'],options);
-  // Never dump resolved request URLs, headers or session state on a KO.
-  await writeFile(join(resources,'logback-test.xml'),files['logback.xml'] ??
+  // Only install the trusted private appender. Project logging can veto it,
+  // but no project-provided logging configuration enters the worker.
+  const capture = captureProject !== undefined && await stageKoLogging(captureProject,resources,process.env,true);
+  if (!capture) await writeFile(join(resources,'logback-test.xml'),files['logback.xml'] ??
     '<configuration><root level="OFF"/></configuration>\n',options);
   for (const file of ['MiniPerfSimulation.java','MiniPerfCorrelation.java']) {
     if (files[file]) await writeFile(join(java,file),files[file],options);
   }
+  return capture;
 }
 
 export async function emitPortableGatling(context:LifecycleContext, scenarioId:string,
@@ -98,12 +102,7 @@ export async function emitPortableGatling(context:LifecycleContext, scenarioId:s
     if (row.passed) await context.emit({...base,outcome:'passed'});
     else {
       failed++;
-      const failure = generatedFailure(row.message);
-      const code = failure?.responseCode;
-      await context.emit({...base,outcome:failure?.outcome ?? 'failed_error_code',
-        ...(code && {responseCode:code}),
-        error:{code:code ?? '',message:failure?.outcome === 'failed_assertion'
-          ? 'Gatling request assertion failed' : 'Gatling HTTP request failed'}});
+      await context.emit({...base,...portableFailure(row.message)});
     }
   }
   if (failed) throw Error(`Portable Gatling failed ${failed} of ${rows.length} observed requests`);

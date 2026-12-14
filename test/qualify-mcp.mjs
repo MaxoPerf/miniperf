@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {catalog} from '../scripts/agent-tools.mjs';
 import {exercised} from './mcp-client.mjs';
 import './assistant-mcp.test.mjs';
+import './assistant-comparison.test.mjs';
+import './assistant-result-filter.test.mjs';
 import './journey-freeze-mcp.test.mjs';
 import './journey-cloud.test.mjs';
 import './mcp-free-allowance.test.mjs';

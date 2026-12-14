@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { CliArgumentError } from './arguments.js';
 import { registerPluginTools } from './mcp-plugins.js';
 import { AssistantService } from './assistant/service.js';
-import { resultFilter as filter } from './assistant/result-filter.js';
+import { comparisonOptions, resultFilter as filter } from './assistant/result-filter.js';
 
 const text = (value:unknown) => ({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 const wrap = async (fn:()=>Promise<unknown>) => { try { return text(await fn()); } catch (error) { return {isError:true,...text({error:error instanceof Error ? error.message : 'Operation failed'})}; } };
@@ -181,7 +181,10 @@ export async function createMcpServer(options: McpOptions): Promise<McpServer> {
     if (answer.action !== 'accept' || answer.content?.confirm !== true) throw new Error('Write was not approved');
     return service.apply(path,content,baseDigest,previewId,true);
   }));
-  server.registerTool('results_explain',{description:'Compute a bounded filtered summary from local sample observations.',inputSchema:{path:z.string().min(1),filter:filter.optional()}},async ({path,filter})=>wrap(()=>service.results(path,filter)));
+  server.registerTool('results_explain',{
+    description:'Compute a filtered KPI summary. Set includeResultComparison to return a separate aggregate-only comparison of selected, all and passed samples. No provider call.',
+    inputSchema:{path:z.string().min(1),filter:filter.optional(),...comparisonOptions.shape},
+  },async ({path,filter,includeResultComparison})=>wrap(()=>service.results(path,filter,includeResultComparison ? 'comparison' : undefined)));
   const evidenceSelection = {
     path:z.string().min(1), scenarioId:z.string().min(1),
     sampleKind:filter.shape.sampleKind, stepLabel:filter.shape.stepLabel
