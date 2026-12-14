@@ -36,13 +36,24 @@ function loadPhase(config:Obj) {
 function nativePlan(source:string,phase?:string) {
   const parser=new SaxesParser();
   let depth=0,start=-1,end=-1,insert=-1;
+  let local=false,clients=0;
   parser.on('error',()=>{throw Error('Invalid native tsung XML');});
   parser.on('xmldecl',decl=>{
     if(phase&&decl.encoding&&!/^utf-8$/i.test(decl.encoding))throw Error('tsung overrides require UTF-8 XML');
   });
   parser.on('opentag',tag=>{
-    if(depth===0&&(tag.name!=='tsung'||tag.attributes.dumptraffic!=='protocol'||tag.attributes.backend!=='text'))
-      throw Error('Native tsung XML must enable dumptraffic="protocol" and backend="text"');
+    if(depth===0){
+      local=tag.attributes.dumptraffic==='protocol_local';
+      if(tag.name!=='tsung'||(!local&&tag.attributes.dumptraffic!=='protocol')||tag.attributes.backend!=='text')
+        throw Error('Native tsung XML requires dumptraffic="protocol" or "protocol_local" and backend="text"');
+    }
+    // Remote clients would leave their local dumps outside our artifact directory.
+    if(local&&tag.name==='client'){
+      clients++;
+      const {host,type,use_controller_vm}=tag.attributes;
+      if(host!=='localhost'||use_controller_vm!=='true'||(type!==undefined&&type!=='machine'))
+        throw Error('Tsung protocol_local requires a localhost client with use_controller_vm="true"');
+    }
     if(depth===1&&tag.name==='load'){
       if(start!==-1)throw Error('Duplicate tsung load section');
       start=source.lastIndexOf('<',parser.position-1);
@@ -56,6 +67,7 @@ function nativePlan(source:string,phase?:string) {
     if(tag.name==='servers'||(tag.name==='monitoring'&&insert!==-1))insert=parser.position;
   });
   parser.write(source).close();
+  if(local&&clients!==1)throw Error('Tsung protocol_local requires exactly one controller client');
   if(!phase)return source;
   if(insert===-1)throw Error('Native tsung load override requires servers');
   return source.slice(0,start===-1?insert:start)+phase+source.slice(end===-1?insert:end);
@@ -112,28 +124,36 @@ async function generatedPlan(scenario:Obj,phase:string,dtd:unknown,dir:string) {
   for(const [index,body] of bodies.entries())
     await writeFile(join(dir,'body-'+index+'.txt'),body,{mode:0o600,flag:'wx'});
   const target=new URL(origin!),port=target.port||(target.protocol==='https:'?'443':'80');
-  return `<?xml version="1.0"?><!DOCTYPE tsung SYSTEM "${xml(dtd)}"><tsung loglevel="notice" version="1.0" dumptraffic="protocol" backend="text"><clients><client host="localhost" use_controller_vm="true"/></clients><servers><server host="${xml(target.hostname)}" port="${port}" type="${target.protocol==='https:'?'ssl':'tcp'}"/></servers>${phase}<sessions><session name="miniperf" probability="100" type="ts_http">${requests}</session></sessions></tsung>`;
+  // In Tsung 1.8 protocol goes through ts_mon_cache's 500ms periodic flush.
+  // Shutdown waits only 510ms and terminate does not flush pending rows.
+  // Our sole client runs on the controller, so write directly to its local dump.
+  return `<?xml version="1.0"?><!DOCTYPE tsung SYSTEM "${xml(dtd)}"><tsung loglevel="notice" version="1.0" dumptraffic="protocol_local" backend="text"><clients><client host="localhost" use_controller_vm="true"/></clients><servers><server host="${xml(target.hostname)}" port="${port}" type="${target.protocol==='https:'?'ssl':'tcp'}"/></servers>${phase}<sessions><session name="miniperf" probability="100" type="ts_http">${requests}</session></sessions></tsung>`;
 }
 
 // Tsung's second users column is the observed peak. It is not the arrival rate.
-async function userPeaks(path:string) {
+async function userStats(path:string) {
   const info=await stat(path).catch(error=>{if(error.code!=='ENOENT')throw error;});
   const peaks:{through:number;users:number}[]=[];
-  if(!info)return peaks;
+  let started:number|undefined;
+  if(!info)return {peaks,started};
   if(info.size>64*1024*1024)throw Error('tsung statistics exceed 64 MiB limit');
   let through=0;
   for(const line of (await readFile(path,'utf8')).split(/\r?\n/)){
     const dump=/^# stats: dump at (\d+)$/.exec(line);
     if(dump)through=Number(dump[1])*1000+999;
+    // users_count reports the interval delta and the cumulative number started.
+    const total=/^stats: users_count \d+ (\d+)$/.exec(line);
+    if(total)started=Number(total[1]);
     const users=/^stats: users \d+ (\d+)$/.exec(line);
     if(users&&through&&Number.isSafeInteger(through)&&Number.isSafeInteger(Number(users[1])))
       peaks.push({through,users:Number(users[1])});
   }
-  return peaks;
+  return {peaks,started};
 }
 
 class Tsung implements LifecycleInstance {
   private child?:ChildProcess;private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private failure?:Error;private drained=false;
+  private requestsPerUser?:number;
   private binary='';private dir='';private file='';private args:string[]=[];
   constructor(private readonly config:Obj){}
   async prepare(context:LifecycleContext){
@@ -158,6 +178,7 @@ class Tsung implements LifecycleInstance {
     }else{
       generated=await generatedPlan(scenario,loadPhase(this.config),settings.dtd??process.env.MINIPERF_TSUNG_DTD??'/usr/share/tsung/tsung-1.0.dtd',this.dir);
     }
+    if(!native&&Array.isArray(scenario.requests))this.requestsPerUser=scenario.requests.length;
     if(generated!==undefined){
       this.file=join(this.dir,'generated.xml');await writeFile(this.file,generated,{mode:0o600});
     }
@@ -170,7 +191,7 @@ class Tsung implements LifecycleInstance {
     if(!this.drained){this.drained=true;const root=join(this.dir,'logs');const dirs=(await readdir(root,{withFileTypes:true})).filter(x=>x.isDirectory()).map(x=>x.name);if(dirs.length!==1){if(this.code===0)throw new Error(`Expected one tsung log directory, found ${dirs.length}`);}else{
       const parent=join(root,dirs[0]), files=(await readdir(parent)).filter(x=>x.endsWith('.dump'));let count=0;
       const scenarioRef=typeof this.config.scenarioName==='string'?this.config.scenarioName:undefined;
-      const peaks=await userPeaks(join(parent,'tsung.log')),partitionId=randomUUID();
+      const {peaks,started}=await userStats(join(parent,'tsung.log')),partitionId=randomUUID();
       for(const name of files){
         const path=join(parent,name);
         if((await stat(path)).size>64*1024*1024)throw new Error('tsung protocol dump exceeds 64 MiB limit');
@@ -187,7 +208,13 @@ class Tsung implements LifecycleInstance {
           await context.emit(lo<peaks.length?{...sample,partitionId,concurrency:peaks[lo].users}:sample);
           count++;
         }
-      }if(!count&&this.code===0)throw new Error('tsung completed without protocol records');
+      }
+      // Only generated HTTP sessions have a known, unconditional request sequence.
+      if(this.code===0&&this.requestsPerUser!==undefined&&started!==undefined){
+        const expected=started*this.requestsPerUser;
+        if(expected!==count)throw Error(`Tsung expected ${expected} protocol records for generated sessions, found ${count}`);
+      }
+      if(!count&&this.code===0)throw new Error('tsung completed without protocol records');
     }}
     if(this.code!==0)throw new Error(`tsung exited ${this.code??`on ${this.signalName}`}; see ${this.dir}`);return true;
   }

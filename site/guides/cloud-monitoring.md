@@ -54,6 +54,70 @@ Open **APM** on a new run to verify delivery and inspect imported series. If req
 
 For example, if checkout p95 rises while throughput falls, compare the affected interval with runner health and a service latency query. A busy runner and a slow application call for different follow-up tests.
 
+## Fail a managed run on queue lag
+
+MaxoPerf can judge up to eight enabled workspace APM checks after the workers finish. Save the query and criterion on the same MaxoPerf test. The backend reads Datadog, Dynatrace or New Relic using the workspace connection. Keep credentials out of the MiniPerf project. Local MiniPerf `services.monitoring` checks, replay files and request tracing are independent of this evaluation.
+
+Use a disposable test for this example. The two request bodies below use YAML for comments. Send each as JSON with bearer authentication and `X-Account-Id`. On an existing test, first read both resources with GET and preserve the other attachments, queries and criteria, including existing criterion IDs. The writes replace their respective lists.
+
+1. As a test editor, attach a Datadog connection with an API key and a query application key. Adding or changing a raw query also requires workspace admin access. Replace the sample integration ID and use a metric that reports milliseconds. Send `PUT /v1/tests/{testId}/apm`.
+
+```yaml
+attachments:
+  - integrationId: wapm-012345abcd  # Use the connection in this test's workspace.
+    sendMetrics: false
+    sendMarkers: false
+    tagRequests: false
+    traceSamplePercent: 0
+    queries:
+      - key: queue_lag              # Unique within this attachment.
+        label: Queue lag
+        unit: ms                    # Declare the actual provider unit.
+        query: 'max:queue.lag{queue:orders}'
+```
+
+2. Save the rule with `PATCH /v1/tests/{testId}`. The server assigns the new criterion ID. The signal ID is the saved query key, with 1–40 lowercase letters, digits or underscores.
+
+```yaml
+failureCriteria:
+  - enabled: true
+    signalKind: apm
+    subject: apm-metric
+    apmIntegrationId: wapm-012345abcd  # Match the attachment above.
+    apmSignalId: queue_lag
+    label: ANY                        # No request-label filtering.
+    scope: { kind: global }
+    evaluator: global-backend
+    endOnly: true
+    logic: null
+    windowSeconds: null
+    condition: '>'                    # Breach strictly above one second.
+    threshold: 1000
+    unit: ms
+    action: continue                  # Evaluate after all workers stop.
+    cooldownSeconds: 0
+    severity: error
+    status: failed
+```
+
+[Launch the reviewed MiniPerf test](#cloud). Admission checks the saved binding again and freezes the resolved query and workspace secret references. A missing or ambiguous attachment, missing query or incompatible unit blocks launch. Subsequent edits cannot retarget this run. The backend resolves the credentials and checks the destination when it reads the provider.
+
+Attach each provider at most once and keep each attachment to ten queries. New Relic needs an account ID and query key. Dynatrace uses the query token when configured and otherwise uses its ingest token. Legacy UUID signal bindings, warning-only rules, early stops, rolling checks and per-scenario filters are unsupported for these managed APM checks.
+
+| Saved query unit | Criterion unit | Interpretation |
+| --- | --- | --- |
+| `s`, `ms`, `us` | `s`, `ms` | Datadog and New Relic latency presets use seconds. Dynatrace uses microseconds. |
+| `bytes`, `B`, `kB`, `MB` | `B`, `kB`, `MB` | Each size step uses 1,024. |
+| `%`, `percent`, `percentage` | `%` | Supply percentage points. Convert ratios in the query. |
+| `req/s`, `rps` | `req/s`, `rps` | Requests per second. |
+| Empty string or `count` | `null` | Compare the raw number. |
+
+The backend reads the frozen query directly for the interval from run start through the last worker stop, including both endpoints. Rules sharing a query reuse one read per evaluation attempt. The check compares all series and timestamps in the criterion unit. It uses the maximum for `>` and `>=`, the minimum for `<` and `<=`, and the first matching point for `=` or `==` (absolute difference below `1e-9`).
+
+For this example, 999 and 1,000 ms pass. One 1,001 ms point produces `breached` and a combined breach event. **Missing evidence fails an otherwise successful run.** An empty result, expired credentials, timeout, detected partial response, duplicate series/timestamp pair or out-of-window point produces `no-data` with zero matched samples and no fabricated breach event. Check the criterion in the run details and the executive summary. Only `ok` satisfies the rule. An unsettled check at the deadline also prevents a pass.
+
+Keep the run interval positive and at most 24 hours. The read budget is at most 15 seconds, bounded by the remaining settlement time. Each query allows up to 2 MiB of decoded responses across pages and polls, 50,000 points and 1,024 series. Exceeding these limits makes evidence unavailable.
+
 ## Schedule a recurring check
 
 In the owning project, open the saved MiniPerf test and select **Schedules**. You need permission to run the test.

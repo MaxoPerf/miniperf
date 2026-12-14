@@ -84,6 +84,44 @@ test('native Tsung overrides replace only the direct load and preserve the origi
   }
 });
 
+test('Tsung uses local protocol dumps only for a single controller client',async t=>{
+  const {dir,prepare}=await fixture(t);
+  const generated=await prepare({requests:['http://example.test/ok']});
+  const xml=await readFile(generated.file,'utf8');
+  assert.match(xml,/dumptraffic="protocol_local"/);
+  const script='local.xml';
+  await writeFile(join(dir,script),xml);
+  assert.equal((await prepare({script},{'hold-for':undefined})).file,join(dir,script));
+  for(const unsafe of [
+    xml.replace('localhost','remote'),
+    xml.replace('use_controller_vm="true"','use_controller_vm="false"'),
+    xml.replace('host="localhost"','host="localhost" type="batch"'),
+    xml.replace('</clients>','<client host="localhost" use_controller_vm="true"/></clients>'),
+    xml.replace(/<clients>.*?<\/clients>/,'<clients/>'),
+  ]){
+    await writeFile(join(dir,script),unsafe);
+    await assert.rejects(prepare({script}),/protocol_local/);
+  }
+});
+
+test('Tsung rejects a generated session missing its final protocol record',{skip:process.platform==='win32'},async t=>{
+  const {dir,prepare,ctx}=await fixture(t);
+  const path=join(dir,'incomplete.mjs');
+  await writeFile(path,`#!/usr/bin/env node
+import {mkdirSync,writeFileSync} from 'node:fs';
+mkdirSync('logs/session');
+writeFileSync('logs/session/tsung.log','stats: users_count 1 1\\n');
+writeFileSync('logs/session/tsung-123456.dump','1797258305.444039;<0.175.0>;1;get;127.0.0.1;/ok;200;124;10.752;-;;;\\n');
+`,{mode:0o700});
+  const task=await prepare({requests:['http://example.test/ok','http://example.test/bad']},{moduleSettings:{path}});
+  try{
+    await task.startup(ctx);
+    await assert.rejects(async()=>{
+      while(!await task.check(ctx))await new Promise(r=>setTimeout(r,10));
+    },/expected 2 protocol records.*found 1/i);
+  }finally{await task.shutdown(ctx);}
+});
+
 test('actual Tsung emits HTTP protocol observations from generated session',{skip:!process.env.MINIPERF_TSUNG_PATH,timeout:60000},async t=>{
   const requests=[];
   const server=createServer(async (req,res)=>{
